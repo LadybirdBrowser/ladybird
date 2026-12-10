@@ -950,6 +950,53 @@ void Internals::send_key(HTML::HTMLElement& target, Utf16String const& key_name,
     page().handle_keyup(key_code, modifiers, 0, false);
 }
 
+static void for_each_select_picker_option(Vector<HTML::SelectItem> const& items, auto callback)
+{
+    for (auto const& item : items) {
+        item.visit(
+            [&](HTML::SelectItemOption const& option) { callback(option); },
+            [&](HTML::SelectItemOptionGroup const& group) {
+                for (auto const& option : group.items)
+                    callback(option);
+            },
+            [](HTML::SelectItemSeparator const&) { });
+    }
+}
+
+String Internals::select_picker_items()
+{
+    StringBuilder builder;
+    bool first = true;
+    for_each_select_picker_option(page().select_dropdown_items(), [&](HTML::SelectItemOption const& option) {
+        if (!exchange(first, false))
+            builder.append(" | "sv);
+        if (option.selected)
+            builder.append('*');
+        builder.append(option.label);
+    });
+    return builder.to_string_without_validation();
+}
+
+void Internals::choose_select_picker_item(Utf16String const& label)
+{
+    Optional<u32> chosen_item_id;
+    for_each_select_picker_option(page().select_dropdown_items(), [&](HTML::SelectItemOption const& option) {
+        if (!chosen_item_id.has_value() && !option.disabled && option.label == label)
+            chosen_item_id = option.id;
+    });
+    page().select_dropdown_closed(chosen_item_id);
+}
+
+WebIDL::UnsignedLong Internals::select_picker_item_id(Utf16String const& label)
+{
+    WebIDL::UnsignedLong item_id = 0;
+    for_each_select_picker_option(page().select_dropdown_items(), [&](HTML::SelectItemOption const& option) {
+        if (!item_id && option.label == label)
+            item_id = option.id;
+    });
+    return item_id;
+}
+
 void Internals::send_key_at_position(HTML::HTMLElement& target, Utf16String const& position_key_name, Utf16String const& character, WebIDL::UnsignedShort modifiers)
 {
     auto physical_key = UIEvents::key_code_from_string(position_key_name.utf16_view());

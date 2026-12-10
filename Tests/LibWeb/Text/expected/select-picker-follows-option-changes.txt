@@ -1,0 +1,8 @@
+opened: Alpha | *Bravo | Charlie
+before the next task: Alpha | *Bravo | Charlie
+after the next task: Alpha 2 | *Bravo | Delta
+chose Delta: value=Delta open=false events=input,change
+opened again: Alpha 2 | Bravo | *Delta
+chose a removed option: value=Delta open=false events=
+showPicker() on the open picker keeps Delta's ID: true
+moved to a document that isn't shown: open=false

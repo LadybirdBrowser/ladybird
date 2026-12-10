@@ -2825,6 +2825,11 @@ pub enum SelectStep {
     /// Queues an element task on the DOM manipulation task source given the element, which builds the rows of its
     /// list box again, see rust_html_select_update_list_box().
     QueueListBoxUpdate,
+    /// Queues an element task on the DOM manipulation task source given the element, which sends the items of its open
+    /// drop-down box again, see rust_html_select_update_picker().
+    QueuePickerUpdate,
+    /// Answers whether the node document of the element has a navigable and is fully active.
+    IsInShownDocument,
     /// Has the other node, the list box of the element, hand each mousedown event at it to
     /// rust_html_select_list_box_mousedown().
     ListenForListBoxMousedown,

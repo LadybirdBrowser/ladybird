@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<select id="select"><optgroup label="Group"><option>Alpha</option><option>Bravo</option></optgroup></select>
+<script src="include.js"></script>
+<script>
+    asyncTest(async done => {
+        const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+        const group = select.querySelector("optgroup");
+        internals.sendKey(select, "Space");
+        println(`opened: ${internals.selectPickerItems()}`);
+        group.append(new Option("Charlie"));
+        await nextTask();
+        println(`appended Charlie to the optgroup: ${internals.selectPickerItems()}`);
+        group.firstChild.remove();
+        await nextTask();
+        println(`removed Alpha from the optgroup: ${internals.selectPickerItems()}`);
+        group.firstChild.hidden = true;
+        await nextTask();
+        println(`hid Bravo: ${internals.selectPickerItems()}`);
+        internals.chooseSelectPickerItem("Charlie");
+        println(`chose Charlie: value=${select.value}`);
+        done();
+    });
+</script>

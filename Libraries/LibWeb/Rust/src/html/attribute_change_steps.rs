@@ -53,6 +53,6 @@ pub(crate) fn optgroup(
         .parent()
         .filter(|parent| parent.class_id().is_a(NodeClassId::HTMLSelectElement))
     {
-        select_rendering::list_box_options_did_change(main_thread, select);
+        select_rendering::options_did_change(main_thread, select);
     }
 }
