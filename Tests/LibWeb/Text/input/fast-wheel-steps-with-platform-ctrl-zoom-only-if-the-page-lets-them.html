@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 5000px;
+    }
+</style>
+<script>
+    promiseTest(async () => {
+        const zoomingStep = deltaY => internals.wheelThroughUIProcess(100, 100, 0, deltaY, false, "none", {}, internals.MOD_PLATFORM_CTRL);
+        const settle = async () => {
+            for (let i = 0; i < 10; ++i)
+                await animationFrame();
+        };
+        const ratio = devicePixelRatio;
+        let cancel = true;
+        let events = 0;
+        addEventListener("wheel", event => {
+            ++events;
+            // A slow listener, so the steps sent after the first queue up behind it.
+            const end = performance.now() + 50;
+            while (performance.now() < end) { }
+            if (cancel)
+                event.preventDefault();
+        }, { passive: false });
+
+        await Promise.all([zoomingStep(-120), zoomingStep(-120), zoomingStep(-120), zoomingStep(-120)]);
+        await settle();
+        println(`fast steps the page cancels don't zoom: ${devicePixelRatio === ratio}`);
+        println(`the page gets each step: ${events === 4}`);
+
+        cancel = false;
+        events = 0;
+        await Promise.all([zoomingStep(-120), zoomingStep(-120), zoomingStep(-120)]);
+        await settle();
+        const zoomedIn = devicePixelRatio;
+        println(`fast steps the page leaves alone zoom in: ${zoomedIn > ratio}`);
+        await Promise.all([zoomingStep(120), zoomingStep(120), zoomingStep(120)]);
+        await settle();
+        println(`and as many steps the other way zoom back out: ${devicePixelRatio === ratio}`);
+    });
+</script>
