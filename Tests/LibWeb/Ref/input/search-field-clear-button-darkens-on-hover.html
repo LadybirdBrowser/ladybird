@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/search-field-clear-button-darkens-on-hover-ref.html">
+<style>
+    input { font: 32px serif; width: 220px; margin: 6px; display: block; border: 1px solid gray; padding: 4px; outline: none; }
+    input::-webkit-search-cancel-button { opacity: 1; }
+</style>
+<input id="field" type="search" value="search">
+<script>
+    const rect = field.getBoundingClientRect();
+    const x = rect.right - 22;
+    const y = rect.y + rect.height / 2;
+    internals.mouseMove(x, y);
+    internals.mouseMove(x + 1, y);
+</script>

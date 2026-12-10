@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    input { display: block; margin: 6px; width: 200px; height: 40px; padding: 0; border: 0; font-size: 16px; }
+    input::-webkit-search-cancel-button { width: 16px; height: 16px; margin: 0; }
+</style>
+<input id="field" type="search" value="a">
+<script>
+    asyncTest(async done => {
+        field.focus();
+        const rect = field.getBoundingClientRect();
+        for (const [label, x] of [["text", rect.x + 40], ["clear button", rect.right - 8]]) {
+            internals.mouseMove(x, rect.y + rect.height / 2);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            println(`${label}: ${internals.currentCursor()}`);
+        }
+        done();
+    });
+</script>

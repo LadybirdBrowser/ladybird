@@ -1171,8 +1171,20 @@ void HTMLInputElement::create_text_input_shadow_tree()
         state.search_clear_button = MUST(DOM::create_element(document(), TagNames::button, Namespace::HTML));
         state.search_clear_button->set_attribute_value(AttributeNames::type, "button"_utf16);
         state.search_clear_button->set_attribute_value(ARIA::AttributeNames::aria_label, "Clear search"_utf16);
-        MUST(state.search_clear_button->set_text_content(u"\N{MULTIPLICATION SIGN}"_utf16));
         MUST(element->append_child(*state.search_clear_button));
+
+        auto icon = MUST(DOM::create_element(document(), SVG::TagNames::svg, Namespace::SVG));
+        icon->set_attribute_value(HTML::AttributeNames::style, "display: block; width: 100%; height: 100%;"_utf16);
+        icon->set_attribute_value(SVG::AttributeNames::xmlns, Namespace::SVG.to_utf16_string());
+        icon->set_attribute_value(SVG::AttributeNames::viewBox, "0 0 16 16"_utf16);
+        MUST(state.search_clear_button->append_child(icon));
+
+        // A filled circle with an X cut out of its center.
+        auto icon_path = MUST(DOM::create_element(document(), SVG::TagNames::path, Namespace::SVG));
+        icon_path->set_attribute_value(SVG::AttributeNames::fill, "currentColor"_utf16);
+        icon_path->set_attribute_value(HTML::AttributeNames::style, "fill-rule: evenodd;"_utf16);
+        icon_path->set_attribute_value(SVG::AttributeNames::d, "M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0ZM4.5 5.7 5.7 4.5 8 6.8 10.3 4.5 11.5 5.7 9.2 8 11.5 10.3 10.3 11.5 8 9.2 5.7 11.5 4.5 10.3 6.8 8Z"_utf16);
+        MUST(icon->append_child(icon_path));
         state.search_clear_button->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::WebkitSearchCancelButton);
     }
     if (type_state() == TypeAttributeState::Number) {
