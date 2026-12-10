@@ -82,7 +82,7 @@ impl StorageEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: StorageEventInit,
     ) -> WebIdlResult<Ref<StorageEvent>> {
@@ -98,23 +98,23 @@ impl StorageEvent {
         &self.event
     }
 
-    pub(crate) fn key(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn key(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.state.borrow().key.clone())
     }
 
-    pub(crate) fn old_value(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn old_value(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.state.borrow().old_value.clone())
     }
 
-    pub(crate) fn new_value(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn new_value(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.state.borrow().new_value.clone())
     }
 
-    pub(crate) fn url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.state.borrow().url.clone())
     }
 
-    pub(crate) fn storage_area(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<Storage>>> {
+    pub(crate) fn storage_area(&self, _: &CallContext) -> WebIdlResult<Option<Ref<Storage>>> {
         Ok(self.state.borrow().storage_area)
     }
 
@@ -122,7 +122,7 @@ impl StorageEvent {
     #[allow(clippy::too_many_arguments, reason = "the operation has these arguments")]
     pub(crate) fn init_storage_event(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         bubbles: bool,
         cancelable: bool,

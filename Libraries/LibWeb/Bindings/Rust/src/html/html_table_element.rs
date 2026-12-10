@@ -56,91 +56,91 @@ fn delete_child(this: &DomNode, child: TableChild) -> WebIdlResult<()> {
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
-pub(crate) fn caption(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn caption(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
     child(this, TableChild::Caption)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
-pub(crate) fn set_caption(this: &DomNode, _: &mut CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
+pub(crate) fn set_caption(this: &DomNode, _: &CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
     set_child(this, TableChild::Caption, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createcaption
-pub(crate) fn create_caption(this: &DomNode, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn create_caption(this: &DomNode, _: &CallContext) -> WebIdlResult<DomNode> {
     create_child(this, TableChild::Caption)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletecaption
-pub(crate) fn delete_caption(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn delete_caption(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     delete_child(this, TableChild::Caption)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-thead
-pub(crate) fn t_head(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn t_head(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
     child(this, TableChild::THead)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-thead
-pub(crate) fn set_t_head(this: &DomNode, _: &mut CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
+pub(crate) fn set_t_head(this: &DomNode, _: &CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
     set_child(this, TableChild::THead, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createthead
-pub(crate) fn create_t_head(this: &DomNode, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn create_t_head(this: &DomNode, _: &CallContext) -> WebIdlResult<DomNode> {
     create_child(this, TableChild::THead)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletethead
-pub(crate) fn delete_t_head(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn delete_t_head(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     delete_child(this, TableChild::THead)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tfoot
-pub(crate) fn t_foot(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn t_foot(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
     child(this, TableChild::TFoot)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tfoot
-pub(crate) fn set_t_foot(this: &DomNode, _: &mut CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
+pub(crate) fn set_t_foot(this: &DomNode, _: &CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
     set_child(this, TableChild::TFoot, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtfoot
-pub(crate) fn create_t_foot(this: &DomNode, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn create_t_foot(this: &DomNode, _: &CallContext) -> WebIdlResult<DomNode> {
     create_child(this, TableChild::TFoot)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletetfoot
-pub(crate) fn delete_t_foot(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn delete_t_foot(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     delete_child(this, TableChild::TFoot)
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tbodies
-pub(crate) fn t_bodies(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn t_bodies(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
     // The tBodies getter steps are to return an HTMLCollection rooted at this, whose filter matches only tbody elements
     // that are children of this.
     Ok(kept_collection(this, cx, CollectionFilter::TBodyElements))
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtbody
-pub(crate) fn create_t_body(this: &DomNode, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn create_t_body(this: &DomNode, _: &CallContext) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live table element, and the bindings run on the main thread.
     node_or_exception(unsafe { dom_bindings::create_t_body(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-rows
-pub(crate) fn rows(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn rows(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
     Ok(kept_collection(this, cx, CollectionFilter::TableRows))
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-insertrow
-pub(crate) fn insert_row(this: &DomNode, _: &mut CallContext, index: i32) -> WebIdlResult<DomNode> {
+pub(crate) fn insert_row(this: &DomNode, _: &CallContext, index: i32) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live table element, and the bindings run on the main thread.
     node_or_exception(unsafe { dom_bindings::insert_row(this.cell(), RowsOf::Table, index) })
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow
-pub(crate) fn delete_row(this: &DomNode, _: &mut CallContext, index: i32) -> WebIdlResult<()> {
+pub(crate) fn delete_row(this: &DomNode, _: &CallContext, index: i32) -> WebIdlResult<()> {
     // SAFETY: The node is a live table element, and the bindings run on the main thread.
     unsafe { dom_bindings::delete_row(this.cell(), RowsOf::Table, index) }.map_err(table_exception)
 }

@@ -52,7 +52,7 @@ fn element_at(address: usize) -> Option<DomNode> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length
-pub(crate) fn length(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u32> {
+pub(crate) fn length(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> {
     let collection = collection(this);
     // The length getter steps are to return the number of nodes represented by the collection.
     // SAFETY: The wrapper keeps the collection alive, and the bindings run on the main thread.
@@ -66,7 +66,7 @@ pub(crate) fn length(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-item
-pub(crate) fn item(this: &CppInterface, _: &mut CallContext, index: u32) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn item(this: &CppInterface, _: &CallContext, index: u32) -> WebIdlResult<Option<DomNode>> {
     let collection = collection(this);
     // The item(index) method steps are to return the indexth element in the collection. If there is no indexth element
     // in the collection, then the method must return null.
@@ -84,7 +84,7 @@ pub(crate) fn item(this: &CppInterface, _: &mut CallContext, index: u32) -> WebI
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
-pub(crate) fn named_item(this: &CppInterface, _: &mut CallContext, key: Utf16String) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn named_item(this: &CppInterface, _: &CallContext, key: Utf16String) -> WebIdlResult<Option<DomNode>> {
     // 1. If key is the empty string, return null.
     if key.is_empty() {
         return Ok(None);

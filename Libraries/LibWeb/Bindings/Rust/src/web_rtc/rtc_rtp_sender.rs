@@ -20,7 +20,7 @@ unsafe extern "C" {
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcrtpsender-track
-pub(crate) fn track(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+pub(crate) fn track(this: &CppInterface, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
     let sender = wrappable_of(&this.wrapper()).expect("a wrapper of an RTCRtpSender wraps one");
     // SAFETY: The wrapper keeps the sender alive, and LibWeb returns the track of the sender, or null, which the sender keeps alive.
     let track = unsafe { web_rtc_rtp_sender_track(sender) };

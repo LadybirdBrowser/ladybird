@@ -114,7 +114,7 @@ fn flatten_more(options: AddEventListenerOptionsOrBoolean) -> FlattenedOptions {
 #[inline(always)]
 pub(crate) fn add_event_listener(
     this: &DomEventTarget,
-    cx: &mut CallContext,
+    cx: &CallContext,
     type_: Utf16String,
     callback: Option<CallbackInterfaceObject>,
     options: AddEventListenerOptionsOrBoolean,
@@ -184,7 +184,7 @@ pub(crate) fn add_event_listener(
 #[inline(always)]
 pub(crate) fn remove_event_listener(
     this: &DomEventTarget,
-    _: &mut CallContext,
+    _: &CallContext,
     type_: Utf16String,
     callback: Option<CallbackInterfaceObject>,
     options: EventListenerOptionsOrBoolean,
@@ -202,7 +202,7 @@ pub(crate) fn remove_event_listener(
 }
 
 /// https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
-pub(crate) fn dispatch_event(this: &DomEventTarget, _: &mut CallContext, event: CppInterface) -> WebIdlResult<bool> {
+pub(crate) fn dispatch_event(this: &DomEventTarget, _: &CallContext, event: CppInterface) -> WebIdlResult<bool> {
     let event = DomEvent::of_wrapper(&event).expect("a wrapper of an Event wraps one");
 
     // 1. If event's dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError"
@@ -231,7 +231,7 @@ pub(crate) fn dispatch_event(this: &DomEventTarget, _: &mut CallContext, event: 
 }
 
 /// https://dom.spec.whatwg.org/#dom-eventtarget-eventtarget
-pub(crate) fn construct(_: &mut CallContext) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(_: &CallContext) -> WebIdlResult<ConstructedCppCell> {
     // The new EventTarget() constructor steps are to do nothing.
     // SAFETY: LibWeb creates a new EventTarget.
     let target = unsafe { web_dom_event_target_create_for_constructor() };

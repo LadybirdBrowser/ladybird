@@ -15,17 +15,17 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-link-rellist
-pub(crate) fn rel_list(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+pub(crate) fn rel_list(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Rel)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-link-sizes
-pub(crate) fn sizes(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+pub(crate) fn sizes(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Sizes)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-link-blocking
-pub(crate) fn blocking(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+pub(crate) fn blocking(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Blocking)
 }
 

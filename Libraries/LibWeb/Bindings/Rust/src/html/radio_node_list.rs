@@ -30,13 +30,13 @@ fn list(this: &CppInterface) -> NonNull<c_void> {
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
-pub(crate) fn value(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn value(this: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The wrapper keeps the list alive, its nodes are up to date, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::radio_node_list_value(list(this)) })
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
-pub(crate) fn set_value(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+pub(crate) fn set_value(this: &CppInterface, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
     // SAFETY: As above.
     unsafe { dom_bindings::set_radio_node_list_value(list(this), &value) };
     Ok(())

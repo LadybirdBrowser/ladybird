@@ -172,7 +172,7 @@ mod members {
 
     /// https://webidl.spec.whatwg.org/#dom-domexception-domexception
     pub(crate) fn construct(
-        _: &mut CallContext,
+        _: &CallContext,
         message: Utf16String,
         name: Utf16String,
     ) -> WebIdlResult<ConstructedCppCell> {
@@ -187,20 +187,20 @@ mod members {
     }
 
     /// https://webidl.spec.whatwg.org/#dom-domexception-name
-    pub(crate) fn name(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(this: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The name getter steps are to return this’s name.
         Ok(name_of(this))
     }
 
     /// https://webidl.spec.whatwg.org/#dom-domexception-message
-    pub(crate) fn message(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn message(this: &CppInterface, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The message getter steps are to return this’s message.
         // SAFETY: The wrapper keeps the exception alive, and LibWeb hands over the string.
         Ok(unsafe { Utf16String::from_raw_owned(web_dom_exception_message(exception(this))) })
     }
 
     /// https://webidl.spec.whatwg.org/#dom-domexception-code
-    pub(crate) fn code(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn code(this: &CppInterface, _: &CallContext) -> WebIdlResult<u16> {
         // The code getter steps are to return the legacy code indicated in the error names table for this’s name, or 0
         // if no such entry exists in the table.
         Ok(legacy_code(&name_of(this)))

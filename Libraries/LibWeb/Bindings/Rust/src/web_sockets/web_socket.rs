@@ -173,7 +173,7 @@ fn syntax_error(message: &str) -> Exception {
 impl WebSocket {
     // https://websockets.spec.whatwg.org/#dom-websocket-websocket
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         url: UsvString,
         protocols: Option<DOMStringOrDOMStringSequence>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -301,13 +301,13 @@ impl WebSocket {
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-url
-    pub(crate) fn url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         let url = self.url.get().expect("The constructor sets the URL");
         Ok(UsvString::from_utf8(url.serialize(ExcludeFragment::No)))
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-readystate
-    pub(crate) fn ready_state(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn ready_state(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.ready_state.get() as u16)
     }
 
@@ -336,7 +336,7 @@ impl WebSocket {
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-bufferedamount
-    pub(crate) fn buffered_amount(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn buffered_amount(&self, _: &CallContext) -> WebIdlResult<u64> {
         // The bufferedAmount getter steps are to return the number of bytes of application data (UTF-8 text and binary
         // data) that have been queued using send() but that, as of the last time the event loop reached step 1, had
         // not yet been transmitted to the network. (This thus includes any text sent during the execution of the
@@ -347,14 +347,14 @@ impl WebSocket {
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-extensions
-    pub(crate) fn extensions(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn extensions(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // https://websockets.spec.whatwg.org/#feedback-from-the-protocol
         // FIXME: Change the extensions attribute's value to the extensions in use, if it is not the null value.
         Ok(Utf16String::default())
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-protocol
-    pub(crate) fn protocol(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn protocol(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         if !self.has_connection() {
             return Ok(Utf16String::default());
         }
@@ -363,17 +363,17 @@ impl WebSocket {
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-binarytype
-    pub(crate) fn binary_type(&self, _: &mut CallContext) -> WebIdlResult<BinaryType> {
+    pub(crate) fn binary_type(&self, _: &CallContext) -> WebIdlResult<BinaryType> {
         Ok(self.binary_type.get())
     }
 
-    pub(crate) fn set_binary_type(&self, _: &mut CallContext, binary_type: BinaryType) -> WebIdlResult<()> {
+    pub(crate) fn set_binary_type(&self, _: &CallContext, binary_type: BinaryType) -> WebIdlResult<()> {
         self.binary_type.set(binary_type);
         Ok(())
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-close
-    pub(crate) fn close(&self, _: &mut CallContext, code: Option<u16>, reason: Option<UsvString>) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &CallContext, code: Option<u16>, reason: Option<UsvString>) -> WebIdlResult<()> {
         // 1. If code is present, but is neither an integer equal to 1000 nor an integer in the range 3000 to 4999,
         //    inclusive, throw an "InvalidAccessError" DOMException.
         if let Some(code) = code
@@ -424,7 +424,7 @@ impl WebSocket {
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-send
-    pub(crate) fn send(&self, _: &mut CallContext, data: BlobPart) -> WebIdlResult<()> {
+    pub(crate) fn send(&self, _: &CallContext, data: BlobPart) -> WebIdlResult<()> {
         // 1. If this's ready state is CONNECTING, then throw an "InvalidStateError" DOMException.
         let state = self.ready_state.get();
         if state == ReadyState::Connecting {

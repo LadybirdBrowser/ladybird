@@ -117,7 +117,7 @@ fn object<T: Interface>(this: &CppInterface, which: ConnectionSteps) -> Option<R
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-localdescription
 pub(crate) fn local_description(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
 ) -> WebIdlResult<Option<Ref<RTCSessionDescription>>> {
     Ok(object(this, ConnectionSteps::LocalDescription))
 }
@@ -125,7 +125,7 @@ pub(crate) fn local_description(
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-currentlocaldesc
 pub(crate) fn current_local_description(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
 ) -> WebIdlResult<Option<Ref<RTCSessionDescription>>> {
     Ok(object(this, ConnectionSteps::CurrentLocalDescription))
 }
@@ -133,7 +133,7 @@ pub(crate) fn current_local_description(
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-pendinglocaldesc
 pub(crate) fn pending_local_description(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
 ) -> WebIdlResult<Option<Ref<RTCSessionDescription>>> {
     Ok(object(this, ConnectionSteps::PendingLocalDescription))
 }
@@ -141,7 +141,7 @@ pub(crate) fn pending_local_description(
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-remotedescription
 pub(crate) fn remote_description(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
 ) -> WebIdlResult<Option<Ref<RTCSessionDescription>>> {
     Ok(object(this, ConnectionSteps::RemoteDescription))
 }
@@ -149,7 +149,7 @@ pub(crate) fn remote_description(
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-currentremotedesc
 pub(crate) fn current_remote_description(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
 ) -> WebIdlResult<Option<Ref<RTCSessionDescription>>> {
     Ok(object(this, ConnectionSteps::CurrentRemoteDescription))
 }
@@ -157,13 +157,13 @@ pub(crate) fn current_remote_description(
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-pendingremotedesc
 pub(crate) fn pending_remote_description(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
 ) -> WebIdlResult<Option<Ref<RTCSessionDescription>>> {
     Ok(object(this, ConnectionSteps::PendingRemoteDescription))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-signaling-state
-pub(crate) fn signaling_state(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<RTCSignalingState> {
+pub(crate) fn signaling_state(this: &CppInterface, _: &CallContext) -> WebIdlResult<RTCSignalingState> {
     Ok(match steps(this, ConnectionSteps::SignalingState) {
         0 => RTCSignalingState::Stable,
         1 => RTCSignalingState::HaveLocalOffer,
@@ -176,7 +176,7 @@ pub(crate) fn signaling_state(this: &CppInterface, _: &mut CallContext) -> WebId
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-icegatheringstate
-pub(crate) fn ice_gathering_state(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<RTCIceGatheringState> {
+pub(crate) fn ice_gathering_state(this: &CppInterface, _: &CallContext) -> WebIdlResult<RTCIceGatheringState> {
     Ok(match steps(this, ConnectionSteps::IceGatheringState) {
         0 => RTCIceGatheringState::New,
         1 => RTCIceGatheringState::Gathering,
@@ -186,7 +186,7 @@ pub(crate) fn ice_gathering_state(this: &CppInterface, _: &mut CallContext) -> W
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-ice-connection-state
-pub(crate) fn ice_connection_state(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<RTCIceConnectionState> {
+pub(crate) fn ice_connection_state(this: &CppInterface, _: &CallContext) -> WebIdlResult<RTCIceConnectionState> {
     Ok(match steps(this, ConnectionSteps::IceConnectionState) {
         0 => RTCIceConnectionState::Closed,
         1 => RTCIceConnectionState::Failed,
@@ -200,7 +200,7 @@ pub(crate) fn ice_connection_state(this: &CppInterface, _: &mut CallContext) -> 
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-connection-state
-pub(crate) fn connection_state(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<RTCPeerConnectionState> {
+pub(crate) fn connection_state(this: &CppInterface, _: &CallContext) -> WebIdlResult<RTCPeerConnectionState> {
     Ok(match steps(this, ConnectionSteps::ConnectionState) {
         0 => RTCPeerConnectionState::Closed,
         1 => RTCPeerConnectionState::Failed,
@@ -213,18 +213,18 @@ pub(crate) fn connection_state(this: &CppInterface, _: &mut CallContext) -> WebI
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-sctp
-pub(crate) fn sctp(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Option<Ref<RTCSctpTransport>>> {
+pub(crate) fn sctp(this: &CppInterface, _: &CallContext) -> WebIdlResult<Option<Ref<RTCSctpTransport>>> {
     Ok(object(this, ConnectionSteps::Sctp))
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-restartice
-pub(crate) fn restart_ice(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn restart_ice(this: &CppInterface, _: &CallContext) -> WebIdlResult<()> {
     steps(this, ConnectionSteps::RestartIce);
     Ok(())
 }
 
 /// https://w3c.github.io/webrtc-pc/#dom-peerconnection-close
-pub(crate) fn close(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn close(this: &CppInterface, _: &CallContext) -> WebIdlResult<()> {
     steps(this, ConnectionSteps::Close);
     Ok(())
 }

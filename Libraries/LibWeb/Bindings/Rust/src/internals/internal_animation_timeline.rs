@@ -67,12 +67,12 @@ impl InternalAnimationTimeline {
             .set_internal_time(time, for_observation, &keep_alive, perform_host_effect);
     }
 
-    pub(crate) fn set_time(&self, _: &mut CallContext, time: Option<f64>) -> WebIdlResult<()> {
+    pub(crate) fn set_time(&self, _: &CallContext, time: Option<f64>) -> WebIdlResult<()> {
         self.set_internal_time(time, false);
         Ok(())
     }
 
-    pub(crate) fn set_time_for_observation(&self, _: &mut CallContext, time: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_time_for_observation(&self, _: &CallContext, time: f64) -> WebIdlResult<()> {
         self.set_internal_time(Some(time), true);
         Ok(())
     }

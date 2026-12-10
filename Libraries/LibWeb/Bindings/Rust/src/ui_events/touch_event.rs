@@ -120,7 +120,7 @@ impl TouchEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: TouchEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -218,31 +218,31 @@ impl TouchEvent {
         self.changed_touches.set(changed_touches);
     }
 
-    pub(crate) fn touches(&self, _: &mut CallContext) -> WebIdlResult<Ref<TouchList>> {
+    pub(crate) fn touches(&self, _: &CallContext) -> WebIdlResult<Ref<TouchList>> {
         Ok(self.touches.get())
     }
 
-    pub(crate) fn target_touches(&self, _: &mut CallContext) -> WebIdlResult<Ref<TouchList>> {
+    pub(crate) fn target_touches(&self, _: &CallContext) -> WebIdlResult<Ref<TouchList>> {
         Ok(self.target_touches.get())
     }
 
-    pub(crate) fn changed_touches(&self, _: &mut CallContext) -> WebIdlResult<Ref<TouchList>> {
+    pub(crate) fn changed_touches(&self, _: &CallContext) -> WebIdlResult<Ref<TouchList>> {
         Ok(self.changed_touches.get())
     }
 
-    pub(crate) fn alt_key(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn alt_key(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.modifiers.alt_key)
     }
 
-    pub(crate) fn meta_key(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn meta_key(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.modifiers.meta_key)
     }
 
-    pub(crate) fn ctrl_key(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn ctrl_key(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.modifiers.ctrl_key)
     }
 
-    pub(crate) fn shift_key(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn shift_key(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.modifiers.shift_key)
     }
 }

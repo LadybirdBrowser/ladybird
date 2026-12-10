@@ -36,7 +36,7 @@ impl PerformanceNavigation {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigation-type
-    pub(crate) fn r#type(&self, cx: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn r#type(&self, cx: &CallContext) -> WebIdlResult<u16> {
         // This attribute must return the type of the last non-redirect navigation. It must have one of the following
         // navigation type values.
         let Some(entry) = self.navigation_timing_entry() else {
@@ -51,7 +51,7 @@ impl PerformanceNavigation {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigation-redirectcount
-    pub(crate) fn redirect_count(&self, cx: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn redirect_count(&self, cx: &CallContext) -> WebIdlResult<u16> {
         // This attribute must return the number of redirects since the last non-redirect navigation. If there is no
         // redirect or there is any redirect that is not from the same origin as the destination document, this attribute
         // must return zero.

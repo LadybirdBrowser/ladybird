@@ -55,7 +55,7 @@ fn is_document_type_or_attr(node: &DomNode) -> bool {
 }
 
 /// https://dom.spec.whatwg.org/#dom-staticrange-staticrange
-pub(crate) fn construct(_: &mut CallContext, init: StaticRangeInit) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(_: &CallContext, init: StaticRangeInit) -> WebIdlResult<ConstructedCppCell> {
     let start_container = node_of(init.start_container);
     let end_container = node_of(init.end_container);
 

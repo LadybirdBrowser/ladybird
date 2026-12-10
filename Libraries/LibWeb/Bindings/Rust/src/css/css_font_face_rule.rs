@@ -45,7 +45,7 @@ impl CSSFontFaceRule {
     }
 
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfacerule-style
-    pub(crate) fn style(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSFontFaceDescriptors>> {
+    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSFontFaceDescriptors>> {
         Ok(self.rule.declarations_object(cx))
     }
 

@@ -100,12 +100,12 @@ impl Wrappable for PerformanceServerTiming {}
 
 impl PerformanceServerTiming {
     // https://w3c.github.io/server-timing/#dom-performanceservertiming-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from_utf8(&self.metric_name))
     }
 
     // https://w3c.github.io/server-timing/#dom-performanceservertiming-duration
-    pub(crate) fn duration(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn duration(&self, _: &CallContext) -> WebIdlResult<f64> {
         // 1. If this’s params["dur"] does not exist, return 0.
         let Some(dur_param) = self.params.get("dur") else {
             return Ok(0.0);
@@ -120,7 +120,7 @@ impl PerformanceServerTiming {
     }
 
     // https://w3c.github.io/server-timing/#dom-performanceservertiming-description
-    pub(crate) fn description(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn description(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The description getter steps are to return this’s params["desc"] if it exists, otherwise the empty string.
         Ok(Utf16String::from_utf8(
             self.params.get("desc").map_or("", String::as_str),

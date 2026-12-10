@@ -79,7 +79,7 @@ impl RTCTrackEvent {
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-constructor
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: RTCTrackEventInit<'_>,
     ) -> WebIdlResult<Ref<RTCTrackEvent>> {
@@ -104,24 +104,24 @@ impl RTCTrackEvent {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-receiver
-    pub(crate) fn receiver(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn receiver(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.receiver))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-track
-    pub(crate) fn track(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn track(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.track))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-streams
-    pub(crate) fn streams<'vm>(&self, cx: &mut CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<MediaStream>>> {
+    pub(crate) fn streams<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<MediaStream>>> {
         let streams = MarkedVec::with_capacity(cx.vm(), self.streams.len());
         streams.extend_from_slice(&self.streams);
         Ok(streams)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-transceiver
-    pub(crate) fn transceiver(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn transceiver(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.transceiver))
     }
 }

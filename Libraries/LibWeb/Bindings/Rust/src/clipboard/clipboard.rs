@@ -445,7 +445,7 @@ impl Clipboard {
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-read
     pub(crate) fn read(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         formats: ClipboardUnsanitizedFormats,
     ) -> WebIdlResult<()> {
@@ -504,7 +504,7 @@ impl Clipboard {
     }
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-readtext
-    pub(crate) fn read_text(&self, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn read_text(&self, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
         let vm = cx.vm();
         let realm = cx.realm();
 
@@ -549,7 +549,7 @@ impl Clipboard {
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-write
     pub(crate) fn write(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         data: MarkedVec<'_, Ref<ClipboardItem>>,
     ) -> WebIdlResult<()> {
@@ -591,12 +591,7 @@ impl Clipboard {
     }
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-writetext
-    pub(crate) fn write_text(
-        &self,
-        cx: &mut CallContext,
-        promise: StoredPromise,
-        data: Utf16String,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn write_text(&self, cx: &CallContext, promise: StoredPromise, data: Utf16String) -> WebIdlResult<()> {
         let vm = cx.vm();
         let realm = cx.realm();
 

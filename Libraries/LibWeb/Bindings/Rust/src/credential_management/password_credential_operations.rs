@@ -19,7 +19,7 @@ use crate::xhr::form_data::{FormData, FormDataEntryValue};
 
 /// https://w3c.github.io/webappsec-credential-management/#abstract-opdef-create-a-passwordcredential-from-an-htmlformelement
 pub(crate) fn create_password_credential_from_form(
-    cx: &mut CallContext,
+    cx: &CallContext,
     form: CppHTMLFormElement,
     origin: Origin,
 ) -> WebIdlResult<Ref<PasswordCredential>> {
@@ -63,7 +63,7 @@ pub(crate) fn create_password_credential_from_form(
             continue;
         }
 
-        let string_value_of = |cx: &mut CallContext| -> WebIdlResult<Option<UsvString>> {
+        let string_value_of = |cx: &CallContext| -> WebIdlResult<Option<UsvString>> {
             Ok(match form_data.get(cx, name.clone())? {
                 Some(FormDataEntryValue::USVString(value)) => Some(value),
                 _ => None,

@@ -49,7 +49,7 @@ impl CSSLayerBlockRule {
     }
 
     // https://drafts.csswg.org/css-cascade-5/#dom-csslayerblockrule-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.layer_name())
     }
 

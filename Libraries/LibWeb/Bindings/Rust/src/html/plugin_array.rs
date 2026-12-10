@@ -32,13 +32,13 @@ impl Wrappable for PluginArray {
 
 impl PluginArray {
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-pluginarray-refresh
-    pub(crate) fn refresh(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn refresh(&self, _: &CallContext) -> WebIdlResult<()> {
         // The PluginArray interface's refresh() method steps are to do nothing.
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewing-support:support-named-properties
-    pub(crate) fn supported_property_names(&self, _: &mut CallContext) -> Vec<Utf16String> {
+    pub(crate) fn supported_property_names(&self, _: &CallContext) -> Vec<Utf16String> {
         // The PluginArray interface supports named properties. If the user agent's PDF viewer supported is true, then
         // they are the PDF viewer plugin names. Otherwise, they are the empty list.
         if !self.window.pdf_viewer_supported() {
@@ -51,7 +51,7 @@ impl PluginArray {
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-pluginarray-length
-    pub(crate) fn length(&self, cx: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, cx: &CallContext) -> WebIdlResult<u32> {
         // The PluginArray interface's length getter steps are to return this's relevant global object's PDF viewer
         // plugin objects's size.
         Ok(with_pdf_viewer_plugin_objects(cx.vm(), &self.window, |plugins| {
@@ -60,7 +60,7 @@ impl PluginArray {
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-pluginarray-item
-    pub(crate) fn item(&self, cx: &mut CallContext, index: u32) -> WebIdlResult<Option<Ref<Plugin>>> {
+    pub(crate) fn item(&self, cx: &CallContext, index: u32) -> WebIdlResult<Option<Ref<Plugin>>> {
         // 1. Let plugins be this's relevant global object's PDF viewer plugin objects.
         // 2. If index < plugins's size, then return plugins[index].
         // 3. Return null.
@@ -70,7 +70,7 @@ impl PluginArray {
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-pluginarray-nameditem
-    pub(crate) fn named_item(&self, cx: &mut CallContext, name: Utf16String) -> WebIdlResult<Option<Ref<Plugin>>> {
+    pub(crate) fn named_item(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<Option<Ref<Plugin>>> {
         // 1. For each Plugin plugin of this's relevant global object's PDF viewer plugin objects: if plugin's name is
         //    name, then return plugin.
         // 2. Return null.

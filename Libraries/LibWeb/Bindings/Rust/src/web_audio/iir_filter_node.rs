@@ -68,7 +68,7 @@ const MAX_COEFFICIENT_COUNT: usize = 20;
 
 impl IIRFilterNode {
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: &IIRFilterOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -149,7 +149,7 @@ impl IIRFilterNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-iirfilternode-iirfilternode
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: IIRFilterOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -159,7 +159,7 @@ impl IIRFilterNode {
     // https://webaudio.github.io/web-audio-api/#dom-iirfilternode-getfrequencyresponse
     pub(crate) fn get_frequency_response(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         frequency_hz: Gc<TypedArrayBase>,
         mag_response: Gc<TypedArrayBase>,
         phase_response: Gc<TypedArrayBase>,

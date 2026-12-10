@@ -175,32 +175,32 @@ impl VideoTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.id())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-kind
-    pub(crate) fn kind(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.kind())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-label
-    pub(crate) fn label(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.label())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-language
-    pub(crate) fn language(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn language(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.language())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-selected
-    pub(crate) fn selected(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn selected(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.selected.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-videotrack-selected
-    pub(crate) fn set_selected(&self, cx: &mut CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_selected(&self, cx: &CallContext, value: bool) -> WebIdlResult<()> {
         self.set_selected_value(cx.vm(), value);
         Ok(())
     }

@@ -35,7 +35,7 @@ impl Wrappable for TextEncoderStream {}
 )]
 impl TextEncoderStream {
     // https://encoding.spec.whatwg.org/#dom-textencoderstream
-    pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Self> {
         // 1. Set this's encoder to an instance of the UTF-8 encoder.
         let encoder = Encoder {
             leading_surrogate: Cell::new(None),
@@ -54,19 +54,19 @@ impl TextEncoderStream {
     }
 
     // https://encoding.spec.whatwg.org/#dom-textencoder-encoding
-    pub(crate) fn encoding(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn encoding(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The encoding getter steps are to return "utf-8".
         Ok(Utf16String::from_ascii(b"utf-8"))
     }
 
     // https://streams.spec.whatwg.org/#dom-generictransformstream-readable
-    pub(crate) fn readable(&self, _: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn readable(&self, _: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
         // The readable getter steps are to return this's transform.[[readable]].
         Ok(self.transform.readable_stream())
     }
 
     // https://streams.spec.whatwg.org/#dom-generictransformstream-writable
-    pub(crate) fn writable(&self, _: &mut CallContext) -> WebIdlResult<Ref<WritableStream>> {
+    pub(crate) fn writable(&self, _: &CallContext) -> WebIdlResult<Ref<WritableStream>> {
         // The writable getter steps are to return this's transform.[[writable]].
         Ok(self.transform.writable_stream())
     }

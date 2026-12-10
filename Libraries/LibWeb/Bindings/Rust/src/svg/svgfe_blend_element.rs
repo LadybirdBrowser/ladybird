@@ -36,16 +36,16 @@ static MODE_KEYWORDS: [Keyword; 16] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-in1
-pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-in2
-pub(crate) fn in2(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in2", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-mode
-pub(crate) fn mode(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn mode(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(this, "mode", &MODE_KEYWORDS, 1))
 }

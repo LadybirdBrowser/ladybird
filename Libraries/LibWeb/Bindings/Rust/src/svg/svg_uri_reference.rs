@@ -36,6 +36,6 @@ pub(crate) fn href_of(this: &DomNode, supports_xlink_href: SupportsXLinkHref) ->
 
 /// The href IDL attribute of an element that supports the deprecated ‘xlink:href’ attribute.
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGURIReference__href
-pub(crate) fn href(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn href(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     href_of(this, SupportsXLinkHref::Yes)
 }

@@ -103,7 +103,7 @@ impl CSSContainerRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-containername
-    pub(crate) fn container_name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn container_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The containerName attribute, on getting, must return a value as follows:
 
         // 1. Let conditions be the result of getting the conditions attribute.
@@ -120,7 +120,7 @@ impl CSSContainerRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-containerquery
-    pub(crate) fn container_query(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn container_query(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The containerQuery attribute, on getting, must return a value as follows:
 
         // 1. Let conditions be the result of getting the conditions attribute.
@@ -137,7 +137,7 @@ impl CSSContainerRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-conditions
-    pub(crate) fn conditions(&self, _: &mut CallContext) -> WebIdlResult<Vec<CSSContainerCondition>> {
+    pub(crate) fn conditions(&self, _: &CallContext) -> WebIdlResult<Vec<CSSContainerCondition>> {
         // The conditions attribute, on getting, must return a value as follows:
 
         // 1. Let result be an empty list.

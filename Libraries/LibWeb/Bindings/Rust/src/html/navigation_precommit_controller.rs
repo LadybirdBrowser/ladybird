@@ -38,7 +38,7 @@ impl NavigationPrecommitController {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationprecommitcontroller-redirect
     pub(crate) fn redirect(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         url: UsvString,
         options: NavigationNavigateOptions,
     ) -> WebIdlResult<()> {
@@ -126,7 +126,7 @@ impl NavigationPrecommitController {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationprecommitcontroller-addhandler
-    pub(crate) fn add_handler(&self, cx: &mut CallContext, handler: PromiseCallbackFunction) -> WebIdlResult<()> {
+    pub(crate) fn add_handler(&self, cx: &CallContext, handler: PromiseCallbackFunction) -> WebIdlResult<()> {
         let event = self.event;
 
         // 1. Assert: this's event's interception state is not "none".

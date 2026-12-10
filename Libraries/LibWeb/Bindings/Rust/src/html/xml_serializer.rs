@@ -23,13 +23,13 @@ impl Wrappable for XMLSerializer {}
 
 impl XMLSerializer {
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-constructor
-    pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
         // The new XMLSerializer() constructor steps are to do nothing.
         Ok(allocate(cx.vm(), |_| Self {}))
     }
 
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-serializetostring
-    pub(crate) fn serialize_to_string(&self, _: &mut CallContext, root: CppInterface) -> WebIdlResult<Utf16String> {
+    pub(crate) fn serialize_to_string(&self, _: &CallContext, root: CppInterface) -> WebIdlResult<Utf16String> {
         let root = DomNode::of_wrapper(&root.wrapper(), NodeClassId::Node).expect("the root is a node");
 
         // The serializeToString(root) method steps are:

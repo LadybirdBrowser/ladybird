@@ -13,6 +13,6 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_number::SVGAnimatedNumber;
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGeometryElement__pathLength
-pub(crate) fn path_length(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn path_length(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "pathLength", 0.0, None))
 }

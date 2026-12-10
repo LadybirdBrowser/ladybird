@@ -31,11 +31,11 @@ impl TouchList {
         &self.touches
     }
 
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(u32::try_from(self.touches.len()).unwrap_or(u32::MAX))
     }
 
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Option<Ref<Touch>>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<Touch>>> {
         Ok(usize::try_from(index)
             .ok()
             .and_then(|index| self.touches.get(index))

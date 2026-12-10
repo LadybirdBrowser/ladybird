@@ -436,7 +436,7 @@ impl Navigation {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-entries
     pub(crate) fn entries<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<NavigationHistoryEntry>>> {
         // The entries() method steps are:
         let entries = MarkedVec::new(cx.vm());
@@ -471,7 +471,7 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-currententry
-    pub(crate) fn current_entry(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<NavigationHistoryEntry>>> {
+    pub(crate) fn current_entry(&self, _: &CallContext) -> WebIdlResult<Option<Ref<NavigationHistoryEntry>>> {
         // The currentEntry getter steps are to return the current entry of self.
         Ok(self.current_entry_of())
     }
@@ -479,7 +479,7 @@ impl Navigation {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-updatecurrententry
     pub(crate) fn update_current_entry(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         options: NavigationUpdateCurrentEntryOptions,
     ) -> WebIdlResult<()> {
         // The updateCurrentEntry(options) method steps are:
@@ -541,19 +541,19 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-transition
-    pub(crate) fn transition(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<NavigationTransition>>> {
+    pub(crate) fn transition(&self, _: &CallContext) -> WebIdlResult<Option<Ref<NavigationTransition>>> {
         // The transition getter steps are to return this's transition.
         Ok(self.transition.get())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-activation
-    pub(crate) fn activation(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<NavigationActivation>>> {
+    pub(crate) fn activation(&self, _: &CallContext) -> WebIdlResult<Option<Ref<NavigationActivation>>> {
         // The activation getter steps are to return this's activation.
         Ok(self.activation.get())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-cangoback
-    pub(crate) fn can_go_back(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn can_go_back(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The canGoBack getter steps are:
 
         // 1. If this has entries and events disabled, then return false.
@@ -570,7 +570,7 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-cangoforward
-    pub(crate) fn can_go_forward(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn can_go_forward(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The canGoForward getter steps are:
 
         // 1. If this has entries and events disabled, then return false.
@@ -589,7 +589,7 @@ impl Navigation {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-navigate
     pub(crate) fn navigate(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         url: UsvString,
         options: NavigationNavigateOptions,
     ) -> WebIdlResult<NavigationResult> {
@@ -704,11 +704,7 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-reload
-    pub(crate) fn reload(
-        &self,
-        cx: &mut CallContext,
-        options: NavigationReloadOptions,
-    ) -> WebIdlResult<NavigationResult> {
+    pub(crate) fn reload(&self, cx: &CallContext, options: NavigationReloadOptions) -> WebIdlResult<NavigationResult> {
         let vm = cx.vm();
 
         // The reload(options) method steps are:
@@ -775,7 +771,7 @@ impl Navigation {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-traverseto
     pub(crate) fn traverse_to(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         key: Utf16String,
         options: NavigationOptions,
     ) -> WebIdlResult<NavigationResult> {
@@ -814,7 +810,7 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-back
-    pub(crate) fn back(&self, cx: &mut CallContext, options: NavigationOptions) -> WebIdlResult<NavigationResult> {
+    pub(crate) fn back(&self, cx: &CallContext, options: NavigationOptions) -> WebIdlResult<NavigationResult> {
         // The back(options) method steps are:
 
         // 1. If this's current entry index is −1 or 0, then return an early error result for an "InvalidStateError" DOMException.
@@ -840,7 +836,7 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-forward
-    pub(crate) fn forward(&self, cx: &mut CallContext, options: NavigationOptions) -> WebIdlResult<NavigationResult> {
+    pub(crate) fn forward(&self, cx: &CallContext, options: NavigationOptions) -> WebIdlResult<NavigationResult> {
         // The forward(options) method steps are:
 
         // 1. If this's current entry index is −1 or is equal to this's entry list's size − 1,

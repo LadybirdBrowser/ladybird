@@ -14,7 +14,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://dom.spec.whatwg.org/#dom-processinginstruction-target
-pub(crate) fn target(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn target(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live processing instruction, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::processing_instruction_target(this.cell()) }.into())
 }

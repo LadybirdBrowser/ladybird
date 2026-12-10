@@ -193,7 +193,7 @@ fn for_each_line(string: &str, last_was_cr: &mut bool, mut callback: impl FnMut(
 impl EventSource {
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         url: UsvString,
         event_source_init_dict: EventSourceInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -377,18 +377,18 @@ impl EventSource {
     }
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource-url
-    pub(crate) fn url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         let url = self.url.get().expect("The constructor sets the URL");
         Ok(UsvString::from_utf8(url.serialize(ExcludeFragment::No)))
     }
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource-withcredentials
-    pub(crate) fn with_credentials(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn with_credentials(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.with_credentials.get())
     }
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource-readystate
-    pub(crate) fn ready_state(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn ready_state(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.ready_state.get() as u16)
     }
 
@@ -412,7 +412,7 @@ impl EventSource {
     }
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource-close
-    pub(crate) fn close(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
         // The close() method must abort any instances of the fetch algorithm started for this EventSource object, and must
         // set the readyState attribute to CLOSED.
         self.abort_the_fetch();

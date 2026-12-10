@@ -65,12 +65,12 @@ impl CSSStyleRule {
     }
 
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-selectortext
-    pub(crate) fn selector_text(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn selector_text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.serialized_selector_text())
     }
 
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-selectortext
-    pub(crate) fn set_selector_text(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_selector_text(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         self.replace_selectors(&value);
         Ok(())
     }
@@ -93,12 +93,12 @@ impl CSSStyleRule {
     }
 
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-style
-    pub(crate) fn style(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSStyleProperties>> {
+    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSStyleProperties>> {
         Ok(self.rule().declarations_object(cx))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssstylerule-stylemap
-    pub(crate) fn style_map(&self, cx: &mut CallContext) -> WebIdlResult<Ref<StylePropertyMap>> {
+    pub(crate) fn style_map(&self, cx: &CallContext) -> WebIdlResult<Ref<StylePropertyMap>> {
         if let Some(style_map) = *self.style_map.borrow() {
             return Ok(style_map);
         }

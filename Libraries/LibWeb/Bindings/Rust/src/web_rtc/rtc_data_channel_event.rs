@@ -63,7 +63,7 @@ impl RTCDataChannelEvent {
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcdatachannelevent-constructor
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: RTCDataChannelEventInit,
     ) -> WebIdlResult<Ref<RTCDataChannelEvent>> {
@@ -75,7 +75,7 @@ impl RTCDataChannelEvent {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannelevent-channel
-    pub(crate) fn channel(&self, _: &mut CallContext) -> WebIdlResult<Ref<RTCDataChannel>> {
+    pub(crate) fn channel(&self, _: &CallContext) -> WebIdlResult<Ref<RTCDataChannel>> {
         Ok(self.channel)
     }
 }

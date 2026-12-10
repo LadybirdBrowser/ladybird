@@ -14,7 +14,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-legend-form
-pub(crate) fn form(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn form(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live legend element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::legend_element_form(this.cell()) }.map(node_of))
 }

@@ -44,7 +44,7 @@ impl Wrappable for PageSwapEvent {
 
 impl PageSwapEvent {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: PageSwapEventInit,
     ) -> WebIdlResult<Ref<PageSwapEvent>> {
@@ -70,12 +70,12 @@ impl PageSwapEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#dom-pageswapevent-activation
-    pub(crate) fn activation(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<NavigationActivation>>> {
+    pub(crate) fn activation(&self, _: &CallContext) -> WebIdlResult<Option<Ref<NavigationActivation>>> {
         Ok(self.activation)
     }
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#dom-pageswapevent-viewtransition
-    pub(crate) fn view_transition(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn view_transition(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self
             .view_transition
             .as_ref()

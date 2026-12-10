@@ -56,22 +56,22 @@ impl SpeechSynthesis {
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-pending
-    pub(crate) fn pending(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pending(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.pending)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-speaking
-    pub(crate) fn speaking(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn speaking(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.speaking)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-paused
-    pub(crate) fn paused(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn paused(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.paused)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-cancel
-    pub(crate) fn cancel(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn cancel(&self, _: &CallContext) -> WebIdlResult<()> {
         ak::warnln!("FIXME: Implement SpeechSynthesis::cancel()");
         Ok(())
     }
@@ -79,7 +79,7 @@ impl SpeechSynthesis {
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-getvoices
     pub(crate) fn get_voices<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<SpeechSynthesisVoice>>> {
         // FIXME: Populate voices with available synthesis voices.
         let voices = MarkedVec::new(cx.vm());

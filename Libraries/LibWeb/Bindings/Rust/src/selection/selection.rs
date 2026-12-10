@@ -160,37 +160,37 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-anchornode
-    pub(crate) fn anchor_node(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn anchor_node(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.anchor().map(|(node, _)| node_to_js(cx, node)))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-anchoroffset
-    pub(crate) fn anchor_offset(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn anchor_offset(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.anchor().map_or(0, |(_, offset)| offset))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-focusnode
-    pub(crate) fn focus_node(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn focus_node(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.focus().map(|(node, _)| node_to_js(cx, node)))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-focusoffset
-    pub(crate) fn focus_offset(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn focus_offset(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.focus().map_or(0, |(_, offset)| offset))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-iscollapsed
-    pub(crate) fn is_collapsed(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_collapsed(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.is_collapsed_steps())
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-rangecount
-    pub(crate) fn range_count(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn range_count(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(u32::from(!self.core.is_empty()))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         let Some(range) = self.range_cell() else {
             return Ok(Utf16String::from_utf8("None"));
         };
@@ -202,7 +202,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-direction
-    pub(crate) fn direction(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn direction(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from_utf8(
             match (self.core.is_empty(), self.core.direction()) {
                 (true, _) | (false, SelectionDirection::Directionless) => "none",
@@ -213,7 +213,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-getrangeat
-    pub(crate) fn get_range_at(&self, cx: &mut CallContext, index: u32) -> WebIdlResult<CppInterface> {
+    pub(crate) fn get_range_at(&self, cx: &CallContext, index: u32) -> WebIdlResult<CppInterface> {
         // The method must throw an IndexSizeError exception if index is not 0, or if this is empty or either focus or
         // anchor is not in the document tree.
         // SAFETY: The selection is live, and the bindings run on the main thread.
@@ -236,7 +236,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-addrange
-    pub(crate) fn add_range(this: &Ref<Self>, _: &mut CallContext, range: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn add_range(this: &Ref<Self>, _: &CallContext, range: CppInterface) -> WebIdlResult<()> {
         let range = DomRange::of_wrapper(&range.wrapper(), RangeInterface::Range)
             .expect("the bindings converted the value to a Range");
         // SAFETY: The selection and the range are live, and the bindings run on the main thread.
@@ -245,7 +245,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-removerange
-    pub(crate) fn remove_range(this: &Ref<Self>, _: &mut CallContext, range: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn remove_range(this: &Ref<Self>, _: &CallContext, range: CppInterface) -> WebIdlResult<()> {
         let range = DomRange::of_wrapper(&range.wrapper(), RangeInterface::Range)
             .expect("the bindings converted the value to a Range");
         // SAFETY: The selection and the range are live, and the bindings run on the main thread.
@@ -264,13 +264,13 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-removeallranges
-    pub(crate) fn remove_all_ranges(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn remove_all_ranges(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<()> {
         this.remove_all_ranges_steps();
         Ok(())
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-empty
-    pub(crate) fn empty(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn empty(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<()> {
         // The method must be an alias, and behave identically, to removeAllRanges().
         this.remove_all_ranges_steps();
         Ok(())
@@ -284,7 +284,7 @@ impl Selection {
     // https://w3c.github.io/selection-api/#dom-selection-collapse
     pub(crate) fn collapse(
         this: &Ref<Self>,
-        _: &mut CallContext,
+        _: &CallContext,
         node: Option<CppInterface>,
         offset: u32,
     ) -> WebIdlResult<()> {
@@ -295,7 +295,7 @@ impl Selection {
     // https://w3c.github.io/selection-api/#dom-selection-setposition
     pub(crate) fn set_position(
         this: &Ref<Self>,
-        _: &mut CallContext,
+        _: &CallContext,
         node: Option<CppInterface>,
         offset: u32,
     ) -> WebIdlResult<()> {
@@ -310,17 +310,17 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-collapsetostart
-    pub(crate) fn collapse_to_start(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn collapse_to_start(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<()> {
         into_webidl(this.collapse_to_steps(true))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-collapsetoend
-    pub(crate) fn collapse_to_end(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn collapse_to_end(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<()> {
         into_webidl(this.collapse_to_steps(false))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-extend
-    pub(crate) fn extend(this: &Ref<Self>, _: &mut CallContext, node: CppInterface, offset: u32) -> WebIdlResult<()> {
+    pub(crate) fn extend(this: &Ref<Self>, _: &CallContext, node: CppInterface, offset: u32) -> WebIdlResult<()> {
         let node = node_of(node);
         // SAFETY: The selection and the node are live, and the bindings run on the main thread.
         into_webidl(unsafe { selection_core::extend(&this.core, node.cell(), offset) })
@@ -329,7 +329,7 @@ impl Selection {
     // https://w3c.github.io/selection-api/#dom-selection-setbaseandextent
     pub(crate) fn set_base_and_extent(
         this: &Ref<Self>,
-        _: &mut CallContext,
+        _: &CallContext,
         anchor_node: CppInterface,
         anchor_offset: u32,
         focus_node: CppInterface,
@@ -347,7 +347,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-selectallchildren
-    pub(crate) fn select_all_children(this: &Ref<Self>, _: &mut CallContext, node: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn select_all_children(this: &Ref<Self>, _: &CallContext, node: CppInterface) -> WebIdlResult<()> {
         let node = node_of(node);
         // SAFETY: The selection and the node are live, and the bindings run on the main thread.
         into_webidl(unsafe { selection_core::select_all_children(&this.core, node.cell()) })
@@ -356,7 +356,7 @@ impl Selection {
     // https://w3c.github.io/selection-api/#dom-selection-modify
     pub(crate) fn modify(
         this: &Ref<Self>,
-        _: &mut CallContext,
+        _: &CallContext,
         alter: Option<Utf16String>,
         direction: Option<Utf16String>,
         granularity: Option<Utf16String>,
@@ -413,7 +413,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-deletefromdocument
-    pub(crate) fn delete_from_document(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn delete_from_document(&self, cx: &CallContext) -> WebIdlResult<()> {
         // The method must invoke deleteContents() on this's range if this is not empty.
         // Otherwise the method must do nothing.
         let Some(range) = self.range_cell() else {
@@ -427,7 +427,7 @@ impl Selection {
     // https://w3c.github.io/selection-api/#dom-selection-containsnode
     pub(crate) fn contains_node(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         node: CppInterface,
         allow_partial_containment: bool,
     ) -> WebIdlResult<bool> {
@@ -463,7 +463,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-stringifier
-    pub(crate) fn to_string(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.stringify())
     }
 }

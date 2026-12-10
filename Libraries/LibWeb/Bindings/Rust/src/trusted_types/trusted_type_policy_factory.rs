@@ -78,7 +78,7 @@ impl TrustedTypePolicyFactory {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-getattributetype
     pub(crate) fn get_attribute_type(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         tag_name: Utf16String,
         attribute: Utf16String,
         element_ns: Option<Utf16String>,
@@ -121,7 +121,7 @@ impl TrustedTypePolicyFactory {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-getpropertytype
     pub(crate) fn get_property_type(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         tag_name: Utf16String,
         property: Utf16String,
         element_ns: Option<Utf16String>,
@@ -179,7 +179,7 @@ impl TrustedTypePolicyFactory {
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-createpolicy
     pub(crate) fn create_policy(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         policy_name: Utf16String,
         policy_options: TrustedTypePolicyOptions,
     ) -> WebIdlResult<Ref<TrustedTypePolicy>> {
@@ -210,7 +210,7 @@ impl TrustedTypePolicyFactory {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyhtml
-    pub(crate) fn empty_html(&self, cx: &mut CallContext) -> WebIdlResult<Ref<TrustedHTML>> {
+    pub(crate) fn empty_html(&self, cx: &CallContext) -> WebIdlResult<Ref<TrustedHTML>> {
         if let Some(empty_html) = self.empty_html.get() {
             return Ok(empty_html);
         }
@@ -220,7 +220,7 @@ impl TrustedTypePolicyFactory {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyscript
-    pub(crate) fn empty_script(&self, cx: &mut CallContext) -> WebIdlResult<Ref<TrustedScript>> {
+    pub(crate) fn empty_script(&self, cx: &CallContext) -> WebIdlResult<Ref<TrustedScript>> {
         if let Some(empty_script) = self.empty_script.get() {
             return Ok(empty_script);
         }
@@ -230,7 +230,7 @@ impl TrustedTypePolicyFactory {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-defaultpolicy
-    pub(crate) fn default_policy(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<TrustedTypePolicy>>> {
+    pub(crate) fn default_policy(&self, _: &CallContext) -> WebIdlResult<Option<Ref<TrustedTypePolicy>>> {
         Ok(self.default_policy.get())
     }
 

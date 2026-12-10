@@ -44,7 +44,7 @@ impl Wrappable for SpeechRecognitionEvent {
 )]
 impl SpeechRecognitionEvent {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: SpeechRecognitionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -69,12 +69,12 @@ impl SpeechRecognitionEvent {
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionevent-resultindex
-    pub(crate) fn result_index(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn result_index(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.result_index)
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionevent-results
-    pub(crate) fn results(&self, _: &mut CallContext) -> WebIdlResult<Ref<SpeechRecognitionResultList>> {
+    pub(crate) fn results(&self, _: &CallContext) -> WebIdlResult<Ref<SpeechRecognitionResultList>> {
         Ok(self.results)
     }
 }

@@ -13,27 +13,27 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-loop
-pub(crate) fn r#loop(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
+pub(crate) fn r#loop(this: &DomNode, _: &CallContext) -> WebIdlResult<i32> {
     // SAFETY: The node is a live marquee element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::marquee_loop(this.cell()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-loop
-pub(crate) fn set_loop(this: &DomNode, _: &mut CallContext, value: i32) -> WebIdlResult<()> {
+pub(crate) fn set_loop(this: &DomNode, _: &CallContext, value: i32) -> WebIdlResult<()> {
     // SAFETY: The node is a live marquee element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_marquee_loop(this.cell(), value) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-start
-pub(crate) fn start(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn start(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     // SAFETY: The node is a live marquee element, and the bindings run on the main thread.
     unsafe { dom_bindings::turn_marquee_on_or_off(this.cell(), true) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-stop
-pub(crate) fn stop(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn stop(this: &DomNode, _: &CallContext) -> WebIdlResult<()> {
     // SAFETY: The node is a live marquee element, and the bindings run on the main thread.
     unsafe { dom_bindings::turn_marquee_on_or_off(this.cell(), false) };
     Ok(())

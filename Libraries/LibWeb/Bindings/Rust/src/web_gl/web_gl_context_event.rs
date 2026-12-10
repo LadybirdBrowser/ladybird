@@ -59,7 +59,7 @@ impl WebGLContextEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init: WebGLContextEventInit,
     ) -> WebIdlResult<Ref<WebGLContextEvent>> {
@@ -70,7 +70,7 @@ impl WebGLContextEvent {
         &self.event
     }
 
-    pub(crate) fn status_message(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn status_message(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.status_message.clone())
     }
 }

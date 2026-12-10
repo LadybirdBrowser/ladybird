@@ -66,7 +66,7 @@ impl PopStateEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: PopStateEventInit,
     ) -> WebIdlResult<Ref<PopStateEvent>> {
@@ -88,7 +88,7 @@ impl PopStateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-popstateevent-hasuavisualtransition
-    pub(crate) fn has_ua_visual_transition(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn has_ua_visual_transition(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.has_ua_visual_transition)
     }
 }

@@ -51,7 +51,7 @@ impl CSSMathValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathvalue-operator
-    pub(crate) fn operator(&self, _: &mut CallContext) -> WebIdlResult<CSSMathOperator> {
+    pub(crate) fn operator(&self, _: &CallContext) -> WebIdlResult<CSSMathOperator> {
         Ok(self.operator)
     }
 }

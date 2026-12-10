@@ -80,7 +80,7 @@ fn zeroed_float_vector(vm: &Vm, size: usize) -> WebIdlResult<Vec<f32>> {
 
 impl PeriodicWave {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         _context: AnyBaseAudioContext,
         options: PeriodicWaveOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -88,7 +88,7 @@ impl PeriodicWave {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-periodicwave-periodicwave
-    pub(crate) fn create(cx: &mut CallContext, options: PeriodicWaveOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn create(cx: &CallContext, options: PeriodicWaveOptions) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
 
         // 1. Let p be a new PeriodicWave object. Let [[real]] and [[imag]] be two internal slots of type Float32Array, and let [[normalize]] be an internal slot.

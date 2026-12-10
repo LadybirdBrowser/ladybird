@@ -175,7 +175,7 @@ impl URLPattern {
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-urlpattern
     pub(crate) fn construct_with_base_url(
-        _: &mut CallContext,
+        _: &CallContext,
         input: URLPatternInput,
         base_url: UsvString,
         options: URLPatternOptions,
@@ -185,11 +185,7 @@ impl URLPattern {
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-urlpattern-input-options
-    pub(crate) fn construct(
-        _: &mut CallContext,
-        input: URLPatternInput,
-        options: URLPatternOptions,
-    ) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext, input: URLPatternInput, options: URLPatternOptions) -> WebIdlResult<Self> {
         // 1. Run initialize given this, input, null, and options.
         Self::initialize(input, None, &options)
     }
@@ -208,7 +204,7 @@ impl URLPattern {
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-test
     pub(crate) fn test(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         input: URLPatternInput,
         base_url: Option<UsvString>,
     ) -> WebIdlResult<bool> {
@@ -223,7 +219,7 @@ impl URLPattern {
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-exec
     pub(crate) fn exec(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         input: URLPatternInput,
         base_url: Option<UsvString>,
     ) -> WebIdlResult<Option<URLPatternResult>> {
@@ -232,55 +228,55 @@ impl URLPattern {
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-protocol
-    pub(crate) fn protocol(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn protocol(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's protocol component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.protocol_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-username
-    pub(crate) fn username(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn username(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's username component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.username_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-password
-    pub(crate) fn password(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn password(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's password component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.password_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-hostname
-    pub(crate) fn hostname(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hostname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's hostname component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.hostname_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-port
-    pub(crate) fn port(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn port(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's port component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.port_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-pathname
-    pub(crate) fn pathname(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn pathname(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's pathname component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.pathname_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-search
-    pub(crate) fn search(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn search(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's search component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.search_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-hash
-    pub(crate) fn hash(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn hash(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // 1. Return this's associated URL pattern's hash component's pattern string.
         Ok(UsvString::from_utf8(&self.pattern.hash_component().pattern_string))
     }
 
     // https://urlpattern.spec.whatwg.org/#dom-urlpattern-hasregexpgroups
-    pub(crate) fn has_reg_exp_groups(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn has_reg_exp_groups(&self, _: &CallContext) -> WebIdlResult<bool> {
         // 1. If this's associated URL pattern's has regexp groups, then return true.
         // 2. Return false.
         Ok(self.pattern.has_regexp_groups())

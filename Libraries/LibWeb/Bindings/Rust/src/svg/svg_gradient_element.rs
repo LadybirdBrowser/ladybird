@@ -27,7 +27,7 @@ static SPREAD_METHOD_KEYWORDS: [Keyword; 3] = [
 ];
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__gradientUnits
-pub(crate) fn gradient_units(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn gradient_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "gradientUnits",
@@ -37,7 +37,7 @@ pub(crate) fn gradient_units(this: &DomNode, _: &mut CallContext) -> WebIdlResul
 }
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__spreadMethod
-pub(crate) fn spread_method(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn spread_method(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "spreadMethod",
@@ -47,7 +47,7 @@ pub(crate) fn spread_method(this: &DomNode, _: &mut CallContext) -> WebIdlResult
 }
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__gradientTransform
-pub(crate) fn gradient_transform(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
+pub(crate) fn gradient_transform(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedTransformList>> {
     // The gradientTransform IDL attribute reflects the computed value of the transform property and the
     // 'gradientTransform' presentation attribute for ‘linearGradient’ and ‘radialGradient’ elements.
     // FIXME: Reflect the computed value of the transform property rather than only the presentation attribute.

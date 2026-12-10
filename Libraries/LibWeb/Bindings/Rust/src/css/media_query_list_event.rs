@@ -63,7 +63,7 @@ impl MediaQueryListEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: MediaQueryListEventInit,
     ) -> WebIdlResult<Ref<MediaQueryListEvent>> {
@@ -74,11 +74,11 @@ impl MediaQueryListEvent {
         &self.event
     }
 
-    pub(crate) fn media(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn media(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.media.clone())
     }
 
-    pub(crate) fn matches(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn matches(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.matches)
     }
 }

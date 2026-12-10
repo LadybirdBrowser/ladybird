@@ -46,12 +46,12 @@ impl CSSPageRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-selectortext
-    pub(crate) fn selector_text(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn selector_text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule().native_rule().page_selector_text())
     }
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-selectortext
-    pub(crate) fn set_selector_text(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_selector_text(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         // On setting the selectorText attribute these steps must be run:
         // 1. Run the parse a list of CSS page selectors algorithm on the given value.
         // 2. If the algorithm returns a non-null value replace the associated selector list with the returned value.
@@ -61,7 +61,7 @@ impl CSSPageRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-style
-    pub(crate) fn style(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSPageDescriptors>> {
+    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSPageDescriptors>> {
         Ok(self.rule().declarations_object(cx))
     }
 

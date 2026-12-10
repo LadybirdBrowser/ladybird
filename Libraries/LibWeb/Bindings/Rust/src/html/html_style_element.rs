@@ -15,7 +15,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-style-blocking
-pub(crate) fn blocking(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+pub(crate) fn blocking(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Blocking)
 }
 

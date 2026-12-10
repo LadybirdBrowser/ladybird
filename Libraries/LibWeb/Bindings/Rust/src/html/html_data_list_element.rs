@@ -14,7 +14,7 @@ use crate::bindings::dom_node::{DomNode, kept_collection};
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-datalist-options
-pub(crate) fn options(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+pub(crate) fn options(this: &DomNode, cx: &CallContext) -> WebIdlResult<CppInterface> {
     // The options IDL attribute must return an HTMLCollection rooted at the datalist node, whose filter matches option
     // elements.
     Ok(kept_collection(this, cx, CollectionFilter::OptionElements))

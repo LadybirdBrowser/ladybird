@@ -59,7 +59,7 @@ impl Wrappable for RTCSessionDescription {}
 impl RTCSessionDescription {
     // https://w3c.github.io/webrtc-pc/#dom-sessiondescription
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         description_init_dict: RTCSessionDescriptionInit,
     ) -> WebIdlResult<Ref<Self>> {
         Ok(allocate(cx.vm(), |_| Self {
@@ -69,17 +69,17 @@ impl RTCSessionDescription {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcsessiondescription-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<RTCSdpType> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<RTCSdpType> {
         Ok(self.r#type)
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcsessiondescription-sdp
-    pub(crate) fn sdp(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn sdp(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.sdp.clone())
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcsessiondescription-tojson
-    pub(crate) fn to_json(&self, _: &mut CallContext) -> WebIdlResult<RTCSessionDescriptionInit> {
+    pub(crate) fn to_json(&self, _: &CallContext) -> WebIdlResult<RTCSessionDescriptionInit> {
         Ok(RTCSessionDescriptionInit {
             r#type: self.r#type,
             sdp: self.sdp.clone(),

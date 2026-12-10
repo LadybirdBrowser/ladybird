@@ -99,19 +99,19 @@ impl WindowClient {
     }
 
     // https://w3c.github.io/ServiceWorker/#client-visibilitystate
-    pub(crate) fn visibility_state(&self, _: &mut CallContext) -> WebIdlResult<DocumentVisibilityState> {
+    pub(crate) fn visibility_state(&self, _: &CallContext) -> WebIdlResult<DocumentVisibilityState> {
         // The visibilityState getter steps are to return this's visibility state.
         Ok(self.visibility_state)
     }
 
     // https://w3c.github.io/ServiceWorker/#client-focused
-    pub(crate) fn focused(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn focused(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The focused getter steps are to return this's focus state.
         Ok(self.focus_state)
     }
 
     // https://w3c.github.io/ServiceWorker/#client-ancestororigins
-    pub(crate) fn ancestor_origins(&self, _: &mut CallContext) -> WebIdlResult<Vec<UsvString>> {
+    pub(crate) fn ancestor_origins(&self, _: &CallContext) -> WebIdlResult<Vec<UsvString>> {
         // The ancestorOrigins getter steps are to return this's associated ancestor origins array.
         Ok(self.ancestor_origins.clone())
     }

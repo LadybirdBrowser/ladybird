@@ -478,7 +478,7 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#ref-for-dom-blob-blob
     pub(crate) fn construct(
-        _: &mut CallContext,
+        _: &CallContext,
         blob_parts: Option<MarkedVec<'_, BlobPart>>,
         options: BlobPropertyBag,
     ) -> WebIdlResult<Self> {
@@ -503,19 +503,19 @@ impl Blob {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-size
-    pub(crate) fn size(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<u64> {
         Ok(self.raw_bytes().len() as u64)
     }
 
     // https://w3c.github.io/FileAPI/#dfn-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.r#type.clone())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-slice
     pub(crate) fn slice(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         start: Option<i64>,
         end: Option<i64>,
         content_type: Option<Utf16String>,
@@ -595,7 +595,7 @@ impl Blob {
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-stream
-    pub(crate) fn stream(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn stream(&self, cx: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
         // The stream() method, when invoked, must return the result of calling get stream on this.
         Ok(web_blob_get_stream_of(cx.realm(), &self.raw_bytes()))
     }
@@ -629,7 +629,7 @@ impl Blob {
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-textstream
-    pub(crate) fn text_stream(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+    pub(crate) fn text_stream(&self, cx: &CallContext) -> WebIdlResult<Ref<ReadableStream>> {
         // 1. Let stream be the result of calling get stream on this.
         let stream = self.stream(cx)?;
 
@@ -749,7 +749,7 @@ impl Blob {
 impl Serializable for Blob {
     fn serialization_steps(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -757,7 +757,7 @@ impl Serializable for Blob {
         Ok(())
     }
 
-    fn deserialization_steps(_: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         Self::deserialize(serialized)
     }
 }

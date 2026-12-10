@@ -42,12 +42,12 @@ impl CSSNamespaceRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssnamespacerule-namespaceuri
-    pub(crate) fn namespace_uri(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn namespace_uri(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().namespace_uri())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssnamespacerule-prefix
-    pub(crate) fn prefix(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn prefix(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().namespace_prefix())
     }
 

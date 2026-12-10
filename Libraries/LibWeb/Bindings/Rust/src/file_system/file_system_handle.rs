@@ -157,13 +157,13 @@ impl FileSystemHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemhandle-kind
-    pub(crate) fn kind(&self, _: &mut CallContext) -> WebIdlResult<FileSystemHandleKind> {
+    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<FileSystemHandleKind> {
         // The kind getter steps are to return this's locator's kind.
         Ok(self.locator.borrow().kind)
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemhandle-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The name getter steps are to return the last item (a string) of this's locator's path.
         Ok(UsvString::from_utf8(self.locator.borrow().name()))
     }
@@ -384,7 +384,7 @@ impl FileSystemHandle {
 impl Serializable for FileSystemHandle {
     fn serialization_steps(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -392,7 +392,7 @@ impl Serializable for FileSystemHandle {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         Self::deserialize(cx, serialized, None)
     }
 }

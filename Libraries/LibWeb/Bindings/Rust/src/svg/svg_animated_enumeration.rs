@@ -132,12 +132,12 @@ impl SVGAnimatedEnumeration {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedEnumeration__baseVal
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.base_or_anim_value())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedEnumeration__baseVal
-    pub(crate) fn set_base_val(&self, _: &mut CallContext, base_val: u16) -> WebIdlResult<()> {
+    pub(crate) fn set_base_val(&self, _: &CallContext, base_val: u16) -> WebIdlResult<()> {
         // 1. Let value be the value being assigned to baseVal.
         let value = base_val;
 
@@ -168,7 +168,7 @@ impl SVGAnimatedEnumeration {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedEnumeration__animVal
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.base_or_anim_value())
     }
 }

@@ -126,7 +126,7 @@ fn generate_css_numeric_factories(libraries: &Path, out_dir: &Path) {
         let function = name.to_lowercase();
         let identifier = if function == "in" { "r#in".to_string() } else { function };
         output.push_str(&format!(
-            "    pub(crate) fn {identifier}(cx: &mut CallContext, value: f64) -> WebIdlResult<Ref<CSSUnitValue>> {{\n        Self::numeric_factory(cx, value, \"{name}\")\n    }}\n\n"
+            "    pub(crate) fn {identifier}(cx: &CallContext, value: f64) -> WebIdlResult<Ref<CSSUnitValue>> {{\n        Self::numeric_factory(cx, value, \"{name}\")\n    }}\n\n"
         ));
     }
     output.push_str("}\n");

@@ -79,12 +79,12 @@ impl Credential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credential-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.id_string())
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credential-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.r#type.clone())
     }
 

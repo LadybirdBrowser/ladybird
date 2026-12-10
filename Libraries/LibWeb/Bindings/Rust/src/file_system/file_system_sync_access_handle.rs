@@ -85,7 +85,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
-    pub(crate) fn mode(&self, _: &mut CallContext) -> WebIdlResult<FileSystemSyncAccessHandleMode> {
+    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<FileSystemSyncAccessHandleMode> {
         Ok(self.mode)
     }
 
@@ -113,7 +113,7 @@ impl FileSystemSyncAccessHandle {
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-read
     pub(crate) fn read(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         buffer: AllowSharedBufferSource,
         options: FileSystemReadWriteOptions,
     ) -> WebIdlResult<u64> {
@@ -199,7 +199,7 @@ impl FileSystemSyncAccessHandle {
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-write
     pub(crate) fn write(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         buffer: AllowSharedBufferSource,
         options: FileSystemReadWriteOptions,
     ) -> WebIdlResult<u64> {
@@ -266,7 +266,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-truncate
-    pub(crate) fn truncate(&self, cx: &mut CallContext, new_size: u64) -> WebIdlResult<()> {
+    pub(crate) fn truncate(&self, cx: &CallContext, new_size: u64) -> WebIdlResult<()> {
         // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
         let file = self.open_file()?;
         self.ensure_writable()?;
@@ -301,7 +301,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-getsize
-    pub(crate) fn get_size(&self, cx: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn get_size(&self, cx: &CallContext) -> WebIdlResult<u64> {
         // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
         let file = self.open_file()?;
 
@@ -310,7 +310,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-flush
-    pub(crate) fn flush(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn flush(&self, cx: &CallContext) -> WebIdlResult<()> {
         // 1. If this's [[state]] is "closed", throw an "InvalidStateError" DOMException.
         let file = self.open_file()?;
         self.ensure_writable()?;
@@ -321,7 +321,7 @@ impl FileSystemSyncAccessHandle {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-close
-    pub(crate) fn close(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
         // 1. If this's [[state]] is "closed", return.
         // 2. Set this's [[state]] to "closed".
         // 3. Set lockReleased to false.

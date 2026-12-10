@@ -34,7 +34,7 @@ impl Wrappable for RTCTransformEvent {
 
 impl RTCTransformEvent {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtctransformevent-transformer
-    pub(crate) fn transformer(&self, _: &mut CallContext) -> WebIdlResult<Ref<RTCRtpScriptTransformer>> {
+    pub(crate) fn transformer(&self, _: &CallContext) -> WebIdlResult<Ref<RTCRtpScriptTransformer>> {
         Ok(self.transformer)
     }
 }

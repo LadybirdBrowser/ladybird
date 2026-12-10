@@ -62,17 +62,17 @@ impl AuthenticatorAssertionResponse {
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-authenticatordata
-    pub(crate) fn authenticator_data(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn authenticator_data(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
         array_buffer_for_world_of_call(cx, self.authenticator_data)
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-signature
-    pub(crate) fn signature(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn signature(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
         array_buffer_for_world_of_call(cx, self.signature)
     }
 
     // https://w3c.github.io/webauthn/#dom-authenticatorassertionresponse-userhandle
-    pub(crate) fn user_handle(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
+    pub(crate) fn user_handle(&self, cx: &CallContext) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
         self.user_handle
             .map(|user_handle| array_buffer_for_world_of_call(cx, user_handle))
             .transpose()

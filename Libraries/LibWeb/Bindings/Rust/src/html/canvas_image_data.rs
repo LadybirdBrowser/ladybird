@@ -59,7 +59,7 @@ impl ContextState {
     #[allow(clippy::too_many_arguments, reason = "the arguments of putImageData()")]
     fn put_pixels_from_an_image_data_onto_a_bitmap(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         image_data: Ref<ImageData>,
         dx: i32,
         dy: i32,
@@ -214,7 +214,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createimagedata
     pub(crate) fn create_image_data(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         sw: i32,
         sh: i32,
         settings: ImageDataSettings,
@@ -241,7 +241,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createimagedata-imagedata
     pub(crate) fn create_image_data_from(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         image_data: Ref<ImageData>,
     ) -> WebIdlResult<Ref<ImageData>> {
         // 1. Let newImageData be a new ImageData object.
@@ -256,7 +256,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-getimagedata
     pub(crate) fn get_image_data(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         sx: i32,
         sy: i32,
         sw: i32,
@@ -371,7 +371,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-putimagedata-short
     pub(crate) fn put_image_data(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         image_data: Ref<ImageData>,
         dx: i32,
         dy: i32,
@@ -391,7 +391,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     #[allow(clippy::too_many_arguments, reason = "the arguments of putImageData()")]
     pub(crate) fn put_image_data_with_dirty_rectangle(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         image_data: Ref<ImageData>,
         dx: i32,
         dy: i32,

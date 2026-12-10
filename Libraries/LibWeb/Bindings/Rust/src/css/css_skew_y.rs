@@ -44,7 +44,7 @@ impl CSSSkewY {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssskewy-cssskewy
-    pub(crate) fn construct(cx: &mut CallContext, ay: AnyCSSNumericValue) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, ay: AnyCSSNumericValue) -> WebIdlResult<Ref<Self>> {
         // The CSSSkewY(ay) constructor must, when invoked, perform the following steps:
 
         // 1. If ay does not match <angle>, throw a TypeError.
@@ -56,11 +56,11 @@ impl CSSSkewY {
         Ok(Self::create(cx.vm(), ay))
     }
 
-    pub(crate) fn ay(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn ay(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(*self.ay.borrow())
     }
 
-    pub(crate) fn set_ay(&self, cx: &mut CallContext, ay: AnyCSSNumericValue) -> WebIdlResult<()> {
+    pub(crate) fn set_ay(&self, cx: &CallContext, ay: AnyCSSNumericValue) -> WebIdlResult<()> {
         // AD-HOC: Not specced. https://github.com/w3c/css-houdini-drafts/issues/1153
         //         WPT expects this to throw for invalid values.
         if !matches_angle(&ay) {

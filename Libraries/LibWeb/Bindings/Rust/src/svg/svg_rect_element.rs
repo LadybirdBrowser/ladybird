@@ -18,7 +18,7 @@ use crate::svg::svg_length::{Directionality, LengthValue};
 //         https://github.com/w3c/svgwg/issues/1153
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGRectElement__x
-pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x",
@@ -28,7 +28,7 @@ pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGRectElement__y
-pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y",
@@ -38,7 +38,7 @@ pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGRectElement__width
-pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "width",
@@ -48,7 +48,7 @@ pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVG
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGRectElement__height
-pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "height",
@@ -58,7 +58,7 @@ pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SV
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGRectElement__rx
-pub(crate) fn rx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn rx(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "rx",
@@ -68,7 +68,7 @@ pub(crate) fn rx(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGRectElement__ry
-pub(crate) fn ry(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn ry(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "ry",

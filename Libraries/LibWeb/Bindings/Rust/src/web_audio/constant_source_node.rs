@@ -59,7 +59,7 @@ pub(crate) struct ConstantSourceOptions {
 
 impl ConstantSourceNode {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: ConstantSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -67,7 +67,7 @@ impl ConstantSourceNode {
     }
 
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: &ConstantSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -97,7 +97,7 @@ impl ConstantSourceNode {
         Ok(node)
     }
 
-    pub(crate) fn offset(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn offset(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.offset)
     }
 }

@@ -73,47 +73,47 @@ impl MutationRecord {
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from(&self.r#type))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-target
-    pub(crate) fn target(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn target(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cell(cx, &self.target))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-addednodes
-    pub(crate) fn added_nodes(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn added_nodes(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cell(cx, &self.added_nodes))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-removednodes
-    pub(crate) fn removed_nodes(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn removed_nodes(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cell(cx, &self.removed_nodes))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-previoussibling
-    pub(crate) fn previous_sibling(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn previous_sibling(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.previous_sibling.as_ref().map(|node| wrap_cell(cx, node)))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-nextsibling
-    pub(crate) fn next_sibling(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn next_sibling(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.next_sibling.as_ref().map(|node| wrap_cell(cx, node)))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-attributename
-    pub(crate) fn attribute_name(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn attribute_name(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.attribute_name.as_ref().map(Utf16String::from))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-attributenamespace
-    pub(crate) fn attribute_namespace(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn attribute_namespace(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.attribute_namespace.as_ref().map(Utf16String::from))
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-oldvalue
-    pub(crate) fn old_value(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn old_value(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.old_value.clone())
     }
 }

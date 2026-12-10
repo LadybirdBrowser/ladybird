@@ -14,7 +14,7 @@ use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__x1
-pub(crate) fn x1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x1",
@@ -24,7 +24,7 @@ pub(crate) fn x1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__y1
-pub(crate) fn y1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y1",
@@ -34,7 +34,7 @@ pub(crate) fn y1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__x2
-pub(crate) fn x2(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x2",
@@ -44,7 +44,7 @@ pub(crate) fn x2(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAni
 }
 
 /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGLinearGradientElement__y2
-pub(crate) fn y2(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y2",

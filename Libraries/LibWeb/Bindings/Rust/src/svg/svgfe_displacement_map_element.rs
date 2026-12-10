@@ -26,22 +26,22 @@ static CHANNEL_SELECTOR_KEYWORDS: [Keyword; 4] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfedisplacementmapelement-in1
-pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfedisplacementmapelement-in2
-pub(crate) fn in2(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in2(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in2", false))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfedisplacementmapelement-scale
-pub(crate) fn scale(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn scale(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "scale", 0.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfedisplacementmapelement-xchannelselector
-pub(crate) fn x_channel_selector(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn x_channel_selector(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "xChannelSelector",
@@ -51,7 +51,7 @@ pub(crate) fn x_channel_selector(this: &DomNode, _: &mut CallContext) -> WebIdlR
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfedisplacementmapelement-ychannelselector
-pub(crate) fn y_channel_selector(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn y_channel_selector(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "yChannelSelector",

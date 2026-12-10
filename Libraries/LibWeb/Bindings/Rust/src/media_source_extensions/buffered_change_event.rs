@@ -42,7 +42,7 @@ impl Wrappable for BufferedChangeEvent {
 
 impl BufferedChangeEvent {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: BufferedChangeEventInit,
     ) -> WebIdlResult<Ref<BufferedChangeEvent>> {

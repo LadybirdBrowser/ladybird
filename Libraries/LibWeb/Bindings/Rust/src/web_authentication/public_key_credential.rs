@@ -315,13 +315,13 @@ impl PublicKeyCredential {
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-rawid
-    pub(crate) fn raw_id(&self, cx: &mut CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
+    pub(crate) fn raw_id(&self, cx: &CallContext) -> WebIdlResult<Gc<ArrayBuffer>> {
         // This attribute returns the ArrayBuffer contained in the [[identifier]] internal slot.
         array_buffer_for_world_of_call(cx, self.raw_id)
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-response
-    pub(crate) fn response(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn response(&self, cx: &CallContext) -> WebIdlResult<Value> {
         Ok(Value::from_object(match self.response {
             AnyAuthenticatorResponse::Attestation(response) => wrap(cx, response),
             AnyAuthenticatorResponse::Assertion(response) => wrap(cx, response),
@@ -329,14 +329,14 @@ impl PublicKeyCredential {
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-authenticatorattachment
-    pub(crate) fn authenticator_attachment(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn authenticator_attachment(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.authenticator_attachment.clone())
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-getclientextensionresults
     pub(crate) fn get_client_extension_results(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
     ) -> WebIdlResult<AuthenticationExtensionsClientOutputs> {
         // This operation returns the value of [[clientExtensionsResults]], which is a map containing extension
         // identifier → client extension output entries produced by the extension's client extension processing.

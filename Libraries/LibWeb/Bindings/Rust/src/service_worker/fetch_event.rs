@@ -162,7 +162,7 @@ impl FetchEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: FetchEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -174,7 +174,7 @@ impl FetchEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-request
-    pub(crate) fn request(&self, _: &mut CallContext) -> WebIdlResult<Ref<Request>> {
+    pub(crate) fn request(&self, _: &CallContext) -> WebIdlResult<Ref<Request>> {
         // request attribute must return the value it was initialized to.
         Ok(self.request)
     }
@@ -186,19 +186,19 @@ impl FetchEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-clientid
-    pub(crate) fn client_id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn client_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // clientId attribute must return the value it was initialized to.
         Ok(self.client_id.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-resultingclientid
-    pub(crate) fn resulting_client_id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn resulting_client_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // resultingClientId attribute must return the value it was initialized to.
         Ok(self.resulting_client_id.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-replacesClientId
-    pub(crate) fn replaces_client_id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn replaces_client_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // replacesClientId attribute must return the value it was initialized to.
         Ok(self.replaces_client_id.clone())
     }

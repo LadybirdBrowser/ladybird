@@ -73,7 +73,7 @@ impl ToggleEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: ToggleEventInit,
     ) -> WebIdlResult<Ref<ToggleEvent>> {
@@ -94,17 +94,17 @@ impl ToggleEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-toggleevent-oldstate
-    pub(crate) fn old_state(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn old_state(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.old_state.clone())
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-toggleevent-newstate
-    pub(crate) fn new_state(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn new_state(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.new_state.clone())
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-toggleevent-source
-    pub(crate) fn source(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn source(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         // The source getter steps are to return the result of retargeting source against this's currentTarget.
         Ok(self.source.as_ref().map(|source| {
             let source = self.event.retarget_against_current_target(source);

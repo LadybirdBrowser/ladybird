@@ -151,12 +151,12 @@ impl CSSStyleDeclaration {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-csstext
-    pub(crate) fn css_text(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn css_text(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // SAFETY: The cell is live, and LibWeb hands over the string.
         Ok(unsafe { Utf16String::from_raw_owned(web_css_declaration_css_text(self.declaration.as_ptr())) })
     }
 
-    pub(crate) fn set_css_text(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_css_text(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         let mut error_message = 0;
         // SAFETY: The cell is live, and the value is handed over.
         let succeeded = unsafe {
@@ -166,20 +166,20 @@ impl CSSStyleDeclaration {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // SAFETY: The cell is live.
         let length = unsafe { web_css_declaration_length(self.declaration.as_ptr()) };
         Ok(u32::try_from(length).expect("a declaration block has fewer than 2^32 declarations"))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-item
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Utf16String> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Utf16String> {
         // SAFETY: The cell is live, and LibWeb hands over the string.
         Ok(unsafe { Utf16String::from_raw_owned(web_css_declaration_item(self.declaration.as_ptr(), index as usize)) })
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertyvalue
-    pub(crate) fn get_property_value(&self, _: &mut CallContext, property: Utf16String) -> WebIdlResult<Utf16String> {
+    pub(crate) fn get_property_value(&self, _: &CallContext, property: Utf16String) -> WebIdlResult<Utf16String> {
         // SAFETY: The cell is live, the name is handed over, and LibWeb hands over the string.
         Ok(unsafe {
             Utf16String::from_raw_owned(web_css_declaration_get_property_value(
@@ -190,11 +190,7 @@ impl CSSStyleDeclaration {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertypriority
-    pub(crate) fn get_property_priority(
-        &self,
-        _: &mut CallContext,
-        property: Utf16String,
-    ) -> WebIdlResult<Utf16String> {
+    pub(crate) fn get_property_priority(&self, _: &CallContext, property: Utf16String) -> WebIdlResult<Utf16String> {
         // SAFETY: The cell is live, the name is handed over, and LibWeb hands over the string.
         Ok(unsafe {
             Utf16String::from_raw_owned(web_css_declaration_get_property_priority(
@@ -207,7 +203,7 @@ impl CSSStyleDeclaration {
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
     pub(crate) fn set_property(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         property: Utf16String,
         value: Utf16String,
         priority: Utf16String,
@@ -227,7 +223,7 @@ impl CSSStyleDeclaration {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-removeproperty
-    pub(crate) fn remove_property(&self, _: &mut CallContext, property: Utf16String) -> WebIdlResult<Utf16String> {
+    pub(crate) fn remove_property(&self, _: &CallContext, property: Utf16String) -> WebIdlResult<Utf16String> {
         let mut removed_value = 0;
         let mut error_message = 0;
         // SAFETY: The cell is live, and the name is handed over.
@@ -245,7 +241,7 @@ impl CSSStyleDeclaration {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-parentrule
-    pub(crate) fn parent_rule(&self, _: &mut CallContext) -> WebIdlResult<Option<AnyCSSRule>> {
+    pub(crate) fn parent_rule(&self, _: &CallContext) -> WebIdlResult<Option<AnyCSSRule>> {
         // SAFETY: The cell is live.
         let rule = unsafe { web_css_declaration_parent_rule(self.declaration.as_ptr()) };
         if rule.is_null() {

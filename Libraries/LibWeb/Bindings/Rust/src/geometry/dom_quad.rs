@@ -36,7 +36,7 @@ fn new_point(vm: &Vm, init: &DOMPointInit) -> Ref<DOMPoint> {
 impl DOMQuad {
     /// https://drafts.fxtf.org/geometry/#dom-domquad-domquad
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         p1: DOMPointInit,
         p2: DOMPointInit,
         p3: DOMPointInit,
@@ -71,7 +71,7 @@ impl DOMQuad {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-fromrect
-    pub(crate) fn from_rect(cx: &mut CallContext, other: DOMRectInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from_rect(cx: &CallContext, other: DOMRectInit) -> WebIdlResult<Ref<Self>> {
         // The fromRect(other) static method on DOMQuad must create a DOMQuad from the DOMRectInit dictionary other.
         let quad = Self::from_rect_dictionary(cx.vm(), &other);
         Ok(allocate(cx.vm(), |_| quad))
@@ -110,7 +110,7 @@ impl DOMQuad {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-fromquad
-    pub(crate) fn from_quad(cx: &mut CallContext, other: DOMQuadInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from_quad(cx: &CallContext, other: DOMQuadInit) -> WebIdlResult<Ref<Self>> {
         // The fromQuad(other) static method on DOMQuad must create a DOMQuad from the DOMQuadInit dictionary other.
         let vm = cx.vm();
 
@@ -142,31 +142,31 @@ impl DOMQuad {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-p1
-    pub(crate) fn p1(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMPoint>> {
+    pub(crate) fn p1(&self, _: &CallContext) -> WebIdlResult<Ref<DOMPoint>> {
         // The p1 attribute must return point 1.
         Ok(self.p1)
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-p2
-    pub(crate) fn p2(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMPoint>> {
+    pub(crate) fn p2(&self, _: &CallContext) -> WebIdlResult<Ref<DOMPoint>> {
         // The p2 attribute must return point 2.
         Ok(self.p2)
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-p3
-    pub(crate) fn p3(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMPoint>> {
+    pub(crate) fn p3(&self, _: &CallContext) -> WebIdlResult<Ref<DOMPoint>> {
         // The p3 attribute must return point 3.
         Ok(self.p3)
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-p4
-    pub(crate) fn p4(&self, _: &mut CallContext) -> WebIdlResult<Ref<DOMPoint>> {
+    pub(crate) fn p4(&self, _: &CallContext) -> WebIdlResult<Ref<DOMPoint>> {
         // The p4 attribute must return point 4.
         Ok(self.p4)
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-getbounds
-    pub(crate) fn get_bounds(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    pub(crate) fn get_bounds(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMRect>> {
         let [x1, y1, ..] = self.p1.parent().coordinates();
         let [x2, y2, ..] = self.p2.parent().coordinates();
         let [x3, y3, ..] = self.p3.parent().coordinates();
@@ -202,7 +202,7 @@ impl Serializable for DOMQuad {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -225,7 +225,7 @@ impl Serializable for DOMQuad {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(cx: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Set value’s point 1 to the sub-deserialization of serialized.[[P1]].
         let p1 = serialized.read_object_in_place::<DOMPoint>(cx)?;
 

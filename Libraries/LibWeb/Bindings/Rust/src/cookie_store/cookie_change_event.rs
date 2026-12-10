@@ -66,7 +66,7 @@ impl CookieChangeEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: CookieChangeEventInit,
     ) -> WebIdlResult<Ref<CookieChangeEvent>> {
@@ -77,11 +77,11 @@ impl CookieChangeEvent {
         &self.event
     }
 
-    pub(crate) fn changed(&self, _: &mut CallContext) -> WebIdlResult<Vec<CookieListItem>> {
+    pub(crate) fn changed(&self, _: &CallContext) -> WebIdlResult<Vec<CookieListItem>> {
         Ok(self.changed.clone())
     }
 
-    pub(crate) fn deleted(&self, _: &mut CallContext) -> WebIdlResult<Vec<CookieListItem>> {
+    pub(crate) fn deleted(&self, _: &CallContext) -> WebIdlResult<Vec<CookieListItem>> {
         Ok(self.deleted.clone())
     }
 }

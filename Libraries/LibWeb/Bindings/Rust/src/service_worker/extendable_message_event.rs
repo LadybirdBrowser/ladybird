@@ -116,7 +116,7 @@ impl ExtendableMessageEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: ExtendableMessageEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -146,7 +146,7 @@ impl ExtendableMessageEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-origin
-    pub(crate) fn origin(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn origin(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(match &self.origin {
             // 1. If this's origin is an origin, then return the serialization of this's origin.
             ExtendableMessageEventOrigin::Origin(origin) => UsvString::from_utf8(&origin.serialize()),
@@ -167,13 +167,13 @@ impl ExtendableMessageEvent {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-lasteventid
-    pub(crate) fn last_event_id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn last_event_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The lastEventId attribute must return the value it was initialized to.
         Ok(self.last_event_id.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-extendablemessageevent-source
-    pub(crate) fn source(&self, _: &mut CallContext) -> WebIdlResult<Option<ClientOrServiceWorkerOrMessagePort>> {
+    pub(crate) fn source(&self, _: &CallContext) -> WebIdlResult<Option<ClientOrServiceWorkerOrMessagePort>> {
         // The source attribute must return the value it was initialized to.
         Ok(self.source.clone())
     }

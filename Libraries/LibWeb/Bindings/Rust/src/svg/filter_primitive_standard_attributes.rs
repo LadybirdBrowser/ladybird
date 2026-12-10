@@ -15,7 +15,7 @@ use crate::svg::svg_animated_string::SVGAnimatedString;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-x
-pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn x(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "x",
@@ -25,7 +25,7 @@ pub(crate) fn x(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-y
-pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn y(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "y",
@@ -35,7 +35,7 @@ pub(crate) fn y(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnim
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-width
-pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn width(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "width",
@@ -45,7 +45,7 @@ pub(crate) fn width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVG
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-height
-pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
+pub(crate) fn height(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedLength>> {
     Ok(SVGAnimatedLength::reflect(
         this,
         "height",
@@ -55,6 +55,6 @@ pub(crate) fn height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SV
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-result
-pub(crate) fn result(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn result(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "result", false))
 }

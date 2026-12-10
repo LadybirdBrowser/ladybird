@@ -51,7 +51,7 @@ impl CSSMediaRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssmediarule-media
-    pub(crate) fn media(&self, cx: &mut CallContext) -> WebIdlResult<Ref<MediaList>> {
+    pub(crate) fn media(&self, cx: &CallContext) -> WebIdlResult<Ref<MediaList>> {
         if let Some(media) = *self.media.borrow() {
             return Ok(media);
         }
@@ -65,7 +65,7 @@ impl CSSMediaRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-cssmediarule-matches
-    pub(crate) fn matches(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn matches(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.rule().native_rule().media_list().matches())
     }
 

@@ -30,14 +30,14 @@ impl DataTransferItemList {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitemlist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // The length attribute must return zero if the object is in the disabled mode; otherwise it must return the number
         // of items in the drag data store item list.
         let length = self.data_transfer.store().map_or(0, |store| store.len());
         Ok(u32::try_from(length).expect("a transfer has fewer than 2^32 items"))
     }
 
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Ref<DataTransferItem>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Ref<DataTransferItem>> {
         // The generated indexed property getter checks the index against length.
         Ok(self.data_transfer.item(index as usize))
     }
@@ -45,7 +45,7 @@ impl DataTransferItemList {
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitemlist-add
     pub(crate) fn add_string(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         data: Utf16String,
         type_string: Utf16String,
     ) -> WebIdlResult<Option<Ref<DataTransferItem>>> {
@@ -87,11 +87,7 @@ impl DataTransferItemList {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitemlist-add
-    pub(crate) fn add_file(
-        &self,
-        cx: &mut CallContext,
-        file: Ref<File>,
-    ) -> WebIdlResult<Option<Ref<DataTransferItem>>> {
+    pub(crate) fn add_file(&self, cx: &CallContext, file: Ref<File>) -> WebIdlResult<Option<Ref<DataTransferItem>>> {
         // 1. If the DataTransferItemList object is not in the read/write mode, return null.
         let Some(store) = self
             .data_transfer
@@ -114,7 +110,7 @@ impl DataTransferItemList {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitemlist-remove
-    pub(crate) fn remove(&self, cx: &mut CallContext, index: u32) -> WebIdlResult<()> {
+    pub(crate) fn remove(&self, cx: &CallContext, index: u32) -> WebIdlResult<()> {
         // 1. If the DataTransferItemList object is not in the read/write mode, throw an "InvalidStateError" DOMException.
         let Some(store) = self
             .data_transfer
@@ -139,7 +135,7 @@ impl DataTransferItemList {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitemlist-clear
-    pub(crate) fn clear(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear(&self, cx: &CallContext) -> WebIdlResult<()> {
         // The clear() method, if the DataTransferItemList object is in the read/write mode, must remove all the items from
         // the drag data store. Otherwise, it must do nothing.
         let Some(store) = self

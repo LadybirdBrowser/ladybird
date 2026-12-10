@@ -565,7 +565,7 @@ pub(crate) fn devtools_log(
 /// The names of the own properties of a logged object, if it's still kept.
 pub(crate) fn devtools_logged_properties(
     this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &CallContext,
     object_id: u64,
 ) -> WebIdlResult<Utf16String> {
     let vm = cx.vm();
@@ -602,7 +602,7 @@ pub(crate) fn devtools_log_table<'w>(
 /// A new RTCEncodedAudioFrame whose data is a new ArrayBuffer of the bytes, without a connection that sends it.
 pub(crate) fn create_encoded_audio_frame(
     _this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &CallContext,
     bytes: Vec<u8>,
 ) -> WebIdlResult<Ref<RTCEncodedAudioFrame>> {
     Ok(rtc_encoded_audio_frame::create_frame_of_bytes(
@@ -615,7 +615,7 @@ pub(crate) fn create_encoded_audio_frame(
 /// A new RTCEncodedVideoFrame whose data is a new ArrayBuffer of the bytes, without a connection that sends it.
 pub(crate) fn create_encoded_video_frame(
     _this: &CppInterface,
-    cx: &mut CallContext,
+    cx: &CallContext,
     bytes: Vec<u8>,
 ) -> WebIdlResult<Ref<RTCEncodedVideoFrame>> {
     Ok(rtc_encoded_video_frame::create_frame_of_bytes(
@@ -636,20 +636,12 @@ pub(crate) fn wrapper_is_preserved<'w>(
 
 /// Clears the binding of the variable and has the next collection treat its current cell as garbage. This finds only
 /// bindings of environments, not values that the bytecode generator keeps in optimized locals or registers.
-pub(crate) fn set_long_stack_traces_enabled(
-    _this: &CppInterface,
-    cx: &mut CallContext,
-    enabled: bool,
-) -> WebIdlResult<()> {
+pub(crate) fn set_long_stack_traces_enabled(_this: &CppInterface, cx: &CallContext, enabled: bool) -> WebIdlResult<()> {
     cx.vm().set_keeps_long_stack_traces(enabled);
     Ok(())
 }
 
-pub(crate) fn mark_as_garbage(
-    _this: &CppInterface,
-    cx: &mut CallContext,
-    variable_name: Utf16String,
-) -> WebIdlResult<()> {
+pub(crate) fn mark_as_garbage(_this: &CppInterface, cx: &CallContext, variable_name: Utf16String) -> WebIdlResult<()> {
     let vm = cx.vm();
     let variable_name = Utf16FlyString::from_utf16_string(&variable_name);
 

@@ -183,20 +183,20 @@ impl CSSTransformComponent {
         self.is_2d.get()
     }
 
-    pub(crate) fn to_string(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         self.object().serialize()
     }
 
-    pub(crate) fn is_2d(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_2d(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.is_2d.get())
     }
 
-    pub(crate) fn set_is_2d(&self, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_is_2d(&self, _: &CallContext, value: bool) -> WebIdlResult<()> {
         self.object().set_is_2d_steps(value);
         Ok(())
     }
 
-    pub(crate) fn to_matrix(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn to_matrix(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
         self.object().to_matrix(cx.vm())
     }
 }

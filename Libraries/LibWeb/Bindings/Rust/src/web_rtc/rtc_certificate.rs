@@ -22,7 +22,7 @@ impl Wrappable for RTCCertificate {}
 
 impl Serializable for RTCCertificate {
     // https://w3c.github.io/webrtc-pc/#rtccertificate-interface
-    fn serialization_steps(&self, _: &mut CallContext, _: &mut SerializationWriter, _: bool) -> WebIdlResult<()> {
+    fn serialization_steps(&self, _: &CallContext, _: &mut SerializationWriter, _: bool) -> WebIdlResult<()> {
         // FIXME: 1. Set serialized.[[Expires]] to the value of value.expires attribute.
         // FIXME: 2. Set serialized.[[Certificate]] to a copy of the unstructured binary data in value.[[Certificate]].
         // FIXME: 3. Set serialized.[[Origin]] to a copy of the unstructured binary data in value.[[Origin]].
@@ -37,7 +37,7 @@ impl Serializable for RTCCertificate {
     }
 
     // https://w3c.github.io/webrtc-pc/#rtccertificate-interface
-    fn deserialization_steps(_: &mut CallContext, _: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &CallContext, _: &mut SerializationReader) -> WebIdlResult<Self> {
         // FIXME: 1. Initialize value.expires attribute to contain serialized.[[Expires]].
         // FIXME: 2. Set value.[[Certificate]] to a copy of serialized.[[Certificate]]
         // FIXME: 3. Set value.[[Origin]] to a copy of serialized.[[Origin]]

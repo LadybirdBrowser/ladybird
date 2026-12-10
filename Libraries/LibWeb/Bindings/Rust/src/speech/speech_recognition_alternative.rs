@@ -27,12 +27,12 @@ impl Wrappable for SpeechRecognitionAlternative {}
 )]
 impl SpeechRecognitionAlternative {
     // https://wicg.github.io/speech-api/#dom-speechrecognitionalternative-transcript
-    pub(crate) fn transcript(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn transcript(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.transcript.clone())
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognitionalternative-confidence
-    pub(crate) fn confidence(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn confidence(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.confidence)
     }
 }

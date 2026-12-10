@@ -14,7 +14,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/popover.html#dom-popovertargetelement
-pub(crate) fn popover_target_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn popover_target_element(this: &DomNode, _: &CallContext) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live element that includes PopoverTargetAttributes, and the bindings run on the main thread.
     Ok(
         unsafe { dom_bindings::attr_associated_element(this.cell(), ReflectedElementAttribute::PopoverTarget) }
@@ -23,11 +23,7 @@ pub(crate) fn popover_target_element(this: &DomNode, _: &mut CallContext) -> Web
 }
 
 /// https://html.spec.whatwg.org/multipage/popover.html#dom-popovertargetelement
-pub(crate) fn set_popover_target_element(
-    this: &DomNode,
-    _: &mut CallContext,
-    value: Option<DomNode>,
-) -> WebIdlResult<()> {
+pub(crate) fn set_popover_target_element(this: &DomNode, _: &CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
     // SAFETY: The nodes are live, the value an element, and the bindings run on the main thread.
     unsafe {
         dom_bindings::set_attr_associated_element(

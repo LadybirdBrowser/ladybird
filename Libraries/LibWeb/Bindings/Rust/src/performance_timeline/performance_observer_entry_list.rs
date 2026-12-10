@@ -37,10 +37,7 @@ impl PerformanceObserverEntryList {
     }
 
     // https://w3c.github.io/performance-timeline/#dom-performanceobserverentrylist-getentries
-    pub(crate) fn get_entries<'vm>(
-        &self,
-        cx: &mut CallContext<'vm>,
-    ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
+    pub(crate) fn get_entries<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
         // Returns a PerformanceEntryList object returned by filter buffer by name and type algorithm with this's entry list,
         // name and type set to null.
         let entries = filter_buffer_by_name_and_type(cx, &self.entry_list, None, None);
@@ -50,7 +47,7 @@ impl PerformanceObserverEntryList {
     // https://w3c.github.io/performance-timeline/#dom-performanceobserverentrylist-getentriesbytype
     pub(crate) fn get_entries_by_type<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
         r#type: Utf16String,
     ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
         // Returns a PerformanceEntryList object returned by filter buffer by name and type algorithm with this's entry list,
@@ -62,7 +59,7 @@ impl PerformanceObserverEntryList {
     // https://w3c.github.io/performance-timeline/#dom-performanceobserverentrylist-getentriesbyname
     pub(crate) fn get_entries_by_name<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
         name: Utf16String,
         r#type: Option<Utf16String>,
     ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {

@@ -16,7 +16,7 @@ use crate::bindings::dom_node::{DomNode, current_global_object_associated_docume
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://dom.spec.whatwg.org/#dom-text-text
-pub(crate) fn construct(cx: &mut CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
+pub(crate) fn construct(cx: &CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
     // The new Text(data) constructor steps are to set this's data to data and this's node document to current
     // global object's associated Document.
     let document = current_global_object_associated_document(cx);
@@ -28,7 +28,7 @@ pub(crate) fn construct(cx: &mut CallContext, data: Utf16String) -> WebIdlResult
 
 /// https://dom.spec.whatwg.org/#dom-text-splittext
 #[inline(always)]
-pub(crate) fn split_text(this: &DomNode, _: &mut CallContext, offset: u32) -> WebIdlResult<DomNode> {
+pub(crate) fn split_text(this: &DomNode, _: &CallContext, offset: u32) -> WebIdlResult<DomNode> {
     // The splitText(offset) method steps are to split this with offset offset.
     // SAFETY: The node is a live Text node, and the bindings run on the main thread.
     match unsafe { dom_bindings::split_text(this.cell(), offset as usize) } {
@@ -44,7 +44,7 @@ pub(crate) fn split_text(this: &DomNode, _: &mut CallContext, offset: u32) -> We
 }
 
 /// https://dom.spec.whatwg.org/#dom-text-wholetext
-pub(crate) fn whole_text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn whole_text(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live Text node, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::whole_text(this.cell()) })
 }

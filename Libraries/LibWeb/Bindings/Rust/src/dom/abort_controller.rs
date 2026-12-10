@@ -38,12 +38,12 @@ impl AbortController {
         self.signal
     }
 
-    pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
         Ok(Self::create(cx.vm()))
     }
 
     // https://dom.spec.whatwg.org/#dom-abortcontroller-signal
-    pub(crate) fn get_signal(&self, _: &mut CallContext) -> WebIdlResult<Ref<AbortSignal>> {
+    pub(crate) fn get_signal(&self, _: &CallContext) -> WebIdlResult<Ref<AbortSignal>> {
         // The signal getter steps are to return this’s signal.
         Ok(self.signal)
     }

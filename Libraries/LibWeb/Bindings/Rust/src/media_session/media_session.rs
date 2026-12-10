@@ -131,11 +131,11 @@ impl MediaSession {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediasession-metadata
-    pub(crate) fn metadata(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<MediaMetadata>>> {
+    pub(crate) fn metadata(&self, _: &CallContext) -> WebIdlResult<Option<Ref<MediaMetadata>>> {
         Ok(*self.metadata.borrow())
     }
 
-    pub(crate) fn set_metadata(&self, cx: &mut CallContext, value: Option<Ref<MediaMetadata>>) -> WebIdlResult<()> {
+    pub(crate) fn set_metadata(&self, cx: &CallContext, value: Option<Ref<MediaMetadata>>) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. If the MediaSession's metadata is not null, set its media session to null.
@@ -157,11 +157,11 @@ impl MediaSession {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediasession-playbackstate
-    pub(crate) fn playback_state(&self, _: &mut CallContext) -> WebIdlResult<MediaSessionPlaybackState> {
+    pub(crate) fn playback_state(&self, _: &CallContext) -> WebIdlResult<MediaSessionPlaybackState> {
         Ok(self.playback_state.get())
     }
 
-    pub(crate) fn set_playback_state(&self, _: &mut CallContext, value: MediaSessionPlaybackState) -> WebIdlResult<()> {
+    pub(crate) fn set_playback_state(&self, _: &CallContext, value: MediaSessionPlaybackState) -> WebIdlResult<()> {
         // On setting, the user agent MUST set the IDL attribute to the new value if it is a valid
         // MediaSessionPlaybackState value.
         self.playback_state.set(value);
@@ -175,7 +175,7 @@ impl MediaSession {
     // https://w3c.github.io/mediasession/#update-action-handler-algorithm
     pub(crate) fn set_action_handler(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         action: MediaSessionAction,
         handler: Option<CallbackFunction>,
     ) -> WebIdlResult<()> {
@@ -202,7 +202,7 @@ impl MediaSession {
     }
 
     // https://w3c.github.io/mediasession/#dom-mediasession-setpositionstate
-    pub(crate) fn set_position_state(&self, _: &mut CallContext, state: MediaPositionState) -> WebIdlResult<()> {
+    pub(crate) fn set_position_state(&self, _: &CallContext, state: MediaPositionState) -> WebIdlResult<()> {
         // 1. If state is an empty dictionary, clear the position state and abort these steps.
         if state.duration.is_none() && state.position.is_none() && state.playback_rate.is_none() {
             self.position_state.set(None);

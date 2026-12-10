@@ -38,18 +38,18 @@ impl TimeEvent {
         &self.event
     }
 
-    pub(crate) fn view(&self, _: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn view(&self, _: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.view.get())
     }
 
-    pub(crate) fn detail(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn detail(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.detail.get())
     }
 
     // https://svgwg.org/specs/animations/#__svg__TimeEvent__initTimeEvent
     pub(crate) fn init_time_event(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         type_arg: Utf16String,
         view_arg: Option<CppInterface>,
         detail_arg: i32,

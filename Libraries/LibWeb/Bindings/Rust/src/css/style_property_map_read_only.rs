@@ -245,7 +245,7 @@ impl StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-get
-    pub(crate) fn get(&self, cx: &mut CallContext, property: UsvString) -> WebIdlResult<Option<AnyCSSStyleValue>> {
+    pub(crate) fn get(&self, cx: &CallContext, property: UsvString) -> WebIdlResult<Option<AnyCSSStyleValue>> {
         // The get(property) method, when called on a StylePropertyMapReadOnly this, must perform the following steps:
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
@@ -262,7 +262,7 @@ impl StylePropertyMapReadOnly {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-getall
     pub(crate) fn get_all<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
         property: UsvString,
     ) -> WebIdlResult<MarkedVec<'vm, AnyCSSStyleValue>> {
         // The getAll(property) method, when called on a StylePropertyMap this, must perform the following steps:
@@ -279,7 +279,7 @@ impl StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-has
-    pub(crate) fn has(&self, _: &mut CallContext, property: UsvString) -> WebIdlResult<bool> {
+    pub(crate) fn has(&self, _: &CallContext, property: UsvString) -> WebIdlResult<bool> {
         // The has(property) method, when called on a StylePropertyMapReadOnly this, must perform the following steps:
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
@@ -294,7 +294,7 @@ impl StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-size
-    pub(crate) fn size(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn size(&self, _: &CallContext) -> WebIdlResult<u32> {
         // The size attribute, on getting from a StylePropertyMapReadOnly this, must perform the following steps:
 
         // 1. Return the size of the value of this’s [[declarations]] internal slot.

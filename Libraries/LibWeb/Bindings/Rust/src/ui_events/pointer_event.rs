@@ -282,7 +282,7 @@ impl PointerEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: PointerEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
@@ -334,61 +334,61 @@ impl PointerEvent {
         self.data.pointer_id
     }
 
-    pub(crate) fn pointer_id(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn pointer_id(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.data.pointer_id)
     }
 
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.width)
     }
 
-    pub(crate) fn height(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.height)
     }
 
-    pub(crate) fn pressure(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn pressure(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.data.pressure)
     }
 
-    pub(crate) fn tangential_pressure(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn tangential_pressure(&self, _: &CallContext) -> WebIdlResult<f32> {
         Ok(self.data.tangential_pressure)
     }
 
-    pub(crate) fn tilt_x(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn tilt_x(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.data.tilt_x)
     }
 
-    pub(crate) fn tilt_y(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn tilt_y(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.data.tilt_y)
     }
 
-    pub(crate) fn twist(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn twist(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.data.twist)
     }
 
-    pub(crate) fn altitude_angle(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn altitude_angle(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.altitude_angle)
     }
 
-    pub(crate) fn azimuth_angle(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn azimuth_angle(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.data.azimuth_angle)
     }
 
-    pub(crate) fn pointer_type(&self, _: &mut CallContext) -> WebIdlResult<Utf16FlyString> {
+    pub(crate) fn pointer_type(&self, _: &CallContext) -> WebIdlResult<Utf16FlyString> {
         Ok(self.pointer_type.clone())
     }
 
-    pub(crate) fn is_primary(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_primary(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.data.is_primary)
     }
 
-    pub(crate) fn persistent_device_id(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn persistent_device_id(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.data.persistent_device_id)
     }
 
     pub(crate) fn get_coalesced_events<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<PointerEvent>>> {
         let events = MarkedVec::with_capacity(cx.vm(), self.coalesced_events.len());
         events.extend_from_slice(&self.coalesced_events);
@@ -397,7 +397,7 @@ impl PointerEvent {
 
     pub(crate) fn get_predicted_events<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<PointerEvent>>> {
         let events = MarkedVec::with_capacity(cx.vm(), self.predicted_events.len());
         events.extend_from_slice(&self.predicted_events);

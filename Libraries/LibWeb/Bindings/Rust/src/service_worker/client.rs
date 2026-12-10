@@ -147,25 +147,25 @@ impl Client {
     }
 
     // https://w3c.github.io/ServiceWorker/#client-url
-    pub(crate) fn url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The url getter steps are to return this's associated service worker client's serialized creation URL.
         Ok(self.url.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#client-frametype
-    pub(crate) fn frame_type(&self, _: &mut CallContext) -> WebIdlResult<FrameType> {
+    pub(crate) fn frame_type(&self, _: &CallContext) -> WebIdlResult<FrameType> {
         // The frameType getter steps are to return this's frame type.
         Ok(self.frame_type)
     }
 
     // https://w3c.github.io/ServiceWorker/#client-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The id getter steps are to return this's associated service worker client's id.
         Ok(self.id.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#client-type
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<ClientType> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<ClientType> {
         // 1. Let client be this's service worker client.
         // 2. If client is an environment settings object, then:
         //    1. If client is a window client, return "window".

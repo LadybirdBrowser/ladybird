@@ -49,13 +49,13 @@ impl TrustedScript {
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#trustedscript-stringification-behavior
-    pub(crate) fn to_string(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // 1. return the associated data value.
         Ok(self.data.clone())
     }
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedscript-tojson
-    pub(crate) fn to_json(&self, cx: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_json(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
         // 1. return the associated data value.
         self.to_string(cx)
     }

@@ -67,12 +67,12 @@ impl ChapterInformation {
     }
 
     // https://w3c.github.io/mediasession/#dom-chapterinformation-title
-    pub(crate) fn title(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn title(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.title.clone())
     }
 
     // https://w3c.github.io/mediasession/#dom-chapterinformation-starttime
-    pub(crate) fn start_time(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn start_time(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.start_time)
     }
 

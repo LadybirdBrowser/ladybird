@@ -15,6 +15,6 @@ use crate::svg::svg_animated_string::SVGAnimatedString;
 pub(crate) use crate::svg::filter_primitive_standard_attributes::{height, result, width, x, y};
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecomponenttransferelement-in1
-pub(crate) fn in1(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
+pub(crate) fn in1(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedString>> {
     Ok(SVGAnimatedString::reflect(this, "in", false))
 }

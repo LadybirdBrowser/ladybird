@@ -19,16 +19,16 @@ fn document_type_string(this: &DomNode, string: DocumentTypeString) -> Utf16Stri
 }
 
 /// https://dom.spec.whatwg.org/#dom-documenttype-name
-pub(crate) fn name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn name(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
     Ok(document_type_string(this, DocumentTypeString::Name))
 }
 
 /// https://dom.spec.whatwg.org/#dom-documenttype-publicid
-pub(crate) fn public_id(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn public_id(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
     Ok(document_type_string(this, DocumentTypeString::PublicId))
 }
 
 /// https://dom.spec.whatwg.org/#dom-documenttype-systemid
-pub(crate) fn system_id(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn system_id(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
     Ok(document_type_string(this, DocumentTypeString::SystemId))
 }

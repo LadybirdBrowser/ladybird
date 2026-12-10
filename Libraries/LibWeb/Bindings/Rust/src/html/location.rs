@@ -134,92 +134,92 @@ fn steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-href
-pub(crate) fn href(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn href(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Href)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-href
-pub(crate) fn set_href(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_href(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetHref, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-origin
-pub(crate) fn origin(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn origin(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Origin)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-protocol
-pub(crate) fn protocol(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn protocol(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Protocol)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-protocol
-pub(crate) fn set_protocol(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_protocol(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetProtocol, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-host
-pub(crate) fn host(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn host(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Host)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-host
-pub(crate) fn set_host(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_host(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetHost, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hostname
-pub(crate) fn hostname(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn hostname(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Hostname)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hostname
-pub(crate) fn set_hostname(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_hostname(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetHostname, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-port
-pub(crate) fn port(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn port(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Port)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-port
-pub(crate) fn set_port(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_port(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetPort, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-pathname
-pub(crate) fn pathname(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn pathname(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Pathname)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-pathname
-pub(crate) fn set_pathname(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_pathname(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetPathname, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-search
-pub(crate) fn search(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn search(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Search)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-search
-pub(crate) fn set_search(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_search(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetSearch, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hash
-pub(crate) fn hash(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<UsvString> {
+pub(crate) fn hash(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<UsvString> {
     string(this, cx, LocationString::Hash)
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hash
-pub(crate) fn set_hash(this: &LocationReceiver, cx: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+pub(crate) fn set_hash(this: &LocationReceiver, cx: &CallContext, value: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::SetHash, Some(&value))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-ancestororigins
-pub(crate) fn ancestor_origins(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn ancestor_origins(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<Value> {
     let mut result = null_mut();
     run_steps(this, cx, |exception, location, security_check_deferred| {
         // SAFETY: The slot holds no exception, the Location is live, and LibWeb writes the DOMStringList when the steps
@@ -232,16 +232,16 @@ pub(crate) fn ancestor_origins(this: &LocationReceiver, cx: &mut CallContext) ->
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-assign
-pub(crate) fn assign(this: &LocationReceiver, cx: &mut CallContext, url: UsvString) -> WebIdlResult<()> {
+pub(crate) fn assign(this: &LocationReceiver, cx: &CallContext, url: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::Assign, Some(&url))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-replace
-pub(crate) fn replace(this: &LocationReceiver, cx: &mut CallContext, url: UsvString) -> WebIdlResult<()> {
+pub(crate) fn replace(this: &LocationReceiver, cx: &CallContext, url: UsvString) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::Replace, Some(&url))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-reload
-pub(crate) fn reload(this: &LocationReceiver, cx: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn reload(this: &LocationReceiver, cx: &CallContext) -> WebIdlResult<()> {
     steps(this, cx, LocationSteps::Reload, None)
 }

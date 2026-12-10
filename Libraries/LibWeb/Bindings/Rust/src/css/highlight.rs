@@ -61,10 +61,7 @@ impl Wrappable for Highlight {}
 
 impl Highlight {
     // https://drafts.csswg.org/css-highlight-api-1/#dom-highlight-highlight
-    pub(crate) fn construct(
-        cx: &mut CallContext,
-        initial_ranges: MarkedVec<'_, CppInterface>,
-    ) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, initial_ranges: MarkedVec<'_, CppInterface>) -> WebIdlResult<Ref<Self>> {
         // 1. Let highlight be the new Highlight object.
         // 2. Set highlight’s priority to 0.
         // 3. Set highlight’s type to highlight.
@@ -89,22 +86,22 @@ impl Highlight {
         Ok(highlight)
     }
 
-    pub(crate) fn priority(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn priority(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.priority.get())
     }
 
-    pub(crate) fn set_priority(&self, cx: &mut CallContext, priority: i32) -> WebIdlResult<()> {
+    pub(crate) fn set_priority(&self, cx: &CallContext, priority: i32) -> WebIdlResult<()> {
         if self.priority.replace(priority) != priority {
             self.invalidate_registries(cx.vm());
         }
         Ok(())
     }
 
-    pub(crate) fn r#type(&self, _: &mut CallContext) -> WebIdlResult<HighlightType> {
+    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<HighlightType> {
         Ok(self.highlight_type.get())
     }
 
-    pub(crate) fn set_type(&self, _: &mut CallContext, highlight_type: HighlightType) -> WebIdlResult<()> {
+    pub(crate) fn set_type(&self, _: &CallContext, highlight_type: HighlightType) -> WebIdlResult<()> {
         self.highlight_type.set(highlight_type);
         Ok(())
     }

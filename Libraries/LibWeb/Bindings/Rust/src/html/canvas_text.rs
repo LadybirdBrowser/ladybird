@@ -58,7 +58,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-filltext
     pub(crate) fn fill_text(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         text: Utf16String,
         x: f64,
         y: f64,
@@ -139,7 +139,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-stroketext
     pub(crate) fn stroke_text(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         text: Utf16String,
         x: f64,
         y: f64,
@@ -157,7 +157,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-measuretext
-    pub(crate) fn measure_text(&self, cx: &mut CallContext, text: Utf16String) -> WebIdlResult<Ref<TextMetrics>> {
+    pub(crate) fn measure_text(&self, cx: &CallContext, text: Utf16String) -> WebIdlResult<Ref<TextMetrics>> {
         // The measureText(text) method steps are to run the text preparation algorithm, passing it text and the object
         // implementing the CanvasText interface, and then using the returned inline box return a new TextMetrics
         // object with members behaving as described in the following list:

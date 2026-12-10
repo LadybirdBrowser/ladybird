@@ -71,7 +71,7 @@ impl CloseEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: CloseEventInit,
     ) -> WebIdlResult<Ref<CloseEvent>> {
@@ -83,17 +83,17 @@ impl CloseEvent {
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-wasclean
-    pub(crate) fn was_clean(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn was_clean(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.was_clean)
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-code
-    pub(crate) fn code(&self, _: &mut CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn code(&self, _: &CallContext) -> WebIdlResult<u16> {
         Ok(self.code)
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-reason
-    pub(crate) fn reason(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn reason(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.reason.clone())
     }
 }

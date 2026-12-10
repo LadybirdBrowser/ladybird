@@ -40,24 +40,24 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
-pub(crate) fn self_(_: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn self_(_: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
     // The self attribute must return the WorkerGlobalScope object itself.
     // NB: The object is the global object of its realm.
     Ok(Value::from_object(cx.realm().global_object()))
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
-pub(crate) fn location(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn location(this: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::WorkerLocation)
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-worker-navigator
-pub(crate) fn navigator(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+pub(crate) fn navigator(this: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::WorkerNavigator)
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
-pub(crate) fn import_scripts(this: &DomEventTarget, cx: &mut CallContext, urls: Vec<UsvString>) -> WebIdlResult<()> {
+pub(crate) fn import_scripts(this: &DomEventTarget, cx: &CallContext, urls: Vec<UsvString>) -> WebIdlResult<()> {
     let urls: Vec<usize> = urls.iter().map(|url| url.as_utf16_string().raw_identity()).collect();
     let mut exception = HookException::new();
     let mut rethrown: Option<Root<'static, Value>> = None;
@@ -96,7 +96,7 @@ unsafe extern "C" fn run_classic_script_rethrowing_errors(context: *mut c_void, 
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontfacesource-fonts
-pub(crate) fn fonts(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Ref<FontFaceSet>> {
+pub(crate) fn fonts(this: &DomEventTarget, _: &CallContext) -> WebIdlResult<Ref<FontFaceSet>> {
     // SAFETY: The global scope is a live WorkerGlobalScope, which keeps its FontFaceSet.
     let fonts = unsafe { web_html_worker_global_scope_fonts(global_scope_cell(this)) };
     // SAFETY: LibWeb returns the cell of a live FontFaceSet.

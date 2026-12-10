@@ -49,12 +49,12 @@ impl CSSPositionTryRule {
     }
 
     // https://drafts.csswg.org/css-anchor-position-1/#dom-csspositiontryrule-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.serialized_name())
     }
 
     // https://drafts.csswg.org/css-anchor-position-1/#dom-csspositiontryrule-style
-    pub(crate) fn style(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSPositionTryDescriptors>> {
+    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSPositionTryDescriptors>> {
         // On getting, it must return a CSSPositionTryDescriptors object for the @position-try at-rule, with the
         // following properties:
         //   computed flag: Unset

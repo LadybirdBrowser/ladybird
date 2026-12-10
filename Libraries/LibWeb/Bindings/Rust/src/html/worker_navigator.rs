@@ -50,96 +50,96 @@ impl WorkerNavigator {
         relevant_settings_object(cx.realm().global_object())
     }
 
-    pub(crate) fn media_capabilities(&self, cx: &mut CallContext) -> WebIdlResult<Ref<MediaCapabilities>> {
+    pub(crate) fn media_capabilities(&self, cx: &CallContext) -> WebIdlResult<Ref<MediaCapabilities>> {
         Ok(*self
             .media_capabilities
             .get_or_init(|| media_capabilities::create(cx.vm())))
     }
 
-    pub(crate) fn service_worker(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
+    pub(crate) fn service_worker(&self, cx: &CallContext) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
         Ok(ServiceWorkerContainer::of_service_worker_client(
             cx.vm(),
             Self::settings(cx).realm(),
         ))
     }
 
-    pub(crate) fn permissions(&self, cx: &mut CallContext) -> WebIdlResult<Ref<Permissions>> {
+    pub(crate) fn permissions(&self, cx: &CallContext) -> WebIdlResult<Ref<Permissions>> {
         Ok(*self.permissions.get_or_init(|| allocate(cx.vm(), |_| Permissions)))
     }
 
-    pub(crate) fn app_code_name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn app_code_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::app_code_name())
     }
 
-    pub(crate) fn app_name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn app_name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::app_name())
     }
 
-    pub(crate) fn app_version(&self, cx: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn app_version(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::app_version(&Self::settings(cx)))
     }
 
-    pub(crate) fn platform(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn platform(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::platform())
     }
 
-    pub(crate) fn product(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn product(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::product())
     }
 
-    pub(crate) fn product_sub(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn product_sub(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::product_sub())
     }
 
-    pub(crate) fn user_agent(&self, cx: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn user_agent(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::user_agent(&Self::settings(cx)))
     }
 
-    pub(crate) fn vendor(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn vendor(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::vendor())
     }
 
-    pub(crate) fn vendor_sub(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn vendor_sub(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::vendor_sub())
     }
 
-    pub(crate) fn oscpu(&self, cx: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn oscpu(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::oscpu(&Self::settings(cx)))
     }
 
-    pub(crate) fn build_id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn build_id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::build_id())
     }
 
-    pub(crate) fn language(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn language(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::language())
     }
 
-    pub(crate) fn languages(&self, _: &mut CallContext) -> WebIdlResult<Vec<Utf16String>> {
+    pub(crate) fn languages(&self, _: &CallContext) -> WebIdlResult<Vec<Utf16String>> {
         Ok(navigator_mixins::languages())
     }
 
-    pub(crate) fn on_line(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn on_line(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(navigator_mixins::on_line())
     }
 
-    pub(crate) fn hardware_concurrency(&self, _: &mut CallContext) -> WebIdlResult<u64> {
+    pub(crate) fn hardware_concurrency(&self, _: &CallContext) -> WebIdlResult<u64> {
         Ok(navigator_mixins::hardware_concurrency())
     }
 
-    pub(crate) fn storage(&self, cx: &mut CallContext) -> WebIdlResult<Ref<StorageManager>> {
+    pub(crate) fn storage(&self, cx: &CallContext) -> WebIdlResult<Ref<StorageManager>> {
         Ok(navigator_mixins::storage(&Self::settings(cx)))
     }
 
-    pub(crate) fn locks(&self, cx: &mut CallContext) -> WebIdlResult<Ref<LockManager>> {
+    pub(crate) fn locks(&self, cx: &CallContext) -> WebIdlResult<Ref<LockManager>> {
         Ok(navigator_mixins::locks(&Self::settings(cx)))
     }
 
-    pub(crate) fn device_memory(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn device_memory(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(navigator_mixins::device_memory())
     }
 
-    pub(crate) fn taint_enabled(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn taint_enabled(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(navigator_mixins::taint_enabled())
     }
 }

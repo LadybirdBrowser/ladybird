@@ -49,13 +49,13 @@ fn points_list(this: &DomNode, which: PointsList) -> Ref<SVGPointList> {
 }
 
 /// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGAnimatedPoints__points
-pub(crate) fn points(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGPointList>> {
+pub(crate) fn points(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGPointList>> {
     // On getting points, an SVGPointList object is returned that reflects the base value of the reflected attribute.
     Ok(points_list(this, PointsList::Points))
 }
 
 /// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGAnimatedPoints__animatedPoints
-pub(crate) fn animated_points(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGPointList>> {
+pub(crate) fn animated_points(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGPointList>> {
     // On getting animatedPoints, an SVGPointList object is returned that reflects the animated value of the reflected
     // attribute.
     // NB: List interface objects reflected through the animVal IDL attribute are always read only.

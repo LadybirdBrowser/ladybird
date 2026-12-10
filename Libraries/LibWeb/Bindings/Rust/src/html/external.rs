@@ -22,13 +22,13 @@ impl Wrappable for External {}
 
 impl External {
     // https://html.spec.whatwg.org/multipage/obsolete.html#dom-external-addsearchprovider
-    pub(crate) fn add_search_provider(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn add_search_provider(&self, _: &CallContext) -> WebIdlResult<()> {
         // Do nothing
         Ok(())
     }
 
     // https://html.spec.whatwg.org/multipage/obsolete.html#dom-external-issearchproviderinstalled
-    pub(crate) fn is_search_provider_installed(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn is_search_provider_installed(&self, _: &CallContext) -> WebIdlResult<()> {
         // Do nothing
         Ok(())
     }

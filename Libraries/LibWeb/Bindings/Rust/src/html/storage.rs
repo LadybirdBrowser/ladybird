@@ -238,13 +238,13 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // The length getter steps are to return this's map's size.
         Ok(u32::try_from(self.map.size()).expect("the quota keeps a map below 2^32 entries"))
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-key
-    pub(crate) fn key(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn key(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
         // 1. If index is greater than or equal to this's map's size, then return null.
         // 2. Let keys be the result of running get the keys on this's map.
         // NB: We combine these steps so we don't have to do two IPC calls and cause a race condition if the storage bottle
@@ -256,7 +256,7 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-getitem
-    pub(crate) fn get_item(&self, _: &mut CallContext, key: Utf16String) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn get_item(&self, _: &CallContext, key: Utf16String) -> WebIdlResult<Option<Utf16String>> {
         // 1. If this's map[key] does not exist, then return null.
         // 2. Return this's map[key].
         Ok(self.map.get(&key))
@@ -265,7 +265,7 @@ impl Storage {
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-setitem
     pub(crate) fn set_item(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         key: Utf16String,
         value: Utf16String,
     ) -> WebIdlResult<()> {
@@ -321,7 +321,7 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-removeitem
-    pub(crate) fn remove_item(this: &Ref<Self>, cx: &mut CallContext, key: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn remove_item(this: &Ref<Self>, cx: &CallContext, key: Utf16String) -> WebIdlResult<()> {
         // 1. If this's map[key] does not exist, then return.
         // 2. Set oldValue to this's map[key].
         let Some(old_value) = this.map.get(&key) else {
@@ -342,7 +342,7 @@ impl Storage {
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-storage-clear
-    pub(crate) fn clear(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         // 1. If this's map is empty, then return.
         if this.map.size() == 0 {
             return Ok(());
@@ -402,7 +402,7 @@ impl Storage {
         );
     }
 
-    pub(crate) fn supported_property_names(&self, _: &mut CallContext) -> Vec<Utf16String> {
+    pub(crate) fn supported_property_names(&self, _: &CallContext) -> Vec<Utf16String> {
         // The supported property names on a Storage object storage are the result of running get the keys on storage's
         // map.
         self.map.keys()

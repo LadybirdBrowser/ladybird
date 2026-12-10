@@ -36,7 +36,7 @@ fn list(this: &CppInterface) -> NonNull<c_void> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-nodelist-length
-pub(crate) fn length(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u32> {
+pub(crate) fn length(this: &CppInterface, _: &CallContext) -> WebIdlResult<u32> {
     // The length attribute must return the number of nodes represented by the collection.
     // SAFETY: The wrapper keeps the list alive.
     let length = unsafe { web_dom_node_list_steps(list(this), NodeListSteps::Length, 0) };
@@ -44,7 +44,7 @@ pub(crate) fn length(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u
 }
 
 /// https://dom.spec.whatwg.org/#dom-nodelist-item
-pub(crate) fn item(this: &CppInterface, _: &mut CallContext, index: u32) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn item(this: &CppInterface, _: &CallContext, index: u32) -> WebIdlResult<Option<DomNode>> {
     // The item(index) method must return the indexth node in the collection. If there is no indexth node in the
     // collection, then the method must return null.
     // SAFETY: The wrapper keeps the list alive.

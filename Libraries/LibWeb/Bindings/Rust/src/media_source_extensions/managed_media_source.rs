@@ -47,7 +47,7 @@ impl Inherits<MediaSource> for ManagedMediaSource {
 
 impl ManagedMediaSource {
     // https://w3c.github.io/media-source/#dom-managedmediasource-constructor
-    pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
         let media_source = allocate(cx.vm(), |_| Self {
             media_source: MediaSource::new(cx.vm(), cx.realm()),
         });

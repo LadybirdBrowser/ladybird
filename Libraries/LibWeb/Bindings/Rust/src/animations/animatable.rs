@@ -104,9 +104,9 @@ pub(crate) fn animate(
     //    keyframes and options arguments as supplied.
     //
     //    If the above procedure causes an exception to be thrown, propagate the exception and abort this procedure.
-    let mut effect_cx = CallContext::new(vm, realm);
+    let effect_cx = CallContext::new(vm, realm);
     let effect = KeyframeEffect::construct_for_target(
-        &mut effect_cx,
+        &effect_cx,
         target.as_ptr(),
         KeyframesArgument::Processed(keyframes),
         effect_options,
@@ -161,7 +161,7 @@ pub(crate) struct GetAnimationsOptions {
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-getanimations
 pub(crate) fn get_animations<'vm>(
     this: &DomNode,
-    cx: &mut CallContext<'vm>,
+    cx: &CallContext<'vm>,
     options: GetAnimationsOptions,
 ) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
     // 1. Let object be the object on which this method was called.
@@ -185,7 +185,7 @@ pub(crate) fn get_animations<'vm>(
 pub(super) fn sorted_relevant_animations<'vm>(
     node: &DomNode,
     subtree: bool,
-    cx: &mut CallContext<'vm>,
+    cx: &CallContext<'vm>,
 ) -> MarkedVec<'vm, AnyAnimation> {
     unsafe extern "C" fn on_animation(context: *mut c_void, animation: *const c_void) {
         // SAFETY: The context is the list below, and LibWeb passes animations that it holds references to.

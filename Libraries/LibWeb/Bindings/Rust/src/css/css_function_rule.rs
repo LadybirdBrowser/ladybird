@@ -52,12 +52,12 @@ impl CSSFunctionRule {
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule().native_rule().function_name())
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-getparameters
-    pub(crate) fn get_parameters(&self, _: &mut CallContext) -> WebIdlResult<Vec<FunctionParameter>> {
+    pub(crate) fn get_parameters(&self, _: &CallContext) -> WebIdlResult<Vec<FunctionParameter>> {
         Ok(self
             .rule()
             .native_rule()
@@ -72,7 +72,7 @@ impl CSSFunctionRule {
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-returntype
-    pub(crate) fn return_type(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn return_type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule().native_rule().function_return_type())
     }
 

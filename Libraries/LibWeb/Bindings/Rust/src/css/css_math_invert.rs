@@ -41,7 +41,7 @@ impl CSSMathInvert {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathinvert-cssmathinvert
-    pub(crate) fn construct(cx: &mut CallContext, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
         // The CSSMathInvert(arg) constructor is defined identically to the above, except that in the last step it
         // returns a new CSSMathInvert object.
         // 1. Replace arg with the result of rectifying a numberish value for arg.
@@ -61,7 +61,7 @@ impl CSSMathInvert {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathinvert-value
-    pub(crate) fn value(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(self.value)
     }
 

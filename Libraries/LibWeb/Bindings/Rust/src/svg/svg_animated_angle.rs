@@ -24,11 +24,11 @@ pub(crate) struct SVGAnimatedAngle {
 impl Wrappable for SVGAnimatedAngle {}
 
 impl SVGAnimatedAngle {
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGAngle>> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGAngle>> {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<Ref<SVGAngle>> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<Ref<SVGAngle>> {
         Ok(self.anim_val)
     }
 }

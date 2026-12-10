@@ -353,10 +353,7 @@ pub(crate) fn get_context(
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-transfercontroltooffscreen
-pub(crate) fn transfer_control_to_offscreen(
-    this: &DomNode,
-    cx: &mut CallContext,
-) -> WebIdlResult<Ref<OffscreenCanvas>> {
+pub(crate) fn transfer_control_to_offscreen(this: &DomNode, cx: &CallContext) -> WebIdlResult<Ref<OffscreenCanvas>> {
     // 1. If this canvas element's context mode is not set to none, throw an "InvalidStateError" DOMException.
     let mut state = CanvasElementContext {
         mode: CanvasContextMode::None,

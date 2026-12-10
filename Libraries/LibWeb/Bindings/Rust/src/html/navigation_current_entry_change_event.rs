@@ -69,7 +69,7 @@ impl NavigationCurrentEntryChangeEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: NavigationCurrentEntryChangeEventInit,
     ) -> WebIdlResult<Ref<NavigationCurrentEntryChangeEvent>> {
@@ -88,12 +88,12 @@ impl NavigationCurrentEntryChangeEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationcurrententrychangeevent-navigationtype
-    pub(crate) fn navigation_type(&self, _: &mut CallContext) -> WebIdlResult<Option<NavigationType>> {
+    pub(crate) fn navigation_type(&self, _: &CallContext) -> WebIdlResult<Option<NavigationType>> {
         Ok(self.navigation_type)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationcurrententrychangeevent-from
-    pub(crate) fn from(&self, _: &mut CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
+    pub(crate) fn from(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
         Ok(self.from)
     }
 }

@@ -37,13 +37,13 @@ impl StyleSheetList {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheetlist-length
-    pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn length(&self, _: &CallContext) -> WebIdlResult<u32> {
         // SAFETY: The node keeps its scope alive.
         Ok(unsafe { web_css_style_sheet_list_length(self.scope) })
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheetlist-item
-    pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+    pub(crate) fn item(&self, _: &CallContext, index: u32) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
         // SAFETY: The node keeps its scope alive.
         let sheet = unsafe { web_css_style_sheet_list_item(self.scope, index) };
         // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.

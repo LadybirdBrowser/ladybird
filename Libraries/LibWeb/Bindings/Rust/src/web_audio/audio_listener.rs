@@ -123,44 +123,44 @@ impl AudioListener {
         })
     }
 
-    pub(crate) fn forward_x(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn forward_x(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.forward_x)
     }
 
-    pub(crate) fn forward_y(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn forward_y(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.forward_y)
     }
 
-    pub(crate) fn forward_z(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn forward_z(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.forward_z)
     }
 
-    pub(crate) fn position_x(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn position_x(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.position_x)
     }
 
-    pub(crate) fn position_y(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn position_y(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.position_y)
     }
 
-    pub(crate) fn position_z(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn position_z(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.position_z)
     }
 
-    pub(crate) fn up_x(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn up_x(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.up_x)
     }
 
-    pub(crate) fn up_y(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn up_y(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.up_y)
     }
 
-    pub(crate) fn up_z(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn up_z(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.up_z)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiolistener-setposition
-    pub(crate) fn set_position(&self, cx: &mut CallContext, x: f32, y: f32, z: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_position(&self, cx: &CallContext, x: f32, y: f32, z: f32) -> WebIdlResult<()> {
         // This method is DEPRECATED. It is equivalent to setting positionX.value, positionY.value, and
         // positionZ.value directly with the given x, y, and z values, respectively.
 
@@ -178,7 +178,7 @@ impl AudioListener {
     #[allow(clippy::too_many_arguments, reason = "the IDL operation has these arguments")]
     pub(crate) fn set_orientation(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         x: f32,
         y: f32,
         z: f32,

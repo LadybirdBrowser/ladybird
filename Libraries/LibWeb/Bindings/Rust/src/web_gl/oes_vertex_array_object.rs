@@ -40,7 +40,7 @@ impl OESVertexArrayObject {
         )
     }
 
-    pub(crate) fn create_vertex_array_oes(&self, cx: &mut CallContext) -> WebIdlResult<Ref<WebGLVertexArrayObjectOES>> {
+    pub(crate) fn create_vertex_array_oes(&self, cx: &CallContext) -> WebIdlResult<Ref<WebGLVertexArrayObjectOES>> {
         let context = self.context.state();
         let mut handle = [0];
         context.proxy.gen_vertex_arrays_oes(&mut handle);
@@ -49,7 +49,7 @@ impl OESVertexArrayObject {
 
     pub(crate) fn delete_vertex_array_oes(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         array_object: Option<Ref<WebGLVertexArrayObjectOES>>,
     ) -> WebIdlResult<()> {
         let context = self.context.state();
@@ -69,7 +69,7 @@ impl OESVertexArrayObject {
 
     pub(crate) fn is_vertex_array_oes(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         array_object: Option<Ref<WebGLVertexArrayObjectOES>>,
     ) -> WebIdlResult<bool> {
         let context = self.context.state();
@@ -84,7 +84,7 @@ impl OESVertexArrayObject {
 
     pub(crate) fn bind_vertex_array_oes(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         array_object: Option<Ref<WebGLVertexArrayObjectOES>>,
     ) -> WebIdlResult<()> {
         let context = self.context.state();

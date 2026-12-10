@@ -52,7 +52,7 @@ impl CSSMathClamp {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-cssmathclamp
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         lower: CSSNumberish,
         value: CSSNumberish,
         upper: CSSNumberish,
@@ -82,19 +82,19 @@ impl CSSMathClamp {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-lower
-    pub(crate) fn lower(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn lower(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         // AD-HOC: No spec definition.
         Ok(self.lower)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-value
-    pub(crate) fn value(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         // AD-HOC: No spec definition.
         Ok(self.value)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-upper
-    pub(crate) fn upper(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn upper(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         // AD-HOC: No spec definition.
         Ok(self.upper)
     }

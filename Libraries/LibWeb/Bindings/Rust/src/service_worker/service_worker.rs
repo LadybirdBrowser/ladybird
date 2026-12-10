@@ -109,13 +109,13 @@ impl ServiceWorker {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworker-scripturl
-    pub(crate) fn script_url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn script_url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The scriptURL getter steps are to return the service worker's serialized script url.
         Ok(self.script_url.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworker-state
-    pub(crate) fn state(&self, _: &mut CallContext) -> WebIdlResult<ServiceWorkerState> {
+    pub(crate) fn state(&self, _: &CallContext) -> WebIdlResult<ServiceWorkerState> {
         // The state attribute must return the value (in ServiceWorkerState enumeration) to which it was last set.
         Ok(self.state.get())
     }

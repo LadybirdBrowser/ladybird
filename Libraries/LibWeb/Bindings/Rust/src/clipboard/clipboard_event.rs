@@ -59,7 +59,7 @@ impl ClipboardEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: ClipboardEventInit,
     ) -> WebIdlResult<Ref<ClipboardEvent>> {
@@ -76,7 +76,7 @@ impl ClipboardEvent {
         &self.event
     }
 
-    pub(crate) fn clipboard_data(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<DataTransfer>>> {
+    pub(crate) fn clipboard_data(&self, _: &CallContext) -> WebIdlResult<Option<Ref<DataTransfer>>> {
         Ok(self.clipboard_data)
     }
 }

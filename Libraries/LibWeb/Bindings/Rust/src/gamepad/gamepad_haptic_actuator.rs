@@ -191,7 +191,7 @@ impl GamepadHapticActuator {
         gamepad_haptic_actuator
     }
 
-    pub(crate) fn effects(&self, _: &mut CallContext) -> WebIdlResult<Vec<GamepadHapticEffectType>> {
+    pub(crate) fn effects(&self, _: &CallContext) -> WebIdlResult<Vec<GamepadHapticEffectType>> {
         Ok(self.effects.clone())
     }
 
@@ -279,7 +279,7 @@ impl GamepadHapticActuator {
     // https://w3c.github.io/gamepad/#dom-gamepadhapticactuator-playeffect
     pub(crate) fn play_effect(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         r#type: GamepadHapticEffectType,
         params: GamepadEffectParameters,
@@ -328,7 +328,7 @@ impl GamepadHapticActuator {
     }
 
     // https://w3c.github.io/gamepad/#dom-gamepadhapticactuator-reset
-    pub(crate) fn reset(this: &Ref<Self>, cx: &mut CallContext, promise: StoredPromise) -> WebIdlResult<()> {
+    pub(crate) fn reset(this: &Ref<Self>, cx: &CallContext, promise: StoredPromise) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let document be the current settings object's relevant global object's associated Document.

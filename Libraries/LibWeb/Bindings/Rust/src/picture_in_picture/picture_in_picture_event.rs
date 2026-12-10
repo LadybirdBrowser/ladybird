@@ -62,7 +62,7 @@ impl PictureInPictureEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: PictureInPictureEventInit,
     ) -> WebIdlResult<Ref<PictureInPictureEvent>> {
@@ -79,7 +79,7 @@ impl PictureInPictureEvent {
         &self.event
     }
 
-    pub(crate) fn picture_in_picture_window(&self, _: &mut CallContext) -> WebIdlResult<Ref<PictureInPictureWindow>> {
+    pub(crate) fn picture_in_picture_window(&self, _: &CallContext) -> WebIdlResult<Ref<PictureInPictureWindow>> {
         Ok(self.picture_in_picture_window)
     }
 }

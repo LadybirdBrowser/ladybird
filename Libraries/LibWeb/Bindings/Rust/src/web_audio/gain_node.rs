@@ -62,7 +62,7 @@ pub(crate) struct GainOptions {
 impl GainNode {
     // https://webaudio.github.io/web-audio-api/#dom-gainnode-gainnode
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: GainOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -70,7 +70,7 @@ impl GainNode {
     }
 
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: &GainOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -111,7 +111,7 @@ impl GainNode {
         Ok(node)
     }
 
-    pub(crate) fn gain(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn gain(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.gain)
     }
 }

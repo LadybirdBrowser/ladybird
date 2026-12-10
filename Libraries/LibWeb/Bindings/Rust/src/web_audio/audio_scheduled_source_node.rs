@@ -71,7 +71,7 @@ impl AudioScheduledSourceNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioscheduledsourcenode-start
-    pub(crate) fn start(&self, cx: &mut CallContext, when: f64) -> WebIdlResult<()> {
+    pub(crate) fn start(&self, cx: &CallContext, when: f64) -> WebIdlResult<()> {
         // 1. If this AudioScheduledSourceNode internal slot [[source started]] is true, an InvalidStateError exception MUST be thrown.
         if self.source_started() {
             return Err(Exception::Dom(
@@ -119,7 +119,7 @@ impl AudioScheduledSourceNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioscheduledsourcenode-stop
-    pub(crate) fn stop(&self, _: &mut CallContext, when: f64) -> WebIdlResult<()> {
+    pub(crate) fn stop(&self, _: &CallContext, when: f64) -> WebIdlResult<()> {
         // 1. If this AudioScheduledSourceNode internal slot [[source started]] is not true, an InvalidStateError exception MUST be thrown.
         if !self.source_started.get() {
             return Err(Exception::Dom(

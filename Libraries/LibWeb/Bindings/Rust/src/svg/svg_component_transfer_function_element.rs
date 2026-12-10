@@ -24,36 +24,36 @@ static TYPE_KEYWORDS: [Keyword; 5] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-type
-pub(crate) fn r#type(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn r#type(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(this, "type", &TYPE_KEYWORDS, 1))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-tablevalues
-pub(crate) fn table_values(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumberList>> {
+pub(crate) fn table_values(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumberList>> {
     Ok(SVGAnimatedNumberList::reflect(this, "tableValues"))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-slope
-pub(crate) fn slope(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn slope(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "slope", 1.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-intercept
-pub(crate) fn intercept(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn intercept(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "intercept", 0.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-amplitude
-pub(crate) fn amplitude(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn amplitude(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "amplitude", 1.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-exponent
-pub(crate) fn exponent(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn exponent(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "exponent", 1.0, None))
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-offset
-pub(crate) fn offset(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
+pub(crate) fn offset(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedNumber>> {
     Ok(SVGAnimatedNumber::reflect(this, "offset", 0.0, None))
 }

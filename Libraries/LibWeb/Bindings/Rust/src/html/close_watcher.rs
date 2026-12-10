@@ -107,7 +107,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher
-    pub(crate) fn construct(cx: &mut CallContext, options: CloseWatcherOptions) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, options: CloseWatcherOptions) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
         let realm = cx.realm();
         let window = window_from_global_object(realm.global_object()).expect("CloseWatcher is exposed only in windows");
@@ -172,7 +172,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-requestclose
-    pub(crate) fn request_close(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn request_close(&self, _: &CallContext) -> WebIdlResult<()> {
         // The requestClose() method steps are to request to close this's internal close watcher with false.
         // SAFETY: The window is live, and the bindings run on the main thread.
         unsafe { dom_bindings::close_watcher_request_close(self.window_cell(), self.internal_close_watcher()) };
@@ -180,7 +180,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-close
-    pub(crate) fn close(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn close(&self, _: &CallContext) -> WebIdlResult<()> {
         // The close() method steps are to close this's internal close watcher.
         // SAFETY: The window is live, and the bindings run on the main thread.
         unsafe { dom_bindings::close_watcher_close(self.window_cell(), self.internal_close_watcher()) };
@@ -188,7 +188,7 @@ impl CloseWatcher {
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher-destroy
-    pub(crate) fn destroy(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn destroy(&self, _: &CallContext) -> WebIdlResult<()> {
         // The destroy() method steps are to destroy this's internal close watcher.
         // SAFETY: The window is live, and the bindings run on the main thread.
         unsafe { dom_bindings::close_watcher_destroy(self.window_cell(), self.internal_close_watcher()) };

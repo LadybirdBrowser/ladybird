@@ -48,7 +48,7 @@ impl DOMRectReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-domrectreadonly
-    pub(crate) fn construct(_: &mut CallContext, x: f64, y: f64, width: f64, height: f64) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext, x: f64, y: f64, width: f64, height: f64) -> WebIdlResult<Self> {
         // 1. Let rect be a new DOMRectReadOnly or DOMRect object as appropriate.
         // 2. Set rect’s variables x coordinate to x, y coordinate to y, width dimension to width and height dimension
         //    to height.
@@ -57,7 +57,7 @@ impl DOMRectReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-fromrect
-    pub(crate) fn from_rect(cx: &mut CallContext, other: DOMRectInit) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn from_rect(cx: &CallContext, other: DOMRectInit) -> WebIdlResult<Ref<Self>> {
         // The fromRect(other) static method on DOMRectReadOnly must create a DOMRectReadOnly from the dictionary other.
         Ok(allocate(cx.vm(), |_| Self::from_dictionary(&other)))
     }
@@ -73,48 +73,48 @@ impl DOMRectReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-x
-    pub(crate) fn x(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn x(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.x.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-y
-    pub(crate) fn y(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn y(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.y.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-width
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.width.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-height
-    pub(crate) fn height(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.height.get())
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-top
-    pub(crate) fn top(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn top(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The top attribute, on getting, must return the NaN-safe minimum of the y coordinate and the sum of the y
         // coordinate and the height dimension.
         Ok(nan_safe_minimum(&[self.y.get(), self.y.get() + self.height.get()]))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-right
-    pub(crate) fn right(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn right(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The right attribute, on getting, must return the NaN-safe maximum of the x coordinate and the sum of the x
         // coordinate and the width dimension.
         Ok(nan_safe_maximum(&[self.x.get(), self.x.get() + self.width.get()]))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-bottom
-    pub(crate) fn bottom(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn bottom(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The bottom attribute, on getting, must return the NaN-safe maximum of the y coordinate and the sum of the y
         // coordinate and the height dimension.
         Ok(nan_safe_maximum(&[self.y.get(), self.y.get() + self.height.get()]))
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-left
-    pub(crate) fn left(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn left(&self, _: &CallContext) -> WebIdlResult<f64> {
         // The left attribute, on getting, must return the NaN-safe minimum of the x coordinate and the sum of the x
         // coordinate and the width dimension.
         Ok(nan_safe_minimum(&[self.x.get(), self.x.get() + self.width.get()]))
@@ -141,7 +141,7 @@ impl Serializable for DOMRectReadOnly {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -150,7 +150,7 @@ impl Serializable for DOMRectReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(_: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         deserialize_rect(serialized)
     }
 }

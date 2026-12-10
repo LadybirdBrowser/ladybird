@@ -46,7 +46,7 @@ impl CSSSupportsRule {
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csssupportsrule-matches
-    pub(crate) fn matches(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn matches(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.rule().native_rule().supports_condition_matches())
     }
 

@@ -57,7 +57,7 @@ pub(crate) struct MediaElementAudioSourceOptions {
 
 impl MediaElementAudioSourceNode {
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: Ref<AudioContext>,
         media_element: CppInterface,
     ) -> WebIdlResult<Ref<Self>> {
@@ -72,14 +72,14 @@ impl MediaElementAudioSourceNode {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: Ref<AudioContext>,
         options: MediaElementAudioSourceOptions,
     ) -> WebIdlResult<Ref<Self>> {
         Self::create(cx, context, options.media_element)
     }
 
-    pub(crate) fn media_element(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn media_element(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.media_element))
     }
 }

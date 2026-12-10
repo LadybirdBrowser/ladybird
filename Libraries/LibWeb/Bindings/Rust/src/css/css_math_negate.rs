@@ -41,7 +41,7 @@ impl CSSMathNegate {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathnegate-cssmathnegate
-    pub(crate) fn construct(cx: &mut CallContext, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext, arg: CSSNumberish) -> WebIdlResult<Ref<Self>> {
         // The CSSMathNegate(arg) constructor must, when called, perform the following steps:
         // 1. Replace arg with the result of rectifying a numberish value for arg.
         let vm = cx.vm();
@@ -60,7 +60,7 @@ impl CSSMathNegate {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathnegate-value
-    pub(crate) fn value(&self, _: &mut CallContext) -> WebIdlResult<AnyCSSNumericValue> {
+    pub(crate) fn value(&self, _: &CallContext) -> WebIdlResult<AnyCSSNumericValue> {
         Ok(self.value)
     }
 

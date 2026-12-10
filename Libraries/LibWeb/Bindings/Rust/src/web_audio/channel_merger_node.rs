@@ -71,7 +71,7 @@ impl ChannelMergerNode {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: ChannelMergerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -80,7 +80,7 @@ impl ChannelMergerNode {
     }
 
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: &ChannelMergerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -119,7 +119,7 @@ impl ChannelMergerNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#audionode-channelcount-constraints
-    pub(crate) fn set_channel_count_override(&self, _: &mut CallContext, channel_count: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(&self, _: &CallContext, channel_count: u32) -> WebIdlResult<()> {
         // The channel count cannot be changed, and an InvalidStateError exception MUST be thrown for
         // any attempt to change the value.
         if channel_count != 1 {
@@ -134,7 +134,7 @@ impl ChannelMergerNode {
 
     pub(crate) fn set_channel_count_mode_override(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         channel_count_mode: ChannelCountMode,
     ) -> WebIdlResult<()> {
         // The channel count mode cannot be changed from "explicit" and an InvalidStateError exception

@@ -32,7 +32,7 @@ impl Wrappable for KeyFrameRequestEvent {
 
 impl KeyFrameRequestEvent {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         _rid: Option<Utf16String>,
     ) -> WebIdlResult<Ref<KeyFrameRequestEvent>> {

@@ -148,13 +148,13 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The name getter steps are to return this’s name.
         Ok(self.name.borrow().clone())
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-name
-    pub(crate) fn set_name(&self, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_name(&self, cx: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let name be the given value.
@@ -254,7 +254,7 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-indexnames
-    pub(crate) fn index_names(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMStringList>> {
+    pub(crate) fn index_names(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMStringList>> {
         // 1. Let names be a list of the names of the indexes in this's index set.
         let names = self.indexes.borrow().iter().map(|(name, _)| name.clone()).collect();
 
@@ -263,13 +263,13 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-transaction
-    pub(crate) fn transaction(&self, _: &mut CallContext) -> WebIdlResult<Ref<IDBTransaction>> {
+    pub(crate) fn transaction(&self, _: &CallContext) -> WebIdlResult<Ref<IDBTransaction>> {
         // The transaction getter steps are to return this’s transaction.
         Ok(self.transaction)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-autoincrement
-    pub(crate) fn auto_increment(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn auto_increment(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The autoIncrement getter steps are to return true if this’s object store has a key generator, and false otherwise.
         Ok(self.store.uses_a_key_generator())
     }
@@ -277,7 +277,7 @@ impl IDBObjectStore {
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-createindex
     pub(crate) fn create_index(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         name: Utf16String,
         key_path: DOMStringOrDOMStringSequence,
         options: IDBIndexParameters,
@@ -377,7 +377,7 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-index
-    pub(crate) fn index(this: &Ref<Self>, cx: &mut CallContext, name: Utf16String) -> WebIdlResult<Ref<IDBIndex>> {
+    pub(crate) fn index(this: &Ref<Self>, cx: &CallContext, name: Utf16String) -> WebIdlResult<Ref<IDBIndex>> {
         let vm = cx.vm();
 
         // 1. Let transaction be this’s transaction.
@@ -408,7 +408,7 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-deleteindex
-    pub(crate) fn delete_index(&self, cx: &mut CallContext, name: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn delete_index(&self, cx: &CallContext, name: Utf16String) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. Let transaction be this’s transaction.
@@ -855,7 +855,7 @@ impl IDBObjectStore {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-clear
-    pub(crate) fn clear(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<Ref<IDBRequest>> {
+    pub(crate) fn clear(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<Ref<IDBRequest>> {
         let vm = cx.vm();
 
         // 1. Let transaction be this’s transaction.
@@ -1062,7 +1062,7 @@ impl IDBObjectStore {
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-getallrecords
     pub(crate) fn get_all_records(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         options: IDBGetAllOptions,
     ) -> WebIdlResult<Ref<IDBRequest>> {
         // 1. Return the result of creating a request to retrieve multiple items with the current Realm record, this,

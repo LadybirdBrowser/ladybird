@@ -41,7 +41,7 @@ impl CSSNestedDeclarations {
     }
 
     // https://drafts.csswg.org/css-nesting-1/#dom-cssnesteddeclarations-style
-    pub(crate) fn style(&self, cx: &mut CallContext) -> WebIdlResult<Ref<CSSStyleProperties>> {
+    pub(crate) fn style(&self, cx: &CallContext) -> WebIdlResult<Ref<CSSStyleProperties>> {
         Ok(self.rule.declarations_object(cx))
     }
 

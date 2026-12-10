@@ -37,7 +37,7 @@ impl GetTheParent for SFrameEncrypterStream {
 
 impl SFrameEncrypterStream {
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         _options: SFrameTransformOptions,
     ) -> WebIdlResult<Ref<SFrameEncrypterStream>> {
         let object = allocate(cx.vm(), |_| SFrameEncrypterStream {

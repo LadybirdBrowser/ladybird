@@ -110,7 +110,7 @@ fn invalid_state_error(message: &str) -> Exception {
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
 pub(crate) fn create_image_bitmap(
     _: &DomEventTarget,
-    cx: &mut CallContext,
+    cx: &CallContext,
     promise: StoredPromise,
     image: ImageBitmapSource,
     options: ImageBitmapOptions,
@@ -123,7 +123,7 @@ pub(crate) fn create_image_bitmap(
 #[expect(clippy::too_many_arguments, reason = "the operation has these arguments")]
 pub(crate) fn create_image_bitmap_with_source_rectangle(
     _: &DomEventTarget,
-    cx: &mut CallContext,
+    cx: &CallContext,
     promise: StoredPromise,
     image: ImageBitmapSource,
     sx: i32,

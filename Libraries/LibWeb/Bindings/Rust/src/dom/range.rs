@@ -39,7 +39,7 @@ unsafe extern "C" {
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-clonerange
-pub(crate) fn clone_range(this: &DomRange, _: &mut CallContext) -> WebIdlResult<DomRange> {
+pub(crate) fn clone_range(this: &DomRange, _: &CallContext) -> WebIdlResult<DomRange> {
     // The cloneRange() method steps are to return a new Range object with the same start and end as this.
     let range = this.cell();
     // SAFETY: The range is live and keeps its boundary points alive, which LibWeb makes a new live Range with, and the
@@ -57,7 +57,7 @@ pub(crate) fn clone_range(this: &DomRange, _: &mut CallContext) -> WebIdlResult<
 
 /// https://dom.spec.whatwg.org/#dom-range-commonancestorcontainer
 #[inline(always)]
-pub(crate) fn common_ancestor_container(this: &DomRange, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn common_ancestor_container(this: &DomRange, _: &CallContext) -> WebIdlResult<DomNode> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     Ok(node_of(unsafe {
         dom_bindings::range_common_ancestor_container(this.cell())
@@ -74,19 +74,19 @@ fn set_boundary_points(this: &DomRange, node: DomNode, method: SetBoundaryPoints
 
 /// https://dom.spec.whatwg.org/#dom-range-setstart
 #[inline(always)]
-pub(crate) fn set_start(this: &DomRange, _: &mut CallContext, node: DomNode, offset: u32) -> WebIdlResult<()> {
+pub(crate) fn set_start(this: &DomRange, _: &CallContext, node: DomNode, offset: u32) -> WebIdlResult<()> {
     set_boundary_points(this, node, SetBoundaryPoints::SetStart(offset), offset)
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-setend
 #[inline(always)]
-pub(crate) fn set_end(this: &DomRange, _: &mut CallContext, node: DomNode, offset: u32) -> WebIdlResult<()> {
+pub(crate) fn set_end(this: &DomRange, _: &CallContext, node: DomNode, offset: u32) -> WebIdlResult<()> {
     set_boundary_points(this, node, SetBoundaryPoints::SetEnd(offset), offset)
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-setstartbefore
 #[inline(always)]
-pub(crate) fn set_start_before(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+pub(crate) fn set_start_before(this: &DomRange, _: &CallContext, node: DomNode) -> WebIdlResult<()> {
     set_boundary_points(
         this,
         node,
@@ -97,7 +97,7 @@ pub(crate) fn set_start_before(this: &DomRange, _: &mut CallContext, node: DomNo
 
 /// https://dom.spec.whatwg.org/#dom-range-setstartafter
 #[inline(always)]
-pub(crate) fn set_start_after(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+pub(crate) fn set_start_after(this: &DomRange, _: &CallContext, node: DomNode) -> WebIdlResult<()> {
     set_boundary_points(
         this,
         node,
@@ -108,7 +108,7 @@ pub(crate) fn set_start_after(this: &DomRange, _: &mut CallContext, node: DomNod
 
 /// https://dom.spec.whatwg.org/#dom-range-setendbefore
 #[inline(always)]
-pub(crate) fn set_end_before(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+pub(crate) fn set_end_before(this: &DomRange, _: &CallContext, node: DomNode) -> WebIdlResult<()> {
     set_boundary_points(
         this,
         node,
@@ -119,7 +119,7 @@ pub(crate) fn set_end_before(this: &DomRange, _: &mut CallContext, node: DomNode
 
 /// https://dom.spec.whatwg.org/#dom-range-setendafter
 #[inline(always)]
-pub(crate) fn set_end_after(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+pub(crate) fn set_end_after(this: &DomRange, _: &CallContext, node: DomNode) -> WebIdlResult<()> {
     set_boundary_points(
         this,
         node,
@@ -130,7 +130,7 @@ pub(crate) fn set_end_after(this: &DomRange, _: &mut CallContext, node: DomNode)
 
 /// https://dom.spec.whatwg.org/#dom-range-collapse
 #[inline(always)]
-pub(crate) fn collapse(this: &DomRange, _: &mut CallContext, to_start: bool) -> WebIdlResult<()> {
+pub(crate) fn collapse(this: &DomRange, _: &CallContext, to_start: bool) -> WebIdlResult<()> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     unsafe { dom_bindings::range_collapse(this.cell(), to_start) };
     Ok(())
@@ -138,13 +138,13 @@ pub(crate) fn collapse(this: &DomRange, _: &mut CallContext, to_start: bool) -> 
 
 /// https://dom.spec.whatwg.org/#dom-range-selectnode
 #[inline(always)]
-pub(crate) fn select_node(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+pub(crate) fn select_node(this: &DomRange, _: &CallContext, node: DomNode) -> WebIdlResult<()> {
     set_boundary_points(this, node, SetBoundaryPoints::SelectNode, 0)
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-selectnodecontents
 #[inline(always)]
-pub(crate) fn select_node_contents(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+pub(crate) fn select_node_contents(this: &DomRange, _: &CallContext, node: DomNode) -> WebIdlResult<()> {
     set_boundary_points(this, node, SetBoundaryPoints::SelectNodeContents, 0)
 }
 
@@ -152,7 +152,7 @@ pub(crate) fn select_node_contents(this: &DomRange, _: &mut CallContext, node: D
 #[inline(always)]
 pub(crate) fn compare_boundary_points(
     this: &DomRange,
-    _: &mut CallContext,
+    _: &CallContext,
     how: u16,
     source_range: DomRange,
 ) -> WebIdlResult<i16> {
@@ -167,7 +167,7 @@ pub(crate) fn compare_boundary_points(
 #[inline(always)]
 fn change_contents(
     this: &DomRange,
-    cx: &mut CallContext,
+    cx: &CallContext,
     method: RangeContentsMethod,
     node: Option<DomNode>,
 ) -> WebIdlResult<Option<DomNode>> {
@@ -185,42 +185,42 @@ fn change_contents(
 
 /// https://dom.spec.whatwg.org/#dom-range-deletecontents
 #[inline(always)]
-pub(crate) fn delete_contents(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn delete_contents(this: &DomRange, cx: &CallContext) -> WebIdlResult<()> {
     change_contents(this, cx, RangeContentsMethod::DeleteContents, None)?;
     Ok(())
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-extractcontents
 #[inline(always)]
-pub(crate) fn extract_contents(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn extract_contents(this: &DomRange, cx: &CallContext) -> WebIdlResult<DomNode> {
     let fragment = change_contents(this, cx, RangeContentsMethod::ExtractContents, None)?;
     Ok(fragment.expect("extractContents() returns a fragment"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-clonecontents
 #[inline(always)]
-pub(crate) fn clone_contents(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn clone_contents(this: &DomRange, cx: &CallContext) -> WebIdlResult<DomNode> {
     let fragment = change_contents(this, cx, RangeContentsMethod::CloneContents, None)?;
     Ok(fragment.expect("cloneContents() returns a fragment"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-insertnode
 #[inline(always)]
-pub(crate) fn insert_node(this: &DomRange, cx: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+pub(crate) fn insert_node(this: &DomRange, cx: &CallContext, node: DomNode) -> WebIdlResult<()> {
     change_contents(this, cx, RangeContentsMethod::InsertNode, Some(node))?;
     Ok(())
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-surroundcontents
 #[inline(always)]
-pub(crate) fn surround_contents(this: &DomRange, cx: &mut CallContext, new_parent: DomNode) -> WebIdlResult<()> {
+pub(crate) fn surround_contents(this: &DomRange, cx: &CallContext, new_parent: DomNode) -> WebIdlResult<()> {
     change_contents(this, cx, RangeContentsMethod::SurroundContents, Some(new_parent))?;
     Ok(())
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-detach
 #[inline(always)]
-pub(crate) fn detach(_: &DomRange, _: &mut CallContext) -> WebIdlResult<()> {
+pub(crate) fn detach(_: &DomRange, _: &CallContext) -> WebIdlResult<()> {
     // The detach() method steps are to do nothing.
     // NOTE: Its functionality (disabling a Range object) was removed, but the method itself is preserved for
     //       compatibility.
@@ -229,12 +229,7 @@ pub(crate) fn detach(_: &DomRange, _: &mut CallContext) -> WebIdlResult<()> {
 
 /// https://dom.spec.whatwg.org/#dom-range-ispointinrange
 #[inline(always)]
-pub(crate) fn is_point_in_range(
-    this: &DomRange,
-    _: &mut CallContext,
-    node: DomNode,
-    offset: u32,
-) -> WebIdlResult<bool> {
+pub(crate) fn is_point_in_range(this: &DomRange, _: &CallContext, node: DomNode, offset: u32) -> WebIdlResult<bool> {
     // SAFETY: The range and node are live, and the bindings run on the main thread.
     let comparison = unsafe { dom_bindings::range_is_point_in_range(this.cell(), node.cell(), offset) };
     check_range_exception(comparison.exception, offset)?;
@@ -243,7 +238,7 @@ pub(crate) fn is_point_in_range(
 
 /// https://dom.spec.whatwg.org/#dom-range-comparepoint
 #[inline(always)]
-pub(crate) fn compare_point(this: &DomRange, _: &mut CallContext, node: DomNode, offset: u32) -> WebIdlResult<i16> {
+pub(crate) fn compare_point(this: &DomRange, _: &CallContext, node: DomNode, offset: u32) -> WebIdlResult<i16> {
     // SAFETY: The range and node are live, and the bindings run on the main thread.
     let comparison = unsafe { dom_bindings::range_compare_point(this.cell(), node.cell(), offset) };
     check_range_exception(comparison.exception, offset)?;
@@ -252,20 +247,20 @@ pub(crate) fn compare_point(this: &DomRange, _: &mut CallContext, node: DomNode,
 
 /// https://dom.spec.whatwg.org/#dom-range-intersectsnode
 #[inline(always)]
-pub(crate) fn intersects_node(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<bool> {
+pub(crate) fn intersects_node(this: &DomRange, _: &CallContext, node: DomNode) -> WebIdlResult<bool> {
     // SAFETY: The range and node are live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::range_intersects_node(this.cell(), node.cell()) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-stringifier
 #[inline(always)]
-pub(crate) fn to_string(this: &DomRange, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn to_string(this: &DomRange, _: &CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::range_stringify(this.cell()) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-range
-pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<ConstructedCppCell> {
     // The new Range() constructor steps are to set this’s start and end to (current global object’s associated
     // Document, 0).
     let document = current_global_object_associated_document(cx);
@@ -282,7 +277,7 @@ fn dom_rect(cx: &CallContext, rect: ClientRect) -> Ref<DOMRect> {
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
-pub(crate) fn get_client_rects(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRectList>> {
+pub(crate) fn get_client_rects(this: &DomRange, cx: &CallContext) -> WebIdlResult<Ref<DOMRectList>> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     let rects = unsafe { libweb_rust::dom::cssom_view::range_get_client_rects(this.cell()) };
     // NB: Creating a rectangle can collect, so the rectangles created before it are kept in a MarkedVec until the list
@@ -297,7 +292,7 @@ pub(crate) fn get_client_rects(this: &DomRange, cx: &mut CallContext) -> WebIdlR
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
-pub(crate) fn get_bounding_client_rect(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+pub(crate) fn get_bounding_client_rect(this: &DomRange, cx: &CallContext) -> WebIdlResult<Ref<DOMRect>> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     let rect = unsafe { libweb_rust::dom::cssom_view::range_get_bounding_client_rect(this.cell()) };
     Ok(dom_rect(cx, rect))

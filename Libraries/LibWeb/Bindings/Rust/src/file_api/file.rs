@@ -55,7 +55,7 @@ impl Inherits<Blob> for File {
 impl File {
     // https://w3c.github.io/FileAPI/#ref-for-dom-file-file
     pub(crate) fn construct(
-        _: &mut CallContext,
+        _: &CallContext,
         file_bits: MarkedVec<'_, BlobPart>,
         file_name: UsvString,
         options: FilePropertyBag,
@@ -109,12 +109,12 @@ impl File {
     }
 
     // https://w3c.github.io/FileAPI/#dfn-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-lastModified
-    pub(crate) fn last_modified(&self, _: &mut CallContext) -> WebIdlResult<i64> {
+    pub(crate) fn last_modified(&self, _: &CallContext) -> WebIdlResult<i64> {
         Ok(self.last_modified)
     }
 }
@@ -122,7 +122,7 @@ impl File {
 impl Serializable for File {
     fn serialization_steps(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -139,7 +139,7 @@ impl Serializable for File {
         Ok(())
     }
 
-    fn deserialization_steps(_: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Set value’s snapshot state to serialized.[[SnapshotState]].
         // 2. Set value’s underlying byte sequence to serialized.[[ByteSequence]].
         let blob = Blob::deserialize(serialized)?;

@@ -99,50 +99,50 @@ impl Screen {
     }
 
     // https://drafts.csswg.org/cssom-view-1/#dom-screen-availwidth
-    pub(crate) fn avail_width(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn avail_width(&self, _: &CallContext) -> WebIdlResult<i32> {
         // The availWidth attribute must return the width of the Web-exposed available screen area.
         Ok(self.area(ScreenArea::WebExposedAvailable).width)
     }
 
     // https://drafts.csswg.org/cssom-view-1/#dom-screen-availheight
-    pub(crate) fn avail_height(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn avail_height(&self, _: &CallContext) -> WebIdlResult<i32> {
         // The availHeight attribute must return the height of the Web-exposed available screen area.
         Ok(self.area(ScreenArea::WebExposedAvailable).height)
     }
 
     // https://drafts.csswg.org/cssom-view-1/#dom-screen-width
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<i32> {
         // The width attribute must return the width of the Web-exposed screen area.
         Ok(self.area(ScreenArea::WebExposed).width)
     }
 
     // https://drafts.csswg.org/cssom-view-1/#dom-screen-height
-    pub(crate) fn height(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn height(&self, _: &CallContext) -> WebIdlResult<i32> {
         // The height attribute must return the height of the Web-exposed screen area.
         Ok(self.area(ScreenArea::WebExposed).height)
     }
 
     // https://drafts.csswg.org/cssom-view-1/#dom-screen-colordepth
-    pub(crate) fn color_depth(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn color_depth(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(COLOR_DEPTH)
     }
 
     // https://drafts.csswg.org/cssom-view-1/#dom-screen-pixeldepth
-    pub(crate) fn pixel_depth(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn pixel_depth(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(COLOR_DEPTH)
     }
 
     // Non-standard: the x of the Web-exposed available screen area.
-    pub(crate) fn avail_left(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn avail_left(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.area(ScreenArea::WebExposedAvailable).x)
     }
 
     // Non-standard: the y of the Web-exposed available screen area.
-    pub(crate) fn avail_top(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn avail_top(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.area(ScreenArea::WebExposedAvailable).y)
     }
 
-    pub(crate) fn orientation(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ScreenOrientation>> {
+    pub(crate) fn orientation(&self, cx: &CallContext) -> WebIdlResult<Ref<ScreenOrientation>> {
         if let Some(orientation) = *self.orientation.borrow() {
             return Ok(orientation);
         }
@@ -152,7 +152,7 @@ impl Screen {
     }
 
     // https://w3c.github.io/window-management/#dom-screen-isextended
-    pub(crate) fn is_extended(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_extended(&self, _: &CallContext) -> WebIdlResult<bool> {
         // SAFETY: The window is live.
         Ok(unsafe { web_css_screen_is_extended(self.window.as_ptr()) })
     }

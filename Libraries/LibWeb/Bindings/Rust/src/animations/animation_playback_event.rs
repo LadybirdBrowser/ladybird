@@ -78,7 +78,7 @@ impl AnimationPlaybackEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: AnimationPlaybackEventInit,
     ) -> WebIdlResult<Ref<AnimationPlaybackEvent>> {
@@ -89,11 +89,11 @@ impl AnimationPlaybackEvent {
         &self.event
     }
 
-    pub(crate) fn current_time(&self, _: &mut CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn current_time(&self, _: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
         Ok(self.current_time)
     }
 
-    pub(crate) fn timeline_time(&self, _: &mut CallContext) -> WebIdlResult<Option<CSSNumberish>> {
+    pub(crate) fn timeline_time(&self, _: &CallContext) -> WebIdlResult<Option<CSSNumberish>> {
         Ok(self.timeline_time)
     }
 }

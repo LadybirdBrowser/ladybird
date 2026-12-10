@@ -405,7 +405,7 @@ impl IDBTransaction {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbtransaction-objectstorenames
-    pub(crate) fn object_store_names(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMStringList>> {
+    pub(crate) fn object_store_names(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMStringList>> {
         // 1. Let names be a list of the names of the object stores in this's scope.
         let names = self
             .scope
@@ -418,24 +418,24 @@ impl IDBTransaction {
         Ok(create_a_sorted_name_list(cx.vm(), names))
     }
 
-    pub(crate) fn mode(&self, _: &mut CallContext) -> WebIdlResult<IDBTransactionMode> {
+    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<IDBTransactionMode> {
         Ok(self.mode)
     }
 
-    pub(crate) fn durability(&self, _: &mut CallContext) -> WebIdlResult<IDBTransactionDurability> {
+    pub(crate) fn durability(&self, _: &CallContext) -> WebIdlResult<IDBTransactionDurability> {
         Ok(self.durability)
     }
 
-    pub(crate) fn connection(&self, _: &mut CallContext) -> WebIdlResult<Ref<IDBDatabase>> {
+    pub(crate) fn connection(&self, _: &CallContext) -> WebIdlResult<Ref<IDBDatabase>> {
         Ok(self.connection)
     }
 
-    pub(crate) fn error(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn error(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.error_object().map(|error| error.wrapper(cx)))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbtransaction-abort
-    pub(crate) fn abort(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn abort(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         // 1. If this's state is committing or finished, then throw an "InvalidStateError" DOMException.
         if this.state.get() == TransactionState::Committing || this.state.get() == TransactionState::Finished {
             return Err(invalid_state_error("Transaction is ending"));
@@ -447,7 +447,7 @@ impl IDBTransaction {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbtransaction-commit
-    pub(crate) fn commit(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn commit(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<()> {
         // 1. If this's state is not active, then throw an "InvalidStateError" DOMException.
         if this.state.get() != TransactionState::Active {
             return Err(invalid_state_error("Transaction is not active while committing"));
@@ -462,7 +462,7 @@ impl IDBTransaction {
     // https://w3c.github.io/IndexedDB/#dom-idbtransaction-objectstore
     pub(crate) fn object_store(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         name: Utf16String,
     ) -> WebIdlResult<Ref<IDBObjectStore>> {
         // 1. If this's state is finished, then throw an "InvalidStateError" DOMException.

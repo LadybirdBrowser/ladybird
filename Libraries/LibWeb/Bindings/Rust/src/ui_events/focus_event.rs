@@ -52,7 +52,7 @@ impl FocusEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: FocusEventInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -76,7 +76,7 @@ impl FocusEvent {
     }
 
     // https://w3c.github.io/uievents/#dom-focusevent-relatedtarget
-    pub(crate) fn related_target(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn related_target(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.event.related_target().map(|target| {
             // SAFETY: The event keeps its related target alive, an EventTarget, which is a
             //         Bindings::GCAllocatedWrappable.

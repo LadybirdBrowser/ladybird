@@ -14,7 +14,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://dom.spec.whatwg.org/#dom-range-startcontainer
 #[inline(always)]
-pub(crate) fn start_container(this: &DomRange, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn start_container(this: &DomRange, _: &CallContext) -> WebIdlResult<DomNode> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     let node = unsafe { dom_bindings::range_start_container(this.cell()) };
     // SAFETY: A range keeps its start node alive.
@@ -23,14 +23,14 @@ pub(crate) fn start_container(this: &DomRange, _: &mut CallContext) -> WebIdlRes
 
 /// https://dom.spec.whatwg.org/#dom-range-startoffset
 #[inline(always)]
-pub(crate) fn start_offset(this: &DomRange, _: &mut CallContext) -> WebIdlResult<u32> {
+pub(crate) fn start_offset(this: &DomRange, _: &CallContext) -> WebIdlResult<u32> {
     // SAFETY: The range is live.
     Ok(unsafe { dom_bindings::range_start_offset(this.cell()) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-endcontainer
 #[inline(always)]
-pub(crate) fn end_container(this: &DomRange, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn end_container(this: &DomRange, _: &CallContext) -> WebIdlResult<DomNode> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     let node = unsafe { dom_bindings::range_end_container(this.cell()) };
     // SAFETY: A range keeps its end node alive.
@@ -39,14 +39,14 @@ pub(crate) fn end_container(this: &DomRange, _: &mut CallContext) -> WebIdlResul
 
 /// https://dom.spec.whatwg.org/#dom-range-endoffset
 #[inline(always)]
-pub(crate) fn end_offset(this: &DomRange, _: &mut CallContext) -> WebIdlResult<u32> {
+pub(crate) fn end_offset(this: &DomRange, _: &CallContext) -> WebIdlResult<u32> {
     // SAFETY: The range is live.
     Ok(unsafe { dom_bindings::range_end_offset(this.cell()) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-collapsed
 #[inline(always)]
-pub(crate) fn collapsed(this: &DomRange, _: &mut CallContext) -> WebIdlResult<bool> {
+pub(crate) fn collapsed(this: &DomRange, _: &CallContext) -> WebIdlResult<bool> {
     // SAFETY: The range is live.
     Ok(unsafe { dom_bindings::range_collapsed(this.cell()) })
 }

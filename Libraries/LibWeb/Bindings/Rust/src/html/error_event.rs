@@ -81,7 +81,7 @@ impl ErrorEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: ErrorEventInit,
     ) -> WebIdlResult<Ref<ErrorEvent>> {
@@ -110,7 +110,7 @@ impl ErrorEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-message
-    pub(crate) fn message(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn message(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.message.clone())
     }
 
@@ -126,17 +126,17 @@ impl ErrorEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-filename
-    pub(crate) fn filename(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn filename(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.filename.clone())
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-lineno
-    pub(crate) fn lineno(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn lineno(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.lineno)
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-colno
-    pub(crate) fn colno(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn colno(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.colno)
     }
 

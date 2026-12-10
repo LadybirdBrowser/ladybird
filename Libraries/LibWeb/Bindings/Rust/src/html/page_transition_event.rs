@@ -61,7 +61,7 @@ impl PageTransitionEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: PageTransitionEventInit,
     ) -> WebIdlResult<Ref<PageTransitionEvent>> {
@@ -78,7 +78,7 @@ impl PageTransitionEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-pagetransitionevent-persisted
-    pub(crate) fn persisted(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn persisted(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.persisted)
     }
 }

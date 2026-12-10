@@ -49,17 +49,17 @@ impl Wrappable for CaretPosition {}
 
 impl CaretPosition {
     // https://drafts.csswg.org/cssom-view/#dom-caretposition-offsetnode
-    pub(crate) fn offset_node(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn offset_node(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(wrap_cpp_cell(cx, &self.offset_node))
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-caretposition-offset
-    pub(crate) fn offset(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn offset(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.offset)
     }
 
     // https://drafts.csswg.org/cssom-view/#dom-caretposition-getclientrect
-    pub(crate) fn get_client_rect(&self, cx: &mut CallContext) -> WebIdlResult<Option<Ref<DOMRect>>> {
+    pub(crate) fn get_client_rect(&self, cx: &CallContext) -> WebIdlResult<Option<Ref<DOMRect>>> {
         Ok(self.client_rect.map(|rect| {
             allocate(cx.vm(), |_| {
                 DOMRect::new(

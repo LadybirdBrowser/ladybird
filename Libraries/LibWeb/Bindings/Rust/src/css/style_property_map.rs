@@ -302,7 +302,7 @@ impl StylePropertyMap {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-set
     pub(crate) fn set(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         property: UsvString,
         values: MarkedVec<'_, CSSStyleValueOrUSVString>,
     ) -> WebIdlResult<()> {
@@ -400,7 +400,7 @@ impl StylePropertyMap {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-append
     pub(crate) fn append(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         property: UsvString,
         values: MarkedVec<'_, CSSStyleValueOrUSVString>,
     ) -> WebIdlResult<()> {
@@ -492,7 +492,7 @@ impl StylePropertyMap {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-delete
-    pub(crate) fn delete(&self, _: &mut CallContext, property: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn delete(&self, _: &CallContext, property: UsvString) -> WebIdlResult<()> {
         // The delete(property) method, when called on a StylePropertyMap this, must perform the following steps:
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
@@ -507,7 +507,7 @@ impl StylePropertyMap {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-clear
-    pub(crate) fn clear(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear(&self, _: &CallContext) -> WebIdlResult<()> {
         // The clear() method, when called on a StylePropertyMap this, must perform the following steps:
 
         // 1. Remove all of the declarations in this’s [[declarations]] internal slot.

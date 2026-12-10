@@ -14,7 +14,7 @@ use crate::svg::svg_animated_enumeration::SVGAnimatedEnumeration;
 use crate::svg::svg_unit_types::{SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_USERSPACEONUSE};
 
 /// https://drafts.fxtf.org/css-masking/#dom-svgclippathelement-clippathunits
-pub(crate) fn clip_path_units(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn clip_path_units(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(
         this,
         "clipPathUnits",

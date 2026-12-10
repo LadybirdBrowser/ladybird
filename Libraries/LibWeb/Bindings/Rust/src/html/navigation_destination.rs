@@ -80,13 +80,13 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-url
-    pub(crate) fn url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn url(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The url getter steps are to return this's URL, serialized.
         Ok(UsvString::from_utf8(self.url.borrow().serialize(ExcludeFragment::No)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-key
-    pub(crate) fn key(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn key(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The key getter steps are:
         // 1. If this's entry is null, then return the empty string.
         // 2. Return this's entry's key.
@@ -94,7 +94,7 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The id getter steps are:
         // 1. If this's entry is null, then return the empty string.
         // 2. Return this's entry's ID.
@@ -102,7 +102,7 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-index
-    pub(crate) fn index(&self, cx: &mut CallContext) -> WebIdlResult<i64> {
+    pub(crate) fn index(&self, cx: &CallContext) -> WebIdlResult<i64> {
         // The index getter steps are:
         // 1. If this's entry is null, then return -1.
         // 2. Return this's entry's index.
@@ -110,7 +110,7 @@ impl NavigationDestination {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationdestination-samedocument
-    pub(crate) fn same_document(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn same_document(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The sameDocument getter steps are to return this's is same document.
         Ok(self.is_same_document.get())
     }

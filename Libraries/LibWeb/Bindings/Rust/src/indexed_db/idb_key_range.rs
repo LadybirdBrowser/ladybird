@@ -112,13 +112,13 @@ impl IDBKeyRange {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-loweropen
-    pub(crate) fn lower_open(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn lower_open(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The lowerOpen getter steps are to return this’s lower open flag.
         Ok(self.lower_open)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbkeyrange-upperopen
-    pub(crate) fn upper_open(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn upper_open(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The upperOpen getter steps are to return this’s upper open flag.
         Ok(self.upper_open)
     }

@@ -26,14 +26,14 @@ impl Wrappable for XPathEvaluator {}
 
 impl XPathEvaluator {
     // https://dom.spec.whatwg.org/#dom-xpathevaluator-xpathevaluator
-    pub(crate) fn construct(_: &mut CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext) -> WebIdlResult<Self> {
         Ok(Self {})
     }
 
     // https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-createexpression
     pub(crate) fn create_expression(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         expression: Utf16String,
         resolver: Option<XPathNSResolver>,
     ) -> WebIdlResult<Ref<XPathExpression>> {
@@ -44,7 +44,7 @@ impl XPathEvaluator {
     // https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-creatensresolver
     pub(crate) fn create_ns_resolver(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         node_resolver: CppInterface,
     ) -> WebIdlResult<CppInterface> {
         Ok(node_resolver)
@@ -53,7 +53,7 @@ impl XPathEvaluator {
     // https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-evaluate
     pub(crate) fn evaluate(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         expression: Utf16String,
         context_node: CppInterface,
         resolver: Option<XPathNSResolver>,

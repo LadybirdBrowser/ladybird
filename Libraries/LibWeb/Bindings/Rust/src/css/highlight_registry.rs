@@ -136,7 +136,7 @@ impl HighlightRegistry {
     // https://drafts.csswg.org/css-highlight-api-1/#dom-highlightregistry-highlightsfrompoint
     pub(crate) fn highlights_from_point<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
         x: f32,
         y: f32,
         options: HighlightsFromPointOptions<'_>,

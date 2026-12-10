@@ -27,7 +27,7 @@ fn associated_document(this: &CppInterface) -> &NodeCell {
 /// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
 pub(crate) fn create_document_type(
     this: &CppInterface,
-    _: &mut CallContext,
+    _: &CallContext,
     name: Utf16String,
     public_id: Utf16String,
     system_id: Utf16String,
@@ -40,7 +40,7 @@ pub(crate) fn create_document_type(
 }
 
 /// https://dom.spec.whatwg.org/#dom-domimplementation-hasfeature
-pub(crate) fn has_feature(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+pub(crate) fn has_feature(_: &CppInterface, _: &CallContext) -> WebIdlResult<bool> {
     // The hasFeature() method steps are to return true.
     Ok(true)
 }

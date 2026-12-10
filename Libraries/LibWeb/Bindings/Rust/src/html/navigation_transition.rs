@@ -71,19 +71,19 @@ impl NavigationTransition {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-navigationtype
-    pub(crate) fn navigation_type(&self, _: &mut CallContext) -> WebIdlResult<NavigationType> {
+    pub(crate) fn navigation_type(&self, _: &CallContext) -> WebIdlResult<NavigationType> {
         // The navigationType getter steps are to return this's navigation type.
         Ok(self.navigation_type)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-from
-    pub(crate) fn from(&self, _: &mut CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
+    pub(crate) fn from(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
         // The from getter steps are to return this's from entry.
         Ok(self.from_entry)
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-to
-    pub(crate) fn to(&self, _: &mut CallContext) -> WebIdlResult<Ref<NavigationDestination>> {
+    pub(crate) fn to(&self, _: &CallContext) -> WebIdlResult<Ref<NavigationDestination>> {
         // The to getter steps are to return this's destination.
         Ok(self.destination)
     }

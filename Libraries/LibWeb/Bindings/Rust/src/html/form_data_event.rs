@@ -62,7 +62,7 @@ impl FormDataEvent {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         r#type: Utf16String,
         event_init_dict: FormDataEventInit,
     ) -> WebIdlResult<Ref<FormDataEvent>> {
@@ -79,7 +79,7 @@ impl FormDataEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-formdataevent-formdata
-    pub(crate) fn form_data(&self, _: &mut CallContext) -> WebIdlResult<Ref<FormData>> {
+    pub(crate) fn form_data(&self, _: &CallContext) -> WebIdlResult<Ref<FormData>> {
         Ok(self.form_data)
     }
 }

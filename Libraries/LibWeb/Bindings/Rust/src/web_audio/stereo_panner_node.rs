@@ -63,7 +63,7 @@ pub(crate) struct StereoPannerOptions {
 impl StereoPannerNode {
     // https://webaudio.github.io/web-audio-api/#dom-stereopannernode-stereopannernode
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: StereoPannerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -71,7 +71,7 @@ impl StereoPannerNode {
     }
 
     pub(crate) fn create(
-        cx: &mut CallContext,
+        cx: &CallContext,
         context: AnyBaseAudioContext,
         options: &StereoPannerOptions,
     ) -> WebIdlResult<Ref<Self>> {
@@ -112,12 +112,12 @@ impl StereoPannerNode {
         Ok(node)
     }
 
-    pub(crate) fn pan(&self, _: &mut CallContext) -> WebIdlResult<Ref<AudioParam>> {
+    pub(crate) fn pan(&self, _: &CallContext) -> WebIdlResult<Ref<AudioParam>> {
         Ok(self.pan)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(&self, _: &mut CallContext, channel_count: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_override(&self, _: &CallContext, channel_count: u32) -> WebIdlResult<()> {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcount-constraints
         // The channel count cannot be greater than two, and a NotSupportedError exception MUST be thrown for any attempt to change it to a value greater than two.
         if channel_count > 2 {
@@ -131,11 +131,7 @@ impl StereoPannerNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcountmode
-    pub(crate) fn set_channel_count_mode_override(
-        &self,
-        _: &mut CallContext,
-        mode: ChannelCountMode,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn set_channel_count_mode_override(&self, _: &CallContext, mode: ChannelCountMode) -> WebIdlResult<()> {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints
         // The channel count mode cannot be set to "max", and a NotSupportedError exception MUST be thrown for any attempt to set it to "max".
         if mode == ChannelCountMode::Max {

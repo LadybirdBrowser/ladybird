@@ -253,7 +253,7 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-constructor
-    pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct(cx: &CallContext) -> WebIdlResult<Ref<Self>> {
         let media_source = allocate(cx.vm(), |_| Self::new(cx.vm(), cx.realm()));
         media_source.event_target.set_owner(media_source);
         media_source.set_this(AnyMediaSource::MediaSource(media_source));
@@ -483,31 +483,27 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-sourcebuffers
-    pub(crate) fn source_buffers(&self, _: &mut CallContext) -> WebIdlResult<Ref<SourceBufferList>> {
+    pub(crate) fn source_buffers(&self, _: &CallContext) -> WebIdlResult<Ref<SourceBufferList>> {
         Ok(self.source_buffers)
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-activesourcebuffers
-    pub(crate) fn active_source_buffers(&self, _: &mut CallContext) -> WebIdlResult<Ref<SourceBufferList>> {
+    pub(crate) fn active_source_buffers(&self, _: &CallContext) -> WebIdlResult<Ref<SourceBufferList>> {
         Ok(self.active_source_buffers)
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-readystate
-    pub(crate) fn ready_state(&self, _: &mut CallContext) -> WebIdlResult<ReadyState> {
+    pub(crate) fn ready_state(&self, _: &CallContext) -> WebIdlResult<ReadyState> {
         Ok(self.ready_state.get())
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-canconstructindedicatedworker
-    pub(crate) fn can_construct_in_dedicated_worker(_: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn can_construct_in_dedicated_worker(_: &CallContext) -> WebIdlResult<bool> {
         Ok(false)
     }
 
     // https://w3c.github.io/media-source/#addsourcebuffer-method
-    pub(crate) fn add_source_buffer(
-        &self,
-        cx: &mut CallContext,
-        r#type: Utf16String,
-    ) -> WebIdlResult<Ref<SourceBuffer>> {
+    pub(crate) fn add_source_buffer(&self, cx: &CallContext, r#type: Utf16String) -> WebIdlResult<Ref<SourceBuffer>> {
         let vm = cx.vm();
 
         // 1. If type is an empty string then throw a TypeError exception and abort these steps.
@@ -601,11 +597,7 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-removesourcebuffer
-    pub(crate) fn remove_source_buffer(
-        &self,
-        cx: &mut CallContext,
-        source_buffer: AnySourceBuffer,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn remove_source_buffer(&self, cx: &CallContext, source_buffer: AnySourceBuffer) -> WebIdlResult<()> {
         let vm = cx.vm();
 
         // 1. If sourceBuffer specifies an object that is not in sourceBuffers then throw a NotFoundError exception and
@@ -823,7 +815,7 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-endofstream
-    pub(crate) fn end_of_stream(&self, cx: &mut CallContext, error: Option<EndOfStreamError>) -> WebIdlResult<()> {
+    pub(crate) fn end_of_stream(&self, cx: &CallContext, error: Option<EndOfStreamError>) -> WebIdlResult<()> {
         // 1. If the readyState attribute is not in the "open" state then throw an InvalidStateError exception
         //    and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
@@ -903,12 +895,12 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-duration
-    pub(crate) fn duration(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn duration(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.duration_value())
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-duration
-    pub(crate) fn set_duration(&self, _: &mut CallContext, new_duration: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_duration(&self, _: &CallContext, new_duration: f64) -> WebIdlResult<()> {
         // 1. If the value being set is negative or NaN then throw a TypeError exception and abort these steps.
         if new_duration < 0.0 || new_duration.is_nan() {
             return Err(Exception::TypeError(Utf16String::from_ascii(
@@ -986,7 +978,7 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-setliveseekablerange
-    pub(crate) fn set_live_seekable_range(&self, _: &mut CallContext, start: f64, end: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_live_seekable_range(&self, _: &CallContext, start: f64, end: f64) -> WebIdlResult<()> {
         // 1. If the readyState attribute is not "open" then throw an InvalidStateError exception and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
             return Err(dom_exception("InvalidStateError", "MediaSource is not open"));
@@ -1008,7 +1000,7 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-clearliveseekablerange
-    pub(crate) fn clear_live_seekable_range(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn clear_live_seekable_range(&self, _: &CallContext) -> WebIdlResult<()> {
         // 1. If the readyState attribute is not "open" then throw an InvalidStateError exception and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
             return Err(dom_exception("InvalidStateError", "MediaSource is not open"));
@@ -1023,7 +1015,7 @@ impl MediaSource {
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-istypesupported
-    pub(crate) fn is_type_supported(_: &mut CallContext, r#type: Utf16String) -> WebIdlResult<bool> {
+    pub(crate) fn is_type_supported(_: &CallContext, r#type: Utf16String) -> WebIdlResult<bool> {
         Ok(type_is_supported(&r#type))
     }
 }

@@ -138,13 +138,13 @@ impl SVGAnimatedNumber {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedNumber__baseVal
-    pub(crate) fn base_val(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn base_val(&self, _: &CallContext) -> WebIdlResult<f32> {
         // On getting baseVal or animVal, the following steps are run:
         Ok(self.get_base_or_anim_value())
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedNumber__baseVal
-    pub(crate) fn set_base_val(&self, _: &mut CallContext, new_value: f32) -> WebIdlResult<()> {
+    pub(crate) fn set_base_val(&self, _: &CallContext, new_value: f32) -> WebIdlResult<()> {
         // 1. Let value be the value being assigned to baseVal.
         let value = new_value;
 
@@ -197,7 +197,7 @@ impl SVGAnimatedNumber {
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedNumber__animVal
-    pub(crate) fn anim_val(&self, _: &mut CallContext) -> WebIdlResult<f32> {
+    pub(crate) fn anim_val(&self, _: &CallContext) -> WebIdlResult<f32> {
         // On getting baseVal or animVal, the following steps are run:
         Ok(self.get_base_or_anim_value())
     }

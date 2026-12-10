@@ -256,16 +256,12 @@ impl CSSStyleValue {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#stylevalue-serialization
-    pub(crate) fn to_string(&self, cx: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn to_string(&self, cx: &CallContext) -> WebIdlResult<Utf16String> {
         self.object().serialize(cx.vm())
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssstylevalue-parse
-    pub(crate) fn parse(
-        cx: &mut CallContext,
-        property: UsvString,
-        css_text: UsvString,
-    ) -> WebIdlResult<AnyCSSStyleValue> {
+    pub(crate) fn parse(cx: &CallContext, property: UsvString, css_text: UsvString) -> WebIdlResult<AnyCSSStyleValue> {
         // The parse(property, cssText) method, when invoked, must parse a CSSStyleValue with property property, cssText
         // cssText, and parseMultiple set to false, and return the result.
         let values = typed_om::parse_a_css_style_value(cx, property, css_text)?;
@@ -274,7 +270,7 @@ impl CSSStyleValue {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssstylevalue-parseall
     pub(crate) fn parse_all<'vm>(
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
         property: UsvString,
         css_text: UsvString,
     ) -> WebIdlResult<MarkedVec<'vm, AnyCSSStyleValue>> {

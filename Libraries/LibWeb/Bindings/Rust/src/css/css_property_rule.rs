@@ -42,22 +42,22 @@ impl CSSPropertyRule {
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().property_name())
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-syntax
-    pub(crate) fn syntax(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn syntax(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.rule.native_rule().property_syntax())
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-inherits
-    pub(crate) fn inherits(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn inherits(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.rule.native_rule().property_inherits())
     }
 
     // https://drafts.css-houdini.org/css-properties-values-api/#dom-csspropertyrule-initialvalue
-    pub(crate) fn initial_value(&self, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    pub(crate) fn initial_value(&self, _: &CallContext) -> WebIdlResult<Option<Utf16String>> {
         Ok(self.rule.native_rule().property_initial_value())
     }
 

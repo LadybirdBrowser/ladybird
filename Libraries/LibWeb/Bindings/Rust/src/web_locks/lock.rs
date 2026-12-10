@@ -28,13 +28,13 @@ impl Lock {
     }
 
     // https://w3c.github.io/web-locks/#dom-lock-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // The name getter’s steps are to return the associated lock’s name.
         Ok(self.lock.name.clone())
     }
 
     // https://w3c.github.io/web-locks/#dom-lock-mode
-    pub(crate) fn mode(&self, _: &mut CallContext) -> WebIdlResult<LockMode> {
+    pub(crate) fn mode(&self, _: &CallContext) -> WebIdlResult<LockMode> {
         // The mode getter’s steps are to return the associated lock’s mode.
         Ok(self.lock.mode)
     }

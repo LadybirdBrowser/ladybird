@@ -225,7 +225,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-match
     pub(crate) fn r#match(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         request: RequestInfo,
         options: CacheQueryOptions,
@@ -299,7 +299,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-matchall
     pub(crate) fn match_all(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         request: Option<RequestInfo>,
         options: CacheQueryOptions,
@@ -374,7 +374,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-add
     pub(crate) fn add(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         request: RequestInfo,
     ) -> WebIdlResult<()> {
@@ -407,7 +407,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-addAll
     pub(crate) fn add_all(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         requests: MarkedVec<'_, RequestInfo>,
     ) -> WebIdlResult<()> {
@@ -600,7 +600,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-put
     pub(crate) fn put(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         request: RequestInfo,
         response: Ref<Response>,
@@ -726,7 +726,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-delete
     pub(crate) fn delete(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         request: RequestInfo,
         options: CacheQueryOptions,
@@ -793,7 +793,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-keys
     pub(crate) fn keys(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         promise: StoredPromise,
         request: Option<RequestInfo>,
         options: CacheQueryOptions,

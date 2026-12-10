@@ -57,7 +57,7 @@ impl ReadableStreamBYOBRequest {
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-view
-    pub(crate) fn view(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
+    pub(crate) fn view(&self, cx: &CallContext) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
         // 1. Return this.[[view]].
         // NB: Script of another world than that of the view gets a copy of it in its own realm, as load() clones it.
         let Some(view) = self.current_view() else {
@@ -81,7 +81,7 @@ impl ReadableStreamBYOBRequest {
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-respond
-    pub(crate) fn respond(this: &Ref<Self>, cx: &mut CallContext, bytes_written: u64) -> WebIdlResult<()> {
+    pub(crate) fn respond(this: &Ref<Self>, cx: &CallContext, bytes_written: u64) -> WebIdlResult<()> {
         // 1. If this.[[controller]] is undefined, throw a TypeError exception.
         let Some(controller) = this.controller() else {
             return Err(Exception::type_error("Controller is undefined"));
@@ -106,11 +106,7 @@ impl ReadableStreamBYOBRequest {
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-respond-with-new-view
-    pub(crate) fn respond_with_new_view(
-        this: &Ref<Self>,
-        cx: &mut CallContext,
-        view: ArrayBufferView,
-    ) -> WebIdlResult<()> {
+    pub(crate) fn respond_with_new_view(this: &Ref<Self>, cx: &CallContext, view: ArrayBufferView) -> WebIdlResult<()> {
         // 1. If this.[[controller]] is undefined, throw a TypeError exception.
         let Some(controller) = this.controller() else {
             return Err(Exception::type_error("Controller is undefined"));

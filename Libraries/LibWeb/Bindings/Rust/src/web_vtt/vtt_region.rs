@@ -52,7 +52,7 @@ impl Wrappable for VTTRegion {}
 
 impl VTTRegion {
     // https://w3c.github.io/webvtt/#dom-vttregion-vttregion
-    pub(crate) fn construct(_: &mut CallContext) -> WebIdlResult<Self> {
+    pub(crate) fn construct(_: &CallContext) -> WebIdlResult<Self> {
         // 1. Create a new WebVTT region. Let region be that WebVTT region.
         let region = Self {
             // 2. Let region’s WebVTT region identifier be the empty string.
@@ -85,23 +85,23 @@ impl VTTRegion {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.identifier.borrow().clone())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-id
-    pub(crate) fn set_id(&self, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_id(&self, _: &CallContext, value: Utf16String) -> WebIdlResult<()> {
         *self.identifier.borrow_mut() = value;
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-width
-    pub(crate) fn width(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn width(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.width.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-width
-    pub(crate) fn set_width(&self, _: &mut CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_width(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
             return Err(Exception::index_size_error(Utf16String::from_utf8(
@@ -115,23 +115,23 @@ impl VTTRegion {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-lines
-    pub(crate) fn lines(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn lines(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(self.lines.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-lines
-    pub(crate) fn set_lines(&self, _: &mut CallContext, value: u32) -> WebIdlResult<()> {
+    pub(crate) fn set_lines(&self, _: &CallContext, value: u32) -> WebIdlResult<()> {
         self.lines.set(value);
         Ok(())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-regionanchorx
-    pub(crate) fn region_anchor_x(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn region_anchor_x(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.anchor_x.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-regionanchorx
-    pub(crate) fn set_region_anchor_x(&self, _: &mut CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_region_anchor_x(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
             return Err(Exception::index_size_error(Utf16String::from_utf8(
@@ -145,12 +145,12 @@ impl VTTRegion {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-regionanchory
-    pub(crate) fn region_anchor_y(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn region_anchor_y(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.anchor_y.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-regionanchory
-    pub(crate) fn set_region_anchor_y(&self, _: &mut CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_region_anchor_y(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
             return Err(Exception::index_size_error(Utf16String::from_utf8(
@@ -164,12 +164,12 @@ impl VTTRegion {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-viewportanchorx
-    pub(crate) fn viewport_anchor_x(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn viewport_anchor_x(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.viewport_anchor_x.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-viewportanchorx
-    pub(crate) fn set_viewport_anchor_x(&self, _: &mut CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_viewport_anchor_x(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
             return Err(Exception::index_size_error(Utf16String::from_utf8(
@@ -183,12 +183,12 @@ impl VTTRegion {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-viewportanchory
-    pub(crate) fn viewport_anchor_y(&self, _: &mut CallContext) -> WebIdlResult<f64> {
+    pub(crate) fn viewport_anchor_y(&self, _: &CallContext) -> WebIdlResult<f64> {
         Ok(self.viewport_anchor_y.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-viewportanchory
-    pub(crate) fn set_viewport_anchor_y(&self, _: &mut CallContext, value: f64) -> WebIdlResult<()> {
+    pub(crate) fn set_viewport_anchor_y(&self, _: &CallContext, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
             return Err(Exception::index_size_error(Utf16String::from_utf8(
@@ -202,12 +202,12 @@ impl VTTRegion {
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-scroll
-    pub(crate) fn scroll(&self, _: &mut CallContext) -> WebIdlResult<ScrollSetting> {
+    pub(crate) fn scroll(&self, _: &CallContext) -> WebIdlResult<ScrollSetting> {
         Ok(self.scroll_setting.get())
     }
 
     // https://w3c.github.io/webvtt/#dom-vttregion-scroll
-    pub(crate) fn set_scroll(&self, _: &mut CallContext, value: ScrollSetting) -> WebIdlResult<()> {
+    pub(crate) fn set_scroll(&self, _: &CallContext, value: ScrollSetting) -> WebIdlResult<()> {
         self.scroll_setting.set(value);
         Ok(())
     }

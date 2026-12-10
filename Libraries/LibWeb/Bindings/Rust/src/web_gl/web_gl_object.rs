@@ -48,11 +48,11 @@ impl WebGLObject {
         }
     }
 
-    pub(crate) fn label(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         Ok(self.label.borrow().clone())
     }
 
-    pub(crate) fn set_label(&self, _: &mut CallContext, value: UsvString) -> WebIdlResult<()> {
+    pub(crate) fn set_label(&self, _: &CallContext, value: UsvString) -> WebIdlResult<()> {
         self.label.replace(value);
         Ok(())
     }

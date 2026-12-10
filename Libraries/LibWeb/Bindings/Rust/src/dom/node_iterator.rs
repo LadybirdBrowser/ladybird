@@ -60,7 +60,7 @@ pub(super) fn filter_to_js(cx: &CallContext, filter: Option<&NodeFilter>) -> Opt
 /// throws: an "InvalidStateError" DOMException with `active_error_message` if the traverser is active, or what the
 /// filter throws.
 pub(super) fn traverse_with_filter(
-    cx: &mut CallContext,
+    cx: &CallContext,
     filter: Option<&NodeFilter>,
     active_error_message: &str,
     traversal: impl FnOnce(&mut Filter<'_>) -> Result<Option<NonNull<NodeCell>>, TraversalError>,
@@ -154,31 +154,31 @@ impl NodeIterator {
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-root
-    pub(crate) fn root(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn root(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(node_to_js(cx, self, traversal::traverser_root(self.traverser())))
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-referencenode
-    pub(crate) fn reference_node(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn reference_node(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(node_to_js(cx, self, self.core.reference_node()))
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-pointerbeforereferencenode
-    pub(crate) fn pointer_before_reference_node(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn pointer_before_reference_node(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.core.pointer_before_reference_node())
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-whattoshow
-    pub(crate) fn what_to_show(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn what_to_show(&self, _: &CallContext) -> WebIdlResult<u32> {
         Ok(traversal::traverser_what_to_show(self.traverser()))
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-filter
-    pub(crate) fn filter(&self, cx: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
+    pub(crate) fn filter(&self, cx: &CallContext) -> WebIdlResult<Option<Gc<Object>>> {
         Ok(filter_to_js(cx, self.filter.as_ref()))
     }
 
-    fn traverse(&self, cx: &mut CallContext, direction: NodeIteratorDirection) -> WebIdlResult<Option<CppInterface>> {
+    fn traverse(&self, cx: &CallContext, direction: NodeIteratorDirection) -> WebIdlResult<Option<CppInterface>> {
         traverse_with_filter(cx, self.filter.as_ref(), "NodeIterator is already active", |filter| {
             // SAFETY: The caller keeps the iterator alive, and the bindings run on the main thread.
             unsafe { traversal::node_iterator_traverse(&self.core, filter, direction) }
@@ -186,17 +186,17 @@ impl NodeIterator {
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-nextnode
-    pub(crate) fn next_node(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn next_node(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         self.traverse(cx, NodeIteratorDirection::Next)
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-previousnode
-    pub(crate) fn previous_node(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn previous_node(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         self.traverse(cx, NodeIteratorDirection::Previous)
     }
 
     // https://dom.spec.whatwg.org/#dom-nodeiterator-detach
-    pub(crate) fn detach(&self, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn detach(&self, _: &CallContext) -> WebIdlResult<()> {
         // The detach() method steps are to do nothing.
         // NOTE: Its functionality (disabling a NodeIterator object) was removed, but the method itself is preserved
         //       for compatibility.

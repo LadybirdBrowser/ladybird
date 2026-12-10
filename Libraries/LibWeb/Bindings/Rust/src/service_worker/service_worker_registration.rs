@@ -122,25 +122,25 @@ impl ServiceWorkerRegistrationSlot {
 
 impl ServiceWorkerRegistration {
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-installing
-    pub(crate) fn installing(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
+    pub(crate) fn installing(&self, _: &CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
         // installing attribute must return the value to which it was last set.
         Ok(self.installing.get())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-waiting
-    pub(crate) fn waiting(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
+    pub(crate) fn waiting(&self, _: &CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
         // waiting attribute must return the value to which it was last set.
         Ok(self.waiting.get())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-active
-    pub(crate) fn active(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
+    pub(crate) fn active(&self, _: &CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
         // active attribute must return the value to which it was last set.
         Ok(self.active.get())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-navigationpreload
-    pub(crate) fn navigation_preload(&self, cx: &mut CallContext) -> WebIdlResult<Ref<NavigationPreloadManager>> {
+    pub(crate) fn navigation_preload(&self, cx: &CallContext) -> WebIdlResult<Ref<NavigationPreloadManager>> {
         // The navigationPreload getter steps are to return the service worker registration's
         // NavigationPreloadManager object.
         if let Some(manager) = self.navigation_preload.get() {
@@ -152,13 +152,13 @@ impl ServiceWorkerRegistration {
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-scope
-    pub(crate) fn scope(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    pub(crate) fn scope(&self, _: &CallContext) -> WebIdlResult<UsvString> {
         // The scope getter steps are to return the service worker registration's serialized scope url.
         Ok(self.scope_url.clone())
     }
 
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-updateviacache
-    pub(crate) fn update_via_cache(&self, _: &mut CallContext) -> WebIdlResult<ServiceWorkerUpdateViaCache> {
+    pub(crate) fn update_via_cache(&self, _: &CallContext) -> WebIdlResult<ServiceWorkerUpdateViaCache> {
         // The updateViaCache getter steps are to return the service worker registration's update via cache mode.
         Ok(self.update_via_cache.get())
     }

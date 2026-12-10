@@ -223,7 +223,7 @@ impl Geolocation {
     // https://w3c.github.io/geolocation/#dom-geolocation-getcurrentposition
     pub(crate) fn get_current_position(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         success_callback: CallbackFunction,
         error_callback: Option<CallbackFunction>,
         options: PositionOptions,
@@ -256,7 +256,7 @@ impl Geolocation {
     // https://w3c.github.io/geolocation/#watchposition-method
     pub(crate) fn watch_position(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         success_callback: CallbackFunction,
         error_callback: Option<CallbackFunction>,
         options: PositionOptions,
@@ -309,7 +309,7 @@ impl Geolocation {
     }
 
     // https://w3c.github.io/geolocation/#clearwatch-method
-    pub(crate) fn clear_watch(&self, cx: &mut CallContext, watch_id: i32) -> WebIdlResult<()> {
+    pub(crate) fn clear_watch(&self, cx: &CallContext, watch_id: i32) -> WebIdlResult<()> {
         let watch_id = watch_id.cast_unsigned();
 
         // 1. Remove watchId from this's [[watchIDs]].

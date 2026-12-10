@@ -26,7 +26,7 @@ fn all_finite(values: &[f64]) -> bool {
 
 impl<K: CanvasKind> RenderingContext2D<K> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-scale
-    pub(crate) fn scale(&self, cx: &mut CallContext, x: f64, y: f64) -> WebIdlResult<()> {
+    pub(crate) fn scale(&self, cx: &CallContext, x: f64, y: f64) -> WebIdlResult<()> {
         let (x, y) = (float(x), float(y));
         if !x.is_finite() || !y.is_finite() {
             return Ok(());
@@ -48,7 +48,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-translate
-    pub(crate) fn translate(&self, cx: &mut CallContext, x: f64, y: f64) -> WebIdlResult<()> {
+    pub(crate) fn translate(&self, cx: &CallContext, x: f64, y: f64) -> WebIdlResult<()> {
         let (x, y) = (float(x), float(y));
         if !x.is_finite() || !y.is_finite() {
             return Ok(());
@@ -63,7 +63,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-rotate
-    pub(crate) fn rotate(&self, cx: &mut CallContext, radians: f64) -> WebIdlResult<()> {
+    pub(crate) fn rotate(&self, cx: &CallContext, radians: f64) -> WebIdlResult<()> {
         let radians = float(radians);
         if !radians.is_finite() {
             return Ok(());
@@ -81,7 +81,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     #[allow(clippy::too_many_arguments, reason = "the arguments of transform()")]
     pub(crate) fn transform(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         a: f64,
         b: f64,
         c: f64,
@@ -138,7 +138,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-gettransform
-    pub(crate) fn get_transform(&self, cx: &mut CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
+    pub(crate) fn get_transform(&self, cx: &CallContext) -> WebIdlResult<Ref<DOMMatrix>> {
         // The getTransform() method, when invoked, must return a newly created DOMMatrix representing a copy of the
         // current transformation matrix matrix of the context.
         let transform = self.drawing_state().transform;
@@ -151,7 +151,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     #[allow(clippy::too_many_arguments, reason = "the arguments of setTransform()")]
     pub(crate) fn set_transform(
         &self,
-        cx: &mut CallContext,
+        cx: &CallContext,
         a: f64,
         b: f64,
         c: f64,
@@ -176,7 +176,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-settransform-matrix
-    pub(crate) fn set_transform_to_matrix(&self, cx: &mut CallContext, transform: DOMMatrix2DInit) -> WebIdlResult<()> {
+    pub(crate) fn set_transform_to_matrix(&self, cx: &CallContext, transform: DOMMatrix2DInit) -> WebIdlResult<()> {
         // 1. Let matrix be the result of creating a DOMMatrix from the 2D dictionary transform.
         let matrix = validate_and_fixup_2d(&transform)?;
 
@@ -192,7 +192,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-resettransform
-    pub(crate) fn reset_transform(&self, cx: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn reset_transform(&self, cx: &CallContext) -> WebIdlResult<()> {
         // The resetTransform() method, when invoked, must reset the current transformation matrix to the identity
         // matrix.
         self.set_current_transform(cx.vm(), AffineTransform::identity());

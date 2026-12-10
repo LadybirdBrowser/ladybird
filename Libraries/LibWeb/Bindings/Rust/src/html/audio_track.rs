@@ -104,32 +104,32 @@ impl AudioTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-id
-    pub(crate) fn id(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn id(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.id())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-kind
-    pub(crate) fn kind(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn kind(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.kind())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-label
-    pub(crate) fn label(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn label(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.label())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-language
-    pub(crate) fn language(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn language(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.base.language())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-enabled
-    pub(crate) fn enabled(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn enabled(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.enabled.get())
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-enabled
-    pub(crate) fn set_enabled(&self, cx: &mut CallContext, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_enabled(&self, cx: &CallContext, value: bool) -> WebIdlResult<()> {
         self.set_enabled_value(cx.vm(), value);
         Ok(())
     }

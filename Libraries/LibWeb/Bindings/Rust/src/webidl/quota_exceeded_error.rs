@@ -158,7 +158,7 @@ mod members {
 
     /// https://webidl.spec.whatwg.org/#dom-quotaexceedederror-quotaexceedederror
     pub(crate) fn construct(
-        _: &mut CallContext,
+        _: &CallContext,
         message: Utf16String,
         options: QuotaExceededErrorOptions,
     ) -> WebIdlResult<ConstructedCppCell> {
@@ -214,13 +214,13 @@ mod members {
     }
 
     /// https://webidl.spec.whatwg.org/#dom-quotaexceedederror-quota
-    pub(crate) fn quota(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn quota(this: &CppInterface, _: &CallContext) -> WebIdlResult<Option<f64>> {
         // The quota getter steps are to return this’s quota.
         Ok(QuotaExceededErrorFields::quota_and_requested(this.wrapper()).0)
     }
 
     /// https://webidl.spec.whatwg.org/#dom-quotaexceedederror-requested
-    pub(crate) fn requested(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Option<f64>> {
+    pub(crate) fn requested(this: &CppInterface, _: &CallContext) -> WebIdlResult<Option<f64>> {
         // The requested getter steps are to return this’s requested.
         Ok(QuotaExceededErrorFields::quota_and_requested(this.wrapper()).1)
     }

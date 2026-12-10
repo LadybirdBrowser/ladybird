@@ -113,7 +113,7 @@ impl PermissionStatus {
     }
 
     // https://w3c.github.io/permissions/#dom-permissionstatus-state
-    pub(crate) fn state(&self, _: &mut CallContext) -> WebIdlResult<PermissionState> {
+    pub(crate) fn state(&self, _: &CallContext) -> WebIdlResult<PermissionState> {
         Ok(self.state.get())
     }
 
@@ -122,7 +122,7 @@ impl PermissionStatus {
     }
 
     // https://w3c.github.io/permissions/#dom-permissionstatus-name
-    pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn name(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.name.clone())
     }
 

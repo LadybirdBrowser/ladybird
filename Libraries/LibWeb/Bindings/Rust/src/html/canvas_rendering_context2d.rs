@@ -67,7 +67,7 @@ pub(crate) enum CanvasDirection {
 
 impl RenderingContext2D<OnScreen> {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-canvas
-    pub(crate) fn canvas(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn canvas(&self, cx: &CallContext) -> WebIdlResult<CppInterface> {
         Ok(self.canvas_handle().element_wrapper(cx.realm()))
     }
 }

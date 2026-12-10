@@ -26,13 +26,13 @@ impl Wrappable for UserActivation {}
 
 impl UserActivation {
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-useractivation-hasbeenactive
-    pub(crate) fn has_been_active(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn has_been_active(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The hasBeenActive getter steps are to return true if this's relevant global object has sticky activation, and false otherwise.
         Ok(self.window.has_sticky_activation())
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-useractivation-isactive
-    pub(crate) fn is_active(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn is_active(&self, _: &CallContext) -> WebIdlResult<bool> {
         // The isActive getter steps are to return true if this's relevant global object has transient activation, and false otherwise.
         Ok(self.window.has_transient_activation())
     }

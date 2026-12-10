@@ -89,7 +89,7 @@ impl ImageBitmapRenderingContext {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-imagebitmaprenderingcontext-canvas
-    pub(crate) fn canvas(&self, cx: &mut CallContext) -> WebIdlResult<HTMLCanvasElementOrOffscreenCanvas> {
+    pub(crate) fn canvas(&self, cx: &CallContext) -> WebIdlResult<HTMLCanvasElementOrOffscreenCanvas> {
         // The canvas attribute must return the value it was initialized to when the object was created.
         Ok(HTMLCanvasElementOrOffscreenCanvas::HTMLCanvasElement(
             self.canvas.element_wrapper(cx.realm()),
@@ -99,7 +99,7 @@ impl ImageBitmapRenderingContext {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-imagebitmaprenderingcontext-transferfromimagebitmap
     pub(crate) fn transfer_from_image_bitmap(
         &self,
-        _: &mut CallContext,
+        _: &CallContext,
         bitmap: Option<Ref<ImageBitmap>>,
     ) -> WebIdlResult<()> {
         // 1. Let bitmapContext be the ImageBitmapRenderingContext object on which the transferFromImageBitmap() method

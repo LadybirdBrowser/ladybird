@@ -14,7 +14,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-template-content
-pub(crate) fn content(this: &DomNode, _: &mut CallContext) -> WebIdlResult<DomNode> {
+pub(crate) fn content(this: &DomNode, _: &CallContext) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live template element, and the bindings run on the main thread.
     Ok(node_of(unsafe { dom_bindings::template_element_content(this.cell()) }))
 }

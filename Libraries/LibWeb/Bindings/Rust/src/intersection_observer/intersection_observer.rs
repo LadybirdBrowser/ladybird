@@ -251,7 +251,7 @@ impl IntersectionObserver {
     }
 
     pub(crate) fn construct(
-        cx: &mut CallContext,
+        cx: &CallContext,
         callback: CallbackFunction,
         options: IntersectionObserverInit,
     ) -> WebIdlResult<Ref<Self>> {
@@ -334,7 +334,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-observe
-    pub(crate) fn observe(this: &Ref<Self>, cx: &mut CallContext, target: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn observe(this: &Ref<Self>, cx: &CallContext, target: CppInterface) -> WebIdlResult<()> {
         Self::observe_element(this, cx.vm(), &element_of(target));
         Ok(())
     }
@@ -381,7 +381,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-unobserve
-    pub(crate) fn unobserve(this: &Ref<Self>, _: &mut CallContext, target: CppInterface) -> WebIdlResult<()> {
+    pub(crate) fn unobserve(this: &Ref<Self>, _: &CallContext, target: CppInterface) -> WebIdlResult<()> {
         Self::unobserve_element(this, &element_of(target));
         Ok(())
     }
@@ -403,7 +403,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-disconnect
-    pub(crate) fn disconnect(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<()> {
+    pub(crate) fn disconnect(this: &Ref<Self>, _: &CallContext) -> WebIdlResult<()> {
         // For each target in this’s internal [[ObservationTargets]] slot:
         // 1. Remove the IntersectionObserverRegistration record whose observer property is equal to this from target’s internal
         //    [[RegisteredIntersectionObservers]] slot.
@@ -420,7 +420,7 @@ impl IntersectionObserver {
     // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-takerecords
     pub(crate) fn take_records<'vm>(
         &self,
-        cx: &mut CallContext<'vm>,
+        cx: &CallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<IntersectionObserverEntry>>> {
         Ok(self.take_queued_entries(cx.vm()))
     }
@@ -445,7 +445,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-root
-    pub(crate) fn root(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+    pub(crate) fn root(&self, cx: &CallContext) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.root.as_ref().map(|root| {
             let root = NonNull::new(root.as_ptr()).expect("a root is a node");
             // SAFETY: The observer keeps its root alive, an Element or a Document, which is a
@@ -455,7 +455,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-rootmargin
-    pub(crate) fn root_margin(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn root_margin(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // On getting, return the result of serializing the elements of [[rootMargin]] space-separated, where pixel
         // lengths serialize as the numeric value followed by "px", and percentages serialize as the numeric value
         // followed by "%". Note that this is not guaranteed to be identical to the options.rootMargin passed to the
@@ -465,7 +465,7 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-scrollmargin
-    pub(crate) fn scroll_margin(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn scroll_margin(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
         // On getting, return the result of serializing the elements of [[scrollMargin]] space-separated, where pixel
         // lengths serialize as the numeric value followed by "px", and percentages serialize as the numeric value
         // followed by "%". Note that this is not guaranteed to be identical to the options.scrollMargin passed to the
@@ -475,17 +475,17 @@ impl IntersectionObserver {
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-thresholds
-    pub(crate) fn thresholds(&self, _: &mut CallContext) -> WebIdlResult<Vec<f64>> {
+    pub(crate) fn thresholds(&self, _: &CallContext) -> WebIdlResult<Vec<f64>> {
         Ok(self.thresholds.clone())
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-delay
-    pub(crate) fn delay(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+    pub(crate) fn delay(&self, _: &CallContext) -> WebIdlResult<i32> {
         Ok(self.delay)
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-trackvisibility
-    pub(crate) fn track_visibility(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn track_visibility(&self, _: &CallContext) -> WebIdlResult<bool> {
         Ok(self.track_visibility)
     }
 
