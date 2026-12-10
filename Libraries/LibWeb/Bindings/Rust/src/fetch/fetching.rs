@@ -15,8 +15,8 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{
     InterfaceCell, Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{WebIdlPromise, create_promise, create_resolved_promise, exception_value};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::promise::exception_value;
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, PullAlgorithm};
@@ -42,7 +42,7 @@ pub(crate) struct CppBodyStreamPullSource(CppCell);
 
 impl CppBodyStreamPullSource {
     /// The cancelAlgorithm of the stream, given reason.
-    pub(crate) fn cancel_algorithm(&self, cx: &CallContext, reason: Value) -> WebIdlPromise {
+    pub(crate) fn cancel_algorithm(&self, cx: &CallContext, reason: Value) -> StoredPromise {
         // SAFETY: The cell is a live BodyStreamPullSource, which returns a live fetch controller or null.
         let controller = unsafe { web_fetch_body_stream_pull_source_cancel(self.0.as_ptr()) };
 
@@ -51,7 +51,7 @@ impl CppBodyStreamPullSource {
             // SAFETY: The fetch controller is live.
             unsafe { CppFetchController::from_raw(controller) }.abort_with_error(cx.vm(), cx.realm(), Some(reason));
         }
-        create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED)
+        StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
     }
 }
 
@@ -97,21 +97,21 @@ impl EmbedderValue for ResponseBodyForwarding {
 
 impl ResponseBodyForwarding {
     /// The pullAlgorithm of the destination, which reads one chunk of the source into it.
-    pub(crate) fn pull_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> WebIdlPromise {
-        let promise = create_promise(cx.vm(), cx.realm());
+    pub(crate) fn pull_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> StoredPromise {
+        let promise = StoredPromise::create(cx.vm(), cx.realm());
         readable_stream_default_reader_read(
             cx.vm(),
             this.reader,
             ReadRequest::ForwardResponseBody {
                 forwarding: this,
-                promise: promise.into(),
+                promise,
             },
         );
         promise
     }
 
     /// The cancelAlgorithm of the destination, which cancels the source.
-    pub(crate) fn cancel_algorithm(&self, vm: &Vm, reason: Value) -> WebIdlPromise {
+    pub(crate) fn cancel_algorithm(&self, vm: &Vm, reason: Value) -> StoredPromise {
         ReadableStreamGenericReader::cancel(
             vm,
             ReadableStreamReader::ReadableStreamDefaultReader(self.reader),

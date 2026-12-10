@@ -16,11 +16,8 @@ use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, V
 
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_rejected_promise, create_rejected_promise_from_exception,
-    create_resolved_promise, mark_promise_as_handled, react_to_promise, reject_promise, resolve_promise,
-};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::file_system::file_system_writable_file_stream::FileSystemWritableFileStream;
 use crate::streams::abstract_operations::is_non_negative_number;
@@ -54,7 +51,7 @@ pub(crate) enum WritableStreamState {
 #[derive(Clone, Copy, Trace)]
 pub(crate) struct PendingAbortRequest {
     // https://streams.spec.whatwg.org/#pending-abort-request-promise
-    pub(crate) promise: WebIdlPromise,
+    pub(crate) promise: StoredPromise,
     // https://streams.spec.whatwg.org/#pending-abort-request-reason
     pub(crate) reason: Value,
     // https://streams.spec.whatwg.org/#pending-abort-request-was-already-erroring
@@ -91,15 +88,15 @@ pub(crate) struct WritableStream {
     // https://streams.spec.whatwg.org/#writablestream-backpressure
     backpressure: Cell<bool>,
     // https://streams.spec.whatwg.org/#writablestream-closerequest
-    close_request: Cell<Option<WebIdlPromise>>,
+    close_request: Cell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestream-controller
     controller: Cell<Option<Ref<WritableStreamDefaultController>>>,
     // https://streams.spec.whatwg.org/#writablestream-detached
     detached: Cell<bool>,
     // https://streams.spec.whatwg.org/#writablestream-inflightwriterequest
-    in_flight_write_request: Cell<Option<WebIdlPromise>>,
+    in_flight_write_request: Cell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestream-inflightcloserequest
-    in_flight_close_request: Cell<Option<WebIdlPromise>>,
+    in_flight_close_request: Cell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestream-pendingabortrequest
     pending_abort_request: Cell<Option<PendingAbortRequest>>,
     // https://streams.spec.whatwg.org/#writablestream-state
@@ -110,7 +107,7 @@ pub(crate) struct WritableStream {
     // https://streams.spec.whatwg.org/#writablestream-writer
     writer: Cell<Option<Ref<WritableStreamDefaultWriter>>>,
     // https://streams.spec.whatwg.org/#writablestream-writerequests
-    write_requests: GcRefCell<VecDeque<WebIdlPromise>>,
+    write_requests: GcRefCell<VecDeque<StoredPromise>>,
 }
 
 impl Wrappable for WritableStream {}
@@ -178,12 +175,12 @@ impl WritableStream {
         self.writer.set(writer);
     }
 
-    pub(crate) fn in_flight_write_request(&self) -> Option<WebIdlPromise> {
+    pub(crate) fn in_flight_write_request(&self) -> Option<StoredPromise> {
         self.in_flight_write_request.get()
     }
 
     /// Takes the stream's [[writeRequests]], leaving an empty list.
-    fn take_write_requests<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, WebIdlPromise> {
+    fn take_write_requests<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, StoredPromise> {
         let write_requests = MarkedVec::with_capacity(vm, self.write_requests.borrow().len());
         for write_request in self.write_requests.borrow().iter() {
             write_requests.push(*write_request);
@@ -280,13 +277,17 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ws-abort
-    pub(crate) fn abort(&self, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn abort(&self, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<StoredPromise> {
         let this = self.this();
 
         // 1. If ! IsWritableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
         if is_writable_stream_locked(this) {
             let exception = Exception::type_error("Cannot abort a locked stream");
-            return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(
+                cx.vm(),
+                cx.realm(),
+                exception,
+            ));
         }
 
         // 2. Return ! WritableStreamAbort(this, reason).
@@ -294,20 +295,28 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ws-close
-    pub(crate) fn close(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn close(&self, cx: &mut CallContext) -> WebIdlResult<StoredPromise> {
         let this = self.this();
 
         // 1. If ! IsWritableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
         if is_writable_stream_locked(this) {
             let exception = Exception::type_error("Cannot close a locked stream");
-            return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(
+                cx.vm(),
+                cx.realm(),
+                exception,
+            ));
         }
 
         // 2. If ! WritableStreamCloseQueuedOrInFlight(this) is true, return a promise rejected with a TypeError
         //    exception.
         if writable_stream_close_queued_or_in_flight(this) {
             let exception = Exception::type_error("Cannot close a stream that is already closed or errored");
-            return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(
+                cx.vm(),
+                cx.realm(),
+                exception,
+            ));
         }
 
         // 3. Return ! WritableStreamClose(this).
@@ -358,7 +367,7 @@ impl Transferable for WritableStream {
             let promise = readable_stream_pipe_to(cx, readable, this, false, false, false, None);
 
             // 8. Set promise.[[PromiseIsHandled]] to true.
-            mark_promise_as_handled(cx.vm(), promise);
+            promise.mark_as_handled(cx.vm());
 
             // 9. Set dataHolder.[[port]] to ! StructuredSerializeWithTransfer(port2, « port2 »).
             serialize_message_port(cx, data_holder, port2);
@@ -498,35 +507,35 @@ pub(crate) fn set_up_writable_stream_default_writer(
             // 1. If ! WritableStreamCloseQueuedOrInFlight(stream) is false and stream.[[backpressure]] is true, set
             //    writer.[[readyPromise]] to a new promise.
             if !writable_stream_close_queued_or_in_flight(stream) && stream.backpressure.get() {
-                writer.set_ready_promise(create_promise(vm, realm));
+                writer.set_ready_promise(StoredPromise::create(vm, realm));
             }
             // 2. Otherwise, set writer.[[readyPromise]] to a promise resolved with undefined.
             else {
-                writer.set_ready_promise(create_resolved_promise(vm, realm, Value::UNDEFINED));
+                writer.set_ready_promise(StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED));
             }
 
             // 3. Set writer.[[closedPromise]] to a new promise.
-            writer.set_closed_promise(create_promise(vm, realm));
+            writer.set_closed_promise(StoredPromise::create(vm, realm));
         }
         // 6. Otherwise, if state is "erroring",
         WritableStreamState::Erroring => {
             // 1. Set writer.[[readyPromise]] to a promise rejected with stream.[[storedError]].
-            let ready_promise = create_rejected_promise(vm, realm, stream.stored_error());
+            let ready_promise = StoredPromise::create_rejected(vm, realm, stream.stored_error());
             writer.set_ready_promise(ready_promise);
 
             // 2. Set writer.[[readyPromise]].[[PromiseIsHandled]] to true.
-            mark_promise_as_handled(vm, ready_promise);
+            ready_promise.mark_as_handled(vm);
 
             // 3. Set writer.[[closedPromise]] to a new promise.
-            writer.set_closed_promise(create_promise(vm, realm));
+            writer.set_closed_promise(StoredPromise::create(vm, realm));
         }
         // 7. Otherwise, if state is "closed",
         WritableStreamState::Closed => {
             // 1. Set writer.[[readyPromise]] to a promise resolved with undefined.
-            writer.set_ready_promise(create_resolved_promise(vm, realm, Value::UNDEFINED));
+            writer.set_ready_promise(StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED));
 
             // 2. Set writer.[[closedPromise]] to a promise resolved with undefined.
-            writer.set_closed_promise(create_resolved_promise(vm, realm, Value::UNDEFINED));
+            writer.set_closed_promise(StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED));
         }
         // 8. Otherwise,
         WritableStreamState::Errored => {
@@ -536,25 +545,25 @@ pub(crate) fn set_up_writable_stream_default_writer(
             let stored_error = stream.stored_error();
 
             // 3. Set writer.[[readyPromise]] to a promise rejected with storedError.
-            let ready_promise = create_rejected_promise(vm, realm, stored_error);
+            let ready_promise = StoredPromise::create_rejected(vm, realm, stored_error);
             writer.set_ready_promise(ready_promise);
 
             // 4. Set writer.[[readyPromise]].[[PromiseIsHandled]] to true.
-            mark_promise_as_handled(vm, ready_promise);
+            ready_promise.mark_as_handled(vm);
 
             // 5. Set writer.[[closedPromise]] to a promise rejected with storedError.
-            let closed_promise = create_rejected_promise(vm, realm, stored_error);
+            let closed_promise = StoredPromise::create_rejected(vm, realm, stored_error);
             writer.set_closed_promise(closed_promise);
 
             // 6. Set writer.[[closedPromise]].[[PromiseIsHandled]] to true.
-            mark_promise_as_handled(vm, closed_promise);
+            closed_promise.mark_as_handled(vm);
         }
     }
     Ok(())
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-abort
-pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream>, reason: Value) -> WebIdlPromise {
+pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream>, reason: Value) -> StoredPromise {
     let vm = cx.vm();
     let realm = cx.realm();
     let mut reason = reason;
@@ -564,7 +573,7 @@ pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream
         stream.state(),
         WritableStreamState::Closed | WritableStreamState::Errored
     ) {
-        return create_resolved_promise(vm, realm, Value::UNDEFINED);
+        return StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED);
     }
 
     // 2. Signal abort on stream.[[controller]].[[abortController]] with reason.
@@ -576,7 +585,7 @@ pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream
 
     // 4. If state is "closed" or "errored", return a promise resolved with undefined.
     if state == WritableStreamState::Closed || state == WritableStreamState::Errored {
-        return create_resolved_promise(vm, realm, Value::UNDEFINED);
+        return StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED);
     }
 
     // 5. If stream.[[pendingAbortRequest]] is not undefined, return stream.[[pendingAbortRequest]]'s promise.
@@ -600,7 +609,7 @@ pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream
     }
 
     // 9. Let promise be a new promise.
-    let promise = create_promise(vm, realm);
+    let promise = StoredPromise::create(vm, realm);
 
     // 10. Set stream.[[pendingAbortRequest]] to a new pending abort request whose promise is promise, reason is reason,
     //     and was already erroring is wasAlreadyErroring.
@@ -620,7 +629,7 @@ pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-close
-pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream>) -> WebIdlPromise {
+pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream>) -> StoredPromise {
     let vm = cx.vm();
     let realm = cx.realm();
 
@@ -636,7 +645,7 @@ pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream
         };
         let exception = Exception::type_error(message);
 
-        return create_rejected_promise_from_exception(vm, realm, exception);
+        return StoredPromise::create_rejected_with_exception(vm, realm, exception);
     }
 
     // 3. Assert: state is "writable" or "erroring".
@@ -646,7 +655,7 @@ pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream
     assert!(!writable_stream_close_queued_or_in_flight(stream));
 
     // 5. Let promise be a new promise.
-    let promise = create_promise(vm, realm);
+    let promise = StoredPromise::create(vm, realm);
 
     // 6. Set stream.[[closeRequest]] to promise.
     stream.close_request.set(Some(promise));
@@ -663,7 +672,7 @@ pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream
         let ready_promise = writer
             .ready_promise()
             .expect("a writer that is set up has a ready promise");
-        resolve_promise(vm, ready_promise, Value::UNDEFINED);
+        ready_promise.resolve(vm, world::Value::UNDEFINED);
     }
 
     // 9. Perform ! WritableStreamDefaultControllerClose(stream.[[controller]]).
@@ -675,7 +684,7 @@ pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-add-write-request
-pub(crate) fn writable_stream_add_write_request(cx: &CallContext, stream: Ref<WritableStream>) -> WebIdlPromise {
+pub(crate) fn writable_stream_add_write_request(cx: &CallContext, stream: Ref<WritableStream>) -> StoredPromise {
     // 1. Assert: ! IsWritableStreamLocked(stream) is true.
     assert!(is_writable_stream_locked(stream));
 
@@ -683,7 +692,7 @@ pub(crate) fn writable_stream_add_write_request(cx: &CallContext, stream: Ref<Wr
     assert!(stream.state() == WritableStreamState::Writable);
 
     // 3. Let promise be a new promise.
-    let promise = create_promise(cx.vm(), cx.realm());
+    let promise = StoredPromise::create(cx.vm(), cx.realm());
 
     // 4. Append promise to stream.[[writeRequests]].
     stream.write_requests.borrow_mut(cx.vm()).push_back(promise);
@@ -745,11 +754,10 @@ pub(crate) fn writable_stream_finish_erroring(cx: &CallContext, stream: Ref<Writ
     let write_requests = stream.take_write_requests(vm);
     for index in 0..write_requests.len() {
         // 1. Reject writeRequest with storedError.
-        reject_promise(
-            vm,
-            write_requests.get(index).expect("the index is in bounds"),
-            stored_error,
-        );
+        write_requests
+            .get(index)
+            .expect("the index is in bounds")
+            .reject(vm, stored_error);
     }
 
     // 8. If stream.[[pendingAbortRequest]] is undefined,
@@ -771,7 +779,7 @@ pub(crate) fn writable_stream_finish_erroring(cx: &CallContext, stream: Ref<Writ
     // 11. If abortRequest’s was already erroring is true,
     if abort_request.was_already_erroring {
         // 1. Reject abortRequest’s promise with storedError.
-        reject_promise(vm, abort_request.promise, stored_error);
+        abort_request.promise.reject(vm, stored_error);
 
         // 2. Perform ! WritableStreamRejectCloseAndClosedPromiseIfNeeded(stream).
         writable_stream_reject_close_and_closed_promise_if_needed(cx, stream);
@@ -783,29 +791,28 @@ pub(crate) fn writable_stream_finish_erroring(cx: &CallContext, stream: Ref<Writ
     // 12. Let promise be ! stream.[[controller]].[[AbortSteps]](abortRequest’s reason).
     let promise = WritableStreamDefaultController::abort_steps(controller, cx, abort_request.reason);
 
-    react_to_promise(
+    promise.react(
         vm,
-        promise,
         (stream, abort_request.promise),
         // 13. Upon fulfillment of promise,
         Some(|cx, (stream, abort_promise), _| {
             // 1. Resolve abortRequest’s promise with undefined.
-            resolve_promise(cx.vm(), abort_promise, Value::UNDEFINED);
+            abort_promise.resolve(cx.vm(), world::Value::UNDEFINED);
 
             // 2. Perform ! WritableStreamRejectCloseAndClosedPromiseIfNeeded(stream).
             writable_stream_reject_close_and_closed_promise_if_needed(cx, stream);
 
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }),
         // 14. Upon rejection of promise with reason reason,
         Some(|cx, (stream, abort_promise), reason| {
             // 1. Reject abortRequest’s promise with reason.
-            reject_promise(cx.vm(), abort_promise, reason);
+            abort_promise.reject(cx.vm(), reason);
 
             // 2. Perform ! WritableStreamRejectCloseAndClosedPromiseIfNeeded(stream).
             writable_stream_reject_close_and_closed_promise_if_needed(cx, stream);
 
-            Ok(Value::UNDEFINED)
+            Ok(world::Value::UNDEFINED)
         }),
     );
 }
@@ -821,7 +828,7 @@ pub(crate) fn writable_stream_finish_in_flight_close(cx: &CallContext, stream: R
         .in_flight_close_request
         .take()
         .expect("a stream finishes an in-flight close request");
-    resolve_promise(vm, in_flight_close_request, Value::UNDEFINED);
+    in_flight_close_request.resolve(vm, world::Value::UNDEFINED);
 
     // 4. Let state be stream.[[state]].
     let state = stream.state();
@@ -838,7 +845,7 @@ pub(crate) fn writable_stream_finish_in_flight_close(cx: &CallContext, stream: R
         // 1. Resolve stream.[[pendingAbortRequest]]'s promise with undefined.
         // 2. Set stream.[[pendingAbortRequest]] to undefined.
         if let Some(pending_abort_request) = stream.pending_abort_request.take() {
-            resolve_promise(vm, pending_abort_request.promise, Value::UNDEFINED);
+            pending_abort_request.promise.resolve(vm, world::Value::UNDEFINED);
         }
     }
 
@@ -851,7 +858,7 @@ pub(crate) fn writable_stream_finish_in_flight_close(cx: &CallContext, stream: R
         let closed_promise = writer
             .closed_promise()
             .expect("a writer that is set up has a closed promise");
-        resolve_promise(vm, closed_promise, Value::UNDEFINED);
+        closed_promise.resolve(vm, world::Value::UNDEFINED);
     }
 
     // 10. Assert: stream.[[pendingAbortRequest]] is undefined.
@@ -876,7 +883,7 @@ pub(crate) fn writable_stream_finish_in_flight_close_with_error(
         .in_flight_close_request
         .take()
         .expect("a stream finishes an in-flight close request");
-    reject_promise(vm, in_flight_close_request, error);
+    in_flight_close_request.reject(vm, error);
 
     // 4. Assert: stream.[[state]] is "writable" or "erroring".
     assert!(matches!(
@@ -888,7 +895,7 @@ pub(crate) fn writable_stream_finish_in_flight_close_with_error(
     // 1. Reject stream.[[pendingAbortRequest]]'s promise with error.
     // 2. Set stream.[[pendingAbortRequest]] to undefined.
     if let Some(pending_abort_request) = stream.pending_abort_request.take() {
-        reject_promise(vm, pending_abort_request.promise, error);
+        pending_abort_request.promise.reject(vm, error);
     }
 
     // 6. Perform ! WritableStreamDealWithRejection(stream, error).
@@ -904,7 +911,7 @@ pub(crate) fn writable_stream_finish_in_flight_write(cx: &CallContext, stream: R
         .in_flight_write_request
         .take()
         .expect("a stream finishes an in-flight write request");
-    resolve_promise(cx.vm(), in_flight_write_request, Value::UNDEFINED);
+    in_flight_write_request.resolve(cx.vm(), world::Value::UNDEFINED);
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-finish-in-flight-write-with-error
@@ -920,7 +927,7 @@ pub(crate) fn writable_stream_finish_in_flight_write_with_error(
         .in_flight_write_request
         .take()
         .expect("a stream finishes an in-flight write request");
-    reject_promise(cx.vm(), in_flight_write_request, error);
+    in_flight_write_request.reject(cx.vm(), error);
 
     // 4. Assert: stream.[[state]] is "writable" or "erroring".
     assert!(matches!(
@@ -986,7 +993,7 @@ pub(crate) fn writable_stream_reject_close_and_closed_promise_if_needed(cx: &Cal
         assert!(stream.in_flight_close_request.get().is_none());
 
         // 2. Reject stream.[[closeRequest]] with stream.[[storedError]].
-        reject_promise(vm, close_request, stream.stored_error());
+        close_request.reject(vm, stream.stored_error());
 
         // 3. Set stream.[[closeRequest]] to undefined.
         stream.close_request.set(None);
@@ -1000,10 +1007,10 @@ pub(crate) fn writable_stream_reject_close_and_closed_promise_if_needed(cx: &Cal
             .expect("a writer that is set up has a closed promise");
 
         // 1. Reject writer.[[closedPromise]] with stream.[[storedError]].
-        reject_promise(vm, closed_promise, stream.stored_error());
+        closed_promise.reject(vm, stream.stored_error());
 
         // 2. Set writer.[[closedPromise]].[[PromiseIsHandled]] to true.
-        mark_promise_as_handled(vm, closed_promise);
+        closed_promise.mark_as_handled(vm);
     }
 }
 
@@ -1059,7 +1066,7 @@ pub(crate) fn writable_stream_update_backpressure(cx: &CallContext, stream: Ref<
 
         // 1. If backpressure is true, set writer.[[readyPromise]] to a new promise.
         if backpressure {
-            writer.set_ready_promise(create_promise(vm, realm));
+            writer.set_ready_promise(StoredPromise::create(vm, realm));
         }
         // 2. Otherwise,
         else {
@@ -1069,7 +1076,7 @@ pub(crate) fn writable_stream_update_backpressure(cx: &CallContext, stream: Ref<
             let ready_promise = writer
                 .ready_promise()
                 .expect("a writer that is set up has a ready promise");
-            resolve_promise(vm, ready_promise, Value::UNDEFINED);
+            ready_promise.resolve(vm, world::Value::UNDEFINED);
         }
     }
 

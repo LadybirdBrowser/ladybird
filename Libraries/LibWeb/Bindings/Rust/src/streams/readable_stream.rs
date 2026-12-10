@@ -18,12 +18,8 @@ use libjs_rust::api::{
 use crate::bindings::async_iterable::{AsyncIterable, END_OF_ITERATION};
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, FromJs};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_rejected_promise, create_rejected_promise_from_exception,
-    create_resolved_promise, mark_promise_as_handled, reject_promise, resolve_promise, upon_fulfillment,
-};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm};
@@ -286,13 +282,17 @@ impl ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#rs-cancel
-    pub(crate) fn cancel(this: &Ref<Self>, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn cancel(this: &Ref<Self>, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<StoredPromise> {
         let cx = &this.context(cx.vm());
 
         // 1. If ! IsReadableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
         if is_readable_stream_locked(*this) {
             let exception = Exception::type_error("Cannot cancel a locked stream");
-            return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(
+                cx.vm(),
+                cx.realm(),
+                exception,
+            ));
         }
 
         // 2. Return ! ReadableStreamCancel(this, reason).
@@ -363,7 +363,7 @@ impl ReadableStream {
         );
 
         // 5. Set promise.[[PromiseIsHandled]] to true.
-        mark_promise_as_handled(cx.vm(), promise);
+        promise.mark_as_handled(cx.vm());
 
         // 6. Return transform["readable"].
         Ok(transform.readable)
@@ -375,7 +375,7 @@ impl ReadableStream {
         cx: &mut CallContext,
         destination: AnyWritableStream,
         options: StreamPipeOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<StoredPromise> {
         let cx = &this.context(cx.vm());
         let destination = destination.stream();
 
@@ -383,7 +383,11 @@ impl ReadableStream {
         if is_readable_stream_locked(*this) {
             let exception =
                 Exception::type_error("Failed to execute 'pipeTo' on 'ReadableStream': Cannot pipe a locked stream");
-            return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(
+                cx.vm(),
+                cx.realm(),
+                exception,
+            ));
         }
 
         // 2. If ! IsWritableStreamLocked(destination) is true, return a promise rejected with a TypeError exception.
@@ -391,7 +395,11 @@ impl ReadableStream {
             let exception = Exception::type_error(
                 "Failed to execute 'pipeTo' on 'ReadableStream':  Cannot pipe to a locked stream",
             );
-            return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(
+                cx.vm(),
+                cx.realm(),
+                exception,
+            ));
         }
 
         // 3. Let signal be options["signal"] if it exists, or undefined otherwise.
@@ -456,7 +464,7 @@ impl AsyncIterable for ReadableStream {
     type IteratorState = ReadableStreamAsyncIteratorState;
 
     // https://streams.spec.whatwg.org/#ref-for-dfn-get-the-next-iteration-result
-    fn get_the_next_iteration_result(cx: &CallContext, iterator: &ReadableStreamAsyncIteratorState) -> WebIdlPromise {
+    fn get_the_next_iteration_result(cx: &CallContext, iterator: &ReadableStreamAsyncIteratorState) -> StoredPromise {
         // 1. Let reader be iterator’s reader.
         let reader = iterator.reader;
 
@@ -464,13 +472,10 @@ impl AsyncIterable for ReadableStream {
         assert!(reader.generic().stream().is_some());
 
         // 3. Let promise be a new promise.
-        let promise = create_promise(cx.vm(), cx.realm());
+        let promise = StoredPromise::create(cx.vm(), cx.realm());
 
         // 4. Let readRequest be a new read request with the following items:
-        let read_request = ReadRequest::AsyncIterator {
-            reader,
-            promise: promise.into(),
-        };
+        let read_request = ReadRequest::AsyncIterator { reader, promise };
 
         // 5. Perform ! ReadableStreamDefaultReaderRead(this, readRequest).
         readable_stream_default_reader_read(cx.vm(), reader, read_request);
@@ -484,7 +489,7 @@ impl AsyncIterable for ReadableStream {
         cx: &CallContext,
         iterator: &ReadableStreamAsyncIteratorState,
         arg: Value,
-    ) -> WebIdlPromise {
+    ) -> StoredPromise {
         // 1. Let reader be iterator’s reader.
         let reader = iterator.reader;
 
@@ -515,7 +520,7 @@ impl AsyncIterable for ReadableStream {
         readable_stream_default_reader_release(cx.vm(), reader);
 
         // 6. Return a promise resolved with undefined.
-        create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED)
+        StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
     }
 }
 
@@ -586,7 +591,7 @@ impl Transferable for ReadableStream {
             let promise = readable_stream_pipe_to(cx, this, writable, false, false, false, None);
 
             // 8. Set promise.[[PromiseIsHandled]] to true.
-            mark_promise_as_handled(cx.vm(), promise);
+            promise.mark_as_handled(cx.vm());
 
             // 9. Set dataHolder.[[port]] to ! StructuredSerializeWithTransfer(port2, « port2 »).
             serialize_message_port(cx, data_holder, port2);
@@ -852,7 +857,7 @@ impl ReadableStream {
         );
 
         // 5. Set promise.[[PromiseIsHandled]] to true.
-        mark_promise_as_handled(vm, promise);
+        promise.mark_as_handled(vm);
 
         // 6. Return transform.[[readable]].
         transform.readable_stream()
@@ -1059,7 +1064,7 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
     cx: &CallContext,
     stream: Ref<ReadableStream>,
     iterator_record: Gc<IteratorRecord>,
-) -> WebIdlPromise {
+) -> StoredPromise {
     let vm = cx.vm();
 
     // 1. Let nextResult be IteratorNext(iteratorRecord).
@@ -1068,23 +1073,23 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
     // 2. If nextResult is an abrupt completion, return a promise rejected with nextResult.[[Value]].
     let next_result = match next_result {
         Ok(next_result) => next_result,
-        Err(throw) => return create_rejected_promise(vm, cx.realm(), throw.value()),
+        Err(throw) => return StoredPromise::create_rejected(vm, cx.realm(), throw.value()),
     };
 
     // 3. Let nextPromise be a promise resolved with nextResult.[[Value]].
-    let next_promise = create_resolved_promise(vm, cx.realm(), Value::from_object(next_result));
+    let next_promise = StoredPromise::create_resolved(vm, cx.realm(), Value::from_object(next_result));
 
     // 4. Return the result of reacting to nextPromise with the following fulfillment steps, given iterResult:
-    upon_fulfillment(vm, next_promise, stream, |cx, stream, iter_result| {
+    next_promise.upon_fulfillment(vm, stream, |cx, stream, iter_result| {
         let vm = cx.vm();
 
         // 1. If iterResult is not an Object, throw a TypeError.
-        if !iter_result.is_object() {
+        if !iter_result.raw().is_object() {
             return Err(Exception::type_error("iterResult is not an Object"));
         }
 
         // 2. Let done be ? IteratorComplete(iterResult).
-        let done = iterator_complete(vm, iter_result.as_object())?;
+        let done = iterator_complete(vm, iter_result.raw().as_object())?;
 
         let Some(ReadableStreamController::ReadableStreamDefaultController(controller)) = stream.controller() else {
             panic!("a stream from an iterable has a ReadableStreamDefaultController");
@@ -1098,12 +1103,12 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
         // 4. Otherwise:
         else {
             // 1. Let value be ? IteratorValue(iterResult).
-            let value = iterator_value(vm, iter_result.as_object())?;
+            let value = iterator_value(vm, iter_result.raw().as_object())?;
 
             // 2. Perform ! ReadableStreamDefaultControllerEnqueue(stream.[[controller]], value).
             readable_stream_default_controller_enqueue(&stream.context(vm), controller, value).must();
         }
-        Ok(Value::UNDEFINED)
+        Ok(world::Value::UNDEFINED)
     })
 }
 
@@ -1112,7 +1117,7 @@ pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
     cx: &CallContext,
     iterator_record: Gc<IteratorRecord>,
     reason: Value,
-) -> WebIdlPromise {
+) -> StoredPromise {
     let vm = cx.vm();
 
     // 1. Let iterator be iteratorRecord.[[Iterator]].
@@ -1124,12 +1129,12 @@ pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
     // 3. If returnMethod is an abrupt completion, return a promise rejected with returnMethod.[[Value]].
     let return_method = match return_method {
         Ok(return_method) => return_method,
-        Err(throw) => return create_rejected_promise(vm, cx.realm(), throw.value()),
+        Err(throw) => return StoredPromise::create_rejected(vm, cx.realm(), throw.value()),
     };
 
     // 4. If returnMethod.[[Value]] is undefined, return a promise resolved with undefined.
     let Some(return_method) = return_method else {
-        return create_resolved_promise(vm, cx.realm(), Value::UNDEFINED);
+        return StoredPromise::create_resolved(vm, cx.realm(), world::Value::UNDEFINED);
     };
 
     // 5. Let returnResult be Call(returnMethod.[[Value]], iterator, « reason »).
@@ -1143,21 +1148,21 @@ pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
     // 6. If returnResult is an abrupt completion, return a promise rejected with returnResult.[[Value]].
     let return_result = match return_result {
         Ok(return_result) => return_result,
-        Err(throw) => return create_rejected_promise(vm, cx.realm(), throw.value()),
+        Err(throw) => return StoredPromise::create_rejected(vm, cx.realm(), throw.value()),
     };
 
     // 7. Let returnPromise be a promise resolved with returnResult.[[Value]].
-    let return_promise = create_resolved_promise(vm, cx.realm(), return_result);
+    let return_promise = StoredPromise::create_resolved(vm, cx.realm(), return_result);
 
     // 8. Return the result of reacting to returnPromise with the following fulfillment steps, given iterResult:
-    upon_fulfillment(vm, return_promise, (), |_, (), iter_result| {
+    return_promise.upon_fulfillment(vm, (), |_, (), iter_result| {
         // 1. If iterResult is not an Object, throw a TypeError.
-        if !iter_result.is_object() {
+        if !iter_result.raw().is_object() {
             return Err(Exception::type_error("iterResult is not an Object"));
         }
 
         // 2. Return undefined.
-        Ok(Value::UNDEFINED)
+        Ok(world::Value::UNDEFINED)
     })
 }
 
@@ -1197,7 +1202,7 @@ pub(crate) fn readable_stream_add_read_request(vm: &Vm, stream: Ref<ReadableStre
 }
 
 // https://streams.spec.whatwg.org/#readable-stream-cancel
-pub(crate) fn readable_stream_cancel(cx: &CallContext, stream: Ref<ReadableStream>, reason: Value) -> WebIdlPromise {
+pub(crate) fn readable_stream_cancel(cx: &CallContext, stream: Ref<ReadableStream>, reason: Value) -> StoredPromise {
     let vm = cx.vm();
 
     // 1. Set stream.[[disturbed]] to true.
@@ -1205,12 +1210,12 @@ pub(crate) fn readable_stream_cancel(cx: &CallContext, stream: Ref<ReadableStrea
 
     // 2. If stream.[[state]] is "closed", return a promise resolved with undefined.
     if stream.state() == ReadableStreamState::Closed {
-        return create_resolved_promise(vm, cx.realm(), Value::UNDEFINED);
+        return StoredPromise::create_resolved(vm, cx.realm(), world::Value::UNDEFINED);
     }
 
     // 3. If stream.[[state]] is "errored", return a promise rejected with stream.[[storedError]].
     if stream.state() == ReadableStreamState::Errored {
-        return create_rejected_promise(vm, cx.realm(), stream.stored_error());
+        return StoredPromise::create_rejected(vm, cx.realm(), stream.stored_error());
     }
 
     // 4. Perform ! ReadableStreamClose(stream).
@@ -1244,7 +1249,7 @@ pub(crate) fn readable_stream_cancel(cx: &CallContext, stream: Ref<ReadableStrea
     };
 
     // 8. Return the result of reacting to sourceCancelPromise with a fulfillment step that returns undefined.
-    upon_fulfillment(vm, source_cancel_promise, (), |_, (), _| Ok(Value::UNDEFINED))
+    source_cancel_promise.upon_fulfillment(vm, (), |_, (), _| Ok(world::Value::UNDEFINED))
 }
 
 // https://streams.spec.whatwg.org/#readable-stream-close
@@ -1267,7 +1272,7 @@ pub(crate) fn readable_stream_close(vm: &Vm, stream: Ref<ReadableStream>) {
         .generic()
         .closed_promise()
         .expect("a reader of a stream has a closed promise");
-    resolve_promise(vm, closed_promise, Value::UNDEFINED);
+    closed_promise.resolve(vm, world::Value::UNDEFINED);
 
     // 6. If reader implements ReadableStreamDefaultReader,
     if let ReadableStreamReader::ReadableStreamDefaultReader(reader) = reader {
@@ -1309,10 +1314,10 @@ pub(crate) fn readable_stream_error(vm: &Vm, stream: Ref<ReadableStream>, error:
         .generic()
         .closed_promise()
         .expect("a reader of a stream has a closed promise");
-    reject_promise(vm, closed_promise, error);
+    closed_promise.reject(vm, error);
 
     // 7. Set reader.[[closedPromise]].[[PromiseIsHandled]] to true.
-    mark_promise_as_handled(vm, closed_promise);
+    closed_promise.mark_as_handled(vm);
 
     match reader {
         // 8. If reader implements ReadableStreamDefaultReader,

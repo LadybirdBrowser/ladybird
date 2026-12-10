@@ -12,9 +12,8 @@ use libjs_rust::api::{DeferGc, GcRefCell, MarkedVec, Trace, Value, Vm};
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_rejected_promise_from_exception, exception_value,
-};
+use crate::bindings::promise::exception_value;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::streams::read_request::ReadIntoRequest;
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_pull_into;
@@ -91,17 +90,17 @@ impl ReadableStreamBYOBReader {
     }
 
     // https://streams.spec.whatwg.org/#generic-reader-closed
-    pub(crate) fn closed(&self, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-        self.generic.closed()
+    pub(crate) fn closed<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
+        Ok(self.generic.closed()?.load(cx))
     }
 
     // https://streams.spec.whatwg.org/#byob-reader-read
-    pub(crate) fn read(
+    fn read_steps(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &CallContext,
         view: ArrayBufferView,
         options: ReadableStreamBYOBReaderReadOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<StoredPromise> {
         let cx = &this.generic.context(cx.vm());
         let vm = cx.vm();
         let extent = BufferSource::from(view).extent();
@@ -109,27 +108,27 @@ impl ReadableStreamBYOBReader {
         // 1. If view.[[ByteLength]] is 0, return a promise rejected with a TypeError exception.
         if extent.byte_length == 0 {
             let exception = Exception::type_error("Cannot read in an empty buffer");
-            return Ok(create_rejected_promise_from_exception(vm, cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
         }
 
         // 2. If view.[[ViewedArrayBuffer]].[[ByteLength]] is 0, return a promise rejected with a TypeError
         //    exception.
         if extent.buffer.byte_length() == 0 {
             let exception = Exception::type_error("Cannot read in an empty buffer");
-            return Ok(create_rejected_promise_from_exception(vm, cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
         }
 
         // 3. If ! IsDetachedBuffer(view.[[ViewedArrayBuffer]]) is true, return a promise rejected with a TypeError
         //    exception.
         if extent.buffer.is_detached() {
             let exception = Exception::type_error("Cannot read in a detached buffer");
-            return Ok(create_rejected_promise_from_exception(vm, cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
         }
 
         // 4. If options["min"] is 0, return a promise rejected with a TypeError exception.
         if options.min == 0 {
             let exception = Exception::type_error("options[\"min\"] cannot have a value of 0.");
-            return Ok(create_rejected_promise_from_exception(vm, cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
         }
 
         match view {
@@ -140,7 +139,7 @@ impl ReadableStreamBYOBReader {
                 if options.min > array_length as u64 {
                     let exception =
                         Exception::range_error("options[\"min\"] cannot be larger than the length of the view.");
-                    return Ok(create_rejected_promise_from_exception(vm, cx.realm(), exception));
+                    return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
                 }
             }
             // 6. Otherwise (i.e., it is a DataView),
@@ -149,7 +148,7 @@ impl ReadableStreamBYOBReader {
                 if options.min > extent.byte_length as u64 {
                     let exception =
                         Exception::range_error("options[\"min\"] cannot be larger than the length of the view.");
-                    return Ok(create_rejected_promise_from_exception(vm, cx.realm(), exception));
+                    return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
                 }
             }
         }
@@ -157,11 +156,11 @@ impl ReadableStreamBYOBReader {
         // 7. If this.[[stream]] is undefined, return a promise rejected with a TypeError exception.
         if this.generic.stream().is_none() {
             let exception = Exception::type_error("Cannot read from an empty stream");
-            return Ok(create_rejected_promise_from_exception(vm, cx.realm(), exception));
+            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
         }
 
         // 8. Let promise be a new promise.
-        let promise = create_promise(vm, cx.realm());
+        let promise = StoredPromise::create(vm, cx.realm());
 
         // 9. Let readIntoRequest be a new read-into request with the following items:
         //    chunk steps, given chunk
@@ -170,7 +169,7 @@ impl ReadableStreamBYOBReader {
         //        1. Resolve promise with «[ "value" → chunk, "done" → true ]».
         //    error steps, given e
         //        1. Reject promise with e.
-        let read_into_request = ReadIntoRequest::BYOBReaderRead(promise.into());
+        let read_into_request = ReadIntoRequest::BYOBReaderRead(promise);
 
         // 10. Perform ! ReadableStreamBYOBReaderRead(this, view, options["min"], readIntoRequest).
         this.generic.run_read_steps_in_reader_realm(vm, || {
@@ -179,6 +178,15 @@ impl ReadableStreamBYOBReader {
 
         // 11. Return promise.
         Ok(promise)
+    }
+
+    pub(crate) fn read<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        view: ArrayBufferView,
+        options: ReadableStreamBYOBReaderReadOptions,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(Self::read_steps(this, cx, view, options)?.load(cx))
     }
 
     // https://streams.spec.whatwg.org/#byob-reader-release-lock
@@ -194,9 +202,14 @@ impl ReadableStreamBYOBReader {
     }
 
     // https://streams.spec.whatwg.org/#generic-reader-cancel
-    pub(crate) fn cancel(this: &Ref<Self>, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn cancel<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        reason: Option<world::Value<'w>>,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let reason = reason.map(world::Value::raw);
         let reader = ReadableStreamReader::ReadableStreamBYOBReader(*this);
-        Ok(ReadableStreamGenericReader::cancel(cx.vm(), reader, reason))
+        Ok(ReadableStreamGenericReader::cancel(cx.vm(), reader, reason).load(cx))
     }
 }
 

@@ -13,7 +13,8 @@ use libjs_rust::api::{Gc, Trace, TypedArrayBase, TypedArrayKind, Value};
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::promise::promise_from_abi;
+use crate::bindings::world::StoredPromise;
 use crate::webidl::dom_exception::DOMExceptionFields;
 
 unsafe extern "C" {
@@ -52,9 +53,9 @@ impl CppPromiseAlgorithm {
         Self(CppCell::from_lent(cell))
     }
 
-    pub(crate) fn call(&self) -> WebIdlPromise {
+    pub(crate) fn call(&self) -> StoredPromise {
         // SAFETY: The cell is a live GC::Function<GC::Ref<WebIDL::Promise>()>, which returns a live promise.
-        unsafe { promise_from_abi(web_streams_call_promise_algorithm(self.0.as_ptr())) }
+        StoredPromise::from(unsafe { promise_from_abi(web_streams_call_promise_algorithm(self.0.as_ptr())) })
     }
 }
 

@@ -12,7 +12,8 @@ use core::cell::Cell;
 use libjs_rust::api::{GcRefCell, Throw, Trace, Value};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, exception_value, upon_rejection};
+use crate::bindings::promise::exception_value;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
 use crate::streams::readable_stream_default_controller::{
@@ -32,7 +33,7 @@ pub(crate) struct TransformStreamDefaultController {
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-cancelalgorithm
     cancel_algorithm: GcRefCell<Option<CancelAlgorithm>>,
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-finishpromise
-    finish_promise: Cell<Option<WebIdlPromise>>,
+    finish_promise: Cell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-flushalgorithm
     flush_algorithm: GcRefCell<Option<FlushAlgorithm>>,
     // https://streams.spec.whatwg.org/#transformstreamdefaultcontroller-transformalgorithm
@@ -63,11 +64,11 @@ impl TransformStreamDefaultController {
         self.stream.set(Some(stream));
     }
 
-    pub(crate) fn finish_promise(&self) -> Option<WebIdlPromise> {
+    pub(crate) fn finish_promise(&self) -> Option<StoredPromise> {
         self.finish_promise.get()
     }
 
-    pub(crate) fn set_finish_promise(&self, promise: Option<WebIdlPromise>) {
+    pub(crate) fn set_finish_promise(&self, promise: Option<StoredPromise>) {
         self.finish_promise.set(promise);
     }
 
@@ -105,7 +106,12 @@ impl TransformStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#ts-default-controller-enqueue
-    pub(crate) fn enqueue(this: &Ref<Self>, cx: &mut CallContext, chunk: Option<Value>) -> WebIdlResult<()> {
+    pub(crate) fn enqueue<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        chunk: Option<world::Value<'w>>,
+    ) -> WebIdlResult<()> {
+        let chunk = chunk.map(world::Value::raw);
         let cx = &CallContext::new(cx.vm(), this.stream().backpressure_change_promise_realm());
 
         // 1. Perform ? TransformStreamDefaultControllerEnqueue(this, chunk).
@@ -113,7 +119,12 @@ impl TransformStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#ts-default-controller-error
-    pub(crate) fn error(this: &Ref<Self>, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<()> {
+    pub(crate) fn error<'w>(
+        this: &Ref<Self>,
+        cx: &mut BrandedCallContext<'w>,
+        reason: Option<world::Value<'w>>,
+    ) -> WebIdlResult<()> {
+        let reason = reason.map(world::Value::raw);
         let cx = &this.stream().context(cx.vm());
 
         // 1. Perform ? TransformStreamDefaultControllerError(this, e).
@@ -301,7 +312,7 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
     cx: &CallContext,
     controller: Ref<TransformStreamDefaultController>,
     chunk: Value,
-) -> WebIdlPromise {
+) -> StoredPromise {
     let vm = cx.vm();
 
     // 1. Let transformPromise be the result of performing controller.[[transformAlgorithm]], passing chunk.
@@ -309,18 +320,18 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
     //         algorithms. There is nothing left to run then.
     let transform_promise = match controller.transform_algorithm() {
         Some(transform_algorithm) => transform_algorithm.run(&controller.stream().context(vm), chunk),
-        None => create_resolved_promise(vm, cx.realm(), Value::UNDEFINED),
+        None => StoredPromise::create_resolved(vm, cx.realm(), world::Value::UNDEFINED),
     };
 
     // 2. Return the result of reacting to transformPromise with the following rejection steps given the argument r:
-    upon_rejection(vm, transform_promise, controller, |cx, controller, reason| {
+    transform_promise.upon_rejection(vm, controller, |cx, controller, reason| {
         let stream = controller.stream();
 
         // 1. Perform ! TransformStreamError(controller.[[stream]], r).
-        transform_stream_error(&stream.context(cx.vm()), stream, reason);
+        transform_stream_error(&stream.context(cx.vm()), stream, reason.raw());
 
         // 2. Throw r.
-        Err(Exception::Thrown(Throw::new(reason)))
+        Err(Exception::Thrown(Throw::new(reason.raw())))
     })
 }
 

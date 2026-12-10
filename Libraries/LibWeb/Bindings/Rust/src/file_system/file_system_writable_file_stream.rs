@@ -19,10 +19,8 @@ use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, create_dictionary_object, set_dictionary_member,
     with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise, in_parallel,
-    reject_promise_with_exception, resolve_promise,
-};
+use crate::bindings::promise::in_parallel;
+use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPart};
 use crate::file_system::entry::{FileSystemError, LockedFile};
@@ -237,9 +235,9 @@ impl FileSystemWritableFileStream {
     }
 
     /// The closeAlgorithm of creating a new FileSystemWritableFileStream.
-    pub(crate) fn close_algorithm(stream: Ref<Self>, cx: &CallContext) -> WebIdlPromise {
+    pub(crate) fn close_algorithm(stream: Ref<Self>, cx: &CallContext) -> StoredPromise {
         // 1. Let closeResult be a new promise.
-        let close_result = create_promise(cx.vm(), cx.realm());
+        let close_result = StoredPromise::create(cx.vm(), cx.realm());
 
         // 2. Enqueue the following steps to the file system queue:
         in_parallel(
@@ -273,8 +271,8 @@ impl FileSystemWritableFileStream {
                         //     binary data could be set or not.
                         let result = stream.release_lock(true);
                         match result {
-                            Ok(()) => resolve_promise(vm, close_result, Value::UNDEFINED),
-                            Err(error) => reject_promise_with_exception(vm, close_result, exception_for(&cx, error)),
+                            Ok(()) => close_result.resolve(vm, world::Value::UNDEFINED),
+                            Err(error) => close_result.reject_with_exception(vm, exception_for(&cx, error)),
                         }
                     });
                 });
@@ -286,7 +284,7 @@ impl FileSystemWritableFileStream {
     }
 
     /// The abortAlgorithm of creating a new FileSystemWritableFileStream.
-    pub(crate) fn abort_algorithm(stream: Ref<Self>, cx: &CallContext) -> WebIdlPromise {
+    pub(crate) fn abort_algorithm(stream: Ref<Self>, cx: &CallContext) -> StoredPromise {
         // 1. Enqueue this step to the file system queue:
         //     1. Release the lock on stream's [[file]].
         // NB: Nothing but the lock of the file entry is touched by the step, so it runs here.
@@ -294,7 +292,7 @@ impl FileSystemWritableFileStream {
         let _ = stream.release_lock(false);
 
         // NB: The wrapper of an abortAlgorithm that returns nothing returns a promise resolved with undefined.
-        create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED)
+        StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
     }
 
     /// The steps of the storage task of the write a chunk algorithm, which return what it rejects p with.
@@ -450,7 +448,7 @@ impl FileSystemWritableFileStream {
         &self,
         cx: &CallContext,
         chunk: FileSystemWriteChunkType,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<StoredPromise> {
         let chunk = chunk_to_js(cx, chunk)?;
 
         // 1. Let writer be the result of getting a writer for this.
@@ -467,12 +465,12 @@ impl FileSystemWritableFileStream {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemwritablefilestream-write
-    pub(crate) fn write(&self, cx: &mut CallContext, data: FileSystemWriteChunkType) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn write(&self, cx: &mut CallContext, data: FileSystemWriteChunkType) -> WebIdlResult<StoredPromise> {
         self.write_chunk_to_a_writer(cx, data)
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemwritablefilestream-seek
-    pub(crate) fn seek(&self, cx: &mut CallContext, position: u64) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn seek(&self, cx: &mut CallContext, position: u64) -> WebIdlResult<StoredPromise> {
         // 2. Let result be the result of writing a chunk to writer given «[ "type" → "seek", "position" → position ]».
         self.write_chunk_to_a_writer(
             cx,
@@ -491,7 +489,7 @@ impl FileSystemWritableFileStream {
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemwritablefilestream-truncate
-    pub(crate) fn truncate(&self, cx: &mut CallContext, size: u64) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn truncate(&self, cx: &mut CallContext, size: u64) -> WebIdlResult<StoredPromise> {
         // 2. Let result be the result of writing a chunk to writer given «[ "type" → "truncate", "size" → size ]».
         self.write_chunk_to_a_writer(
             cx,
@@ -510,7 +508,7 @@ pub(crate) fn write_a_chunk(
     cx: &CallContext,
     stream: Ref<FileSystemWritableFileStream>,
     chunk: Value,
-) -> WebIdlPromise {
+) -> StoredPromise {
     // 1. Let input be the result of converting chunk to a FileSystemWriteChunkType. If this throws an exception, then
     //    return a promise rejected with that exception.
     let input = match FileSystemWriteChunkType::from_js(cx.vm(), chunk) {
@@ -519,12 +517,12 @@ pub(crate) fn write_a_chunk(
             // AD-HOC: The stream is errored by the promise that is rejected here, so it will never be closed, and
             //         nothing else would release the lock on its [[file]].
             let _ = stream.release_lock(false);
-            return create_rejected_promise(cx.vm(), cx.realm(), throw.value());
+            return StoredPromise::create_rejected(cx.vm(), cx.realm(), throw.value());
         }
     };
 
     // 2. Let p be a new promise.
-    let p = create_promise(cx.vm(), cx.realm());
+    let p = StoredPromise::create(cx.vm(), cx.realm());
 
     // 3. Enqueue the following steps to the file system queue:
     in_parallel(cx.vm(), cx.realm(), (stream, p, input), |vm, (stream, p, input)| {
@@ -541,7 +539,7 @@ pub(crate) fn write_a_chunk(
                 // 1. If accessResult's permission state is not "granted", reject p with a DOMException of
                 //    accessResult's error name and abort these steps.
                 match stream.perform_write_command(input) {
-                    Ok(()) => resolve_promise(vm, p, Value::UNDEFINED),
+                    Ok(()) => p.resolve(vm, world::Value::UNDEFINED),
                     Err(rejection) => {
                         let exception = match rejection {
                             // AD-HOC: The standard has a TypeError here, which is not what is thrown elsewhere,
@@ -556,7 +554,7 @@ pub(crate) fn write_a_chunk(
                         // AD-HOC: The stream is errored by the promise that is rejected here, so it will never be
                         //         closed, and nothing else would release the lock on its [[file]].
                         let _ = stream.release_lock(false);
-                        reject_promise_with_exception(vm, p, exception);
+                        p.reject_with_exception(vm, exception);
                     }
                 }
             });

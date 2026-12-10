@@ -292,6 +292,13 @@ impl StoredPromise {
         promise
     }
 
+    /// A new promise in the realm, rejected with the reason, https://webidl.spec.whatwg.org/#a-promise-rejected-with
+    pub(crate) fn create_rejected(vm: &Vm, realm: Gc<raw::Realm>, reason: impl ToWorldValue) -> Self {
+        let promise = Self::create(vm, realm);
+        promise.reject(vm, reason);
+        promise
+    }
+
     /// A new promise in the realm, rejected with the exception, which is created in that realm,
     /// https://webidl.spec.whatwg.org/#a-promise-rejected-with
     pub(crate) fn create_rejected_with_exception(vm: &Vm, realm: Gc<raw::Realm>, exception: Exception) -> Self {

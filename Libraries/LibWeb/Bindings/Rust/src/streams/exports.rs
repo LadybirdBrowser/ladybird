@@ -18,7 +18,8 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::pending_exception::completed_normally;
-use crate::bindings::promise::{WebIdlPromise, create_promise, exception_value};
+use crate::bindings::promise::exception_value;
+use crate::bindings::world::StoredPromise;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, Exception, MustNotThrow};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
@@ -32,7 +33,7 @@ use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
 use crate::streams::readable_stream_tee::readable_stream_tee;
 use crate::streams::underlying_source::ReadableStreamController;
 
-fn promise_into_abi(promise: WebIdlPromise) -> *mut c_void {
+fn promise_into_abi(promise: StoredPromise) -> *mut c_void {
     promise.as_ptr().cast()
 }
 
@@ -55,7 +56,7 @@ pub extern "C" fn web_rust_readable_stream_settings_object(stream: &InterfaceCel
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_readable_stream_create_promise(stream: &InterfaceCell) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    promise_into_abi(create_promise(vm, stream.object::<ReadableStream>().realm()))
+    promise_into_abi(StoredPromise::create(vm, stream.object::<ReadableStream>().realm()))
 }
 
 /// Sets the stream up with byte reading support, https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support,
@@ -343,8 +344,8 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read_all_bytes(
 pub extern "C" fn web_rust_readable_stream_default_reader_read(reader: &InterfaceCell) -> *mut c_void {
     let vm = reader.vm();
     let reader = reader.object::<ReadableStreamDefaultReader>();
-    let mut cx = reader.generic().context(vm);
-    promise_into_abi(ReadableStreamDefaultReader::read(&reader, &mut cx).must())
+    let cx = reader.generic().context(vm);
+    promise_into_abi(ReadableStreamDefaultReader::read_steps(&reader, &cx).must())
 }
 
 /// The steps of the reader's cancel() with undefined as the reason, https://streams.spec.whatwg.org/#generic-reader-cancel

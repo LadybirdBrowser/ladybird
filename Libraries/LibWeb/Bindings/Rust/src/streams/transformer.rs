@@ -6,22 +6,22 @@
 
 //! Transformer, https://streams.spec.whatwg.org/#transformer-api
 
-use libjs_rust::api::Value;
 #[cfg(not(web_idl_bindings))]
-use libjs_rust::api::{ThrowCompletionOr, Vm};
+use libjs_rust::api::{ThrowCompletionOr, Value, Vm};
 
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction};
 #[cfg(not(web_idl_bindings))]
 use crate::bindings::conversions::FromJs;
+use crate::bindings::world::StoredValue;
 
 /// The dictionary Transformer of Streams/Transformer.idl, whose members the bindings convert.
 pub(crate) struct Transformer {
     pub(crate) cancel: Option<PromiseCallbackFunction>,
     pub(crate) flush: Option<PromiseCallbackFunction>,
-    pub(crate) readable_type: Option<Value>,
+    pub(crate) readable_type: Option<StoredValue>,
     pub(crate) start: Option<CallbackFunction>,
     pub(crate) transform: Option<PromiseCallbackFunction>,
-    pub(crate) writable_type: Option<Value>,
+    pub(crate) writable_type: Option<StoredValue>,
 }
 
 /// Without the generated bindings, which a build of the crate on its own leaves out, nothing converts a JS value to the

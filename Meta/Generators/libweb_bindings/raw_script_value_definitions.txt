@@ -50,12 +50,7 @@ Origin
 PerformanceObserver
 Permissions
 PublicKeyCredential
-ReadableByteStreamController
 ReadableStream
-ReadableStreamBYOBReader
-ReadableStreamDefaultController
-ReadableStreamDefaultReader
-ReadableStreamReadResult
 Response
 RTCRtpScriptTransformer
 ScreenOrientation
@@ -65,12 +60,9 @@ StructuredSerializeOptions
 SubtleCrypto
 Table
 TableDescriptor
-Transformer
 TransformStream
-TransformStreamDefaultController
 TrustedTypePolicy
 TrustedTypePolicyFactory
-UnderlyingSink
 WebGL2RenderingContext
 WebGLRenderingContext
 WebUI
@@ -78,6 +70,4 @@ Window
 Worker
 WorkerGlobalScope
 WritableStream
-WritableStreamDefaultController
-WritableStreamDefaultWriter
 XMLHttpRequest
