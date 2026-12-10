@@ -25,6 +25,7 @@ use crate::bindings::promise::{
     resolve_promise,
 };
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas as Canvas2D;
 use crate::canvas_2d::exports::create_offscreen_context;
@@ -346,11 +347,11 @@ impl OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-getcontext
-    pub(crate) fn get_context(
+    pub(crate) fn get_context<'w>(
         this: &Ref<Self>,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         context_id: OffscreenRenderingContextId,
-        options: Value,
+        options: world::Value<'w>,
     ) -> WebIdlResult<Option<OffscreenRenderingContext>> {
         let settings_type = match context_id {
             OffscreenRenderingContextId::_2d => RenderingContextSettingsType::CanvasRenderingContext2DSettings,
@@ -364,7 +365,7 @@ impl OffscreenCanvas {
         };
 
         // 1. Let settings be the result of converting rendering context options given contextId and options.
-        let settings = convert_rendering_context_options(cx.vm(), settings_type, options)?;
+        let settings = convert_rendering_context_options(cx.vm(), settings_type, options.raw())?;
 
         // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
         //    row header matches contextId:
@@ -493,11 +494,15 @@ impl OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-converttoblob
-    pub(crate) fn convert_to_blob(
+    pub(crate) fn convert_to_blob<'w>(
         &self,
-        cx: &mut CallContext,
+        cx: &mut BrandedCallContext<'w>,
         options: ImageEncodeOptions,
-    ) -> WebIdlResult<WebIdlPromise> {
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(StoredPromise::from(self.convert_to_blob_steps(cx, options)).load(cx))
+    }
+
+    fn convert_to_blob_steps(&self, cx: &CallContext, options: ImageEncodeOptions) -> WebIdlPromise {
         let vm = cx.vm();
         // NB: The promise is created in the realm of the call, which is that of the world of the caller.
         let result = create_promise(vm, cx.realm());
@@ -506,7 +511,7 @@ impl OffscreenCanvas {
         //    "InvalidStateError" DOMException.
         if self.detached.get() {
             reject_promise_with_exception(vm, result, invalid_state_error("OffscreenCanvas is detached"));
-            return Ok(result);
+            return result;
         }
 
         // 2. If this's context mode is 2d and the rendering context's output bitmap's origin-clean flag is set to
@@ -520,7 +525,7 @@ impl OffscreenCanvas {
                     Utf16String::from_utf8("OffscreenCanvas is not origin-clean"),
                 ),
             );
-            return Ok(result);
+            return result;
         }
 
         // 3. If this's bitmap has no pixels (i.e., either its horizontal dimension or its vertical dimension is zero),
@@ -534,7 +539,7 @@ impl OffscreenCanvas {
                     Utf16String::from_utf8("OffscreenCanvas has invalid dimensions. The bitmap has no pixels"),
                 ),
             );
-            return Ok(result);
+            return result;
         }
 
         // 4. Let bitmap be a copy of this's bitmap.
@@ -596,7 +601,7 @@ impl OffscreenCanvas {
         });
 
         // 8. Return result.
-        Ok(result)
+        result
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-transfertoimagebitmap
