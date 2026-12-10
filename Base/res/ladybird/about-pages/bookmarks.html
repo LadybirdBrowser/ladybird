@@ -21,16 +21,9 @@
                 gap: 2px;
                 flex-shrink: 0;
                 width: 240px;
-                padding: 26px 12px;
+                padding: 30px 12px;
                 box-sizing: border-box;
                 box-shadow: inset -1px 0 0 var(--separator-soft);
-            }
-
-            .folders h1 {
-                margin: 0;
-                padding: 0 10px 12px;
-                font-size: 22px;
-                font-weight: 600;
             }
 
             .folder-link {
@@ -91,11 +84,8 @@
                 margin-bottom: 14px;
             }
 
-            header h2 {
-                flex: 1;
-                margin: 0;
+            header h1 {
                 font-size: 15px;
-                font-weight: 600;
             }
 
             .header-menu {
@@ -272,13 +262,11 @@
         </style>
     </head>
     <body>
-        <nav class="folders" id="folders" aria-label="Bookmark folders">
-            <h1>Bookmarks</h1>
-        </nav>
+        <nav class="folders" id="folders" aria-label="Bookmark folders"></nav>
 
         <main>
             <header>
-                <h2 id="folder-title">Bookmarks bar</h2>
+                <h1 id="folder-title">Bookmarks bar</h1>
                 <label class="search-container">
                     <svg
                         class="search-icon"
