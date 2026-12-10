@@ -1,0 +1,9 @@
+clones: [a,b] 1 / [a,b] 1 / [a,b] 1
+one changed: [a,b] 1 / [a,c] 2
+changed back by its list: [a,b] 1 / [a,b] 1 "a b"
+one removed: [] auto / [a,b] 1
+round 0: [a,c] 2 1
+round 1: [a,c] 2 1
+round 2: [a,c] 2 1
+many: 39 40 true
+single: [long-single-class-name]  true
