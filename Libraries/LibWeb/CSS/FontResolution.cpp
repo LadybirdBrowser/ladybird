@@ -86,31 +86,40 @@ static Gfx::FontSynthesis synthesis_for_face(FontFaceSnapshot::Face const& face,
     return synthesis;
 }
 
+// The palette a font-palette value asks color fonts to be drawn with: which of a font's CPAL palettes, and the colors
+// that replace some of its entries.
 // https://drafts.csswg.org/css-fonts-4/#font-palette-prop
-enum class RequestedPalette : u8 {
-    Normal,
-    Light,
-    Dark,
+struct RequestedPalette {
+    Parser::ValueParserFFI::FontPaletteValuesBasePalette base {};
+    u16 base_index { 0 };
+    Vector<Gfx::FontPaletteOverride> overrides;
 };
 
 // The palette of its CPAL table that a font is drawn with.
-static Gfx::FontPalette palette_for_typeface(Gfx::Typeface const& typeface, RequestedPalette requested)
+static Gfx::FontPalette palette_for_typeface(Gfx::Typeface const& typeface, RequestedPalette const& requested)
 {
+    using BasePalette = Parser::ValueParserFFI::FontPaletteValuesBasePalette;
+    Optional<u16> index;
+    switch (requested.base) {
+    case BasePalette::None:
+        break;
     // light: Some fonts mark palettes as usable with light backgrounds. This keyword uses the first such palette. If no
     //        palettes are marked, it behaves as normal.
-    // dark: Likewise, for dark backgrounds.
-    Optional<u16> index;
-    switch (requested) {
-    case RequestedPalette::Normal:
-        return {};
-    case RequestedPalette::Light:
+    case BasePalette::Light:
         index = typeface.color_palette_usable_with(Gfx::Typeface::PaletteBackground::Light);
         break;
-    case RequestedPalette::Dark:
+    // dark: Likewise, for dark backgrounds.
+    case BasePalette::Dark:
         index = typeface.color_palette_usable_with(Gfx::Typeface::PaletteBackground::Dark);
         break;
+    // https://drafts.csswg.org/css-fonts-4/#descdef-font-palette-values-base-palette
+    // If the font does not have a palette at the index, the base palette is the font's default palette.
+    case BasePalette::Index:
+        if (requested.base_index < typeface.color_palette_count())
+            index = requested.base_index;
+        break;
     }
-    return { .index = index.value_or(0), .overrides = {} };
+    return { .index = index.value_or(0), .overrides = requested.overrides };
 }
 
 // The OpenType features a request asks for, and the tags of those among them that only the features enabled by default
@@ -118,7 +127,7 @@ static Gfx::FontPalette palette_for_typeface(Gfx::Typeface const& typeface, Requ
 struct RequestedShapeFeatures {
     Gfx::ShapeFeatures features;
     Vector<u32, 4> tags_set_by_default;
-    RequestedPalette palette { RequestedPalette::Normal };
+    RequestedPalette palette;
 };
 
 // https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
@@ -370,7 +379,7 @@ static RequestedShapeFeatures shape_features_for(ComputedFontCacheKey const& key
     Parser::ValueParserFFI::rust_font_shape_features(
         values.data(), family_feature_values,
         [](void const* family_feature_values, Parser::ValueParserFFI::FontFeatureValuesRuleKind kind, Parser::ValueParserFFI::FfiUtf16View name, size_t* count) -> u32 const* {
-            auto values = static_cast<FontFeatureValues const*>(family_feature_values)->get({ kind, Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(name.utf16), name.length }) });
+            auto values = static_cast<FontFeatureValues const*>(family_feature_values)->features.get({ kind, Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(name.utf16), name.length }) });
             if (!values.has_value())
                 return nullptr;
             *count = values->size();
@@ -384,12 +393,23 @@ static RequestedShapeFeatures shape_features_for(ComputedFontCacheKey const& key
             if (set_by_default)
                 requested.tags_set_by_default.append(tag);
         });
-    // FIXME: Resolve a <palette-identifier> against the @font-palette-values rules for the family.
-    if (auto const& palette = key.feature_values[to_underlying(FontResolutionFeatureInput::FontPalette)]; palette && palette->is_keyword()) {
+    auto const& palette = key.feature_values[to_underlying(FontResolutionFeatureInput::FontPalette)];
+    if (!palette)
+        return features;
+    using BasePalette = Parser::ValueParserFFI::FontPaletteValuesBasePalette;
+    if (palette->is_keyword()) {
         if (palette->to_keyword() == Keyword::Light)
-            features.palette = RequestedPalette::Light;
+            features.palette.base = BasePalette::Light;
         else if (palette->to_keyword() == Keyword::Dark)
-            features.palette = RequestedPalette::Dark;
+            features.palette.base = BasePalette::Dark;
+    } else if (palette->is_custom_ident() && family_feature_values) {
+        // <palette-identifier>: This value identifies a CSS-defined palette to use. If no applicable
+        // @font-palette-values rule is present, this value behaves as normal.
+        if (auto values = family_feature_values->palettes.get(palette->as_custom_ident().custom_ident()); values.has_value()) {
+            features.palette.base = values->base_palette;
+            features.palette.base_index = values->base_palette_index;
+            features.palette.overrides = values->override_colors;
+        }
     }
     return features;
 }
@@ -721,9 +741,10 @@ Vector<ComputedFontFamily> computed_font_families_from_style_value(StyleValue co
 
 NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_for_style_values(FontComputer const& font_computer, ComputedFontCacheKey key)
 {
-    // Only font-variant-alternates read the tree scope's @font-feature-values, so every other request resolves once for
-    // all scopes.
-    if (!key.feature_values[to_underlying(FontResolutionFeatureInput::FontVariantAlternates)])
+    // Only font-variant-alternates reads the tree scope's @font-feature-values, and only a font-palette that names a
+    // palette reads its @font-palette-values, so every other request resolves once for all scopes.
+    auto const& palette = key.feature_values[to_underlying(FontResolutionFeatureInput::FontPalette)];
+    if (!key.feature_values[to_underlying(FontResolutionFeatureInput::FontVariantAlternates)] && !(palette && palette->is_custom_ident()))
         key.font_feature_values_scope = {};
     return font_computer.font_cascade_memo().resolve(font_computer.font_face_snapshot(), key, font_computer.font_feature_values_provider(key.font_feature_values_scope));
 }

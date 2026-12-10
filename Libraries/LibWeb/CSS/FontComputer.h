@@ -14,6 +14,7 @@
 #include <AK/ByteString.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGC/CellAllocator.h>
+#include <LibGfx/Font/FontPalette.h>
 #include <LibGfx/FontCascadeList.h>
 #include <LibWeb/CSS/Fetch.h>
 #include <LibWeb/CSS/Percentage.h>
@@ -28,6 +29,7 @@
 namespace Web::CSS::Parser::ValueParserFFI {
 
 enum class FontFeatureValuesRuleKind : uint8_t;
+enum class FontPaletteValuesBasePalette : uint8_t;
 
 }
 
@@ -144,7 +146,23 @@ struct AK::Traits<Web::CSS::FontFeatureValueKey> : public AK::DefaultTraits<Web:
 
 namespace Web::CSS {
 
-using FontFeatureValues = HashMap<FontFeatureValueKey, Vector<u32>>;
+// https://drafts.csswg.org/css-fonts-4/#font-palette-values
+struct FontPaletteValues {
+    // https://drafts.csswg.org/css-fonts-4/#descdef-font-palette-values-base-palette
+    // NB: The zero value is FontPaletteValuesBasePalette::None, as the rule has no base-palette descriptor.
+    Parser::ValueParserFFI::FontPaletteValuesBasePalette base_palette {};
+    u16 base_palette_index { 0 };
+    // https://drafts.csswg.org/css-fonts-4/#descdef-font-palette-values-override-colors
+    Vector<Gfx::FontPaletteOverride> override_colors;
+};
+
+// What the @font-feature-values and @font-palette-values rules declare for a family.
+struct FontFeatureValues {
+    HashMap<FontFeatureValueKey, Vector<u32>> features;
+    HashMap<Utf16FlyString, FontPaletteValues> palettes;
+
+    bool is_empty() const { return features.is_empty() && palettes.is_empty(); }
+};
 
 // The @font-feature-values an element of each tree scope that declares some sees, for every family named: the
 // document's, and each such shadow tree's over those of the trees its host is in. An element of a scope that declares

@@ -79,6 +79,7 @@ public:
     RustImportRule import_rule() const { return RustImportRule { Parser::ValueParserFFI::rust_rule_view_import(&m_view) }; }
     RustMediaList import_media() const { return RustMediaList { Parser::ValueParserFFI::rust_rule_view_import_media(&m_view) }; }
     RustFontFeatureValuesSnapshot font_feature_values() const { return RustFontFeatureValuesSnapshot { Parser::ValueParserFFI::rust_rule_view_font_feature_values(&m_view) }; }
+    Parser::ValueParserFFI::NativeRuleView const& ffi_view() const { return m_view; }
 
 private:
     Parser::ValueParserFFI::NativeRuleView const& m_view;

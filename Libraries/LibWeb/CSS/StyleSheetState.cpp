@@ -133,7 +133,7 @@ void StyleSheetState::disconnect_font_faces_in_rule(RustRule const& rule)
             face->disconnect_from_css_rule();
     }
     // NB: A rule is disconnected before it leaves this sheet, so the sheet still declares its feature values.
-    if (rule.type() == RustRule::Type::FontFeatureValues)
+    if (rule.type() == RustRule::Type::FontFeatureValues || rule.type() == RustRule::Type::FontPaletteValues)
         forget_font_feature_values();
     if (auto* children = Parser::ValueParserFFI::rust_rule_children(rule.handle()))
         disconnect_font_faces_in_rules(children);
@@ -148,7 +148,7 @@ void StyleSheetState::disconnect_font_faces_in_rules(Parser::ValueParserFFI::Nat
             if (auto face = sheet.css_connected_font_face(rule.identity()))
                 face->disconnect_from_css_rule();
         }
-        if (rule.type() == RustRule::Type::FontFeatureValues) {
+        if (rule.type() == RustRule::Type::FontFeatureValues || rule.type() == RustRule::Type::FontPaletteValues) {
             if (auto document = sheet.owning_document())
                 document->font_computer().forget_font_feature_values_declared_by(rule);
         }
