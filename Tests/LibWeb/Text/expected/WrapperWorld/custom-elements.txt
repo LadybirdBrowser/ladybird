@@ -1,4 +1,4 @@
-window.customElements: a registry
+window.customElements: null
 get(): undefined
 whenDefined(): undefined
 define(): NotSupportedError, true
