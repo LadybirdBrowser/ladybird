@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/GenericShorthands.h>
 #include <AK/kmalloc.h>
 #include <LibWebView/Application.h>
@@ -1061,18 +1062,19 @@ public:
         layout->setSpacing(0);
 
         auto* header = new QHBoxLayout;
-        header->setContentsMargins(10, 0, 4, 6);
+        header->setContentsMargins(10, 0, 6, 6);
         auto* title = new QLabel("Downloads", this);
         title->setObjectName("LadybirdDownloadsPopoverTitle");
         header->addWidget(title, 1);
-        auto* clear_button = new QPushButton("Clear finished", this);
-        clear_button->setObjectName("LadybirdPopoverLink");
-        clear_button->setCursor(Qt::PointingHandCursor);
-        QObject::connect(clear_button, &QPushButton::clicked, this, [this] {
+        m_clear_button = new QPushButton("Clear finished", this);
+        m_clear_button->setObjectName("LadybirdPopoverHeaderButton");
+        m_clear_button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+        m_clear_button->setEnabled(false);
+        QObject::connect(m_clear_button, &QPushButton::clicked, this, [this] {
             if (on_clear_finished)
                 on_clear_finished();
         });
-        header->addWidget(clear_button);
+        header->addWidget(m_clear_button);
         layout->addLayout(header);
 
         m_empty_label = new QLabel("No downloads", this);
@@ -1124,6 +1126,9 @@ public:
     {
         bool geometry_changed = false;
         auto visible_downloads = recent_downloads_for_popover(downloads);
+        m_clear_button->setEnabled(any_of(downloads, [](auto const& download) {
+            return !WebView::FileDownloader::status_is_active(download.status);
+        }));
 
         if (!rows_match(visible_downloads)) {
             rebuild_rows(visible_downloads);
@@ -1209,6 +1214,7 @@ private:
         m_download_rows.clear();
     }
 
+    QPushButton* m_clear_button { nullptr };
     QLabel* m_empty_label { nullptr };
     QScrollArea* m_scroll_area { nullptr };
     QWidget* m_rows_widget { nullptr };
