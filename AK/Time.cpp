@@ -35,7 +35,7 @@ static bool fill_tm(time_t& timestamp, struct tm& tm, UnixDateTime::LocalTime& l
 
 namespace AK {
 
-int days_in_month(int year, unsigned month)
+int days_in_month(i64 year, unsigned month)
 {
     VERIFY(month >= 1 && month <= 12);
     if (month == 2)
@@ -45,14 +45,15 @@ int days_in_month(int year, unsigned month)
     return is_long_month ? 31 : 30;
 }
 
-unsigned day_of_week(int year, unsigned month, int day)
+unsigned day_of_week(i64 year, unsigned month, int day)
 {
     VERIFY(month >= 1 && month <= 12);
     constexpr Array seek_table = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
     if (month < 3)
         --year;
 
-    return (year + year / 4 - year / 100 + year / 400 + seek_table[month - 1] + day) % 7;
+    i64 days = year + Detail::floor_div_by<4>(year) - Detail::floor_div_by<100>(year) + Detail::floor_div_by<400>(year) + seek_table[month - 1] + day;
+    return ((days % 7) + 7) % 7;
 }
 
 Duration Duration::from_timespec(const struct timespec& ts)
@@ -482,7 +483,7 @@ MonotonicTime MonotonicTime::now_coarse()
     return MonotonicTime { now_time_from_clock(CLOCK_MONOTONIC_COARSE) };
 }
 
-UnixDateTime UnixDateTime::from_iso8601_week(u32 week_year, u32 week)
+UnixDateTime UnixDateTime::from_iso8601_week(i64 week_year, u32 week)
 {
     auto day_of_week_january_4th = (day_of_week(week_year, 1, 4) + 6) % 7;
     int ordinal_day = (7 * week) - day_of_week_january_4th - 3;
@@ -494,7 +495,7 @@ UnixDateTime UnixDateTime::from_iso8601_week(u32 week_year, u32 week)
     return UnixDateTime::from_ordinal_date(week_year, ordinal_day);
 }
 
-UnixDateTime UnixDateTime::from_ordinal_date(u32 year, u32 day)
+UnixDateTime UnixDateTime::from_ordinal_date(i64 year, u32 day)
 {
     static constexpr Array<u32, 12> month_starts_normal = { 1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335 };
     static constexpr Array<u32, 12> month_starts_leap = { 1, 32, 61, 92, 122, 153, 183, 214, 245, 275, 306, 336 };
