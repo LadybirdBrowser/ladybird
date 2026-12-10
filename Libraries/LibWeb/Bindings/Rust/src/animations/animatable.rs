@@ -57,7 +57,7 @@ pub(crate) enum UnrestrictedDoubleOrKeyframeAnimationOptions {
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-animate
 pub(crate) fn animate(
     this: &DomNode,
-    cx: &mut CallContext,
+    cx: &CallContext,
     keyframes: Option<Gc<Object>>,
     options: UnrestrictedDoubleOrKeyframeAnimationOptions,
 ) -> WebIdlResult<AnyAnimation> {

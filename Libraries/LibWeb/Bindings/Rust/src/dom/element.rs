@@ -37,7 +37,7 @@ use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
     web_bindings_node_document, web_bindings_relevant_settings_object_of_node_document,
 };
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css::{
     CheckVisibilityOptions, ScrollBehavior, ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition,
@@ -181,13 +181,13 @@ pub(crate) fn get_animations<'vm>(
 }
 
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-animate
-pub(crate) fn animate(
+pub(crate) fn animate<'w>(
     this: &DomNode,
-    cx: &mut CallContext,
-    keyframes: Option<Gc<Object>>,
+    cx: &mut BrandedCallContext<'w>,
+    keyframes: Option<world::Object<'w>>,
     options: UnrestrictedDoubleOrKeyframeAnimationOptions,
 ) -> WebIdlResult<AnyAnimation> {
-    animatable::animate(this, cx, keyframes, options)
+    animatable::animate(this, cx, keyframes.map(world::Object::raw), options)
 }
 
 fn name_part(this: &DomNode, part: ElementNamePart) -> Option<Utf16FlyString> {

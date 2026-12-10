@@ -16,7 +16,6 @@ CryptoKey
 CustomElementRegistry
 DedicatedWorkerGlobalScope
 Document
-Element
 Exception
 ExtendableEvent
 ExtendableMessageEvent
@@ -28,7 +27,6 @@ FileSystemFileHandle
 FileSystemHandle
 FileSystemWritableFileStream
 Global
-HTMLInputElement
 HTMLMediaElement
 IDBGetAllOptions
 IDBIndex
@@ -48,7 +46,6 @@ NotificationOptions
 OffscreenCanvas
 Origin
 PerformanceObserver
-Permissions
 PublicKeyCredential
 ReadableStream
 Response

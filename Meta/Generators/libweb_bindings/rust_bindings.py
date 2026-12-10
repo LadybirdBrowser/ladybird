@@ -563,8 +563,11 @@ def branded_rust_type(idl_type: IDLType, context: GenerationContext, what: str, 
         return f"Option<{branded_rust_type(idl_type.without_nullable(), context, what, is_result)}>"
     # NB: An object that a member stores reaches script of another world as a clone, or as null if it cannot be
     #     cloned, so its type is that of any value.
-    if idl_type.name in ("any", "object"):
+    if idl_type.name == "any" or (idl_type.name == "object" and is_result):
         return "Value<'w>"
+    # NB: An object that script passes is one of the world of the call, which the conversion checked is an object.
+    if idl_type.name == "object":
+        return "Object<'w>"
     if is_promise_type(idl_type):
         return "Promise<'w>"
     return rust_type(idl_type, context, what, is_result)
@@ -1037,33 +1040,36 @@ def operation_value_types(operation: Operation) -> List[IDLType]:
     return types
 
 
-def branded_arguments(parameters: List[Tuple[IDLType, str, bool]], what: str) -> List[Tuple[str, bool]]:
-    """The locals of the arguments of the types any, with whether each is optional, of the parameters given as their
-    types, their locals, and whether they are optional without a default value."""
+def branded_arguments(parameters: List[Tuple[IDLType, str, bool]], what: str) -> List[Tuple[str, str]]:
+    """The locals of the arguments of the types any and object, with the expression that brands each, of the parameters
+    given as their types, their locals, and whether they are optional without a default value."""
     arguments = []
     for idl_type, local, optional in parameters:
         if not is_branded_type(idl_type):
             continue
-        if idl_type.name != "any":
+        if idl_type.name == "any":
+            function = "argument_unchecked"
+        elif idl_type.name == "object":
+            function = "object_argument_unchecked"
+        else:
             raise UnsupportedByRustBindings(
                 f"{what} takes a value of the type {idl_type}, which the Rust bindings do not brand yet"
             )
-        arguments.append((local, optional))
+        # NB: The value of an optional or a nullable parameter is an Option of the value, and that of an optional
+        #     nullable parameter an Option of an Option.
+        layers = int(optional) + int(idl_type.nullable)
+        branding = f"unsafe {{ cx.{function}({'value' if layers else local}) }}"
+        for layer in range(layers):
+            branding = f"{'value' if layer < layers - 1 else local}.map(|value| {branding})"
+        arguments.append((local, branding))
     return arguments
 
 
-def with_branded_call_context(steps: str, branded_arguments: List[Tuple[str, bool]]) -> str:
+def with_branded_call_context(steps: str, branded_arguments: List[Tuple[str, str]]) -> str:
     """The steps, which end in the result of the native function, run with a context whose values are branded with the
     wrapper world of the call, which they name `cx`. The arguments are the locals of the script values that script
-    passed to the call, with whether each is optional."""
-    brandings = "".join(
-        (
-            f"            let {local} = {local}.map(|value| unsafe {{ cx.argument_unchecked(value) }});\n"
-            if optional
-            else f"            let {local} = unsafe {{ cx.argument_unchecked({local}) }};\n"
-        )
-        for local, optional in branded_arguments
-    )
+    passed to the call, with the expressions that brand them."""
+    brandings = "".join(f"            let {local} = {branding};\n" for local, branding in branded_arguments)
     if brandings:
         brandings = "            // SAFETY: Script passes values of the world of the realm of the call.\n" + brandings
     return f"""        cx.with_brand(|cx| {{

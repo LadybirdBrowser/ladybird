@@ -156,8 +156,9 @@ WebIdlResult<world::Value<'w>>`. Returning the stored value without `load()`
 does not compile, and neither does returning a value that another call gave.
 Dictionaries hold their `any` and `object` members as `StoredValue`. Only the
 generated bindings brand the arguments of a call, through
-`BrandedCallContext::argument_unchecked()`. `raw()` leaves the brand, for code
-that does not take branded values yet.
+`BrandedCallContext::argument_unchecked()`, and those of the type `object` as an
+`Object<'w>`, through `object_argument_unchecked()`. `raw()` leaves the brand,
+for code that does not take branded values yet.
 
 A `StoredPromise` also settles and reacts without leaving the brand.
 `StoredPromise::create()` makes one in a realm, and `resolve()` and `reject()`
@@ -220,10 +221,10 @@ off the second list settle and react to promises only through `StoredPromise`:
 the lint rejects the raw promise functions there.
 
 Some member shapes need support in the generator first. The generator then
-stops before any Rust error, with a message such as `Permissions.query() takes
-a value of the type object, which the Rust bindings do not brand yet` or `...
-has the type sequence<any>, which holds script values of a wrapper world that
-the Rust bindings do not brand yet`.
+stops before any Rust error, with a message such as `ExtendableEvent.waitUntil()
+takes a value of the type Promise<any>, which the Rust bindings do not brand yet`
+or `... has the type sequence<any>, which holds script values of a wrapper world
+that the Rust bindings do not brand yet`.
 
 `load()` may run script, as a structured clone runs getters. Hold no borrow of
 a cell across it. Keep a stored value of its own in a `Cell`, whose `get()`
