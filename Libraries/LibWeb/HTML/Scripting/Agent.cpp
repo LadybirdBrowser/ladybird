@@ -23,6 +23,13 @@ Bindings::WrapperWorld const& Agent::main_world() const
     return const_cast<Agent&>(*this).main_world();
 }
 
+Bindings::WrapperWorld& Agent::extension_world(Utf16String const& name)
+{
+    return *m_extension_worlds.ensure(name, [] {
+        return GC::make_root(GC::Heap::the().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Extension));
+    });
+}
+
 Agent::~Agent() = default;
 
 NonnullRefPtr<ScriptAbortHandle> Agent::script_abort_handle()

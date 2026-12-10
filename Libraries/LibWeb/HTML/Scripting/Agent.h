@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <AK/HashMap.h>
+#include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
@@ -35,6 +37,11 @@ struct WEB_API Agent {
 
     Bindings::WrapperWorld& main_world();
     Bindings::WrapperWorld const& main_world() const;
+
+    // The wrapper world other than the main one of the name, as that of a browser extension. Every Window of the agent
+    // has a realm in it, see Bindings/Rust/src/bindings/world_realms.rs. The first call for a name creates the world,
+    // which the agent keeps from then on.
+    Bindings::WrapperWorld& extension_world(Utf16String const& name);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#window-event-loop
     // The event loop of a similar-origin window agent is known as a window event loop.
@@ -72,6 +79,8 @@ private:
     // windows in one WebContent process currently share the process's
     // SimilarOriginWindowAgent; proper agent-cluster separation is future work.
     mutable GC::Root<Bindings::WrapperWorld> m_main_world;
+
+    HashMap<Utf16String, GC::Root<Bindings::WrapperWorld>> m_extension_worlds;
 
     RefPtr<ScriptAbortHandle> m_script_abort_handle;
 

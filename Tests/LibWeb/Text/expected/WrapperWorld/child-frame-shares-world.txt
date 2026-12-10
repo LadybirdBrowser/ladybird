@@ -1,0 +1,8 @@
+the parent reads a global of the child: a global of the child in the extension
+the child reads an expando that the parent set: an expando of the child in the extension
+the main world of the child sees neither: true
+the child's window is frames[0] of the parent: true
+the child's parent is the parent's window: true
+the child's document is frames[0].document of the parent: true
+the parent's document is that of the child's parent: true
+a node passes from the child to the parent: child body

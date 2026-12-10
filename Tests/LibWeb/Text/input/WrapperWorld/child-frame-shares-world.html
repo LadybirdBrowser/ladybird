@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A wrapper world spans the windows of a page: script of the world that runs in a child window is of the same world
+    // as script of the world that reaches the child window from its parent, and sees the same objects.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = "<body>child body</body>";
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(iframe);
+        await loaded;
+        const child = iframe.contentWindow;
+        const inParentWorld = source => internals.evaluateInWorld("extension", source);
+        const inChildWorld = source => child.internals.evaluateInWorld("extension", source);
+
+        inChildWorld(`var declaredInTheChild = "a global of the child in the extension";`);
+        inParentWorld(`frames[0].setByTheParent = "an expando of the child in the extension";`);
+        println(`the parent reads a global of the child: ${inParentWorld(`frames[0].declaredInTheChild`)}`);
+        println(`the child reads an expando that the parent set: ${inChildWorld(`window.setByTheParent`)}`);
+        println(`the main world of the child sees neither: ${!("declaredInTheChild" in child) && !("setByTheParent" in child)}`);
+        println(`the child's window is frames[0] of the parent: ${inChildWorld(`window`) === inParentWorld(`frames[0]`)}`);
+        println(`the child's parent is the parent's window: ${inChildWorld(`parent`) === inParentWorld(`window`)}`);
+        println(`the child's document is frames[0].document of the parent: ${inChildWorld(`document`) === inParentWorld(`frames[0].document`)}`);
+        println(`the parent's document is that of the child's parent: ${inChildWorld(`parent.document`) === inParentWorld(`document`)}`);
+        println(`a node passes from the child to the parent: ${inParentWorld(`frames[0].eval("document.body").textContent`)}`);
+    });
+</script>

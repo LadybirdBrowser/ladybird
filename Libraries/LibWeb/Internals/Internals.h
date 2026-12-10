@@ -446,8 +446,6 @@ private:
     DOM::AccessibilityChangeTracker m_accessibility_change_tracker;
     HashMap<i64, WebView::AccessibilityNodeData> m_accessibility_tracked_tree;
     String m_last_accessibility_change_size;
-    // The worlds other than the main one that evaluateInWorld() named, by name.
-    HashMap<Utf16String, GC::Ref<Bindings::WrapperWorld>> m_wrapper_worlds;
 };
 
 }
