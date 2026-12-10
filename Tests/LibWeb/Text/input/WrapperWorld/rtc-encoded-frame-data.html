@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The data of an encoded frame is an ArrayBuffer of the world that set it. Script of another world gets a copy of
+    // it in its own realm, or an empty buffer once it is detached, and script of the world that set it gets the buffer
+    // itself.
+    test(() => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            document.addEventListener("frame", event => {
+                const data = event.detail.data;
+                lines.push(event.detail.constructor.name + " data of the main world: " + (data instanceof ArrayBuffer) + ", " + Array.from(new Uint8Array(data)));
+            });
+        `);
+        const frames = [internals.createEncodedAudioFrame([]), internals.createEncodedVideoFrame([])];
+        for (const frame of frames) {
+            const data = new Uint8Array([1, 2]).buffer;
+            frame.data = data;
+            document.dispatchEvent(new CustomEvent("frame", { detail: frame }));
+            println(frame.constructor.name + " data of its own world is the same buffer: " + (frame.data === data));
+
+            // A copy that script of the other world read before the buffer was detached does not outlive it.
+            structuredClone(data, { transfer: [data] });
+            document.dispatchEvent(new CustomEvent("frame", { detail: frame }));
+            println(frame.constructor.name + " detached data of its own world: " + (frame.data === data) + ", " + frame.data.byteLength);
+
+            const detached = new Uint8Array([3]).buffer;
+            frame.data = detached;
+            structuredClone(detached, { transfer: [detached] });
+            document.dispatchEvent(new CustomEvent("frame", { detail: frame }));
+        }
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+    });
+</script>
