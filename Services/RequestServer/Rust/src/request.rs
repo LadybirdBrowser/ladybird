@@ -46,8 +46,8 @@ use crate::ipc_types::{
     AK_Duration, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext,
     HTTP_Cookie_SameSite, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_HSTS_ParsedHSTSPolicy,
     HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
-    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, UnixDateTime, file_to_send,
-    request_client, request_server_control_client,
+    Requests_ExportedRequest, Requests_ExportedRequestBody, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
+    UnixDateTime, file_to_send, request_client, request_server_control_client,
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::server::{Server, Transfer};
@@ -316,6 +316,28 @@ async fn watch_pipe_for_request(
             return;
         }
     }
+}
+
+/// Reads the start of a response body from the file that holds it.
+fn read_body_file_prefix(body_file: &CacheEntryBodyFile) -> std::io::Result<Vec<u8>> {
+    let mut prefix = vec![0; body_file.size.min(MAXIMUM_RESPONSE_BODY_PREFIX_SIZE as u64) as usize];
+    #[cfg(unix)]
+    std::os::unix::fs::FileExt::read_exact_at(&body_file.file, &mut prefix, body_file.offset)?;
+    #[cfg(windows)]
+    {
+        let mut byte_count = 0;
+        while byte_count < prefix.len() {
+            match std::os::windows::fs::FileExt::seek_read(
+                &body_file.file,
+                &mut prefix[byte_count..],
+                body_file.offset + byte_count as u64,
+            )? {
+                0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+                bytes_read => byte_count += bytes_read,
+            }
+        }
+    }
+    Ok(prefix)
 }
 
 /// The pipe that a response body goes to its client through.
@@ -949,21 +971,80 @@ impl Request {
                 timing_info: None,
                 network_error: None,
             });
-            request.state = State::ReadImported;
-            request.handle_read_imported_state(
-                UnwatchedPipeEnd::from_file(exported.body),
-                UnwatchedPipeEnd::from_file(exported.status),
-            );
+            match exported.body {
+                Requests_ExportedRequestBody::Streamed { body, status } => {
+                    request.state = State::ReadImported;
+                    request.handle_read_imported_state(
+                        UnwatchedPipeEnd::from_file(body),
+                        UnwatchedPipeEnd::from_file(status),
+                    );
+                }
+                Requests_ExportedRequestBody::File {
+                    file,
+                    offset,
+                    size,
+                    timing_info,
+                } => {
+                    let body_file = CacheEntryBodyFile {
+                        file: std::fs::File::from(file.0),
+                        offset,
+                        size,
+                    };
+                    request.deliver_imported_body_file(body_file, timing_info);
+                }
+            }
         }
         request
     }
 
-    /// Hands the response over to the RequestServer of the site that navigates to it. This RequestServer keeps
-    /// fetching the response, and streams it to the other one.
+    /// Hands the response over to the RequestServer of the site that navigates to it. A complete response from the
+    /// disk cache goes as the file that holds its body. Otherwise, this RequestServer keeps fetching the response, and
+    /// streams it to the other one.
     pub fn export_response(&mut self) -> Result<Requests_ExportedRequest, &'static str> {
         if self.kind != RequestType::Fetch || self.export.is_some() {
             return Err("Only a fetched response can be exported");
         }
+        let body = if self.state == State::Complete
+            && let Some(body_file) = self.transferred_body_file.take()
+        {
+            Requests_ExportedRequestBody::File {
+                file: file_to_send(body_file.file),
+                offset: body_file.offset,
+                size: body_file.size,
+                timing_info: self.timing_info.unwrap_or_default(),
+            }
+        } else {
+            self.export_streamed_body()?
+        };
+
+        let exported = Requests_ExportedRequest {
+            network_isolation_key: self.network_isolation_key.clone(),
+            url: self.wire_url.clone(),
+            method: ByteString(self.method.clone()),
+            request_headers: to_wire_headers(&self.request_headers),
+            request_start_time: UnixDateTime(self.request_start_time),
+            status_code: self.status_code,
+            reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
+            response_headers: to_wire_headers(&self.response_headers),
+            may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
+            body,
+        };
+
+        self.release_transfer_lease();
+        self.client.post(request_client::messages::RequestTransferred {
+            request_id: self.request_id,
+        });
+
+        // If the transfer is already over, the whole body is in the pipe, and only the outcome is left to send.
+        if self.is_complete() {
+            self.write_export_result();
+        }
+
+        Ok(exported)
+    }
+
+    /// Sets up the pipes that the body of the response and then the outcome of its transfer go through.
+    fn export_streamed_body(&mut self) -> Result<Requests_ExportedRequestBody, &'static str> {
         let Some(pipe) = self
             .client_request_pipe
             .as_ref()
@@ -993,31 +1074,10 @@ impl Request {
             watcher: Some(watcher),
         });
 
-        let exported = Requests_ExportedRequest {
-            network_isolation_key: self.network_isolation_key.clone(),
-            url: self.wire_url.clone(),
-            method: ByteString(self.method.clone()),
-            request_headers: to_wire_headers(&self.request_headers),
-            request_start_time: UnixDateTime(self.request_start_time),
-            status_code: self.status_code,
-            reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
-            response_headers: to_wire_headers(&self.response_headers),
-            may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
+        Ok(Requests_ExportedRequestBody::Streamed {
             body: body.into_file(),
             status: status_of_importer.into_file(),
-        };
-
-        self.release_transfer_lease();
-        self.client.post(request_client::messages::RequestTransferred {
-            request_id: self.request_id,
-        });
-
-        // If the transfer is already over, the whole body is in the pipe, and only the outcome is left to send.
-        if self.is_complete() {
-            self.write_export_result();
-        }
-
-        Ok(exported)
+        })
     }
 
     fn write_export_result(&mut self) {
@@ -1055,6 +1115,35 @@ impl Request {
         self.free_curl_structs();
         self.fail_with(Requests_NetworkError::Unknown);
         false
+    }
+
+    /// Delivers a complete response that the exporting RequestServer read from its disk cache, as the file that holds
+    /// its body.
+    fn deliver_imported_body_file(&mut self, body_file: CacheEntryBodyFile, timing_info: Requests_RequestTimingInfo) {
+        if let Some(import) = &mut self.import {
+            import.timing_info = Some(timing_info);
+        }
+        let Ok(file) = body_file.file.try_clone() else {
+            return self.fail_with(Requests_NetworkError::Unknown);
+        };
+        let prefix = if self.transfer_lease.is_some() {
+            let Ok(prefix) = read_body_file_prefix(&body_file) else {
+                return self.fail_with(Requests_NetworkError::CacheReadFailed);
+            };
+            prefix
+        } else {
+            Vec::new()
+        };
+
+        self.cache_status = CacheStatus::NotCached;
+        self.transfer_headers_to_client_if_needed();
+        self.keep_response_body_prefix(&prefix);
+
+        self.bytes_transferred_to_client = body_file.size;
+        self.transferred_body_file = Some(body_file);
+        self.curl_result_code = Some(CURLE_OK);
+        self.send_transferred_body_file_to_client(file);
+        self.transition_to_state(State::Complete);
     }
 
     fn handle_read_imported_state(&mut self, body: UnwatchedPipeEnd, status: UnwatchedPipeEnd) {
