@@ -1,0 +1,6 @@
+main syntax error stack has extension frames: true
+main syntax error location: this document:1:2
+main run time error stack has extension frames: true
+main run time error location: this document:1:5
+main DOMException of an extension cancel: stack has extension frames: true, has main frames: false
+extension DOMException of a main cancel: stack has extension frames: false, has main frames: true

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    // The stack of an error leaves out the frames that script of the realm of the error may not see, even when the
+    // error is created while script of another world runs, and the stack of a DOMException that two worlds see leaves
+    // out the frames of the world that the reading world may not see.
+    asyncTest(async done => {
+        removeTestErrorHandler();
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        let stacks = [];
+        let locations = [];
+        window.onerror = (message, source, line, column, error) => {
+            stacks.push(error.stack);
+            locations.push(`${source === location.href ? "this document" : JSON.stringify(source)}:${line}:${column}`);
+            return true;
+        };
+
+        inWorld(`
+            function extensionAppender(source) {
+                const script = document.createElement("script");
+                script.textContent = source;
+                document.body.append(script);
+            }
+        `);
+        inWorld(`extensionAppender("(")`);
+        println(`main syntax error stack has extension frames: ${stacks[0].includes("extensionAppender")}`);
+        println(`main syntax error location: ${locations[0]}`);
+        inWorld(`extensionAppender("null.property")`);
+        println(`main run time error stack has extension frames: ${stacks[1].includes("extensionAppender")}`);
+        println(`main run time error location: ${locations[1]}`);
+
+        // Each world cancels an animation whose finished promise the other world awaits, which rejects with the same
+        // DOMException in both worlds.
+        const target = document.getElementById("target");
+        const describeRejection = async promise => {
+            try {
+                await promise;
+                return "resolved";
+            } catch (error) {
+                return error.stack === undefined ? "no stack" : `stack has extension frames: ${error.stack.includes("extensionCanceller")}, has main frames: ${error.stack.includes("mainCanceller")}`;
+            }
+        };
+
+        const animationOfExtension = target.animate([{ opacity: 0 }, { opacity: 1 }], 100000);
+        const mainSees = describeRejection(animationOfExtension.finished);
+        inWorld(`
+            (function extensionCanceller() {
+                document.getAnimations()[0].cancel();
+            })();
+        `);
+        println(`main DOMException of an extension cancel: ${await mainSees}`);
+
+        const animationOfMain = target.animate([{ opacity: 0 }, { opacity: 1 }], 100000);
+        const extensionSees = inWorld(`
+            globalThis.describeRejection = ${describeRejection};
+            describeRejection(document.getAnimations()[0].finished);
+        `);
+        (function mainCanceller() {
+            animationOfMain.cancel();
+        })();
+        println(`extension DOMException of a main cancel: ${await extensionSees}`);
+        done();
+    });
+</script>
