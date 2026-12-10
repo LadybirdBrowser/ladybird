@@ -2116,9 +2116,21 @@ void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
         style && !style->declaration_block().is_empty());
 }
 
+// Whether each change to the element's inline style has to show in its style attribute as it is made: a custom
+// element whose definition observes the attribute is told of each one, as whoever listens for DOM mutations is.
+bool Element::style_attribute_is_watched_as_it_changes() const
+{
+    if (document().page().listen_for_dom_mutations())
+        return true;
+    if (!is_custom())
+        return false;
+    auto definition = custom_element_definition();
+    return definition && definition->observes_attribute(HTML::AttributeNames::style);
+}
+
 void Element::prepare_for_inline_style_change()
 {
-    if (is_custom() || document().page().listen_for_dom_mutations()) {
+    if (style_attribute_is_watched_as_it_changes()) {
         synchronize_style_attribute();
         return;
     }
@@ -2129,7 +2141,7 @@ void Element::prepare_for_inline_style_change()
 
 bool Element::can_defer_inline_style_attribute_update() const
 {
-    return !is_custom() && !document().page().listen_for_dom_mutations();
+    return !style_attribute_is_watched_as_it_changes();
 }
 
 void Element::did_update_inline_style()

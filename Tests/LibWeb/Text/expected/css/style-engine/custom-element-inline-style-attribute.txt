@@ -1,0 +1,18 @@
+plain attribute: display: block; color: red;
+plain outerHTML: <plain-item style="display: block; color: red;"></plain-item>
+plain computed: block rgb(255, 0, 0)
+plain matches [style*=none]: true
+plain clone: display: none; color: red;
+plain record: style: display: none; color: red;
+plain record: style: display: flex; color: red;
+plain attribute after records: display: flex;
+watching told at once: 1
+watching style: null -> display: block;
+watching style: display: block; -> display: block; color: red;
+watching style: display: block; color: red; -> color: red;
+watching attribute: color: red;
+late names: style true 1
+late style: null -> display: block; color: green;
+late style: display: block; color: green; -> display: none; color: green;
+bare: true style display: block;
+bare toggled off: false true false
