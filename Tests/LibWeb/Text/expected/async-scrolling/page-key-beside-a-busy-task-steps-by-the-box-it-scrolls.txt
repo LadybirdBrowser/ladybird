@@ -1,0 +1,3 @@
+scroller after a key: 262.5
+the compositor scrolled the viewport beside the busy task: true
+viewport after a key beside a busy task with the scroller at its end: 560

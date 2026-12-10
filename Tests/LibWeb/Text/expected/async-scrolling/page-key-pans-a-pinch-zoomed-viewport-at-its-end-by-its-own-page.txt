@@ -1,0 +1,2 @@
+scale: 2, visual viewport top: 0
+PageDown panned the visual viewport to 300

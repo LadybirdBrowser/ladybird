@@ -1951,10 +1951,14 @@ GC::Ptr<DOM::Node> EventHandler::scroll_target_for_key_input() const
 // FIXME: Implement scroll by line and by page instead of approximating the behavior of other browsers.
 static constexpr int arrow_key_scroll_distance = 100;
 
-int EventHandler::page_scroll_distance_for_key_input() const
+// The step of a page key: most of the scrollport's height, keeping a little of what was in view.
+CSSPixels EventHandler::page_scroll_distance_for_key_input(Layout::Node const* scrolling_box) const
 {
-    auto window = m_navigable->active_document()->window();
-    return window->inner_height() - (window->outer_height() - window->inner_height());
+    auto height = !scrolling_box || scrolling_box->is_viewport()
+        ? m_navigable->viewport_size().height()
+        : Painting::absolute_padding_box_rect(*scrolling_box).height();
+    // A scrollport with no height still moves by a pixel, so a page key never leaves it stuck.
+    return max(max(height.scaled(0.875), height - 40), CSSPixels(1));
 }
 
 static bool focused_area_activates_on_space(DOM::Node const* focused_area)
@@ -2024,7 +2028,7 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
     }
     snapshot.state = {
         .target = Painting::async_scroll_node_stable_id(*scrolling_box),
-        .page_scroll_distance = static_cast<float>(page_scroll_distance_for_key_input() * document->page().client().device_pixels_per_css_pixel()),
+        .page_scroll_distance = static_cast<float>(page_scroll_distance_for_key_input(scrolling_box).to_double() * document->page().client().device_pixels_per_css_pixel()),
         .arrow_scroll_distance = static_cast<float>(arrow_key_scroll_distance * document->page().client().device_pixels_per_css_pixel()),
     };
     return snapshot;
@@ -2112,8 +2116,6 @@ void EventHandler::scroll_for_key(EventHandler* handler, DOM::Node* document_nod
 
 void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key, DOM::RustFFI::KeyScroll scroll)
 {
-    auto page_scroll_distance = page_scroll_distance_for_key_input();
-
     // The held key keeps the gesture of each box it scrolls in progress until it is released.
     auto hold_scroll_gesture_until_key_release = [&](Compositing::SnapSelectionStrategy::Type intent) {
         m_held_scroll_key = key;
@@ -2182,6 +2184,22 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         m_navigable->scroll_viewport_by_delta({ delta_x, delta_y }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative);
     };
+    auto scroll_by_page_for_key_input = [&](bool backward) {
+        auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
+        CSSPixels direction = backward ? -1 : 1;
+        {
+            Layout::ForcedReadScope read { document };
+            if (auto* scrolling_box = scrolling_box_for_key_input(read, { 0, direction })) {
+                CSSPixelPoint delta { 0, direction * page_scroll_distance_for_key_input(scrolling_box) };
+                if (m_navigable->perform_a_scroll_step_for_key_input(*scrolling_box, delta, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection))
+                    return;
+            }
+        }
+        CSSPixelPoint delta { 0, direction * page_scroll_distance_for_key_input(nullptr) };
+        if (!viewport_is_in_scroll_chain_for_key_input(delta))
+            return;
+        m_navigable->scroll_viewport_by_delta(delta, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative);
+    };
     auto scroll_to_the_beginning_for_key_input = [&] {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPosition);
         // https://drafts.csswg.org/css-scroll-snap-1/#scroll-types
@@ -2214,7 +2232,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
         return scroll_by_for_key_input(scroll == KeyScroll::Left ? -arrow_key_scroll_distance : arrow_key_scroll_distance, 0, Compositing::SnapSelectionStrategy::Type::Direction);
     case KeyScroll::PageUp:
     case KeyScroll::PageDown:
-        return scroll_by_for_key_input(0, scroll == KeyScroll::PageUp ? -page_scroll_distance : page_scroll_distance, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
+        return scroll_by_page_for_key_input(scroll == KeyScroll::PageUp);
     case KeyScroll::ToTheBeginning:
         return scroll_to_the_beginning_for_key_input();
     case KeyScroll::ToTheEnd:

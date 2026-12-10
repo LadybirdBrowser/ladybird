@@ -1,0 +1,8 @@
+zoom 1, viewport 600px tall: PageDown scrolled 560px
+zoom 1.5, viewport 400px tall: PageDown scrolled 360px
+zoom 2, viewport 300px tall: PageDown scrolled 262.5px
+300px scroller, through the UI process: PageDown scrolled 262.5px
+300px scroller, in the page: PageDown scrolled 262.5px
+Scroller with no height, through the UI process: PageDown scrolled 1px
+Scroller with no height, in the page: PageDown scrolled 1px
+Viewport, in the page: PageDown scrolled 560px

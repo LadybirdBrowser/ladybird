@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; height: 600px; }
+    #scroller { width: 200px; height: 300px; overflow: auto; }
+</style>
+<div id="scroller" tabindex="0"><div style="height: 5000px"></div></div>
+<script>
+    // With the focused box at its end in a document that can't scroll, only the pinch-zoomed visual viewport can move,
+    // so a page key pans it by the viewport's page rather than by the focused box's.
+    promiseTest(async () => {
+        const settle = async () => {
+            await animationFrame();
+            await animationFrame();
+            internals.synchronizeCompositor();
+        };
+
+        const scroller = document.getElementById("scroller");
+        scroller.scrollTop = scroller.scrollHeight;
+        scroller.focus();
+        await settle();
+        internals.pinchThroughUIProcess(0, 0, 1);
+        while (visualViewport.scale !== 2) await animationFrame();
+        await settle();
+        println(`scale: ${visualViewport.scale}, visual viewport top: ${visualViewport.offsetTop}`);
+
+        internals.sendKeyThroughUIProcess("PageDown");
+        let last = -1;
+        let stableFrames = 0;
+        const giveUpAt = performance.now() + 2000;
+        while (stableFrames < 10 && performance.now() < giveUpAt) {
+            await animationFrame();
+            const top = internals.compositorScrollState().visualViewportOffset.y;
+            stableFrames = top === last && top !== 0 ? stableFrames + 1 : 0;
+            last = top;
+        }
+        println(`PageDown panned the visual viewport to ${last}`);
+    });
+</script>

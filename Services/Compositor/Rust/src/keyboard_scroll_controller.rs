@@ -22,6 +22,8 @@ pub struct KeyStep {
     pub keyboard_scroll_target: AsyncScrollNodeStableID,
     pub delta: FloatPoint,
     pub scrolls_to_extent: bool,
+    // Whether the step is a page, whose distance comes from the scrollport of the box it scrolls.
+    pub is_page_step: bool,
     pub snap_selection_intent: SnapSelectionStrategyType,
 }
 
@@ -45,6 +47,21 @@ impl Default for KeyboardScrollController {
             held_keys: Vec::new(),
         }
     }
+}
+
+// The step of a page key: most of the scrollport's height, keeping a little of what was in view.
+pub fn page_step_for_scrollport_height(height: f32, async_scroll_tree: &AsyncScrollTree) -> f32 {
+    let device_height_of = |css_pixels: i64| {
+        async_scroll_tree
+            .device_offset_from_css_pixels(CssPixelPoint {
+                x: CssPixels::default(),
+                y: CssPixels::from_integer(css_pixels),
+            })
+            .y
+    };
+    (height * 0.875)
+        .max(height - device_height_of(40))
+        .max(device_height_of(1))
 }
 
 impl KeyboardScrollController {
@@ -131,6 +148,7 @@ impl KeyboardScrollController {
             keyboard_scroll_target: self.state.target.unwrap(),
             delta,
             scrolls_to_extent,
+            is_page_step: !scrolls_to_extent && !is_arrow,
             snap_selection_intent,
         })
     }
