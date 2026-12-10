@@ -415,6 +415,7 @@ public:
     void set_media_element_ready_state(HTML::HTMLMediaElement&, u16 ready_state);
     void set_media_element_paused(HTML::HTMLMediaElement&, bool paused);
     void set_media_element_seeking(HTML::HTMLMediaElement&, bool seeking);
+    void set_media_element_network_state(HTML::HTMLMediaElement&, u16 network_state);
     void disconnect_media_server();
     void disconnect_audio_server();
     String viewport_overflow_x();

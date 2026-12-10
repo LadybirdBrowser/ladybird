@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<video muted></video>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+
+        const video = document.querySelector("video");
+        const token = `media-stalled-${uniqueID()}`;
+        const url = await httpTestServer().createEcho("GET", "/media-stalled", {
+            status: 200,
+            headers: { "Content-Type": "video/webm" },
+            body: "x".repeat(64),
+        });
+
+        const printState = label =>
+            println(`${label}: buffering=${video.matches(":buffering")} stalled=${video.matches(":stalled")}`);
+
+        await new Promise(resolve => {
+            video.addEventListener("stalled", resolve, { once: true });
+            video.src = `${url}?chunks=0&chunk_unblock_tokens=${token}`;
+        });
+        printState("stalled while paused");
+
+        const playPromise = video.play();
+        printState("stalled while playing");
+
+        video.src = "";
+        printState("after clearing src");
+
+        await playPromise.catch(() => {});
+        await fetch(`${httpTestServer().baseURL}/unblock/${token}`);
+        done();
+    });
+</script>

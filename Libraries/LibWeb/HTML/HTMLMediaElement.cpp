@@ -253,6 +253,7 @@ struct HTMLMediaElement::RemoteFetchData {
     bool download_is_suspended { false };
     bool may_suspend_after_first_frame { true };
     bool fetching_was_interrupted { false };
+    RefPtr<Core::Timer> stall_timer;
 
     ~RemoteFetchData()
     {
@@ -629,7 +630,9 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         self.update_download_suspension();
         return false;
     case Step::UpdatePendingActivity:
+        // NB: This follows every change to the networkState.
         self.update_pending_activity();
+        self.update_loading_state_pseudo_classes();
         return false;
     case Step::UpdateVolume:
         self.update_volume();
@@ -651,6 +654,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     }
     case Step::InvalidateStyleAfterPausedChange:
         CSS::Invalidation::invalidate_style_after_media_paused_state_change(self, argument != 0);
+        self.update_loading_state_pseudo_classes();
         return false;
     case Step::InvalidateStyleAfterSeekingChange:
         CSS::Invalidation::invalidate_style_after_media_seeking_state_change(self, argument != 0);
@@ -659,7 +663,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         CSS::Invalidation::invalidate_style_after_media_muted_state_change(self, argument != 0);
         return false;
     case Step::InvalidateStyleAfterReadyStateChange:
-        CSS::Invalidation::invalidate_style_after_media_ready_state_change(self, argument != 0);
+        self.update_loading_state_pseudo_classes();
         return false;
     case Step::StopSuspendingTheDownloadAfterFirstFrame:
         self.stop_suspending_the_download_after_first_frame();
@@ -995,6 +999,9 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
         return;
     default:
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task), [](auto task, HTMLMediaElement& self) {
+            // NB: The task that fires progress while the media data is fetched first sets is currently stalled to false.
+            if (task == Task::FireProgress)
+                self.set_is_currently_stalled(false);
             self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), event_name_of_media_task(task)));
         }));
         return;
@@ -1240,7 +1247,12 @@ void HTMLMediaElement::update_volume()
 // https://html.spec.whatwg.org/multipage/media.html#media-element-load-algorithm
 WebIDL::ExceptionOr<void> HTMLMediaElement::load_element()
 {
-    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, false));
+    // 1. Set this element's is currently stalled to false.
+    set_media_flag(DOM::RustFFI::MEDIA_IS_CURRENTLY_STALLED, false);
+
+    auto exception = DOM::RustFFI::rust_html_media_load_element(this, false);
+    update_loading_state_pseudo_classes();
+    return media_exception_to_exception_or(exception);
 }
 
 void HTMLMediaElement::children_changed(ChildrenChangedMetadata const& metadata)
@@ -1497,8 +1509,10 @@ void HTMLMediaElement::update_download_suspension()
         m_remote_fetch_data->stream->set_may_idle(should_suspend);
 
     // NB: When the download resumes, processing the next media data sets the networkState back to NETWORK_LOADING.
-    if (!should_suspend)
+    if (!should_suspend) {
+        restart_stall_timeout();
         return;
+    }
 
     // When a media element's download has been suspended, the user agent must queue a media element task given the
     // media element to set the networkState to NETWORK_IDLE and fire an event named suspend at the element.
@@ -1648,6 +1662,7 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
                 weak_self->set_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN, true);
             fetch_data->stream->add_chunk_at(fetch_data->offset, media_data.bytes());
             fetch_data->offset += media_data.size();
+            weak_self->restart_stall_timeout();
 
             weak_self->queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
                 self.process_media_data(DOM::RustFFI::MediaFetchingStatus::Ongoing);
@@ -1703,6 +1718,7 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
     });
 
     m_remote_fetch_data->fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    restart_stall_timeout();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
@@ -2883,10 +2899,67 @@ void HTMLMediaElement::set_seeking(bool seeking)
     DOM::RustFFI::rust_html_media_set_seeking(this, seeking);
 }
 
-bool HTMLMediaElement::stalled() const
+// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-buffering
+bool HTMLMediaElement::matches_buffering_pseudo_class() const
 {
-    // FIXME: Implement stall timeout. https://html.spec.whatwg.org/multipage/media.html#stall-timeout
-    return false;
+    // The :buffering pseudo-class must match all media elements whose paused attribute is false, networkState
+    // attribute is NETWORK_LOADING, and ready state is HAVE_CURRENT_DATA or less.
+    return !paused() && network_state() == NetworkState::Loading && ready_state() <= ReadyState::HaveCurrentData;
+}
+
+// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-stalled
+bool HTMLMediaElement::matches_stalled_pseudo_class() const
+{
+    // The :stalled pseudo-class must match all media elements that match the :buffering pseudo-class and whose is
+    // currently stalled is true.
+    return matches_buffering_pseudo_class() && has_media_flag(DOM::RustFFI::MEDIA_IS_CURRENTLY_STALLED);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#stall-timeout
+void HTMLMediaElement::restart_stall_timeout()
+{
+    auto& fetch_data = *m_remote_fetch_data;
+    if (fetch_data.stall_timer) {
+        fetch_data.stall_timer->restart();
+        return;
+    }
+
+    // The media element stall timeout is an implementation-defined length of time, which should be about three seconds.
+    static constexpr int STALL_TIMEOUT_MS = 3000;
+    fetch_data.stall_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(STALL_TIMEOUT_MS), GC::weak_callback(*this, [](auto& self) {
+        // When a media element that is actively attempting to obtain media data has failed to receive any data for a
+        // duration equal to the media element stall timeout, the user agent must queue a media element task given the
+        // media element to:
+        auto const& fetch_data = self.m_remote_fetch_data;
+        if (!fetch_data || !fetch_data->fetch_controller || fetch_data->download_is_suspended)
+            return;
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(fetch_data->id), [](auto& fetch_data_id, HTMLMediaElement& self) {
+            if (!self.m_remote_fetch_data || self.m_remote_fetch_data->id != fetch_data_id)
+                return;
+
+            // 1. Set the element's is currently stalled to true.
+            self.set_is_currently_stalled(true);
+
+            // 2. Fire an event named stalled at the element.
+            self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::stalled));
+        }));
+    }));
+    fetch_data.stall_timer->start();
+}
+
+void HTMLMediaElement::set_is_currently_stalled(bool is_currently_stalled)
+{
+    set_media_flag(DOM::RustFFI::MEDIA_IS_CURRENTLY_STALLED, is_currently_stalled);
+    update_loading_state_pseudo_classes();
+}
+
+void HTMLMediaElement::update_loading_state_pseudo_classes()
+{
+    auto was_buffering = has_media_flag(DOM::RustFFI::MEDIA_MATCHED_BUFFERING_PSEUDO_CLASS);
+    auto was_stalled = has_media_flag(DOM::RustFFI::MEDIA_MATCHED_STALLED_PSEUDO_CLASS);
+    set_media_flag(DOM::RustFFI::MEDIA_MATCHED_BUFFERING_PSEUDO_CLASS, matches_buffering_pseudo_class());
+    set_media_flag(DOM::RustFFI::MEDIA_MATCHED_STALLED_PSEUDO_CLASS, matches_stalled_pseudo_class());
+    CSS::Invalidation::invalidate_style_after_media_loading_state_change(*this, was_buffering, was_stalled);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#eligible-for-autoplay
@@ -2899,6 +2972,7 @@ void HTMLMediaElement::set_network_state(NetworkState network_state)
 {
     m_media_core.network_state = to_underlying(network_state);
     update_pending_activity();
+    update_loading_state_pseudo_classes();
 }
 
 void HTMLMediaElement::set_delaying_the_load_event(bool delaying)

@@ -72,11 +72,12 @@
 
         plan("mute media", () => media.muted = true);
         plan("unmute media", () => media.muted = false);
+        plan("media starts loading", () => internals.setMediaElementNetworkState(media, 2));
         plan("media has enough data", () => internals.setMediaElementReadyState(media, 3));
         plan("unpause playable media", () => internals.setMediaElementPaused(media, false));
         plan("start seeking", () => internals.setMediaElementSeeking(media, true));
         plan("finish seeking", () => internals.setMediaElementSeeking(media, false));
-        plan("pause playable media", () => internals.setMediaElementPaused(media, true));
         plan("media starts buffering", () => internals.setMediaElementReadyState(media, 0));
+        plan("pause buffering media", () => internals.setMediaElementPaused(media, true));
     });
 </script>

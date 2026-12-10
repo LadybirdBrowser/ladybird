@@ -611,6 +611,7 @@ interface Internals {
     undefined setMediaElementReadyState(HTMLMediaElement element, unsigned short readyState);
     undefined setMediaElementPaused(HTMLMediaElement element, boolean paused);
     undefined setMediaElementSeeking(HTMLMediaElement element, boolean seeking);
+    undefined setMediaElementNetworkState(HTMLMediaElement element, unsigned short networkState);
     // Closes this process's connection to its media server, which is what a media server crash looks like from here.
     undefined disconnectMediaServer();
     // Closes this process's connection to its AudioServer, which is what an AudioServer crash looks like from here.

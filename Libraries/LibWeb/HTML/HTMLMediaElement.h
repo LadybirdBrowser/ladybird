@@ -133,7 +133,9 @@ public:
     ReadyState ready_state() const { return static_cast<ReadyState>(m_media_core.ready_state); }
     // https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
     bool blocked() const { return ready_state() <= ReadyState::HaveCurrentData; }
-    bool stalled() const;
+
+    bool matches_buffering_pseudo_class() const;
+    bool matches_stalled_pseudo_class() const;
 
     bool seeking() const { return has_media_flag(DOM::RustFFI::MEDIA_SEEKING); }
 
@@ -326,6 +328,10 @@ private:
     void process_media_data(DOM::RustFFI::MediaFetchingStatus);
     void maybe_complete_remote_fetch();
     void queue_interrupted_fetch_steps();
+
+    void restart_stall_timeout();
+    void set_is_currently_stalled(bool);
+    void update_loading_state_pseudo_classes();
 
     enum class SourceType : u8 {
         Remote,
