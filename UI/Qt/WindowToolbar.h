@@ -74,7 +74,7 @@ public:
     int trailing_sidebar_slot_right_inset(bool window_controls_visible) const;
     QWidget& window_controls() { return *m_window_controls; }
     void set_window_controls_visible(bool);
-    int lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size) const;
+    int lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size, bool window_controls_visible) const;
     void set_leading_room(int);
     void update_window_control_icons();
     void set_vertical_tabs_enabled(bool);

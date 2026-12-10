@@ -1931,17 +1931,22 @@ void WindowToolbar::set_window_controls_visible(bool visible)
     m_toolbar->layout()->invalidate();
 }
 
-// How far the navigation buttons sit past the toolbar's leading margin beside the collapsed sidebar, where the Ladybird
-// button and the sidebar's toggle come before them.
-int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size) const
+// How far the navigation buttons sit past the toolbar's leading margin beside the collapsed sidebar, where any window
+// controls on the left, the Ladybird button and the sidebar's toggle come before them. The window controls count even
+// while the open sidebar holds them, as they are back in the toolbar once the sidebar has collapsed.
+int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size, bool window_controls_visible) const
 {
     auto toolbar_spacing = m_toolbar->layout()->spacing();
-    auto lead = 0;
-    if (m_window_controls_on_left && !m_window_controls->isHidden()) {
-        lead += m_window_controls->width() + toolbar_spacing;
+    auto controls_lead = window_controls_visible && m_window_controls_on_left;
+    auto lead = toolbar_left_margin(!use_native_macos_window_controls() && controls_lead);
+    if (controls_lead) {
+        lead += m_window_controls->sizeHint().expandedTo(m_window_controls->minimumSize()).width() + toolbar_spacing;
         if constexpr (!use_native_macos_window_controls())
             lead += m_window_controls_separator->width() + toolbar_spacing;
     }
+    // Custom window controls take the place of the leading margin, so the lead counts from the margin the toolbar has
+    // now.
+    lead -= toolbar_left_margin(!use_native_macos_window_controls() && m_window_controls_visible && m_window_controls_on_left);
 
     auto slot_width = m_sidebar_slot->layout()->sizeHint().width();
     auto slot_spacing = m_sidebar_slot->layout()->spacing();
