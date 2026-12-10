@@ -5,7 +5,8 @@
  */
 
 //! What the user does to an input element beyond editing its text: committing a change, the Enter key, the spin
-//! buttons and arrow keys that step its value, dragging the thumb of a slider, and the cancel button of a search field.
+//! buttons and arrow keys that step its value, dragging the thumb of a slider, the cancel button of a search field, and
+//! the color the user picks.
 //!
 //! Firing the events and working out where on a slider the pointer is stay in C++, which the steps here reach through
 //! hooks::input_step().
@@ -39,6 +40,8 @@ use crate::html::input::step_up_or_down;
 use crate::html::input_state;
 use crate::html::input_state::type_state;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
+use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
+use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::set_user_validity;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
@@ -371,4 +374,89 @@ pub unsafe extern "C" fn rust_html_input_finish_slider_drag(input: &NodeCell, va
     // SAFETY: Guaranteed by the caller.
     let value_before_edit = unsafe { ak::Utf16String::from_raw_borrowed(value_before_edit) };
     finish_slider_drag(&mut main_thread, input, &value_before_edit);
+}
+
+/// What the user picking `picked_value`, the serialization of a color without its alpha, in the color picker of
+/// `input`, a color input element, does, where `closed` says that the user closed the picker with it.
+fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value: ak::Utf16String, closed: bool) {
+    // then when the user changes the element's value
+    // NB: The value sanitization algorithm reads the dirty value flag, so the flag is set first.
+    text_control_core(&input).set(TEXT_CONTROL_DIRTY_VALUE, true);
+    let value = input_state::sanitize_value(main_thread, input, picked_value);
+    drop(text_control_core(&input).replace_value(value));
+
+    // NB: The color well shows the value.
+    hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+
+    // the user agent must queue an element task on the user interaction task source
+    hooks::input_step(main_thread, input, InputStep::UserInteractionDidChangeValue, false);
+
+    if !closed {
+        return;
+    }
+    hooks::input_step(main_thread, input, InputStep::ClosePicker, false);
+
+    // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
+    // [...] any time the user commits the change, the user agent must queue an element task on the user interaction task source given the input element to
+    // https://github.com/whatwg/html/issues/1080
+    // INTEROP: Other engines synchronously notify script when the user commits the change.
+
+    // set its user validity to true
+    text_control_core(&input).set(TEXT_CONTROL_USER_VALIDITY, true);
+
+    // AD-HOC: Setting the user validity changes which of the :user-valid and :user-invalid pseudo-classes match.
+    hooks::invalidate_style_after_validity_change(main_thread, input);
+
+    // and fire an event named change at the input element, with the bubbles attribute initialized to true.
+    hooks::input_step(main_thread, input, InputStep::FireChangeEvent, false);
+}
+
+/// What the user dismissing the color picker of `input`, a color input element whose value was `value_before_picker`
+/// as the picker opened, does.
+fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, value_before_picker: ak::Utf16String) {
+    // NB: The alpha or colorspace attribute can have changed since the picker opened.
+    let restored_value = input_state::sanitize_value(main_thread, input, value_before_picker);
+    let core = text_control_core(&input);
+    if core.value() == restored_value {
+        return;
+    }
+    drop(core.replace_value(restored_value));
+    hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+    hooks::input_step(main_thread, input, InputStep::UserInteractionDidChangeValue, false);
+}
+
+/// See [`did_pick_color`], with the picked value the string whose raw word is `picked_value`, whose reference passes to
+/// Rust, for C++.
+///
+/// # Safety
+///
+/// The element must be a live color input element, the word that of a live string, and the call must be made on the
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_did_pick_color(input: &NodeCell, picked_value: usize, closed: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    let picked_value = unsafe { ak::Utf16String::from_raw_owned(picked_value) };
+    did_pick_color(&mut main_thread, input, picked_value, closed);
+}
+
+/// See [`did_dismiss_color_picker`], with the value before the picker the string whose raw word is
+/// `value_before_picker`, whose reference passes to Rust, for C++.
+///
+/// # Safety
+///
+/// The element must be a live color input element, the word that of a live string, and the call must be made on the
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_did_dismiss_color_picker(input: &NodeCell, value_before_picker: usize) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    let value_before_picker = unsafe { ak::Utf16String::from_raw_owned(value_before_picker) };
+    did_dismiss_color_picker(&mut main_thread, input, value_before_picker);
 }

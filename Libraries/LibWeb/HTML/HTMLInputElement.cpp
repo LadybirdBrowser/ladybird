@@ -519,55 +519,19 @@ WebIDL::ExceptionOr<void> HTMLInputElement::show_picker()
     return {};
 }
 
+// NB: libweb_rust takes the color, see Rust/src/html/input_interaction.rs.
 void HTMLInputElement::did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state)
 {
-    if (type_state() == TypeAttributeState::Color && picked_color.has_value()) {
-        // then when the user changes the element's value
-        set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
-        m_text_control_core.value = value_sanitization_algorithm(picked_color->to_utf16_string_without_alpha());
-
-        update_color_well_element();
-
-        // the user agent must queue an element task on the user interaction task source
-        user_interaction_did_change_input_value();
-
-        if (state == ColorPickerUpdateState::Closed) {
-            set_is_open(false);
-
-            // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
-            // [...] any time the user commits the change, the user agent must queue an element task on the user interaction task source given the input element to
-            // https://github.com/whatwg/html/issues/1080
-            // INTEROP: Other engines synchronously notify script when the user commits the change.
-
-            // set its user validity to true
-            set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, true);
-
-            // AD-HOC: Setting the user validity changes which of the :user-valid and :user-invalid pseudo-classes match.
-            CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-            // and fire an event named change at the input element, with the bubbles attribute initialized to true.
-            auto change_event = create_event_for_element(*this, HTML::EventNames::change);
-            change_event->set_bubbles(true);
-            dispatch_event(*change_event);
-        }
-    }
+    if (type_state() == TypeAttributeState::Color && picked_color.has_value())
+        DOM::RustFFI::rust_html_input_did_pick_color(this, picked_color->to_utf16_string_without_alpha().into_raw(), state == ColorPickerUpdateState::Closed);
 }
 
+// NB: libweb_rust restores the value, see Rust/src/html/input_interaction.rs.
 void HTMLInputElement::did_dismiss_color_picker(Optional<Utf16String> value_before_picker)
 {
     set_is_open(false);
-
-    if (type_state() != TypeAttributeState::Color || !value_before_picker.has_value())
-        return;
-
-    // The alpha or colorspace attribute can have changed since the picker opened.
-    auto restored_value = value_sanitization_algorithm(*value_before_picker);
-    if (restored_value == value())
-        return;
-
-    m_text_control_core.value = move(restored_value);
-    update_color_well_element();
-    user_interaction_did_change_input_value();
+    if (type_state() == TypeAttributeState::Color && value_before_picker.has_value())
+        DOM::RustFFI::rust_html_input_did_dismiss_color_picker(this, value_before_picker.release_value().into_raw());
 }
 
 void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, MultipleHandling multiple_handling)
@@ -778,6 +742,9 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         return false;
     case DOM::RustFFI::InputStep::SuggestionsSourceElementChanged:
         suggestions_source_element_did_change();
+        return false;
+    case DOM::RustFFI::InputStep::ClosePicker:
+        set_is_open(false);
         return false;
     }
     VERIFY_NOT_REACHED();
@@ -2399,7 +2366,7 @@ void HTMLInputElement::did_pick_date(Optional<Utf16String> picked_value)
     if (!has_date_picker() || !picked_value.has_value() || !is_mutable())
         return;
     // NB: libweb_rust commits the value, see Rust/src/html/date_time_fields.rs.
-    DOM::RustFFI::rust_html_input_commit_date_time_value(this, value_sanitization_algorithm(*picked_value).into_raw());
+    DOM::RustFFI::rust_html_input_commit_date_time_value(this, picked_value.release_value().into_raw());
 }
 
 void HTMLInputElement::format_date_time_parts(u8 pattern_components, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t))

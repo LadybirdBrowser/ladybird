@@ -1145,8 +1145,7 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: &Node
 }
 
 /// Sets the value of `input`, a date and time input, to the string whose raw word is `value`, a reference that passes
-/// to the callee, which the user picked in the date picker and the value sanitization algorithm sanitized, as a change
-/// the user commits, for C++.
+/// to the callee, which the user picked in the date picker, sanitized, as a change the user commits, for C++.
 ///
 /// # Safety
 ///
@@ -1160,6 +1159,7 @@ pub unsafe extern "C" fn rust_html_input_commit_date_time_value(input: &NodeCell
     let input = unsafe { NodeRef::from_cell(input, &main_thread) };
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+    let value = input_state::sanitize_value(&mut main_thread, input, value);
     commit_value(&mut main_thread, input, value);
 }
 
