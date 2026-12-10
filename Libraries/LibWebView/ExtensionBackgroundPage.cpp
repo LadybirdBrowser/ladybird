@@ -1,0 +1,89 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/LexicalPath.h>
+#include <LibCore/EventLoop.h>
+#include <LibGfx/SystemTheme.h>
+#include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/HeadlessWebView.h>
+
+namespace WebView {
+
+// The view of a background page. It is no window that WebDriver or the user can see, and script cannot close it.
+class BackgroundPageView final : public HeadlessWebView {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static ErrorOr<NonnullOwnPtr<BackgroundPageView>> create()
+    {
+        auto theme_path = LexicalPath::join(s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+        auto theme = TRY(Gfx::load_system_theme(theme_path.string()));
+        auto view = adopt_own(*new BackgroundPageView(move(theme)));
+        // NB: A hidden page has no rendering opportunities, so nothing paints it.
+        TRY(view->initialize_tab(Web::HTML::VisibilityState::Hidden));
+        return view;
+    }
+
+private:
+    explicit BackgroundPageView(Core::AnonymousBuffer theme)
+        : HeadlessWebView(move(theme), { 800, 600 })
+    {
+        m_is_extension_background_page = true;
+    }
+};
+
+NonnullOwnPtr<ExtensionBackgroundPage> ExtensionBackgroundPage::create(Extension& extension)
+{
+    return adopt_own(*new ExtensionBackgroundPage(extension));
+}
+
+ExtensionBackgroundPage::ExtensionBackgroundPage(Extension& extension)
+    : m_extension(extension)
+{
+}
+
+ExtensionBackgroundPage::~ExtensionBackgroundPage() = default;
+
+// NB: An extension whose background page is not persistent would have it started and stopped as events need it. Until
+//     the browser can do that, it runs for as long as the extension is loaded, as a persistent one does.
+void ExtensionBackgroundPage::start()
+{
+    auto const& url = m_extension.background_page_url();
+    if (!m_extension.is_loaded() || !url.has_value() || m_view)
+        return;
+
+    auto view = BackgroundPageView::create();
+    if (view.is_error()) {
+        warnln("Unable to start the background page of the extension {}: {}", m_extension.id(), view.error());
+        return;
+    }
+    m_view = view.release_value();
+    m_view->on_web_content_crashed = [weak_this = make_weak_ptr()](auto) {
+        // NB: The view is not destroyed while it reports the crash.
+        Core::deferred_invoke([weak_this] {
+            if (weak_this)
+                weak_this->did_crash();
+        });
+    };
+    // NB: Placement gives the page the extension's process as it loads, since the page's origin is the extension's.
+    m_view->load_from_browser_ui(*url);
+}
+
+void ExtensionBackgroundPage::did_crash()
+{
+    m_view = nullptr;
+    if (m_restarts_after_crashes >= max_restarts_after_crashes) {
+        warnln("The background page of the extension {} crashed too often, and is not started again", m_extension.id());
+        return;
+    }
+    ++m_restarts_after_crashes;
+    warnln("The background page of the extension {} crashed, starting it again", m_extension.id());
+    start();
+}
+
+}

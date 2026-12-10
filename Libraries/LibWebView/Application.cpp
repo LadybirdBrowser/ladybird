@@ -57,6 +57,7 @@
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportStore.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/FontService.h>
@@ -278,6 +279,10 @@ Application::~Application()
         m_cpu_profiler_process.clear();
         m_cpu_profiler_control_socket.clear();
     }
+
+    // NB: Unloading the extensions closes their background pages, views that no window owns, while what those views
+    //     use is still here.
+    m_extension_registry = nullptr;
 
     m_spare_web_content_process = nullptr;
 
@@ -865,9 +870,23 @@ void Application::initialize_extensions()
             warnln("\033[31;1mUnable to load the extension in {}:\033[0m {}", directory, absolute_directory.error());
             continue;
         }
-        if (auto result = m_extension_registry->load(absolute_directory.value()); result.is_error())
+        if (auto result = load_extension(absolute_directory.value()); result.is_error())
             warnln("\033[31;1mUnable to load the extension in {}:\033[0m {}", directory, result.error());
     }
+}
+
+ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension(StringView directory)
+{
+    auto extension = TRY(m_extension_registry->load(directory));
+    if (extension->background_page_url().has_value()) {
+        extension->set_background_page(ExtensionBackgroundPage::create(extension));
+        // NB: The browser may still be starting, so the page opens once the event loop runs.
+        Core::deferred_invoke([extension] {
+            if (auto* background_page = extension->background_page())
+                background_page->start();
+        });
+    }
+    return extension;
 }
 
 ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> profile_name, [[maybe_unused]] Optional<StringView> profile_path, [[maybe_unused]] bool temporary_profile)

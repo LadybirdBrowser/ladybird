@@ -34,6 +34,7 @@
             "/WAR/exposed.js",
             "/war/exposed.js%00",
             "//private.js",
+            "/_generated_background_page.html",
         ])
             println(`script ${path}: ${await loadScript(path)}`);
         println(`exposed script ran: ${window.exposedScriptRan === true}`);

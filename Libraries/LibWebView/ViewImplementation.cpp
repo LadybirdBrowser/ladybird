@@ -180,7 +180,7 @@ ViewImplementation::~ViewImplementation()
     }
     cancel_all_native_geolocation_requests();
 
-    if (!m_window_handle.is_empty() && !m_owner_view_id.has_value())
+    if (!m_window_handle.is_empty() && is_exposed_to_webdriver())
         Application::the().notify_webdriver_window_closed(m_window_handle);
 
     reset_spell_checking();
@@ -189,7 +189,7 @@ ViewImplementation::~ViewImplementation()
         Application::the().destroy_remote_layer(*m_remote_layer_id);
 
     // NB: WebDriver BiDi may activate another top-level traversable, which must not be this one that is going away.
-    if (!m_window_handle.is_empty() && !m_owner_view_id.has_value()) {
+    if (!m_window_handle.is_empty() && is_exposed_to_webdriver()) {
         if (auto* webdriver_bidi = WebDriverBiDi::the())
             webdriver_bidi->top_level_traversable_did_close(m_window_handle);
     }
@@ -4157,7 +4157,7 @@ ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState syst
 
     if (m_window_handle.is_empty()) {
         m_window_handle = generate_random_uuid();
-        if (!m_owner_view_id.has_value()) {
+        if (is_exposed_to_webdriver()) {
             Application::the().notify_webdriver_window_created(m_window_handle);
 
             // NB: WebDriver BiDi names a top-level traversable by its window handle, so the traversable is reported as
@@ -4630,6 +4630,8 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
     // The window handle names the tab to WebDriver, and the viewport is the tab's: both belong to the page displaying
     // it, whose traversable is local.
     page.async_set_window_handle(m_window_handle);
+    if (m_is_extension_background_page)
+        page.async_set_top_level_traversable_is_closable_by_script(false);
     Application::the().update_compositor_context_scales_frames_to_fit(page.compositor_context_id(), m_scales_frames_to_fit);
     page.async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
     Application::the().update_compositor_viewport(page.compositor_context_id(), viewport_size().to_type<int>(), m_device_pixel_ratio);
@@ -4929,7 +4931,7 @@ void ViewImplementation::finish_closing_browsing_context()
     // https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-top-level-traversable
     // 6. Invoke WebDriver BiDi navigable destroyed with traversable.
     auto* webdriver_bidi = WebDriverBiDi::the();
-    if (webdriver_bidi && !m_window_handle.is_empty() && !m_owner_view_id.has_value())
+    if (webdriver_bidi && !m_window_handle.is_empty() && is_exposed_to_webdriver())
         webdriver_bidi->navigable_destroyed(traversable());
 
     auto window_handle = move(m_window_handle);
@@ -4940,7 +4942,7 @@ void ViewImplementation::finish_closing_browsing_context()
     traversable().discard_pending_host();
     traversable().discard_representing_pages();
 
-    if (!window_handle.is_empty() && !m_owner_view_id.has_value()) {
+    if (!window_handle.is_empty() && is_exposed_to_webdriver()) {
         Application::the().notify_webdriver_window_closed(window_handle);
         if (webdriver_bidi)
             webdriver_bidi->top_level_traversable_did_close(window_handle);

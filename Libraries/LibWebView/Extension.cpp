@@ -8,7 +8,10 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/MimeData.h>
 #include <LibThreading/ThreadPool.h>
+#include <LibURL/ExtensionScheme.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <RustFFI.h>
 
 namespace WebView {
@@ -46,6 +49,10 @@ Extension::Extension(FFI::FfiExtension* extension)
     if (info.has_background)
         m_background_page_url_path = string_of(info.background_page_url_path);
     m_background_is_persistent = info.background_is_persistent;
+    // NB: The UUID is lowercase hexadecimal digits and dashes, and the path is one that the manifest parser made, so
+    //     they parse as they are.
+    if (m_background_page_url_path.has_value())
+        m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", URL::extension_scheme(), m_uuid, *m_background_page_url_path));
 
     FFI::web_extensions_extension_for_each_warning(m_extension, &m_id, [](void* context, FFI::FfiBytes warning) {
         warnln("Extension {}: {}", *static_cast<String const*>(context), string_view_of(warning));
@@ -140,8 +147,14 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
     });
 }
 
+void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_page)
+{
+    m_background_page = move(background_page);
+}
+
 void Extension::did_unload(Badge<ExtensionRegistry>)
 {
+    m_background_page = nullptr;
     if (m_extension)
         FFI::web_extensions_extension_destroy(exchange(m_extension, nullptr));
 }

@@ -195,7 +195,7 @@ ErrorOr<void> Application::load_test_extensions()
             warnln("Unable to pin the UUID of the test extension {}: {}", test_extension.id, result.error());
             return Error::from_string_literal("Unable to pin the UUID of a test extension");
         }
-        if (auto result = extension_registry().load(directory); result.is_error()) {
+        if (auto result = load_extension(directory); result.is_error()) {
             warnln("Unable to load the test extension in {}: {}", directory, result.error());
             return Error::from_string_literal("Unable to load a test extension");
         }

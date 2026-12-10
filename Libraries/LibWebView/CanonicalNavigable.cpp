@@ -1696,7 +1696,10 @@ bool CanonicalNavigable::is_script_closable() const
     if (!is_top_level_traversable())
         return false;
 
+    // AD-HOC: Script cannot close the background page of a WebExtension.
     auto const& traversable = top_level_traversable();
+    if (auto view = traversable.view(); view.has_value() && view->is_extension_background_page())
+        return false;
     return traversable.is_created_by_web_content()
         || traversable.session_history().size() == 1;
 }

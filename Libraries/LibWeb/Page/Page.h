@@ -283,6 +283,11 @@ public:
     bool is_scripting_enabled() const { return m_is_scripting_enabled; }
     void set_is_scripting_enabled(bool b) { m_is_scripting_enabled = b; }
 
+    // The browser keeps script from closing a top-level traversable that it opened for itself, such as the background
+    // page of a WebExtension.
+    bool top_level_traversable_is_closable_by_script() const { return m_top_level_traversable_is_closable_by_script; }
+    void set_top_level_traversable_is_closable_by_script(bool closable) { m_top_level_traversable_is_closable_by_script = closable; }
+
     bool should_block_pop_ups() const { return m_should_block_pop_ups; }
     void set_should_block_pop_ups(bool b) { m_should_block_pop_ups = b; }
 
@@ -715,6 +720,7 @@ private:
     Queue<ScreenshotTask> m_screenshot_tasks;
 
     bool m_is_scripting_enabled { true };
+    bool m_top_level_traversable_is_closable_by_script { true };
     bool m_should_block_pop_ups { true };
     bool m_enable_autoscroll { true };
     bool m_enable_primary_paste { true };

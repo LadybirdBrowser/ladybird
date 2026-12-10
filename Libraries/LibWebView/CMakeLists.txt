@@ -35,6 +35,7 @@ set(SOURCES
     DownloadSegmentation.cpp
     DownloadStore.cpp
     Extension.cpp
+    ExtensionBackgroundPage.cpp
     ExtensionRegistry.cpp
     ExternalURLHandler.cpp
     FaviconStore.cpp
