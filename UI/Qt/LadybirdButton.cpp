@@ -17,6 +17,7 @@
 
 #include <QFocusEvent>
 #include <QKeyEvent>
+#include <QLinearGradient>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -34,8 +35,7 @@ static constexpr int TILE_VERTICAL_MARGIN = 4;
 static constexpr qreal TILE_LEADING_PADDING = 7;
 static constexpr qreal TILE_TRAILING_PADDING = 6;
 static constexpr qreal MARK_CHEVRON_GAP = 3;
-static constexpr QSizeF LOGOMARK_SIZE { 20, 16.7 };
-static constexpr qreal LOGOMARK_STROKE_WIDTH = 1.55;
+static constexpr QSizeF LOGOMARK_SIZE { 20, 16.2 };
 static constexpr qreal PRIVATE_GLYPH_SIZE = 20;
 static constexpr qreal CHEVRON_SIZE = 10;
 // How deep the tile's fill is under the pointer, and while pressed or while the menu is open. At rest it has none, only
@@ -166,7 +166,7 @@ void LadybirdButton::paintEvent(QPaintEvent*)
     painter.setOpacity(ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? 0.55 : 1.0);
 
     // The tile is a hairline outline, with a neutral fill only under the pointer or while pressed. The mark is in the
-    // color theme's logomark color, and doesn't change with the tile's state. A private window shows its glyph in place
+    // color theme's logomark colors, and doesn't change with the tile's state. A private window shows its glyph in place
     // of the logomark.
     auto is_private = m_is_private == WebView::IsPrivate::Yes;
     auto dark = is_private || Theme::is_dark(*this);
@@ -174,7 +174,7 @@ void LadybirdButton::paintEvent(QPaintEvent*)
     fill_color.setAlphaF((dark ? 0.16 : 0.12) * m_fill);
     auto hairline_color = fill_color;
     hairline_color.setAlphaF(Theme::has_increased_contrast() ? 0.45 : (dark ? 0.16 : 0.14));
-    auto mark_color = is_private ? QColor(0xd8c8ff) : Theme::logomark();
+    auto mark_colors = is_private ? Theme::LogomarkColors { QColor(0xd8c8ff), QColor(0xd8c8ff) } : Theme::logomark();
 
     QRectF tile_rect { this->tile_rect() };
     painter.setPen(Qt::NoPen);
@@ -186,14 +186,18 @@ void LadybirdButton::paintEvent(QPaintEvent*)
 
     auto mark_center = QPointF(tile_rect.left() + TILE_LEADING_PADDING + (mark_width(m_is_private) / 2), tile_rect.center().y());
     if (is_private) {
-        paint_private_glyph(painter, mark_center, mark_color);
+        paint_private_glyph(painter, mark_center, mark_colors.end);
     } else {
         QRectF logomark_rect { QPointF(), LOGOMARK_SIZE };
         logomark_rect.moveCenter(mark_center);
-        paint_logomark(painter, logomark_rect, mark_color, LOGOMARK_STROKE_WIDTH);
+        QLinearGradient gradient(0, 0, 1, 1);
+        gradient.setCoordinateMode(QGradient::ObjectMode);
+        gradient.setColorAt(0, mark_colors.start);
+        gradient.setColorAt(1, mark_colors.end);
+        paint_logomark(painter, logomark_rect, gradient);
     }
     auto chevron_center = QPointF(tile_rect.right() - TILE_TRAILING_PADDING - (CHEVRON_SIZE / 2), tile_rect.center().y());
-    paint_chevron(painter, chevron_center, mark_color);
+    paint_chevron(painter, chevron_center, mark_colors.end);
 
     // Focus is ringed only when it came from the keyboard.
     if (hasFocus() && m_has_keyboard_focus) {
