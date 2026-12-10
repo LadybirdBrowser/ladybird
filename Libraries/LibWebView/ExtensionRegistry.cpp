@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/ExtensionScheme.h>
+#include <LibURL/URL.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <RustFFI.h>
 
@@ -39,6 +41,14 @@ ErrorOr<void, String> ExtensionRegistry::forget(StringView id)
     return {};
 }
 
+ErrorOr<void, String> ExtensionRegistry::pin_uuid_for_testing(StringView id, StringView uuid)
+{
+    String error;
+    if (!FFI::web_extensions_registry_pin_uuid_for_testing(m_registry, bytes_of(id), bytes_of(uuid), &error, set_error))
+        return error;
+    return {};
+}
+
 ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load(StringView directory)
 {
     String error;
@@ -49,6 +59,23 @@ ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load(StringView dir
     auto extension = Extension::create({}, ffi_extension);
     m_extensions.append(extension);
     return extension;
+}
+
+RefPtr<Extension> ExtensionRegistry::find_by_uuid(StringView uuid) const
+{
+    for (auto const& extension : m_extensions) {
+        if (extension->uuid() == uuid)
+            return extension;
+    }
+    return nullptr;
+}
+
+RefPtr<Extension> ExtensionRegistry::extension_for_url(URL::URL const& url) const
+{
+    // NB: A page can name an extension URL without a host, which names no extension.
+    if (url.scheme() != URL::extension_scheme() || !url.host().has_value())
+        return nullptr;
+    return find_by_uuid(url.serialized_host());
 }
 
 }

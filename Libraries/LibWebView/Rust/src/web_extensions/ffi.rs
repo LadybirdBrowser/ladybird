@@ -8,11 +8,13 @@
 //! the side that passes them lends for the call.
 
 use std::ffi::c_void;
+use std::path::Path;
 
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
-use super::registry::{Extension, ExtensionRegistry};
+use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
+use super::resource_path;
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
@@ -29,8 +31,7 @@ fn terminal_text(text: &str) -> String {
 }
 
 fn report(ctx: *mut c_void, on_string: OnString, string: &str) {
-    // SAFETY: The caller of the function that reports passes a callback for `ctx`.
-    unsafe { on_string(ctx, FfiBytes::from_slice(string.as_bytes())) };
+    report_bytes(ctx, on_string, string.as_bytes());
 }
 
 /// Makes a registry whose extensions keep their UUIDs in the file at the path, or in memory if the path is empty.
@@ -129,6 +130,33 @@ pub unsafe extern "C" fn web_extensions_registry_forget(
     })
 }
 
+/// Gives the extension with the ID the UUID for as long as the registry lives, for tests that name its URLs. Calls
+/// `on_error` and returns false if it cannot.
+///
+/// # Safety
+/// `registry` must be live, `id` and `uuid` must lend their bytes for the call, and `on_error` must be safe to call
+/// with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_pin_uuid_for_testing(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    uuid: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (id, uuid) = unsafe { (id.to_string_lossy(), uuid.to_string_lossy()) };
+        match registry.pin_uuid(&id, &uuid) {
+            Ok(()) => true,
+            Err(error) => {
+                report(ctx, on_error, &error);
+                false
+            }
+        }
+    })
+}
+
 /// # Safety
 /// `extension` must come from `web_extensions_registry_load()`, and not have been destroyed.
 #[unsafe(no_mangle)]
@@ -201,6 +229,78 @@ pub unsafe extern "C" fn web_extensions_extension_for_each_warning(
             report(ctx, on_warning, &terminal_text(warning));
         }
     });
+}
+
+type OnLocatedResource =
+    unsafe extern "C" fn(ctx: *mut c_void, file_path: FfiBytes, contents: FfiBytes, relative_path: FfiBytes);
+
+/// Finds the file that the path of an extension URL names, if the access allows it, and calls `on_located` with the
+/// path of the file to read with web_extensions_read_extension_file(), or with the contents of a resource that the
+/// browser makes and an empty path. Returns false, as for a file that does not exist, if there is none.
+///
+/// # Safety
+/// `extension` must be live, `url_path` must lend its bytes for the call, and `on_located` must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_locate_resource(
+    extension: &FfiExtension,
+    url_path: FfiBytes,
+    access: ResourceAccess,
+    ctx: *mut c_void,
+    on_located: OnLocatedResource,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let url_path = unsafe { url_path.to_string_lossy() };
+        let Ok(located) = extension.extension.locate_resource(&url_path, access) else {
+            return false;
+        };
+        let (file_path, contents): (&[u8], &[u8]) = match &located.source {
+            ResourceSource::File(path) => (path.as_os_str().as_encoded_bytes(), &[]),
+            ResourceSource::Contents(contents) => (&[], contents),
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe {
+            on_located(
+                ctx,
+                FfiBytes::from_slice(file_path),
+                FfiBytes::from_slice(contents),
+                FfiBytes::from_slice(located.relative_path.as_bytes()),
+            );
+        }
+        true
+    })
+}
+
+/// Reads the file at a path that web_extensions_extension_locate_resource() gave, if it is a regular file of at most
+/// `max_length` bytes, and calls `on_contents` with it. Returns false if not. Any thread may call this.
+///
+/// # Safety
+/// `file_path` must lend the bytes of a path that web_extensions_extension_locate_resource() gave, and `on_contents`
+/// must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_read_extension_file(
+    file_path: FfiBytes,
+    max_length: u64,
+    ctx: *mut c_void,
+    on_contents: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The bytes came from as_encoded_bytes() in this process, as the caller says.
+        let file_path = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(file_path.as_slice()) };
+        match resource_path::read_at_most(Path::new(file_path), max_length) {
+            Ok(contents) => {
+                report_bytes(ctx, on_contents, &contents);
+                true
+            }
+            Err(_) => false,
+        }
+    })
+}
+
+fn report_bytes(ctx: *mut c_void, on_bytes: OnString, bytes: &[u8]) {
+    // SAFETY: The caller of the function that reports passes a callback for `ctx`.
+    unsafe { on_bytes(ctx, FfiBytes::from_slice(bytes)) };
 }
 
 #[cfg(test)]

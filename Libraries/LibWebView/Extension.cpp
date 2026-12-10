@@ -5,6 +5,9 @@
  */
 
 #include <AK/Format.h>
+#include <LibCore/EventLoop.h>
+#include <LibCore/MimeData.h>
+#include <LibThreading/ThreadPool.h>
 #include <LibWebView/Extension.h>
 #include <RustFFI.h>
 
@@ -18,6 +21,11 @@ static StringView string_view_of(FFI::FfiBytes bytes)
 static String string_of(FFI::FfiBytes bytes)
 {
     return MUST(String::from_utf8(string_view_of(bytes)));
+}
+
+static FFI::FfiBytes bytes_of(StringView string)
+{
+    return { reinterpret_cast<u8 const*>(string.characters_without_null_termination()), string.length() };
 }
 
 NonnullRefPtr<Extension> Extension::create(Badge<ExtensionRegistry>, FFI::FfiExtension* ffi_extension)
@@ -48,6 +56,88 @@ Extension::~Extension()
 {
     if (m_extension)
         FFI::web_extensions_extension_destroy(m_extension);
+}
+
+// A resource that the FFI found: the path of a file to read, or contents that the browser makes. The headers lack
+// Content-Length until the contents are read.
+struct LocatedResource {
+    Optional<ByteString> file_path;
+    ByteBuffer contents;
+    Vector<HTTP::Header> response_headers;
+};
+
+static Optional<LocatedResource> locate_resource(FFI::FfiExtension const* ffi_extension, String const& content_security_policy, StringView url_path, ExtensionResourceAccess access)
+{
+    if (!ffi_extension)
+        return {};
+
+    struct Context {
+        String const& content_security_policy;
+        Optional<LocatedResource> resource;
+    } context { content_security_policy, {} };
+    auto ffi_access = access == ExtensionResourceAccess::All ? FFI::ResourceAccess::All : FFI::ResourceAccess::WebAccessibleOnly;
+    FFI::web_extensions_extension_locate_resource(ffi_extension, bytes_of(url_path), ffi_access, &context, [](void* context_pointer, FFI::FfiBytes file_path, FFI::FfiBytes contents, FFI::FfiBytes relative_path) {
+        auto& context = *static_cast<Context*>(context_pointer);
+        LocatedResource resource;
+        if (file_path.length > 0) {
+            resource.file_path = ByteString { string_view_of(file_path) };
+        } else {
+            auto data = ByteBuffer::copy(contents.data, contents.length);
+            if (data.is_error())
+                return;
+            resource.contents = data.release_value();
+        }
+        auto mime_type = Core::guess_mime_type_based_on_filename(string_view_of(relative_path));
+        resource.response_headers.append({ "Content-Type"sv, mime_type });
+        // The extension's pages, and the workers they start, run under its Content Security Policy.
+        resource.response_headers.append({ "Content-Security-Policy"sv, context.content_security_policy.to_byte_string() });
+        context.resource = move(resource);
+    });
+    return move(context.resource);
+}
+
+// NB: Any thread may read a file, since this touches nothing but the path and the bytes it returns.
+static Optional<ByteBuffer> read_extension_file(ByteString const& path, size_t maximum_size)
+{
+    Optional<ByteBuffer> contents;
+    FFI::web_extensions_read_extension_file(bytes_of(path), maximum_size, &contents, [](void* context, FFI::FfiBytes bytes) {
+        auto data = ByteBuffer::copy(bytes.data, bytes.length);
+        if (!data.is_error())
+            *static_cast<Optional<ByteBuffer>*>(context) = data.release_value();
+    });
+    return contents;
+}
+
+static ExtensionResource resource_with_contents(Vector<HTTP::Header> response_headers, ByteBuffer contents)
+{
+    response_headers.insert(1, { "Content-Length"sv, ByteString::number(contents.size()) });
+    return ExtensionResource { move(contents), move(response_headers) };
+}
+
+void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, Function<void(Optional<ExtensionResource>)> on_complete) const
+{
+    auto located = locate_resource(m_extension, m_content_security_policy, url_path, access);
+    if (!located.has_value() || !located->file_path.has_value()) {
+        Optional<ExtensionResource> resource;
+        if (located.has_value())
+            resource = resource_with_contents(move(located->response_headers), move(located->contents));
+        Core::deferred_invoke([resource = move(resource), on_complete = move(on_complete)] mutable {
+            on_complete(move(resource));
+        });
+        return;
+    }
+
+    // NB: The Hub reads the file off its main thread, and answers on the loop that asked.
+    Threading::ThreadPool::the().submit([path = located->file_path.release_value(), response_headers = move(located->response_headers), event_loop = Core::EventLoop::current_weak(), on_complete = move(on_complete)] mutable {
+        auto contents = read_extension_file(path, maximum_resource_size);
+        event_loop->deferred_invoke([contents = move(contents), response_headers = move(response_headers), on_complete = move(on_complete)] mutable {
+            if (!contents.has_value()) {
+                on_complete({});
+                return;
+            }
+            on_complete(resource_with_contents(move(response_headers), contents.release_value()));
+        });
+    });
 }
 
 void Extension::did_unload(Badge<ExtensionRegistry>)
