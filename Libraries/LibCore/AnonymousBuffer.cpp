@@ -125,16 +125,17 @@ ErrorOr<void> AnonymousBuffer::validate_backing_size() const
     return {};
 }
 
-void AnonymousBuffer::populate_for_reading() const
+void AnonymousBuffer::populate_for_reading(size_t byte_count) const
 {
-    if (!is_valid() || size() == 0)
+    if (!is_valid() || byte_count == 0)
         return;
+    VERIFY(byte_count <= size());
     auto* data = const_cast<void*>(m_impl->data());
 #if defined(AK_OS_LINUX) && defined(MADV_POPULATE_READ)
     // Kernels before 5.14 refuse this advice.
-    (void)madvise(data, size(), MADV_POPULATE_READ);
+    (void)madvise(data, byte_count, MADV_POPULATE_READ);
 #else
-    (void)madvise(data, size(), MADV_WILLNEED);
+    (void)madvise(data, byte_count, MADV_WILLNEED);
 #endif
 }
 

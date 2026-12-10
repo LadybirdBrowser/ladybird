@@ -156,9 +156,16 @@ void VideoPresentationClientConnection::lend_frame(u64 edge_id, u64 lend_id, u32
     }
     auto frame = frame_or_error.release_value();
     // Every frame comes with a fresh mapping of its buffer, which is read in full to upload it.
-    frame->pixel_buffer().populate_for_reading();
-    if (auto const& attached_alpha = frame->attached_alpha(); attached_alpha.has_value())
-        attached_alpha->storage->pixel_buffer().populate_for_reading();
+    if (auto pixel_buffer = frame->pixel_buffer(); pixel_buffer.is_valid()) {
+        auto layout = MUST(frame_plane_layout(frame->size().to_type<int>(), frame->bit_depth(), frame->subsampling(), frame->alpha_type_in_storage().has_value()));
+        pixel_buffer.populate_for_reading(layout.total_byte_count);
+    }
+    if (auto const& attached_alpha = frame->attached_alpha(); attached_alpha.has_value()) {
+        if (auto alpha_buffer = attached_alpha->storage->pixel_buffer(); alpha_buffer.is_valid()) {
+            auto luma_size = MUST(Gfx::YUVData::plane_sizes(frame->size().to_type<int>(), attached_alpha->bit_depth, Subsampling::yuv420())).y;
+            alpha_buffer.populate_for_reading(luma_size);
+        }
+    }
     edge_state->consumer->receive_frame(lend_id, seek_id, move(frame));
 }
 
