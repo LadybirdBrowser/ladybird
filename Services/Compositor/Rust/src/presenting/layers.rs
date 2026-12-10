@@ -1996,6 +1996,7 @@ impl ContextPresenting {
         let surface_clear_color = frame.surface_clear_color();
         let painted_at = frame.frame_inputs.painted_at;
         let holder_count_by_content_hash = self.layers.tiles.holder_counts(&layer_update.shown_tiles_by_layer);
+        let tile_surfaces_made_before = self.layers.tiles.surfaces_made();
         let live_stack = self
             .layers
             .live_stack
@@ -2117,6 +2118,7 @@ impl ContextPresenting {
             );
             layer_update.work_counts.tiles_rastered += rastered.tile_count;
         }
+        layer_update.work_counts.tile_surfaces_made += self.layers.tiles.surfaces_made() - tile_surfaces_made_before;
         rects_painted_straight
     }
 
