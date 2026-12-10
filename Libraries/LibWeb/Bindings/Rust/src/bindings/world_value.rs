@@ -85,6 +85,22 @@ pub(crate) fn value_for_world_of_call(cx: &CallContext, value: Value) -> Value {
     clone
 }
 
+/// Makes `value` what value_for_world_of_call() gives script of the realm of the call for `stored` from now on, which
+/// must be a value of another world that it found no clone of, so that a getter that stands in for it with an object
+/// of its own returns the same object every time.
+pub(crate) fn set_value_for_world_of_call(cx: &CallContext, stored: Value, value: Value) {
+    let vm = cx.vm();
+    let realm = cx.realm();
+    let clones = weak_map_in(vm, realm, &realm_data(vm, realm).world_value_clones);
+    assert!(
+        clones
+            .weak_map_get(stored.as_cell())
+            .is_some_and(|clone| clone.is_null()),
+        "only a value of another world without a clone gets a value of its own"
+    );
+    clones.weak_map_set(vm, stored.as_cell(), value);
+}
+
 /// The promise that an object stored, as script of the realm of the call may see it: the promise itself if it is of a
 /// realm of the world of the call, and else the promise of the realm of the call that mirrors it.
 pub(crate) fn promise_object_for_world_of_call(cx: &CallContext, stored: Gc<Promise>) -> Gc<Promise> {

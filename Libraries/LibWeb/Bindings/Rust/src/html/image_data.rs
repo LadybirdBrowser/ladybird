@@ -10,7 +10,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, Gc, Trace, TypedArrayBase, TypedArrayKind, Value,
+    ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, Gc, Object, Trace, TypedArrayBase, TypedArrayKind, Value,
     create_typed_array_on_buffer, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
     typed_array_byte_length,
 };
@@ -18,6 +18,7 @@ use libjs_rust::api::{
 use super::predefined_color_space::PredefinedColorSpace;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
+use crate::bindings::world::StoredValue;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#imagedatasettings
@@ -33,7 +34,7 @@ const BYTES_PER_PIXEL: u32 = 4;
 pub(crate) struct ImageData {
     /// The Uint8ClampedArray of the data attribute, in whose buffer the pixels are, RGBA8888 and unpremultiplied, row
     /// by row. Script can detach the buffer, and shrink one that is resizable, at any time.
-    data: Gc<TypedArrayBase>,
+    data: StoredValue,
     #[gc(untraced)]
     width: u32,
     #[gc(untraced)]
@@ -208,7 +209,7 @@ impl ImageData {
             .unwrap_or(PredefinedColorSpace::Srgb);
 
         Ok(Self {
-            data,
+            data: Value::from_object(data.upcast::<Object>()).into(),
             width: pixels_per_row,
             height: rows,
             color_space,
@@ -226,8 +227,31 @@ impl ImageData {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata-data
-    pub(crate) fn data(&self, _: &mut CallContext) -> WebIdlResult<Gc<TypedArrayBase>> {
-        Ok(self.data)
+    pub(crate) fn data(&self, cx: &mut CallContext) -> WebIdlResult<Gc<TypedArrayBase>> {
+        // NB: Script of the world that created the data gets the array itself, and script of another world a copy of
+        //     it in the realm of the call, as StoredValue::load() makes it, or an empty array if the buffer is detached,
+        //     which the realm then keeps in place of the copy. Writes to a copy do not reach the pixels.
+        let data = cx.with_brand(|cx| self.data.load(cx).raw());
+        if let Some(data) = data
+            .is_object()
+            .then(|| data.as_object().downcast::<TypedArrayBase>())
+            .flatten()
+        {
+            return Ok(data);
+        }
+        let buffer = ArrayBuffer::create(cx.vm(), cx.realm(), 0, ArrayBufferShared::No)?;
+        let empty = create_typed_array_on_buffer(cx.vm(), cx.realm(), TypedArrayKind::Uint8ClampedArray, 0, buffer);
+        cx.with_brand(|cx| self.data.keep_in_place_of_clone(cx, empty.upcast::<Object>()));
+        Ok(empty)
+    }
+
+    /// The Uint8ClampedArray of the data attribute, which holds the pixels.
+    fn data_array(&self) -> Gc<TypedArrayBase> {
+        self.data
+            .raw()
+            .as_object()
+            .downcast::<TypedArrayBase>()
+            .expect("the data of an ImageData is a Uint8ClampedArray")
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata-colorspace
@@ -245,7 +269,7 @@ impl ImageData {
 
     /// Whether the buffer of the data attribute is detached.
     pub(crate) fn is_detached(&self) -> bool {
-        self.data.viewed_array_buffer().is_detached()
+        self.data_array().viewed_array_buffer().is_detached()
     }
 
     /// The first byte of the pixels, which are width × height × 4 bytes, unless the buffer of the data attribute is
@@ -253,11 +277,12 @@ impl ImageData {
     /// or shrink the buffer, and write to it, so the pixels are read and written through the pointer, never as a
     /// slice.
     pub(crate) fn pixels(&self) -> Option<NonNull<u8>> {
-        if !can_hold_pixels(&self.data, self.width, self.height) {
+        let data = self.data_array();
+        if !can_hold_pixels(&data, self.width, self.height) {
             return None;
         }
-        let buffer = self.data.viewed_array_buffer();
-        let byte_offset = self.data.byte_offset();
+        let buffer = data.viewed_array_buffer();
+        let byte_offset = data.byte_offset();
         NonNull::new(buffer.with_data_block(|data_block| data_block.data_at(byte_offset)))
     }
 }
@@ -318,7 +343,7 @@ impl Serializable for ImageData {
         for_storage: bool,
     ) -> WebIdlResult<()> {
         // 1. Set serialized.[[Data]] to the sub-serialization of the value of value's data attribute.
-        serialized.write_value(Value::from_object(self.data))?;
+        serialized.write_value(self.data.raw())?;
 
         // 2. Set serialized.[[Width]] to the value of value's width attribute.
         serialized.write_u32(self.width);
@@ -369,7 +394,7 @@ impl Serializable for ImageData {
         }
 
         Ok(Self {
-            data,
+            data: Value::from_object(data.upcast::<Object>()).into(),
             width,
             height,
             color_space,
