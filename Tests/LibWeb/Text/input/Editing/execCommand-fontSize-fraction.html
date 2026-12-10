@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div contenteditable="true">foo</div>
+<script>
+    test(() => {
+        const div = document.querySelector("div");
+        for (const value of [".5", "+.5", "-.5", "2.9", "+-2", "--2", "+1e3", "1e400", "99999999999"]) {
+            div.innerHTML = "foo";
+            getSelection().selectAllChildren(div);
+            const result = document.execCommand("fontSize", false, value);
+            println(`${value}: ${result} ${div.innerHTML}`);
+        }
+    });
+</script>

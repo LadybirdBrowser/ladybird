@@ -1783,6 +1783,8 @@ public:
     // The history of user editing actions in this document, created lazily by the first
     // recorded editing command.
     bool has_editing_history() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_EDITING_HISTORY; }
+    // https://w3c.github.io/editing/docs/execCommand/#state-override
+    bool has_command_overrides() const { return m_document_core.has_command_overrides; }
 
     // https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
     Utf16FlyString const& default_single_line_container_name() const { return m_default_single_line_container_name; }
@@ -1791,29 +1793,6 @@ public:
     // https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
     bool css_styling_flag() const { return m_css_styling_flag; }
     void set_css_styling_flag(bool flag) { m_css_styling_flag = flag; }
-
-    // https://w3c.github.io/editing/docs/execCommand/#state-override
-    Optional<bool> command_state_override(Utf16FlyString const& command) const { return m_command_state_override.get(command); }
-    OrderedHashMap<Utf16FlyString, bool> const& command_state_overrides() const { return m_command_state_override; }
-    void set_command_state_override(Utf16FlyString const& command, bool state)
-    {
-        m_command_state_override.remove(command);
-        m_command_state_override.set(command, state);
-    }
-    void clear_command_state_override(Utf16FlyString const& command) { m_command_state_override.remove(command); }
-    void reset_command_state_overrides() { m_command_state_override.clear(); }
-
-    // https://w3c.github.io/editing/docs/execCommand/#value-override
-    Optional<Utf16View> command_value_override(Utf16FlyString const& command) const
-    {
-        auto value = m_command_value_override.get(command);
-        if (!value.has_value())
-            return {};
-        return value->utf16_view();
-    }
-    void set_command_value_override(Utf16FlyString const& command, Utf16View value);
-    void clear_command_value_override(Utf16FlyString const& command);
-    void reset_command_value_overrides() { m_command_value_override.clear(); }
 
     GC::Ptr<DOM::Document> container_document() const;
 
@@ -2640,12 +2619,6 @@ private:
 
     // https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
     bool m_css_styling_flag { false };
-
-    // https://w3c.github.io/editing/docs/execCommand/#state-override
-    OrderedHashMap<Utf16FlyString, bool> m_command_state_override;
-
-    // https://w3c.github.io/editing/docs/execCommand/#value-override
-    HashMap<Utf16FlyString, Utf16String> m_command_value_override;
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
     // A Document object has an associated session storage holder, which is null or a Storage object. It is initially null.

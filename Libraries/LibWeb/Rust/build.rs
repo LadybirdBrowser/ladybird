@@ -3308,6 +3308,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/mathml/mod.rs"),
             manifest_dir.join("src/selection/caret_navigation.rs"),
             manifest_dir.join("src/editing/algorithms.rs"),
+            manifest_dir.join("src/editing/commands.rs"),
+            manifest_dir.join("src/editing/deletion.rs"),
             manifest_dir.join("src/editing/formatting.rs"),
             manifest_dir.join("src/editing/history.rs"),
         ],

@@ -20,7 +20,7 @@ use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::editability;
-use crate::dom::hooks::{self, CommandOverrideChange, CreatedElementName, ElementCreation};
+use crate::dom::hooks::{self, CreatedElementName, ElementCreation};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -123,7 +123,7 @@ fn push_children(list: &mut RootedNodes<'_>, node: NodeRef) {
 }
 
 /// The number of children of `node`.
-fn child_count(node: NodeRef) -> u32 {
+pub(crate) fn child_count(node: NodeRef) -> u32 {
     u32::try_from(core::iter::successors(node.first_child(), |child| child.next_sibling()).count())
         .expect("a child count fits in an unsigned long")
 }
@@ -136,7 +136,7 @@ fn is_before_in_tree_order(main_thread: &MainThread<'_>, a: NodeRef, b: NodeRef)
 }
 
 /// Sets the start or the end of `range` to `point`, as setStart() or setEnd() does, which must not throw.
-fn set_range_boundary(
+pub(crate) fn set_range_boundary(
     main_thread: &mut MainThread<'_>,
     range: NonNull<RangeCell>,
     point: BoundaryPoint,
@@ -150,7 +150,10 @@ fn set_range_boundary(
 }
 
 /// The boundary points of the range `range`.
-fn boundary_points_of(main_thread: &MainThread<'_>, range: NonNull<RangeCell>) -> (BoundaryPoint, BoundaryPoint) {
+pub(crate) fn boundary_points_of(
+    main_thread: &MainThread<'_>,
+    range: NonNull<RangeCell>,
+) -> (BoundaryPoint, BoundaryPoint) {
     // SAFETY: The range is live.
     let ((start_node, start_offset), (end_node, end_offset)) =
         range_boundary_points(main_thread, unsafe { range.as_ref() });
@@ -175,7 +178,7 @@ fn is_contained(main_thread: &MainThread<'_>, node: NodeRef, start: BoundaryPoin
 }
 
 /// Calls `callback` for each node contained in the range from `start` to `end`, in tree order, until it breaks.
-fn for_each_contained_node(
+pub(crate) fn for_each_contained_node(
     main_thread: &mut MainThread<'_>,
     (start, end): (BoundaryPoint, BoundaryPoint),
     mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> ControlFlow<()>,
@@ -216,30 +219,11 @@ fn push_contained_nodes(
 }
 
 /// Whether `ancestor` is an ancestor of `node`.
-fn is_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
+pub(crate) fn is_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
     core::iter::successors(node.parent(), |parent| parent.parent()).any(|parent| parent == ancestor)
 }
 
 impl Command {
-    /// The name of the command.
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::BackColor => "backColor",
-            Self::Bold => "bold",
-            Self::CreateLink => "createLink",
-            Self::FontName => "fontName",
-            Self::FontSize => "fontSize",
-            Self::ForeColor => "foreColor",
-            Self::HiliteColor => "hiliteColor",
-            Self::Italic => "italic",
-            Self::Strikethrough => "strikethrough",
-            Self::Subscript => "subscript",
-            Self::Superscript => "superscript",
-            Self::Underline => "underline",
-            Self::Unlink => "unlink",
-        }
-    }
-
     /// https://w3c.github.io/editing/docs/execCommand/#inline-command-activated-values
     pub(crate) fn inline_activated_values(self) -> &'static [&'static str] {
         match self {
@@ -261,7 +245,7 @@ impl Command {
 
     /// Whether the command has a value specified.
     /// https://w3c.github.io/editing/docs/execCommand/#value
-    fn has_value(self) -> bool {
+    pub(crate) fn has_value(self) -> bool {
         matches!(
             self,
             Self::BackColor | Self::FontName | Self::FontSize | Self::ForeColor | Self::HiliteColor
@@ -1521,65 +1505,32 @@ pub(crate) fn set_the_selections_value(
         );
     }
     if !has_matching_node {
-        let command_name = fly_string(command.name());
-
         // 1. If command has inline command activated values, set the state override to true if new value is among them
         //    and false if it's not.
         let inline_activated_values = command.inline_activated_values();
         if !inline_activated_values.is_empty() {
             let new_override =
                 new_value.is_some_and(|value| inline_activated_values.iter().any(|candidate| *value == *candidate));
-            let change = if new_override {
-                CommandOverrideChange::SetStateTrue
-            } else {
-                CommandOverrideChange::SetStateFalse
-            };
-            hooks::set_command_override(main_thread, document, &command_name, change, None);
+            history::set_state_override(document, command, Some(new_override));
         }
 
         // 2. If command is "subscript", unset the state override for "superscript".
         if command == Command::Subscript {
-            let superscript = fly_string(Command::Superscript.name());
-            hooks::set_command_override(
-                main_thread,
-                document,
-                &superscript,
-                CommandOverrideChange::UnsetState,
-                None,
-            );
+            history::set_state_override(document, Command::Superscript, None);
         }
 
         // 3. If command is "superscript", unset the state override for "subscript".
         if command == Command::Superscript {
-            let subscript = fly_string(Command::Subscript.name());
-            hooks::set_command_override(
-                main_thread,
-                document,
-                &subscript,
-                CommandOverrideChange::UnsetState,
-                None,
-            );
+            history::set_state_override(document, Command::Subscript, None);
         }
 
         // 4. If new value is null, unset the value override (if any).
         if new_value.is_none() {
-            hooks::set_command_override(
-                main_thread,
-                document,
-                &command_name,
-                CommandOverrideChange::UnsetValue,
-                None,
-            );
+            history::set_value_override(document, command, None);
         }
         // 5. Otherwise, if command is "createLink" or it has a value specified, set the value override to new value.
         else if command == Command::CreateLink || command.has_value() {
-            hooks::set_command_override(
-                main_thread,
-                document,
-                &command_name,
-                CommandOverrideChange::SetValue,
-                new_value,
-            );
+            history::set_value_override(document, command, new_value);
         }
 
         // 6. Abort these steps.
@@ -3050,26 +3001,6 @@ pub unsafe extern "C" fn rust_editing_set_the_selections_value(
     }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#clear-the-value
-///
-/// # Safety
-///
-/// The element must be live, `raw_command` the raw word of a live string naming an inline formatting command, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_clear_the_value(element: &NodeCell, raw_command: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let command = unsafe { command_of_raw(raw_command) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(element, |main_thread, element| {
-            with_rooted_nodes(main_thread, |main_thread, result| {
-                clear_the_value(main_thread, command, element, result);
-            });
-        });
-    }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#set-the-tag-name
 ///
 /// # Safety
@@ -3214,36 +3145,6 @@ pub unsafe extern "C" fn rust_editing_wrap(
 pub unsafe extern "C" fn rust_editing_element_changes_formatting(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(element, element_changes_formatting) }
-}
-
-/// Whether the values `a` and `b` of the command that C++ names by the raw word `raw_command` of a string are loosely
-/// equivalent at `context`, each 0 for null or the raw word of a live string.
-/// https://w3c.github.io/editing/docs/execCommand/#loosely-equivalent-values
-///
-/// # Safety
-///
-/// The node must be live, the strings as above, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_values_are_loosely_equivalent(
-    raw_command: usize,
-    a: usize,
-    b: usize,
-    context: &NodeCell,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (command, a, b) = unsafe {
-        (
-            command_of_raw(raw_command),
-            optional_string_of_raw(a),
-            optional_string_of_raw(b),
-        )
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(context, |main_thread, context| {
-            values_are_loosely_equivalent(main_thread, command, a.as_ref(), b.as_ref(), context)
-        })
-    }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#outdent

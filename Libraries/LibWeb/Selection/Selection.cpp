@@ -119,10 +119,8 @@ void web_selection_range_did_change(Selection* selection, void* document_pointer
     // Whenever the number of ranges in the selection changes to something different, and whenever a boundary point of
     // the range at a given index in the selection changes to something different, the state override and value override
     // must be unset for every command.
-    if (((old_range == nullptr) != (range == nullptr)) || (old_range && *old_range != *range)) {
-        document.reset_command_state_overrides();
-        document.reset_command_value_overrides();
-    }
+    if (document.has_command_overrides() && (((old_range == nullptr) != (range == nullptr)) || (old_range && *old_range != *range)))
+        DOM::RustFFI::rust_editing_reset_command_overrides(&document);
 
     // NB: Removing the selection ends typing coalescence in the editing history; changes to an associated range are
     //     handled in Range::update_associated_selection().

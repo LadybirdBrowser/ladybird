@@ -499,9 +499,11 @@ pub struct EditingHooks {
     pub css_styling_flag: unsafe extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`default_single_line_container_name`].
     pub default_single_line_container_name: unsafe extern "C" fn(document: RawNodeRef) -> usize,
-    /// See [`set_command_override`].
-    pub set_command_override:
-        unsafe extern "C" fn(document: RawNodeRef, command: usize, change: CommandOverrideChange, value: usize),
+    /// See [`author_style_sheet_sets_white_space`].
+    pub author_style_sheet_sets_white_space: unsafe extern "C" fn(element: RawNodeRef) -> bool,
+    /// See [`change_selection`].
+    pub change_selection:
+        unsafe extern "C" fn(document: RawNodeRef, change: SelectionChange, node: RawNullableNodeRef, offset: u32),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -5010,34 +5012,50 @@ pub(crate) fn default_single_line_container_name(
     }
 }
 
-/// How [`set_command_override`] changes the overrides of a document.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommandOverrideChange {
-    SetStateFalse,
-    SetStateTrue,
-    UnsetState,
-    SetValue,
-    UnsetValue,
+/// Whether a style rule in one of the author style sheets of the document of `element` sets its white-space style.
+/// This looks at the rules that match `element`, and not at the cascade, so it also finds rules that are overridden.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).editing.author_style_sheet_sets_white_space)(element) }
 }
 
-/// Changes the state override or the value override of `document` for `command`, as `change` says, setting the value
-/// override to `value`.
-/// https://w3c.github.io/editing/docs/execCommand/#state-override
-/// https://w3c.github.io/editing/docs/execCommand/#value-override
+/// How [`change_selection`] changes the selection of a document.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionChange {
+    /// As collapse() on the selection does, with the node and the offset.
+    /// https://w3c.github.io/selection-api/#dom-selection-collapse
+    Collapse,
+    /// As extend() on the selection does, with the node and the offset.
+    /// https://w3c.github.io/selection-api/#dom-selection-extend
+    Extend,
+    /// As collapseToStart() on the selection does.
+    /// https://w3c.github.io/selection-api/#dom-selection-collapsetostart
+    CollapseToStart,
+    /// As collapseToEnd() on the selection does.
+    /// https://w3c.github.io/selection-api/#dom-selection-collapsetoend
+    CollapseToEnd,
+}
+
+/// Changes the selection of `document` as `change` says, with `node` and `offset` where it takes them. The editing
+/// algorithms only call it with a selection that has a range, and with a boundary point that is valid, so it throws
+/// nothing.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
+/// Allocates, unsets the state and value overrides where the range changes, and can run script, as a selection that
+/// moves into another editing host focuses it.
 #[inline]
-pub(crate) fn set_command_override(
+pub(crate) fn change_selection(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    command: &ak::Utf16FlyString,
-    change: CommandOverrideChange,
-    value: Option<&ak::Utf16String>,
+    change: SelectionChange,
+    point: Option<(NodeRef, u32)>,
 ) {
-    let value = value.map_or(0, ak::Utf16String::raw_identity);
-    // SAFETY: The callback is called on the main thread with a live document, and copies the strings during the call.
-    unsafe { (hooks(main_thread).editing.set_command_override)(document, command.raw_identity(), change, value) }
+    let (node, offset) = point.map_or((None, 0), |(node, offset)| (Some(node), offset));
+    // SAFETY: The callback is called on the main thread with a live document and a live node where there is one.
+    unsafe { (hooks(main_thread).editing.change_selection)(document, change, node.into(), offset) }
 }
 
 /// Tells the textarea element `text_area` that a user edit changed its value from `previous_value`, so that it has a

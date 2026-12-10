@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<div contenteditable>foo</div>
+<script>
+    document.getSelection().selectAllChildren(document.querySelector("div"));
+    for (const value of ["99999999999", "+99999999999", "-99999999999"])
+        document.execCommand("fontSize", false, value);
+</script>

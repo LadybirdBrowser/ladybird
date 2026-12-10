@@ -1,0 +1,1110 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The inline formatting commands of the editing specification, and the state and value overrides through which they
+//! keep their formatting for the text that is inserted next.
+//! https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
+//! https://w3c.github.io/editing/docs/execCommand/#state-override
+
+use hashbrown::HashSet;
+
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::range::{RangeCell, range_boundary_points};
+use crate::dom::strings::units_equal_ascii;
+use crate::editing::algorithms::{
+    BoundaryPoint, active_range, for_each_formattable_node_effectively_contained, legacy_font_size_for,
+};
+use crate::editing::command_values::{
+    Command, effective_command_value, standard_inline_indeterminate, standard_inline_value,
+    subscript_or_superscript_indeterminate,
+};
+use crate::editing::formatting::{clear_the_value, set_the_selections_value};
+use crate::editing::history;
+use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negative_integer};
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The overridden state or value of a command, as "record current overrides" and "record current states and values"
+/// record it.
+#[derive(Clone)]
+pub(crate) enum OverrideValue {
+    State(bool),
+    Value(ak::Utf16String),
+}
+
+/// A (command, string or boolean) pair, as "record current overrides" and "record current states and values" record
+/// them.
+/// https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
+#[derive(Clone)]
+pub(crate) struct RecordedOverride {
+    pub(crate) command: Command,
+    pub(crate) value: OverrideValue,
+}
+
+fn string(ascii: &str) -> ak::Utf16String {
+    ak::Utf16String::from_ascii(ascii.as_bytes())
+}
+
+fn is_one_of(value: &ak::Utf16String, candidates: &[&str]) -> bool {
+    candidates
+        .iter()
+        .any(|candidate| units_equal_ascii(value.as_units(), candidate))
+}
+
+/// The active range of `document`, which the selection keeps alive while nothing changes it.
+fn active_range_ref<'a>(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<&'a RangeCell> {
+    // SAFETY: The selection keeps its range alive, and the callers only read it before anything changes the selection.
+    active_range(main_thread, document).map(|range| unsafe { range.as_ref() })
+}
+
+/// The first formattable node effectively contained in the active range of `document`, or none if there is none.
+fn first_formattable_node_effectively_contained(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> Option<NodeRef> {
+    let range = active_range_ref(main_thread, document)?;
+    let mut first = None;
+    for_each_formattable_node_effectively_contained(main_thread, range, |_, node| {
+        first = Some(node);
+        false
+    });
+    first
+}
+
+/// Whether the effective command value of `node` for `command` is one of the inline command activated values of
+/// `command`.
+fn has_inline_activated_value(main_thread: &mut MainThread<'_>, node: NodeRef, command: Command) -> bool {
+    effective_command_value(main_thread, node, command)
+        .is_some_and(|value| is_one_of(&value, command.inline_activated_values()))
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
+///
+/// For an inline formatting command, whose state its inline command activated values define.
+pub(crate) fn query_command_state(main_thread: &mut MainThread<'_>, document: NodeRef, command: Command) -> bool {
+    // 2. If the state override for command is set, return it.
+    if let Some(state_override) = history::state_override(document, command) {
+        return state_override;
+    }
+
+    // https://w3c.github.io/editing/docs/execCommand/#inline-command-activated-values
+    // If a command has inline command activated values defined, its state is true if either no formattable node is
+    // effectively contained in the active range, and the active range's start node's effective command value is one
+    // of the given values;
+    if command.inline_activated_values().is_empty() {
+        return false;
+    }
+    let Some(range) = active_range_ref(main_thread, document) else {
+        return false;
+    };
+    let mut has_formattable_node = false;
+    let mut all_have_activated_value = true;
+    for_each_formattable_node_effectively_contained(main_thread, range, |main_thread, node| {
+        has_formattable_node = true;
+        // or if there is at least one formattable node effectively contained in the active range, and all of them have
+        // an effective command value equal to one of the given values.
+        all_have_activated_value = has_inline_activated_value(main_thread, node, command);
+        all_have_activated_value
+    });
+    if !has_formattable_node {
+        let ((start_node, _), _) = range_boundary_points(main_thread, range);
+        return has_inline_activated_value(main_thread, NodeRef::from(start_node), command);
+    }
+    all_have_activated_value
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
+///
+/// For an inline formatting command.
+pub(crate) fn query_command_indeterm(main_thread: &mut MainThread<'_>, document: NodeRef, command: Command) -> bool {
+    let range = active_range_ref(main_thread, document);
+    match command {
+        // https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
+        // https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
+        // https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
+        // https://w3c.github.io/editing/docs/execCommand/#the-hilitecolor-command
+        Command::BackColor | Command::FontName | Command::ForeColor | Command::HiliteColor => {
+            standard_inline_indeterminate(main_thread, range, command)
+        }
+        // https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
+        // https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
+        Command::Subscript | Command::Superscript => {
+            subscript_or_superscript_indeterminate(main_thread, range, command)
+        }
+        Command::Bold | Command::Italic | Command::Strikethrough | Command::Underline => {
+            // If a command has inline command activated values defined but nothing else defines when it is
+            // indeterminate, it is indeterminate if among formattable nodes effectively contained in the active range,
+            // there is at least one whose effective command value is one of the given values and at least one whose
+            // effective command value is not one of the given values.
+            let Some(range) = range else {
+                return false;
+            };
+            let mut has_at_least_one_match = false;
+            let mut has_at_least_one_mismatch = false;
+            for_each_formattable_node_effectively_contained(main_thread, range, |main_thread, node| {
+                let Some(node_value) = effective_command_value(main_thread, node, command) else {
+                    return true;
+                };
+                if is_one_of(&node_value, command.inline_activated_values()) {
+                    has_at_least_one_match = true;
+                } else {
+                    has_at_least_one_mismatch = true;
+                }
+                !(has_at_least_one_match && has_at_least_one_mismatch)
+            });
+            has_at_least_one_match && has_at_least_one_mismatch
+        }
+        Command::CreateLink | Command::FontSize | Command::Unlink => false,
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
+///
+/// For an inline formatting command. Those without a value have the empty string as their value.
+pub(crate) fn query_command_value(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    command: Command,
+) -> ak::Utf16String {
+    // 1. If command is not supported or has no value, return the empty string.
+    if !matches!(
+        command,
+        Command::BackColor | Command::FontName | Command::FontSize | Command::ForeColor | Command::HiliteColor
+    ) {
+        return ak::Utf16String::default();
+    }
+    let value_override = history::value_override(document, command);
+
+    // 2. If command is "fontSize" and its value override is set, convert the value override to an
+    //    integer number of pixels and return the legacy font size for the result.
+    if command == Command::FontSize
+        && let Some(value_override) = &value_override
+    {
+        // NB: The sizes are taken where the active range starts, as the effective command value is read there.
+        let start_node = active_range_ref(main_thread, document).map(|range| {
+            let ((start_node, _), _) = range_boundary_points(main_thread, range);
+            NodeRef::from(start_node)
+        });
+        return legacy_font_size_for(main_thread, &value_override.to_utf16(), start_node);
+    }
+
+    // 3. If the value override for command is set, return it.
+    if let Some(value_override) = value_override {
+        return value_override;
+    }
+
+    // 4. Return command's value.
+    if command == Command::FontSize {
+        return font_size_value(main_thread, document);
+    }
+    let range = active_range_ref(main_thread, document);
+    standard_inline_value(main_thread, range, command)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
+fn font_size_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> ak::Utf16String {
+    // 1. If the active range is null, return the empty string.
+    let Some(range) = active_range_ref(main_thread, document) else {
+        return ak::Utf16String::default();
+    };
+
+    // 2. Let pixel size be the effective command value of the first formattable node that is effectively contained in
+    //    the active range, or if there is no such node, the effective command value of the active range's start node,
+    //    in either case interpreted as a number of pixels.
+    let node = first_formattable_node_effectively_contained(main_thread, document).unwrap_or_else(|| {
+        let ((start_node, _), _) = range_boundary_points(main_thread, range);
+        NodeRef::from(start_node)
+    });
+    let value = effective_command_value(main_thread, node, Command::FontSize).unwrap_or_default();
+
+    // 3. Return the legacy font size for pixel size.
+    legacy_font_size_for(main_thread, &value.to_utf16(), Some(node))
+}
+
+/// The value with "#" prepended if it is not a valid CSS color, or none if it is still not one or is currentColor, as
+/// the backColor and the foreColor commands take it.
+fn color_value(main_thread: &mut MainThread<'_>, value: &ak::Utf16String) -> Option<ak::Utf16String> {
+    // 1. If value is not a valid CSS color, prepend "#" to it.
+    let mut color = crate::dom::hooks::parse_a_css_color(main_thread, value, None);
+    let mut resulting_value = value.clone();
+    if color.rgba.is_none() {
+        let mut prefixed = vec![u16::from(b'#')];
+        prefixed.extend_from_slice(&value.to_utf16());
+        resulting_value = ak::Utf16String::from_utf16(&prefixed);
+        color = crate::dom::hooks::parse_a_css_color(main_thread, &resulting_value, None);
+    }
+
+    // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
+    (color.rgba.is_some() && !color.is_current_color).then_some(resulting_value)
+}
+
+/// The action of a command whose action toggles the selection's value between `activated_value` and `other_value`, as
+/// the bold, italic, strikethrough and underline commands do.
+fn toggle_the_selections_value(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    command: Command,
+    activated_value: &str,
+    other_value: Option<&str>,
+) -> bool {
+    // If queryCommandState(command) returns true, set the selection's value to [other value].
+    let new_value = if query_command_state(main_thread, document, command) {
+        other_value.map(string)
+    }
+    // Otherwise set the selection's value to [activated value].
+    else {
+        Some(string(activated_value))
+    };
+    set_the_selections_value(main_thread, document, command, new_value.as_ref());
+
+    // Either way, return true.
+    true
+}
+
+/// The action of the subscript or the superscript command.
+/// https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
+/// https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
+fn subscript_or_superscript_action(main_thread: &mut MainThread<'_>, document: NodeRef, command: Command) -> bool {
+    // NB: This definition is taken from the "subscript" spec, and is the same for "superscript".
+
+    // 1. Call queryCommandState("subscript"), and let state be the result.
+    let state = query_command_state(main_thread, document, command);
+
+    // 2. Set the selection's value to null.
+    set_the_selections_value(main_thread, document, command, None);
+
+    // 3. If state is false, set the selection's value to "subscript".
+    if !state {
+        let value = string(if command == Command::Subscript {
+            "subscript"
+        } else {
+            "superscript"
+        });
+        set_the_selections_value(main_thread, document, command, Some(&value));
+    }
+
+    // 4. Return true.
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-createlink-command
+fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
+    // 1. If value is the empty string, return false.
+    if value.is_empty() {
+        return false;
+    }
+
+    // 2. For each editable a element that has an href attribute and is an ancestor of some node effectively contained
+    //    in the active range, set that a element's href attribute to value.
+    // NB: Setting an attribute runs no script and leaves the tree as it is, so the nodes are found while the attributes
+    //     are set.
+    crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |main_thread, anchors| {
+        if let Some(range) = active_range_ref(main_thread, document) {
+            // NB: The list keeps the ancestors alive, and the set answers whether one is in it. No collection moves a
+            //     node while this holds node references on the stack, so a node keeps its identity for the walk.
+            let mut visited_ancestors = HashSet::new();
+            for_each_node_effectively_contained_in(main_thread, range, |node| {
+                for ancestor in core::iter::successors(node.parent(), |ancestor| ancestor.parent()) {
+                    if !visited_ancestors.insert(ancestor) {
+                        break;
+                    }
+                    anchors.push(ancestor);
+                }
+            });
+        }
+        let href = ak::Utf16FlyString::from_utf8("href");
+        for index in 0..anchors.len() {
+            let anchor = anchors.get(index);
+            if anchor.class_id().is_a(NodeClassId::HTMLAnchorElement)
+                && crate::dom::editability::is_editable(main_thread, anchor)
+                && crate::html::presentational_hints::attribute(
+                    anchor.read(main_thread).as_element().expect("an anchor is an element"),
+                    "href",
+                )
+                .is_some()
+            {
+                history::set_attribute_value(main_thread, anchor, &href, value.clone());
+            }
+        }
+    });
+
+    // 3. Set the selection's value to value.
+    set_the_selections_value(main_thread, document, Command::CreateLink, Some(value));
+
+    // 4. Return true.
+    true
+}
+
+/// Runs `callback` on each node effectively contained in `range`, in tree order.
+fn for_each_node_effectively_contained_in(
+    main_thread: &mut MainThread<'_>,
+    range: &RangeCell,
+    mut callback: impl FnMut(NodeRef),
+) {
+    crate::editing::algorithms::for_each_node_effectively_contained(
+        main_thread,
+        range,
+        crate::editing::algorithms::EffectivelyContainedFilter::Any,
+        |_, node| {
+            callback(node);
+            true
+        },
+    );
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
+fn font_size_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
+    // 1. Strip leading and trailing whitespace from value.
+    let units = value.to_utf16();
+    let is_whitespace = |unit: &u16| matches!(*unit, 0x09 | 0x0a | 0x0b | 0x0c | 0x0d | 0x20);
+    let start = units
+        .iter()
+        .position(|unit| !is_whitespace(unit))
+        .unwrap_or(units.len());
+    let end = units
+        .iter()
+        .rposition(|unit| !is_whitespace(unit))
+        .map_or(start, |end| end + 1);
+    let mut resulting_value = &units[start..end];
+
+    // 2. If value is not a valid floating point number, and would not be a valid floating point number if a single
+    //    leading "+" character were stripped, return false.
+    if !is_valid_floating_point_number(resulting_value)
+        && !resulting_value
+            .strip_prefix(&[u16::from(b'+')])
+            .is_some_and(is_valid_floating_point_number)
+    {
+        return false;
+    }
+
+    #[derive(PartialEq)]
+    enum Mode {
+        Absolute,
+        RelativePlus,
+        RelativeMinus,
+    }
+
+    // 3. If the first character of value is "+", delete the character and let mode be "relative-plus".
+    let mut mode = Mode::Absolute;
+    if let Some(rest) = resulting_value.strip_prefix(&[u16::from(b'+')]) {
+        resulting_value = rest;
+        mode = Mode::RelativePlus;
+    }
+    // 4. Otherwise, if the first character of value is "-", delete the character and let mode be "relative-minus".
+    else if let Some(rest) = resulting_value.strip_prefix(&[u16::from(b'-')]) {
+        resulting_value = rest;
+        mode = Mode::RelativeMinus;
+    }
+
+    // 5. Otherwise, let mode be "absolute".
+    // NB: This is the default set in step 3.
+
+    // 6. Apply the rules for parsing non-negative integers to value, and let number be the result.
+    // INTEROP: The rules return an error for a value with no digit here, such as ".5" or the "-2" of "+-2", and the
+    //          spec does not say what happens then. Other browsers parse a legacy font size and return false.
+    // NB: A value that is too large for an unsigned long is clamped below anyway.
+    let Some(&first_unit) = resulting_value.first() else {
+        return false;
+    };
+    if !(u16::from(b'0')..=u16::from(b'9')).contains(&first_unit) {
+        return false;
+    }
+    let mut number = parse_non_negative_integer(resulting_value).map_or(i64::from(u32::MAX), i64::from);
+
+    // 7. If mode is "relative-plus", add three to number.
+    if mode == Mode::RelativePlus {
+        number += 3;
+    }
+
+    // 8. If mode is "relative-minus", negate number, then add three to it.
+    if mode == Mode::RelativeMinus {
+        number = -number + 3;
+    }
+
+    // 9. If number is less than one, let number equal 1.
+    // 10. If number is greater than seven, let number equal 7.
+    let number = number.clamp(1, 7);
+
+    // 11. Set value to the string here corresponding to number:
+    // 1: x-small
+    // 2: small
+    // 3: medium
+    // 4: large
+    // 5: x-large
+    // 6: xx-large
+    // 7: xxx-large
+    let value = string(
+        [
+            "x-small",
+            "small",
+            "medium",
+            "large",
+            "x-large",
+            "xx-large",
+            "xxx-large",
+        ][number as usize - 1],
+    );
+
+    // 12. Set the selection's value to value.
+    set_the_selections_value(main_thread, document, Command::FontSize, Some(&value));
+
+    // 13. Return true.
+    true
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-unlink-command
+fn unlink_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    let is_hyperlink = |main_thread: &MainThread<'_>, node: NodeRef| {
+        node.class_id().is_a(NodeClassId::HTMLAnchorElement)
+            && crate::html::presentational_hints::attribute(
+                node.read(main_thread).as_element().expect("an anchor is an element"),
+                "href",
+            )
+            .is_some()
+    };
+    crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |main_thread, hyperlinks| {
+        // 1. Let hyperlinks be a list of every a element that has an href attribute and is contained in the active
+        //    range or is an ancestor of one of its boundary points.
+        if let Some(range) = active_range_ref(main_thread, document) {
+            let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
+            let (start, end): (BoundaryPoint, BoundaryPoint) = (
+                (NodeRef::from(start_node), start_offset),
+                (NodeRef::from(end_node), end_offset),
+            );
+            crate::editing::formatting::for_each_contained_node(main_thread, (start, end), |main_thread, node| {
+                if is_hyperlink(main_thread, node) {
+                    hyperlinks.push(node);
+                }
+                core::ops::ControlFlow::Continue(())
+            });
+            for boundary_node in [start.0, end.0] {
+                for ancestor in core::iter::successors(boundary_node.parent(), |ancestor| ancestor.parent()) {
+                    if is_hyperlink(main_thread, ancestor) {
+                        hyperlinks.push(ancestor);
+                    }
+                }
+            }
+        }
+
+        // 2. Clear the value of each member of hyperlinks.
+        for index in 0..hyperlinks.len() {
+            let member = hyperlinks.get(index);
+            crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |main_thread, result| {
+                clear_the_value(main_thread, Command::Unlink, member, result);
+            });
+        }
+    });
+
+    // 3. Return true.
+    true
+}
+
+/// Takes the action for the inline formatting command `command`, with `value`.
+/// https://w3c.github.io/editing/docs/execCommand/#take-the-action
+///
+/// NB: No inline formatting command preserves overrides.
+pub(crate) fn take_the_action_for_command(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    command: Command,
+    value: &ak::Utf16String,
+) -> bool {
+    match command {
+        // https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
+        // https://w3c.github.io/editing/docs/execCommand/#the-forecolor-command
+        // NB: For historical reasons, backColor and hiliteColor behave identically.
+        Command::BackColor | Command::ForeColor | Command::HiliteColor => {
+            // 1. If value is not a valid CSS color, prepend "#" to it.
+            // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
+            // AD-HOC: No browser does this. They always return true.
+            let Some(value) = color_value(main_thread, value) else {
+                return true;
+            };
+
+            // 3. Set the selection's value to value.
+            set_the_selections_value(main_thread, document, command, Some(&value));
+
+            // 4. Return true.
+            true
+        }
+        // https://w3c.github.io/editing/docs/execCommand/#the-bold-command
+        Command::Bold => toggle_the_selections_value(main_thread, document, command, "bold", Some("normal")),
+        Command::CreateLink => create_link_action(main_thread, document, value),
+        // https://w3c.github.io/editing/docs/execCommand/#the-fontname-command
+        Command::FontName => {
+            // Set the selection's value to value, then return true.
+            set_the_selections_value(main_thread, document, command, Some(value));
+            true
+        }
+        Command::FontSize => font_size_action(main_thread, document, value),
+        // https://w3c.github.io/editing/docs/execCommand/#the-italic-command
+        Command::Italic => toggle_the_selections_value(main_thread, document, command, "italic", Some("normal")),
+        // https://w3c.github.io/editing/docs/execCommand/#the-strikethrough-command
+        Command::Strikethrough => toggle_the_selections_value(main_thread, document, command, "line-through", None),
+        Command::Subscript | Command::Superscript => subscript_or_superscript_action(main_thread, document, command),
+        // https://w3c.github.io/editing/docs/execCommand/#the-underline-command
+        Command::Underline => toggle_the_selections_value(main_thread, document, command, "underline", None),
+        Command::Unlink => unlink_action(main_thread, document),
+    }
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
+pub(crate) fn record_current_overrides(document: NodeRef) -> Vec<RecordedOverride> {
+    // 1. Let overrides be a list of (string, string or boolean) ordered pairs, initially empty.
+    let mut overrides = Vec::new();
+
+    // 2. If there is a value override for "createLink", add ("createLink", value override for "createLink") to
+    //    overrides.
+    if let Some(value_override) = history::value_override(document, Command::CreateLink) {
+        overrides.push(RecordedOverride {
+            command: Command::CreateLink,
+            value: OverrideValue::Value(value_override),
+        });
+    }
+
+    // 3. For each command in the list "bold", "italic", "strikethrough", "subscript", "superscript", "underline", in
+    //    order: if there is a state override for command, add (command, command's state override) to overrides.
+    // INTEROP: Preserve the order in which inline styles were enabled so reconstructed typing style has the same nesting.
+    for (command, state) in history::state_overrides(document) {
+        overrides.push(RecordedOverride {
+            command,
+            value: OverrideValue::State(state),
+        });
+    }
+
+    // 4. For each command in the list "fontName", "fontSize", "foreColor", "hiliteColor", in order: if there is a value
+    //    override for command, add (command, command's value override) to overrides.
+    for command in [
+        Command::FontName,
+        Command::FontSize,
+        Command::ForeColor,
+        Command::HiliteColor,
+    ] {
+        if let Some(value_override) = history::value_override(document, command) {
+            overrides.push(RecordedOverride {
+                command,
+                value: OverrideValue::Value(value_override),
+            });
+        }
+    }
+
+    // 5. Return overrides.
+    overrides
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#record-current-states-and-values
+pub(crate) fn record_current_states_and_values(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> Vec<RecordedOverride> {
+    // 1. Let overrides be a list of (string, string or boolean) ordered pairs, initially empty.
+    let mut overrides = Vec::new();
+
+    // 2. Let node be the first formattable node effectively contained in the active range, or null if there is none.
+    // 3. If node is null, return overrides.
+    let Some(node) = first_formattable_node_effectively_contained(main_thread, document) else {
+        return overrides;
+    };
+
+    // 4. Add ("createLink", node's effective command value for "createLink") to overrides.
+    if let Some(value) = effective_command_value(main_thread, node, Command::CreateLink) {
+        overrides.push(RecordedOverride {
+            command: Command::CreateLink,
+            value: OverrideValue::Value(value),
+        });
+    }
+
+    // 5. For each command in the list "bold", "italic", "strikethrough", "subscript", "superscript", "underline", in
+    //    order: if node's effective command value for command is one of its inline command activated values, add
+    //    (command, true) to overrides, and otherwise add (command, false) to overrides.
+    for command in [
+        Command::Bold,
+        Command::Italic,
+        Command::Strikethrough,
+        Command::Subscript,
+        Command::Superscript,
+        Command::Underline,
+    ] {
+        let state = has_inline_activated_value(main_thread, node, command);
+        overrides.push(RecordedOverride {
+            command,
+            value: OverrideValue::State(state),
+        });
+    }
+
+    // 6. For each command in the list "fontName", "foreColor", "hiliteColor", in order: add (command, command's value)
+    //    to overrides.
+    for command in [Command::FontName, Command::ForeColor, Command::HiliteColor] {
+        let value = query_command_value(main_thread, node.document(), command);
+        overrides.push(RecordedOverride {
+            command,
+            value: OverrideValue::Value(value),
+        });
+    }
+
+    // 7. Add ("fontSize", node's effective command value for "fontSize") to overrides.
+    if let Some(value) = effective_command_value(main_thread, node, Command::FontSize) {
+        overrides.push(RecordedOverride {
+            command: Command::FontSize,
+            value: OverrideValue::Value(value),
+        });
+    }
+
+    // 8. Return overrides.
+    overrides
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#restore-states-and-values
+pub(crate) fn restore_states_and_values(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    overrides: &[RecordedOverride],
+) {
+    // 1. Let node be the first formattable node effectively contained in the active range, or null if there is none.
+    let Some(mut node) = first_formattable_node_effectively_contained(main_thread, document) else {
+        // 3. Otherwise, for each (command, override) pair in overrides, in order:
+        for recorded in overrides {
+            match &recorded.value {
+                // 1. If override is a boolean, set the state override for command to override.
+                OverrideValue::State(state) => history::set_state_override(document, recorded.command, Some(*state)),
+                // 2. If override is a string, set the value override for command to override.
+                OverrideValue::Value(value) => history::set_value_override(document, recorded.command, Some(value)),
+            }
+        }
+        return;
+    };
+
+    // 2. If node is not null,
+    // INTEROP: Applying a state wraps the previously styled content. Reconstruct the innermost state first so
+    //          earlier enabled styles remain outside later ones, while font values keep their existing order.
+    let state_overrides: Vec<&RecordedOverride> = overrides
+        .iter()
+        .filter(|recorded| matches!(recorded.value, OverrideValue::State(_)))
+        .collect();
+    let mut remaining_state_overrides = state_overrides.len();
+
+    // then for each (command, override) pair in overrides, in order:
+    for recorded in overrides {
+        let recorded = if matches!(recorded.value, OverrideValue::State(_)) {
+            remaining_state_overrides -= 1;
+            state_overrides[remaining_state_overrides]
+        } else {
+            recorded
+        };
+        let command = recorded.command;
+
+        match &recorded.value {
+            // 1. If override is a boolean, and queryCommandState(command) returns something different from override,
+            //    take the action for command, with value equal to the empty string.
+            OverrideValue::State(state) => {
+                if query_command_state(main_thread, document, command) == *state {
+                    continue;
+                }
+                take_the_action_for_command(main_thread, document, command, &ak::Utf16String::default());
+            }
+            OverrideValue::Value(value) => {
+                // 2. Otherwise, if override is a string, and command is neither "createLink" nor "fontSize", and
+                //    queryCommandValue(command) returns something not equivalent to override, take the action for
+                //    command, with value equal to override.
+                if !matches!(command, Command::CreateLink | Command::FontSize) {
+                    if query_command_value(main_thread, document, command) == *value {
+                        continue;
+                    }
+                    take_the_action_for_command(main_thread, document, command, value);
+                }
+                // 3. Otherwise, if override is a string; and command is "createLink"; and either there is a value
+                //    override for "createLink" that is not equal to override, or there is no value override for
+                //    "createLink" and node's effective command value for "createLink" is not equal to override: take
+                //    the action for "createLink", with value equal to override.
+                else if command == Command::CreateLink {
+                    let differs = match history::value_override(document, Command::CreateLink) {
+                        Some(value_override) => value_override != *value,
+                        None => effective_command_value(main_thread, node, Command::CreateLink).as_ref() != Some(value),
+                    };
+                    if !differs {
+                        continue;
+                    }
+                    take_the_action_for_command(main_thread, document, Command::CreateLink, value);
+                }
+                // 4. Otherwise, if override is a string; and command is "fontSize"; and either there is a value
+                //    override for "fontSize" that is not equal to override, or there is no value override for
+                //    "fontSize" and node's effective command value for "fontSize" is not loosely equivalent to
+                //    override:
+                else {
+                    let differs = match history::value_override(document, Command::FontSize) {
+                        Some(value_override) => value_override != *value,
+                        None => {
+                            let effective_value = effective_command_value(main_thread, node, Command::FontSize);
+                            !crate::editing::formatting::values_are_loosely_equivalent(
+                                main_thread,
+                                Command::FontSize,
+                                effective_value.as_ref(),
+                                Some(value),
+                                node,
+                            )
+                        }
+                    };
+                    if !differs {
+                        continue;
+                    }
+
+                    // 1. Convert override to an integer number of pixels, and set override to the legacy font size
+                    //    for the result.
+                    let value = legacy_font_size_for(main_thread, &value.to_utf16(), Some(node));
+
+                    // 2. Take the action for "fontSize", with value equal to override.
+                    take_the_action_for_command(main_thread, document, Command::FontSize, &value);
+                }
+            }
+        }
+
+        // 5. Otherwise, continue this loop from the beginning.
+        // NB: The arms above continue the loop where they take no action.
+
+        // 6. Set node to the first formattable node effectively contained in the active range, if there is one.
+        if let Some(new_formattable_node) = first_formattable_node_effectively_contained(main_thread, document) {
+            node = new_formattable_node;
+        }
+    }
+}
+
+/// Sets the overrides among `overrides` that add formatting: the state overrides that are true, and the value
+/// overrides.
+///
+/// NB: Moving the caret unsets the overrides, but the canonical point is equivalent to the old one. Keep the overrides
+///     that add formatting, such as the ones that deleting the selection set to keep the formatting of deleted content.
+pub(crate) fn restore_overrides_that_add_formatting(document: NodeRef, overrides: &[RecordedOverride]) {
+    for recorded in overrides {
+        match &recorded.value {
+            OverrideValue::State(true) => history::set_state_override(document, recorded.command, Some(true)),
+            OverrideValue::State(false) => {}
+            OverrideValue::Value(value) => history::set_value_override(document, recorded.command, Some(value)),
+        }
+    }
+}
+
+/// Unsets the value override for "createLink", and the overrides of the formatting that a link has, the state override
+/// for "underline" and the value override for "foreColor", if it was set. Answers whether it was.
+pub(crate) fn unset_link_overrides(document: NodeRef) -> bool {
+    let inherits_link_style = history::value_override(document, Command::CreateLink).is_some();
+    history::set_value_override(document, Command::CreateLink, None);
+    if inherits_link_style {
+        history::set_state_override(document, Command::Underline, None);
+        history::set_value_override(document, Command::ForeColor, None);
+    }
+    inherits_link_style
+}
+
+/// How C++ hands a recorded override over: the command, as the index of its name in `Command`, whether it is a state
+/// or a value, and the state, or the raw word of the value.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EditingRecordedOverride {
+    pub command: u8,
+    /// 0 for a state that is false, 1 for a state that is true, and 2 for a value.
+    pub kind: u8,
+    /// The raw word of the value where it is one, or 0.
+    pub value: usize,
+}
+
+/// The most overrides that "record current overrides" and "record current states and values" record.
+pub const EDITING_MAXIMUM_RECORDED_OVERRIDES: usize = 11;
+
+const COMMANDS: [Command; 13] = [
+    Command::BackColor,
+    Command::Bold,
+    Command::CreateLink,
+    Command::FontName,
+    Command::FontSize,
+    Command::ForeColor,
+    Command::HiliteColor,
+    Command::Italic,
+    Command::Strikethrough,
+    Command::Subscript,
+    Command::Superscript,
+    Command::Underline,
+    Command::Unlink,
+];
+
+fn command_index(command: Command) -> u8 {
+    COMMANDS
+        .iter()
+        .position(|&candidate| candidate == command)
+        .expect("every command is in the list") as u8
+}
+
+/// The command that C++ names by the raw word `raw_command` of a string, if it is an inline formatting command.
+///
+/// # Safety
+///
+/// `raw_command` must be the raw word of a live string.
+unsafe fn command_of_raw(raw_command: usize) -> Option<Command> {
+    // SAFETY: Guaranteed by the caller.
+    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(raw_command) };
+    Command::from_name(name.as_units())
+}
+
+/// Runs `steps` with the main thread token and the node `node` is.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, NodeRef) -> R) -> R {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    steps(&mut main_thread, node)
+}
+
+/// Whether to restore all the overrides, as "restore states and values" does, or only those that add formatting.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreOverrides {
+    StatesAndValues,
+    /// As "restore states and values" does after the delete or the forwardDelete command preserved the overrides.
+    StatesAndValuesAfterDeletion,
+    ThoseThatAddFormatting,
+}
+
+/// Records the current overrides of the document into `out`, which has room for EDITING_MAXIMUM_RECORDED_OVERRIDES of
+/// them, and answers their number. C++ adopts the values.
+/// https://w3c.github.io/editing/docs/execCommand/#record-current-overrides
+///
+/// # Safety
+///
+/// The document must be live, `out` must have room for EDITING_MAXIMUM_RECORDED_OVERRIDES entries, and the call must
+/// be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_record_overrides(
+    document: &NodeCell,
+    out: *mut EditingRecordedOverride,
+) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let overrides = unsafe { with_node(document, |_, document| record_current_overrides(document)) };
+    let count = overrides.len();
+    assert!(count <= EDITING_MAXIMUM_RECORDED_OVERRIDES);
+    for (index, recorded) in overrides.into_iter().enumerate() {
+        let (kind, value) = match recorded.value {
+            OverrideValue::State(state) => (u8::from(state), 0),
+            OverrideValue::Value(value) => (2, value.into_raw()),
+        };
+        // SAFETY: The caller made room for this many entries.
+        unsafe {
+            out.add(index).write(EditingRecordedOverride {
+                command: command_index(recorded.command),
+                kind,
+                value,
+            });
+        }
+    }
+    count
+}
+
+/// Restores the `count` overrides from `overrides` that rust_editing_record_overrides() recorded, as `restore` says.
+/// https://w3c.github.io/editing/docs/execCommand/#restore-states-and-values
+///
+/// # Safety
+///
+/// The document must be live, `overrides` must point to `count` entries whose values are live, and the call must be
+/// made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_restore_overrides(
+    document: &NodeCell,
+    restore: RestoreOverrides,
+    overrides: *const EditingRecordedOverride,
+    count: usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let entries = unsafe { ak::slice_from_raw_parts(overrides, count) };
+    let mut overrides: Vec<RecordedOverride> = entries
+        .iter()
+        .map(|entry| RecordedOverride {
+            command: COMMANDS[usize::from(entry.command)],
+            value: match entry.kind {
+                0 => OverrideValue::State(false),
+                1 => OverrideValue::State(true),
+                // SAFETY: The value of the entry is live.
+                _ => OverrideValue::Value(unsafe { ak::Utf16String::from_raw_borrowed(entry.value) }),
+            },
+        })
+        .collect();
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| match restore {
+            RestoreOverrides::StatesAndValues => restore_states_and_values(main_thread, document, &overrides),
+            RestoreOverrides::StatesAndValuesAfterDeletion => {
+                // INTEROP: A deleted link's inherited style must not recreate the link on the next keystroke.
+                let focus = active_range_ref(main_thread, document).map(|range| {
+                    let ((start_node, _), _) = range_boundary_points(main_thread, range);
+                    NodeRef::from(start_node)
+                });
+                if overrides.iter().any(|recorded| recorded.command == Command::CreateLink)
+                    && focus.is_some_and(|focus| {
+                        !core::iter::successors(Some(focus), |node| node.parent())
+                            .any(|node| node.class_id().is_a(NodeClassId::HTMLAnchorElement))
+                    })
+                {
+                    overrides.retain(|recorded| {
+                        !matches!(
+                            recorded.command,
+                            Command::CreateLink | Command::Underline | Command::ForeColor
+                        )
+                    });
+                }
+                restore_states_and_values(main_thread, document, &overrides);
+            }
+            RestoreOverrides::ThoseThatAddFormatting => restore_overrides_that_add_formatting(document, &overrides),
+        });
+    }
+}
+
+/// Unsets the link overrides of the document, see unset_link_overrides(), and removes the overrides that it unsets from
+/// the `count` overrides at `overrides` that rust_editing_record_overrides() recorded, releasing their values, and
+/// updates `count`.
+///
+/// # Safety
+///
+/// The document must be live, `overrides` must point to `count` entries whose values the caller owns, and the call must
+/// be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_unset_link_overrides(
+    document: &NodeCell,
+    overrides: *mut EditingRecordedOverride,
+    count: &mut usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let inherits_link_style = unsafe { with_node(document, |_, document| unset_link_overrides(document)) };
+    // SAFETY: Guaranteed by the caller.
+    let entries = unsafe { ak::slice_from_raw_parts_mut(overrides, *count) };
+    let mut kept = 0;
+    for index in 0..entries.len() {
+        let entry = entries[index];
+        let command = COMMANDS[usize::from(entry.command)];
+        let removed = command == Command::CreateLink
+            || (inherits_link_style && matches!(command, Command::Underline | Command::ForeColor));
+        if removed {
+            if entry.kind == 2 {
+                // SAFETY: The caller owns the value, and hands it over.
+                drop(unsafe { ak::Utf16String::from_raw_owned(entry.value) });
+            }
+            continue;
+        }
+        entries[kept] = entry;
+        kept += 1;
+    }
+    *count = kept;
+}
+
+/// Takes the action for the inline formatting command that C++ names by the raw word `raw_command` of a string, with
+/// the value whose raw word is `raw_value`, and answers what it returns.
+/// https://w3c.github.io/editing/docs/execCommand/#take-the-action
+///
+/// # Safety
+///
+/// The document must be live, `raw_command` and `raw_value` must be the raw words of live strings, the command must be
+/// an inline formatting command, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_inline_command_action(
+    document: &NodeCell,
+    raw_command: usize,
+    raw_value: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (command, value) = unsafe {
+        (
+            command_of_raw(raw_command).expect("the command is an inline formatting command"),
+            ak::Utf16String::from_raw_borrowed(raw_value),
+        )
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| {
+            take_the_action_for_command(main_thread, document, command, &value)
+        })
+    }
+}
+
+/// What queryCommandState() returns for the command that C++ names by the raw word `raw_command` of a string, where it
+/// has no state of its own: false, but for an inline formatting command, whose state override or inline command
+/// activated values define its state.
+/// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
+///
+/// # Safety
+///
+/// The document must be live, `raw_command` must be the raw word of a live string, and the call must be made on the
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_inline_command_state(document: &NodeCell, raw_command: usize) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let Some(command) = (unsafe { command_of_raw(raw_command) }) else {
+        return false;
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| {
+            query_command_state(main_thread, document, command)
+        })
+    }
+}
+
+/// What queryCommandIndeterm() returns for the command that C++ names by the raw word `raw_command` of a string, where
+/// it has no indeterminacy of its own: false, but for an inline formatting command.
+/// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
+///
+/// # Safety
+///
+/// The document must be live, `raw_command` must be the raw word of a live string, and the call must be made on the
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_inline_command_indeterminate(document: &NodeCell, raw_command: usize) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let Some(command) = (unsafe { command_of_raw(raw_command) }) else {
+        return false;
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| {
+            query_command_indeterm(main_thread, document, command)
+        })
+    }
+}
+
+/// What queryCommandValue() returns for the inline formatting command that C++ names by the raw word `raw_command` of a
+/// string, as the raw word of a new string, which C++ adopts.
+/// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
+///
+/// # Safety
+///
+/// The document must be live, `raw_command` must be the raw word of a live string, the command must be an inline
+/// formatting command, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_inline_command_value(document: &NodeCell, raw_command: usize) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let command = unsafe { command_of_raw(raw_command) }.expect("the command is an inline formatting command");
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_node(document, |main_thread, document| {
+            query_command_value(main_thread, document, command)
+        })
+    }
+    .into_raw()
+}
+
+/// Unsets the state override and the value override of the document for every command.
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_editing_reset_command_overrides(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_node(document, |_, document| history::reset_overrides(document)) }
+}

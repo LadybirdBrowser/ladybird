@@ -321,9 +321,9 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
 
     // https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
     // If a command preserves overrides, then before taking its action, the user agent must record current overrides.
-    Vector<Editing::RecordedOverride> overrides;
+    Optional<Editing::RecordedOverrides> overrides;
     if (command_definition.preserves_overrides)
-        overrides = Editing::record_current_overrides(*this);
+        overrides.emplace(*this);
 
     // INTEROP: Chromium distinguishes pastes that begin inside text from pastes at an element boundary when deciding
     //          whether a trailing line break is merely a placeholder. Record this before caret canonicalization can
@@ -450,17 +450,9 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     // After taking the action, if the active range is collapsed, it must restore states and values from the recorded
     // list.
     // NB: Do this after canonicalizing the caret above, since moving the caret unsets the overrides.
-    if (!overrides.is_empty() && m_selection && m_selection->is_collapsed()) {
-        auto* focus = m_selection->focus_node().ptr();
-        // INTEROP: A deleted link's inherited style must not recreate the link on the next keystroke.
-        if (any_of(overrides, [](auto const& override) { return override.command == Editing::CommandNames::createLink; })
-            && command_definition.command.is_one_of(Editing::CommandNames::delete_, Editing::CommandNames::forwardDelete)
-            && focus && !is<HTML::HTMLAnchorElement>(*focus) && !focus->first_ancestor_of_type<HTML::HTMLAnchorElement>()) {
-            overrides.remove_all_matching([](auto const& override) {
-                return override.command.is_one_of(Editing::CommandNames::createLink, Editing::CommandNames::underline, Editing::CommandNames::foreColor);
-            });
-        }
-        Editing::restore_states_and_values(*this, overrides);
+    if (overrides.has_value() && !overrides->is_empty() && m_selection && m_selection->is_collapsed()) {
+        auto is_deletion = command_definition.command.is_one_of(Editing::CommandNames::delete_, Editing::CommandNames::forwardDelete);
+        overrides->restore(*this, is_deletion ? RustFFI::RestoreOverrides::StatesAndValuesAfterDeletion : RustFFI::RestoreOverrides::StatesAndValues);
     }
 
     // NB: End the recording before dispatching the input event below, so that the undo step's ending selection is the
@@ -646,34 +638,11 @@ WebIDL::ExceptionOr<bool> Document::query_command_indeterm(Utf16FlyString const&
     if (!optional_command.has_value())
         return false;
     auto const& command_definition = optional_command.value();
-    if (!command_definition.indeterminate) {
-        // If a command has inline command activated values defined but nothing else defines when it is indeterminate,
-        // it is indeterminate if among formattable nodes effectively contained in the active range, there is at least
-        // one whose effective command value is one of the given values and at least one whose effective command value
-        // is not one of the given values.
-        if (!command_definition.inline_activated_values.is_empty()) {
-            auto range = Editing::active_range(*this);
-            bool has_at_least_one_match = false;
-            bool has_at_least_one_mismatch = false;
-            Editing::for_each_node_effectively_contained_in_range(range, DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<DOM::Node> descendant) {
-                auto node_value = Editing::effective_command_value(descendant, command_definition.command);
-                if (!node_value.has_value())
-                    return TraversalDecision::Continue;
 
-                if (command_definition.inline_activated_values.contains_slow(node_value.value()))
-                    has_at_least_one_match = true;
-                else
-                    has_at_least_one_mismatch = true;
-
-                if (has_at_least_one_match && has_at_least_one_mismatch)
-                    return TraversalDecision::Break;
-                return TraversalDecision::Continue;
-            });
-            return has_at_least_one_match && has_at_least_one_mismatch;
-        }
-
-        return false;
-    }
+    // NB: If a command has inline command activated values defined but nothing else defines when it is indeterminate,
+    //     Rust finds whether it is.
+    if (!command_definition.indeterminate)
+        return DOM::RustFFI::rust_editing_inline_command_indeterminate(this, command_definition.command.raw_identity());
 
     // 2. Return true if command is indeterminate, otherwise false.
     return command_definition.indeterminate(*this);
@@ -691,37 +660,12 @@ WebIDL::ExceptionOr<bool> Document::query_command_state(Utf16FlyString const& co
     if (!optional_command.has_value())
         return false;
     auto const& command_definition = optional_command.release_value();
-    auto state_override = command_state_override(command_definition.command);
-    if (!command_definition.state && !state_override.has_value()) {
-        // https://w3c.github.io/editing/docs/execCommand/#inline-command-activated-values
-        // If a command has inline command activated values defined, its state is true if either no formattable node is
-        // effectively contained in the active range, and the active range's start node's effective command value is one
-        // of the given values;
-        auto const& inline_values = command_definition.inline_activated_values;
-        if (inline_values.is_empty())
-            return false;
-        auto range = Editing::active_range(*this);
-        if (!range)
-            return false;
-
-        GC::RootVector<GC::Ref<Node>> formattable_nodes;
-        Editing::for_each_node_effectively_contained_in_range(range, DOM::RustFFI::EffectivelyContainedFilter::Formattable, [&](GC::Ref<Node> descendant) {
-            formattable_nodes.append(descendant);
-            return TraversalDecision::Continue;
-        });
-        if (formattable_nodes.is_empty())
-            return inline_values.contains_slow(Editing::effective_command_value(range->start_container(), command_definition.command).value_or({}));
-
-        // or if there is at least one formattable node effectively contained in the active range, and all of them have
-        // an effective command value equal to one of the given values.
-        return all_of(formattable_nodes, [&](GC::Ref<Node> node) {
-            return inline_values.contains_slow(Editing::effective_command_value(node, command_definition.command).value_or({}));
-        });
-    }
 
     // 2. If the state override for command is set, return it.
-    if (state_override.has_value())
-        return state_override.release_value();
+    // NB: Only the inline formatting commands have state overrides, and their state is that of their inline command
+    //     activated values, which Rust has, as it has their overrides.
+    if (!command_definition.state)
+        return DOM::RustFFI::rust_editing_inline_command_state(this, command_definition.command.raw_identity());
 
     // 3. Return true if command's state is true, otherwise false.
     return command_definition.state(*this);
@@ -754,48 +698,15 @@ WebIDL::ExceptionOr<Utf16String> Document::query_command_value(Utf16FlyString co
     auto const& command_definition = optional_command.release_value();
     if (!command_definition.value)
         return Utf16String {};
-    auto value_override = command_value_override(command_definition.command);
 
     // 2. If command is "fontSize" and its value override is set, convert the value override to an
     //    integer number of pixels and return the legacy font size for the result.
-    if (command_definition.command == Editing::CommandNames::fontSize && value_override.has_value()) {
-        // NB: The sizes are taken where the active range starts, as the effective command value is read there.
-        auto range = Editing::active_range(*this);
-        return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_legacy_font_size(Utf16String::from_utf16(value_override.release_value()).into_raw(), range ? range->start_container().ptr() : nullptr));
-    }
-
     // 3. If the value override for command is set, return it.
-    if (value_override.has_value())
-        return Utf16String::from_utf16(value_override.release_value());
+    // NB: Only the inline formatting commands have value overrides, which Rust has, so their value takes them into
+    //     account.
 
     // 4. Return command's value.
     return command_definition.value(*this);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#value-override
-void Document::set_command_value_override(Utf16FlyString const& command, Utf16View value)
-{
-    m_command_value_override.set(command, Utf16String::from_utf16(value));
-
-    // The value override for the backColor command must be the same as the value override for the hiliteColor command,
-    // such that setting one sets the other to the same thing and unsetting one unsets the other.
-    if (command == Editing::CommandNames::backColor)
-        m_command_value_override.set(Editing::CommandNames::hiliteColor, Utf16String::from_utf16(value));
-    else if (command == Editing::CommandNames::hiliteColor)
-        m_command_value_override.set(Editing::CommandNames::backColor, Utf16String::from_utf16(value));
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#value-override
-void Document::clear_command_value_override(Utf16FlyString const& command)
-{
-    m_command_value_override.remove(command);
-
-    // The value override for the backColor command must be the same as the value override for the hiliteColor command,
-    // such that setting one sets the other to the same thing and unsetting one unsets the other.
-    if (command == Editing::CommandNames::backColor)
-        m_command_value_override.remove(Editing::CommandNames::hiliteColor);
-    else if (command == Editing::CommandNames::hiliteColor)
-        m_command_value_override.remove(Editing::CommandNames::backColor);
 }
 
 }

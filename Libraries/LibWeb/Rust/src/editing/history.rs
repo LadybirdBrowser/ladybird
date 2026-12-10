@@ -61,6 +61,7 @@ use crate::dom::remove::remove;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal, units_slice};
 use crate::dom::trace::WrappableMember;
+use crate::editing::command_values::Command;
 use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::stage::MainThread;
 
@@ -800,6 +801,19 @@ impl HistoryState {
 /// mutation is invisible to it.
 pub(crate) struct EditingHistory {
     state: RefCell<HistoryState>,
+    /// The state overrides and value overrides of the commands, which only the functions below borrow, and never
+    /// across a call that can change them.
+    overrides: RefCell<CommandOverrides>,
+}
+
+/// The state overrides and value overrides of the inline formatting commands of a document.
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+/// https://w3c.github.io/editing/docs/execCommand/#value-override
+#[derive(Default)]
+struct CommandOverrides {
+    /// The state overrides, in the order in which they were last set.
+    states: Vec<(Command, bool)>,
+    values: Vec<(Command, ak::Utf16String)>,
 }
 
 /// The field of a document's core that owns its editing history, allocated the first time it is needed.
@@ -878,6 +892,7 @@ fn ensure_history(document: &NodeRef) -> &EditingHistory {
                 proxy_mutation_depth: 0,
                 mutation_tracked_ranges: Vec::new(),
             }),
+            overrides: RefCell::new(CommandOverrides::default()),
         });
         field.history.set(Box::into_raw(history).cast());
         core.add_flags(DOCUMENT_HAS_EDITING_HISTORY);
@@ -1670,6 +1685,89 @@ pub(crate) fn mutation_tracked_range(document: NodeRef, index: usize) -> NonNull
         .get()
         .expect("a tracked range is not null")
         .cast()
+}
+
+/// The state override of `document` for `command`, if it is set.
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+pub(crate) fn state_override(document: NodeRef, command: Command) -> Option<bool> {
+    let history = history_of(&document)?;
+    let overrides = history.overrides.borrow();
+    overrides
+        .states
+        .iter()
+        .find_map(|&(candidate, state)| (candidate == command).then_some(state))
+}
+
+/// The state overrides of `document`, in the order in which they were set.
+pub(crate) fn state_overrides(document: NodeRef) -> Vec<(Command, bool)> {
+    history_of(&document).map_or_else(Vec::new, |history| history.overrides.borrow().states.clone())
+}
+
+/// Sets the state override of `document` for `command` to `state`, or unsets it where `state` is none.
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+pub(crate) fn set_state_override(document: NodeRef, command: Command, state: Option<bool>) {
+    if state.is_none() && history_of(&document).is_none() {
+        return;
+    }
+    let mut overrides = ensure_history(&document).overrides.borrow_mut();
+    overrides.states.retain(|&(candidate, _)| candidate != command);
+    if let Some(state) = state {
+        overrides.states.push((command, state));
+    }
+    note_command_overrides(document, &overrides);
+}
+
+/// Notes in the core of `document` whether it has any of `overrides`.
+fn note_command_overrides(document: NodeRef, overrides: &CommandOverrides) {
+    document
+        .document_core()
+        .set_has_command_overrides(!overrides.states.is_empty() || !overrides.values.is_empty());
+}
+
+/// The value override of `document` for `command`, if it is set.
+/// https://w3c.github.io/editing/docs/execCommand/#value-override
+pub(crate) fn value_override(document: NodeRef, command: Command) -> Option<ak::Utf16String> {
+    let history = history_of(&document)?;
+    let overrides = history.overrides.borrow();
+    overrides
+        .values
+        .iter()
+        .find_map(|(candidate, value)| (*candidate == command).then(|| value.clone()))
+}
+
+/// Sets the value override of `document` for `command` to `value`, or unsets it where `value` is none.
+/// https://w3c.github.io/editing/docs/execCommand/#value-override
+pub(crate) fn set_value_override(document: NodeRef, command: Command, value: Option<&ak::Utf16String>) {
+    if value.is_none() && history_of(&document).is_none() {
+        return;
+    }
+    let mut overrides = ensure_history(&document).overrides.borrow_mut();
+
+    // The value override for the backColor command must be the same as the value override for the hiliteColor command,
+    // such that setting one sets the other to the same thing and unsetting one unsets the other.
+    let linked = match command {
+        Command::BackColor => Some(Command::HiliteColor),
+        Command::HiliteColor => Some(Command::BackColor),
+        _ => None,
+    };
+    for command in core::iter::once(command).chain(linked) {
+        overrides.values.retain(|(candidate, _)| *candidate != command);
+        if let Some(value) = value {
+            overrides.values.push((command, value.clone()));
+        }
+    }
+    note_command_overrides(document, &overrides);
+}
+
+/// Unsets the state override and the value override of `document` for every command.
+/// https://w3c.github.io/editing/docs/execCommand/#state-override
+pub(crate) fn reset_overrides(document: NodeRef) {
+    if let Some(history) = history_of(&document) {
+        let mut overrides = history.overrides.borrow_mut();
+        overrides.states.clear();
+        overrides.values.clear();
+        note_command_overrides(document, &overrides);
+    }
 }
 
 /// Tells the history of `document`, if it has one, that the DOM changed, which must go through the proxy functions
