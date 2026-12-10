@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one reads the properties of the WindowProxy of a same-origin child
+    // navigable, which are those of the Window of the child document as its own world sees it, and only the
+    // cross-origin properties of a cross-origin one.
+    promiseTest(async () => {
+        const local = document.createElement("iframe");
+        local.id = "local";
+        local.name = "localChild";
+        local.srcdoc = "<title>child title</title><body>child body</body>";
+        const loaded = new Promise(resolve => local.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(local);
+        await loaded;
+
+        const checks = `
+            (() => {
+                const lines = [];
+                const check = (name, steps) => {
+                    try {
+                        lines.push(name + ": " + steps());
+                    } catch (error) {
+                        lines.push(name + ": threw " + error.name);
+                    }
+                };
+                const iframe = document.getElementById("local");
+                check("frames.length", () => frames.length);
+                check("frames[0] === iframe.contentWindow", () => frames[0] === iframe.contentWindow);
+                check("window[0] === iframe.contentWindow", () => window[0] === iframe.contentWindow);
+                check("window.localChild === iframe.contentWindow", () => window.localChild === iframe.contentWindow);
+                check("frames[0].location.href", () => frames[0].location.href);
+                check("typeof frames[0].document", () => typeof frames[0].document);
+                check("frames[0].document === iframe.contentDocument", () => frames[0].document === iframe.contentDocument);
+                check("frames[0].document.title", () => frames[0].document.title);
+                check("frames[0].document.body.textContent", () => frames[0].document.body.textContent);
+                check("frames[0].parent === window", () => frames[0].parent === window);
+                check("frames[0].frameElement === iframe", () => frames[0].frameElement === iframe);
+                check("iframe.contentWindow.location.href", () => iframe.contentWindow.location.href);
+                check("iframe.contentWindow.document.title", () => iframe.contentWindow.document.title);
+                check("iframe.contentDocument.defaultView === iframe.contentWindow", () => iframe.contentDocument.defaultView === iframe.contentWindow);
+                return lines.join("\\n");
+            })()
+        `;
+        println("Main world:");
+        println(eval(checks));
+        println("Extension world:");
+        println(internals.evaluateInWorld("extension", checks));
+    });
+</script>
