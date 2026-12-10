@@ -103,7 +103,7 @@ from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
-from Generators.libweb_bindings.rust_types import is_stored_sequence_type
+from Generators.libweb_bindings.rust_types import is_stored_collection_type
 from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
@@ -576,7 +576,7 @@ def branded_rust_type(idl_type: IDLType, context: GenerationContext, what: str, 
         return "Object<'w>"
     if is_promise_type(idl_type):
         return "Promise<'w>"
-    if is_stored_sequence_type(idl_type):
+    if is_stored_collection_type(idl_type):
         with stored_script_values():
             return rust_type(idl_type, context, what, is_result)
     return rust_type(idl_type, context, what, is_result)
@@ -689,13 +689,13 @@ def implementation_method_signatures(
                 )
             signatures.append(f"fn {attribute.getter_method}{receiver(branded)}) -> WebIdlResult<{result_type}>")
         if attribute.setter_method is not None:
-            with stored_script_values(branded and is_stored_sequence_type(attribute.attribute.type)):
+            with stored_script_values(branded and is_stored_collection_type(attribute.attribute.type)):
                 attribute_type = rust_type(attribute.attribute.type, context, what)
                 if is_sequence_of_cells(attribute.attribute.type, context):
                     assert isinstance(attribute.attribute.type, IDLParameterizedType)
                     element_type = rust_type(attribute.attribute.type.parameters[0], context, what)
                     attribute_type = f"MarkedVec<'_, {element_type}>"
-            if branded and not is_stored_sequence_type(attribute.attribute.type):
+            if branded and not is_stored_collection_type(attribute.attribute.type):
                 attribute_type = branded_rust_type(attribute.attribute.type, context, what)
             signatures.append(
                 f"fn {attribute.setter_method}{receiver(branded)}, value: {attribute_type}) -> WebIdlResult<()>"
@@ -1045,17 +1045,17 @@ def brands_member(interface: Interface, idl_types: List[IDLType], what: str, con
     if not brands_script_values(interface.name, idl_types):
         return False
     check_branded_types_are_supported(idl_types, what, context)
-    return any(is_branded_type(idl_type) or is_stored_sequence_type(idl_type) for idl_type in idl_types)
+    return any(is_branded_type(idl_type) or is_stored_collection_type(idl_type) for idl_type in idl_types)
 
 
 def passes_stored_values(parameter: OperationParameter) -> bool:
     """Whether the bindings of a member that brands its script values pass the argument of the parameter as stored
     values, see stored_script_values(): a promise as a StoredPromise, as the implementation keeps it beyond the call,
-    and a sequence of script values, see is_stored_sequence_type(), or the script values of a variadic parameter as a
+    and a sequence of script values, see is_stored_collection_type(), or the script values of a variadic parameter as a
     list of StoredValue."""
     return (
         is_promise_type(parameter.type)
-        or is_stored_sequence_type(parameter.type)
+        or is_stored_collection_type(parameter.type)
         or (parameter.variadic and is_branded_type(parameter.type))
     )
 
@@ -1314,7 +1314,7 @@ def write_rust_attributes(
         ):
             receiver = receiver.replace("mut cx", "cx")
             caller_realm_context = caller_realm_context and BRANDED_CALLER_REALM_CONTEXT
-            if not attribute.returns_js_value and is_stored_sequence_type(attribute.attribute.type):
+            if not attribute.returns_js_value and is_stored_collection_type(attribute.attribute.type):
                 # NB: The stored values convert for the world of the call.
                 conversion = rust_to_js_value(
                     attribute.attribute.type, "result", "cx", context, f"{interface.name}.{name}"
@@ -2533,7 +2533,7 @@ def write_rust_attribute_setter_function(
     branded = not has_cpp_steps(attribute.attribute) and brands_member(
         interface, [attribute.attribute.type], what, context
     )
-    with stored_script_values(branded and is_stored_sequence_type(attribute.attribute.type)):
+    with stored_script_values(branded and is_stored_collection_type(attribute.attribute.type)):
         conversion = rust_to_idl_value(
             attribute.attribute.type,
             attribute.attribute.extended_attributes,
