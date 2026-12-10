@@ -8,13 +8,13 @@
 
 use crate::layer_plan::{LayerPlan, PreparedLayerPlan, WantedLayerPlan};
 use libcompositing_rust::display_list::commands::{CanvasId, SpatialNodeIndex};
-use libcompositing_rust::display_list::layers::rect_is_within_coordinate_limit;
 use libcompositing_rust::scrolling::{DisplayList, ScrollStateSnapshot, TransformWithOrigin};
 use libcompositing_rust::time::MonotonicTime;
 use libcompositing_rust::visual_animation::VisualAnimationSample;
 use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{
-    AffineTransform, FloatMatrix4x4, FloatPoint, FloatRect, IntRect, IntSize, enclosing_int_rect, scale_matrix,
+    AffineTransform, FloatMatrix4x4, FloatPoint, FloatRect, IntRect, IntSize, enclosing_int_rect, multiply_affine,
+    scale_matrix,
 };
 use std::borrow::Cow;
 use std::io::Write;
@@ -142,53 +142,36 @@ fn raster_scale_while_zooming_to(held: i32, zoom: f32) -> i32 {
     }
 }
 
-/// How a frame within `viewport_rect` maps a raster of the tree of layer plans at `raster_scale`, which covers the
-/// viewport at that scale, to its pixels through the visual viewport `transform`: none where it shows the raster as it
-/// is, a translation alone rounded to whole pixels, or a scale and a translation. Fails for a visual viewport that
-/// rotates, skews or shrinks the page, or that shows past the raster.
+/// How a frame that places the layout viewport in its pixels through `viewport_to_frame` maps a raster of the tree of
+/// layer plans at `raster_scale` to its pixels through the visual viewport `transform`: none where it shows the raster
+/// as it is, a translation alone rounded to whole pixels, or a scale and a translation. A visual viewport that does more
+/// than scale and translate the page, which no page gets, is left out.
 fn raster_to_frame_through_visual_viewport(
     transform: &TransformWithOrigin,
     raster_scale: i32,
-    viewport_rect: IntRect,
-) -> Option<Option<AffineTransform>> {
+    viewport_to_frame: AffineTransform,
+) -> Option<AffineTransform> {
     let matrix = transform.matrix_including_origin();
-    let visual_viewport = matrix.is_2d_affine().then(|| matrix.extract_2d_affine())?;
-    let zooms_in_or_not = |scale: f32| scale >= 1.0 - SCALE_ROUNDING_OF_RASTER_TO_FRAME;
-    if visual_viewport.b() != 0.0
-        || visual_viewport.c() != 0.0
-        || !zooms_in_or_not(visual_viewport.a())
-        || !zooms_in_or_not(visual_viewport.d())
-        || !visual_viewport.values.iter().all(|value| value.is_finite())
-    {
-        return None;
-    }
-    let raster_to_visual_viewport = 1.0 / raster_scale as f32;
-    let raster_to_frame = visual_viewport.scaled(raster_to_visual_viewport, raster_to_visual_viewport);
+    let visual_viewport = matrix
+        .is_2d_affine()
+        .then(|| matrix.extract_2d_affine())
+        .filter(|visual_viewport| {
+            visual_viewport.b() == 0.0
+                && visual_viewport.c() == 0.0
+                && visual_viewport.a() > 0.0
+                && visual_viewport.d() > 0.0
+                && visual_viewport.values.iter().all(|value| value.is_finite())
+        })
+        .unwrap_or(AffineTransform::identity());
+    let raster_to_layout_viewport = 1.0 / raster_scale as f32;
+    let raster_to_frame = multiply_affine(viewport_to_frame, visual_viewport)
+        .scaled(raster_to_layout_viewport, raster_to_layout_viewport);
     let keeps_size = |scale: f32| (scale - 1.0).abs() <= SCALE_ROUNDING_OF_RASTER_TO_FRAME;
-    let raster_to_frame = if keeps_size(raster_to_frame.a()) && keeps_size(raster_to_frame.d()) {
-        let (x, y) = (raster_to_frame.e().round(), raster_to_frame.f().round());
-        if x == 0.0 && y == 0.0 {
-            return Some(None);
-        }
-        AffineTransform::new(1.0, 0.0, 0.0, 1.0, x, y)
-    } else {
-        raster_to_frame
-    };
-    let viewport = viewport_rect.to_float();
-    let raster_scale = raster_scale as f32;
-    let raster = FloatRect::new(
-        viewport.x * raster_scale,
-        viewport.y * raster_scale,
-        viewport.width * raster_scale,
-        viewport.height * raster_scale,
-    );
-    let shown = raster_to_frame.inverse()?.map_rect(viewport);
-    // A rounding of the transform may move an edge of what the frame shows by this much.
-    let rounding = 0.01;
-    raster
-        .inflated(2.0 * rounding, 2.0 * rounding)
-        .contains_rect(shown)
-        .then_some(Some(raster_to_frame))
+    if !keeps_size(raster_to_frame.a()) || !keeps_size(raster_to_frame.d()) {
+        return Some(raster_to_frame);
+    }
+    let (x, y) = (raster_to_frame.e().round(), raster_to_frame.f().round());
+    (x != 0.0 || y != 0.0).then(|| AffineTransform::new(1.0, 0.0, 0.0, 1.0, x, y))
 }
 
 impl ContextScene {
@@ -300,15 +283,6 @@ impl ContextScene {
         true
     }
 
-    pub fn can_plan_for_frame(&self, layout_viewport: IntRect) -> bool {
-        raster_to_frame_through_visual_viewport(
-            &self.visual_viewport_transform(),
-            self.raster_scale_of_frames(),
-            layout_viewport,
-        )
-        .is_some()
-    }
-
     pub(crate) fn wanted_layer_plan<'a>(
         &self,
         viewport_rect: IntRect,
@@ -316,9 +290,6 @@ impl ContextScene {
     ) -> Option<(Weak<DisplayList>, WantedLayerPlan<'a>)> {
         let list = self.display_list.as_ref()?;
         let tree = self.tree_of_layer_plans.as_ref()?;
-        if viewport_rect.is_empty() || !rect_is_within_coordinate_limit(viewport_rect) {
-            return None;
-        }
         let earlier = self
             .layer_plan
             .as_ref()
@@ -417,22 +388,20 @@ impl ContextScene {
         self.sampled_visual_context_tree.as_ref().unwrap()
     }
 
-    /// A frame that shows the page zoomed or panned rasters the tree of layer plans at a power of two of the layout
-    /// viewport's device pixels and maps the raster through the visual viewport. A visual viewport that rotates,
-    /// skews or shrinks the page is drawn as the tree places it.
-    pub fn raster_of_frame(&mut self, viewport_rect: IntRect) -> RasterOfFrame {
-        let raster_scale = self.raster_scale_of_frames();
-        match raster_to_frame_through_visual_viewport(&self.visual_viewport_transform(), raster_scale, viewport_rect) {
-            Some(raster_to_frame) => RasterOfFrame {
-                visual_context_tree: self.sampled_tree_at_raster_scale(raster_scale),
-                raster_to_frame,
+    /// A frame rasters the tree of layer plans at a power of two of the layout viewport's device pixels, at least as
+    /// many as `viewport_to_frame` places each of them in the frame with, and maps the raster to its pixels through the
+    /// visual viewport and through `viewport_to_frame`.
+    pub fn raster_of_frame(&mut self, viewport_to_frame: AffineTransform) -> RasterOfFrame {
+        let scale_of_viewport_in_frame = viewport_to_frame.a().max(viewport_to_frame.d());
+        let raster_scale = raster_scale_at_rest_for(scale_of_viewport_in_frame).max(self.raster_scale_of_frames());
+        RasterOfFrame {
+            visual_context_tree: self.sampled_tree_at_raster_scale(raster_scale),
+            raster_to_frame: raster_to_frame_through_visual_viewport(
+                &self.visual_viewport_transform(),
                 raster_scale,
-            },
-            None => RasterOfFrame {
-                visual_context_tree: self.visual_context_tree_for_compositing().clone(),
-                raster_to_frame: None,
-                raster_scale: 1,
-            },
+                viewport_to_frame,
+            ),
+            raster_scale,
         }
     }
 
@@ -566,8 +535,8 @@ impl ContextScene {
 
     /// Whether the visual animations need a frame in a viewport of `viewport_size` scrolled as `scroll_state_snapshot`
     /// tells: whether an animation still running at the time they were last sampled changes pixels that frames show,
-    /// as the plan of layers the scene holds tells. Without a plan made for that viewport, or where frames draw without
-    /// the plan, every active animation needs one.
+    /// as the plan of layers the scene holds tells. Without a plan made for that viewport, every active animation needs
+    /// one.
     pub fn visual_animations_need_frame(
         &self,
         scroll_state_snapshot: &ScrollStateSnapshot,
@@ -608,15 +577,14 @@ impl ContextScene {
     }
 
     /// The part of the layout viewport, in its device pixels, that frames within `viewport_rect` show through the
-    /// visual viewport, or none for frames drawn without the plan of layers, as through a visual viewport that rotates,
-    /// skews or shrinks the page.
+    /// visual viewport.
     fn part_of_layout_viewport_frames_show(&self, viewport_rect: IntRect) -> Option<IntRect> {
         let raster_scale = self.raster_scale_of_frames();
         let shown_in_raster = match raster_to_frame_through_visual_viewport(
             &self.visual_viewport_transform(),
             raster_scale,
-            viewport_rect,
-        )? {
+            AffineTransform::identity(),
+        ) {
             Some(raster_to_frame) => raster_to_frame.inverse()?.map_rect(viewport_rect.to_float()),
             None => viewport_rect.to_float(),
         };
@@ -869,14 +837,6 @@ mod tests {
     }
 
     #[test]
-    fn a_zoomed_out_visual_viewport_needs_frames_for_every_active_animation() {
-        let mut scene = scene_with_fading_boxes(&[fading_forever(BOX_BELOW_SCREEN)], true);
-        assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
-        view_through(&mut scene, scale_matrix(0.5, 0.5, 1.0));
-        assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
-    }
-
-    #[test]
     fn a_finite_animation_needs_one_more_frame_after_it_ends() {
         let mut scene = scene_with_fading_boxes(
             &[
@@ -915,7 +875,7 @@ mod tests {
             let advance = scene.advance_visual_animations(MonotonicTime::from_nanoseconds(time_ms * 1_000_000));
             (
                 advance.some_animation_took_another_value,
-                scene.raster_of_frame(VIEWPORT).visual_context_tree,
+                scene.raster_of_frame(AffineTransform::identity()).visual_context_tree,
             )
         };
         let (_, tree_within_first_step) = value_changed_and_tree_of_frame_at(50);

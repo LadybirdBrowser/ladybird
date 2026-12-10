@@ -1,6 +1,8 @@
 <!doctype html>
 <html class="reftest-wait">
 <link rel="match" href="../expected/background-attachment-layer-clips-ref.html">
+<!-- The layer of the scroller antialiases the bottom-left corner of its content box slightly differently. -->
+<meta name="fuzzy" content="maxDifference=0-13;totalPixels=0-3">
 <style>
     html { scrollbar-width: none; }
     body { margin: 0; height: 1400px; }

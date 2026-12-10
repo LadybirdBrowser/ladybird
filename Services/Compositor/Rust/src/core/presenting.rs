@@ -12,7 +12,7 @@ use crate::context_state::ContextState;
 use crate::host::{PendingFrame, PresentScheduling, WebContentClientId};
 use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
-use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment, rect_of_size};
+use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment};
 use crate::raster_host::{FrameHandOff, RasterHost};
 use crate::remote_layers::{RemoteLayer, ResizeNotice};
 use crate::surfaces::painting_surface::PaintingSurface;
@@ -437,7 +437,10 @@ impl CompositorCore {
                         child_presenting.layer_plan_for_frame(scene, viewport, offsets, LayerPlanRequest::PaintByParent)
                     },
                 );
-                (child_state.display_list(), child_state.frame_inputs(now, layer_plan))
+                (
+                    child_state.display_list(),
+                    child_state.frame_inputs(now, layer_plan, child_presenting.viewport_to_frame()),
+                )
             };
             let nested_contexts = ContextsNestedIn {
                 core: self,
@@ -506,7 +509,7 @@ impl CompositorCore {
                 });
             (
                 context.display_list(),
-                context.frame_inputs(now, layer_plan),
+                context.frame_inputs(now, layer_plan, presenting.viewport_to_frame()),
                 context.bound_presentation(),
                 client,
             )
@@ -1432,8 +1435,9 @@ impl CompositorCore {
         let Some(display_list) = context.borrow().display_list() else {
             return false;
         };
-        let viewport = (origin == IntPoint::default()).then(|| rect_of_size(target.size()));
-        let screenshot_inputs = context.borrow_mut().frame_inputs_for_screenshot(now, viewport);
+        let target_size = target.size();
+        let rect_shown = IntRect::new(origin.x, origin.y, target_size.width, target_size.height);
+        let screenshot_inputs = context.borrow_mut().frame_inputs_for_screenshot(now, rect_shown);
         let nested_contexts = ContextsNestedIn {
             core: self,
             parent_context_id: context_id,

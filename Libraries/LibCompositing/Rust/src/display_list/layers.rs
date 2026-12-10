@@ -39,9 +39,9 @@ pub mod planning;
 // a rect offset by such an offset still fits in an `IntRect`.
 const COORDINATE_LIMIT_IN_DEVICE_PIXELS: i32 = 2 * EXTENT_LIMIT_IN_DEVICE_PIXELS as i32;
 
-/// Whether `rect` lies within the coordinate limit that the rects of a stack keep to. The compositor plans layers only
-/// within a viewport that does.
-pub fn rect_is_within_coordinate_limit(rect: IntRect) -> bool {
+/// Whether `rect` lies within the coordinate limit that the rects of a stack keep to. A list in a viewport that does not
+/// is one layer.
+fn rect_is_within_coordinate_limit(rect: IntRect) -> bool {
     let limit = i64::from(COORDINATE_LIMIT_IN_DEVICE_PIXELS);
     let (x, y, width, height) = (
         i64::from(rect.x),
@@ -100,6 +100,7 @@ impl std::fmt::Display for WhyCompositorCannotCompositeEffect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhyListIsOneLayer {
     EmptyViewport,
+    ViewportIsPastCoordinateLimit,
     EmptyDisplayList,
     RootIsolationEffectIsNotPlainGroup,
     CompositedEffectsNestTooDeep,
@@ -107,9 +108,6 @@ pub enum WhyListIsOneLayer {
     /// What an effect that replays into a layer of its own applies to is not one stretch of the list: other content is
     /// painted in between, or a depth sort replays some of it.
     EffectIsEnteredTwice,
-    /// The frame draws the list otherwise than a plan of its layers is made for, as through a raster transform or a
-    /// visual viewport transform the plan does not know.
-    FrameIsNotDrawnAsPlanned,
     /// A frame drawn as the plan was made for shows more tiles than the compositor holds for a frame.
     PlanShowsTooManyTiles,
 }
@@ -118,6 +116,7 @@ impl std::fmt::Display for WhyListIsOneLayer {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             WhyListIsOneLayer::EmptyViewport => "empty viewport",
+            WhyListIsOneLayer::ViewportIsPastCoordinateLimit => "viewport is past the coordinate limit",
             WhyListIsOneLayer::EmptyDisplayList => "empty display list",
             WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup => "root isolation effect is not a plain group",
             WhyListIsOneLayer::CompositedEffectsNestTooDeep => {
@@ -130,7 +129,6 @@ impl std::fmt::Display for WhyListIsOneLayer {
                 "plan exceeds the limit on compositing nodes or run spans"
             }
             WhyListIsOneLayer::EffectIsEnteredTwice => "an effect is entered twice",
-            WhyListIsOneLayer::FrameIsNotDrawnAsPlanned => "frame is not drawn as the plan was made for",
             WhyListIsOneLayer::PlanShowsTooManyTiles => "plan shows more tiles than a frame holds",
         })
     }
