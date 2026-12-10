@@ -2988,8 +2988,12 @@ def write_rust_legacy_factory_function(out: TextIO, context: GenerationContext, 
         let prototype = prototype_from_new_target(vm, new_target, {interface_name})?;
 """
     )
+    what = f"the legacy factory function {name}"
+    # NB: No legacy factory function takes script values, so the steps take a CallContext.
+    if brands_member(interface, [parameter.type for parameter in parameters], what, context):
+        raise UnsupportedByRustBindings(f"{what} takes script values, which the Rust bindings do not brand yet")
     write_argument_count_check(out, name, parameter_list_length(parameters))
-    write_parameter_conversions(out, f"the legacy factory function {name}", parameters, context)
+    write_parameter_conversions(out, what, parameters, context)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
     out.write(
         f"""        let mut cx = CallContext::new(vm, realm);
