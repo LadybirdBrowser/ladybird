@@ -229,6 +229,32 @@ pub(crate) enum RuleWrite {
 }
 
 impl RuleWrite {
+    /// Whether the engine's selectors may ask more than `known` once the engine has applied the write, where they ask
+    /// `known` before it. Only a write that publishes selectors adds to what they ask.
+    pub(crate) fn may_ask_more_of_selectors_than(
+        &self,
+        known: &super::selector_analysis::KnownSelectorAsks<'_>,
+    ) -> bool {
+        let asks_more = |selectors: &BoundSelectors| {
+            !super::selector_analysis::SelectorSummary::of(selectors.selectors.selectors.view(), Some(&selectors.scope))
+                .asks_no_more_than(known)
+        };
+        match self {
+            Self::PublishRules { rules, .. } => rules
+                .iter()
+                .any(|rule| matches!(&rule.kind, CompiledRuleKind::Style { selectors, .. } if asks_more(selectors))),
+            Self::ReplaceSelectors { selectors, .. } => asks_more(selectors),
+            // NB: The selectors of a user agent sheet are summed up where the process published it.
+            Self::AddUserAgentSheet { .. } => true,
+            Self::AddSheet { .. }
+            | Self::BeginSheetRulesReplacement(_)
+            | Self::RemoveRules(_)
+            | Self::RuleDeclarations { .. }
+            | Self::RuleConditions(_)
+            | Self::LayerOrder { .. } => false,
+        }
+    }
+
     pub(crate) fn apply(self, engine: &mut StyleEngine) {
         match self {
             Self::AddSheet { sheet, origin } => {
