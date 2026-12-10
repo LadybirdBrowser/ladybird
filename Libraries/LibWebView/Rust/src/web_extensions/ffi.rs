@@ -1,0 +1,222 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The C ABI through which LibWebView's ExtensionRegistry reaches the crate. Strings cross it as UTF-8 bytes, which
+//! the side that passes them lends for the call.
+
+use std::ffi::c_void;
+
+use crate::ffi_bytes::FfiBytes;
+use crate::rust_panic::abort_on_panic;
+
+use super::registry::{Extension, ExtensionRegistry};
+
+type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
+
+/// An extension that C++ owns, with what it asks for often.
+pub struct FfiExtension {
+    extension: Extension,
+    background_page_url_path: Option<String>,
+}
+
+fn report(ctx: *mut c_void, on_string: OnString, string: &str) {
+    // SAFETY: The caller of the function that reports passes a callback for `ctx`.
+    unsafe { on_string(ctx, FfiBytes::from_slice(string.as_bytes())) };
+}
+
+/// Makes a registry whose extensions keep their UUIDs in the file at the path, or in memory if the path is empty.
+///
+/// # Safety
+/// The arguments must lend their bytes for the call, and `ui_locale` must be UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_create(
+    uuids_path: FfiBytes,
+    ui_locale: FfiBytes,
+) -> *mut ExtensionRegistry {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (uuids_path, ui_locale) = unsafe { (path_of(uuids_path), ui_locale.to_string_lossy()) };
+        let uuids_path = (!uuids_path.as_os_str().is_empty()).then_some(uuids_path.as_path());
+        Box::into_raw(Box::new(ExtensionRegistry::new(uuids_path, &ui_locale)))
+    })
+}
+
+/// # Safety
+/// `registry` must come from `web_extensions_registry_create()`, and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_destroy(registry: *mut ExtensionRegistry) {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes a registry it owns.
+        drop(unsafe { Box::from_raw(registry) });
+    });
+}
+
+/// # Safety
+/// `bytes` must lend the bytes of a path for the call.
+unsafe fn path_of(bytes: FfiBytes) -> std::path::PathBuf {
+    // SAFETY: The caller lends the bytes.
+    let bytes = unsafe { bytes.as_slice() };
+    // NB: A path need not be UTF-8, as on Linux, where any bytes but NUL may name a file.
+    #[cfg(unix)]
+    return std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes)).to_path_buf();
+    #[cfg(not(unix))]
+    return std::path::PathBuf::from(String::from_utf8_lossy(bytes).into_owned());
+}
+
+/// Loads the extension in the directory, which the caller owns from then on. Calls `on_error` and returns null if it
+/// cannot.
+///
+/// # Safety
+/// `registry` must be live, `directory` must lend its bytes for the call, and `on_error` must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_load(
+    registry: &mut ExtensionRegistry,
+    directory: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> *mut FfiExtension {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let directory = unsafe { path_of(directory) };
+        match registry.load(&directory) {
+            Ok(extension) => {
+                let background_page_url_path = extension.background_page_url_path();
+                Box::into_raw(Box::new(FfiExtension {
+                    extension,
+                    background_page_url_path,
+                }))
+            }
+            Err(error) => {
+                report(ctx, on_error, &error.to_string());
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+/// Forgets the UUID of the extension with the ID and the directory that the ID is bound to, which the user asked for.
+/// Calls `on_error` and returns false if it cannot.
+///
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_forget(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        match registry.forget(&id) {
+            Ok(_) => true,
+            Err(error) => {
+                report(ctx, on_error, &error);
+                false
+            }
+        }
+    })
+}
+
+/// # Safety
+/// `extension` must come from `web_extensions_registry_load()`, and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_destroy(extension: *mut FfiExtension) {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes an extension it owns.
+        drop(unsafe { Box::from_raw(extension) });
+    });
+}
+
+/// What C++ keeps of an extension. The strings live as long as the extension does.
+#[repr(C)]
+pub struct FfiExtensionInfo {
+    pub id: FfiBytes,
+    pub uuid: FfiBytes,
+    pub name: FfiBytes,
+    pub version: FfiBytes,
+    pub root: FfiBytes,
+    pub content_security_policy: FfiBytes,
+    /// Why the manifest's own policy is not used, or empty.
+    pub content_security_policy_error: FfiBytes,
+    pub has_background: bool,
+    pub background_page_url_path: FfiBytes,
+    pub background_is_persistent: bool,
+}
+
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension) -> FfiExtensionInfo {
+    abort_on_panic(|| {
+        let bytes = |string: &str| FfiBytes::from_slice(string.as_bytes());
+        let inner = &extension.extension;
+        FfiExtensionInfo {
+            id: bytes(&inner.id),
+            uuid: bytes(&inner.uuid),
+            name: bytes(inner.display_name()),
+            version: bytes(&inner.manifest.version),
+            root: FfiBytes::from_slice(inner.root.as_os_str().as_encoded_bytes()),
+            content_security_policy: bytes(inner.manifest.content_security_policy()),
+            content_security_policy_error: bytes(inner.manifest.content_security_policy_error.as_deref().unwrap_or("")),
+            has_background: extension.background_page_url_path.is_some(),
+            background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
+            background_is_persistent: inner
+                .manifest
+                .background
+                .as_ref()
+                .is_some_and(|background| background.is_persistent()),
+        }
+    })
+}
+
+/// Calls `on_warning` with each warning about the extension's manifest, such as for a permission that is dropped.
+///
+/// # Safety
+/// `extension` must be live, and `on_warning` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_for_each_warning(
+    extension: &FfiExtension,
+    ctx: *mut c_void,
+    on_warning: OnString,
+) {
+    abort_on_panic(|| {
+        for warning in &extension.extension.manifest.warnings {
+            report(ctx, on_warning, warning);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    unsafe extern "C" fn record_error(ctx: *mut c_void, string: FfiBytes) {
+        // SAFETY: The test passes a String for `ctx`, and lends the bytes for the call.
+        unsafe { *(ctx as *mut String) = string.to_string_lossy() };
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_that_is_not_utf8_fails_to_load() {
+        let mut registry = ExtensionRegistry::new(None, "en-US");
+        let mut error = String::new();
+        let directory = b"/nonexistent/\xff\xfe";
+        // SAFETY: The registry is live, the bytes outlive the call, and the callback takes a String.
+        let extension = unsafe {
+            web_extensions_registry_load(
+                &mut registry,
+                FfiBytes::from_slice(directory),
+                &mut error as *mut String as *mut c_void,
+                record_error,
+            )
+        };
+        assert!(extension.is_null());
+        assert!(error.contains("is not a directory"), "{error}");
+    }
+}
