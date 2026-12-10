@@ -9,3 +9,4 @@
 #[cfg(test)]
 mod ffi_test_stubs;
 pub mod manifest;
+pub mod resource_path;
