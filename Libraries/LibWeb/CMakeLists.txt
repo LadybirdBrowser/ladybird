@@ -209,7 +209,6 @@ set(SOURCES
     DOMURL/DOMURL.cpp
     Dump.cpp
     Editing/ClipboardSanitizer.cpp
-    Editing/ClipboardSerializer.cpp
     Editing/EditingHistory.cpp
     Editing/LegacyFontStyle.cpp
     Editing/Internal/Algorithms.cpp
@@ -218,9 +217,6 @@ set(SOURCES
     Editing/TextReplacement.cpp
     Editing/WritingSuggestionController.cpp
     Editing/SpellingMarkers.cpp
-    Editing/StyledMarkupAccumulator.cpp
-    Editing/StyledMarkupSelection.cpp
-    Editing/StyledMarkupSerializer.cpp
     Editing/VisiblePosition.cpp
     EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp

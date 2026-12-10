@@ -620,8 +620,7 @@ pub extern "C" fn render_state_text_has_rendered_text(host: &DocumentHost, prima
 
 /// Whether the DOM text whose layout node is `primary` is on a line: one that holds rendered text of it, or one that a
 /// preserved newline in it ends with nothing on it.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_has_lines(host: &DocumentHost, primary: NodeSlotId) -> bool {
+pub(crate) fn render_state_text_has_lines(host: &DocumentHost, primary: NodeSlotId) -> bool {
     read_arena(host, node_read(), primary, |arena, primary| {
         !InlineCursor::new(&arena.paintable_rows())
             .lines_of_text(primary)
@@ -630,12 +629,7 @@ pub extern "C" fn render_state_text_has_lines(host: &DocumentHost, primary: Node
 }
 
 /// The first and last DOM offsets on lines belonging to this text, including fragmentless preserved breaks.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_text_line_bounds(
-    host: &DocumentHost,
-    primary: NodeSlotId,
-    bounds: &mut FfiVisualLine,
-) -> bool {
+pub(crate) fn render_state_text_line_bounds(host: &DocumentHost, primary: NodeSlotId) -> Option<FfiVisualLine> {
     fn line_bounds(rows: &impl PaintRead, primary: NodeSlotId) -> Option<FfiVisualLine> {
         let lines = InlineCursor::new(rows).lines_of_text(primary);
         Some(FfiVisualLine {
@@ -651,16 +645,11 @@ pub extern "C" fn render_state_text_line_bounds(
             .is_empty()
             .then(|| line_bounds(rows, primary))
     });
-    let result = known.flatten().unwrap_or_else(|| {
+    known.flatten().unwrap_or_else(|| {
         read_arena(host, node_read(), primary, |arena, primary| {
             line_bounds(&arena.paintable_rows(), primary)
         })
-    });
-    if let Some(result) = result {
-        *bounds = result;
-        return true;
-    }
-    false
+    })
 }
 
 /// The caret position at the start of the first line of the DOM text whose layout node is `primary`, or at the end of

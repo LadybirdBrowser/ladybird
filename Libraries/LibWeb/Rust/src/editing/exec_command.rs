@@ -174,7 +174,7 @@ fn is_text_area(control: NodeRef) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
-fn is_mutable(main_thread: &MainThread<'_>, control: NodeRef) -> bool {
+pub(crate) fn is_mutable(main_thread: &MainThread<'_>, control: NodeRef) -> bool {
     if is_text_area(control) {
         return text_area::is_mutable(main_thread, control);
     }

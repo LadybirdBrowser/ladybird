@@ -638,6 +638,18 @@ pub unsafe fn focus(core: &SelectionCore) -> Option<(&NodeCell, u32)> {
         .map(|(node, offset)| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
 }
 
+/// The text the stringifier of a selection whose range is `range` returns, where the range is not collapsed, the
+/// selection is not within a text control, and the layout is up to date.
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+pub unsafe fn stringify_range(range: &RangeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    crate::editing::clipboard::serialize_selection_as_plain_text(&mut main_thread, range)
+}
+
 /// The document of the selection's cell, as the bindings hold it.
 pub fn document_cell(core: &SelectionCore) -> NonNull<c_void> {
     NonNull::from(core.document().cell()).cast()

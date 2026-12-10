@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/ClipboardSerializer.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Page/Page.h>
@@ -67,7 +66,7 @@ bool web_selection_preferred_inline_coordinate(Selection const*, i32* coordinate
 void web_selection_set_preferred_inline_coordinate(Selection*, bool has_coordinate, i32 coordinate);
 
 // Called by Bindings/Rust/src/selection/selection.rs.
-size_t web_selection_stringify(void* document, void* range);
+bool web_selection_stringify_text_control_or_update_layout(void* document, bool range_has_contents, size_t* text);
 void web_selection_modify(Selection* selection, bool move_selection, u8 direction, u8 granularity);
 }
 
@@ -145,19 +144,21 @@ static Optional<Utf16String> form_control_selected_text_for_stringifier(DOM::Doc
     return form_element->selected_text_for_stringifier();
 }
 
-size_t web_selection_stringify(void* document, void* range_pointer)
+bool web_selection_stringify_text_control_or_update_layout(void* document_pointer, bool range_has_contents, size_t* text)
 {
-    auto range = range_from_abi(range_pointer);
+    auto& document = document_from_abi(document_pointer);
 
     // https://w3c.github.io/selection-api/#dom-selection-stringifier
     // If the selection is within a textarea or input element, it must return the
     // selected substring in its value.
-    if (auto form_text = form_control_selected_text_for_stringifier(document_from_abi(document)); form_text.has_value())
-        return form_text.release_value().into_raw();
+    if (auto form_text = form_control_selected_text_for_stringifier(document); form_text.has_value()) {
+        *text = form_text.release_value().into_raw();
+        return true;
+    }
 
-    if (!range || range->collapsed())
-        return Utf16String {}.into_raw();
-    return Editing::serialize_selection_as_plain_text(*range).into_raw();
+    if (range_has_contents)
+        document.update_layout(DOM::UpdateLayoutReason::NavigableSelectedText);
+    return false;
 }
 
 // https://w3c.github.io/selection-api/#dom-selection-modify

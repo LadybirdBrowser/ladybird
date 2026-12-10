@@ -42,7 +42,6 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/ClipboardSerializer.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/TextReplacement.h>
@@ -4571,7 +4570,8 @@ Utf16String LocalNavigable::selected_text() const
     auto range = selection->range();
     if (!range)
         return Utf16String {};
-    return Editing::serialize_range_as_plain_text_for_clipboard(*range);
+    // NB: libweb_rust serializes the range, see Rust/src/editing/clipboard.rs.
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_plain_text_for_clipboard(range.ptr()));
 }
 
 Utf16String LocalNavigable::selected_html_for_clipboard() const
@@ -4585,9 +4585,11 @@ Utf16String LocalNavigable::selected_html_for_clipboard() const
         return {};
 
     auto range = selection->range();
-    if (!range)
+    if (!range || range->collapsed())
         return {};
-    return Editing::serialize_range_as_html_for_clipboard(*range);
+    document->update_layout_if_needed_for_node(range->common_ancestor_container(), DOM::UpdateLayoutReason::NavigableSelectedText);
+    // NB: libweb_rust serializes the range, see Rust/src/editing/clipboard.rs.
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_html_for_clipboard(range.ptr()));
 }
 
 Utf16String LocalNavigable::cut_selected_text() const

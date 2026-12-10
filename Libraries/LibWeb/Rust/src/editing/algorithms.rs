@@ -2928,28 +2928,6 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
     steps(&mut main_thread, node)
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#inline-node
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_inline_node(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_inline_node) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_prohibited_paragraph_child(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, |_, node| is_prohibited_paragraph_child(node)) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#block-node-of
 ///
 /// # Safety

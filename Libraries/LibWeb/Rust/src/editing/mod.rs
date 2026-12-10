@@ -8,6 +8,7 @@
 //! https://w3c.github.io/editing/docs/execCommand/
 
 pub mod algorithms;
+pub(crate) mod clipboard;
 pub(crate) mod command_table;
 pub(crate) mod command_values;
 pub mod commands;
@@ -17,3 +18,4 @@ pub mod formatting;
 pub mod history;
 pub(crate) mod insertion;
 pub(crate) mod replacement;
+pub(crate) mod visible_position;
