@@ -2443,8 +2443,13 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         return EventResult::Handled;
 
     if (!(modifiers & UIEvents::KeyModifier::Mod_Ctrl)) {
-        if (key == UIEvents::KeyCode::Key_Tab)
-            return focus_sequentially(modifiers & UIEvents::KeyModifier::Mod_Shift ? DOM::RustFFI::SequentialFocusDirection::Backward : DOM::RustFFI::SequentialFocusDirection::Forward);
+        if (key == UIEvents::KeyCode::Key_Tab) {
+            auto active_document = m_navigable->active_document();
+            if (!active_document || !active_document->is_fully_active())
+                return EventResult::Dropped;
+            auto direction = modifiers & UIEvents::KeyModifier::Mod_Shift ? DOM::RustFFI::SequentialFocusDirection::Backward : DOM::RustFFI::SequentialFocusDirection::Forward;
+            return DOM::RustFFI::rust_html_navigate_focus_sequentially(active_document.ptr(), direction) ? EventResult::Handled : EventResult::Dropped;
+        }
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#close-requests
@@ -3796,82 +3801,6 @@ EventResult EventHandler::input_event(Utf16FlyString const& event_name, Utf16Fly
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
-EventResult EventHandler::focus_sequentially(DOM::RustFFI::SequentialFocusDirection direction)
-{
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return EventResult::Dropped;
-
-    // 1. Let starting point be the currently focused area of a top-level traversable, if the user requested to move
-    //    focus sequentially from there, or else the top-level traversable itself, if the user instead requested to
-    //    move focus from outside the top-level traversable.
-    // NB: Without a focused element, we start from the navigable, which makes us start at the beginning (or end) of
-    //     the sequential focus navigation order. A navigable starting point is given to the search as its active
-    //     document.
-    GC::Ptr<DOM::Node> starting_point = document;
-    bool starting_point_is_navigable = true;
-    if (auto focused_area = document->focused_area(); focused_area && !is<DOM::Document>(*focused_area)) {
-        starting_point = focused_area;
-        starting_point_is_navigable = false;
-    }
-
-    // 2. If there is a sequential focus navigation starting point defined and it is inside starting point, then let
-    //    starting point be the sequential focus navigation starting point instead.
-    if (auto sequential_starting_point = document->sequential_focus_navigation_starting_point(); sequential_starting_point && &sequential_starting_point->document() == document.ptr()) {
-        if (starting_point_is_navigable || starting_point->is_shadow_including_inclusive_ancestor_of(*sequential_starting_point)) {
-            starting_point = sequential_starting_point;
-            starting_point_is_navigable = false;
-        }
-    }
-
-    // 3. Let direction be "forward" if the user requested the next control, and "backward" if the user requested the
-    //    previous control.
-
-    // 4. Loop: Let selection mechanism be "sequential" if starting point is a navigable or if starting point is in its
-    //    Document's sequential focus navigation order.
-    //    Otherwise, starting point is not in its Document's sequential focus navigation order; let selection mechanism
-    //    be "DOM".
-    auto selection_mechanism = starting_point_is_navigable || DOM::RustFFI::rust_html_is_in_sequential_focus_navigation_order(starting_point.ptr())
-        ? DOM::RustFFI::SelectionMechanism::Sequential
-        : DOM::RustFFI::SelectionMechanism::Dom;
-
-    // 5. Let candidate be the result of running the sequential navigation search algorithm with starting point,
-    //    direction, and selection mechanism.
-    GC::Ptr<DOM::Node> candidate = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_sequential_navigation_search(starting_point.ptr(), starting_point_is_navigable, direction, selection_mechanism));
-
-    auto focus_candidate = [&](DOM::Node& candidate) {
-        DOM::RustFFI::rust_html_run_focusing_steps(&candidate, nullptr, DOM::RustFFI::FocusTrigger::Key, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-        if (direction != DOM::RustFFI::SequentialFocusDirection::Backward)
-            return;
-        if (auto* input = as_if<HTML::HTMLInputElement>(candidate); input && document->focused_area().ptr() == input)
-            input->activate_last_date_time_field();
-    };
-
-    // 6. If candidate is not null, then run the focusing steps for candidate and return.
-    if (candidate) {
-        focus_candidate(*candidate);
-        return EventResult::Handled;
-    }
-
-    // 7. Otherwise, unset the sequential focus navigation starting point.
-    document->move_sequential_focus_navigation_starting_point_to(nullptr);
-
-    // 8. If starting point is a top-level traversable, or a focusable area in the top-level traversable, the user
-    //    agent should transfer focus to its own controls appropriately (if any), honouring direction, and then return.
-    // FIXME: 9. Otherwise, starting point is a focusable area in a child navigable. Set starting point to that child
-    //           navigable's parent and return to the step labeled loop.
-    // NB: We do not move focus to the browser's own controls, and keep focus inside a child navigable. In both cases,
-    //     we restart these steps with the navigable itself as the starting point, which the spec allows a user agent
-    //     without sequentially focusable controls to do.
-    if (starting_point_is_navigable)
-        return EventResult::Dropped;
-    candidate = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_sequential_navigation_search(document.ptr(), true, direction, DOM::RustFFI::SelectionMechanism::Sequential));
-    if (!candidate)
-        return EventResult::Dropped;
-    focus_candidate(*candidate);
-    return EventResult::Handled;
-}
-
 bool EventHandler::fire_click_events(GC::Ref<DOM::Node> node, MouseEventCoordinates const& coordinates, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count)
 {
     bool run_activation_behavior = false;

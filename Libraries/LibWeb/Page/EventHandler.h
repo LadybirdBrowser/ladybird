@@ -37,12 +37,6 @@
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 
-namespace Web::DOM::RustFFI {
-
-enum class SequentialFocusDirection : u8;
-
-}
-
 namespace Web {
 
 struct AsyncScrollOperation {
@@ -212,8 +206,6 @@ private:
     [[nodiscard]] EventResult perform_copy_action();
     [[nodiscard]] EventResult perform_cut_action();
     EventResult insert_pasted_content(Utf16View plain_text, Optional<Utf16View> html);
-
-    EventResult focus_sequentially(DOM::RustFFI::SequentialFocusDirection);
 
     struct MouseEventCoordinates {
         CSSPixelPoint page_offset;

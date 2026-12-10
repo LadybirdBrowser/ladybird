@@ -1796,6 +1796,9 @@ pub enum FocusStep {
     /// traversable, and gives the currently focused area that the focused navigable of the page shows below that
     /// local root.
     FocusedAreaBelowLocalRoot,
+    /// Gives the sequential focus navigation starting point of the node, a document, or null where it has none.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
+    SequentialFocusNavigationStartingPoint,
 }
 
 /// A step that C++ takes for the focus algorithms in Rust that changes state or fires events, see [`focus_action`].
@@ -1844,6 +1847,11 @@ pub enum FocusAction {
     PublishFocusState,
     /// Has the style engine hear that :focus and :focus-visible moved from the node, an element, to the other node.
     InvalidateFocusPseudoClasses,
+    /// Unsets the sequential focus navigation starting point of the node, a document.
+    UnsetSequentialFocusNavigationStartingPoint,
+    /// Activates the last field of the node, an input element showing date and time fields, so that moving the focus
+    /// backward into the element lands on its last field.
+    ActivateLastDateTimeField,
 }
 
 /// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.

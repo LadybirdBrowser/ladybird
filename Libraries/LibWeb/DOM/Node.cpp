@@ -4235,6 +4235,9 @@ public:
             *result = local_root->currently_focused_area_shown_by_focused_navigable().ptr();
             return true;
         }
+        case RustFFI::FocusStep::SequentialFocusNavigationStartingPoint:
+            *result = as<Document>(*node).sequential_focus_navigation_starting_point().ptr();
+            return true;
         }
         VERIFY_NOT_REACHED();
     }
@@ -4340,6 +4343,12 @@ public:
         case RustFFI::FocusAction::InvalidateFocusPseudoClasses:
             CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Focus, node, other);
             CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusVisible, node, other);
+            return;
+        case RustFFI::FocusAction::UnsetSequentialFocusNavigationStartingPoint:
+            as<Document>(*node).move_sequential_focus_navigation_starting_point_to(nullptr);
+            return;
+        case RustFFI::FocusAction::ActivateLastDateTimeField:
+            as<HTML::HTMLInputElement>(*node).activate_last_date_time_field();
             return;
         }
         VERIFY_NOT_REACHED();
