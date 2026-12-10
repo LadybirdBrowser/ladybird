@@ -1,0 +1,17 @@
+Harness status: OK
+
+Found 12 tests
+
+12 Pass
+Pass	Match container in outer tree
+Pass	Match container in the shadow tree for a host child in the host child's tree scope
+Pass	Match <slot> as a container for ::slotted element
+Pass	Match container in outer tree for :host
+Pass	Match ::part's parent in the shadow tree as the container for ::part
+Pass	Match ::slotted as a container for its ::before
+Pass	Match container in outer tree for :host::before
+Pass	Match the ::part as a container for ::before on ::part elements
+Pass	Match container for ::part selector in inner shadow tree for exportparts
+Pass	Match container for slot light tree child fallback
+Pass	Should match parent container inside shadow tree for ::part()
+Pass	A :host::part rule matching a container in the shadow tree
