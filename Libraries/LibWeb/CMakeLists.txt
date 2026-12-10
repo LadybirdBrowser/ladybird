@@ -209,7 +209,6 @@ set(SOURCES
     DOMURL/DOMURL.cpp
     Dump.cpp
     Editing/CommandNames.cpp
-    Editing/Commands.cpp
     Editing/ClipboardSanitizer.cpp
     Editing/ClipboardSerializer.cpp
     Editing/EditingHistory.cpp

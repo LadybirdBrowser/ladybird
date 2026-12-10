@@ -495,10 +495,6 @@ pub struct EditingHooks {
     /// See [`parse_a_css_color`].
     pub parse_a_css_color:
         unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
-    /// See [`css_styling_flag`].
-    pub css_styling_flag: unsafe extern "C" fn(document: RawNodeRef) -> bool,
-    /// See [`default_single_line_container_name`].
-    pub default_single_line_container_name: unsafe extern "C" fn(document: RawNodeRef) -> usize,
     /// See [`author_style_sheet_sets_white_space`].
     pub author_style_sheet_sets_white_space: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`change_selection`].
@@ -4996,34 +4992,6 @@ pub(crate) fn parse_a_css_color(
     }
 }
 
-/// The CSS styling flag of `document`.
-/// https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn css_styling_flag(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).editing.css_styling_flag)(document) }
-}
-
-/// The default single-line container name of `document`.
-/// https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn default_single_line_container_name(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-) -> ak::Utf16FlyString {
-    // SAFETY: The callback is called on the main thread with a live document, and lends a name that the document
-    //         holds, which is retained here.
-    unsafe {
-        ak::Utf16FlyString::from_raw_borrowed((hooks(main_thread).editing.default_single_line_container_name)(
-            document,
-        ))
-    }
-}
-
 /// Whether a style rule in one of the author style sheets of the document of `element` sets its white-space style.
 /// This looks at the rules that match `element`, and not at the cascade, so it also finds rules that are overridden.
 ///
@@ -5050,6 +5018,14 @@ pub enum SelectionChange {
     /// As collapseToEnd() on the selection does.
     /// https://w3c.github.io/selection-api/#dom-selection-collapsetoend
     CollapseToEnd,
+    /// As selectAllChildren() on the selection does, with the node.
+    /// https://w3c.github.io/selection-api/#dom-selection-selectallchildren
+    SelectAllChildren,
+    /// As removeAllRanges() on the selection does.
+    /// https://w3c.github.io/selection-api/#dom-selection-removeallranges
+    RemoveAllRanges,
+    /// As the Select All user action does, which selects the contents of the editing host of the selection.
+    SelectAllOfEditingHost,
 }
 
 /// Changes the selection of `document` as `change` says, with `node` and `offset` where it takes them. The editing

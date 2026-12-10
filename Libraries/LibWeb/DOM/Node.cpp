@@ -5149,8 +5149,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_element_named = Editing::RustEditingHooks::create_element_named,
         .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
         .parse_a_css_color = Editing::RustEditingHooks::parse_a_css_color,
-        .css_styling_flag = Editing::RustEditingHooks::css_styling_flag,
-        .default_single_line_container_name = Editing::RustEditingHooks::default_single_line_container_name,
         .author_style_sheet_sets_white_space = Editing::RustEditingHooks::author_style_sheet_sets_white_space,
         .change_selection = Editing::RustEditingHooks::change_selection,
         .selection_focus_is_downstream = Editing::RustEditingHooks::selection_focus_is_downstream,

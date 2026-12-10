@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/CommandNames.h>
-#include <LibWeb/Editing/Commands.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/VisiblePosition.h>
@@ -40,7 +39,73 @@
 
 namespace Web::DOM {
 
-static bool command_is_enabled(Document&, Utf16FlyString const& command);
+using EditingCommand = RustFFI::EditingCommand;
+
+static bool command_is_enabled(Document&, EditingCommand);
+
+// https://w3c.github.io/editing/docs/execCommand/#properties-of-commands
+static Optional<RustFFI::EditingCommandFacts> find_command(Utf16FlyString const& command)
+{
+    RustFFI::EditingCommandFacts facts;
+    if (!RustFFI::rust_editing_find_command(command.raw_identity(), &facts))
+        return {};
+    return facts;
+}
+
+// https://w3c.github.io/editing/docs/execCommand/#dfn-map-an-edit-command-to-input-type-value
+static Utf16FlyString mapped_value(EditingCommand command)
+{
+    switch (command) {
+    case EditingCommand::BackColor:
+        return "formatBackColor"_utf16_fly_string;
+    case EditingCommand::Bold:
+        return "formatBold"_utf16_fly_string;
+    case EditingCommand::CreateLink:
+        return "insertLink"_utf16_fly_string;
+    case EditingCommand::Delete:
+        return UIEvents::InputTypes::deleteContentBackward;
+    case EditingCommand::FontName:
+        return "formatFontName"_utf16_fly_string;
+    case EditingCommand::ForeColor:
+        return "formatFontColor"_utf16_fly_string;
+    case EditingCommand::ForwardDelete:
+        return UIEvents::InputTypes::deleteContentForward;
+    case EditingCommand::Indent:
+        return "formatIndent"_utf16_fly_string;
+    case EditingCommand::InsertHorizontalRule:
+        return "insertHorizontalRule"_utf16_fly_string;
+    case EditingCommand::InsertLineBreak:
+        return UIEvents::InputTypes::insertLineBreak;
+    case EditingCommand::InsertOrderedList:
+        return "insertOrderedList"_utf16_fly_string;
+    case EditingCommand::InsertParagraph:
+        return UIEvents::InputTypes::insertParagraph;
+    case EditingCommand::InsertText:
+        return UIEvents::InputTypes::insertText;
+    case EditingCommand::InsertUnorderedList:
+        return "insertUnorderedList"_utf16_fly_string;
+    case EditingCommand::JustifyCenter:
+        return "formatJustifyCenter"_utf16_fly_string;
+    case EditingCommand::JustifyFull:
+        return "formatJustifyFull"_utf16_fly_string;
+    case EditingCommand::JustifyLeft:
+        return "formatJustifyLeft"_utf16_fly_string;
+    case EditingCommand::JustifyRight:
+        return "formatJustifyRight"_utf16_fly_string;
+    case EditingCommand::Outdent:
+        return "formatOutdent"_utf16_fly_string;
+    case EditingCommand::Redo:
+        return UIEvents::InputTypes::historyRedo;
+    case EditingCommand::Strikethrough:
+        return "formatStrikeThrough"_utf16_fly_string;
+    case EditingCommand::Superscript:
+        return "formatSuperscript"_utf16_fly_string;
+    case EditingCommand::Undo:
+        return UIEvents::InputTypes::historyUndo;
+    default:
+        return {};
+    }
+}
 
 // INTEROP: The editing commands act on the selection, but when a text control has focus, browsers apply the commands
 //          that make sense for plain text to that text control instead, and disable the other commands.
@@ -54,16 +119,15 @@ static HTML::FormAssociatedTextControlElement* focused_text_control(Document& do
     return as_if<HTML::HTMLTextAreaElement>(*focused_area);
 }
 
-static bool command_applies_to_text_control(Utf16FlyString const& command, HTML::FormAssociatedTextControlElement& control)
+static bool command_applies_to_text_control(EditingCommand command, HTML::FormAssociatedTextControlElement& control)
 {
-    if (command.is_one_of(Editing::CommandNames::insertLineBreak, Editing::CommandNames::insertParagraph))
+    if (first_is_one_of(command, EditingCommand::InsertLineBreak, EditingCommand::InsertParagraph))
         return is<HTML::HTMLTextAreaElement>(control.text_control_to_html_element());
-    return command.is_one_of(Editing::CommandNames::delete_, Editing::CommandNames::forwardDelete,
-        Editing::CommandNames::insertHTML, Editing::CommandNames::insertText, Editing::CommandNames::redo,
-        Editing::CommandNames::selectAll, Editing::CommandNames::undo);
+    return first_is_one_of(command, EditingCommand::Delete, EditingCommand::ForwardDelete, EditingCommand::InsertHTML,
+        EditingCommand::InsertText, EditingCommand::Redo, EditingCommand::SelectAll, EditingCommand::Undo);
 }
 
-static Optional<bool> query_command_enabled_in_text_control(Document& document, Utf16FlyString const& command)
+static Optional<bool> query_command_enabled_in_text_control(Document& document, EditingCommand command)
 {
     auto* control = focused_text_control(document);
     if (!control)
@@ -72,23 +136,22 @@ static Optional<bool> query_command_enabled_in_text_control(Document& document, 
 
     // NB: These commands only change editing state, which only makes sense if the text control is in editable
     //     content.
-    if (command.is_one_of(Editing::CommandNames::defaultParagraphSeparator, Editing::CommandNames::styleWithCSS,
-            Editing::CommandNames::useCSS))
+    if (first_is_one_of(command, EditingCommand::DefaultParagraphSeparator, EditingCommand::StyleWithCSS, EditingCommand::UseCSS))
         return element.is_editable_or_editing_host();
 
     if (!command_applies_to_text_control(command, *control))
         return false;
 
     // NB: Undo and redo use the editing history, which also records the edits in text controls.
-    if (command.is_one_of(Editing::CommandNames::undo, Editing::CommandNames::redo))
+    if (first_is_one_of(command, EditingCommand::Undo, EditingCommand::Redo))
         return {};
 
-    if (command == Editing::CommandNames::selectAll)
+    if (command == EditingCommand::SelectAll)
         return true;
     return as<HTML::FormAssociatedElement>(element).is_mutable();
 }
 
-static bool exec_command_in_text_control(HTML::FormAssociatedTextControlElement& control, Utf16FlyString const& command, Utf16View value)
+static bool exec_command_in_text_control(HTML::FormAssociatedTextControlElement& control, EditingCommand command, Utf16View value)
 {
     // NB: See the note at CursorRevealAfterEdit.
     using CursorRevealAfterEdit = HTML::FormAssociatedTextControlElement::CursorRevealAfterEdit;
@@ -97,24 +160,24 @@ static bool exec_command_in_text_control(HTML::FormAssociatedTextControlElement&
         control.set_cursor_reveal_after_edit(CursorRevealAfterEdit::Immediately);
     };
 
-    if (command == Editing::CommandNames::delete_) {
+    if (command == EditingCommand::Delete) {
         control.handle_delete(UIEvents::InputTypes::deleteContentBackward);
-    } else if (command == Editing::CommandNames::forwardDelete) {
+    } else if (command == EditingCommand::ForwardDelete) {
         control.handle_delete(UIEvents::InputTypes::deleteContentForward);
-    } else if (command == Editing::CommandNames::insertText) {
+    } else if (command == EditingCommand::InsertText) {
         control.handle_insert(UIEvents::InputTypes::insertText, value);
-    } else if (command == Editing::CommandNames::insertHTML) {
+    } else if (command == EditingCommand::InsertHTML) {
         // NB: A text control can only contain text, so insert the text of the HTML. Parse it with a div as the
         //     context element, since a textarea as the context element would parse it as text.
         auto context = MUST(DOM::create_element(control.text_control_to_html_element().document(), HTML::TagNames::div, Namespace::HTML));
         auto fragment = HTML::HTMLParser::parse_html_fragment(context, value);
         auto text = fragment.is_error() ? Utf16String {} : fragment.value()->text_content().value_or({});
         control.handle_insert(UIEvents::InputTypes::insertText, text);
-    } else if (command == Editing::CommandNames::insertLineBreak) {
+    } else if (command == EditingCommand::InsertLineBreak) {
         control.handle_insert(UIEvents::InputTypes::insertLineBreak, u"\n"sv);
-    } else if (command == Editing::CommandNames::insertParagraph) {
+    } else if (command == EditingCommand::InsertParagraph) {
         control.handle_insert(UIEvents::InputTypes::insertParagraph, u"\n"sv);
-    } else if (command == Editing::CommandNames::selectAll) {
+    } else if (command == EditingCommand::SelectAll) {
         control.select_all();
     } else {
         VERIFY_NOT_REACHED();
@@ -207,12 +270,11 @@ WebIDL::ExceptionOr<bool> Document::exec_command(Utf16FlyString const& command, 
     if (auto* control = focused_text_control(*this); control && is_html_document() && !m_inside_exec_command) {
         if (!MUST(query_command_enabled(command)))
             return false;
-        auto command_definition = Editing::find_command_definition(command);
-        if (command_definition.has_value() && command_definition->command != Editing::CommandNames::undo
-            && command_definition->command != Editing::CommandNames::redo
-            && command_applies_to_text_control(command_definition->command, *control)) {
+        auto facts = find_command(command);
+        if (facts.has_value() && !first_is_one_of(facts->command, EditingCommand::Undo, EditingCommand::Redo)
+            && command_applies_to_text_control(facts->command, *control)) {
             TemporaryChange guard_recursion { m_inside_exec_command, true };
-            return exec_command_in_text_control(*control, command_definition->command, value);
+            return exec_command_in_text_control(*control, facts->command, value);
         }
     }
 
@@ -263,8 +325,12 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     // NB: This does not use query_command_enabled(), which reports whether a command is enabled in a focused text
     //     control. The commands below act on the active range, and rely on it being checked here. The clipboard
     //     commands are handled by exec_command().
-    if (is_clipboard_command(command) || !MUST(query_command_supported(command)) || !command_is_enabled(*this, command))
+    if (is_clipboard_command(command))
         return false;
+    auto facts = find_command(command);
+    if (!facts.has_value() || !command_is_enabled(*this, facts->command))
+        return false;
+    auto const editing_command = facts->command;
 
     // 4. If command is not in the Miscellaneous commands section:
     //
@@ -274,14 +340,10 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     //    classified with the miscellaneous events, we'd have to stop firing events for consistency's sake.
     //
     // AD-HOC: The defaultParagraphSeparator command is also in the Miscellaneous commands section
-    auto optional_command = Editing::find_command_definition(command);
-    VERIFY(optional_command.has_value());
-    auto const& command_definition = optional_command.release_value();
+    // NB: The copy, cut and paste commands do not get here, see above.
     GC::Ptr<Node> affected_editing_host;
-    if (!command_definition.command.is_one_of(Editing::CommandNames::copy, Editing::CommandNames::cut,
-            Editing::CommandNames::defaultParagraphSeparator, Editing::CommandNames::paste, Editing::CommandNames::redo,
-            Editing::CommandNames::selectAll, Editing::CommandNames::styleWithCSS, Editing::CommandNames::undo,
-            Editing::CommandNames::useCSS)) {
+    if (!first_is_one_of(editing_command, EditingCommand::DefaultParagraphSeparator, EditingCommand::Redo,
+            EditingCommand::SelectAll, EditingCommand::StyleWithCSS, EditingCommand::Undo, EditingCommand::UseCSS)) {
         // 1. Let affected editing host be the editing host that is an inclusive ancestor of the active range's start
         //    node and end node, and is not the ancestor of any editing host that is an inclusive ancestor of the active
         //    range's start node and end node.
@@ -322,7 +384,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     // https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
     // If a command preserves overrides, then before taking its action, the user agent must record current overrides.
     Optional<Editing::RecordedOverrides> overrides;
-    if (command_definition.preserves_overrides)
+    if (facts->preserves_overrides)
         overrides.emplace(*this);
 
     // INTEROP: Chromium distinguishes pastes that begin inside text from pastes at an element boundary when deciding
@@ -343,7 +405,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     //          lies in collapsed whitespace. Do this before canonicalization so neither the DOM nor the selection
     //          changes. List items and indentation containers still need their structural deletion behavior.
     if (affected_editing_host && range_before_command && range_before_command->collapsed()
-        && command_definition.command.is_one_of(Editing::CommandNames::delete_, Editing::CommandNames::forwardDelete)) {
+        && first_is_one_of(editing_command, EditingCommand::Delete, EditingCommand::ForwardDelete)) {
         auto position = Editing::VisiblePosition::create(*this, range_before_command->start());
         GC::Ptr<DOM::Node> block = DOM::RustFFI::rust_editing_block_node_of_node(&*range_before_command->start_container());
         if (block && block->parent() == affected_editing_host.ptr() && DOM::RustFFI::rust_editing_is_non_list_single_line_container(&*block)) {
@@ -353,10 +415,10 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
             auto* next = block->next_sibling();
             while (next && (DOM::RustFFI::rust_editing_is_invisible_node(&*next) || DOM::RustFFI::rust_editing_is_whitespace_node(&*next)))
                 next = next->next_sibling();
-            if (command_definition.command == Editing::CommandNames::delete_ && !previous
+            if (editing_command == EditingCommand::Delete && !previous
                 && position.is_start_of_containing_block())
                 return true;
-            if (command_definition.command == Editing::CommandNames::forwardDelete && !next
+            if (editing_command == EditingCommand::ForwardDelete && !next
                 && position.is_end_of_containing_block())
                 return true;
         }
@@ -369,14 +431,12 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     // NB: Canonicalize the caret before the command acts and records its starting selection, so that e.g. typing at an
     //     element-level caret inserts into the adjacent content like Chromium does. Inline formatting commands with a
     //     collapsed selection only set overrides, and Chromium does not move the caret for those.
-    bool command_edits_at_caret = command_definition.command.is_one_of(
-        Editing::CommandNames::delete_, Editing::CommandNames::formatBlock, Editing::CommandNames::forwardDelete,
-        Editing::CommandNames::indent, Editing::CommandNames::insertHorizontalRule, Editing::CommandNames::insertHTML,
-        Editing::CommandNames::insertImage, Editing::CommandNames::insertLineBreak,
-        Editing::CommandNames::insertOrderedList, Editing::CommandNames::insertParagraph,
-        Editing::CommandNames::insertText, Editing::CommandNames::insertUnorderedList,
-        Editing::CommandNames::justifyCenter, Editing::CommandNames::justifyFull, Editing::CommandNames::justifyLeft,
-        Editing::CommandNames::justifyRight, Editing::CommandNames::outdent);
+    bool command_edits_at_caret = first_is_one_of(editing_command,
+        EditingCommand::Delete, EditingCommand::FormatBlock, EditingCommand::ForwardDelete, EditingCommand::Indent,
+        EditingCommand::InsertHorizontalRule, EditingCommand::InsertHTML, EditingCommand::InsertImage,
+        EditingCommand::InsertLineBreak, EditingCommand::InsertOrderedList, EditingCommand::InsertParagraph,
+        EditingCommand::InsertText, EditingCommand::InsertUnorderedList, EditingCommand::JustifyCenter,
+        EditingCommand::JustifyFull, EditingCommand::JustifyLeft, EditingCommand::JustifyRight, EditingCommand::Outdent);
     if (affected_editing_host && m_selection && command_edits_at_caret)
         RustFFI::rust_editing_canonicalize_collapsed_selection(this);
 
@@ -388,17 +448,19 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
         // INTEROP: Cut and paste are standalone undo units in Chromium: they never coalesce with typing or deletion
         //          runs, so they categorize as Other even though they run the delete and insertText commands.
         if (!is_cut_or_paste && !deletion_range) {
-            if (command_definition.command.is_one_of(Editing::CommandNames::insertText, Editing::CommandNames::insertLineBreak, Editing::CommandNames::insertParagraph))
+            if (first_is_one_of(editing_command, EditingCommand::InsertText, EditingCommand::InsertLineBreak, EditingCommand::InsertParagraph))
                 category = RustFFI::UndoStepCategory::Insertion;
-            else if (command_definition.command == Editing::CommandNames::delete_)
+            else if (editing_command == EditingCommand::Delete)
                 category = RustFFI::UndoStepCategory::BackwardDeletion;
-            else if (command_definition.command == Editing::CommandNames::forwardDelete)
+            else if (editing_command == EditingCommand::ForwardDelete)
                 category = RustFFI::UndoStepCategory::ForwardDeletion;
         }
         RustFFI::rust_editing_history_begin_recording(this, affected_editing_host.ptr(), category);
     }
+    // NB: The guard is for the early returns below, before the recording is ended explicitly.
+    bool recording_ended = false;
     ScopeGuard end_recording_guard = [&] {
-        if (has_editing_history())
+        if (!recording_ended && has_editing_history())
             RustFFI::rust_editing_history_end_recording(this);
     };
 
@@ -417,10 +479,10 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     auto command_result = [&] {
         TemporaryChange running_action { m_running_editing_command_action, true };
         if (pasted_fragment) {
-            VERIFY(command_definition.command == Editing::CommandNames::insertHTML);
-            return Editing::insert_pasted_fragment(*this, *pasted_fragment);
+            VERIFY(editing_command == EditingCommand::InsertHTML);
+            return RustFFI::rust_editing_insert_pasted_fragment(this, pasted_fragment.ptr());
         }
-        return command_definition.action(*this, value);
+        return RustFFI::rust_editing_command_action(this, editing_command, Utf16String::from_utf16(value).raw_identity());
     }();
 
     // INTEROP: Chromium removes the trailing placeholder line break after pasting into an existing text node. The
@@ -451,7 +513,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     // list.
     // NB: Do this after canonicalizing the caret above, since moving the caret unsets the overrides.
     if (overrides.has_value() && !overrides->is_empty() && m_selection && m_selection->is_collapsed()) {
-        auto is_deletion = command_definition.command.is_one_of(Editing::CommandNames::delete_, Editing::CommandNames::forwardDelete);
+        auto is_deletion = first_is_one_of(editing_command, EditingCommand::Delete, EditingCommand::ForwardDelete);
         overrides->restore(*this, is_deletion ? RustFFI::RestoreOverrides::StatesAndValuesAfterDeletion : RustFFI::RestoreOverrides::StatesAndValues);
     }
 
@@ -459,6 +521,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     //     selection produced by the command itself, not whatever an input event handler changed it to.
     if (has_editing_history())
         RustFFI::rust_editing_history_end_recording(this);
+    recording_ended = true;
 
     // 6. If the previous step returned false, return false.
     if (!command_result)
@@ -478,7 +541,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
         UIEvents::InputEventOptions event_init;
         // INTEROP: When the command runs on behalf of a user cut or paste, the input event carries the user's input
         //          type (deleteByCut or insertFromPaste) rather than the command's mapped value, like other browsers.
-        event_init.input_type = user_input_type.value_or(command_definition.mapped_value);
+        event_init.input_type = user_input_type.value_or(mapped_value(editing_command));
 
         // AD-HOC: For insertText, we do what other browsers do and set data to value. A paste carries null data even
         //         though it runs the insertText command.
@@ -515,33 +578,28 @@ WebIDL::ExceptionOr<bool> Document::query_command_enabled(Utf16FlyString const& 
         return WebIDL::InvalidStateError::create("queryCommandEnabled is only supported on HTML documents"_utf16);
 
     // 2. Return true if command is both supported and enabled, false otherwise.
-    if (!MUST(query_command_supported(command)))
-        return false;
-
     if (is_clipboard_command(command))
         return clipboard_command_is_enabled(*this, command);
+    auto facts = find_command(command);
+    if (!facts.has_value())
+        return false;
 
     // NB: See the INTEROP note at focused_text_control().
-    if (auto command_definition = Editing::find_command_definition(command); command_definition.has_value()) {
-        if (auto enabled = query_command_enabled_in_text_control(*this, command_definition->command); enabled.has_value())
-            return *enabled;
-    }
+    if (auto enabled = query_command_enabled_in_text_control(*this, facts->command); enabled.has_value())
+        return *enabled;
 
-    return command_is_enabled(*this, command);
+    return command_is_enabled(*this, facts->command);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#enabled
-static bool command_is_enabled(Document& document, Utf16FlyString const& command)
+static bool command_is_enabled(Document& document, EditingCommand command)
 {
     // Among commands defined in this specification, those listed in Miscellaneous commands are always enabled, except
     // for the cut command and the paste command.
     // NOTE: cut and paste are actually in the Clipboard commands section
     // INTEROP: Browsers do not enable these commands if the active range's start node is neither editable nor an
     //          editing host.
-    if (command.is_one_of_ignoring_ascii_case(
-            Editing::CommandNames::defaultParagraphSeparator,
-            Editing::CommandNames::styleWithCSS,
-            Editing::CommandNames::useCSS)) {
+    if (first_is_one_of(command, EditingCommand::DefaultParagraphSeparator, EditingCommand::StyleWithCSS, EditingCommand::UseCSS)) {
         auto active_range = Editing::active_range(document);
         return !active_range || active_range->start_container()->is_editable_or_editing_host();
     }
@@ -549,13 +607,13 @@ static bool command_is_enabled(Document& document, Utf16FlyString const& command
     // INTEROP: The spec lists undo and redo among the always-enabled miscellaneous commands, but in Chromium
     //          queryCommandEnabled("undo") is true only when there is a step to undo, and execCommand("undo") on an
     //          empty history returns false. Redo behaves symmetrically.
-    if (command.equals_ignoring_ascii_case(Editing::CommandNames::undo))
+    if (command == EditingCommand::Undo)
         return RustFFI::rust_editing_history_has_step(&document, RustFFI::HistoryAction::Undo);
-    if (command.equals_ignoring_ascii_case(Editing::CommandNames::redo))
+    if (command == EditingCommand::Redo)
         return RustFFI::rust_editing_history_has_step(&document, RustFFI::HistoryAction::Redo);
 
     // AD-HOC: selectAll requires a selection object to exist.
-    if (command.equals_ignoring_ascii_case(Editing::CommandNames::selectAll))
+    if (command == EditingCommand::SelectAll)
         return document.get_selection() != nullptr;
 
     // The other commands defined here are enabled if the active range is not null,
@@ -595,32 +653,32 @@ static bool command_is_enabled(Document& document, Utf16FlyString const& command
     //       the spec is that certain commands must not be enabled if the editing host is in the plaintext-only state.
     if (auto const* html_element = as_if<HTML::HTMLElement>(inclusive_ancestor_editing_host.ptr()); html_element
         && html_element->content_editable_state() == HTML::ContentEditableState::PlaintextOnly
-        && command.is_one_of_ignoring_ascii_case(
-            Editing::CommandNames::backColor,
-            Editing::CommandNames::bold,
-            Editing::CommandNames::createLink,
-            Editing::CommandNames::fontName,
-            Editing::CommandNames::fontSize,
-            Editing::CommandNames::foreColor,
-            Editing::CommandNames::formatBlock, // AD-HOC: https://github.com/w3c/editing/issues/478
-            Editing::CommandNames::hiliteColor,
-            Editing::CommandNames::indent,
-            Editing::CommandNames::insertHorizontalRule,
-            Editing::CommandNames::insertImage,
-            Editing::CommandNames::insertOrderedList,
-            Editing::CommandNames::insertUnorderedList,
-            Editing::CommandNames::italic,
-            Editing::CommandNames::justifyCenter,
-            Editing::CommandNames::justifyFull,
-            Editing::CommandNames::justifyLeft,
-            Editing::CommandNames::justifyRight,
-            Editing::CommandNames::outdent,
-            Editing::CommandNames::removeFormat,
-            Editing::CommandNames::strikethrough,
-            Editing::CommandNames::subscript,
-            Editing::CommandNames::superscript,
-            Editing::CommandNames::underline,
-            Editing::CommandNames::unlink))
+        && first_is_one_of(command,
+            EditingCommand::BackColor,
+            EditingCommand::Bold,
+            EditingCommand::CreateLink,
+            EditingCommand::FontName,
+            EditingCommand::FontSize,
+            EditingCommand::ForeColor,
+            EditingCommand::FormatBlock, // AD-HOC: https://github.com/w3c/editing/issues/478
+            EditingCommand::HiliteColor,
+            EditingCommand::Indent,
+            EditingCommand::InsertHorizontalRule,
+            EditingCommand::InsertImage,
+            EditingCommand::InsertOrderedList,
+            EditingCommand::InsertUnorderedList,
+            EditingCommand::Italic,
+            EditingCommand::JustifyCenter,
+            EditingCommand::JustifyFull,
+            EditingCommand::JustifyLeft,
+            EditingCommand::JustifyRight,
+            EditingCommand::Outdent,
+            EditingCommand::RemoveFormat,
+            EditingCommand::Strikethrough,
+            EditingCommand::Subscript,
+            EditingCommand::Superscript,
+            EditingCommand::Underline,
+            EditingCommand::Unlink))
         return false;
 
     return true;
@@ -634,18 +692,12 @@ WebIDL::ExceptionOr<bool> Document::query_command_indeterm(Utf16FlyString const&
         return WebIDL::InvalidStateError::create("queryCommandIndeterm is only supported on HTML documents"_utf16);
 
     // 1. If command is not supported or has no indeterminacy, return false.
-    auto optional_command = Editing::find_command_definition(command);
-    if (!optional_command.has_value())
+    auto facts = find_command(command);
+    if (!facts.has_value())
         return false;
-    auto const& command_definition = optional_command.value();
-
-    // NB: If a command has inline command activated values defined but nothing else defines when it is indeterminate,
-    //     Rust finds whether it is.
-    if (!command_definition.indeterminate)
-        return DOM::RustFFI::rust_editing_inline_command_indeterminate(this, command_definition.command.raw_identity());
 
     // 2. Return true if command is indeterminate, otherwise false.
-    return command_definition.indeterminate(*this);
+    return RustFFI::rust_editing_command_indeterminate(this, facts->command);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
@@ -656,19 +708,15 @@ WebIDL::ExceptionOr<bool> Document::query_command_state(Utf16FlyString const& co
         return WebIDL::InvalidStateError::create("queryCommandState is only supported on HTML documents"_utf16);
 
     // 1. If command is not supported or has no state, return false.
-    auto optional_command = Editing::find_command_definition(command);
-    if (!optional_command.has_value())
+    auto facts = find_command(command);
+    if (!facts.has_value())
         return false;
-    auto const& command_definition = optional_command.release_value();
 
     // 2. If the state override for command is set, return it.
-    // NB: Only the inline formatting commands have state overrides, and their state is that of their inline command
-    //     activated values, which Rust has, as it has their overrides.
-    if (!command_definition.state)
-        return DOM::RustFFI::rust_editing_inline_command_state(this, command_definition.command.raw_identity());
-
     // 3. Return true if command's state is true, otherwise false.
-    return command_definition.state(*this);
+    // NB: Only the inline formatting commands have state overrides, which Rust has, so their state takes them into
+    //     account.
+    return RustFFI::rust_editing_command_state(this, facts->command);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#querycommandsupported()
@@ -681,7 +729,7 @@ WebIDL::ExceptionOr<bool> Document::query_command_supported(Utf16FlyString const
     // When the queryCommandSupported(command) method on the Document interface is invoked, the user agent must return
     // true if command is supported and available within the current script on the current site, and false otherwise.
     // NB: The copy and cut commands are defined by the clipboard API, and execCommand() triggers their actions.
-    return Editing::find_command_definition(command).has_value() || is_clipboard_command(command);
+    return find_command(command).has_value() || is_clipboard_command(command);
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
@@ -692,11 +740,9 @@ WebIDL::ExceptionOr<Utf16String> Document::query_command_value(Utf16FlyString co
         return WebIDL::InvalidStateError::create("queryCommandValue is only supported on HTML documents"_utf16);
 
     // 1. If command is not supported or has no value, return the empty string.
-    auto optional_command = Editing::find_command_definition(command);
-    if (!optional_command.has_value())
-        return Utf16String {};
-    auto const& command_definition = optional_command.release_value();
-    if (!command_definition.value)
+    // NB: A command without a value has the empty string as its value.
+    auto facts = find_command(command);
+    if (!facts.has_value())
         return Utf16String {};
 
     // 2. If command is "fontSize" and its value override is set, convert the value override to an
@@ -706,7 +752,7 @@ WebIDL::ExceptionOr<Utf16String> Document::query_command_value(Utf16FlyString co
     //     account.
 
     // 4. Return command's value.
-    return command_definition.value(*this);
+    return Utf16String::adopt_raw(RustFFI::rust_editing_command_value(this, facts->command));
 }
 
 }

@@ -24,8 +24,6 @@ struct RustEditingHooks {
     static DOM::Node* create_element_named(DOM::Node* document, size_t local_name, DOM::RustFFI::ElementCreation);
     static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);
-    static bool css_styling_flag(DOM::Node* document);
-    static size_t default_single_line_container_name(DOM::Node* document);
     static bool author_style_sheet_sets_white_space(DOM::Node* element);
     static void change_selection(DOM::Node* document, DOM::RustFFI::SelectionChange, DOM::Node* node, u32 offset);
     static bool selection_focus_is_downstream(DOM::Node* document);

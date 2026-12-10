@@ -22,6 +22,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/Selection/SelectionModifier.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWeb/UIEvents/InputTypes.h>
@@ -137,16 +138,6 @@ bool RustEditingHooks::parse_a_css_color(size_t value, DOM::Node* context, u32* 
     return true;
 }
 
-bool RustEditingHooks::css_styling_flag(DOM::Node* document)
-{
-    return as<DOM::Document>(*document).css_styling_flag();
-}
-
-size_t RustEditingHooks::default_single_line_container_name(DOM::Node* document)
-{
-    return as<DOM::Document>(*document).default_single_line_container_name().raw_identity();
-}
-
 // NB: This looks at the rules that match element, and not at the cascade, so it also finds rules that are overridden.
 bool RustEditingHooks::author_style_sheet_sets_white_space(DOM::Node* node)
 {
@@ -192,6 +183,15 @@ void RustEditingHooks::change_selection(DOM::Node* document, DOM::RustFFI::Selec
         return;
     case DOM::RustFFI::SelectionChange::CollapseToEnd:
         MUST(selection->collapse_to_end());
+        return;
+    case DOM::RustFFI::SelectionChange::SelectAllChildren:
+        MUST(selection->select_all_children(*node));
+        return;
+    case DOM::RustFFI::SelectionChange::RemoveAllRanges:
+        selection->remove_all_ranges();
+        return;
+    case DOM::RustFFI::SelectionChange::SelectAllOfEditingHost:
+        ::Web::Selection::SelectionModifier(*selection).select_all();
         return;
     }
     VERIFY_NOT_REACHED();

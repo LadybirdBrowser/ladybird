@@ -11,8 +11,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Editing/CommandNames.h>
-#include <LibWeb/Editing/Commands.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 
@@ -50,69 +48,6 @@ void RecordedOverrides::restore(DOM::Document& document, DOM::RustFFI::RestoreOv
     if (count == 0)
         return;
     DOM::RustFFI::rust_editing_restore_overrides(&document, restore, entries.data(), count);
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#formattable-block-name
-Optional<Utf16FlyString const&> formattable_block_name_from_utf16(Utf16View local_name)
-{
-    // A formattable block name is "address", "dd", "div", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "p", or "pre".
-    if (local_name == "address"sv)
-        return HTML::TagNames::address;
-    if (local_name == "dd"sv)
-        return HTML::TagNames::dd;
-    if (local_name == "div"sv)
-        return HTML::TagNames::div;
-    if (local_name == "dt"sv)
-        return HTML::TagNames::dt;
-    if (local_name == "h1"sv)
-        return HTML::TagNames::h1;
-    if (local_name == "h2"sv)
-        return HTML::TagNames::h2;
-    if (local_name == "h3"sv)
-        return HTML::TagNames::h3;
-    if (local_name == "h4"sv)
-        return HTML::TagNames::h4;
-    if (local_name == "h5"sv)
-        return HTML::TagNames::h5;
-    if (local_name == "h6"sv)
-        return HTML::TagNames::h6;
-    if (local_name == "p"sv)
-        return HTML::TagNames::p;
-    if (local_name == "pre"sv)
-        return HTML::TagNames::pre;
-
-    // NB: See the INTEROP note at DOM::RustFFI::rust_editing_local_name_is(.raw_identity(), DOM::RustFFI::LocalNameQuestion::IsFormattableBlockName).
-    for (auto const* name : { &HTML::TagNames::article, &HTML::TagNames::aside, &HTML::TagNames::blockquote,
-             &HTML::TagNames::footer, &HTML::TagNames::header, &HTML::TagNames::hgroup, &HTML::TagNames::main,
-             &HTML::TagNames::nav, &HTML::TagNames::section }) {
-        if (local_name == name->view())
-            return *name;
-    }
-    return {};
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#record-the-values
-RecordedNodeValues record_the_values_of_nodes(Vector<GC::Ref<DOM::Node>> const& node_list)
-{
-    RecordedNodeValues recorded;
-    recorded.nodes.extend(node_list);
-    Vector<size_t> values;
-    values.resize(node_list.size() * 9);
-    DOM::RustFFI::rust_editing_record_the_values_of_nodes(node_list.data(), node_list.size(), values.data());
-    recorded.values.ensure_capacity(values.size());
-    for (auto value : values)
-        recorded.values.unchecked_append(value ? Utf16String::adopt_raw(value) : Optional<Utf16String> {});
-    return recorded;
-}
-
-// https://w3c.github.io/editing/docs/execCommand/#restore-the-values
-void restore_the_values_of_nodes(RecordedNodeValues const& recorded)
-{
-    Vector<size_t> values;
-    values.ensure_capacity(recorded.values.size());
-    for (auto const& value : recorded.values)
-        values.unchecked_append(value.has_value() ? value->raw_identity() : 0);
-    DOM::RustFFI::rust_editing_restore_the_values_of_nodes(recorded.nodes.data(), recorded.nodes.size(), values.data());
 }
 
 void for_each_node_effectively_contained_in_range(GC::Ptr<DOM::Range> range, DOM::RustFFI::EffectivelyContainedFilter filter, Function<TraversalDecision(GC::Ref<DOM::Node>)> callback)

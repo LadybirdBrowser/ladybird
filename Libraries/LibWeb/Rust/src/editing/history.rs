@@ -1911,20 +1911,10 @@ pub unsafe extern "C" fn rust_editing_history_has_step(document: &NodeCell, acti
     }
 }
 
-/// Undoes or redoes the next step of the editing history of `document`, as execCommand("undo") and execCommand("redo")
-/// do, and answers whether there was one.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_apply(document: &NodeCell, action: HistoryAction) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            history_of(&document).is_some_and(|history| history.apply(main_thread, document, action))
-        })
-    }
+/// Undoes or redoes the most recent step of the editing history of `document`, as the undo and the redo commands do,
+/// and answers whether there was one.
+pub(crate) fn apply_history_action(main_thread: &mut MainThread<'_>, document: NodeRef, action: HistoryAction) -> bool {
+    history_of(&document).is_some_and(|history| history.apply(main_thread, document, action))
 }
 
 /// The user-initiated (keyboard shortcut) entry point for undo and redo. Unlike execCommand(), this dispatches a

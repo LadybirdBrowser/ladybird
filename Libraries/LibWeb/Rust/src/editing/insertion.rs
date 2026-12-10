@@ -33,8 +33,8 @@ use crate::editing::algorithms::{
     split_the_parent_of_nodes,
 };
 use crate::editing::commands::{
-    canonicalize_collapsed_selection_for_editing, record_current_overrides, restore_overrides_that_add_formatting,
-    restore_states_and_values, unset_link_overrides_of,
+    canonicalize_collapsed_selection_for_editing, default_single_line_container_name, record_current_overrides,
+    restore_overrides_that_add_formatting, restore_states_and_values, unset_link_overrides_of,
 };
 use crate::editing::deletion::{
     DeletionDirection, active_range_points, delete_the_selection, white_space_is_from_default_style,
@@ -418,7 +418,7 @@ fn insert_paragraph_steps(
     let container_is_editable_in_same_editing_host =
         is_editable(main_thread, container) && is_in_same_editing_host(main_thread, container, node);
     let container_display = resolved_display(main_thread, container);
-    let default_name = hooks::default_single_line_container_name(main_thread, document);
+    let default_name = default_single_line_container_name(document);
 
     // INTEROP: Browsers treat a single-line container that is inline-level like a span when its parent cannot contain
     //          the default single-line container. They insert a line break in it instead of splitting it.
@@ -688,7 +688,7 @@ fn split_the_paragraph(
             // 18. If the local name of container is "h1", "h2", "h3", "h4", "h5", or "h6", and end of line is true, let
             //     new container name be the default single-line container name.
             if end_of_line && is_heading(name.as_units()) {
-                hooks::default_single_line_container_name(main_thread, document)
+                default_single_line_container_name(document)
             }
             // 19. Otherwise, if the local name of container is "dt" and end of line is true, let new container name be
             //     "dd".

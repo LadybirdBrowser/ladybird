@@ -2928,16 +2928,6 @@ unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, 
     steps(&mut main_thread, node)
 }
 
-/// The local name that C++ passes as the raw word of a string.
-///
-/// # Safety
-///
-/// `raw` must be the raw word of a live string.
-unsafe fn name_of_raw(raw: usize) -> ak::Utf16FlyString {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { ak::Utf16FlyString::from_raw_borrowed(raw) }
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#block-node
 ///
 /// # Safety
@@ -2958,17 +2948,6 @@ pub unsafe extern "C" fn rust_editing_is_block_node(node: &NodeCell) -> bool {
 pub unsafe extern "C" fn rust_editing_is_inline_node(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe { with_node(node, is_inline_node) }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#visible
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_visible_node(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, is_visible_node) }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#invisible
@@ -3048,17 +3027,6 @@ pub unsafe extern "C" fn rust_editing_is_non_list_single_line_container(node: &N
     unsafe { with_node(node, |_, node| is_non_list_single_line_container(node)) }
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#single-line-container
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_single_line_container(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(node, |_, node| is_single_line_container(node)) }
-}
-
 /// Whether `node` is atomic content, whose descendants take no part in editing.
 ///
 /// # Safety
@@ -3085,92 +3053,6 @@ pub unsafe extern "C" fn rust_editing_block_node_of_node(node: &NodeCell) -> *mu
             })
         })
     }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#in-the-same-editing-host
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_in_same_editing_host(node_a: &NodeCell, node_b: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node_a, |main_thread, node_a| {
-            // SAFETY: The node is live.
-            let node_b = NodeRef::from_cell(node_b, main_thread);
-            is_in_same_editing_host(main_thread, node_a, node_b)
-        })
-    }
-}
-
-/// A question about a local name that C++ asks.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LocalNameQuestion {
-    /// https://w3c.github.io/editing/docs/execCommand/#formattable-block-name
-    IsFormattableBlockName,
-    /// A name that browsers also take as a formattable block name.
-    IsAdditionalFormattableBlockName,
-    /// https://w3c.github.io/editing/docs/execCommand/#prohibited-paragraph-child-name
-    IsProhibitedParagraphChildName,
-    /// Whether the name is that of a heading, h1 to h6.
-    IsHeading,
-}
-
-/// The answer to `question` about the local name that C++ passes as the raw word `raw_name` of a string.
-///
-/// # Safety
-///
-/// `raw_name` must be the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_local_name_is(raw_name: usize, question: LocalNameQuestion) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { name_of_raw(raw_name) };
-    let name = name.as_units();
-    match question {
-        LocalNameQuestion::IsFormattableBlockName => is_formattable_block_name(name),
-        LocalNameQuestion::IsAdditionalFormattableBlockName => is_additional_formattable_block_name(name),
-        LocalNameQuestion::IsProhibitedParagraphChildName => is_prohibited_paragraph_child_name(name),
-        LocalNameQuestion::IsHeading => is_heading(name),
-    }
-}
-
-/// Whether the child, a node or else the local name that C++ passes as the raw word `child_name` of a string, is an
-/// allowed child of the parent, a node or else the local name `parent_name`.
-/// https://w3c.github.io/editing/docs/execCommand/#allowed-child
-///
-/// # Safety
-///
-/// Each node must be null or live, each name must be the raw word of a live string where its node is null, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_is_allowed_child_of_node(
-    child_node: *const NodeCell,
-    child_name: usize,
-    parent_node: *const NodeCell,
-    parent_name: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let child_name = (child_node.is_null()).then(|| unsafe { name_of_raw(child_name) });
-    // SAFETY: Guaranteed by the caller.
-    let parent_name = (parent_node.is_null()).then(|| unsafe { name_of_raw(parent_name) });
-    fn as_node_or_name<'a>(
-        main_thread: &MainThread<'_>,
-        node: *const NodeCell,
-        name: Option<&'a ak::Utf16FlyString>,
-    ) -> NodeOrName<'a> {
-        match name {
-            Some(name) => NodeOrName::Name(name.as_units()),
-            // SAFETY: The node is live where it is not null.
-            None => NodeOrName::Node(unsafe { NodeRef::from_cell(&*node, main_thread) }),
-        }
-    }
-    let child = as_node_or_name(&main_thread, child_node, child_name.as_ref());
-    let parent = as_node_or_name(&main_thread, parent_node, parent_name.as_ref());
-    is_allowed_child_of_node(&main_thread, child, parent)
 }
 
 /// A boundary point as C++ receives it. It holds a GC::Ptr, so it crosses to C++ only by pointer.
@@ -3207,22 +3089,6 @@ pub unsafe extern "C" fn rust_editing_end_boundary_of_node(node: &NodeCell, out:
 /// A new range of the boundary points `start` and `end`, which C++ allocates.
 fn create_range(main_thread: &mut MainThread<'_>, start: BoundaryPoint, end: BoundaryPoint) -> NonNull<RangeCell> {
     hooks::create_range(main_thread, start.0, start.1, end.0, end.1)
-}
-
-/// A new range, which block-extends the range.
-/// https://w3c.github.io/editing/docs/execCommand/#block-extend
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_block_extend_a_range(range: &RangeCell) -> NonNull<RangeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let (start, end) = range_boundary_points(&main_thread, range);
-    let (start, end) = ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1));
-    let (start, end) = block_extend_a_range(&mut main_thread, start, end);
-    create_range(&mut main_thread, start, end)
 }
 
 /// The start and the end of a paragraph, as C++ receives them, only by pointer.
@@ -3411,42 +3277,4 @@ pub unsafe extern "C" fn rust_editing_unwrap_node_preserving_ranges(node: &NodeC
             unwrap_node_preserving_ranges(main_thread, active_range, node);
         });
     }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#preserving-its-descendants
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_remove_node_preserving_its_descendants(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(node, |main_thread, node| {
-            let active_range = active_range(main_thread, node.document());
-            remove_node_preserving_its_descendants(main_thread, active_range, node);
-        });
-    }
-}
-
-/// https://w3c.github.io/editing/docs/execCommand/#split-the-parent
-///
-/// # Safety
-///
-/// `nodes` must point to `count` live nodes, at least one, the first of which has a parent, and the call must be made
-/// on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_split_the_parent_of_nodes(nodes: *const NodeRef, count: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let nodes = unsafe { ak::slice_from_raw_parts(nodes, count) };
-    with_rooted_nodes(&mut main_thread, |main_thread, node_list| {
-        node_list.reserve(nodes.len());
-        for &node in nodes {
-            node_list.push(node);
-        }
-        let active_range = active_range(main_thread, node_list.get(0).document());
-        split_the_parent_of_nodes(main_thread, active_range, node_list.as_slice());
-    });
 }

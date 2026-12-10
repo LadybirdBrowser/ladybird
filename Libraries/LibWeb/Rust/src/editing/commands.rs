@@ -15,6 +15,7 @@ use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editi
 use crate::dom::hooks::{self, ElementCreation, SelectionChange};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, StartOrEnd, range_boundary_points};
 use crate::dom::rooted_nodes::with_rooted_nodes;
@@ -35,9 +36,7 @@ use crate::editing::formatting::{
     set_the_selections_value,
 };
 use crate::editing::history;
-use crate::editing::insertion::{
-    InsertedHtml, insert_html, insert_linebreak_action, insert_paragraph_action, insert_text_action,
-};
+use crate::editing::insertion::{InsertedHtml, insert_html};
 use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negative_integer};
 use crate::selection::caret_navigation::canonical_location_for_editing;
 use crate::stage::MainThread;
@@ -825,6 +824,23 @@ pub(crate) fn unset_link_overrides_of(document: NodeRef, overrides: &mut Vec<Rec
     });
 }
 
+/// The default single-line container name of `document`.
+/// https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
+pub(crate) fn default_single_line_container_name(document: NodeRef) -> ak::Utf16FlyString {
+    let is_p = document
+        .document_core()
+        .has_editing_flag(DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P);
+    ak::Utf16FlyString::from_utf8(if is_p { "p" } else { "div" })
+}
+
+/// The CSS styling flag of `document`.
+/// https://w3c.github.io/editing/docs/execCommand/#css-styling-flag
+pub(crate) fn css_styling_flag(document: NodeRef) -> bool {
+    document
+        .document_core()
+        .has_editing_flag(DOCUMENT_EDITING_CSS_STYLING_FLAG)
+}
+
 /// How C++ hands a recorded override over: the command, as the index of its name in `Command`, whether it is a state
 /// or a value, and the state, or the raw word of the value.
 #[repr(C)]
@@ -861,17 +877,6 @@ fn command_index(command: Command) -> u8 {
         .iter()
         .position(|&candidate| candidate == command)
         .expect("every command is in the list") as u8
-}
-
-/// The command that C++ names by the raw word `raw_command` of a string, if it is an inline formatting command.
-///
-/// # Safety
-///
-/// `raw_command` must be the raw word of a live string.
-unsafe fn command_of_raw(raw_command: usize) -> Option<Command> {
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { ak::Utf16FlyString::from_raw_borrowed(raw_command) };
-    Command::from_name(name.as_units())
 }
 
 /// Runs `steps` with the main thread token and the node `node` is.
@@ -989,101 +994,6 @@ pub unsafe extern "C" fn rust_editing_restore_overrides(
     }
 }
 
-/// Takes the action for the inline formatting command that C++ names by the raw word `raw_command` of a string, with
-/// the value whose raw word is `raw_value`, and answers what it returns.
-/// https://w3c.github.io/editing/docs/execCommand/#take-the-action
-///
-/// # Safety
-///
-/// The document must be live, `raw_command` and `raw_value` must be the raw words of live strings, the command must be
-/// an inline formatting command, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_inline_command_action(
-    document: &NodeCell,
-    raw_command: usize,
-    raw_value: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (command, value) = unsafe {
-        (
-            command_of_raw(raw_command).expect("the command is an inline formatting command"),
-            ak::Utf16String::from_raw_borrowed(raw_value),
-        )
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            take_the_action_for_command(main_thread, document, command, &value)
-        })
-    }
-}
-
-/// What queryCommandState() returns for the command that C++ names by the raw word `raw_command` of a string, where it
-/// has no state of its own: false, but for an inline formatting command, whose state override or inline command
-/// activated values define its state.
-/// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
-///
-/// # Safety
-///
-/// The document must be live, `raw_command` must be the raw word of a live string, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_inline_command_state(document: &NodeCell, raw_command: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let Some(command) = (unsafe { command_of_raw(raw_command) }) else {
-        return false;
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            query_command_state(main_thread, document, command)
-        })
-    }
-}
-
-/// What queryCommandIndeterm() returns for the command that C++ names by the raw word `raw_command` of a string, where
-/// it has no indeterminacy of its own: false, but for an inline formatting command.
-/// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
-///
-/// # Safety
-///
-/// The document must be live, `raw_command` must be the raw word of a live string, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_inline_command_indeterminate(document: &NodeCell, raw_command: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let Some(command) = (unsafe { command_of_raw(raw_command) }) else {
-        return false;
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            query_command_indeterm(main_thread, document, command)
-        })
-    }
-}
-
-/// What queryCommandValue() returns for the inline formatting command that C++ names by the raw word `raw_command` of a
-/// string, as the raw word of a new string, which C++ adopts.
-/// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
-///
-/// # Safety
-///
-/// The document must be live, `raw_command` must be the raw word of a live string, the command must be an inline
-/// formatting command, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_inline_command_value(document: &NodeCell, raw_command: usize) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let command = unsafe { command_of_raw(raw_command) }.expect("the command is an inline formatting command");
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            query_command_value(main_thread, document, command)
-        })
-    }
-    .into_raw()
-}
-
 /// Unsets the state override and the value override of the document for every command.
 /// https://w3c.github.io/editing/docs/execCommand/#state-override
 ///
@@ -1157,7 +1067,7 @@ fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, name
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-inserthorizontalrule-command
-fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     // 1. Let start node, start offset, end node, and end offset be the active range's start and end nodes and offsets.
     let Some(range) = active_range(main_thread, document) else {
         return false;
@@ -1242,7 +1152,11 @@ fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, document: Nod
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-insertimage-command
-fn insert_image_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
+pub(crate) fn insert_image_action(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    value: &ak::Utf16String,
+) -> bool {
     // 1. If value is the empty string, return false.
     if value.as_units().is_empty() {
         return false;
@@ -1356,7 +1270,7 @@ fn insert_image_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-removeformat-command
-fn remove_format_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn remove_format_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     with_rooted_nodes(main_thread, |main_thread, elements_to_remove| {
         // 1. Let elements to remove be a list of every removeFormat candidate effectively contained in the active
         //    range.
@@ -1469,48 +1383,6 @@ fn remove_format_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> 
 
     // 8. Return true.
     true
-}
-
-/// The commands that rust_editing_command_action() takes the action for.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EditingCommand {
-    InsertHorizontalRule,
-    InsertHTML,
-    InsertImage,
-    InsertLineBreak,
-    InsertParagraph,
-    InsertText,
-    RemoveFormat,
-}
-
-/// Takes the action for `command`, with the value whose raw word is `raw_value`, and answers what it returns.
-/// https://w3c.github.io/editing/docs/execCommand/#take-the-action
-///
-/// # Safety
-///
-/// The document must be live, `raw_value` must be the raw word of a live string, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_command_action(
-    document: &NodeCell,
-    command: EditingCommand,
-    raw_value: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { ak::Utf16String::from_raw_borrowed(raw_value) };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| match command {
-            EditingCommand::InsertHorizontalRule => insert_horizontal_rule_action(main_thread, document),
-            EditingCommand::InsertHTML => insert_html(main_thread, document, InsertedHtml::Markup(&value)),
-            EditingCommand::InsertImage => insert_image_action(main_thread, document, &value),
-            EditingCommand::InsertLineBreak => insert_linebreak_action(main_thread, document),
-            EditingCommand::InsertParagraph => insert_paragraph_action(main_thread, document),
-            EditingCommand::InsertText => insert_text_action(main_thread, document, value.as_units()),
-            EditingCommand::RemoveFormat => remove_format_action(main_thread, document),
-        })
-    }
 }
 
 /// Takes the action for the insertHTML command with the fragment `fragment` that a user paste made of the HTML it

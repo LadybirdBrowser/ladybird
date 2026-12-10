@@ -8,8 +8,6 @@
 //! style attribute they inspect.
 //! https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
 
-use ak::Utf16StringUnits;
-
 use crate::css::color_resolution::{EMPTY_INPUT, to_color};
 use crate::css::css_enums::keyword;
 use crate::css::declaration_block::SharedDeclarationBlock;
@@ -48,27 +46,6 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    /// The command named `name`, if it is one of the commands above.
-    pub(crate) fn from_name(name: Utf16StringUnits<'_>) -> Option<Self> {
-        [
-            ("backColor", Self::BackColor),
-            ("bold", Self::Bold),
-            ("createLink", Self::CreateLink),
-            ("fontName", Self::FontName),
-            ("fontSize", Self::FontSize),
-            ("foreColor", Self::ForeColor),
-            ("hiliteColor", Self::HiliteColor),
-            ("italic", Self::Italic),
-            ("strikethrough", Self::Strikethrough),
-            ("subscript", Self::Subscript),
-            ("superscript", Self::Superscript),
-            ("underline", Self::Underline),
-            ("unlink", Self::Unlink),
-        ]
-        .into_iter()
-        .find_map(|(candidate, command)| units_equal_ascii(name, candidate).then_some(command))
-    }
-
     /// https://w3c.github.io/editing/docs/execCommand/#relevant-css-property
     pub(crate) fn relevant_css_property(self) -> Option<u16> {
         match self {
