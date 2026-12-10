@@ -116,11 +116,11 @@ All sizes are in logical pixels.
 
 | Property | Value |
 |---|---|
-| Size | 46 × 26 px, 7 px radius |
-| Content | 20 px logomark + 3 px gap + 10 px chevron, padding 0 6 px 0 7 px. Keep the chevron: it is the only thing that says this is the main menu (a bare logo reads as branding), and it tells the Ladybird button apart from the All tabs button next to it. The outline keeps it from reading as a pinned tab. |
-| Rest | No fill, 1 px inside hairline: black 14% in light, white 16% in dark and private, 45% in increased contrast. Never a gray fill at rest (it reads as stuck hover) and never a colored ring (it reads as focus). |
-| Hover | Hover fill (black 9% / white 12%) plus the hairline |
-| Menu open | Pressed fill (black 12% / white 16%) plus the hairline |
+| Size | 28 × 26 px, 6 px radius, the same as the all-tabs button |
+| Content | 20 px logomark, centered. No chevron and no outline: the button is one of the chrome's buttons, and the logomark's color is all that sets it apart. |
+| Rest | No fill and no outline |
+| Hover | The hover fill of the other buttons on the chrome. White 12% in a private window. |
+| Menu open | The pressed fill of the other buttons on the chrome. White 16% in a private window. |
 | Clear space | 24 px from the traffic lights to the button. Then 6 px to the all-tabs button, and 24 px from that to the first tab's straight left edge (the active tab's foot reaches 8 px closer). On Windows and Linux the button comes first, with the same 6 and 24 px after it. |
 | All-tabs button | 28 × 26 px, 16 px card-stack glyph (a wide rounded card with two shorter lines stacked above it, like a pile of pages; not overlapping squares, which read as Copy, and not a chevron, which would read as the Ladybird button's old dropdown) in the `icon` color, no outline. Not a magnifier: it sits next to the address field, which already means search; hover and pressed fills like other buttons. Always shown, in every tab layout, right after the Ladybird button. Opens the all-tabs panel (list with a filter field) directly below it, left-aligned to it (also ⇧⌘A). There is no separate overflow button at the end of the strip. |
 | Purpose | Opens the Ladybird menu. Belongs to the window, not to a tab, so it lives in the tab strip (or the sidebar header). It sits in the same place, right after the traffic lights, in horizontal tabs and in both sidebar modes, so it never jumps when the layout changes. |
@@ -274,7 +274,7 @@ toolbar's 7%, a hovered tab on the strip would land almost on the active tab, so
 is darker and its hover is 6%. That makes strip, hovered tab and active tab about
 17 / 31 / 47 in red: steps of 14 and 16, slightly wider than normal dark (20 / 34 / 46),
 because violet tones are harder to tell apart than neutral grays. The Ladybird button keeps
-its own hover and press fills everywhere.
+its own hover and press fills in a private window.
 
 The Ladybird button shows a filled domino mask (20 px, eye holes cut out) instead of the logomark. The window is titled
 "Ladybird (Private)" in the Window menu, app switcher and taskbar. There is no "Private"
@@ -305,8 +305,8 @@ text badge in the toolbar.
 |---|---|
 | 3 px | Favicon placeholders |
 | 4 to 5 px | Keycaps, small chips, buttons inside the field |
-| 6 px | Toolbar buttons, inactive tabs, list rows, menu items |
-| 7 px | Push buttons, address field, Ladybird button, text fields |
+| 6 px | Toolbar buttons, Ladybird button, inactive tabs, list rows, menu items |
+| 7 px | Push buttons, address field, text fields |
 | 8 px | Active tab top corners, large buttons, cards |
 | 10 px | Menus, selection cards, list groups |
 | 12 px | Panels and popovers |
