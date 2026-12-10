@@ -1,0 +1,7 @@
+Linked before the body element exists: rendered before the style sheet loaded: true
+Linked before the body element exists: color once rendered: rgb(0, 128, 0)
+Linked after the body element exists: rendered before the style sheet loaded: true
+Linked after the body element exists: color once rendered: rgb(0, 128, 0)
+Linked after the body element exists and given an empty blocking attribute: rendered before the style sheet loaded: true
+Linked after the body element exists and given an empty blocking attribute: color once rendered: rgb(0, 128, 0)
+Linked after the document was rendered: rendering goes on while the style sheet loads
