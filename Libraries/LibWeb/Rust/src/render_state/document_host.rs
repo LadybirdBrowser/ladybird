@@ -488,7 +488,30 @@ impl DocumentHost {
 
     /// Writes `write` to the document's style sheets in its style engine, behind the writes queued before it.
     pub(crate) fn write_rules(&self, write: RuleWrite) {
-        self.queue_change(ArenaChange::Rule(write));
+        let may_move_selectors = !self.knows_selectors_ask_the_same_after(&write);
+        self.queue_change(ArenaChange::Rule {
+            write,
+            may_move_selectors,
+        });
+    }
+
+    /// Whether the host knows what the engine's selectors ask of it, and that they ask the same once the engine has
+    /// applied `write`.
+    ///
+    /// OPTIMIZATION: Only the selector lists the engine publishes add to what its selectors ask, by what each asks. The
+    ///               sheets of a component often ask nothing new, so the host that publishes them as the first instance
+    ///               arrives still knows which attributes nothing reads for the instances that follow.
+    fn knows_selectors_ask_the_same_after(&self, write: &RuleWrite) -> bool {
+        let Some(facts) = self.facts_where(|moves| !moves.selectors) else {
+            return false;
+        };
+        !write.may_ask_more_of_selectors_than(&crate::css::style::selector_analysis::KnownSelectorAsks {
+            tested_attribute_names: &self.selector_tested_attribute_names.borrow(),
+            attribute_value_text_names: &self.selector_value_text_names.borrow(),
+            test_local_link: facts.selectors_test_local_link,
+            test_validity: facts.selectors_test_validity,
+            relational_arrival_keys: &self.relational_arrival_keys.borrow(),
+        })
     }
 
     /// Takes the writes the host queued, for a frame that flies with them to the render owner. The style writes queued
@@ -857,14 +880,14 @@ impl DocumentHost {
     }
 
     /// Where the engine's selectors' requirements of attribute value text are, where the host knows: none runs, and it
-    /// queued no rule since its last job or frame, which is all that compiles a selector.
+    /// queued no rule since its last job or frame whose selectors may ask more than those before it.
     pub(crate) fn known_selector_attribute_value_text_requirements_version(&self) -> Option<u64> {
         self.facts_where(|moves| !moves.selectors)
             .map(|facts| facts.selector_attribute_value_text_requirements_version)
     }
 
     /// What an arrival has to carry to reach a `:has()` anchor, with where it is, where the host knows: none runs, and it
-    /// queued no rule since its last job or frame, which is all that compiles a selector.
+    /// queued no rule since its last job or frame whose selectors may ask more than those before it.
     pub(crate) fn known_relational_arrival_keys(
         &self,
     ) -> Option<(u64, std::sync::Arc<crate::css::style::RelationalArrivalKeys>)> {

@@ -1,0 +1,7 @@
+before: rgb(0, 0, 0)
+reads an attribute set before it: true false true
+by presence: true,true,true
+value after the sheet: 7,auto,7
+has() anchor: true true
+has() anchor after removal: false
+replaced selector: 7,7,0

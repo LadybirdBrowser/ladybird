@@ -395,8 +395,12 @@ pub(crate) enum ArenaChange {
     ReinheritDisplayContentsText(crate::css::style::tree::StyleNodeID),
     /// The `::first-letter` boxes whose element containing the letter took another style take their style again.
     RefreshFirstLetterStyles,
-    /// A write to the document's style sheets.
-    Rule(crate::css::style::rule_writes::RuleWrite),
+    /// A write to the document's style sheets, with whether the engine's selectors may ask more of the host once the
+    /// engine has applied it than the host knew them to ask as it queued the write.
+    Rule {
+        write: crate::css::style::rule_writes::RuleWrite,
+        may_move_selectors: bool,
+    },
 }
 
 impl ArenaChange {
@@ -457,7 +461,7 @@ impl ArenaChange {
             Self::Paint(change) => change.apply(arena),
             Self::Style(change) => change.apply(state.engine_mut()),
             Self::Engine(write) => write.apply(state.engine_mut()),
-            Self::Rule(write) => write.apply(state.engine_mut()),
+            Self::Rule { write, .. } => write.apply(state.engine_mut()),
         }
     }
 
@@ -484,7 +488,7 @@ impl ArenaChange {
             Self::Style(_) => true,
             Self::Engine(_) if self.is_mint() => false,
             Self::Engine(_) => true,
-            Self::Rule(_) => true,
+            Self::Rule { .. } => true,
             Self::Layout(_)
             | Self::Paint(_)
             | Self::DetachForRemoval(_)
@@ -507,13 +511,19 @@ impl ArenaChange {
             | Self::ReinheritAnonymousDescendants(_)
             | Self::ReinheritDisplayContentsText(_)
             | Self::RefreshFirstLetterStyles
-            | Self::Rule(_) => (true, true),
+            | Self::Rule { .. } => (true, true),
         };
         Moves {
             rows: self.row_write(),
             engine_facts,
             arena_facts,
-            selectors: matches!(self, Self::Rule(_)),
+            selectors: matches!(
+                self,
+                Self::Rule {
+                    may_move_selectors: true,
+                    ..
+                }
+            ),
         }
     }
 
@@ -526,7 +536,7 @@ impl ArenaChange {
             Self::ReinheritAnonymousDescendants(_)
             | Self::ReinheritDisplayContentsText(_)
             | Self::RefreshFirstLetterStyles => RowWrite::NamedStyles,
-            Self::Style(_) | Self::Engine(_) | Self::Rule(_) => RowWrite::None,
+            Self::Style(_) | Self::Engine(_) | Self::Rule { .. } => RowWrite::None,
         }
     }
 }
@@ -607,7 +617,7 @@ struct Moves {
     engine_facts: bool,
     /// A fact of the arena (see [`ArenaFacts`]).
     arena_facts: bool,
-    /// The engine's selectors, which only a rule write compiles.
+    /// What the engine's selectors ask of the host, which only a rule write that publishes selectors adds to.
     selectors: bool,
 }
 

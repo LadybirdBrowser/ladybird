@@ -313,7 +313,37 @@ pub(in crate::css::style) struct SelectorSummary {
     pub(super) relational_arrival_keys: Vec<DispatchKey>,
 }
 
+/// What the selectors of a document's engine ask, as its host last learned it (see [`SelectorSummary`]). Only the
+/// selectors the engine publishes add to what they ask. A sweep of the engine's atoms only takes names away, so what
+/// the host learned holds at least what they ask until it learns again.
+pub(crate) struct KnownSelectorAsks<'a> {
+    pub(crate) tested_attribute_names: &'a super::SelectorAttributeNames,
+    pub(crate) attribute_value_text_names: &'a super::SelectorAttributeNames,
+    pub(crate) test_local_link: bool,
+    pub(crate) test_validity: bool,
+    pub(crate) relational_arrival_keys: &'a super::RelationalArrivalKeys,
+}
+
 impl SelectorSummary {
+    /// Whether the selectors this sums up ask nothing but what `known` asks already, so that an engine that asks
+    /// `known` asks the same once it has noted them.
+    pub(super) fn asks_no_more_than(&self, known: &KnownSelectorAsks<'_>) -> bool {
+        (!self.tests_local_link || known.test_local_link)
+            && (!self.tests_validity || known.test_validity)
+            && self
+                .tested_attribute_names
+                .iter()
+                .all(|name| known.tested_attribute_names.contains(name))
+            && self
+                .attribute_value_text_names
+                .iter()
+                .all(|name| known.attribute_value_text_names.contains(name))
+            && self
+                .relational_arrival_keys
+                .iter()
+                .all(|key| known.relational_arrival_keys.keys.contains(key))
+    }
+
     /// The summary of the selectors of `list`, inside the `@scope` levels `scope`.
     pub(super) fn of(list: SelectorListView<'_>, scope: Option<&super::bridge::BoundScopeChain>) -> Self {
         let mut summary = Self::default();

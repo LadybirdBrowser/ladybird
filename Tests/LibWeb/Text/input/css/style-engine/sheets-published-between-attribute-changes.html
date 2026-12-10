@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    [data-known] {
+        outline-color: rgb(1, 1, 1);
+    }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<div id="c"></div>
+<div id="list"></div>
+<script>
+    // Sheets arrive between changes to attributes, with no style update between them. A sheet whose selectors ask
+    // for nothing new leaves the attributes that nothing reads unread, and a sheet that comes to read one of them, or
+    // to test something else of an element, finds what the elements have.
+    test(() => {
+        const [a, b, c, list] = ["a", "b", "c", "list"].map(id => document.getElementById(id));
+        const color = element => getComputedStyle(element).color;
+        const adopt = css => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(css);
+            document.adoptedStyleSheets.push(sheet);
+        };
+        const green = "rgb(0, 128, 0)";
+        println(`before: ${color(a)}`);
+
+        // Asks for nothing new: a class, and an attribute a selector tests already.
+        adopt(`.plain { margin: 1px } [data-known] { padding: 1px }`);
+        a.setAttribute("data-unread", "1");
+        b.setAttribute("data-unread", "2");
+        // Comes to read the attribute set above, by its presence and by its value.
+        adopt(`[data-unread] { background-color: ${green} } [data-unread="1"] { color: ${green} }`);
+        c.setAttribute("data-unread", "1");
+        println(`reads an attribute set before it: ${color(a) === green} ${color(b) === green} ${color(c) === green}`);
+        println(`by presence: ${[a, b, c].map(e => getComputedStyle(e).backgroundColor === green)}`);
+
+        // The same within one task, with changes to the attribute on both sides of the sheet.
+        a.setAttribute("data-late", "x");
+        adopt(`.plain2 { margin: 2px }`);
+        b.setAttribute("data-late", "y");
+        adopt(`[data-late="y"] { z-index: 7 }`);
+        a.setAttribute("data-late", "y");
+        b.setAttribute("data-late", "x");
+        c.setAttribute("data-late", "y");
+        println(`value after the sheet: ${[a, b, c].map(e => getComputedStyle(e).zIndex)}`);
+
+        // A relational selector that arrives after a sheet that asks for nothing new.
+        adopt(`.plain3 { margin: 3px }`);
+        adopt(`#list:has(.late-child) { color: ${green} } #list:has([data-child]) { background-color: ${green} }`);
+        const child = document.createElement("span");
+        child.className = "late-child";
+        child.setAttribute("data-child", "");
+        list.append(child);
+        println(`has() anchor: ${color(list) === green} ${getComputedStyle(list).backgroundColor === green}`);
+        child.remove();
+        println(`has() anchor after removal: ${color(list) === green}`);
+
+        // A selector whose text changes to read an attribute.
+        adopt(`.never { order: 7 }`);
+        a.setAttribute("data-swap", "1");
+        const rule = document.adoptedStyleSheets.at(-1).cssRules[0];
+        rule.selectorText = `[data-swap="1"]`;
+        b.setAttribute("data-swap", "1");
+        println(`replaced selector: ${[a, b, c].map(e => getComputedStyle(e).order)}`);
+    });
+</script>
