@@ -139,6 +139,10 @@ impl Canvas2DStream {
         self.pending.command_count
     }
 
+    pub(crate) fn pending_image_frame_count(&self) -> usize {
+        self.pending.image_frames.len()
+    }
+
     fn dump(&self) -> String {
         libweb_rust::dump_canvas_2d_tapes(
             self.pending
