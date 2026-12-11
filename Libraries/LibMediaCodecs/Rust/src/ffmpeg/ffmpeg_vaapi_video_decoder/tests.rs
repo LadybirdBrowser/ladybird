@@ -8,8 +8,8 @@ use super::*;
 use crate::ffmpeg::ffmpeg_decoder_shim::load_system_library;
 use crate::platform_features::initialize_video_decoder_server_features;
 use crate::tests::hardware_decode_test_harness::{
-    expect_an_inter_frame_size_change_to_need_another_decoder, expect_every_frame_across_a_size_change,
-    expect_every_frame_exported, expect_scene_peaks_of_every_frame,
+    VAAPI_AND_VULKAN_VIDEO_FEATURES, expect_an_inter_frame_size_change_to_need_another_decoder,
+    expect_every_frame_across_a_size_change, expect_every_frame_exported, expect_scene_peaks_of_every_frame,
     expect_the_high_dynamic_range_metadata_in_the_bitstream,
 };
 use crate::tests::{HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS, HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS};
@@ -24,10 +24,7 @@ fn create_process_display() -> bool {
         return true;
     }
 
-    initialize_video_decoder_server_features(
-        "vaapi_video,vaapi_video.bundled_ffmpeg,vaapi_video.bundled_ffmpeg.vp9,vaapi_video.bundled_ffmpeg.av1,\
-         vaapi_video.system_ffmpeg,vaapi_video.system_ffmpeg.h264,vaapi_video.system_ffmpeg.h265",
-    );
+    initialize_video_decoder_server_features(VAAPI_AND_VULKAN_VIDEO_FEATURES);
     load_system_library();
 
     create_vaapi_display_for_testing()

@@ -16,6 +16,8 @@ pub mod ffmpeg_helpers;
 #[cfg(all(feature = "platform-decoders", target_os = "linux"))]
 pub mod ffmpeg_vaapi_video_decoder;
 pub mod ffmpeg_video_decoder;
+#[cfg(all(feature = "platform-decoders", target_os = "linux"))]
+pub mod ffmpeg_vulkan_video_decoder;
 #[cfg(target_os = "linux")]
 pub mod system_ffmpeg_decoders;
 pub mod video_frames_awaiting_output;

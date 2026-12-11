@@ -21,6 +21,14 @@ use std::sync::Arc;
 // skips its test, so these only fail where decoding goes wrong.
 pub(crate) type HardwareDecoderFactory = fn(CodecID, &[u8]) -> DecoderErrorOr<Box<dyn VideoDecoder>>;
 
+// A process sets its features once, so the VA-API and Vulkan tests, which share the process, set the same ones.
+#[cfg(target_os = "linux")]
+pub(crate) const VAAPI_AND_VULKAN_VIDEO_FEATURES: &str = "vaapi_video,vaapi_video.bundled_ffmpeg,\
+     vaapi_video.bundled_ffmpeg.vp9,vaapi_video.bundled_ffmpeg.av1,vaapi_video.system_ffmpeg,vaapi_video.system_ffmpeg.h264,\
+     vaapi_video.system_ffmpeg.h265,vulkan_video,vulkan_video.bundled_ffmpeg,vulkan_video.bundled_ffmpeg.direct_export,\
+     vulkan_video.bundled_ffmpeg.vp9,vulkan_video.bundled_ffmpeg.av1,vulkan_video.system_ffmpeg,\
+     vulkan_video.system_ffmpeg.direct_export,vulkan_video.system_ffmpeg.h264,vulkan_video.system_ffmpeg.h265";
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HardwareDecodedFrame {
     pub timestamp: Duration,
