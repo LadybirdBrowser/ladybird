@@ -237,19 +237,9 @@ impl Extension {
         let default_locale = manifest::default_locale(&object).map_err(LoadError::InvalidManifest)?;
 
         // The ID is needed before the messages are, as @@extension_id names the UUID that the ID has.
-        let declared_id = ["browser_specific_settings", "applications"]
-            .iter()
-            .find_map(|key| object.get(*key)?.get("gecko")?.get("id")?.as_str());
         // NB: This is the ID that the UUID is stored under, so it is checked here, before anything is stored for it.
-        if let Some(id) = declared_id
-            && !manifest::is_valid_extension_id(id)
-        {
-            return Err(LoadError::InvalidManifest(ManifestError {
-                key: "browser_specific_settings.gecko.id".to_owned(),
-                message: "Expected an ID such as \"name@example.com\" or a GUID in braces".to_owned(),
-            }));
-        }
-        let id = declared_id.map_or_else(|| id_for_directory(&root), str::to_owned);
+        let declared_id = manifest::declared_id(&object).map_err(LoadError::InvalidManifest)?;
+        let id = declared_id.unwrap_or_else(|| id_for_directory(&root));
         // NB: The UUID is only kept once the extension has loaded, so that one that fails to load binds nothing.
         let uuid = uuids.lookup(&id, &root).map_err(|error| match error {
             UuidError::BoundToAnotherDirectory(bound_directory) => LoadError::IdOfAnotherDirectory {
@@ -727,23 +717,35 @@ mod tests {
     #[test]
     fn a_declared_id_is_checked_wherever_it_is_declared() {
         let mut registry = ExtensionRegistry::new(None, "en-US");
-        for manifest in [
-            r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": {},
-                 "applications": { "gecko": { "id": "not an ID" } } }"#,
-            r#"{ "manifest_version": 2, "name": "T", "version": "1",
-                 "applications": { "gecko": { "id": "__MSG_id__" } } }"#,
-            r#"{ "manifest_version": 2, "name": "T", "version": "1",
-                 "browser_specific_settings": { "gecko": { "id": "../../escape@example.com" } } }"#,
+        for (manifest, expected_key) in [
+            (
+                r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                     "applications": { "gecko": { "id": "__MSG_id__" } } }"#,
+                "applications.gecko.id",
+            ),
+            (
+                r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                     "browser_specific_settings": { "gecko": { "id": "../../escape@example.com" } } }"#,
+                "browser_specific_settings.gecko.id",
+            ),
         ] {
             let directory = extension_directory(manifest);
             assert!(
                 matches!(
                     registry.load(&directory.path).unwrap_err(),
-                    LoadError::InvalidManifest(ManifestError { key, .. }) if key == "browser_specific_settings.gecko.id"
+                    LoadError::InvalidManifest(ManifestError { key, .. }) if key == expected_key
                 ),
                 "{manifest}"
             );
         }
+        // NB: As in the manifest, applications counts only without browser_specific_settings.
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": {},
+                 "applications": { "gecko": { "id": "not an ID" } } }"#,
+        );
+        let extension = registry.load(&directory.path).unwrap();
+        assert_eq!(extension.manifest.browser_specific_settings.id, None);
+        assert!(extension.id.ends_with("@unpacked-extension"));
         let directory = extension_directory(
             r#"{ "manifest_version": 2, "name": "T", "version": "1", "applications": { "gecko": { "id": "ok@example.com" } } }"#,
         );
