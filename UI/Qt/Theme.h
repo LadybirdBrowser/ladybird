@@ -96,6 +96,11 @@ bool is_dark(QPalette const&);
 bool is_dark(QWidget const&);
 PanelColors const& panel();
 
+// The panel colors for what sits on a window's chrome rather than on a panel's own surface, such as the address field's
+// suggestions. In a private window, these suit its violet-dark chrome.
+PanelColors const& panel(QPalette const&);
+PanelColors const& panel(QWidget const&);
+
 // The palette for widgets that take the interface theme's appearance, such as the reviews of reports. Some platform
 // themes keep the system's palette whatever color scheme is asked for, and the panel colors then stand in for it.
 QPalette interface_palette(QPalette);

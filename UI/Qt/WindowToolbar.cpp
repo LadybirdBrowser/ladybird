@@ -832,7 +832,7 @@ private:
         painter.drawRoundedRect(QRectF(rect()), radius, radius);
 #endif
         if (m_suggestions_area)
-            painter.fillRect(QRect(FIELD_PANEL_DIVIDER_INSET, m_suggestions_area->y(), width() - (2 * FIELD_PANEL_DIVIDER_INSET), 1), Theme::panel().separator_soft);
+            painter.fillRect(QRect(FIELD_PANEL_DIVIDER_INSET, m_suggestions_area->y(), width() - (2 * FIELD_PANEL_DIVIDER_INSET), 1), Theme::panel(*this).separator_soft);
     }
 
     bool m_expanded { false };

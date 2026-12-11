@@ -230,7 +230,7 @@ public:
     {
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
-        auto const& panel = Theme::panel();
+        auto const& panel = Theme::panel(*option.widget);
 
         auto row_rect = option.rect;
         if (index.data(StartsGroupRole).toBool()) {
@@ -373,9 +373,8 @@ void Autocomplete::update_chrome_style()
         return;
 
     m_is_updating_chrome_style = true;
-    auto palette = QApplication::palette();
-    m_list_view->setPalette(palette);
-    m_list_view->setStyleSheet(ChromeStyle::autocomplete_popup_style_sheet(palette));
+    m_list_view->setPalette(QApplication::palette());
+    m_list_view->setStyleSheet(ChromeStyle::autocomplete_popup_style_sheet(Theme::chrome_palette(*m_list_view)));
     m_list_view->viewport()->update();
     m_is_updating_chrome_style = false;
 }

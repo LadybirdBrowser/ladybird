@@ -218,6 +218,25 @@ static PanelColors const dark_panel {
     .information = rgba(10, 122, 255, 0.22),
 };
 
+static PanelColors const private_panel {
+    .surface = private_chrome.field_focused,
+    .text = private_chrome.text,
+    .body = private_chrome.icon,
+    .muted = private_chrome.muted,
+    .shortcut = private_chrome.muted,
+    .separator = rgb(0x54476d),
+    .separator_soft = rgb(0x4a3d63),
+    .control = rgba(255, 255, 255, 0.10),
+    .pressed = rgba(255, 255, 255, 0.14),
+    .page = private_chrome.toolbar,
+    .edge = rgba(255, 255, 255, 0.12),
+    .link = rgb(0x6aa8ff),
+    .warning = private_chrome.warning,
+    .badge_background = rgba(150, 110, 255, 0.22),
+    .badge_text = rgb(0xc9b5ff),
+    .information = rgba(10, 122, 255, 0.22),
+};
+
 // How saturated the surfaces are in the tint's hue, and the text and icons on them, which take on only a trace of it.
 static constexpr float SURFACE_TINT_SATURATION = 0.22f;
 static constexpr float INK_TINT_SATURATION = 0.12f;
@@ -426,6 +445,16 @@ QPalette interface_palette(QPalette palette)
 PanelColors const& panel()
 {
     return is_dark() ? s_dark_panel : s_light_panel;
+}
+
+PanelColors const& panel(QPalette const& palette)
+{
+    return is_private(palette) ? private_panel : panel();
+}
+
+PanelColors const& panel(QWidget const& widget)
+{
+    return panel(chrome_palette(widget));
 }
 
 struct AccentColor {
