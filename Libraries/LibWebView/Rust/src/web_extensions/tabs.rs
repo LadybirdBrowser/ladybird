@@ -68,6 +68,15 @@ pub enum Action {
     Reload { tab_id: u64, bypass_cache: bool },
 }
 
+/// Which parts of a tab changed, for tabs.onUpdated.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Changes {
+    pub status: bool,
+    pub url: bool,
+    pub title: bool,
+    pub fav_icon_url: bool,
+}
+
 /// What an extension may see of tabs and open in them.
 #[derive(Debug)]
 pub struct TabAccess {
@@ -187,6 +196,35 @@ impl TabAccess {
             }
         }
         Value::Object(object)
+    }
+
+    /// The JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension sees any of them.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated
+    pub fn updated_event_arguments(&self, tab: &Tab, changes: Changes) -> Option<String> {
+        let mut change_info = Map::new();
+        if changes.status {
+            change_info.insert(
+                "status".to_owned(),
+                json!(if tab.loading { "loading" } else { "complete" }),
+            );
+        }
+        if self.sees_details_of(tab.url) {
+            if changes.url {
+                change_info.insert("url".to_owned(), json!(tab.url));
+            }
+            if changes.title {
+                change_info.insert("title".to_owned(), json!(tab.title));
+            }
+            if changes.fav_icon_url
+                && let Some(fav_icon_url) = tab.fav_icon_url
+            {
+                change_info.insert("favIconUrl".to_owned(), json!(fav_icon_url));
+            }
+        }
+        if change_info.is_empty() {
+            return None;
+        }
+        Some(json!([tab.id, change_info, self.tab_json(tab)]).to_string())
     }
 
     /// The URL that an extension asked to open, relative to the extension's root: an http or https URL, about:blank,
@@ -616,5 +654,28 @@ mod tests {
                 active: false
             })
         );
+    }
+
+    #[test]
+    fn updates_show_only_what_the_extension_sees() {
+        let tab = &tabs()[0];
+        let changes = Changes {
+            title: true,
+            ..Changes::default()
+        };
+        assert_eq!(access(&[]).updated_event_arguments(tab, changes), None);
+        let arguments = access(&["tabs"]).updated_event_arguments(tab, changes).unwrap();
+        let arguments: Value = serde_json::from_str(&arguments).unwrap();
+        assert_eq!(arguments[0], 1);
+        assert_eq!(arguments[1], json!({"title": "Page A"}));
+        assert_eq!(arguments[2]["title"], "Page A");
+        let status = Changes {
+            status: true,
+            title: true,
+            ..Changes::default()
+        };
+        let arguments = access(&[]).updated_event_arguments(tab, status).unwrap();
+        let arguments: Value = serde_json::from_str(&arguments).unwrap();
+        assert_eq!(arguments[1], json!({"status": "complete"}));
     }
 }

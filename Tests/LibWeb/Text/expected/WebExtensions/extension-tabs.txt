@@ -1,11 +1,16 @@
 getCurrent: tab number, url hidden
 create: number, number, number
 loaded: ID first
+onCreated: seen
+get: true, ID first, complete
 query: by URL 1, by title true
 update: true
 updated: ID second
-reload: undefined
-hidden: url false, title false
+reload: complete
+hidden: url false, title false, status complete
+hidden updates: false
+hidden query: false
+removed: false,false
 get removed: error: Invalid tab ID: N
 get not a tab: error: -5 is not a tab ID
 create javascript: error: The extension may not open javascript:void 0

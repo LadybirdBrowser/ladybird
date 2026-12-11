@@ -141,7 +141,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The URLs of tabs, and the patterns of a query, may be long.
         ("tabs", "query" | "create" | "update") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),
         ("tabs", "remove") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
-        ("tabs", "get" | "getCurrent" | "reload") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("tabs", "get" | "getCurrent" | "reload" | "addListener" | "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
         _ => None,
     }
 }

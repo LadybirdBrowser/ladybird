@@ -34,6 +34,7 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/HistoryDebug.h>
 #include <LibWebView/PageTranslation.h>
@@ -148,10 +149,13 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
         if (on_tab_indicator_change)
             on_tab_indicator_change(indicator, visible);
     };
+
+    ExtensionTabs::view_did_open(*this);
 }
 
 ViewImplementation::~ViewImplementation()
 {
+    ExtensionTabs::view_will_close(*this);
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());
     if (m_pending_screenshot_request_id.has_value())
@@ -271,6 +275,7 @@ void ViewImplementation::did_update_url()
     if (auto page = traversable().display_page(); page && page->routed_connection())
         page->routed_connection()->update_capture_permissions();
     update_displayed_url();
+    ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::request_permission_prompt(PermissionPromptRequest request, PermissionPromptCallback on_outcome)
@@ -482,9 +487,12 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
     cancel_paste_confirmation();
     report_permission_presence();
     m_permissions_requested_by_page.clear();
-    set_title(Utf16String::from_utf8(url().serialize()));
-    set_favicon({});
-    did_update_url();
+    // NB: Extensions hear of the new URL only together with the title and favicon that no longer are the old document's.
+    ExtensionTabs::change_view(*this, [&] {
+        set_title(Utf16String::from_utf8(url().serialize()));
+        set_favicon({});
+        did_update_url();
+    });
     if (on_find_in_page)
         on_find_in_page(0, {});
 }
@@ -535,6 +543,7 @@ void ViewImplementation::set_title(Utf16String title)
 
     if (on_title_change)
         on_title_change(m_title);
+    ExtensionTabs::view_did_change(*this);
 }
 
 // A page sets its title and favicon as it starts up, often from script after it loaded, or once its favicon arrived.
@@ -572,6 +581,7 @@ void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon, Optio
         m_favicon_url = *icon_url;
     if (on_favicon_change)
         on_favicon_change(favicon, icon_url);
+    ExtensionTabs::view_did_change(*this);
 }
 
 // The tab is displayed in a process of its own, whose page starts from a document standing in for the entry of the
@@ -749,6 +759,8 @@ void ViewImplementation::start_being_hidden()
 
 void ViewImplementation::set_current_tab_of_window(bool current_tab_of_window)
 {
+    if (current_tab_of_window && !m_current_tab_of_window)
+        ExtensionTabs::view_did_become_active(*this);
     m_current_tab_of_window = current_tab_of_window;
     if (current_tab_of_window) {
         m_hidden_since.clear();
@@ -4434,6 +4446,7 @@ void ViewImplementation::set_loading_state(bool is_loading)
         m_finished_loading_time = MonotonicTime::now();
     if (on_loading_state_change)
         on_loading_state_change(is_loading);
+    ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::run_webdriver_content_command(u64 command_id, Web::WebDriver::SessionBrowsingContext browsing_context, String const& name, JsonValue payload, Vector<String> arguments)

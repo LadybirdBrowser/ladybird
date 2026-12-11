@@ -112,6 +112,16 @@ struct ExtensionTab {
     ByteString favicon_url;
 };
 
+// Which parts of a tab changed, for tabs.onUpdated.
+struct ExtensionTabChanges {
+    bool status { false };
+    bool url { false };
+    bool title { false };
+    bool favicon_url { false };
+
+    bool is_empty() const { return !status && !url && !title && !favicon_url; }
+};
+
 // What the Hub does for a request of the tabs API.
 struct ExtensionTabsAction {
     enum class Kind : u8 {
@@ -204,6 +214,8 @@ public:
     ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, Optional<u64> sender_tab_id) const;
     // The JSON of the tab, as the extension sees it.
     String tab_json(ExtensionTab const&) const;
+    // The JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension sees any of them.
+    Optional<String> tab_updated_event_arguments(ExtensionTab const&, ExtensionTabChanges) const;
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();
     // Why the text is not JSON that a page may answer a message with, if it is not.
