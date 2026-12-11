@@ -13,10 +13,20 @@
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Rect.h>
 
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+#    include <Compositor/GlyphMasksFreeType.h>
+#    include <LibGfx/Font/FontTable.h>
+#    include <LibGfx/Font/GlobalFontConfig.h>
+#endif
+
 namespace Compositor {
 
 // The painter draws the glyphs of larger text as paths.
 static constexpr float largest_text_size_drawn_from_masks = 255;
+
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+static FreeTypeMaskSettings freetype_settings_of_run(Gfx::Font const&, RustFFI::FfiGlyphRun const&);
+#endif
 
 RustFFI::FfiGlyphRunFont describe_glyph_run_font(Gfx::Font const& font, RustFFI::FfiGlyphRun const& run)
 {
@@ -31,6 +41,9 @@ RustFFI::FfiGlyphRunFont describe_glyph_run_font(Gfx::Font const& font, RustFFI:
     bool has_color_glyphs = font_has_color_glyphs(font);
     // Where the rasterizer makes no LCD masks, the run draws gray coverage.
     [[maybe_unused]] bool draws_lcd_text = false;
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+    draws_lcd_text = run.lcd && !has_color_glyphs && font_draws_lcd_text(font, run.scale);
+#endif
     bool is_upright = run.matrix_skew_x == 0 && run.matrix_skew_y == 0 && run.matrix_scale_x > 0 && run.matrix_scale_y > 0;
     // NB: Masks in color are drawn at whole pixels of an upright matrix only.
     if (has_color_glyphs && !is_upright) {
@@ -69,6 +82,10 @@ RustFFI::FfiGlyphRunFont describe_glyph_run_font(Gfx::Font const& font, RustFFI:
         | static_cast<u32>(synthesis.bold) << 1
         | static_cast<u32>(run.canvas_text) << 2
         | static_cast<u32>(to_underlying(result.mask_color_key)) << 3;
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+    auto settings = freetype_settings_of_run(font, run);
+    flags |= static_cast<u32>(to_underlying(settings.hinting_style)) << 5 | static_cast<u32>(settings.force_autohinting) << 7;
+#endif
     auto face_id = typeface.id();
     auto variations_id = font.variation_settings().is_empty() ? 0 : font.id();
     u32 const strike[] = {
@@ -91,6 +108,52 @@ RustFFI::FfiGlyphRunFont describe_glyph_run_font(Gfx::Font const& font, RustFFI:
 }
 
 static Gfx::IntRect const unavailable_mask { 0, 0, -1, -1 };
+
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+template<typename LeftOver>
+static void receive_left_over_masks([[maybe_unused]] Gfx::Font const& font, [[maybe_unused]] RustFFI::FfiGlyphRun const& run, [[maybe_unused]] Gfx::Color color, [[maybe_unused]] ReadonlySpan<RustFFI::FfiGlyphMaskRequest> requests, Vector<LeftOver> const& left_over, void* receiver, GlyphMaskReceiver receive, [[maybe_unused]] bool in_color)
+{
+    if (left_over.is_empty())
+        return;
+    for (auto const& left : left_over)
+        receive(receiver, left.request_index, unavailable_mask, {});
+}
+#endif
+
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+static FreeTypeMaskSettings freetype_settings_of_run([[maybe_unused]] Gfx::Font const& font, RustFFI::FfiGlyphRun const& run)
+{
+    auto options = font_rendering_options(font, run.scale);
+    bool for_tests = uses_test_font_rendering();
+    if (run.canvas_text) {
+        options.hinting_style = Gfx::FontHintingStyle::None;
+        options.force_autohinting = false;
+    }
+    return {
+        .hinting_style = options.hinting_style,
+        .force_autohinting = options.force_autohinting,
+        .for_tests = for_tests,
+    };
+}
+
+static bool make_glyph_masks_from_freetype(Gfx::Font const& font, RustFFI::FfiGlyphRun const& run, Gfx::Color color, ReadonlySpan<RustFFI::FfiGlyphMaskRequest> requests, bool in_color, void* receiver, GlyphMaskReceiver receive)
+{
+    Vector<FreeTypeLeftOver> left_over;
+    if (in_color) {
+        make_color_glyph_masks_with_freetype(font, run, color, requests, receiver, receive, left_over);
+    } else {
+        auto settings = freetype_settings_of_run(font, run);
+        if (run.lcd) {
+            auto order = lcd_subpixel_order();
+            make_lcd_glyph_masks_with_freetype(font, run, settings, order == Gfx::FontSubpixelOrder::None ? Gfx::FontSubpixelOrder::RGB : order, color, requests, receiver, receive, left_over);
+        } else {
+            make_glyph_masks_with_freetype(font, run, settings, color, requests, receiver, receive, left_over);
+        }
+    }
+    receive_left_over_masks(font, run, color, requests, left_over, receiver, receive, in_color);
+    return true;
+}
+#endif
 
 u8 const default_text_coverage[8][256] = {
     { 0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 7, 7, 8, 9, 9, 10, 11, 11, 12, 13, 13, 14, 15, 15, 16, 17, 17, 18, 19, 19, 20, 21, 21, 22, 23, 23, 24, 25, 26, 26, 27, 28, 28, 29, 30, 30, 31, 32, 32, 33, 34, 34, 35, 36, 37, 37, 38, 39, 39, 40, 41, 41, 42, 43, 44, 44, 45, 46, 46, 47, 48, 48, 49, 50, 51, 51, 52, 53, 53, 54, 55, 56, 56, 57, 58, 59, 59, 60, 61, 61, 62, 63, 64, 64, 65, 66, 67, 67, 68, 69, 69, 70, 71, 72, 72, 73, 74, 75, 75, 76, 77, 78, 78, 79, 80, 81, 81, 82, 83, 84, 85, 85, 86, 87, 88, 88, 89, 90, 91, 92, 92, 93, 94, 95, 95, 96, 97, 98, 99, 99, 100, 101, 102, 103, 103, 104, 105, 106, 107, 108, 108, 109, 110, 111, 112, 113, 113, 114, 115, 116, 117, 118, 118, 119, 120, 121, 122, 123, 124, 125, 125, 126, 127, 128, 129, 130, 131, 132, 133, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 166, 167, 168, 169, 170, 171, 173, 174, 175, 176, 177, 179, 180, 181, 183, 184, 185, 187, 188, 190, 191, 192, 194, 196, 197, 199, 200, 202, 204, 206, 208, 210, 212, 214, 216, 218, 221, 224, 226, 230, 233, 237, 242, 249, 255 },
@@ -115,14 +178,23 @@ unsigned luminance_class_of(Gfx::Color color)
 RustFFI::FfiTextCoverage canvas_text_coverage(Gfx::Color color)
 {
     auto color_class = luminance_class_of(color);
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+    auto table = freetype_text_coverage(uses_test_font_rendering(), color_class);
+#else
     ReadonlyBytes table { default_text_coverage[color_class], 256 };
+#endif
     RustFFI::FfiTextCoverage result;
     table.copy_to({ result.values, sizeof(result.values) });
     return result;
 }
 
-void make_glyph_masks(Gfx::Font const&, RustFFI::FfiGlyphRun const&, Gfx::Color, ReadonlySpan<RustFFI::FfiGlyphMaskRequest> requests, void* receiver, GlyphMaskReceiver receive)
+void make_glyph_masks(Gfx::Font const& font, [[maybe_unused]] RustFFI::FfiGlyphRun const& run, [[maybe_unused]] Gfx::Color color, ReadonlySpan<RustFFI::FfiGlyphMaskRequest> requests, void* receiver, GlyphMaskReceiver receive)
 {
+    [[maybe_unused]] bool in_color = font_has_color_glyphs(font);
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+    if (make_glyph_masks_from_freetype(font, run, color, requests, in_color, receiver, receive))
+        return;
+#endif
     for (size_t i = 0; i < requests.size(); ++i)
         receive(receiver, i, unavailable_mask, {});
 }

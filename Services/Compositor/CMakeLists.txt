@@ -76,6 +76,12 @@ if (HAS_DIRECTX)
     target_sources(compositorservice PRIVATE Direct3DCompletionFence.cpp)
 endif()
 
+if (LINUX AND HAS_FONTCONFIG)
+    find_package(Freetype REQUIRED)
+    target_sources(compositorservice PRIVATE GlyphMasksColr.cpp GlyphMasksFreeType.cpp)
+    target_link_libraries(compositorservice PRIVATE Freetype::Freetype)
+endif()
+
 if (HAS_VULKAN)
     target_sources(compositorservice PRIVATE SkiaVulkanMemoryAllocator.cpp)
     target_link_libraries(compositorservice PRIVATE Vulkan::Vulkan GPUOpen::VulkanMemoryAllocator)

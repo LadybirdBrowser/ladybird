@@ -34,6 +34,7 @@ void set_font_rasterizer(FontRasterizer);
 
 // Keep the font rendering settings used by the test baselines.
 void use_test_font_rendering();
+bool uses_test_font_rendering();
 
 #if defined(USE_FONTCONFIG)
 Gfx::FontRenderingOptions font_rendering_options(Gfx::Font const&, float scale);
