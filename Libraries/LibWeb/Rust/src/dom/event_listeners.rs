@@ -533,51 +533,81 @@ fn default_passive_value(event_type: &BorrowedString, event_target: EventTargetR
     false
 }
 
-/// Whether adding `listener` to `target`'s event listener list, or removing it, has steps that C++ owns: those of the
-/// target's class, and for a Window or a node, telling the page, the compositor and the document of a listener whose
-/// type they watch.
-fn event_listener_list_change_has_steps(target: EventTargetRef, listener: EventListenerRef) -> bool {
+// The steps that follow from adding a listener to an event target's event listener list, or from removing it, which
+// C++ owns, a bit each, in the order C++ runs them.
+
+/// Makes the document observe CSS animation events, for an added listener of one of their types.
+pub const LISTENER_LIST_CHANGE_OBSERVE_CSS_ANIMATION_EVENTS: u8 = 1 << 0;
+/// Tells the compositor that the targets that keyboard scrolling passes may have changed, for a keydown or keypress
+/// listener.
+pub const LISTENER_LIST_CHANGE_KEYBOARD_SCROLL: u8 = 1 << 1;
+/// Tells the compositor and the document of a blocking wheel listener, one for wheel or mousewheel that is not passive.
+pub const LISTENER_LIST_CHANGE_BLOCKING_WHEEL: u8 = 1 << 2;
+/// Wakes the animation frame pump, for an added listener of a CSS animation event type.
+pub const LISTENER_LIST_CHANGE_WAKE_ANIMATION_FRAME_PUMP: u8 = 1 << 3;
+/// Tells the page whether it has to check for beforeunload listeners, for a Window's beforeunload listener.
+pub const LISTENER_LIST_CHANGE_BEFOREUNLOAD: u8 = 1 << 4;
+/// Runs the steps of the target's class, which has them.
+pub const LISTENER_LIST_CHANGE_CLASS_STEPS: u8 = 1 << 5;
+/// Tells the page that a Window listens for gamepad events, for an added gamepadconnected or gamepaddisconnected
+/// listener.
+pub const LISTENER_LIST_CHANGE_GAMEPAD: u8 = 1 << 6;
+/// Connects a Window's storage, for an added storage listener.
+pub const LISTENER_LIST_CHANGE_CONNECT_STORAGE: u8 = 1 << 7;
+
+/// The LISTENER_LIST_CHANGE_* steps that adding `listener` to `target`'s event listener list, if `added`, or removing
+/// it, has: those of the target's class, and for a Window or a node, telling the page, the compositor and the document
+/// of a listener whose type they watch.
+fn event_listener_list_change_steps(target: EventTargetRef, listener: EventListenerRef, added: bool) -> u8 {
     let flags = target.core().flags();
+    let mut steps = 0;
     if flags & EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS != 0 {
-        return true;
+        steps |= LISTENER_LIST_CHANGE_CLASS_STEPS;
     }
     let is_window = flags & EVENT_TARGET_IS_WINDOW != 0;
     if !is_window && target.as_node().is_none() {
-        return false;
+        return steps;
     }
     let fields = listener.fields();
     let event_type = &listener_type(fields);
     // NB: The compositor watches keyboard listeners, and wheel listeners that are not passive.
-    if is_one_of(event_type, &["keydown", "keypress"])
-        || (fields.passive() != Some(true) && is_one_of(event_type, &["wheel", "mousewheel"]))
-    {
-        return true;
-    }
-    // NB: A listener for CSS animation events makes the document observe them, and wakes the animation frame pump.
-    if is_one_of(
-        event_type,
-        &[
-            "animationcancel",
-            "animationend",
-            "animationiteration",
-            "animationstart",
-            "webkitAnimationEnd",
-            "webkitAnimationIteration",
-            "webkitAnimationStart",
-        ],
-    ) {
-        return true;
-    }
-    // NB: The page watches a Window's beforeunload and gamepad listeners, and a storage listener connects its storage.
-    is_window
+    if is_one_of(event_type, &["keydown", "keypress"]) {
+        steps |= LISTENER_LIST_CHANGE_KEYBOARD_SCROLL;
+    } else if fields.passive() != Some(true) && is_one_of(event_type, &["wheel", "mousewheel"]) {
+        steps |= LISTENER_LIST_CHANGE_BLOCKING_WHEEL;
+    } else if added
         && is_one_of(
             event_type,
-            &["beforeunload", "storage", "gamepadconnected", "gamepaddisconnected"],
+            &[
+                "animationcancel",
+                "animationend",
+                "animationiteration",
+                "animationstart",
+                "webkitAnimationEnd",
+                "webkitAnimationIteration",
+                "webkitAnimationStart",
+            ],
         )
+    {
+        // NB: An added listener for CSS animation events makes the document observe them, and wakes the animation
+        //     frame pump.
+        steps |= LISTENER_LIST_CHANGE_OBSERVE_CSS_ANIMATION_EVENTS | LISTENER_LIST_CHANGE_WAKE_ANIMATION_FRAME_PUMP;
+    } else if is_window {
+        // NB: The page watches a Window's beforeunload and gamepad listeners, and a storage listener connects its
+        //     storage.
+        if is_one_of(event_type, &["beforeunload"]) {
+            steps |= LISTENER_LIST_CHANGE_BEFOREUNLOAD;
+        } else if added && is_one_of(event_type, &["storage"]) {
+            steps |= LISTENER_LIST_CHANGE_CONNECT_STORAGE;
+        } else if added && is_one_of(event_type, &["gamepadconnected", "gamepaddisconnected"]) {
+            steps |= LISTENER_LIST_CHANGE_GAMEPAD;
+        }
+    }
+    steps
 }
 
 /// Runs the steps that follow from adding `listener` to `target`'s event listener list, if `added`, or from removing
-/// it, which C++ owns, where there are any, see [`event_listener_list_change_has_steps`].
+/// it, which C++ owns, where there are any, see [`event_listener_list_change_steps`].
 ///
 /// Runs no script.
 pub(super) fn event_listener_list_changed(
@@ -586,8 +616,9 @@ pub(super) fn event_listener_list_changed(
     listener: EventListenerRef,
     added: bool,
 ) {
-    if event_listener_list_change_has_steps(target, listener) {
-        dispatch::event_listener_list_changed(main_thread, target, listener, added);
+    let steps = event_listener_list_change_steps(target, listener, added);
+    if steps != 0 {
+        dispatch::event_listener_list_changed(main_thread, target, steps);
     }
 }
 
