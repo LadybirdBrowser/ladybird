@@ -181,6 +181,18 @@ browser.webRequest.onBeforeRequest.addListener(
     { urls: ["<all_urls>"] },
     ["blocking"]
 );
+// A navigation of a tab that ends with /to-exposed-page goes to a web-accessible page of the extension instead.
+browser.webRequest.onBeforeRequest.addListener(
+    details => {
+        // NB: The query of the page is the ID of the copy of the test that the URL ends with.
+        if (details.url.includes("/to-exposed-page-"))
+            return {
+                redirectUrl: `${browser.runtime.getURL("war/redirect-target.html")}?${details.url.split("/to-exposed-page-")[1]}`,
+            };
+    },
+    { urls: ["<all_urls>"], types: ["main_frame"] },
+    ["blocking"]
+);
 // The first request for each URL that ends with /cancel-when-again goes through, and each later one is canceled, as
 // after the filters of a content blocker changed.
 const seenBeforeCancel = new Set();

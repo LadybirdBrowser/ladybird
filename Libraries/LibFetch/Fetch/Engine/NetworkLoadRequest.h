@@ -86,6 +86,10 @@ public:
     Optional<URL::URL> const& top_level_creation_url() const { return m_top_level_creation_url; }
     void set_top_level_creation_url(Optional<URL::URL> url) { m_top_level_creation_url = move(url); }
 
+    // The URL whose response redirected the request here, if a server or a webRequest listener of an extension did.
+    Optional<URL::URL> const& url_that_redirected() const { return m_url_that_redirected; }
+    void set_url_that_redirected(Optional<URL::URL> url) { m_url_that_redirected = move(url); }
+
     void start_timer() { m_load_timer.start(); }
     AK::Duration load_time() const { return m_load_timer.elapsed_time(); }
 
@@ -112,6 +116,7 @@ private:
     Fetch::Infrastructure::Request::Mode m_request_mode { Fetch::Infrastructure::Request::Mode::NoCORS };
     ReferrerPolicy::ReferrerPolicy m_referrer_policy { ReferrerPolicy::DEFAULT_REFERRER_POLICY };
     bool m_is_navigation_request { false };
+    Optional<URL::URL> m_url_that_redirected;
     Fetch::Infrastructure::Request::Priority m_priority { Fetch::Infrastructure::Request::Priority::Auto };
     Optional<URL::URL> m_source_url;
     StringView m_web_request_type;

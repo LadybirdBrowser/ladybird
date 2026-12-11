@@ -68,7 +68,7 @@ public:
     virtual void page_did_request_service_worker_client_navigation(Web::ServiceWorker::ServiceWorkerRequestId, String client_id, URL::URL url) override;
     virtual Web::HubWillReply page_did_request_service_worker_fetch_channel(Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId) override;
     virtual void request_file(Web::FileRequest) override;
-    virtual void request_extension_resource(URL::URL const&, Optional<Web::HTML::CrossProcessId>, ExtensionResourceCallback) override;
+    virtual void request_extension_resource(URL::URL const&, Optional<Web::HTML::CrossProcessId>, Optional<URL::URL> const&, ExtensionResourceCallback) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;
     virtual URL::BlobURLEntry::Token page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const&, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const&) override;
     virtual void page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const&, Vector<Utf16String> const& urls) override;

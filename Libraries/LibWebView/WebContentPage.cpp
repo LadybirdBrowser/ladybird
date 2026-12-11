@@ -1866,7 +1866,7 @@ void WebContentPage::did_request_file(ByteString path, i32 request_id)
 
 // A process that hosts an extension's pages may load each of its files, and any other only the web-accessible files of
 // extensions. The response does not tell a file the process may not load from one that does not exist.
-void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::HTML::CrossProcessId> client_document_id, i32 request_id)
+void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> url_that_redirected, i32 request_id)
 {
     auto extension = Application::extension_registry().extension_for_url(url);
     // FIXME: Let extensions run in private sessions once the user can allow them to.
@@ -1884,6 +1884,20 @@ void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::
     if (client_document_id.has_value()) {
         if (auto document = hosted_document_with_id(*client_document_id))
             requester.origin = document->origin();
+    }
+    // INTEROP: A request that a redirect led here loads only a web-accessible file that the origin of the URL that
+    //          redirected may load. The process can only narrow what it loads by naming that URL: the extension's own
+    //          process may load every file of the extension anyway, and the documents of other processes still have to
+    //          be allowed the file themselves.
+    if (url_that_redirected.has_value()) {
+        ExtensionResourceRequester redirecting_requester { url_that_redirected->origin() };
+        if (access == ExtensionResourceAccess::All) {
+            access = ExtensionResourceAccess::WebAccessibleOnly;
+            requester = move(redirecting_requester);
+        } else if (!extension->may_load_resource(url.serialize_path(), access, redirecting_requester)) {
+            async_handle_extension_resource_return(request_id, {}, {});
+            return;
+        }
     }
     extension->read_resource_in_background(url.serialize_path(), access, requester, [page = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
         if (!page->is_open())

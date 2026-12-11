@@ -252,6 +252,8 @@ public:
     // thread, and calls back on this thread later. A file that the access does not allow is missing, as one that does
     // not exist is.
     void read_resource_in_background(StringView url_path, ExtensionResourceAccess, ExtensionResourceRequester const&, Function<void(Optional<ExtensionResource>)> on_complete) const;
+    // Whether the access lets the requester load the file that the path of an extension URL names.
+    bool may_load_resource(StringView url_path, ExtensionResourceAccess, ExtensionResourceRequester const&) const;
 
     // What the pages of the extension need from their start, as JSON, from which their renderer builds their API.
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
