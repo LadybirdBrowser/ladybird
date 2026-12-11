@@ -57,19 +57,21 @@ impl Module {
         const BLEND: &str = include_str!("blend.wgsl");
         const CLIP: &str = include_str!("clip.wgsl");
         const COVERAGE: &str = include_str!("coverage.wgsl");
+        const GRADIENT: &str = include_str!("gradient.wgsl");
         const LCD: &str = include_str!("lcd.wgsl");
         const PRIMITIVES: &str = include_str!("primitives.wgsl");
         const QUAD_COVERAGE: &str = include_str!("quad_coverage.wgsl");
         const QUADS: &str = include_str!("quads.wgsl");
         match self {
-            Self::Primitives => &[COVERAGE, CLIP, PRIMITIVES, QUAD_COVERAGE],
-            Self::Quads => &[COVERAGE, CLIP, QUADS, QUAD_COVERAGE],
+            Self::Primitives => &[COVERAGE, CLIP, PRIMITIVES, QUAD_COVERAGE, GRADIENT],
+            Self::Quads => &[COVERAGE, CLIP, QUADS, QUAD_COVERAGE, GRADIENT],
             Self::LcdFills => &[
                 LCD,
                 COVERAGE,
                 CLIP,
                 PRIMITIVES,
                 QUAD_COVERAGE,
+                GRADIENT,
                 include_str!("lcd_fills.wgsl"),
             ],
             Self::LcdQuads => &[
@@ -78,6 +80,7 @@ impl Module {
                 CLIP,
                 QUADS,
                 QUAD_COVERAGE,
+                GRADIENT,
                 include_str!("lcd_quads.wgsl"),
             ],
             Self::PrimitivesDestination => &[
@@ -87,6 +90,7 @@ impl Module {
                 DESTINATION,
                 PRIMITIVES,
                 QUAD_COVERAGE,
+                GRADIENT,
                 include_str!("primitives_destination.wgsl"),
             ],
             Self::QuadsDestination => &[
@@ -96,6 +100,7 @@ impl Module {
                 DESTINATION,
                 QUADS,
                 QUAD_COVERAGE,
+                GRADIENT,
                 include_str!("quads_destination.wgsl"),
             ],
         }

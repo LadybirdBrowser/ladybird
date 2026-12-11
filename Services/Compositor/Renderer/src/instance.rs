@@ -376,6 +376,20 @@ impl LocalOrigin {
         }
         Rect::new(rect.x - self.x, rect.y - self.y, rect.width, rect.height)
     }
+
+    /// The rows of an affine map of points (x, y, 1) of the local space of the caller, as the same map of the points of
+    /// this local space.
+    pub(crate) fn rows<const N: usize>(self, rows: [[f64; 3]; N]) -> [[f64; 3]; N] {
+        if self.is_zero() {
+            return rows;
+        }
+        let (x, y) = (f64::from(self.x), f64::from(self.y));
+        rows.map(|[a, b, c]| [a, b, a * x + b * y + c])
+    }
+
+    pub(crate) fn key(self) -> u64 {
+        u64::from(self.x.to_bits()) << 32 | u64::from(self.y.to_bits())
+    }
 }
 
 /// The 2D projective map that a 4x4 transform applies to points with z = 0.
