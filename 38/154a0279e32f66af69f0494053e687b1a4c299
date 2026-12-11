@@ -1,0 +1,11 @@
+Ladybird now focuses a scroll container the user can scroll, with
+focus() or with the keyboard, and makes one with no tabindex value a Tab
+stop only where nothing in it is keyboard-focusable. Run side by side,
+Chrome 158 matches that in every case of the test page: Blink’s
+Element::CanBeKeyboardFocusableScroller() updates layout and asks
+IsScrollableNode(), and Element::IsKeyboardFocusableScroller() then
+rejects a scroller that ContainsKeyboardFocusableElementsSlow() finds
+anything in. Firefox 151 focuses the same scrollers, as its
+nsIFrame::IsFocusableDueToScrollFrame() decides, but makes every one of
+them a Tab stop, content or no content. WebKit 26.5 focuses none of
+them. And in none of the three does a click inside a scroller focus it.
