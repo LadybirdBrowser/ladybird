@@ -1,0 +1,13 @@
+Ladybird accepts HALF_FLOAT_OES in texImage2D() and texSubImage2D() on a
+WebGL 1 context once OES_texture_half_float is enabled, and gives an
+INVALID_ENUM before that. It takes only a Uint16Array or null as pixel
+data for that type, and it converts image sources to half floats on the
+CPU, rather than through the GPU copy it uses for byte formats.
+
+Run with the two new tests, Chrome 158, Firefox 151, and WebKit 26.5 all
+give the same output as Ladybird. Blink's ValidateTexFuncData() takes
+only a Uint16Array for HALF_FLOAT_OES, and its CanUseTexImageViaGPU()
+keeps the type off the GPU copy. WebKit's validateTexFuncFormatAndType()
+rejects the type until the extension is enabled, and WebKit's
+validateTypeAndArrayBufferType() takes only a Uint16Array. Gecko's
+JSTypeMatchUnpackTypeError() matches the type only to a Uint16Array.
