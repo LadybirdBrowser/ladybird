@@ -81,11 +81,6 @@ bool is_tab(ViewImplementation const& view)
     return view.is_exposed_to_webdriver() && view.is_private() == IsPrivate::No;
 }
 
-void extension_did_load()
-{
-    s_an_extension_is_loaded = true;
-}
-
 static TabState state_of(ViewImplementation const& view)
 {
     auto const& favicon_url = view.favicon_url();
@@ -109,6 +104,17 @@ static Vector<ViewImplementation*> tab_views()
     });
     quick_sort(views, [](auto const* a, auto const* b) { return a->view_id() < b->view_id(); });
     return views;
+}
+
+// NB: The tabs that are open as the first extension loads, as when the user installs one while browsing, are known from
+//     then on too, so that their changes reach extensions as those of tabs opened later do.
+void extension_did_load()
+{
+    if (s_an_extension_is_loaded)
+        return;
+    s_an_extension_is_loaded = true;
+    for (auto const* view : tab_views())
+        tab_states().set(view->view_id(), state_of(*view));
 }
 
 static ExtensionTab tab_of(ViewImplementation const& view, u32 index)
