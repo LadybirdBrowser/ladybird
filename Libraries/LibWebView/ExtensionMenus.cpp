@@ -172,10 +172,10 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
         append_document_urls(view, *selection_host, document_urls);
     context.set("documentUrls"sv, move(document_urls));
     context.set("tabId"sv, view.view_id());
-    if (request.link_navigation.has_value())
-        context.set("linkUrl"sv, request.link_navigation->url.serialize());
-    if (request.kind == ContextMenuKind::Image && request.navigation.has_value()) {
-        context.set("srcUrl"sv, request.navigation->url.serialize());
+    if (request.link_url.has_value())
+        context.set("linkUrl"sv, request.link_url->serialize());
+    if (request.kind == ContextMenuKind::Image && request.resource_url.has_value()) {
+        context.set("srcUrl"sv, request.resource_url->serialize());
         context.set("mediaType"sv, "image"sv);
     }
     if (request.kind == ContextMenuKind::Media && request.media.has_value()) {
