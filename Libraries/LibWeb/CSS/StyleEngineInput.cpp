@@ -1498,7 +1498,7 @@ static void set_image_natural_size_input(StyleEngine& style_engine, StyleNodeID 
         set_natural_size_input(style_engine, node, { 0, 0, {} });
         return;
     }
-    set_natural_size_input(style_engine, node, { image_provider.intrinsic_width(), image_provider.intrinsic_height(), image_provider.intrinsic_aspect_ratio() });
+    set_natural_size_input(style_engine, node, image_provider.natural_size());
 }
 
 // What the element gives the natural size of its replaced content, which layout resolves against the style of the
@@ -1578,7 +1578,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     if (auto const* image = as_if<SVG::SVGImageElement>(element)) {
         // An SVG <image> takes its image's natural size as the image reports it, and the default object size once
         // something has decoded.
-        set_natural_size_input(style_engine, node, { image->intrinsic_width(), image->intrinsic_height(), image->intrinsic_aspect_ratio() },
+        set_natural_size_input(style_engine, node, image->natural_size(),
             image->decoded_image_data() ? Kind::DecodedSvgImage : Kind::NaturalSize);
         return;
     }

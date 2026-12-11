@@ -45,10 +45,11 @@ SizeWithAspectRatio ImageSetStyleValue::natural_size(HTML::DecodedImageData cons
             return {};
         return CSSPixels { length->to_double() / m_selected_resolution };
     };
+    auto natural_size = decoded_image_data.natural_size();
     return {
-        .width = scaled_by_selected_resolution(decoded_image_data.intrinsic_width()),
-        .height = scaled_by_selected_resolution(decoded_image_data.intrinsic_height()),
-        .aspect_ratio = decoded_image_data.intrinsic_aspect_ratio(),
+        .width = scaled_by_selected_resolution(natural_size.width),
+        .height = scaled_by_selected_resolution(natural_size.height),
+        .aspect_ratio = natural_size.aspect_ratio,
     };
 }
 

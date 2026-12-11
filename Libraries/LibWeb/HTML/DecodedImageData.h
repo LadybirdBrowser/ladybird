@@ -17,6 +17,7 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
+#include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Platform {
@@ -63,9 +64,8 @@ public:
 
     void restart_animation();
 
-    Optional<CSSPixels> intrinsic_width() const;
-    Optional<CSSPixels> intrinsic_height() const;
-    Optional<CSSPixelFraction> intrinsic_aspect_ratio() const;
+    // The intrinsic width, height and aspect ratio of the image.
+    CSS::SizeWithAspectRatio natural_size() const;
 
     // Only bitmap-backed data answers this, so asking never rasterizes an SVG image.
     Optional<Gfx::Color> color_if_single_pixel_bitmap() const;

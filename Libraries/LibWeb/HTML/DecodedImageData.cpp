@@ -134,41 +134,20 @@ void DecodedImageData::restart_animation()
     web_rust_decoded_image_data_restart_animation(this);
 }
 
-static DOM::RustFFI::VectorNaturalSize vector_natural_size(DecodedImageData const& image_data)
+CSS::SizeWithAspectRatio DecodedImageData::natural_size() const
 {
+    if (!is_vector())
+        return { facts().natural_width, facts().natural_height, CSSPixels(facts().natural_width) / CSSPixels(facts().natural_height) };
     DOM::RustFFI::VectorNaturalSize natural_size {};
-    web_rust_decoded_image_data_vector_natural_size(&image_data, &natural_size);
-    return natural_size;
-}
-
-Optional<CSSPixels> DecodedImageData::intrinsic_width() const
-{
-    if (!is_vector())
-        return facts().natural_width;
-    auto natural_size = vector_natural_size(*this);
-    if (!natural_size.has_width)
-        return {};
-    return CSSPixels::from_raw(natural_size.width);
-}
-
-Optional<CSSPixels> DecodedImageData::intrinsic_height() const
-{
-    if (!is_vector())
-        return facts().natural_height;
-    auto natural_size = vector_natural_size(*this);
-    if (!natural_size.has_height)
-        return {};
-    return CSSPixels::from_raw(natural_size.height);
-}
-
-Optional<CSSPixelFraction> DecodedImageData::intrinsic_aspect_ratio() const
-{
-    if (!is_vector())
-        return CSSPixels(facts().natural_width) / CSSPixels(facts().natural_height);
-    auto natural_size = vector_natural_size(*this);
-    if (!natural_size.has_aspect_ratio)
-        return {};
-    return CSSPixelFraction { CSSPixels::from_raw(natural_size.aspect_ratio_numerator), CSSPixels::from_raw(natural_size.aspect_ratio_denominator) };
+    web_rust_decoded_image_data_vector_natural_size(this, &natural_size);
+    CSS::SizeWithAspectRatio result;
+    if (natural_size.has_width)
+        result.width = CSSPixels::from_raw(natural_size.width);
+    if (natural_size.has_height)
+        result.height = CSSPixels::from_raw(natural_size.height);
+    if (natural_size.has_aspect_ratio)
+        result.aspect_ratio = CSSPixelFraction { CSSPixels::from_raw(natural_size.aspect_ratio_numerator), CSSPixels::from_raw(natural_size.aspect_ratio_denominator) };
+    return result;
 }
 
 Optional<Gfx::Color> DecodedImageData::color_if_single_pixel_bitmap() const

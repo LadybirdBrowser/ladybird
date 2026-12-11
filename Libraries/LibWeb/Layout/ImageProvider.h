@@ -35,10 +35,8 @@ public:
     // blank space, matching other engines.
     bool renders_as_alt_text() const { return !is_image_available() && !is_image_pending(); }
 
-    virtual Optional<CSSPixels> intrinsic_width() const;
-    virtual Optional<CSSPixels> intrinsic_height() const;
-    Optional<CSSPixelSize> intrinsic_size() const;
-    virtual Optional<CSSPixelFraction> intrinsic_aspect_ratio() const;
+    // The intrinsic width, height and aspect ratio of the image, if one is available.
+    virtual CSS::SizeWithAspectRatio natural_size() const;
 
     // How the image is fitted into the rectangle it's drawn in, which only an SVG image element lets authors change.
     virtual SVG::PreserveAspectRatio preserve_aspect_ratio() const { return {}; }

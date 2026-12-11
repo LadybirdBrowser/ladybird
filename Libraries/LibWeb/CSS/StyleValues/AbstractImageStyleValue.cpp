@@ -30,11 +30,7 @@ ImageStyleValue const* AbstractImageStyleValue::selected_image_style_value() con
 
 SizeWithAspectRatio AbstractImageStyleValue::natural_size(HTML::DecodedImageData const& decoded_image_data) const
 {
-    return {
-        .width = decoded_image_data.intrinsic_width(),
-        .height = decoded_image_data.intrinsic_height(),
-        .aspect_ratio = decoded_image_data.intrinsic_aspect_ratio(),
-    };
+    return decoded_image_data.natural_size();
 }
 
 Optional<Painting::ImagePaint> AbstractImageStyleValue::image_paint(Painting::ImagePaintRequest const&) const

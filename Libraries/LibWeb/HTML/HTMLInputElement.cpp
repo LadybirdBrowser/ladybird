@@ -2160,7 +2160,7 @@ WebIDL::UnsignedLong HTMLInputElement::height() const
     // with that image's natural width, natural height, and natural aspect ratio, if any, using a default object size
     // of 300 by 150.
     if (auto data = image_data())
-        return CSS::run_default_sizing_algorithm({}, {}, { data->intrinsic_width(), data->intrinsic_height(), data->intrinsic_aspect_ratio() }, { 300, 150 }).height().to_int();
+        return CSS::run_default_sizing_algorithm({}, {}, data->natural_size(), { 300, 150 }).height().to_int();
 
     return 0;
 }
@@ -2190,7 +2190,7 @@ WebIDL::UnsignedLong HTMLInputElement::width() const
     // with that image's natural width, natural height, and natural aspect ratio, if any, using a default object size
     // of 300 by 150.
     if (auto data = image_data())
-        return CSS::run_default_sizing_algorithm({}, {}, { data->intrinsic_width(), data->intrinsic_height(), data->intrinsic_aspect_ratio() }, { 300, 150 }).width().to_int();
+        return CSS::run_default_sizing_algorithm({}, {}, data->natural_size(), { 300, 150 }).width().to_int();
 
     return 0;
 }

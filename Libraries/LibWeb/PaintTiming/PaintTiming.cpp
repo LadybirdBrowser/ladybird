@@ -688,10 +688,9 @@ ImageRequestInfo image_request_info(Utf16String url, GC::Ptr<HTML::DecodedImageD
 {
     ImageRequestInfo info { .url = move(url), .natural_size = {} };
     if (image_data) {
-        auto width = image_data->intrinsic_width();
-        auto height = image_data->intrinsic_height();
-        if (width.has_value() && height.has_value())
-            info.natural_size = CSSPixelSize { *width, *height };
+        auto natural_size = image_data->natural_size();
+        if (natural_size.width.has_value() && natural_size.height.has_value())
+            info.natural_size = CSSPixelSize { *natural_size.width, *natural_size.height };
     }
     return info;
 }
