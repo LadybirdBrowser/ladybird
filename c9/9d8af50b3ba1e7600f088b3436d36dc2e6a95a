@@ -1,0 +1,11 @@
+When the framebuffer on a drawing buffer shared with Skia is incomplete,
+Ladybird falls back to a CPU painting surface and builds it again. None
+of the other engines shares its drawing buffer that way, so none has
+that fallback; instead, none of them crashes. Blink’s DrawingBuffer::
+ResizeFramebufferInternal() returns false for an incomplete framebuffer,
+which fails the context’s creation or its resize. Gecko’s WebGLContext::
+EnsureDefaultFB() retries without multisampling and at halved sizes, and
+loses the context when nothing works. WebKit’s GraphicsContextGLCocoa
+only ASSERTs completeness, in debug builds. An incomplete framebuffer on
+Ladybird’s CPU painting surface still fails its VERIFY, where Blink and
+Gecko would fail the context instead.
