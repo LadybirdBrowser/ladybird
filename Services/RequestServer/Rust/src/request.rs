@@ -2493,6 +2493,15 @@ impl Request {
         let Some(cache_entry_reader) = &mut self.cache_entry_reader else {
             return self.fail_with(Requests_NetworkError::CacheReadFailed);
         };
+        // NB: The stored response may have gone while the listeners decided on it, as when an unsafe request to its
+        //     URL invalidated it. The request then starts over, and the listeners see the response that it gets.
+        if !cache_entry_reader.has_response() {
+            self.set_cache_entry_reader(None);
+            self.reset_for_retry();
+            self.cache_status = CacheStatus::Unknown;
+            self.transition_to_state(State::Init);
+            return;
+        }
 
         let prefix = self
             .transfer_lease
