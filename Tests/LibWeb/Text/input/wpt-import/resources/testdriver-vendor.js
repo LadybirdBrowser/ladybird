@@ -6,11 +6,41 @@ function elementCenter(element) {
     };
 }
 
+// The WPT runner only handles test driver messages once the test page has loaded.
+// NB: This script runs before the page's own, so no listener the page adds can stop the load event before this one.
+const pageLoaded = new Promise(resolve => {
+    if (document.readyState === "complete")
+        resolve();
+    else
+        window.addEventListener("load", resolve, { once: true, capture: true });
+});
+
+// And it stops handling them once the test is complete, so they cannot reach the test that comes after.
+let testsComplete = false;
+let completionHooked = false;
+function hookTestCompletion() {
+    if (completionHooked || !window.add_completion_callback)
+        return;
+    completionHooked = true;
+    window.add_completion_callback(() => { testsComplete = true; });
+}
+// NB: The harness loads after this script, so hook it once the document is parsed, before it can complete in the
+//     usual case, and again when a click is asked for earlier.
+document.addEventListener("DOMContentLoaded", hookTestCompletion, { once: true, capture: true });
+
 // WebDriver delivers a click after the task that asked for it, so a test that asks for a click before it adds its
-// listeners still sees it.
+// listeners still sees it. A click asked for during the load lands after it.
 window.test_driver_internal.click = async function(element) {
+    hookTestCompletion();
+    await pageLoaded;
     await new Promise(resolve => setTimeout(resolve, 0));
+    if (testsComplete)
+        return;
+    // What the click lands on can have changed while it waited, as test_driver.click() checked it before.
     const centerPoint = elementCenter(element);
+    const target = element.getRootNode().elementFromPoint(centerPoint.x, centerPoint.y);
+    if (!target || !element.contains(target))
+        throw new Error("element click intercepted error");
     window.internals.click(centerPoint.x, centerPoint.y);
 };
 
