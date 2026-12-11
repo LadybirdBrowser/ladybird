@@ -774,8 +774,13 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
         if (caret_position.has_value()) {
             document->set_caret_hit_test_debug_rect(caret_position->debug_rect);
             auto layout_node_description = "(gone)"_string;
-            if (auto const* layout_node = caret_position->layout_node(read))
-                layout_node_description = layout_node->debug_description();
+            if (auto const* layout_node = caret_position->layout_node(read)) {
+                StringBuilder builder;
+                DOM::RustFFI::rust_layout_row_describe(&layout_node->document(), layout_node->document_host(), read, Layout::Node::slot_id(layout_node), &builder, [](void* sink, u8 const* bytes, size_t length) {
+                    static_cast<StringBuilder*>(sink)->append(StringView { bytes, length });
+                });
+                layout_node_description = MUST(builder.to_string());
+            }
             auto boundary_description = "(gone)"_utf16;
             if (auto boundary_node = caret_position->boundary_node())
                 boundary_description = boundary_node->debug_description();

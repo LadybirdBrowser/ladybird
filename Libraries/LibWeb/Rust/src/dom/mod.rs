@@ -11,6 +11,7 @@ pub mod adopt;
 pub mod attr;
 pub mod attributes;
 pub mod bindings;
+pub mod box_description;
 pub mod character_data;
 pub mod child_index;
 pub mod clone;

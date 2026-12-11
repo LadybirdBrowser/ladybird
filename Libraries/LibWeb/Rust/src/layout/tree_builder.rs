@@ -1184,14 +1184,6 @@ pub extern "C" fn layout_box_can_show_style(
     node_kind_for_display(built_for) != Some(kind) || node_kind_for_display(style) == Some(kind)
 }
 
-/// The name of a layout node of kind `kind`, for debug descriptions, as a raw `AK::Utf16String` representation for which
-/// the caller takes one reference.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_node_kind_name(kind: NodeKind) -> usize {
-    assert!(kind != NodeKind::Unset, "a layout node has a kind");
-    ak::Utf16String::from_utf8(&format!("{kind:?}")).into_raw()
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_node_kind_is_svg_box(kind: NodeKind) -> bool {
     node_facts::kind_is_svg_box(kind)
