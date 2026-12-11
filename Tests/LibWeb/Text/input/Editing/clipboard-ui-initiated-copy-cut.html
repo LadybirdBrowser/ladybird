@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true">hello world</div>
+<iframe id="frame" srcdoc="<body contenteditable>inside the frame</body>"></iframe>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        const editor = document.getElementById("editor");
+        const events = [];
+        const listen = (target, label) => {
+            for (const type of ["copy", "cut"]) {
+                target.addEventListener(type, e => {
+                    events.push(`${label} ${type}(isTrusted=${e.isTrusted} cancelable=${e.cancelable} data=${JSON.stringify(e.clipboardData?.getData("text/plain") ?? null)})`);
+                });
+            }
+        };
+        listen(editor, "editor");
+        const readClipboard = target => readClipboardFromPaste(target, clipboard => clipboard.readText().catch(() => null));
+        // The command goes through the UI process and back, so this waits for its event before reading the clipboard.
+        const runCommand = (target, type) => {
+            const { promise, resolve } = Promise.withResolvers();
+            target.ownerDocument.defaultView.addEventListener(type, () => timeout(0).then(resolve), { once: true });
+            type === "copy" ? internals.copySelection() : internals.cutSelection();
+            return promise;
+        };
+
+        // The browser's Copy command fires copy at the selection, and copies it.
+        editor.focus();
+        const text = editor.firstChild;
+        getSelection().setBaseAndExtent(text, 0, text, 5);
+        await runCommand(editor, "copy");
+        println(`clipboard after copy: ${JSON.stringify(await readClipboard(editor))}`);
+
+        // The browser's Cut command fires cut, and removes the selection.
+        getSelection().setBaseAndExtent(text, 5, text, 11);
+        await runCommand(editor, "cut");
+        println(`clipboard after cut: ${JSON.stringify(await readClipboard(editor))}`);
+        println(`editor text after cut: ${JSON.stringify(editor.textContent)}`);
+
+        // A page that cancels copy and sets its own data puts that data on the clipboard.
+        editor.addEventListener("copy", e => {
+            e.clipboardData.setData("text/plain", "custom payload");
+            e.preventDefault();
+        }, { once: true });
+        getSelection().setBaseAndExtent(editor.firstChild, 0, editor.firstChild, 5);
+        await runCommand(editor, "copy");
+        println(`clipboard after canceled copy: ${JSON.stringify(await readClipboard(editor))}`);
+
+        // The command goes to the focused frame, where an editor in an iframe hears it.
+        const frameDocument = frame.contentDocument;
+        listen(frameDocument.body, "frame");
+        frameDocument.body.addEventListener("copy", e => {
+            e.clipboardData.setData("text/plain", "frame payload");
+            e.preventDefault();
+        }, { once: true });
+        frame.contentWindow.focus();
+        frameDocument.body.focus();
+        const frameText = frameDocument.body.firstChild;
+        frame.contentWindow.getSelection().setBaseAndExtent(frameText, 0, frameText, 6);
+        await runCommand(frameDocument.body, "copy");
+        println(`clipboard after copy in the frame: ${JSON.stringify(await readClipboard(frameDocument.body))}`);
+
+        for (const line of events) println(line);
+    });
+</script>

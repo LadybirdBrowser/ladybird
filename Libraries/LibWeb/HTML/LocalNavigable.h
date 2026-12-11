@@ -278,7 +278,8 @@ public:
 
     Utf16String selected_text() const;
     Utf16String selected_html_for_clipboard() const;
-    Utf16String cut_selected_text() const;
+    void copy_selection();
+    void cut_selection();
     void select_all();
     void paste(Utf16View);
     void paste_from_clipboard(Vector<Clipboard::SystemClipboardItem>);

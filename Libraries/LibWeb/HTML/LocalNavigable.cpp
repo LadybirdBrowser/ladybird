@@ -4615,22 +4615,14 @@ Utf16String LocalNavigable::selected_html_for_clipboard() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_html_for_clipboard(range.ptr()));
 }
 
-Utf16String LocalNavigable::cut_selected_text() const
+void LocalNavigable::copy_selection()
 {
-    auto document = active_document();
-    if (!document)
-        return {};
+    (void)m_event_handler.perform_copy_action(EventHandler::ClipboardActionTrigger::User);
+}
 
-    auto* target = document->active_input_events_target();
-    if (!target)
-        return {};
-
-    auto text = selected_text();
-    if (text.is_empty())
-        return {};
-
-    target->handle_delete(UIEvents::InputTypes::deleteByCut);
-    return text;
+void LocalNavigable::cut_selection()
+{
+    (void)m_event_handler.perform_cut_action(EventHandler::ClipboardActionTrigger::User);
 }
 
 void LocalNavigable::select_all()
