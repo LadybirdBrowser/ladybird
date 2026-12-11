@@ -299,6 +299,55 @@ pub struct Tiling {
     pub repeat_y: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaskPlacement {
+    pub location: AtlasLocation,
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum ShadowShape<'a> {
+    RoundedRect(RoundedRect),
+    /// An inner box shadow inside a rounded rect clip, with a hole and draw bounds in local space.
+    Inset {
+        bounds: Rect,
+        hole: RoundedRect,
+    },
+    /// The coverage of a path, at its place in target pixels. The transform does not apply to it.
+    Coverage(&'a Coverage),
+    /// Regions of a mask atlas, such as glyphs, at whole target pixels, blurred as one mask. The transform does not apply to them.
+    Masks {
+        atlas: &'a Atlas,
+        masks: &'a [MaskPlacement],
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub enum ShadowClip<'a> {
+    #[default]
+    None,
+    /// Only inside the rounded rect, which is in local space: each pixel is drawn times its coverage.
+    InsideRoundedRect(RoundedRect),
+    /// Only outside the rounded rect: each pixel is drawn times 1 minus its coverage.
+    OutsideRoundedRect(RoundedRect),
+    /// Only inside the coverage of a path, in target pixels: each pixel is drawn times its coverage.
+    InsideCoverage(&'a Coverage),
+    /// Only outside the coverage of a path: each pixel is drawn times 1 minus its coverage.
+    OutsideCoverage(&'a Coverage),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Shadow<'a> {
+    pub shape: ShadowShape<'a>,
+    /// Maps the rounded rects of the shape and of the clip from local space to target pixels.
+    pub transform: Transform,
+    /// Sigma is in local units. It is scaled by the geometric mean of the transformed axes, at the shape center under perspective.
+    pub sigma: f32,
+    pub color: Color,
+    pub clip: ShadowClip<'a>,
+}
+
 /// A blend or backdrop filter reads the target as the list drew it up to that draw. Draws with no shared pixels can share a break.
 #[derive(Clone, Copy, Debug)]
 pub enum Draw<'a> {
@@ -385,4 +434,5 @@ pub enum Draw<'a> {
         clip: Option<&'a RoundedRect>,
         blend_mode: BlendMode,
     },
+    Shadow(&'a Shadow<'a>),
 }

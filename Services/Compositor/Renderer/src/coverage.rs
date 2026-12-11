@@ -117,6 +117,13 @@ impl Coverage {
         Some(IntRect::new(x, y, i32::from(quad.width), i32::from(quad.height)))
     }
 
+    pub(crate) fn alpha_bytes(&self, keep: impl Fn(IntRect) -> bool) -> usize {
+        self.quads()
+            .filter(|quad| quad.alpha_column.is_some() && self.target_rect(quad).is_some_and(&keep))
+            .map(|quad| usize::from(quad.width) * 4)
+            .sum()
+    }
+
     pub(crate) fn alpha_bytes_in(&self, region: crate::geometry::Edges) -> usize {
         self.quads()
             .filter(|quad| quad.alpha_column.is_some())
@@ -244,6 +251,82 @@ impl Coverage {
         }
         out.push_sentinel(height);
         out
+    }
+
+    pub fn from_resampled_masks(
+        atlas: &crate::Atlas,
+        masks: &[crate::MaskPlacement],
+        matrix: crate::AffineTransform,
+        clip: IntRect,
+    ) -> Option<Self> {
+        let (width, height) = (usize::try_from(clip.width).ok()?, usize::try_from(clip.height).ok()?);
+        let size = width.checked_mul(height)?;
+        let mut output = Vec::new();
+        output.try_reserve_exact(size).ok()?;
+        output.resize(size, 0u8);
+        let [a, b, c, d, e, f] = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].map(f64::from);
+        let determinant = a * d - b * c;
+        if !determinant.is_finite() || determinant == 0.0 {
+            return Some(Self::from_alpha(clip, &output));
+        }
+        let map = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+        let mut bytes = Vec::new();
+        for mask in masks {
+            let rect = mask.location.rect;
+            let (w, h) = (usize::try_from(rect.width).ok()?, usize::try_from(rect.height).ok()?);
+            if w == 0 || h == 0 {
+                continue;
+            }
+            let (x, y) = (f64::from(mask.x), f64::from(mask.y));
+            let (left, top, right, bottom) = [
+                (x, y),
+                (x + w as f64, y),
+                (x, y + h as f64),
+                (x + w as f64, y + h as f64),
+            ]
+            .into_iter()
+            .map(|(x, y)| map(x, y))
+            .fold(
+                (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
+                |(left, top, right, bottom), (x, y)| (left.min(x), top.min(y), right.max(x), bottom.max(y)),
+            );
+            let (left, top, right, bottom) = (
+                ((left - f64::from(clip.x)).floor() as usize).min(width),
+                ((top - f64::from(clip.y)).floor() as usize).min(height),
+                ((right - f64::from(clip.x)).ceil() as usize).min(width),
+                ((bottom - f64::from(clip.y)).ceil() as usize).min(height),
+            );
+            if left >= right || top >= bottom {
+                continue;
+            }
+            bytes.clear();
+            bytes.try_reserve_exact(w.checked_mul(h)?).ok()?;
+            if !atlas.read_rows(mask.location, |row| bytes.extend_from_slice(row)) || bytes.len() != w * h {
+                return None;
+            }
+            for row in top..bottom {
+                let py = f64::from(clip.y) + row as f64 + 0.5 - f;
+                for column in left..right {
+                    let px = f64::from(clip.x) + column as f64 + 0.5 - e;
+                    let u = (d * px - c * py) / determinant - x;
+                    let v = (a * py - b * px) / determinant - y;
+                    if u < 0.0 || v < 0.0 || u >= w as f64 || v >= h as f64 {
+                        continue;
+                    }
+                    let u = (u - 0.5).clamp(0.0, (w - 1) as f64);
+                    let v = (v - 0.5).clamp(0.0, (h - 1) as f64);
+                    let (u0, v0) = (u as usize, v as usize);
+                    let (u1, v1) = ((u0 + 1).min(w - 1), (v0 + 1).min(h - 1));
+                    let alpha = |i, j| f64::from(bytes[j * w + i]);
+                    let horizontal = |j| alpha(u0, j) + u.fract() * (alpha(u1, j) - alpha(u0, j));
+                    let above = horizontal(v0);
+                    let sample = (above + v.fract() * (horizontal(v1) - above)).round() as u16;
+                    let pixel = &mut output[row * width + column];
+                    *pixel += ((sample * u16::from(255 - *pixel) + 127) / 255) as u8;
+                }
+            }
+        }
+        Some(Self::from_alpha(clip, &output))
     }
 
     /// The parts are disjoint and lie inside `clip`. Their top edges align with its rows of four pixels.

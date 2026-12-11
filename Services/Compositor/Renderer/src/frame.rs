@@ -38,12 +38,18 @@ pub struct FrameCounters {
     pub submissions: u64,
     pub render_passes: u64,
     pub origin_flushes: u64,
+    pub shadow_pressure_retries: u64,
+    pub shadow_growth_retries: u64,
+    pub shadow_list_breaks: u64,
+    pub shadow_page_growths: u64,
     pub copies: u64,
     pub early_encoders: u64,
     pub staging_bytes: u64,
     pub in_place_bytes: u64,
     pub buffers_made: u64,
     pub data_textures_made: u64,
+    /// Render passes among `render_passes` that made new regions of the cache of shadows, see shadow_cache.rs.
+    pub shadow_region_passes: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

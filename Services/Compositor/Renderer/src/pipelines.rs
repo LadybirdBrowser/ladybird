@@ -5,6 +5,7 @@
  */
 
 use crate::blend::{Program, RareKey, SourceOverAlpha};
+use crate::blur::{BlurInstance, BlurPass};
 use crate::gpu;
 use crate::image::{ImageInstance, ImageVariant};
 use crate::instance::{Instance, QuadInstance};
@@ -18,8 +19,10 @@ pub(crate) enum Key {
     /// The second bool tells if it is the variant of fills for batches with rings, see primitives.wgsl.
     Draw(Pipeline, bool, bool),
     Image(ImagePipeline, bool, ImageVariant),
+    MaskFill,
     MaskQuads(MaskQuads),
     Rare(RareKey),
+    Blur(BlurPass),
     MipLevels,
 }
 
@@ -42,6 +45,7 @@ pub(crate) enum Module {
     GainImagesDestination,
     PatternFills,
     PatternQuads,
+    Blurs,
     MipLevels,
 }
 
@@ -67,6 +71,7 @@ impl Module {
 
     fn files(self) -> &'static [&'static str] {
         const BLEND: &str = include_str!("blend.wgsl");
+        const BLUR: &str = include_str!("blur.wgsl");
         const CLIP: &str = include_str!("clip.wgsl");
         // colors.wgsl reads linear_to_srgb() of source_color.wgsl.
         const COLORS: &str = concat!(include_str!("source_color.wgsl"), include_str!("colors.wgsl"));
@@ -78,9 +83,14 @@ impl Module {
         const LCD: &str = include_str!("lcd.wgsl");
         const SAMPLING: &str = include_str!("image_sampling.wgsl");
         const PATTERN: &str = include_str!("pattern.wgsl");
-        const PRIMITIVES: &str = include_str!("primitives.wgsl");
+        const PRIMITIVES: &str = concat!(
+            include_str!("region.wgsl"),
+            include_str!("shadow_profile.wgsl"),
+            include_str!("primitives.wgsl")
+        );
         const QUAD_COVERAGE: &str = include_str!("quad_coverage.wgsl");
         const QUADS: &str = include_str!("quads.wgsl");
+        const REGION: &str = include_str!("region.wgsl");
         match self {
             Self::Primitives => &[COVERAGE, CLIP, PRIMITIVES, QUAD_COVERAGE, GRADIENT, COLORS],
             Self::Quads => &[COVERAGE, CLIP, QUADS, QUAD_COVERAGE, GRADIENT],
@@ -193,6 +203,7 @@ impl Module {
                 PATTERN,
                 include_str!("pattern_quads.wgsl"),
             ],
+            Self::Blurs => &[REGION, BLUR],
             Self::MipLevels => &[include_str!("mipmap.wgsl")],
         }
     }
@@ -213,6 +224,10 @@ pub(crate) struct Layouts {
     pub(crate) gain_images: wgpu::PipelineLayout,
     pub(crate) pattern_fills: wgpu::PipelineLayout,
     pub(crate) pattern_quads: wgpu::PipelineLayout,
+    /// Group 1 is the page of the region of a shadow, group 2 the page of its clip.
+    /// The passes of blurs read a texture, and the passes along an axis also the kernels.
+    pub(crate) blur: wgpu::PipelineLayout,
+    pub(crate) blur_copy: wgpu::PipelineLayout,
     pub(crate) mip_levels: wgpu::PipelineLayout,
 }
 
@@ -271,6 +286,12 @@ impl Pipelines {
 
     pub(crate) fn get_for_format(&self, key: Key, format: wgpu::TextureFormat) -> Option<&wgpu::RenderPipeline> {
         self.pipelines.get(&(key, format))
+    }
+
+    /// Makes the pipeline if it does not exist yet, or takes it from the warm-up, after a wait while a thread makes it.
+    /// Returns true if it did.
+    pub(crate) fn make(&mut self, device: &wgpu::Device, key: Key) -> bool {
+        self.make_for_format(device, key, TEXTURE_FORMAT)
     }
 
     pub(crate) fn make_for_format(&mut self, device: &wgpu::Device, key: Key, format: wgpu::TextureFormat) -> bool {
@@ -339,6 +360,18 @@ fn create(
             (color_format, pipeline.blend(alpha)),
             image_constants(clipped, image_variant),
         ),
+        Key::MaskFill => {
+            let target = (wgpu::TextureFormat::R8Unorm, MaskQuads::Over.blend());
+            let instances = Some(Instance::LAYOUT);
+            (
+                Module::Primitives,
+                &layouts.fill,
+                instances,
+                "fill_fragment",
+                target,
+                constants(false, false),
+            )
+        }
         Key::MaskQuads(pipeline) => (
             Module::Quads,
             &layouts.quads,
@@ -366,6 +399,21 @@ fn create(
                 constants(rare.clipped, rings),
             )
         }
+        Key::Blur(pass) => {
+            let (layout, entry, format) = match pass {
+                BlurPass::Prepare(format) => (&layouts.blur_copy, "prepare_fragment", format.texture_format()),
+                BlurPass::Blur(format) => (&layouts.blur, "blur_fragment", format.texture_format()),
+            };
+            let target = replace(format);
+            (
+                Module::Blurs,
+                layout,
+                Some(BlurInstance::LAYOUT),
+                entry,
+                target,
+                &[][..],
+            )
+        }
         Key::MipLevels => (
             Module::MipLevels,
             &layouts.mip_levels,
@@ -388,10 +436,13 @@ fn create(
     {
         constants.push(("EXTENDED_RANGE", 1.0));
     }
-    if let Key::Rare(rare) = key
-        && let Some(mode) = rare.output.dual_mode()
-    {
-        constants.push(("DUAL_MODE", f64::from(mode as u32)));
+    if let Key::Rare(rare) = key {
+        if let Some(mode) = rare.output.dual_mode() {
+            constants.push(("DUAL_MODE", f64::from(mode as u32)));
+        }
+        if rare.program == Program::Fill && rare.output.reads() {
+            constants.push(("ANALYTIC_SHADOWS", 0.0));
+        }
     }
     gpu::pipeline(device, module, layout, instances, entry, target, &constants)
 }
