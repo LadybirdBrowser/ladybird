@@ -83,7 +83,7 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegVideoDecoder>> FFmpegVideoDecoder::try_create
         return DecoderError::format(DecoderErrorCategory::Memory, "Failed to create a video frame pool: {}", frame_pool_result.release_error());
 
     memory_guard.disarm();
-    return DECODER_TRY_ALLOC(try_make<FFmpegVideoDecoder>(functions, codec_id, codec_initialization_data, codec_context, packet, frame, frame_pool_result.release_value(), move(base_layer_restriction)));
+    return DECODER_TRY_ALLOC(try_make<FFmpegVideoDecoder>(functions, codec_id, codec_context, packet, frame, frame_pool_result.release_value(), move(base_layer_restriction)));
 }
 
 Optional<DecoderCapabilities> FFmpegVideoDecoder::capabilities(ParsedCodec const& codec)
@@ -96,7 +96,7 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegVideoDecoder>> FFmpegVideoDecoder::try_create
     return try_create(FFmpegFunctions::bundled(), codec_id, codec_initialization_data);
 }
 
-FFmpegVideoDecoder::FFmpegVideoDecoder(FFmpegFunctions const& functions, CodecID codec_id, ReadonlyBytes codec_initialization_data, AVCodecContext* codec_context, AVPacket* packet, AVFrame* frame, NonnullRefPtr<VideoFramePool> frame_pool, Optional<Codecs::H265::BaseLayerRestriction> base_layer_restriction)
+FFmpegVideoDecoder::FFmpegVideoDecoder(FFmpegFunctions const& functions, CodecID codec_id, AVCodecContext* codec_context, AVPacket* packet, AVFrame* frame, NonnullRefPtr<VideoFramePool> frame_pool, Optional<Codecs::H265::BaseLayerRestriction> base_layer_restriction)
     : m_functions(functions)
     , m_name(ffmpeg_decoder_name(functions, "Software"sv, codec_id))
     , m_base_layer_restriction(move(base_layer_restriction))
@@ -105,7 +105,6 @@ FFmpegVideoDecoder::FFmpegVideoDecoder(FFmpegFunctions const& functions, CodecID
     , m_packet(packet)
     , m_frame(frame)
     , m_frame_pool(move(frame_pool))
-    , m_frames_awaiting_output(codec_id, codec_initialization_data)
 {
 }
 
@@ -120,10 +119,6 @@ FFmpegVideoDecoder::~FFmpegVideoDecoder()
 DecoderErrorOr<void> FFmpegVideoDecoder::receive_coded_data(CodedFrame const& coded_frame, DecodeIntent intent)
 {
     auto key = TRY(m_frames_awaiting_output.add(coded_frame, intent));
-    if (m_base_layer_restriction.has_value()) {
-        if (auto restricted_frame = DECODER_TRY_ALLOC(m_base_layer_restriction.value().restricted_frame(coded_frame)); restricted_frame.has_value())
-            return send_coded_frame(m_functions, *m_codec_context, *m_packet, restricted_frame.value(), key);
-    }
     return send_coded_frame(m_functions, *m_codec_context, *m_packet, coded_frame, key);
 }
 

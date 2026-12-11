@@ -7,6 +7,7 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 // H.264 is left out of the bundled FFmpeg, so these run against whatever system libavcodec decodes it.
@@ -27,7 +28,7 @@ TEST_CASE(avc_in_matroska)
     if (library == nullptr)
         return;
     decode_video("./avc_in_matroska.mkv"sv, 50, [&](ReadonlyBytes codec_initialization_data) -> NonnullOwnPtr<Media::VideoDecoder> {
-        return MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), Media::CodecID::H264, codec_initialization_data));
+        return reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), Media::CodecID::H264, codec_initialization_data)), Media::CodecID::H264, codec_initialization_data);
     });
 }
 
@@ -53,7 +54,7 @@ TEST_CASE(h264_configuration_change)
 
     auto [initial_demuxer, initial_track] = create_demuxer_and_video_track("./avc.mp4"sv);
     auto initial_sample = MUST(initial_demuxer->get_next_sample_for_track(initial_track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), initial_sample.codec_id(), initial_sample.new_codec_configuration().value()));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), initial_sample.codec_id(), initial_sample.new_codec_configuration().value())), initial_sample.codec_id(), initial_sample.new_codec_configuration().value());
 
     auto [new_demuxer, new_track] = create_demuxer_and_video_track("./vfr.mkv"sv);
 
@@ -87,7 +88,7 @@ TEST_CASE(avc_in_mp4_with_reordered_frames)
     MUST(demuxer->create_context_for_track(track));
 
     auto first_sample = MUST(demuxer->get_next_sample_for_track(track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), first_sample.codec_id(), first_sample.new_codec_configuration().value()));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), first_sample.codec_id(), first_sample.new_codec_configuration().value())), first_sample.codec_id(), first_sample.new_codec_configuration().value());
     MUST(decoder->receive_coded_data(first_sample, Media::DecodeIntent::Output));
 
     size_t frame_count = 0;
@@ -144,7 +145,7 @@ TEST_CASE(h264_reference_only_frames_are_decoded_but_not_produced)
     auto [demuxer, track] = create_demuxer_and_video_track("./avc.mp4"sv);
 
     auto first_sample = MUST(demuxer->get_next_sample_for_track(track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), first_sample.codec_id(), first_sample.new_codec_configuration().value()));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), first_sample.codec_id(), first_sample.new_codec_configuration().value())), first_sample.codec_id(), first_sample.new_codec_configuration().value());
 
     Vector<AK::Duration> presented_timestamps;
     auto drain = [&] {

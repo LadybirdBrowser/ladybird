@@ -10,6 +10,7 @@
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 // H.265 is left out of the bundled FFmpeg, so these run against whatever system libavcodec decodes it.
@@ -32,7 +33,7 @@ static size_t for_each_frame(Media::FFmpeg::SystemFFmpeg const& library, StringV
     MUST(demuxer->create_context_for_track(*track));
 
     auto first_sample = MUST(demuxer->get_next_sample_for_track(*track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library.functions(), Media::CodecID::H265, first_sample.new_codec_configuration().value_or({})));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library.functions(), Media::CodecID::H265, first_sample.new_codec_configuration().value_or({}))), Media::CodecID::H265, first_sample.new_codec_configuration().value_or({}));
     MUST(decoder->receive_coded_data(first_sample, Media::DecodeIntent::Output));
 
     size_t frame_count = 0;

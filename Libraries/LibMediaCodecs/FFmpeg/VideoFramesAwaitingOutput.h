@@ -9,7 +9,8 @@
 #include <AK/HashMap.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
-#include <LibMediaCodecs/Codecs/VideoBitstreamMetadataTracker.h>
+#include <LibGfx/Color.h>
+#include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/Forward.h>
@@ -33,23 +34,16 @@ public:
         Gfx::AlphaType alpha_type { Gfx::AlphaType::Unpremultiplied };
     };
 
-    VideoFramesAwaitingOutput(CodecID codec_id, ReadonlyBytes configuration)
-        : m_bitstream_metadata_tracker(codec_id, configuration)
-    {
-    }
-
     DecoderErrorOr<u64> add(CodedFrame const&, DecodeIntent);
     Optional<Frame> take(i64 key);
     size_t size() const { return m_frames.size(); }
     void flush()
     {
         m_frames.clear();
-        m_bitstream_metadata_tracker.forget_stream();
         m_alpha_type_in_output_order = {};
     }
 
 private:
-    Codecs::VideoBitstreamMetadataTracker m_bitstream_metadata_tracker;
     u64 m_next_key { 0 };
     HashMap<u64, Frame> m_frames;
     Optional<Gfx::AlphaType> m_alpha_type_in_output_order;

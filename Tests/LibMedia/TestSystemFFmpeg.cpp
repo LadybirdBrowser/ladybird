@@ -11,6 +11,7 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 // The bundled libavcodec stands in for a system one; the loader treats it like any other.
@@ -64,7 +65,7 @@ static size_t decode_every_frame(Media::FFmpeg::SystemFFmpeg const& library, Str
 
     auto first_sample = MUST(demuxer->get_next_sample_for_track(track));
     EXPECT(Media::FFmpeg::FFmpegVideoDecoder::capabilities(library.functions(), Media::ParsedCodec { first_sample.codec_id() }).has_value());
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library.functions(), first_sample.codec_id(), first_sample.new_codec_configuration().value_or({})));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library.functions(), first_sample.codec_id(), first_sample.new_codec_configuration().value_or({}))), first_sample.codec_id(), first_sample.new_codec_configuration().value_or({}));
     MUST(decoder->receive_coded_data(first_sample, Media::DecodeIntent::Output));
 
     size_t frame_count = 0;

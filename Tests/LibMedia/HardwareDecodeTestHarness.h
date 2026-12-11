@@ -16,6 +16,7 @@
 #include <LibPlatformFeatures/ProcessFeatures.h>
 #include <LibTest/TestCase.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 #ifdef AK_OS_WINDOWS
@@ -161,7 +162,8 @@ static inline Optional<HardwareDecoding> open_hardware_decoding(StringView accel
 
     auto first_sample = MUST(demuxer->get_next_sample_for_track(track));
     auto start_decoding = [&] -> Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> {
-        auto decoder = TRY(create_decoder(codec_id, first_sample.new_codec_configuration().value_or({})));
+        auto codec_initialization_data = first_sample.new_codec_configuration().value_or({});
+        auto decoder = reading_bitstream_of(TRY(create_decoder(codec_id, codec_initialization_data)), codec_id, codec_initialization_data);
         // Whether the device can decode and export the stream is only known once the first frame negotiates its format.
         TRY(decoder->receive_coded_data(first_sample, Media::DecodeIntent::Output));
         return decoder;

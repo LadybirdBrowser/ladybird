@@ -14,7 +14,6 @@
 #include <LibMediaCodecs/Codecs/NALUnit.h>
 #include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/Codecs/VP9.h>
-#include <LibMediaCodecs/Codecs/VideoBitstreamMetadataTracker.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibMediaCodecs/VideoFrame.h>
@@ -303,7 +302,6 @@ struct H264State final : FormatState {
     H264State()
         : tracker(ParsedCodec { CodecID::H264 })
     {
-        tracker.follow_bitstream_metadata();
     }
 
     Codecs::H264StreamFormatTracker tracker;
@@ -362,7 +360,6 @@ struct H265State final : FormatState {
     H265State()
         : tracker(ParsedCodec { CodecID::H265 })
     {
-        tracker.follow_bitstream_metadata();
     }
 
     Codecs::H265StreamFormatTracker tracker;
@@ -480,7 +477,6 @@ struct VP9State final : FormatState {
     VP9State()
         : tracker(ParsedCodec { CodecID::VP9 })
     {
-        tracker.follow_bitstream_metadata();
     }
 
     Codecs::VP9StreamFormatTracker tracker;
@@ -526,7 +522,6 @@ struct AV1State final : FormatState {
     AV1State()
         : tracker(ParsedCodec { CodecID::AV1 })
     {
-        tracker.follow_bitstream_metadata();
     }
 
     Codecs::AV1StreamFormatTracker tracker;
@@ -906,8 +901,8 @@ DecoderErrorOr<void> VideoToolboxVideoDecoder::receive_coded_data(CodedFrame con
                 m_caller_is_waiting_for_output = false;
             }
             m_frames_in_flight.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
-            auto const& bitstream_metadata_tracker = m_format_state->format_tracker().bitstream_metadata_tracker();
-            m_in_flight_frames.append({ submission_id, coded_frame.presentation_timestamp(), coded_frame.duration(), bitstream_metadata_tracker.metadata(), bitstream_metadata_tracker.alpha_type_declared_by_frame(), bitstream_metadata_tracker.alpha_type_of_configuration() });
+            auto const& bitstream_metadata = coded_frame.bitstream_metadata();
+            m_in_flight_frames.append({ submission_id, coded_frame.presentation_timestamp(), coded_frame.duration(), bitstream_metadata.high_dynamic_range_metadata, bitstream_metadata.declared_alpha_type, bitstream_metadata.alpha_type_of_configuration });
         }
 
         VTDecodeInfoFlags info_flags = 0;
@@ -1017,7 +1012,6 @@ void VideoToolboxVideoDecoder::flush()
 {
     m_reached_end_of_stream = false;
     m_awaiting_first_submitted_frame = true;
-    m_format_state->format_tracker().bitstream_metadata_tracker().forget_stream();
 
     MutexLocker locker { m_output_mutex };
     // The media engine still hands back the frames it was decoding, which are discarded once nothing awaits them.

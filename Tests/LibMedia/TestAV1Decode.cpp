@@ -6,6 +6,7 @@
 
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 // The file's mastering display and content light levels are only in metadata OBUs, not in its Matroska Colour element.
@@ -19,7 +20,7 @@ TEST_CASE(frames_carry_the_high_dynamic_range_metadata_in_their_bitstream)
     MUST(demuxer->create_context_for_track(*track));
 
     auto first_frame = MUST(demuxer->get_next_sample_for_track(*track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), first_frame.new_codec_configuration().value_or({})));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), first_frame.new_codec_configuration().value_or({}))), first_frame.codec_id(), first_frame.new_codec_configuration().value_or({}));
     MUST(decoder->receive_coded_data(first_frame, Media::DecodeIntent::Output));
     decoder->signal_end_of_stream();
     auto frame = MUST(decoder->take_next_output({}));
@@ -49,33 +50,6 @@ TEST_CASE(frames_carry_the_high_dynamic_range_metadata_in_their_bitstream)
     EXPECT_APPROXIMATE_WITH_ERROR(volume.minimum_luminance, 0.005, 1.0 / (1 << 14));
 }
 
-TEST_CASE(a_flush_forgets_the_high_dynamic_range_metadata_of_earlier_frames)
-{
-    // clang-format off
-    auto metadata_obus = to_array<u8>({
-        0x2a, 0x06, // metadata
-        0x01, 0x03, 0xed, 0x01, 0x3b, // HDR_CLL: 1005 and 315
-        0x80, // trailing bits
-    });
-    // clang-format on
-    auto temporal_delimiter = to_array<u8>({ 0x12, 0x00 });
-    auto coded_frame = [](ReadonlyBytes data, i64 milliseconds) {
-        auto timestamp = AK::Duration::from_milliseconds(milliseconds);
-        return Media::CodedFrame(Media::CodecID::AV1, timestamp, timestamp, AK::Duration::from_milliseconds(33), Media::FrameFlags::Keyframe, MUST(FixedArray<u8>::create(data)));
-    };
-
-    Media::FFmpeg::VideoFramesAwaitingOutput frames { Media::CodecID::AV1, {} };
-    auto key = MUST(frames.add(coded_frame(metadata_obus, 0), Media::DecodeIntent::Output));
-    EXPECT(frames.take(static_cast<i64>(key))->high_dynamic_range_metadata.content_light_level_information.has_value());
-
-    key = MUST(frames.add(coded_frame(temporal_delimiter, 33), Media::DecodeIntent::Output));
-    EXPECT(frames.take(static_cast<i64>(key))->high_dynamic_range_metadata.content_light_level_information.has_value());
-
-    frames.flush();
-    key = MUST(frames.add(coded_frame(temporal_delimiter, 0), Media::DecodeIntent::Output));
-    EXPECT(!frames.take(static_cast<i64>(key))->high_dynamic_range_metadata.content_light_level_information.has_value());
-}
-
 static NonnullRefPtr<Media::VideoFrame> first_frame_of(StringView path)
 {
     auto demuxer = MUST(RustDemuxer::create_from_file(path));
@@ -84,7 +58,7 @@ static NonnullRefPtr<Media::VideoFrame> first_frame_of(StringView path)
     MUST(demuxer->create_context_for_track(*track));
 
     auto first_frame = MUST(demuxer->get_next_sample_for_track(*track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), first_frame.new_codec_configuration().value_or({})));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), first_frame.new_codec_configuration().value_or({}))), first_frame.codec_id(), first_frame.new_codec_configuration().value_or({}));
     MUST(decoder->receive_coded_data(first_frame, Media::DecodeIntent::Output));
     decoder->signal_end_of_stream();
     return MUST(decoder->take_next_output({}));
