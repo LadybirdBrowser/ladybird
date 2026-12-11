@@ -1071,10 +1071,23 @@ impl<'a> GraphBuilder<'a, '_> {
     /// string and an integer whose string the VM has.
     fn build_concatenation_paths(&mut self, paths: &mut SlowPaths<'a>, lhs: NodeId, rhs: NodeId, integers: bool) {
         let (lhs, rhs) = (self.tagged(lhs), self.tagged(rhs));
+        // A constant string fixes which operand may need conversion. Avoid building a
+        // second case when that conversion misses the integer string cache.
+        let is_string = |id| {
+            self.graph
+                .constant_value(id)
+                .is_some_and(|bits| value::tag(bits) == value::STRING_TAG)
+        };
+        if is_string(rhs) {
+            let other = self.string_on_path(paths, lhs, integers);
+            self.finish_concatenation(paths, other, rhs);
+            return;
+        }
+        let try_integer_lhs = integers && !is_string(lhs);
         let string = self.branch_to_next_case(paths, BranchCondition::String, &[lhs], true);
         let other = self.string_on_path(paths, rhs, integers);
         self.finish_concatenation(paths, string, other);
-        if integers && self.start_next_case(paths) {
+        if try_integer_lhs && self.start_next_case(paths) {
             let string = self.branch_to_next_case(paths, BranchCondition::String, &[rhs], true);
             let other = self.string_on_path(paths, lhs, true);
             self.finish_concatenation(paths, other, string);
@@ -1139,8 +1152,16 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     fn finish_concatenation(&mut self, paths: &mut SlowPaths<'a>, lhs: NodeId, rhs: NodeId) {
-        let result = self.emit(Op::ConcatenateStrings { key: false }, &[lhs, rhs], Some(Repr::Tagged));
-        let result = self.test_not_empty(paths, result);
+        // Both operands have already been converted to strings on this path.
+        let empty = self.runtime.layout.empty_string;
+        let result = if empty != 0 && self.graph.constant_value(lhs) == Some(empty) {
+            rhs
+        } else if empty != 0 && self.graph.constant_value(rhs) == Some(empty) {
+            lhs
+        } else {
+            let result = self.emit(Op::ConcatenateStrings { key: false }, &[lhs, rhs], Some(Repr::Tagged));
+            self.test_not_empty(paths, result)
+        };
         self.end_hot_path(paths, &[result]);
     }
 

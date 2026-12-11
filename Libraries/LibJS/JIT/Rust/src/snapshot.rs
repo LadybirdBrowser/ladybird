@@ -2286,6 +2286,8 @@ pub struct RuntimeLayout {
     pub builtin_math_tan: u8,
     pub builtin_math_pow: u8,
     pub builtin_math_random: u8,
+    /// The VM's empty string as a tagged value, or 0 for code without one.
+    pub empty_string: u64,
     /// The strings `typeof` results in, as values, or all 0 for code
     /// without them.
     pub typeof_strings: TypeofStrings,

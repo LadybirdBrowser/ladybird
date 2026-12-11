@@ -1354,6 +1354,7 @@ fn fake_object_layout() -> RuntimeLayout {
         builtin_math_tan: 18,
         builtin_math_pow: 19,
         builtin_math_random: 20,
+        empty_string: 0,
         typeof_strings: crate::snapshot::TypeofStrings::default(),
         fly_string_cache: 0,
         fly_string_cache_mask: 0,
