@@ -76,6 +76,7 @@ void ExtensionsUI::load_extensions()
         object.set("loaded"sv, extension.is_loaded);
         object.set("updatePending"sv, extension.is_update_pending);
         object.set("removed"sv, extension.removed);
+        object.set("removalPending"sv, extension.is_removal_pending);
         extensions.must_append(move(object));
     }
     async_send_message("loadExtensions"sv, move(extensions));

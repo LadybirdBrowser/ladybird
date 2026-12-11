@@ -46,8 +46,10 @@ struct InstalledExtension {
     bool enabled { false };
     bool is_loaded { false };
     bool is_update_pending { false };
-    // Removed while it was loaded, and deleted at the next start.
+    // Marked removed, as while it was loaded.
     bool removed { false };
+    // Removed, and deleted at the next start, rather than removed by a removal that failed.
+    bool is_removal_pending { false };
 };
 
 // What became of an extension that the user installed, enabled or removed.

@@ -79,7 +79,7 @@
 
             // What the user changed that only takes effect once the browser starts again.
             function describeState(extension) {
-                if (extension.removed && extension.loaded) return "Removed once Ladybird starts again.";
+                if (extension.removalPending) return "Removed once Ladybird starts again.";
                 if (extension.removed) return "Could not be removed completely. Remove it again to retry.";
                 if (!extension.enabled && extension.loaded) return "Disabled once Ladybird starts again.";
                 if (extension.loaded && extension.updatePending)
@@ -132,9 +132,8 @@
                     );
 
                     const remove = row.querySelector(".extension-remove");
-                    // NB: Only a removal that waits for a loaded extension to stop is pending. Any other is one that
-                    //     failed, which the user may try again.
-                    remove.disabled = extension.removed && extension.loaded;
+                    // NB: A removal that is not pending is one that failed, which the user may try again.
+                    remove.disabled = extension.removalPending;
                     remove.addEventListener("click", () => {
                         const question = `Remove ${extension.name}? This deletes the extension and all the data it keeps.`;
                         if (confirm(question)) ladybird.sendMessage("remove", { id: extension.id });
