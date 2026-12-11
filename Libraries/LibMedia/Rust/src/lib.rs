@@ -18,6 +18,8 @@ pub mod coded_frame;
 pub mod color;
 pub mod container_id;
 pub mod containers;
+#[cfg(target_os = "macos")]
+pub mod core_foundation;
 pub mod decoder_capabilities;
 pub mod decoder_error;
 pub mod decoder_selection;

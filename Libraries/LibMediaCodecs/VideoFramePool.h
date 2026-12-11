@@ -15,6 +15,7 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/YUVData.h>
 #include <LibMediaCodecs/Export.h>
+#include <LibMediaCodecs/Limits.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
 #include <LibMediaCodecs/VideoSurface.h>
@@ -95,7 +96,7 @@ private:
 
 class MEDIACODECS_API VideoSurfaceBudget final : public AtomicRefCounted<VideoSurfaceBudget> {
 public:
-    static constexpr u32 MAX_HELD_SURFACE_COUNT = 8;
+    static constexpr u32 MAX_HELD_SURFACE_COUNT = MAX_HELD_VIDEO_SURFACE_COUNT;
 
     ~VideoSurfaceBudget();
 

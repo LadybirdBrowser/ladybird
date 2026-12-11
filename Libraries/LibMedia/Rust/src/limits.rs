@@ -16,6 +16,8 @@ pub const fn video_frame_exceeds_limits(width: u64, height: u64) -> bool {
 pub const KIB: usize = 1024;
 pub const MIB: usize = 1024 * KIB;
 
+pub const MAX_HELD_VIDEO_SURFACE_COUNT: u32 = 8;
+
 pub const MAX_DECODED_AUDIO_BYTE_COUNT: usize = 512 * MIB;
 
 // The most frames of a video track that one demux request returns.
