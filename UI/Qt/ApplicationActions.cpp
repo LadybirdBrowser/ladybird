@@ -71,7 +71,7 @@ static Function<void()> on_focused_text_field_or_active_view(TextFieldCallback t
             text_field_callback(*text_edit);
             return;
         }
-        if (auto* view = Application::the().active_view())
+        if (auto* view = Application::the().active_view(); view && !view->page_cover_color().has_value())
             view_callback(*view);
     };
 }

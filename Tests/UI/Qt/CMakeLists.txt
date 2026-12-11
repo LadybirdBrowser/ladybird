@@ -40,6 +40,7 @@ set(TEST_SOURCES
     TestLocationEdit.cpp
     TestNativeTextEditingLineEdit.cpp
     TestNativeWindowContainerFocus.cpp
+    TestPageCover.cpp
     TestPasskeyPopover.cpp
     TestPermissionPromptPopover.cpp
     TestPopoverFading.cpp

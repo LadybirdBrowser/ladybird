@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Optional.h>
 #include <AK/kmalloc.h>
 #include <LibTest/TestCase.h>
 
@@ -21,6 +22,7 @@
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/JavaScriptDialog.h>
 
 namespace {
@@ -29,6 +31,7 @@ struct Completion {
     Optional<Ladybird::JavaScriptDialog::Type> type;
     bool accepted { false };
     QString prompt_text;
+    QString password;
 };
 
 class MouseRecordingWidget final : public QWidget {
@@ -63,10 +66,11 @@ private:
 
 void record_completions(Ladybird::JavaScriptDialog& dialog, Completion& completion)
 {
-    dialog.on_complete = [&completion](auto type, bool accepted, auto const& prompt_text) {
+    dialog.on_complete = [&completion](auto type, bool accepted, auto const& prompt_text, auto const& password) {
         completion.type = type;
         completion.accepted = accepted;
         completion.prompt_text = prompt_text;
+        completion.password = password;
     };
 }
 
@@ -208,6 +212,74 @@ TEST_CASE(prompt_supports_defaults_updates_and_keyboard_completion)
     trigger_shortcut(dialog, Qt::Key_Escape);
     EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::Prompt);
     EXPECT(!completion.accepted);
+}
+
+TEST_CASE(authentication_asks_for_a_username_and_a_password)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::JavaScriptDialog dialog(&web_view);
+    Completion completion;
+    record_completions(dialog, completion);
+
+    dialog.show_authentication("https://example.com", "This site is asking you to sign in.");
+    auto* username = dialog.findChild<QLineEdit*>("LadybirdJavaScriptDialogPrompt");
+    auto* password = dialog.findChild<QLineEdit*>("LadybirdJavaScriptDialogPassword");
+    auto* button_box = dialog.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(username);
+    VERIFY(password);
+    VERIFY(button_box);
+    EXPECT(username->isVisible());
+    EXPECT(password->isVisible());
+    EXPECT(password->echoMode() == QLineEdit::Password);
+    EXPECT(button_box->button(QDialogButtonBox::Ok)->text() == "Sign In");
+
+    username->setText("user");
+    password->setText("secret");
+    send_key(*password, Qt::Key_Return);
+    EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::Authentication);
+    EXPECT(completion.accepted);
+    EXPECT(completion.prompt_text == "user");
+    EXPECT(completion.password == "secret");
+
+    completion = {};
+    dialog.show_authentication("https://example.com", "This site is asking you to sign in.");
+    EXPECT(password->text().isEmpty());
+    trigger_shortcut(dialog, Qt::Key_Escape);
+    EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::Authentication);
+    EXPECT(!completion.accepted);
+
+    dialog.show_prompt("https://example.com", "Prompt message", "default text");
+    EXPECT(!password->isVisible());
+    EXPECT(username->placeholderText().isEmpty());
+    dialog.dismiss();
+}
+
+TEST_CASE(a_title_that_is_too_long_keeps_its_end)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::JavaScriptDialog dialog(&web_view);
+    auto* title = dialog.findChild<QLabel*>("LadybirdJavaScriptDialogTitle");
+    auto* panel = dialog.findChild<QFrame*>("LadybirdJavaScriptDialogPanel");
+    VERIFY(title);
+    VERIFY(panel);
+
+    auto origin = QString("https://accounts.bank.example.%1.%1.evil.test:8443").arg(QString(60, 'a'));
+    dialog.show_authentication(origin, "This site is asking you to sign in.");
+    QApplication::processEvents();
+    EXPECT(title->fontMetrics().horizontalAdvance(origin) > title->width());
+    EXPECT(title->width() < panel->width());
+    EXPECT(title->toolTip() == origin);
+
+    auto shown_title = static_cast<Ladybird::ElidedLabel*>(title)->elided_text();
+    EXPECT(shown_title.endsWith(".evil.test:8443"));
+    EXPECT(!shown_title.startsWith("https://"));
+    dialog.dismiss();
 }
 
 TEST_CASE(beforeunload_uses_fixed_copy_and_navigation_button_roles)

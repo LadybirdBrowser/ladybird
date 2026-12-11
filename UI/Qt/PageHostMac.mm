@@ -529,7 +529,10 @@ void PageHost::update_layer_frames()
 // surfaces.
 void PageHost::update_page_dim()
 {
-    auto dim = m_shown_view ? m_shown_view->page_dim() : 0;
+    // Whether the shown view has a cover decides whether the Hub shows it.
+    tell_hub_which_view_to_show();
+    auto cover_color = m_shown_view ? m_shown_view->page_cover_color() : Optional<QColor> {};
+    qreal dim = cover_color.has_value() ? 1 : (m_shown_view ? m_shown_view->page_dim() : 0);
     if (!m_page_dim_layer && dim <= 0)
         return;
     if (!ensure_page_layer_attached_to_native_view())
@@ -543,13 +546,16 @@ void PageHost::update_page_dim()
             @"position" : NSNull.null,
             @"opacity" : NSNull.null,
             @"hidden" : NSNull.null,
+            @"backgroundColor" : NSNull.null,
         };
-        auto* black = CGColorCreateSRGB(0, 0, 0, 0.22);
-        layer.backgroundColor = black;
-        CGColorRelease(black);
         m_page_dim_layer = layer;
     }
     auto* layer = as_layer(m_page_dim_layer);
+    auto* color = cover_color.has_value()
+        ? CGColorCreateSRGB(cover_color->redF(), cover_color->greenF(), cover_color->blueF(), 1)
+        : CGColorCreateSRGB(0, 0, 0, 0.22);
+    layer.backgroundColor = color;
+    CGColorRelease(color);
     if (layer.superlayer != page_layer.superlayer || [page_layer.superlayer.sublayers indexOfObject:layer] != [page_layer.superlayer.sublayers indexOfObject:page_layer] + 1) {
         [layer removeFromSuperlayer];
         [page_layer.superlayer insertSublayer:layer above:page_layer];

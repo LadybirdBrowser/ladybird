@@ -55,6 +55,7 @@ add_library(ladybird_impl STATIC
     NativeWindowContainer.cpp
     NotificationBar.cpp
     PageCard.cpp
+    PageCover.cpp
     PageDialogs.cpp
     PerformanceMonitorWidget.cpp
     PageHost.cpp

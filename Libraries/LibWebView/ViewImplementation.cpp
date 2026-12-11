@@ -176,6 +176,13 @@ ViewImplementation::~ViewImplementation()
     // a change in what the tab shows.
     on_url_change = nullptr;
     on_tab_indicator_change = nullptr;
+    // Neither must the requests for credentials of the navigations that end with the view.
+    on_request_authentication = nullptr;
+    on_cancel_authentication_request = nullptr;
+    on_page_cover_change = nullptr;
+    m_authentication_requests.clear();
+    m_shown_authentication_request.clear();
+    m_page_cover_hold_of_the_shown_authentication_request = nullptr;
     // Closing the page ends its WebAuthn ceremonies, which must not reach for a prompt of the frontend either.
     on_request_passkey_choice = nullptr;
     on_request_security_key_prompt = nullptr;
@@ -3727,6 +3734,85 @@ void ViewImplementation::prompt_closed(Optional<Utf16String> const& response)
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.async_prompt_closed(response);
     });
+}
+
+Optional<ViewImplementation::AuthenticationRequestId> ViewImplementation::request_authentication(URL::URL const& url, NavigatesTopLevelTraversable navigates_top_level_traversable, Function<void(AuthenticationResult)> on_complete)
+{
+    if (!on_request_authentication)
+        return {};
+    auto id = m_next_authentication_request_id++;
+    m_authentication_requests.append({ id, url, navigates_top_level_traversable, move(on_complete) });
+    show_the_next_authentication_request();
+    return id;
+}
+
+void ViewImplementation::show_the_next_authentication_request()
+{
+    if (m_shown_authentication_request.has_value() || m_authentication_requests.is_empty() || !on_request_authentication)
+        return;
+    auto const& request = m_authentication_requests.first();
+    m_shown_authentication_request = request.id;
+    if (request.navigates_top_level_traversable == NavigatesTopLevelTraversable::Yes)
+        cover_the_page_for_the_shown_authentication_request();
+    on_request_authentication(request.id, request.url, request.navigates_top_level_traversable);
+}
+
+void ViewImplementation::cover_the_page_for_the_shown_authentication_request()
+{
+    if (auto hold = m_page_cover_hold.strong_ref()) {
+        m_page_cover_hold_of_the_shown_authentication_request = move(hold);
+        return;
+    }
+    auto hold = PageCoverHold::create([weak_this = make_weak_ptr()] {
+        if (weak_this && weak_this->on_page_cover_change)
+            weak_this->on_page_cover_change(false);
+    });
+    m_page_cover_hold = hold;
+    m_page_cover_hold_of_the_shown_authentication_request = move(hold);
+    if (on_page_cover_change)
+        on_page_cover_change(true);
+}
+
+void ViewImplementation::cancel_authentication_request(AuthenticationRequestId id)
+{
+    auto index = m_authentication_requests.find_first_index_if([&](auto const& request) { return request.id == id; });
+    if (!index.has_value())
+        return;
+    m_authentication_requests.remove(*index);
+    if (m_shown_authentication_request != id)
+        return;
+
+    m_shown_authentication_request.clear();
+    // The page stays covered if the next request covers it as well.
+    auto page_cover_hold = move(m_page_cover_hold_of_the_shown_authentication_request);
+    if (on_cancel_authentication_request)
+        on_cancel_authentication_request(id);
+    show_the_next_authentication_request();
+}
+
+void ViewImplementation::authentication_closed(AuthenticationRequestId id, Optional<AuthenticationStore::Credentials> credentials)
+{
+    // The UI may close a request that was cancelled before it heard so.
+    if (m_shown_authentication_request != id)
+        return;
+    m_shown_authentication_request.clear();
+    // The steps of the request may keep the page covered.
+    auto page_cover_hold = move(m_page_cover_hold_of_the_shown_authentication_request);
+    auto request = m_authentication_requests.take_first();
+
+    // The requests that wait hear of the credentials first, or the user would be asked once for each of them.
+    Vector<AuthenticationRequest> waiting_requests;
+    if (credentials.has_value())
+        waiting_requests = exchange(m_authentication_requests, {});
+
+    if (credentials.has_value())
+        request.on_complete(credentials.release_value());
+    else
+        request.on_complete(Empty {});
+    for (auto& waiting_request : waiting_requests)
+        waiting_request.on_complete(CredentialsOfAnotherRequest {});
+
+    show_the_next_authentication_request();
 }
 
 // The UI shows one dialog of a kind at a time, so a page asking while another page's is open is told it closed.

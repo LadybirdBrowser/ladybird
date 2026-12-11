@@ -22,6 +22,7 @@
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/PageCoverHold.h>
 
 namespace WebView {
 
@@ -136,6 +137,8 @@ public:
     RefPtr<PartitionedRequestServerClient> const& navigation_client() const { return m_navigation_client; }
     void set_navigation_client(RefPtr<PartitionedRequestServerClient>);
 
+    void set_page_cover_hold(RefPtr<PageCoverHold> hold) { m_page_cover_hold = move(hold); }
+
     bool is_top_level() const;
 
     // Whether this top-level document may be hosted by one process with the tabs of its origin. A cross-origin isolated
@@ -200,6 +203,7 @@ private:
     Optional<HashTable<u64>> m_extensions_with_content_scripts;
     RefPtr<WebContentPage> m_host;
     RefPtr<PartitionedRequestServerClient> m_navigation_client;
+    RefPtr<PageCoverHold> m_page_cover_hold;
 };
 
 }

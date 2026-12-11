@@ -21,6 +21,7 @@
 namespace Test {
 
 struct PageResponse {
+    StringView status { "200 OK"sv };
     StringView content_type { "text/html"sv };
     StringView headers {};
     StringView body {};
@@ -30,6 +31,11 @@ struct PageResponse {
 class PageServer {
 public:
     explicit PageServer(Function<PageResponse(StringView path)> respond)
+        : PageServer([respond = move(respond)](StringView path, StringView) { return respond(path); })
+    {
+    }
+
+    explicit PageServer(Function<PageResponse(StringView path, StringView request_head)> respond)
         : m_respond(move(respond))
     {
         m_server = MUST(Core::TCPServer::try_create());
@@ -98,9 +104,9 @@ private:
             return;
 
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
-        auto response = m_respond(path);
-        auto response_text = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
-            response.content_type, response.body.length(), response.headers, response.body);
+        auto response = m_respond(path, data);
+        auto response_text = ByteString::formatted("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
+            response.status, response.content_type, response.body.length(), response.headers, response.body);
         if (response.hold) {
             connection.held_response = move(response_text);
             return;
@@ -110,7 +116,7 @@ private:
         connection.data.clear();
     }
 
-    Function<PageResponse(StringView path)> m_respond;
+    Function<PageResponse(StringView path, StringView request_head)> m_respond;
     RefPtr<Core::TCPServer> m_server;
     Vector<NonnullOwnPtr<Connection>> m_connections;
 };

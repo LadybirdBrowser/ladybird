@@ -1530,6 +1530,7 @@ void CanonicalNavigable::abandon_populated_document(NonnullRefPtr<CanonicalDocum
     if (!document_state->populated_document)
         return;
     auto document = document_state->populated_document.release_nonnull();
+    document->set_page_cover_hold(nullptr);
     // NB: The scripts of a document that was about to be committed may have opened ports already.
     if (!m_active_session_history_entry || m_active_session_history_entry->document_state->document != document.ptr())
         extension_document_did_go_away(*document);

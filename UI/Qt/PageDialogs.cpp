@@ -6,12 +6,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ScopeGuard.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
+#include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebUI.h>
 #include <UI/Qt/JavaScriptDialog.h>
+#include <UI/Qt/PageCover.h>
 #include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/StringUtils.h>
@@ -70,16 +73,53 @@ PageDialogs::PageDialogs(WebContentView& view)
     : QObject(&view)
     , m_view(view)
 {
+    m_page_cover = new PageCover(&m_view);
+    m_page_cover->on_cover_color_change = [this](Optional<QColor> color) {
+        m_view.set_page_cover_color(color);
+    };
     m_javascript_dialog = new JavaScriptDialog(&m_view);
-    m_javascript_dialog->on_page_dim_change = [this](qreal dim) { m_view.set_page_dim(dim); };
+    m_javascript_dialog->on_page_dim_change = [this](qreal dim) {
+        m_view.set_page_dim(dim);
+    };
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     // The dialog dims the page by painting over it, which only shows over a page that Qt paints.
     m_view.add_floating_surface(*m_javascript_dialog, WebContentView::FloatingSurfaceStay::UntilDismissed);
+    m_view.add_floating_surface(*m_page_cover, WebContentView::FloatingSurfaceStay::UntilDismissed);
 #endif
 
     connect_javascript_dialogs();
     connect_questions();
     connect_pickers();
+}
+
+void PageDialogs::show_the_waiting_authentication_request()
+{
+    if (!m_waiting_authentication_request.has_value() || m_javascript_dialog->is_open())
+        return;
+    auto request = m_waiting_authentication_request.release_value();
+    m_shown_authentication_request = request.id;
+    update_page_cover();
+
+    if (on_open)
+        on_open();
+    auto is_the_site_of_the_tab = request.navigates_top_level_traversable || request.url.origin().is_same_site(m_view.url().origin());
+    auto message = is_the_site_of_the_tab
+        ? QString("This site is asking you to sign in.")
+        : QString("Another site than the one in this tab is asking you to sign in.");
+    if (Web::SecureContexts::is_url_potentially_trustworthy(request.url) != Web::SecureContexts::Trustworthiness::PotentiallyTrustworthy)
+        message += " Your connection to it is not private.";
+    m_javascript_dialog->set_title_icon({});
+    m_javascript_dialog->show_authentication(qstring_from_ak_string(request.url.origin().serialize()), message);
+}
+
+void PageDialogs::update_page_cover()
+{
+    // The cover comes with the dialog of the first request, which waits for a dialog of the page to close.
+    if (!m_navigation_covers_page)
+        m_page_cover->set_covers_page(false);
+    else if (m_shown_authentication_request.has_value())
+        m_page_cover->set_covers_page(true);
+    m_javascript_dialog->set_dims_page(!m_page_cover->covers_page());
 }
 
 void PageDialogs::will_open_javascript_dialog()
@@ -116,8 +156,16 @@ void PageDialogs::connect_javascript_dialogs()
         return m_javascript_dialogs_shown_by_document++ > 0 ? JavaScriptDialog::OfferToBlockFurtherDialogs::Yes : JavaScriptDialog::OfferToBlockFurtherDialogs::No;
     };
 
-    m_view.on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {
-        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+    // A page that asks while the user is asked to sign in, or while it is covered, is told that its dialog closed.
+    auto is_asking_to_sign_in = [this] {
+        return m_javascript_dialog->type() == JavaScriptDialog::Type::Authentication;
+    };
+    auto cannot_ask = [this, is_asking_to_sign_in] {
+        return is_asking_to_sign_in() || m_page_cover->covers_page();
+    };
+
+    m_view.on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs, cannot_ask](auto const& message) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || cannot_ask()) {
             m_view.alert_closed();
             return;
         }
@@ -125,7 +173,10 @@ void PageDialogs::connect_javascript_dialogs()
         m_javascript_dialog->show_alert(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
-    m_view.on_request_before_unload = [this](auto const& source, auto on_complete) {
+    m_view.on_request_before_unload = [this, is_asking_to_sign_in](auto const& source, auto on_complete) {
+        // The user decides whether to leave the page before signing in to another one.
+        if (is_asking_to_sign_in())
+            m_javascript_dialog->dismiss();
         will_open_javascript_dialog();
         m_before_unload_completion = AK::move(on_complete);
         if (on_before_unload_prompt)
@@ -133,8 +184,8 @@ void PageDialogs::connect_javascript_dialogs()
         m_javascript_dialog->show_before_unload(qstring_from_ak_string(source));
     };
 
-    m_view.on_request_confirm = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {
-        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+    m_view.on_request_confirm = [this, javascript_dialog_title, offer_to_block_further_dialogs, cannot_ask](auto const& message) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || cannot_ask()) {
             m_view.confirm_closed(false);
             return;
         }
@@ -142,8 +193,8 @@ void PageDialogs::connect_javascript_dialogs()
         m_javascript_dialog->show_confirm(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
-    m_view.on_request_prompt = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message, auto const& default_) {
-        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+    m_view.on_request_prompt = [this, javascript_dialog_title, offer_to_block_further_dialogs, cannot_ask](auto const& message, auto const& default_) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || cannot_ask()) {
             m_view.prompt_closed({});
             return;
         }
@@ -155,7 +206,28 @@ void PageDialogs::connect_javascript_dialogs()
         m_javascript_dialog->set_prompt_text(qstring_from_utf16_string(message));
     };
 
-    m_javascript_dialog->on_complete = [this](auto type, bool accepted, auto const& prompt_text) {
+    m_view.on_request_authentication = [this](u64 request_id, auto const& url, bool navigates_top_level_traversable) {
+        // The request waits for the dialog of a page to close.
+        m_waiting_authentication_request = AuthenticationRequest { request_id, url, navigates_top_level_traversable };
+        show_the_waiting_authentication_request();
+    };
+
+    m_view.on_page_cover_change = [this](bool is_covered) {
+        m_navigation_covers_page = is_covered;
+        update_page_cover();
+    };
+
+    m_view.on_cancel_authentication_request = [this](u64 request_id) {
+        if (m_waiting_authentication_request.has_value() && m_waiting_authentication_request->id == request_id)
+            m_waiting_authentication_request.clear();
+        if (m_shown_authentication_request != request_id)
+            return;
+        m_shown_authentication_request.clear();
+        m_javascript_dialog->reset();
+    };
+
+    m_javascript_dialog->on_complete = [this](auto type, bool accepted, auto const& prompt_text, auto const& password) {
+        ScopeGuard show_the_waiting_request = [this] { show_the_waiting_authentication_request(); };
         if (m_javascript_dialog->blocks_further_dialogs())
             m_javascript_dialogs_blocked_for_document = true;
         switch (type) {
@@ -184,6 +256,14 @@ void PageDialogs::connect_javascript_dialogs()
             else
                 m_view.prompt_closed({});
             break;
+        case JavaScriptDialog::Type::Authentication: {
+            auto request_id = m_shown_authentication_request.release_value();
+            if (accepted)
+                m_view.authentication_closed(request_id, utf16_string_from_qstring(prompt_text), utf16_string_from_qstring(password));
+            else
+                m_view.authentication_closed(request_id, {}, {});
+            break;
+        }
         }
     };
 
@@ -193,7 +273,11 @@ void PageDialogs::connect_javascript_dialogs()
     };
 
     m_view.on_request_accept_dialog = [this]() {
-        m_javascript_dialog->accept();
+        // Accepting the dialog that asks the user to sign in would send the credentials in it, which are none.
+        if (m_javascript_dialog->type() == JavaScriptDialog::Type::Authentication)
+            m_javascript_dialog->dismiss();
+        else
+            m_javascript_dialog->accept();
     };
 
     m_view.on_request_dismiss_dialog = [this]() {
@@ -493,7 +577,10 @@ void PageDialogs::did_commit_navigation()
 void PageDialogs::did_crash()
 {
     m_suppress_javascript_dialogs_until_navigation = false;
-    m_javascript_dialog->reset();
+    // The dialog that asks the user to sign in is not the page's to end.
+    if (m_javascript_dialog->type() != JavaScriptDialog::Type::Authentication)
+        m_javascript_dialog->reset();
+    show_the_waiting_authentication_request();
 
     // Close pickers owned by the crashed renderer with their completion signals disconnected; they
     // must not reply to its replacement.
