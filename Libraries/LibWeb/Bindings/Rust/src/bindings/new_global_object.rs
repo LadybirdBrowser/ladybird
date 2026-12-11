@@ -18,14 +18,14 @@ fn throw_copy_of_error_in_current_realm(vm: &Vm, error: Value) -> Throw {
     // NB: An empty transfer list makes these StructuredSerialize and StructuredDeserialize.
     let serialized = match cx.with_brand(|cx| structured_serialize_with_transfer(cx, error, &[] as &[Gc<Object>])) {
         Ok(serialized) => serialized,
-        Err(exception) => return exception.throw(&cx),
+        Err(exception) => return cx.with_brand(|cx| exception.throw(cx)),
     };
     let deserialized =
         cx.with_brand(|cx| structured_deserialize_with_transfer(cx, serialized).map(|record| record.deserialized));
     TransferRecord::discard(serialized);
     match deserialized {
         Ok(copy) => Throw::new(copy),
-        Err(exception) => exception.throw(&cx),
+        Err(exception) => cx.with_brand(|cx| exception.throw(cx)),
     }
 }
 

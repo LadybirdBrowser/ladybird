@@ -289,7 +289,12 @@ impl CallbackType {
         // 9. Prepare to run a callback with stored realm.
         let relevant_settings = match self.prepare_to_run(vm, realm, true) {
             Ok(relevant_settings) => relevant_settings,
-            Err(exception) => return (realm, Err(exception.throw(&CallContext::new(vm, realm)))),
+            Err(exception) => {
+                return (
+                    realm,
+                    Err(CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx))),
+                );
+            }
         };
 
         verify_arguments_are_of_world_of_realm(vm, realm, this_argument, arguments);
@@ -384,7 +389,7 @@ impl CallbackType {
         // 8. Prepare to run a callback with stored settings.
         let relevant_settings = self
             .prepare_to_run(vm, realm, refuse_from_inactive_window)
-            .map_err(|exception| exception.throw(&CallContext::new(vm, realm)))?;
+            .map_err(|exception| CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx)))?;
 
         // 9. Let X be O.
         let mut function = Value::from_object(object);
@@ -585,7 +590,7 @@ impl CallbackFunction {
         let relevant_settings = self
             .0
             .prepare_to_run(vm, realm, true)
-            .map_err(|exception| exception.throw(&CallContext::new(vm, realm)))?;
+            .map_err(|exception| CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx)))?;
 
         verify_arguments_are_of_world_of_realm(vm, realm, Value::UNDEFINED, arguments);
 

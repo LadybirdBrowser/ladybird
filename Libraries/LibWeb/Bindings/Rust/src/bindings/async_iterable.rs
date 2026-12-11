@@ -129,7 +129,7 @@ pub(crate) fn define_pair_async_iterator_properties(
 ///
 /// NB: The pair is an object without a prototype, so that a promise that is resolved with it is fulfilled with it,
 ///     whatever "then" property script has defined on a prototype.
-pub(crate) fn pair_iteration_result(cx: &CallContext, key: Value, value: Value) -> Value {
+pub(crate) fn pair_iteration_result(cx: &BrandedCallContext<'_>, key: Value, value: Value) -> Value {
     let vm = cx.vm();
     let pair = Object::create(vm, cx.realm(), None);
     pair.create_data_property_or_throw(vm, &PropertyKey::from(0u32), key)
@@ -142,7 +142,7 @@ pub(crate) fn pair_iteration_result(cx: &CallContext, key: Value, value: Value) 
 /// A newly created default asynchronous iterator object for the interface in the realm of the call context, with the
 /// kind and the state that the asynchronous iterator initialization steps of the interface created.
 pub(crate) fn create_default_async_iterator<T: DefaultAsyncIteratorClasses>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     state: T::IteratorState,
     kind: AsyncIterationKind,
 ) -> Value {

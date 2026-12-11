@@ -18,12 +18,12 @@ use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean, EventCell, 
 use libweb_rust::dom::event_handlers;
 use libweb_rust::dom::event_target::EventTargetCell;
 
-use crate::bindings::CallContext;
 use crate::bindings::callback::{CallbackInterface, event_handler_value};
 use crate::bindings::conversions::{CppInterface, window_proxy_cell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_from_abi, cell_into_abi};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::event_handlers::{event_handler_idl_attribute_value, other_world_of_running_script};
 
 unsafe extern "C" {
@@ -199,7 +199,12 @@ impl CppEventTarget {
 
     /// Adds an event listener for the event type whose callback is the function, with no options,
     /// https://dom.spec.whatwg.org/#add-an-event-listener
-    pub(crate) fn add_event_listener(&self, cx: &CallContext, event_type: &str, callback: Gc<FunctionObject>) {
+    pub(crate) fn add_event_listener(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        event_type: &str,
+        callback: Gc<FunctionObject>,
+    ) {
         let settings_object = settings_object_of_realm(cx.vm(), cx.realm());
         // NB: The IDL callback interface type value of the function, with the settings object of the realm as its
         //     callback context.

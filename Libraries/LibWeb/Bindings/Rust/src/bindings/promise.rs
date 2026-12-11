@@ -166,7 +166,9 @@ pub(crate) fn create_rejected_promise_from_exception(vm: &Vm, realm: Gc<Realm>, 
 /// The value of an exception that is created in the realm.
 pub(crate) fn exception_value(vm: &Vm, realm: Gc<Realm>, exception: Exception) -> Value {
     let _type_error_realm = vm.type_error_realm_scope(realm);
-    with_temporary_execution_context(realm, || exception.throw(&CallContext::new(vm, realm)).value())
+    with_temporary_execution_context(realm, || {
+        CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx)).value()
+    })
 }
 
 /// The realm of the promise's [[Promise]], which its reactions run in.
@@ -296,7 +298,7 @@ pub(crate) fn react_to_promise<C: Trace + Copy + 'static>(
         let result = match function.steps {
             Some(steps) => cx
                 .with_brand(|cx| steps(cx, captures, value))
-                .map_err(|exception| exception.throw(&cx))?,
+                .map_err(|exception| cx.with_brand(|cx| exception.throw(cx)))?,
             None => value,
         };
 
@@ -332,7 +334,7 @@ pub(crate) fn react_to_promise<C: Trace + Copy + 'static>(
         let result = match function.steps {
             Some(steps) => cx
                 .with_brand(|cx| steps(cx, captures, reason))
-                .map_err(|exception| exception.throw(&cx))?,
+                .map_err(|exception| cx.with_brand(|cx| exception.throw(cx)))?,
             None => Value::from_object(create_rejected_promise(vm, realm, reason).promise()),
         };
 

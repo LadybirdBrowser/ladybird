@@ -1458,9 +1458,9 @@ def rust_cpp_steps_result(
             f'            {index} => const {{ crate::bindings::conversions::EnumerationValue::new("{enumeration_value}") }},\n'
             for index, enumeration_value in enumerate(enumeration.values)
         )
-        return f"""Ok(crate::bindings::conversions::enumeration_value_to_js(&cx, match {result} {{
+        return f"""Ok(cx.with_brand(|cx| crate::bindings::conversions::enumeration_value_to_js(cx, match {result} {{
 {arms}            _ => unreachable!("the C++ steps return a value of the enumeration"),
-        }}))"""
+        }})))"""
     if kind == "promise":
         # SAFETY: The C++ steps return a live promise.
         promise = f"unsafe {{ crate::bindings::promise::promise_from_abi({result} as *mut c_void) }}"
@@ -1493,7 +1493,7 @@ def rust_cpp_steps_result(
         choices = "".join(
             f"""                // SAFETY: The C++ steps return a live cell.
                 if let Some(object) = unsafe {{ crate::bindings::interface::cell_if_abi::<{rust_interface_path(candidate)}>(cell) }} {{
-                    break 'wrapper crate::bindings::interface::wrap(&cx, object);
+                    break 'wrapper cx.with_brand(|cx| crate::bindings::interface::wrap(cx, object));
                 }}
 """
             for candidate in [interface] + inheriting_interfaces(interface, context)

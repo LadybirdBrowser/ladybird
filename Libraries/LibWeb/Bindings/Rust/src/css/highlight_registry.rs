@@ -18,7 +18,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of, wrap};
-use crate::bindings::maplike::context_of_map;
+use crate::bindings::maplike::with_context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
@@ -266,7 +266,7 @@ impl WritableMaplike for HighlightRegistry {
         }
         highlight.did_register(cx.vm(), self.this());
         self.map_entries.for_each_live(cx.vm(), |map| {
-            context_of_map(cx, map).with_brand(|cx| set_map_entry(cx, map, &key, highlight));
+            with_context_of_map(cx, map, |cx| set_map_entry(cx, map, &key, highlight));
         });
         self.invalidate_custom_highlights();
     }

@@ -3344,7 +3344,7 @@ fn define_an_algorithm(
 }
 
 fn create_algorithm_dictionary(vm: &Vm, realm: Gc<Realm>, name: &Utf16String) -> WebIdlResult<Gc<Object>> {
-    let dictionary = with_call_context(vm, realm, |cx| create_dictionary_object(cx));
+    let dictionary = with_call_context(vm, realm, create_dictionary_object);
     dictionary.create_data_property(
         vm,
         &PropertyKey::from_utf8("name"),

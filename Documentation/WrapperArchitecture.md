@@ -161,11 +161,14 @@ compiler check this with the types of
 - `BrandedCallContext<'w>` is the context of one call. `'w` is its brand: a
   lifetime that names no data and that no other call shares.
   `CallContext::with_brand()` creates one for a closure that must accept any
-  lifetime, so each call gets a fresh brand. It derefs to `CallContext`, so code
-  that does not know the brand yet takes it as it is. The bindings call every
-  implementation with one, and an implementation that takes no script values
-  takes it as `&BrandedCallContext<'_>`. So do the methods of the traits of the
-  bindings, such as `ToJs` and `Maplike`.
+  lifetime, so each call gets a fresh brand. `CallContext` itself is private to
+  `bindings/`: code outside it gets a context only as a `BrandedCallContext`,
+  from the bindings, from `with_call_context()` for steps that run outside a
+  call, such as those of a task, or from `with_brand()` for a fresh brand of the
+  same realm. The bindings call every implementation with one, and an
+  implementation that takes no script values takes it as
+  `&BrandedCallContext<'_>`. So do the methods of the traits of the bindings,
+  such as `ToJs` and `Maplike`.
 - `Value<'w>` is a script value of the world of that call, and `Promise<'w>` a
   Promise object of it. Both are `Copy` and as large as the raw value they wrap.
   They cannot outlive the call or pass to another call, as no other code can name

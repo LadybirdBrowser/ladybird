@@ -31,7 +31,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{
     TaskSource, WebIdlPromise, get_promise_for_wait_for_all, promise_from_abi, queue_a_task,
 };
-use crate::bindings::setlike::context_of_set;
+use crate::bindings::setlike::with_context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
@@ -329,7 +329,7 @@ impl FontFaceSet {
         if !font.is_hidden() {
             with_call_context(vm, self.realm, |cx| {
                 self.set_entries.for_each_live(vm, |set| {
-                    set.set_add(vm, context_of_set(cx, set).with_brand(|cx| font.wrapper(cx)));
+                    set.set_add(vm, with_context_of_set(cx, set, |cx| font.wrapper(cx)));
                 });
             });
         }
@@ -461,12 +461,13 @@ impl FontFaceSet {
             with_call_context(vm, self.realm, |cx| {
                 self.set_entries.for_each_live(vm, |set| {
                     set.set_clear(vm);
-                    let cx = context_of_set(cx, set);
-                    for font_face in ordered_font_faces.values().iter() {
-                        if !font_face.is_hidden() {
-                            set.set_add(vm, cx.with_brand(|cx| font_face.wrapper(cx)));
+                    with_context_of_set(cx, set, |cx| {
+                        for font_face in ordered_font_faces.values().iter() {
+                            if !font_face.is_hidden() {
+                                set.set_add(vm, font_face.wrapper(cx));
+                            }
                         }
-                    }
+                    });
                 });
             });
         }
@@ -522,7 +523,7 @@ impl FontFaceSet {
         if !font.is_hidden() {
             with_call_context(vm, self.realm, |cx| {
                 self.set_entries.for_each_live(vm, |set| {
-                    set.set_remove(vm, context_of_set(cx, set).with_brand(|cx| font.wrapper(cx)));
+                    set.set_remove(vm, with_context_of_set(cx, set, |cx| font.wrapper(cx)));
                 });
             });
         }

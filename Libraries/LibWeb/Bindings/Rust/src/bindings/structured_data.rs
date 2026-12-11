@@ -132,7 +132,7 @@ impl<'a, 'memory> SerializationWriter<'a, 'memory> {
     /// sub-serialization of the object has none for.
     pub(crate) fn write_object_in_place<T: Serializable>(
         &mut self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         object: &T,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -199,7 +199,10 @@ impl<'a, 'vm, 'memory> SerializationReader<'a, 'vm, 'memory> {
     }
 
     /// Reads what SerializationWriter::write_object_in_place() writes, and returns the new object.
-    pub(crate) fn read_object_in_place<T: Serializable>(&mut self, cx: &CallContext) -> WebIdlResult<Ref<T>> {
+    pub(crate) fn read_object_in_place<T: Serializable>(
+        &mut self,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<Ref<T>> {
         decode_serializable_object_header(self.serialized(), T::INTERFACE_NAME)?;
         let object = cx.with_brand(|cx| T::deserialization_steps(cx, self))?;
         Ok(object.into_object(cx.vm()))
@@ -313,7 +316,7 @@ impl<'a> TransferDataWriter<'a> {
     }
 
     /// Writes the records of structured serializations with transfer, as a list.
-    pub(crate) fn write_records(&mut self, cx: &CallContext, records: &[TransferRecordRef]) {
+    pub(crate) fn write_records(&mut self, cx: &BrandedCallContext<'_>, records: &[TransferRecordRef]) {
         self.data_holder.with_encoder(|encoder| {
             encoder.encode_size(records.len())?;
             for &record in records {
@@ -339,7 +342,7 @@ impl<'a> TransferDataWriter<'a> {
 
     /// Writes ! StructuredSerializeWithTransfer(value, « value ») as the data holder of value, which is all that the
     /// record holds: its [[Serialized]] is a reference to the transferred value. read_transferred_value() reads it.
-    pub(crate) fn write_transferred_value(&mut self, cx: &CallContext, value: Value) -> WebIdlResult<()> {
+    pub(crate) fn write_transferred_value(&mut self, cx: &BrandedCallContext<'_>, value: Value) -> WebIdlResult<()> {
         let record = cx.with_brand(|cx| structured_serialize_with_transfer(cx, value, &[value.as_object()]))?;
         for holder in record.data_holders.borrow_mut().drain(..) {
             self.data_holder.extend(holder);
@@ -444,7 +447,7 @@ impl<'a> TransferDataReader<'a> {
 
     /// ! StructuredDeserializeWithTransfer(dataHolder, the current Realm).[[Deserialized]] for what
     /// TransferDataWriter::write_transferred_value() wrote: the transferred value, created in the realm.
-    pub(crate) fn read_transferred_value(&mut self, cx: &CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn read_transferred_value(&mut self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
         cx.with_brand(|cx| structured_deserialize_with_transfer_internal(cx, self))
     }
 }
@@ -476,7 +479,7 @@ pub(crate) fn serialization_steps<T: Serializable>(
 ) -> WebIdlResult<()> {
     let cx = CallContext::new(cx.vm(), cx.realm());
     cx.with_brand(|cx| implementation_of::<T>(object).serialization_steps(cx, serialized, for_storage))
-        .map_err(|exception| Exception::Thrown(exception.throw(&cx)))
+        .map_err(|exception| Exception::Thrown(cx.with_brand(|cx| exception.throw(cx))))
 }
 
 pub(crate) fn deserialization_steps<T: Serializable>(
@@ -485,5 +488,7 @@ pub(crate) fn deserialization_steps<T: Serializable>(
 ) -> WebIdlResult<Value> {
     let cx = CallContext::new(cx.vm(), cx.realm());
     let object = cx.with_brand(|cx| T::deserialization_steps(cx, serialized))?;
-    Ok(Value::from_object(wrap(&cx, object.into_object(cx.vm()))))
+    Ok(Value::from_object(
+        cx.with_brand(|cx| wrap(cx, object.into_object(cx.vm()))),
+    ))
 }

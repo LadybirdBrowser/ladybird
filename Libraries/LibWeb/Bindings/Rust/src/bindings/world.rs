@@ -37,7 +37,6 @@
 //! - The conversions of `world_value`, and `unsafe` code anywhere in the crate.
 
 use core::marker::PhantomData;
-use core::ops::Deref;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
@@ -131,19 +130,33 @@ impl<T> Object<'_, T> {
 /// A Promise object of the wrapper world of the call whose context has the brand `'w`.
 pub(crate) type Promise<'w> = Object<'w, raw::Promise>;
 
-/// The context of a call whose values are branded with `'w`: a `CallContext`, which unbranded code takes as it is, and
-/// the brand. There is only ever one context of a brand, which `CallContext::with_brand()` creates.
-// NB: The context derefs to the CallContext but does not deref mutably, as replacing it through a mutable reference
-//     would change the realm, and with it the world, that the values of the brand are of.
+/// The context of a call whose values are branded with `'w`: a `CallContext`, which only the bindings see, and the
+/// brand. There is only ever one context of a brand, which `CallContext::with_brand()` creates.
+// NB: The context gives no mutable access to its CallContext, as replacing it would change the realm, and with it the
+//     world, that the values of the brand are of.
 pub(crate) struct BrandedCallContext<'w> {
     call_context: CallContext<'w>,
     brand: Brand<'w>,
 }
 
-impl<'w> Deref for BrandedCallContext<'w> {
-    type Target = CallContext<'w>;
+impl<'w> BrandedCallContext<'w> {
+    /// The VM of the call.
+    pub(crate) fn vm(&self) -> &'w Vm {
+        self.call_context.vm()
+    }
 
-    fn deref(&self) -> &CallContext<'w> {
+    /// The realm that the call creates its results in.
+    pub(crate) fn realm(&self) -> Gc<raw::Realm> {
+        self.call_context.realm()
+    }
+
+    /// Runs the steps with a context of the same realm whose values carry a brand that no other call has.
+    pub(crate) fn with_brand<R>(&self, steps: impl for<'v> FnOnce(&mut BrandedCallContext<'v>) -> R) -> R {
+        self.call_context.with_brand(steps)
+    }
+
+    /// The context without its brand, for the code of the bindings that does not take branded values yet.
+    pub(in crate::bindings) fn call_context(&self) -> &CallContext<'w> {
         &self.call_context
     }
 }
@@ -192,7 +205,7 @@ impl<'w> BrandedCallContext<'w> {
     /// the call sees it: the promise itself if it is of that world, and else the promise of the realm of the call that
     /// mirrors it, which reports its rejection in place of the promise. Only the bindings call this.
     pub(in crate::bindings) fn operation_promise(&self, promise: Gc<raw::Promise>) -> Promise<'w> {
-        Object::new(operation_promise_object_for_world_of_call(self, promise))
+        Object::new(operation_promise_object_for_world_of_call(self.call_context(), promise))
     }
 
     /// The JS value of a result of the call, for the generated bindings to return to script.
@@ -276,14 +289,14 @@ impl StoredValue {
     ///
     /// This may run script, as the structured clone runs getters: hold no borrow across it.
     pub(crate) fn load<'w>(self, cx: &BrandedCallContext<'w>) -> Value<'w> {
-        Value::new(value_for_world_of_call(cx, self.0))
+        Value::new(value_for_world_of_call(cx.call_context(), self.0))
     }
 
     /// Makes `object`, an object of the realm of the call, what load() returns there from now on in place of the clone
     /// of the value, which is a value of another world that cannot be cloned, as for an attribute that is [SameObject]
     /// and returns an object of its own then.
     pub(crate) fn keep_in_place_of_clone(self, cx: &BrandedCallContext<'_>, object: Gc<raw::Object>) {
-        set_value_for_world_of_call(cx, self.0, raw::Value::from_object(object));
+        set_value_for_world_of_call(cx.call_context(), self.0, raw::Value::from_object(object));
     }
 
     /// The value as load() returns it, except that a Promise is the promise that StoredPromise::load() returns. This
@@ -292,7 +305,10 @@ impl StoredValue {
         if self.0.is_object()
             && let Some(promise) = self.0.as_object().downcast::<raw::Promise>()
         {
-            return Value::new(raw::Value::from_object(promise_object_for_world_of_call(cx, promise)));
+            return Value::new(raw::Value::from_object(promise_object_for_world_of_call(
+                cx.call_context(),
+                promise,
+            )));
         }
         self.load(cx)
     }
@@ -368,7 +384,10 @@ impl StoredPromise {
     /// The promise as script of the world of the call sees it: the promise itself if it is of that world, and else the
     /// promise of the realm of the call that mirrors it.
     pub(crate) fn load<'w>(self, cx: &BrandedCallContext<'w>) -> Promise<'w> {
-        Object::new(promise_object_for_world_of_call(cx, promise_object(self.0)))
+        Object::new(promise_object_for_world_of_call(
+            cx.call_context(),
+            promise_object(self.0),
+        ))
     }
 
     /// The realm of the promise, which its reactions run in.
