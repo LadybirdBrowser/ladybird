@@ -37,6 +37,7 @@ Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs # the wrapper mechanism 
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/internal/function.rs # the conversions of the results of requests
 Libraries/LibWeb/Bindings/Rust/src/streams/cross_realm_transform.rs # the message steps of cross-realm streams
 Libraries/LibWeb/Bindings/Rust/src/streams/generic_transform_stream.rs # the type of the transform steps
+Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs # the buffers of byte streams, given to script as views that reads convert
 Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_buffer.rs # weak channel views of each realm over one store, given only to it
 Libraries/LibWeb/Bindings/Rust/src/web_gl/buffer_source.rs # the conversions of IDL arguments
 Libraries/LibWeb/Bindings/Rust/src/web_gl/types.rs # the conversions of IDL arguments
@@ -49,8 +50,6 @@ Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs # the conversions of IDL va
 Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs # the promise infrastructure
 
 # To convert: needs a design decision.
-Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs # byte stream buffers across worlds
-Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream_byob_request.rs # byte stream views across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/exported_function.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/instance.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/memory.rs # WebAssembly objects across worlds
