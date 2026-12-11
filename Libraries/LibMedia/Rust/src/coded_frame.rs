@@ -112,6 +112,10 @@ impl CodedFrame {
         self.trailing_discard = discard;
     }
 
+    pub fn decoded_start_timestamp(&self) -> Duration {
+        self.presentation_timestamp - self.leading_discard
+    }
+
     pub fn flags(&self) -> FrameFlags {
         self.flags
     }

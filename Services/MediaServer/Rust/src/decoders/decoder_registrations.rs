@@ -5,11 +5,13 @@
  */
 
 use crate::decoders::ffi;
+use crate::decoders::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use crate::decoders::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 #[cfg(target_os = "linux")]
 use crate::decoders::ffmpeg::system_ffmpeg_decoders;
 use libmedia_rust::audio_decoder_registry::AudioDecoderRegistration;
 use libmedia_rust::video_decoder_registry::VideoDecoderRegistration;
+use std::sync::OnceLock;
 
 pub fn ffmpeg_video_decoders() -> &'static [VideoDecoderRegistration] {
     static DECODERS: &[VideoDecoderRegistration] = &[
@@ -31,5 +33,18 @@ pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration]
 }
 
 pub fn audio_decoders() -> &'static [AudioDecoderRegistration] {
-    ffi::audio_decoders()
+    static DECODERS: OnceLock<Vec<AudioDecoderRegistration>> = OnceLock::new();
+    DECODERS.get_or_init(|| {
+        let mut decoders = ffi::audio_decoders().to_vec();
+        decoders.push(AudioDecoderRegistration::Functions {
+            capabilities: FFmpegAudioDecoder::capabilities,
+            create: FFmpegAudioDecoder::try_create,
+        });
+        #[cfg(target_os = "linux")]
+        decoders.push(AudioDecoderRegistration::Functions {
+            capabilities: system_ffmpeg_decoders::system_ffmpeg_audio_decoder_capabilities,
+            create: system_ffmpeg_decoders::create_system_ffmpeg_audio_decoder,
+        });
+        decoders
+    })
 }
