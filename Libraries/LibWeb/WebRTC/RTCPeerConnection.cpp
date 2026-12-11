@@ -13,9 +13,7 @@
 #include <LibGC/Heap.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodecID.h>
-#include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioConverter.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioEncoder.h>
 #include <LibMediaCodecs/I420Picture.h>
 #include <LibWeb/Bindings/RTCIceCandidate.h>
@@ -2250,7 +2248,7 @@ void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload
 
     auto existing_decoder = m_receiver_audio_decoders.get(receiver_id);
     if (!existing_decoder.has_value() || existing_decoder->codec != codec) {
-        auto decoder_or_error = Media::FFmpeg::FFmpegAudioDecoder::try_create(codec, sample_specification, {});
+        auto decoder_or_error = MediaClient::AudioDecoder::try_create(codec, sample_specification, {});
         if (decoder_or_error.is_error()) {
             dbgln("RTCPeerConnection: {} decoder init failed for receiver={}: {}", codec, receiver_id, decoder_or_error.error().description());
             return;
@@ -2262,12 +2260,11 @@ void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload
     auto captured_at = receiver_decoder.timing.capture_time_of(rtp_timestamp, sample_specification.sample_rate(), MonotonicTime::now());
 
     auto timestamp = AK::Duration::from_time_units(rtp_timestamp, 1, sample_specification.sample_rate());
-    Media::CodedFrame coded_frame { codec, timestamp, timestamp, {}, Media::FrameFlags::Keyframe, MUST(FixedArray<u8>::create(payload.bytes())) };
-    if (auto result = decoder.receive_coded_data(coded_frame); result.is_error()) {
+    if (auto result = decoder.receive_coded_data(timestamp, payload.bytes()); result.is_error()) {
         dbgln_if(WEBRTC_DEBUG, "RTCPeerConnection: {} receive_coded_data failed: {}", codec, result.error().description());
         return;
     }
-    Media::AudioBlock block;
+    Media::AudioBlock block {};
     if (auto result = decoder.write_next_block(block); result.is_error() || block.is_empty())
         return;
 
