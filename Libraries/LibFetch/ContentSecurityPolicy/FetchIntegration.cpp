@@ -10,6 +10,7 @@
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
@@ -131,9 +132,21 @@ static PolicyList const& csp_list_governing_request(Fetch::Infrastructure::Reque
     return request.policy_container().get<NonnullRefPtr<HTML::PolicyContainer const>>()->csp_list;
 }
 
+// INTEROP: The fetch directives of the requesting document's policies do not govern a request for a URL of an extension,
+//          whether the document is the extension's own or a web page, nor do they for the navigation of a child
+//          navigable to one. What a web page may load of an extension is up to the Hub, which serves it only the
+//          extension's web accessible resources.
+static bool is_exempt_from_fetch_directives(Fetch::Infrastructure::Request const& request)
+{
+    return URL::is_extension_scheme(request.current_url().scheme());
+}
+
 // https://w3c.github.io/webappsec-csp/#report-for-request
 void report_content_security_policy_violations_for_request(Fetch::Infrastructure::Request const& request, ViolationReporter const& report_violation)
 {
+    if (is_exempt_from_fetch_directives(request))
+        return;
+
     // 1. Let CSP list be request’s policy container's CSP list.
     auto const& csp_list = csp_list_governing_request(request);
 
@@ -156,6 +169,9 @@ void report_content_security_policy_violations_for_request(Fetch::Infrastructure
 // https://w3c.github.io/webappsec-csp/#should-block-request
 Directives::Directive::Result should_request_be_blocked_by_content_security_policy(Fetch::Infrastructure::Request const& request, ViolationReporter const& report_violation)
 {
+    if (is_exempt_from_fetch_directives(request))
+        return Directives::Directive::Result::Allowed;
+
     // 1. Let CSP list be request’s policy container's CSP list.
     auto const& csp_list = csp_list_governing_request(request);
 
@@ -189,6 +205,9 @@ Directives::Directive::Result should_request_be_blocked_by_content_security_poli
 // https://w3c.github.io/webappsec-csp/#should-block-response
 Directives::Directive::Result should_response_to_request_be_blocked_by_content_security_policy(Fetch::Infrastructure::Response const& response, Fetch::Infrastructure::Request const& request, ViolationReporter const& report_violation)
 {
+    if (is_exempt_from_fetch_directives(request))
+        return Directives::Directive::Result::Allowed;
+
     // 1. Let CSP list be request’s policy container's CSP list.
     auto const& csp_list = csp_list_governing_request(request);
 
