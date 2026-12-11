@@ -347,6 +347,8 @@ fn source_texel(varyings: Varyings) -> vec2<f32> {
     return q.xy / q.z;
 }
 
+override COLORS: bool = false;
+
 // The data of chains of color operations, for colors.wgsl, and of conversions of color spaces, for source_color.wgsl.
 fn conversion_texel(index: u32) -> vec4<f32> {
     return clip_texel(index);
@@ -354,6 +356,10 @@ fn conversion_texel(index: u32) -> vec4<f32> {
 
 fn texture_color(varyings: Varyings) -> vec4<f32> {
     let color = sample_source(source_texture, source_texel(varyings), varyings.rect, (varyings.flags & 1u) != 0u);
+    let colors = varyings.flags >> PAINT_SHIFT;
+    if COLORS && colors != 0u {
+        return apply_colors(color, colors - 1u);
+    }
     return color;
 }
 
@@ -370,4 +376,21 @@ fn texture_fragment(input: Varyings) -> @location(0) vec4<f32> {
 fn texture_copy_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let texel = in_target(input.position).xy + vec2<f32>(input.to_local_x.z, input.to_local_y.z);
     return textureLoad(source_texture, vec2<i32>(floor(texel)), 0);
+}
+
+// radii_x maps source texels to mask texels as texel * xy + zw, and radii_y holds the rect of mask texels that the draw reads.
+@fragment
+fn masked_texture_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    var varyings = input;
+    varyings.position = in_target(input.position);
+    let clip = draw_clip_coverage(varyings);
+    let bilinear = (varyings.flags & 1u) != 0u;
+    let texel = source_texel(varyings);
+    let color = sample_source(source_texture, texel, varyings.rect, bilinear);
+    let mask_texel = texel * varyings.radii_x.xy + varyings.radii_x.zw;
+    let mask = sample_source(mask_texture, mask_texel, varyings.radii_y, bilinear);
+    // The luminance of the premultiplied color, with the coefficients of Rec. 709.
+    let luminance = dot(mask.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let value = select(mask.a, luminance, (varyings.flags & 4u) != 0u);
+    return varyings.color * color * value * clip;
 }

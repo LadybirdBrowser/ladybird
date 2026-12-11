@@ -6,7 +6,7 @@
 
 //! The per-quad data that the shaders read, and how draws turn into it.
 
-use crate::draw::{CornerRadii, Filter, IntRect, Rect, RoundedRect, Transform};
+use crate::draw::{CornerRadii, Filter, IntRect, MaskKind, Rect, RoundedRect, Transform};
 use crate::geometry::{Edges, Matrix3, apply, intersect, invert, multiply};
 use crate::shadow::ClampedRoundedRect;
 use bytemuck::{Pod, Zeroable};
@@ -89,6 +89,7 @@ pub(crate) struct Instance {
 }
 
 const FILTERED_OR_ANTIALIASED: u32 = 1;
+const LUMINANCE: u32 = 4;
 /// In primitives.wgsl, the bits from `PAINT_SHIFT` up hold the first texel of the inner rounded rect plus 1.
 const RING: u32 = 8;
 /// In primitives.wgsl, the bits from `PAINT_SHIFT` up hold the first texel of the cached shadow's data.
@@ -182,6 +183,41 @@ impl Instance {
     pub(crate) fn with_shadow(mut self, data: u32, coverage: bool) -> Self {
         self.flags = SHADOW | data << PAINT_SHIFT | if coverage { RING } else { 0 };
         self
+    }
+
+    /// The same draw over the quad `edges` in local space, which must lie inside its quad.
+    pub(crate) fn with_quad(mut self, edges: [f32; 4]) -> Self {
+        self.quad = edges;
+        self
+    }
+
+    /// The same texture draw, which applies the chain of color operations that starts at texel `first` of the data
+    /// texture to its texels, see colors.wgsl: the bits from `PAINT_SHIFT` up hold `first` plus 1.
+    pub(crate) fn with_colors(mut self, first: u32) -> Self {
+        self.flags |= (first + 1) << PAINT_SHIFT;
+        self
+    }
+
+    /// The same texture draw of `source`, with its texels multiplied by the texels of `mask_source` of a mask texture
+    /// at the same place. Returns None if the mask source is empty or not finite.
+    pub(crate) fn with_mask(mut self, source: Rect, mask_source: Rect, kind: MaskKind) -> Option<Self> {
+        if mask_source.is_empty_or_invalid() {
+            return None;
+        }
+        let scale_x = f64::from(mask_source.width) / f64::from(source.width);
+        let scale_y = f64::from(mask_source.height) / f64::from(source.height);
+        self.radii_x = [
+            scale_x,
+            scale_y,
+            f64::from(mask_source.x) - f64::from(source.x) * scale_x,
+            f64::from(mask_source.y) - f64::from(source.y) * scale_y,
+        ]
+        .map(|value| value as f32);
+        self.radii_y = mask_source.edges();
+        if kind == MaskKind::Luminance {
+            self.flags |= LUMINANCE;
+        }
+        Some(self)
     }
 }
 

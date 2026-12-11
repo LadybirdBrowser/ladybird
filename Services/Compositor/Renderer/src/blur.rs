@@ -22,8 +22,13 @@ const BOX_SIGMA: f64 = 2.0;
 /// A shadow blurs at the coarsest level with at least this sigma in texels of that level.
 const LEVEL_SIGMA: f64 = 6.0;
 
+/// A filter or backdrop blurs at the coarsest level with at least this sigma in texels of that level.
+const FILTER_LEVEL_SIGMA: f64 = 3.0;
+
 /// A larger sigma counts as this one.
 pub(crate) const MAX_SIGMA: f64 = 500.0;
+
+pub const MAX_FILTER_SIGMA: f32 = 768.0;
 
 /// At this sigma and below, the sampled Gaussian changes an 8-bit channel by less than half a level.
 const MINIMUM_SIGMA: f64 = 0.25;
@@ -67,10 +72,22 @@ pub(crate) fn applied_sigma(sigma: f64) -> f64 {
     sigma.min(MAX_SIGMA)
 }
 
+pub(crate) fn applied_filter_sigma(sigma: f32) -> f64 {
+    let sigma = f64::from(sigma);
+    if sigma.is_nan() || sigma <= MINIMUM_SIGMA {
+        return 0.0;
+    }
+    sigma.min(f64::from(MAX_FILTER_SIGMA))
+}
+
 /// The factor by which the level of a blur is coarser than full resolution along an axis, a power of two. An axis
 /// without a blur stays at full resolution.
 pub(crate) fn level_scale(sigma: f64) -> u32 {
     scale_for(sigma, LEVEL_SIGMA)
+}
+
+pub(crate) fn filter_level_scale(sigma: f64) -> u32 {
+    scale_for(sigma, FILTER_LEVEL_SIGMA)
 }
 
 fn scale_for(sigma: f64, level_sigma: f64) -> u32 {
@@ -308,6 +325,12 @@ pub(crate) struct BlurInstance {
 }
 
 impl BlurInstance {
+    pub(crate) fn with_output_fraction(mut self, fraction: [f32; 2]) -> Self {
+        self.texels[..2].copy_from_slice(&fraction.map(|value| value.to_bits() as i32));
+        self.params[3] = 1;
+        self
+    }
+
     /// The attributes in field order. Their shader locations must match `BlurInput` in blur.wgsl.
     const ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
         0 => Float32x4,
@@ -353,6 +376,11 @@ impl BlurInstance {
             texels: source,
         }
     }
+
+    pub(crate) fn with_texels(mut self, texels: [i32; 4]) -> Self {
+        self.texels = texels;
+        self
+    }
 }
 
 const _: () = {
@@ -369,6 +397,9 @@ const _: () = {
 pub(crate) enum BlurEdge {
     #[default]
     Transparent = 0,
+    Clamp = 1,
+    /// The texels repeat mirrored, with the edge texel twice: ... c b a | a b c ... .
+    Mirror = 2,
 }
 
 /// Params of the passes, see blur.wgsl.
@@ -380,10 +411,15 @@ pub(crate) fn prepare_params(edge: BlurEdge, alpha_only: bool, scale: (u32, u32)
     [edge as u32, u32::from(alpha_only), scale.0, scale.1]
 }
 
+pub(crate) fn output_params(scale: (u32, u32), tinted: bool) -> [u32; 4] {
+    [scale.0, scale.1, u32::from(tinted), 0]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum BlurPass {
     Prepare(BlurFormat),
     Blur(BlurFormat),
+    Output,
 }
 
 pub(crate) struct PooledTexture {
@@ -392,6 +428,8 @@ pub(crate) struct PooledTexture {
     pub(crate) view: wgpu::TextureView,
     /// The texture with the bilinear sampler, in the layout of `Texture::bind_group`.
     pub(crate) bind_group: wgpu::BindGroup,
+    /// The same view in the image draw layout for the result of a backdrop filter.
+    pub(crate) image_bind_group: Option<wgpu::BindGroup>,
     format: BlurFormat,
     paint_counted: bool,
 }
@@ -403,6 +441,10 @@ impl PooledTexture {
 
     pub(crate) fn bytes(&self) -> u64 {
         u64::from(self.texture.width()) * u64::from(self.texture.height()) * self.format.bytes_per_texel()
+    }
+
+    pub(crate) fn format(&self) -> BlurFormat {
+        self.format
     }
 }
 
@@ -466,6 +508,17 @@ impl TexturePool {
         size: (u32, u32),
     ) -> Option<PooledTexture> {
         self.acquire_impl(device, layout, sampler, format, size, false)
+    }
+
+    pub(crate) fn acquire_filter(
+        &mut self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        format: BlurFormat,
+        size: (u32, u32),
+    ) -> Option<PooledTexture> {
+        self.acquire_impl(device, layout, sampler, format, size, true)
     }
 
     fn acquire_impl(
@@ -601,6 +654,7 @@ pub(crate) fn try_create_pooled_texture(
         texture,
         view,
         bind_group,
+        image_bind_group: None,
         format,
         paint_counted: false,
     })

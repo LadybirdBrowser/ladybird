@@ -9,6 +9,7 @@
 use crate::atlas::{Atlas, AtlasLocation};
 use crate::clip::Clip;
 use crate::coverage::Coverage;
+use crate::filter::FilterGraph;
 use crate::gradient::Gradient;
 use crate::path::AffineTransform;
 use crate::renderer::Texture;
@@ -299,6 +300,14 @@ pub struct Tiling {
     pub repeat_y: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MaskKind {
+    #[default]
+    Alpha,
+    /// The luminance of the premultiplied texel of the mask: 0.2126 red + 0.7152 green + 0.0722 blue.
+    Luminance,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MaskPlacement {
     pub location: AtlasLocation,
@@ -346,6 +355,41 @@ pub struct Shadow<'a> {
     pub sigma: f32,
     pub color: Color,
     pub clip: ShadowClip<'a>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FilteredTexture<'a> {
+    pub texture: &'a Texture,
+    /// The texels of the texture that the graph reads as its source. Around them, it reads transparent texels.
+    pub source: IntRect,
+    /// Where the top-left texel of `source` lands in the target. Filter space is the space of target pixels.
+    pub x: i32,
+    pub y: i32,
+    pub graph: &'a FilterGraph<'a>,
+    pub opacity: f32,
+    pub blend_mode: BlendMode,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BackdropFilter<'a> {
+    /// The region of the target, in target pixels, that gets the filtered backdrop. Its edges are antialiased.
+    pub region: RoundedRect,
+    /// The graph, whose source is the backdrop. As the player builds it, a blur that mirrors at the edge of the backdrop
+    /// reads its input through a crop with `CropEdge::Mirror`.
+    pub graph: &'a FilterGraph<'a>,
+    pub base_color: Color,
+    /// The pixels that hold the backdrop, in target pixels: past their edges, the backdrop repeats its edge pixels. None for the whole input.
+    pub backdrop: Option<IntRect>,
+    /// None reads the target. An explicit backdrop must have the format of targets.
+    pub source: Option<BackdropTexture<'a>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BackdropTexture<'a> {
+    pub texture: &'a Texture,
+    /// Where texel (0, 0) of the texture lies, in target pixels.
+    pub x: i32,
+    pub y: i32,
 }
 
 /// A blend or backdrop filter reads the target as the list drew it up to that draw. Draws with no shared pixels can share a break.
@@ -434,5 +478,22 @@ pub enum Draw<'a> {
         clip: Option<&'a RoundedRect>,
         blend_mode: BlendMode,
     },
+    DrawMaskedTexture {
+        texture: &'a Texture,
+        /// In texels.
+        source: Rect,
+        mask: &'a Texture,
+        /// In texels of the mask.
+        mask_source: Rect,
+        kind: MaskKind,
+        destination: Rect,
+        transform: Transform,
+        filter: Filter,
+        opacity: f32,
+    },
     Shadow(&'a Shadow<'a>),
+    /// A blend mode that changes the destination under a transparent source, such as SourceIn, changes all the pixels in the scissor and clip.
+    DrawFiltered(&'a FilteredTexture<'a>),
+    /// A backdrop drawn from the target breaks the list. An explicit backdrop texture does not.
+    BackdropFilter(&'a BackdropFilter<'a>),
 }

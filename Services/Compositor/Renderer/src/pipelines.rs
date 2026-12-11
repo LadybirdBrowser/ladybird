@@ -4,14 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::blend::{Program, RareKey, SourceOverAlpha};
-use crate::blur::{BlurInstance, BlurPass};
+//! During warm-up, threads make the pipelines that pages often need, see `WARM_UP`.
+
+use crate::blend::{Output, Program, RareKey, SourceOverAlpha};
+use crate::blur::{BlurFormat, BlurInstance, BlurPass};
+use crate::filter::{FilterInstance, FilterPipeline};
 use crate::gpu;
 use crate::image::{ImageInstance, ImageVariant};
 use crate::instance::{Instance, QuadInstance};
-use crate::renderer::{EXTENDED_TEXTURE_FORMAT, ImagePipeline, MaskQuads, Pipeline, TEXTURE_FORMAT};
+use crate::renderer::{
+    EXTENDED_TEXTURE_FORMAT, ImagePipeline, LONG_QUAD_RUN_PIPELINE, MaskQuads, Pipeline, TEXTURE_FORMAT,
+};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,6 +28,7 @@ pub(crate) enum Key {
     MaskFill,
     MaskQuads(MaskQuads),
     Rare(RareKey),
+    Filter(FilterPipeline),
     Blur(BlurPass),
     MipLevels,
 }
@@ -46,6 +53,7 @@ pub(crate) enum Module {
     PatternFills,
     PatternQuads,
     Blurs,
+    Filters,
     MipLevels,
 }
 
@@ -76,6 +84,7 @@ impl Module {
         // colors.wgsl reads linear_to_srgb() of source_color.wgsl.
         const COLORS: &str = concat!(include_str!("source_color.wgsl"), include_str!("colors.wgsl"));
         const COVERAGE: &str = include_str!("coverage.wgsl");
+        const FILTER: &str = include_str!("filter.wgsl");
         const GRADIENT: &str = include_str!("gradient.wgsl");
         const IMAGES: &str = include_str!("images.wgsl");
         const IMAGES_CONVERTED: &str = include_str!("images_converted.wgsl");
@@ -204,6 +213,7 @@ impl Module {
                 include_str!("pattern_quads.wgsl"),
             ],
             Self::Blurs => &[REGION, BLUR],
+            Self::Filters => &[BLEND, COLORS, SAMPLING, FILTER],
             Self::MipLevels => &[include_str!("mipmap.wgsl")],
         }
     }
@@ -217,6 +227,8 @@ pub(crate) struct Layouts {
     pub(crate) fill: wgpu::PipelineLayout,
     /// Group 1 is the texture.
     pub(crate) texture: wgpu::PipelineLayout,
+    /// Group 1 is the texture, group 2 the mask.
+    pub(crate) masked_texture: wgpu::PipelineLayout,
     /// Group 1 is the alpha texture, group 2 the mask texture.
     pub(crate) quads: wgpu::PipelineLayout,
     /// Group 1 is the base level and the mip levels of the image.
@@ -228,6 +240,8 @@ pub(crate) struct Layouts {
     /// The passes of blurs read a texture, and the passes along an axis also the kernels.
     pub(crate) blur: wgpu::PipelineLayout,
     pub(crate) blur_copy: wgpu::PipelineLayout,
+    pub(crate) filters: wgpu::PipelineLayout,
+    pub(crate) filter_images: wgpu::PipelineLayout,
     pub(crate) mip_levels: wgpu::PipelineLayout,
 }
 
@@ -264,12 +278,30 @@ pub(crate) struct Pipelines {
 }
 
 impl Pipelines {
-    pub(crate) fn new(layouts: Layouts, source_over_alpha: SourceOverAlpha) -> Self {
+    /// On a Vulkan software adapter each draw makes the pipelines it needs, so the renderer holds memory only for the pipelines that it used.
+    pub(crate) fn new(device: &wgpu::Device, layouts: Layouts, source_over_alpha: SourceOverAlpha) -> Self {
+        let adapter = device.adapter_info();
+        let threads = if adapter.backend == wgpu::Backend::Vulkan && adapter.device_type == wgpu::DeviceType::Cpu {
+            0
+        } else {
+            let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get().saturating_sub(1));
+            threads.clamp(1, WARM_UP_THREADS)
+        };
         let shared = Arc::new(Shared {
             layouts,
             source_over_alpha,
             modules: std::array::from_fn(|_| OnceLock::new()),
+            warmed: std::array::from_fn(|_| OnceLock::new()),
+            next: AtomicUsize::new(0),
+            threads: AtomicUsize::new(threads),
+            stop: AtomicBool::new(false),
         });
+        for _ in 0..threads {
+            let (shared, device) = (shared.clone(), device.clone());
+            let _ = std::thread::Builder::new()
+                .name("Pipeline warm-up".to_string())
+                .spawn(move || shared.warm_up(&device));
+        }
         Self {
             shared,
             pipelines: HashMap::default(),
@@ -298,19 +330,150 @@ impl Pipelines {
         if self.pipelines.contains_key(&(key, format)) {
             return false;
         }
-        let pipeline = self.shared.create(device, key, format);
+        let warm = (format == TEXTURE_FORMAT)
+            .then(|| WARM_UP.iter().position(|(warm, _)| *warm == key))
+            .flatten();
+        let pipeline = match warm {
+            Some(index) => self.shared.warm(device, index).clone(),
+            None => self.shared.create(device, key, format),
+        };
         self.pipelines.insert((key, format), pipeline);
         true
     }
 }
 
+impl Drop for Pipelines {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A pipeline can reuse the compiled shaders of the earlier pipeline it names, including on D3D12 through wgpu.
+const WARM_UP: [(Key, Option<usize>); 28] = [
+    (Key::Draw(Pipeline::FillSourceOver, false, false), None),
+    (Key::Draw(Pipeline::FillSourceOver, true, true), None),
+    (
+        Key::Image(ImagePipeline::SourceOver, false, ImageVariant::General),
+        None,
+    ),
+    (Key::Image(ImagePipeline::SourceOver, false, ImageVariant::Simple), None),
+    (Key::Rare(LONG_QUAD_RUN_PIPELINE), None),
+    (Key::Draw(Pipeline::TextureSourceOver, false, false), None),
+    (Key::Draw(Pipeline::FillReplace, false, false), Some(0)),
+    (Key::Draw(Pipeline::TextureReplace, false, false), Some(5)),
+    (Key::Draw(Pipeline::TextureCopy, false, false), None),
+    (Key::Draw(Pipeline::TextureCopySourceOver, false, false), Some(8)),
+    (Key::MipLevels, None),
+    (Key::Blur(BlurPass::Blur(BlurFormat::Mask)), None),
+    (Key::Blur(BlurPass::Prepare(BlurFormat::Color)), None),
+    (Key::Blur(BlurPass::Blur(BlurFormat::Color)), None),
+    (Key::Draw(Pipeline::FillSourceOver, false, true), None),
+    (Key::Draw(Pipeline::FillSourceOver, true, false), None),
+    (Key::MaskFill, None),
+    (Key::MaskQuads(MaskQuads::Multiply), None),
+    (Key::Image(ImagePipeline::SourceOver, true, ImageVariant::Simple), None),
+    (Key::Draw(Pipeline::TextureSourceOver, true, false), None),
+    (
+        Key::Rare(RareKey {
+            program: Program::FilteredTexture,
+            output: Output::SourceOver,
+            clipped: false,
+        }),
+        None,
+    ),
+    (
+        Key::Rare(RareKey {
+            program: Program::Image,
+            output: Output::SourceOver,
+            clipped: false,
+        }),
+        Some(2),
+    ),
+    (
+        Key::Rare(RareKey {
+            program: Program::Image,
+            output: Output::ReadsDestination,
+            clipped: true,
+        }),
+        None,
+    ),
+    (Key::Image(ImagePipeline::SourceOver, true, ImageVariant::General), None),
+    (
+        Key::Rare(RareKey {
+            program: Program::FilteredTexture,
+            output: Output::ReadsDestination,
+            clipped: true,
+        }),
+        None,
+    ),
+    (
+        Key::Rare(RareKey {
+            program: Program::Texture,
+            output: Output::ReadsDestination,
+            clipped: true,
+        }),
+        None,
+    ),
+    (Key::Draw(Pipeline::MaskedTexture, true, false), None),
+    (
+        Key::Rare(RareKey {
+            program: Program::Fill,
+            output: Output::SourceOver,
+            clipped: true,
+        }),
+        Some(1),
+    ),
+];
+
+// A pipeline that names another with the same shaders comes after that one, so that no thread waits for a pipeline that it makes itself.
+const _: () = {
+    let mut index = 0;
+    while index < WARM_UP.len() {
+        if let Some(first) = WARM_UP[index].1 {
+            assert!(first < index);
+        }
+        index += 1;
+    }
+};
+
+const WARM_UP_THREADS: usize = 3;
+
 struct Shared {
     layouts: Layouts,
     source_over_alpha: SourceOverAlpha,
     modules: Modules,
+    warmed: [OnceLock<wgpu::RenderPipeline>; WARM_UP.len()],
+    next: AtomicUsize,
+    threads: AtomicUsize,
+    stop: AtomicBool,
 }
 
 impl Shared {
+    fn warm_up(&self, device: &wgpu::Device) {
+        while !self.stop.load(Ordering::Relaxed) {
+            let index = self.next.fetch_add(1, Ordering::Relaxed);
+            if index >= WARM_UP.len() {
+                break;
+            }
+            self.warm(device, index);
+        }
+        if self.threads.fetch_sub(1, Ordering::AcqRel) == 1 {
+            give_back_free_memory();
+        }
+    }
+
+    /// The pipeline of `WARM_UP` at `index`. The caller makes it if no thread has started it, else waits until the
+    /// thread that makes it is done. A thread of the warm-up that comes to it later takes it as it is.
+    fn warm(&self, device: &wgpu::Device, index: usize) -> &wgpu::RenderPipeline {
+        let (key, same_shaders) = WARM_UP[index];
+        self.warmed[index].get_or_init(|| {
+            if let Some(first) = same_shaders {
+                self.warm(device, first);
+            }
+            self.create(device, key, TEXTURE_FORMAT)
+        })
+    }
+
     fn create(&self, device: &wgpu::Device, key: Key, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
         create(
             device,
@@ -322,6 +485,19 @@ impl Shared {
         )
     }
 }
+
+/// The driver compiles with memory from the C allocator, which can retain a thread's free heap after the thread stops.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn give_back_free_memory() {
+    unsafe extern "C" {
+        fn malloc_trim(pad: usize) -> std::ffi::c_int;
+    }
+    // SAFETY: malloc_trim() takes no pointers. It gives back only memory that no allocation holds.
+    unsafe { malloc_trim(0) };
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn give_back_free_memory() {}
 
 fn create(
     device: &wgpu::Device,
@@ -335,6 +511,7 @@ fn create(
     let (module, layout, instances, entry, target, constants) = match key {
         Key::Draw(pipeline, clipped, rings) => {
             let (layout, entry, module) = match pipeline {
+                Pipeline::MaskedTexture => (&layouts.masked_texture, "masked_texture_fragment", Module::Primitives),
                 Pipeline::FillLcd => (&layouts.fill, "lcd_fill_fragment", Module::LcdFills),
                 Pipeline::TextureCopy | Pipeline::TextureCopySourceOver => {
                     (&layouts.texture, "texture_copy_fragment", Module::Primitives)
@@ -384,7 +561,7 @@ fn create(
             let (layout, instances, rings) = match rare.program {
                 Program::Fill => (&layouts.fill, Instance::LAYOUT, true),
                 Program::PatternFill => (&layouts.pattern_fills, Instance::LAYOUT, false),
-                Program::Texture => (&layouts.texture, Instance::LAYOUT, false),
+                Program::Texture | Program::FilteredTexture => (&layouts.texture, Instance::LAYOUT, false),
                 Program::Quads => (&layouts.quads, QuadInstance::LAYOUT, true),
                 Program::PatternQuads => (&layouts.pattern_quads, QuadInstance::LAYOUT, true),
                 Program::Image | Program::ConvertedImage => (&layouts.images, ImageInstance::LAYOUT, true),
@@ -399,10 +576,28 @@ fn create(
                 constants(rare.clipped, rings),
             )
         }
+        Key::Filter(pipeline) => {
+            let blend = (pipeline == FilterPipeline::CopyOver).then(|| crate::blend::source_over(alpha));
+            let instances = Some(FilterInstance::LAYOUT);
+            let layout = if pipeline == FilterPipeline::Image {
+                &layouts.filter_images
+            } else {
+                &layouts.filters
+            };
+            (
+                Module::Filters,
+                layout,
+                instances,
+                pipeline.entry(),
+                (color_format, blend),
+                &[][..],
+            )
+        }
         Key::Blur(pass) => {
             let (layout, entry, format) = match pass {
                 BlurPass::Prepare(format) => (&layouts.blur_copy, "prepare_fragment", format.texture_format()),
                 BlurPass::Blur(format) => (&layouts.blur, "blur_fragment", format.texture_format()),
+                BlurPass::Output => (&layouts.blur_copy, "output_fragment", color_format),
             };
             let target = replace(format);
             (
@@ -432,11 +627,15 @@ fn create(
     });
     let mut constants = constants.to_vec();
     if color_format == EXTENDED_TEXTURE_FORMAT
-        && matches!(key, Key::Rare(rare) if matches!(rare.program, Program::ConvertedImage | Program::GainImage))
+        && (matches!(key, Key::Rare(rare) if matches!(rare.program, Program::ConvertedImage | Program::GainImage | Program::FilteredTexture))
+            || matches!(key, Key::Filter(FilterPipeline::Color | FilterPipeline::Image)))
     {
         constants.push(("EXTENDED_RANGE", 1.0));
     }
     if let Key::Rare(rare) = key {
+        if rare.program == Program::FilteredTexture {
+            constants.push(("COLORS", 1.0));
+        }
         if let Some(mode) = rare.output.dual_mode() {
             constants.push(("DUAL_MODE", f64::from(mode as u32)));
         }

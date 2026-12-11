@@ -13,9 +13,10 @@ use crate::blur::{
 use crate::clip::{self, Clip, ClipElement, ClipMode, ClipShape, Mechanism, PlannedClip};
 use crate::coverage::Coverage;
 use crate::draw::{
-    AlphaType, BlendMode, Color, Draw, IntRect, MaskPlacement, Paint, Rect, RoundedRect, RoundedRectRing, Shadow,
-    TargetPart, Tiling, Transform,
+    AlphaType, BackdropFilter, BackdropTexture, BlendMode, Color, Draw, FilteredTexture, IntRect, MaskPlacement, Paint,
+    Rect, RoundedRect, RoundedRectRing, Shadow, TargetPart, Tiling, Transform,
 };
+use crate::filter::{self, FilterGraph, FilterInstance, FilterPass, FilterTextures, Geometry};
 use crate::frame::{self, FrameCounters, PendingFrame};
 use crate::gain_map::{ImageGainMap, SampledGainMap};
 use crate::geometry::{self, Edges, edges_of, union};
@@ -28,6 +29,7 @@ use crate::pipelines::{Key, Layouts, Pipelines};
 use crate::shadow::{self, CacheRequest, JobShape, ShadowJob};
 use crate::shadow_cache::{NewRegions, PageWrites, PlacementFailure, ShadowCache, ShadowCacheCounters};
 use crate::source_color::{self, ColorSpace};
+use bytemuck::Zeroable;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -189,6 +191,21 @@ impl Texture {
         self.state.tiled_length
     }
 
+    pub(crate) fn image_size(&self) -> (u32, u32) {
+        let (width, height) = (self.width(), self.height());
+        match self.tiled_length().cmp(&0) {
+            std::cmp::Ordering::Greater => {
+                let length = self.tiled_length() as u32;
+                (length, height / length.div_ceil(width))
+            }
+            std::cmp::Ordering::Less => {
+                let length = self.tiled_length().unsigned_abs();
+                (width / length.div_ceil(height), length)
+            }
+            std::cmp::Ordering::Equal => (width, height),
+        }
+    }
+
     /// Retains the sampling layout when a copy has been drawn with a different color space.
     pub fn with_sampling_layout_of(self, source: &Texture) -> Self {
         self.with_tiled_length(source.tiled_length())
@@ -335,6 +352,9 @@ pub struct RenderStats {
     pub destination_copies: u32,
     pub destination_copy_bytes: u64,
     pub pipelines_made: u32,
+    pub filters: u32,
+    pub filter_passes: u32,
+    pub filter_texture_bytes: u64,
 }
 
 impl RenderStats {
@@ -368,6 +388,9 @@ impl RenderStats {
             destination_copies,
             destination_copy_bytes,
             pipelines_made,
+            filters,
+            filter_passes,
+            filter_texture_bytes,
         );
         self.blur_texture_bytes = self.blur_texture_bytes.max(segment.blur_texture_bytes);
     }
@@ -467,6 +490,7 @@ pub(crate) enum Pipeline {
     TextureCopy,
     /// destination + source * coverage. The second half of a texture draw with BlendMode::Source under a clip.
     TextureAdd,
+    MaskedTexture,
     /// Fills with source-over and quads of LCD masks, with dual-source blending, see lcd.wgsl. A fill with source-over
     /// that comes after such a step joins it, see `Batches::push_draw()`.
     FillLcd,
@@ -481,6 +505,7 @@ impl Pipeline {
                 | Self::TextureCopySourceOver
                 | Self::TextureCopy
                 | Self::TextureAdd
+                | Self::MaskedTexture
         )
     }
 
@@ -498,7 +523,7 @@ impl Pipeline {
             })
         };
         match self {
-            Self::FillSourceOver | Self::TextureSourceOver | Self::TextureCopySourceOver => {
+            Self::FillSourceOver | Self::TextureSourceOver | Self::TextureCopySourceOver | Self::MaskedTexture => {
                 Some(blend::source_over(alpha))
             }
             Self::FillLcd => Some(blend::lcd(alpha)),
@@ -545,6 +570,12 @@ enum Step<'a> {
         rings: bool,
         instances: Range<u32>,
     },
+    MaskedTextures {
+        texture: &'a Texture,
+        mask: &'a Texture,
+        clipped: bool,
+        instances: Range<u32>,
+    },
     Images {
         pipeline: ImagePipeline,
         bind_group: wgpu::BindGroup,
@@ -560,6 +591,7 @@ enum Step<'a> {
         instances: Range<u32>,
     },
     CopyDestination(usize),
+    Backdrop(usize),
 }
 
 #[derive(Clone)]
@@ -574,6 +606,7 @@ enum RareSource<'a> {
     },
     Image(wgpu::BindGroup),
     GainImage(wgpu::BindGroup, &'a Texture),
+    Filtered(usize),
 }
 
 impl<'a> RareSource<'a> {
@@ -607,6 +640,7 @@ impl<'a> RareSource<'a> {
             (Self::GainImage(base_a, gain_a), Self::GainImage(base_b, gain_b)) => {
                 base_a == base_b && gain_a.ptr_eq(gain_b)
             }
+            (Self::Filtered(a), Self::Filtered(b)) => a == b,
             _ => false,
         }
     }
@@ -824,6 +858,8 @@ pub struct Renderer {
     clip_bind_group: wgpu::BindGroup,
     empty_gradient_texture: wgpu::Texture,
     empty_view: wgpu::TextureView,
+    filter_instances: Vec<FilterInstance>,
+    filter_buffer: Option<wgpu::Buffer>,
     readback_buffer: Option<wgpu::Buffer>,
     readback_used_at: Instant,
     data_needed: DataNeeded,
@@ -840,12 +876,14 @@ pub struct Renderer {
 struct FirstInstanceBuffers {
     entries: [usize; 3],
     blur_bytes: u64,
+    filter_bytes: u64,
 }
 
 /// The recorded passes read the old resource, so the flush writes the data that fits into it too.
 enum Replaced {
     Instances(usize, wgpu::Buffer),
     Blurs(wgpu::Buffer),
+    Filters(wgpu::Buffer),
     Gradients(wgpu::Texture),
     Kernels(wgpu::Texture),
     Alphas(usize, wgpu::Texture),
@@ -866,6 +904,7 @@ struct DataMarks {
     quads: usize,
     images: usize,
     blurs: usize,
+    filters: usize,
     gradient_texels: usize,
     kernel_texels: usize,
     alpha_textures: usize,
@@ -924,6 +963,8 @@ impl Renderer {
         // Fills do not read group 1, but a gap in the layout can leave group 2 unbound after a quad pass.
         let fill_layout = gpu::pipeline_layout(device, "compositor_renderer fill", &[clip, texture, quads, quads]);
         let texture_layout = gpu::pipeline_layout(device, "compositor_renderer texture", &[clip, texture]);
+        let masked_texture_layout =
+            gpu::pipeline_layout(device, "compositor_renderer masked texture", &[clip, texture, texture]);
         let quad_layout = gpu::pipeline_layout(device, "compositor_renderer quads", &[clip, quads, quads]);
         let image_bindings = ImageBindings::new(device);
         let image_layout = gpu::pipeline_layout(device, "compositor_renderer images", &[clip, &image_bindings.layout]);
@@ -931,6 +972,7 @@ impl Renderer {
         let layouts = Layouts {
             fill: fill_layout,
             texture: texture_layout,
+            masked_texture: masked_texture_layout,
             quads: quad_layout,
             images: image_layout,
             gain_images: gpu::pipeline_layout(
@@ -951,6 +993,12 @@ impl Renderer {
 
             blur: gpu::pipeline_layout(device, "compositor_renderer blur", &[texture, gradients]),
             blur_copy: gpu::pipeline_layout(device, "compositor_renderer blur copy", &[texture]),
+            filters: gpu::pipeline_layout(device, "compositor_renderer filters", &[texture, texture, gradients]),
+            filter_images: gpu::pipeline_layout(
+                device,
+                "compositor_renderer filter images",
+                &[&image_bindings.layout, texture, gradients],
+            ),
             mip_levels: gpu::pipeline_layout(device, "compositor_renderer mip levels", &[&mip_generator.layout]),
         };
         let radv = frame::is_radv(device);
@@ -959,7 +1007,7 @@ impl Renderer {
         } else {
             SourceOverAlpha::FromSource
         };
-        let pipelines = Pipelines::new(layouts, source_over_alpha);
+        let pipelines = Pipelines::new(device, layouts, source_over_alpha);
         let empty_texture = create_byte_texture(device, "compositor_renderer empty", 1, 1);
         let empty_bind_group = create_quad_bind_group(device, &quad_bind_group_layout, &empty_texture);
         let empty_view = empty_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1040,6 +1088,8 @@ impl Renderer {
                 wgpu::DeviceType::Cpu => LONG_QUAD_RUN_ON_CPU,
                 _ => LONG_QUAD_RUN,
             },
+            filter_instances: Vec::new(),
+            filter_buffer: None,
             readback_buffer: None,
             readback_used_at: Instant::now(),
             data_needed: DataNeeded::new(),
@@ -1329,7 +1379,7 @@ impl Renderer {
     pub fn memory_report(&self) -> MemoryReport {
         let buffer_bytes = |buffers: &[wgpu::Buffer]| buffers.iter().map(wgpu::Buffer::size).sum::<u64>();
         let replaced = self.replaced.iter().map(|replaced| match replaced {
-            Replaced::Instances(_, buffer) | Replaced::Blurs(buffer) => (0, buffer.size()),
+            Replaced::Instances(_, buffer) | Replaced::Blurs(buffer) | Replaced::Filters(buffer) => (0, buffer.size()),
             Replaced::Gradients(texture) | Replaced::Kernels(texture) | Replaced::Alphas(_, texture) => {
                 (mipmap::texture_bytes(texture), 0)
             }
@@ -1354,7 +1404,7 @@ impl Renderer {
                 buffer_bytes(&self.instance_buffers)
                     + buffer_bytes(&self.quad_buffers)
                     + buffer_bytes(&self.image_buffers)
-                    + [&self.blur_buffer]
+                    + [&self.blur_buffer, &self.filter_buffer]
                         .into_iter()
                         .flatten()
                         .map(wgpu::Buffer::size)
@@ -1430,6 +1480,7 @@ impl Renderer {
         self.quad_buffers.clear();
         self.image_buffers.clear();
         self.blur_buffer = None;
+        self.filter_buffer = None;
     }
 
     fn update_clip_bind_group(&mut self) {
@@ -1469,6 +1520,7 @@ impl Renderer {
             bytes(&self.quads),
             bytes(&self.images),
             bytes(&self.blur_instances),
+            bytes(&self.filter_instances),
             bytes(&self.gradient_texels),
             bytes(&self.kernels.texels),
         ]
@@ -1482,6 +1534,7 @@ impl Renderer {
         self.quads = Vec::new();
         self.images = Vec::new();
         self.blur_instances = Vec::new();
+        self.filter_instances = Vec::new();
         self.gradient_texels = Vec::new();
         self.kernels = KernelTable::default();
         self.alpha_bytes = Vec::new();
@@ -1533,6 +1586,15 @@ impl Renderer {
         if !keeps(&mut self.data_needed.blurs, blurs) {
             self.blur_buffer = None;
             self.first_instance_buffers.blur_bytes = 0;
+        }
+        let filters = (
+            size_of_val(self.filter_instances.as_slice()) as u64,
+            buffer_bytes(&self.filter_buffer, self.first_instance_buffers.filter_bytes),
+            FIRST_BUFFER_SIZE,
+        );
+        if !keeps(&mut self.data_needed.filters, filters) {
+            self.filter_buffer = None;
+            self.first_instance_buffers.filter_bytes = 0;
         }
         let instance_buffers = [
             (
@@ -2162,10 +2224,49 @@ impl Renderer {
         };
         let mut draws = draws;
         let mut retry = true;
+        let mut retry_filter = true;
         let mut segment = draws.len();
         loop {
+            if let Some(first) = draws[..segment]
+                .iter()
+                .position(|draw| sampling::needs_preparation(*draw, target))
+            {
+                if first == 0 {
+                    let bounds = geometry::intersect(clamp_to_space(start.scissor, space), texture_edges);
+                    if let Some(bounds) = bounds {
+                        self.record_leading(target, part, start);
+                        start.continue_after(&[]);
+                        self.with_prepared_sources(draws[0], target, |renderer, draw| {
+                            renderer.render_scissored_draw(target, part, start, draw, vec![bounds]);
+                        });
+                    }
+                    start.continue_after(&draws[..1]);
+                    draws = &draws[1..];
+                    if draws.is_empty() {
+                        break;
+                    }
+                    segment = draws.len();
+                    retry_filter = true;
+                    retry = true;
+                    continue;
+                }
+                segment = first;
+            }
             let frame_had_data = !self.frame_data_is_empty();
+            let filter_refusals = self.pool.paint_refusals();
             let list = self.plan(target, part, &draws[..segment], start, retry);
+            let refusals = self.pool.paint_refusals() - filter_refusals;
+            if refusals != 0 && (retry_filter || list.batches.filter_jobs.len() > 1) {
+                if !retry_filter {
+                    segment = list.consumed / 2;
+                }
+                self.abandon(list);
+                self.pool.trim();
+                self.retire_paint_memory();
+                self.frame.counters.filter_memory_waits += 1;
+                retry_filter = false;
+                continue;
+            }
             let reason = list.batches.shadow_retry;
             // Earlier lists can leave too little room for this one. Retry once with a fresh batch.
             if retry
@@ -2201,10 +2302,10 @@ impl Renderer {
                     self.render_draw_parts(target, part, start, *draw, parts);
                     1
                 } else {
-                    self.record_segment(target, part, start, list)
+                    self.record_segment(target, part, start, list, refusals)
                 }
             } else {
-                self.record_segment(target, part, start, list)
+                self.record_segment(target, part, start, list, refusals)
             };
             if consumed == draws.len() {
                 break;
@@ -2212,6 +2313,7 @@ impl Renderer {
             start.continue_after(&draws[..consumed]);
             draws = &draws[consumed..];
             segment = draws.len();
+            retry_filter = true;
             if self.flush().is_some() {
                 self.frame.counters.shadow_list_breaks += 1;
             }
@@ -2225,11 +2327,13 @@ impl Renderer {
         part: TargetPart,
         start: ListStart<'_>,
         mut list: PlannedList<'_>,
+        refusals: u64,
     ) -> usize {
         if list.consumed == 0 && list.batches.shadow_retry.is_some() {
             list.batches.region_refusals += 1;
             list.consumed = 1;
         }
+        self.frame.counters.filters_over_memory_limit += refusals;
         let origin_offset = self.origins.slot(part).unwrap_or(0);
         let consumed = list.consumed;
         self.record(target, (part, origin_offset), start.leading.load, list);
@@ -2247,6 +2351,31 @@ impl Renderer {
         self.record_leading(target, part, start);
         start.continue_after(&[]);
 
+        let snapshot;
+        let backdrop;
+        let draw = if let Draw::BackdropFilter(filter) = draw
+            && filter.source.is_none()
+        {
+            let Some(copy) = self.snapshot_render_target(target) else {
+                self.last_stats.render_regions_omitted_under_pressure += 1;
+                return;
+            };
+            snapshot = copy;
+            backdrop = BackdropFilter {
+                source: Some(BackdropTexture {
+                    texture: &snapshot,
+                    x: part.x,
+                    y: part.y,
+                }),
+                backdrop: filter
+                    .backdrop
+                    .or_else(|| geometry::to_int_rect([0, 0, i64::from(part.width), i64::from(part.height)])),
+                ..*filter
+            };
+            Draw::BackdropFilter(&backdrop)
+        } else {
+            draw
+        };
         self.last_stats.render_region_splits += 1;
         self.render_scissored_draw(target, part, start, draw, Vec::from(parts));
     }
@@ -2258,7 +2387,7 @@ impl Renderer {
             ..start
         };
         let list = self.plan(target, part, &[], leading, false);
-        self.record_segment(target, part, leading, list);
+        self.record_segment(target, part, leading, list, 0);
     }
 
     fn render_scissored_draw(
@@ -2300,12 +2429,33 @@ impl Renderer {
             {
                 self.abandon(list);
                 self.flush();
+                if matches!(draw, Draw::BackdropFilter(filter) if filter.source.is_none()) {
+                    self.render_draw_parts(target, part, start, draw, parts);
+                    continue;
+                }
                 pending.extend(parts);
                 self.last_stats.render_region_splits += 1;
             } else {
-                self.record_segment(target, part, start, list);
+                let refusals = self.pool.paint_refusals() - refusals;
+                self.record_segment(target, part, start, list, refusals);
             }
         }
+    }
+
+    /// Copies the target texels and keeps their sampling description.
+    pub fn snapshot_render_target(&mut self, source: &Texture) -> Option<Texture> {
+        let copy = self.allocate_sampling_texture(source.width(), source.height(), source.texture.format())?;
+        self.copy_texels(source, &copy).then(|| {
+            copy.with_source(source.state.alpha, source.state.conversion.clone())
+                .with_sampling_layout_of(source)
+        })
+    }
+
+    fn allocate_sampling_texture(&mut self, width: u32, height: u32, format: wgpu::TextureFormat) -> Option<Texture> {
+        self.try_create_color_texture(width, height, format).or_else(|| {
+            self.retire_paint_memory();
+            self.try_create_color_texture(width, height, format)
+        })
     }
 
     fn plan<'a>(
@@ -2365,6 +2515,7 @@ impl Renderer {
             last_mask_color: (Color::default(), 0, [0.0; 4]),
             steps: Vec::new(),
             space,
+            whole: [0, 0, i64::from(part.width), i64::from(part.height)],
             part: part_edges,
             scissor: space,
             scissor_is_empty: false,
@@ -2384,6 +2535,8 @@ impl Renderer {
             destination: DestinationReads::default(),
             target_copyable: target.texture.usage().contains(wgpu::TextureUsages::COPY_SRC),
             max_texture_side: self.max_texture_size(),
+            target_readable: target.texture.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING),
+            filter_jobs: Vec::new(),
             pattern: None,
             dual_source: self.dual_source,
             transparent_from: None,
@@ -2434,7 +2587,7 @@ impl Renderer {
             }
             index += 1;
         }
-        let blur_instances = std::mem::take(&mut self.blur_instances);
+        let mut blur_instances = std::mem::take(&mut self.blur_instances);
         let mut resources = RegionResources {
             device: &self.device,
             pool: &mut self.pool,
@@ -2468,12 +2621,25 @@ impl Renderer {
             copy
         };
 
+        let mut filter_textures = FilterTextures::default();
+        let mut filter_passes = Vec::new();
+        let mut filter_instances = std::mem::take(&mut self.filter_instances);
+        batches.place_filters(
+            &mut resources,
+            &mut filter_textures,
+            &mut filter_passes,
+            &mut filter_instances,
+            &mut blur_instances,
+        );
         PlannedList {
             batches,
 
             clip_pages,
             destination_copy,
+            filter_textures,
+            filter_passes,
             blur_instances,
+            filter_instances,
             marks,
             consumed: index,
         }
@@ -2486,7 +2652,9 @@ impl Renderer {
 
             clip_pages,
             destination_copy,
+            filter_textures,
             blur_instances,
+            filter_instances,
             ..
         } = list;
         if !batches.mip_jobs.is_empty() {
@@ -2502,8 +2670,11 @@ impl Renderer {
         if let Some(copy) = destination_copy {
             self.pool.release(copy);
         }
+        for texture in filter_textures.textures {
+            self.pool.release(texture);
+        }
         self.pool.end_round();
-        self.give_back(&mut batches, blur_instances);
+        self.give_back(&mut batches, blur_instances, filter_instances);
     }
 
     /// `origin_offset` selects the larger-target origin bound for the list. Preparation passes precede the draws.
@@ -2520,7 +2691,10 @@ impl Renderer {
 
             clip_pages,
             destination_copy,
+            filter_textures,
+            filter_passes,
             blur_instances,
+            filter_instances,
             marks,
             ..
         } = list;
@@ -2541,13 +2715,20 @@ impl Renderer {
             clips: batches.clips.len() as u32,
             clip_masks: batches.clips.iter().filter(|clip| clip.page.is_some()).count() as u32,
             clip_mask_bytes: clip_pages.iter().map(|page| page.texture.bytes()).sum(),
-            upload_bytes: list_data_bytes(&batches, &blur_instances, &marks),
+            filters: batches.filter_jobs.len() as u32,
+            filter_passes: filter_passes.len() as u32,
+            filter_texture_bytes: filter_textures.bytes(),
+            upload_bytes: list_data_bytes(&batches, &blur_instances, &filter_instances, &marks),
             ..RenderStats::default()
         };
         // The arrays go back to the renderer at once, as the reservation below reads them.
-        self.give_back(&mut batches, blur_instances);
+        self.give_back(&mut batches, blur_instances, filter_instances);
         self.reserve_frame_resources();
         stats.pipelines_made = pipelines_made;
+        let gradient_bind_group = self
+            .gradient_texture
+            .as_ref()
+            .map_or(&self.empty_gradient_bind_group, |texture| &texture.bind_group);
         let data_texture = self
             .gradient_texture
             .as_ref()
@@ -2568,8 +2749,29 @@ impl Renderer {
             )
         });
 
-        let has_passes_before = !batches.mip_jobs.is_empty() || !clip_pages.is_empty();
+        let layer_passes = batches
+            .filter_jobs
+            .iter()
+            .filter(|job| !job.runs_at_break())
+            .map(|job| job.passes.end)
+            .max()
+            .unwrap_or(0);
+        let has_passes_before = !batches.mip_jobs.is_empty() || !clip_pages.is_empty() || layer_passes > 0;
         self.frame.begin_list(&self.device, &target.texture, !has_passes_before);
+        let recording = filter::Recording {
+            pipelines: &self.pipelines,
+            textures: &filter_textures,
+            instance_buffer: self.filter_buffer.as_ref(),
+            blur_buffer: self.blur_buffer.as_ref(),
+            data: gradient_bind_group,
+            kernels: self
+                .kernel_texture
+                .as_ref()
+                .map_or(&self.empty_gradient_bind_group, |texture| &texture.bind_group),
+            empty: &self.empty_texture_bind_group,
+            target: &target.bind_group,
+            clear_alone: self.frame.clear_alone,
+        };
         if has_passes_before {
             let clear_alone = self.frame.clear_alone;
             let mut encoder = self.frame.take_encoder(&self.device);
@@ -2586,14 +2788,18 @@ impl Renderer {
                 stats.draw_calls += self.encode_mask_steps(&mut pass, &page.steps);
             }
             stats.passes = stats.mip_levels_made + clip_pages.len() as u32;
+            stats.draw_calls += recording.record(&mut encoder, &filter_passes[..layer_passes]);
             self.frame.put_encoder(encoder);
         }
+        stats.passes += stats.filter_passes;
         self.frame.counters.render_passes += u64::from(stats.passes);
         let bindings = ListBindings {
             format: target.texture.format(),
             clip_group: list_clip_group.as_ref().unwrap_or(&self.clip_bind_group),
             origin_offset,
             part: PartOfTarget::new(part, batches.space, (target.width(), target.height())),
+            filter_jobs: &batches.filter_jobs,
+            filter_textures: &filter_textures,
         };
         if let (wgpu::LoadOp::Clear(color), true) = (load, batches.steps.is_empty() && !has_passes_before) {
             // A list that only clears its target records no pass, see rule 5 of frame.rs.
@@ -2610,7 +2816,7 @@ impl Renderer {
             loop {
                 let end = batches.steps[start..]
                     .iter()
-                    .position(|step| matches!(step, Step::CopyDestination(_)))
+                    .position(|step| matches!(step, Step::CopyDestination(_) | Step::Backdrop(_)))
                     .map_or(batches.steps.len(), |offset| start + offset);
                 let (draw_calls, pipeline_changes) =
                     self.encode_list_steps(&mut pass, &batches.steps[start..end], &mut scissor, &bindings);
@@ -2618,6 +2824,13 @@ impl Renderer {
                 stats.pipeline_changes += pipeline_changes;
                 stats.passes += 1;
                 match (batches.steps.get(end), &destination_copy) {
+                    (Some(Step::Backdrop(job)), _) => {
+                        drop(pass);
+                        let mut encoder = self.frame.take_encoder(&self.device);
+                        let passes = &filter_passes[batches.filter_jobs[*job].passes.clone()];
+                        stats.draw_calls += recording.record(&mut encoder, passes);
+                        self.frame.put_encoder(encoder);
+                    }
                     (Some(Step::CopyDestination(index)), Some(copy)) => {
                         drop(pass);
                         let mut encoder = self.frame.take_encoder(&self.device);
@@ -2670,11 +2883,19 @@ impl Renderer {
             stats.destination_copy_bytes = copy.bytes();
             self.pool.release(copy);
         }
+        for texture in filter_textures.textures {
+            self.pool.release(texture);
+        }
         stats.blur_texture_bytes = self.pool.end_round();
         self.last_stats.add_segment(stats);
     }
 
-    fn give_back(&mut self, batches: &mut Batches<'_>, blur_instances: Vec<BlurInstance>) {
+    fn give_back(
+        &mut self,
+        batches: &mut Batches<'_>,
+        blur_instances: Vec<BlurInstance>,
+        filter_instances: Vec<FilterInstance>,
+    ) {
         self.instances = std::mem::take(&mut batches.instances);
         self.quads = std::mem::take(&mut batches.quads);
         self.alpha_bytes = std::mem::take(&mut batches.alpha_bytes);
@@ -2691,6 +2912,7 @@ impl Renderer {
         }
         self.kernels = std::mem::take(&mut batches.kernels);
         self.blur_instances = blur_instances;
+        self.filter_instances = filter_instances;
     }
 
     fn frame_data_is_empty(&self) -> bool {
@@ -2698,6 +2920,7 @@ impl Renderer {
             && self.quads.is_empty()
             && self.images.is_empty()
             && self.blur_instances.is_empty()
+            && self.filter_instances.is_empty()
             && self.gradient_texels.is_empty()
             && self.kernels.texels.is_empty()
             && self.used_alpha_textures == 0
@@ -2710,6 +2933,7 @@ impl Renderer {
             quads: self.quads.len(),
             images: self.images.len(),
             blurs: self.blur_instances.len(),
+            filters: self.filter_instances.len(),
             gradient_texels: self.gradient_texels.len(),
             kernel_texels: self.kernels.texels.len(),
             alpha_textures: self.used_alpha_textures,
@@ -2799,6 +3023,15 @@ impl Renderer {
             |size| create(size, "compositor_renderer blurs"),
         ) {
             self.replaced.push(Replaced::Blurs(old));
+        }
+        let filter_bytes = size_of_val(self.filter_instances.as_slice()) as u64;
+        if let Some(old) = grow_buffer(
+            &mut self.filter_buffer,
+            filter_bytes,
+            self.first_instance_buffers.filter_bytes,
+            |size| create(size, "compositor_renderer filters"),
+        ) {
+            self.replaced.push(Replaced::Filters(old));
         }
 
         let counters = &mut frame.counters;
@@ -2912,12 +3145,16 @@ impl Renderer {
             }
         }
         let blur_instances: &[u8] = bytemuck::cast_slice(&self.blur_instances);
+        let filter_instances: &[u8] = bytemuck::cast_slice(&self.filter_instances);
         let gradient_texels: &[u8] = bytemuck::cast_slice(&self.gradient_texels);
         let kernel_texels: &[u8] = bytemuck::cast_slice(&self.kernels.texels);
         let gradient_row = GRADIENT_TEXTURE_WIDTH * size_of::<[f32; 4]>() as u32;
         let kernel_row = KERNEL_TEXTURE_WIDTH * size_of::<[f32; 4]>() as u32;
         if let Some(buffer) = &self.blur_buffer {
             writer.vertex_buffer(buffer, blur_instances);
+        }
+        if let Some(buffer) = &self.filter_buffer {
+            writer.vertex_buffer(buffer, filter_instances);
         }
         if let Some(texture) = &mut self.gradient_texture {
             writer.data_texture(texture, gradient_row, gradient_texels);
@@ -2940,6 +3177,7 @@ impl Renderer {
                 // The bytes that fit, which are those of the passes recorded with it.
                 Replaced::Instances(kind, buffer) => writer.vertex_buffer(buffer, instance_data[*kind]),
                 Replaced::Blurs(buffer) => writer.vertex_buffer(buffer, blur_instances),
+                Replaced::Filters(buffer) => writer.vertex_buffer(buffer, filter_instances),
                 Replaced::Gradients(texture) => {
                     writer.texel_rows(texture, gradient_row, gradient_texels);
                 }
@@ -2997,15 +3235,19 @@ impl Renderer {
                 buffers.truncate(count.div_ceil(per_buffer).max(1));
             }
         }
-        if self.frame_data_in_place
-            && let Some(buffer) = self.blur_buffer.take()
-        {
-            self.first_instance_buffers.blur_bytes = buffer.size();
+        if self.frame_data_in_place {
+            if let Some(buffer) = self.blur_buffer.take() {
+                self.first_instance_buffers.blur_bytes = buffer.size();
+            }
+            if let Some(buffer) = self.filter_buffer.take() {
+                self.first_instance_buffers.filter_bytes = buffer.size();
+            }
         }
         self.instances.clear();
         self.quads.clear();
         self.images.clear();
         self.blur_instances.clear();
+        self.filter_instances.clear();
         self.gradient_texels.clear();
         self.kernels.clear();
         self.used_alpha_textures = 0;
@@ -3244,7 +3486,7 @@ impl Renderer {
         pass: &mut wgpu::RenderPass<'_>,
         steps: &[Step<'_>],
         scissor: &mut Option<Edges>,
-        bindings: &ListBindings<'_>,
+        bindings: &ListBindings<'_, '_>,
     ) -> (u32, u32) {
         let mut draw_calls = 0;
         let mut pipeline_changes = 0;
@@ -3272,6 +3514,40 @@ impl Renderer {
                 Step::Scissor(rect) => {
                     bindings.part.set_scissor_rect(pass, *rect);
                     *scissor = Some(*rect);
+                }
+                Step::MaskedTextures {
+                    texture,
+                    mask,
+                    clipped,
+                    instances,
+                } => {
+                    let key = Key::Draw(Pipeline::MaskedTexture, *clipped, false);
+                    if current_pipeline != Some(key) {
+                        let Some(pipeline) = self.pipelines.get_for_format(key, bindings.format) else {
+                            continue;
+                        };
+                        if !matches!(current_pipeline, Some(Key::Draw(..))) {
+                            current_group1 = None;
+                        }
+                        pass.set_pipeline(pipeline);
+                        pipeline_changes += 1;
+                        current_pipeline = Some(key);
+                    }
+                    current_mask = None;
+                    let group1 = std::ptr::from_ref(*texture);
+                    if current_group1 != Some(group1) {
+                        pass.set_bind_group(1, &texture.bind_group, &[]);
+                        current_group1 = Some(group1);
+                    }
+                    pass.set_bind_group(2, &mask.bind_group, &[]);
+                    let buffer = instances.start as usize / INSTANCES_PER_BUFFER;
+                    if current_buffer != Some(BoundBuffer::Instances(buffer)) {
+                        pass.set_vertex_buffer(0, self.instance_buffers[buffer].slice(..));
+                        current_buffer = Some(BoundBuffer::Instances(buffer));
+                    }
+                    let first = (buffer * INSTANCES_PER_BUFFER) as u32;
+                    pass.draw(0..6, instances.start - first..instances.end - first);
+                    draw_calls += 1;
                 }
                 Step::Draw {
                     pipeline,
@@ -3412,6 +3688,12 @@ impl Renderer {
                         pass.set_bind_group(2, bind_group.as_ref().unwrap_or(&self.empty_image_bind_group), &[]);
                     }
                     match source {
+                        RareSource::Filtered(job) => {
+                            let Some(bind_group) = bindings.filtered(*job, *program) else {
+                                continue;
+                            };
+                            pass.set_bind_group(1, bind_group, &[]);
+                        }
                         RareSource::Fill | RareSource::Pattern(_) => {
                             pass.set_bind_group(1, &self.empty_texture_bind_group, &[]);
                             if !pattern_layout {
@@ -3441,7 +3723,7 @@ impl Renderer {
                     }
                     let (buffers, per_buffer, bound): (&[wgpu::Buffer], usize, fn(usize) -> BoundBuffer) = match program
                     {
-                        Program::Fill | Program::Texture | Program::PatternFill => {
+                        Program::Fill | Program::Texture | Program::FilteredTexture | Program::PatternFill => {
                             (&self.instance_buffers, INSTANCES_PER_BUFFER, BoundBuffer::Instances)
                         }
                         Program::Quads | Program::PatternQuads => {
@@ -3460,7 +3742,7 @@ impl Renderer {
                     pass.draw(0..6, instances.start - first..instances.end - first);
                     draw_calls += 1;
                 }
-                Step::CopyDestination(_) => {}
+                Step::CopyDestination(_) | Step::Backdrop(_) => {}
             }
         }
         (draw_calls, pipeline_changes)
@@ -3475,6 +3757,7 @@ impl Renderer {
                 rings,
                 ..
             } => Some(Key::Draw(*pipeline, *clipped, *rings)),
+            Step::MaskedTextures { clipped, .. } => Some(Key::Draw(Pipeline::MaskedTexture, *clipped, false)),
             Step::Images {
                 pipeline,
                 clipped,
@@ -3490,7 +3773,7 @@ impl Renderer {
                 output: *output,
                 clipped: *clipped,
             })),
-            Step::Scissor(_) | Step::CopyDestination(_) => None,
+            Step::Scissor(_) | Step::CopyDestination(_) | Step::Backdrop(_) => None,
         });
         let mask_steps = list
             .clip_pages
@@ -3513,6 +3796,7 @@ impl Renderer {
             }
         }
         made + mipmap::prepare_pipelines(device, &mut self.pipelines, &list.batches.mip_jobs)
+            + filter::prepare_pipelines(device, &mut self.pipelines, &list.filter_passes, &list.filter_textures)
     }
 }
 
@@ -3522,6 +3806,7 @@ struct DataNeeded {
     alphas: Instant,
     kernels: Instant,
     blurs: Instant,
+    filters: Instant,
     arrays: Instant,
 }
 
@@ -3534,6 +3819,7 @@ impl DataNeeded {
             alphas: now,
             kernels: now,
             blurs: now,
+            filters: now,
             arrays: now,
         }
     }
@@ -3660,7 +3946,10 @@ struct PlannedList<'a> {
     batches: Batches<'a>,
     clip_pages: Vec<ClipPage>,
     destination_copy: Option<PooledTexture>,
+    filter_textures: FilterTextures,
+    filter_passes: Vec<FilterPass<'a>>,
     blur_instances: Vec<BlurInstance>,
+    filter_instances: Vec<FilterInstance>,
     marks: DataMarks,
     consumed: usize,
 }
@@ -3760,13 +4049,19 @@ fn leading_clear(draws: &[Draw], space: Edges, texture_edges: Edges) -> Leading 
     }
 }
 
-fn list_data_bytes(batches: &Batches<'_>, blur_instances: &[BlurInstance], marks: &DataMarks) -> u64 {
+fn list_data_bytes(
+    batches: &Batches<'_>,
+    blur_instances: &[BlurInstance],
+    filter_instances: &[FilterInstance],
+    marks: &DataMarks,
+) -> u64 {
     let added = |length: usize, mark: usize, size: usize| ((length - mark) * size) as u64;
     let texel = size_of::<[f32; 4]>();
     let mut bytes = added(batches.instances.len(), marks.instances, size_of::<Instance>())
         + added(batches.quads.len(), marks.quads, size_of::<QuadInstance>())
         + added(batches.images.len(), marks.images, size_of::<ImageInstance>())
         + added(blur_instances.len(), marks.blurs, size_of::<BlurInstance>())
+        + added(filter_instances.len(), marks.filters, size_of::<FilterInstance>())
         + added(batches.gradient_texels.len(), marks.gradient_texels, texel)
         + added(batches.kernels.texels.len(), marks.kernel_texels, texel);
     if let Some(first) = batches.first_alpha_texture {
@@ -4100,6 +4395,7 @@ struct Batches<'a> {
     steps: Vec<Step<'a>>,
     /// The pixels of the space of the draws, see `part_space()`, and those of the larger target, (0, 0) to its size.
     space: Edges,
+    whole: Edges,
     /// The pixels of the target that its texture holds, see `Renderer::render_part()`: all of them, or a part.
     part: Edges,
     /// The rect that the draws can touch: the scissor rect within the bounds of the clip, as edges in target pixels.
@@ -4123,10 +4419,45 @@ struct Batches<'a> {
     destination: DestinationReads,
     target_copyable: bool,
     max_texture_side: u32,
+    target_readable: bool,
+    filter_jobs: Vec<FilterJob<'a>>,
     pattern: Option<&'a Texture>,
     dual_source: bool,
     /// Until the list draws more, a draw that blends with the destination sees transparent pixels.
     transparent_from: Option<[usize; 4]>,
+}
+
+impl FilterJob<'_> {
+    /// True if the passes of the graph come at a break of the list: for a backdrop filter that reads the target.
+    fn runs_at_break(&self) -> bool {
+        matches!(self.kind, FilterKind::Backdrop { draw } if draw.source.is_none())
+    }
+}
+
+struct FilterJob<'a> {
+    graph: &'a FilterGraph<'a>,
+    geometry: Geometry,
+    kind: FilterKind<'a>,
+    /// The instance that draws the result: in `instances` for a layer, in `images` for a backdrop.
+    instance: u32,
+    result: Option<filter::Image<'a>>,
+    passes: Range<usize>,
+    image_bind_group: Option<wgpu::BindGroup>,
+}
+
+enum FilterKind<'a> {
+    /// A layer drawn through a graph, or a backdrop filter whose backdrop is a texture: the passes of its graph come
+    /// before the list.
+    Layer {
+        draw: &'a FilteredTexture<'a>,
+        /// The texels of the source in filter space.
+        source: Edges,
+        /// Blends that change the destination under a transparent source cover all pixels that the draw can touch.
+        covered: Edges,
+    },
+    Backdrop {
+        draw: &'a BackdropFilter<'a>,
+    },
 }
 
 /// An instance of a `Step::Rare`, which goes into the buffers of its kind. A reference, so that no draw copies the
@@ -4137,11 +4468,34 @@ enum RareInstance<'i> {
     Image(&'i ImageInstance),
 }
 
-struct ListBindings<'b> {
+struct ListBindings<'b, 'a> {
     format: wgpu::TextureFormat,
     clip_group: &'b wgpu::BindGroup,
     origin_offset: u32,
     part: PartOfTarget,
+    filter_jobs: &'b [FilterJob<'a>],
+    filter_textures: &'b FilterTextures,
+}
+
+impl ListBindings<'_, '_> {
+    /// The bind group of the result of a filter job for the program: in the layout of `Texture::bind_group` for texture
+    /// draws, in that of image draws for the others.
+    fn filtered(&self, job: usize, program: Program) -> Option<&wgpu::BindGroup> {
+        let job = self.filter_jobs.get(job)?;
+        if program == Program::Image {
+            return job.image_bind_group.as_ref();
+        }
+        match job.result.as_ref()?.input {
+            filter::Input::Texture(texture) => Some(texture.bind_group()),
+            filter::Input::Pooled(index) => self
+                .filter_textures
+                .textures
+                .get(index)
+                .map(|texture| &texture.bind_group),
+            filter::Input::Bound(index) => self.filter_textures.bind_groups.get(index),
+            filter::Input::None | filter::Input::Target => None,
+        }
+    }
 }
 
 struct RegionResources<'r> {
@@ -4357,6 +4711,30 @@ impl<'a> Batches<'a> {
                     }
                 }
             }
+            Draw::DrawMaskedTexture {
+                texture,
+                source,
+                mask,
+                mask_source,
+                kind,
+                destination,
+                transform,
+                filter,
+                opacity,
+            } => {
+                if self.plain_source(texture).is_none() || self.plain_source(mask).is_none() {
+                    return;
+                }
+                let target = self.draw_target;
+                let origin = LocalOrigin::of(destination, &transform);
+                let (destination, transform) = (origin.rect(destination), origin.transform(&transform));
+                let Some(fitted) = instance::texture(source, destination, &transform, filter, opacity, &target) else {
+                    return;
+                };
+                if let Some(instance) = fitted.instance.with_mask(source, mask_source, kind) {
+                    self.push_masked(texture, mask, &instance, fitted.needs_scissor);
+                }
+            }
             Draw::FillCoverage {
                 coverage,
                 paint,
@@ -4526,6 +4904,8 @@ impl<'a> Batches<'a> {
                 }
                 self.region_refusals += 1;
             }
+            Draw::DrawFiltered(filtered) => self.add_filtered(filtered),
+            Draw::BackdropFilter(backdrop) => self.add_backdrop(backdrop),
         }
     }
 
@@ -4580,6 +4960,124 @@ impl<'a> Batches<'a> {
             scissor: (self.scissor != self.emitted_scissor).then_some(self.scissor),
             clip: self.clip.map_or(0, |index| self.clips[index].value),
         };
+    }
+
+    /// Plans the rects of a texture drawn through a filter graph over the pixels that the draw can touch, and adds the
+    /// draw of the result, whose instance the run of the graph fills in.
+    fn add_filtered(&mut self, draw: &'a FilteredTexture<'a>) {
+        let texture = draw.texture;
+        if self.plain_source(texture).is_none() {
+            return;
+        }
+        let source = draw.source;
+        let inside = geometry::intersect(
+            [
+                source.x,
+                source.y,
+                source.x.saturating_add(source.width),
+                source.y.saturating_add(source.height),
+            ]
+            .map(i64::from),
+            [0, 0, i64::from(texture.width()), i64::from(texture.height())],
+        );
+        let shift = (
+            i64::from(draw.x) - i64::from(source.x),
+            i64::from(draw.y) - i64::from(source.y),
+        );
+        let inside = inside.map(|edges| {
+            [
+                edges[0] + shift.0,
+                edges[1] + shift.1,
+                edges[2] + shift.0,
+                edges[3] + shift.1,
+            ]
+        });
+        let region = self.scissor;
+        let Some(geometry) = filter::geometry(draw.graph, inside, region, &mut self.kernels) else {
+            self.invalid_draws += 1;
+            return;
+        };
+        // A blend mode that changes the destination under a transparent source changes every pixel of the region.
+        let covered = if blend::keeps_destination_under_transparent(draw.blend_mode) {
+            geometry.output()
+        } else {
+            Some(region)
+        };
+        let Some(covered) = covered else {
+            return;
+        };
+        let (output, header) = if draw.blend_mode == BlendMode::SourceOver {
+            (Output::SourceOver, None)
+        } else {
+            let Some(route) = self.rare_output(draw.blend_mode, || Some(covered)) else {
+                return;
+            };
+            route
+        };
+        let job = self.filter_jobs.len();
+        self.filter_jobs.push(FilterJob {
+            graph: draw.graph,
+            geometry,
+            kind: FilterKind::Layer {
+                draw,
+                source: inside.unwrap_or_default(),
+                covered,
+            },
+            instance: self.instances.len() as u32,
+            result: None,
+            passes: 0..0,
+            image_bind_group: None,
+        });
+        let instance = RareInstance::Shape(&Instance::zeroed());
+        self.push_rare(
+            Program::FilteredTexture,
+            output,
+            RareSource::Filtered(job),
+            header,
+            instance,
+            true,
+        );
+    }
+
+    fn add_backdrop(&mut self, draw: &'a BackdropFilter<'a>) {
+        let target = self.space;
+        let Some(region) = shadow::pixel_bounds(draw.region.rect, &Transform::IDENTITY, target)
+            .and_then(|bounds| geometry::intersect(bounds, self.scissor))
+        else {
+            return;
+        };
+        match draw.source {
+            Some(source) if self.plain_source(source.texture).is_none() => return,
+            None if !self.target_readable => {
+                self.invalid_draws += 1;
+                return;
+            }
+            _ => {}
+        }
+        let Some(geometry) = filter::geometry(draw.graph, Some(target), region, &mut self.kernels) else {
+            self.invalid_draws += 1;
+            return;
+        };
+        if geometry.output().is_none() {
+            return;
+        }
+        let job = self.filter_jobs.len();
+        self.filter_jobs.push(FilterJob {
+            graph: draw.graph,
+            geometry,
+            kind: FilterKind::Backdrop { draw },
+            instance: self.images.len() as u32,
+            result: None,
+            passes: 0..0,
+            image_bind_group: None,
+        });
+        // A backdrop of a texture is filtered before the list, which then does not break.
+        if draw.source.is_none() {
+            self.steps.push(Step::Backdrop(job));
+        }
+        let instance = RareInstance::Image(&ImageInstance::zeroed());
+        let source = RareSource::Filtered(job);
+        self.push_rare(Program::Image, Output::SourceOver, source, None, instance, true);
     }
 
     fn image_source(&mut self, texture: &Texture) -> Option<SourceTexture> {
@@ -5483,6 +5981,35 @@ impl<'a> Batches<'a> {
         self.update_scissor();
     }
 
+    fn push_masked(&mut self, texture: &'a Texture, mask: &'a Texture, instance: &Instance, needs_scissor: bool) {
+        self.emit_state(needs_scissor);
+        let clip = instance.draw_clip();
+        let index = self.instances.len() as u32;
+        self.instances.push(*instance);
+        let starts_buffer = (index as usize).is_multiple_of(INSTANCES_PER_BUFFER);
+        if !starts_buffer
+            && let Some(Step::MaskedTextures {
+                texture: last_texture,
+                mask: last_mask,
+                clipped,
+                instances,
+            }) = self.steps.last_mut()
+            && std::ptr::eq(*last_texture, texture)
+            && std::ptr::eq(*last_mask, mask)
+            && instances.end == index
+        {
+            *clipped |= clip != 0;
+            instances.end = index + 1;
+            return;
+        }
+        self.steps.push(Step::MaskedTextures {
+            texture,
+            mask,
+            clipped: clip != 0,
+            instances: index..index + 1,
+        });
+    }
+
     fn set_clip(&mut self, clip: Option<&'a Clip<'a>>) {
         self.clip = clip.map(|clip| {
             let key = std::ptr::from_ref(clip).addr();
@@ -5753,6 +6280,191 @@ impl<'a> Batches<'a> {
             }
         }
         pages
+    }
+
+    /// The layer filters run first because the backdrop filters can read their results.
+    fn place_filters(
+        &mut self,
+        resources: &mut RegionResources<'_>,
+        textures: &mut FilterTextures,
+        passes: &mut Vec<FilterPass<'a>>,
+        instances: &mut Vec<FilterInstance>,
+        blur_instances: &mut Vec<BlurInstance>,
+    ) {
+        let mut jobs = std::mem::take(&mut self.filter_jobs);
+        let whole = self.whole;
+        for at_breaks in [false, true] {
+            for job in &mut jobs {
+                if job.runs_at_break() != at_breaks {
+                    continue;
+                }
+                let start = passes.len();
+                let mut runner = filter::Runner {
+                    device: resources.device,
+                    pool: resources.pool,
+                    texture_layout: resources.texture_layout,
+                    sampler: resources.sampler,
+                    textures,
+                    passes,
+                    instances,
+                    blur_instances,
+                    kernels: &mut self.kernels,
+                    data: &mut self.gradient_texels,
+                    data_capacity: self.gradient_capacity,
+                    max_side: self.max_texture_side,
+                    color_format: BlurFormat::for_color_format(self.target.format()),
+                    image_bindings: &self.image_bindings,
+                    mip_jobs: &mut self.mip_jobs,
+                };
+                let result = match job.kind {
+                    FilterKind::Layer { draw, source, covered } => {
+                        run_layer(&mut runner, job.graph, &job.geometry, draw, (source, covered))
+                    }
+                    FilterKind::Backdrop { draw } => {
+                        let source = match draw.source {
+                            None => filter::placed(filter::Input::Target, self.part, (self.part[0], self.part[1])),
+                            Some(source) => {
+                                let (x, y) = (i64::from(source.x), i64::from(source.y));
+                                let (width, height) = (source.texture.width(), source.texture.height());
+                                let rect = [x, y, x + i64::from(width), y + i64::from(height)];
+                                filter::placed(filter::Input::Texture(source.texture), rect, (x, y))
+                            }
+                        };
+                        let backdrop = match (draw.backdrop, draw.source) {
+                            (Some(rect), _) => {
+                                let (x, y) = (i64::from(rect.x), i64::from(rect.y));
+                                [x, y, x + i64::from(rect.width), y + i64::from(rect.height)]
+                            }
+                            (None, Some(_)) => source.rect,
+                            (None, None) => whole,
+                        };
+                        run_backdrop(
+                            &mut runner,
+                            job.graph,
+                            &job.geometry,
+                            (backdrop, source),
+                            draw.base_color,
+                        )
+                    }
+                };
+                job.passes = start..runner.passes.len();
+                match result {
+                    Ok(result) => job.result = result,
+                    Err(filter::DoesNotFit) => {
+                        runner.passes.truncate(start);
+                        job.passes = start..start;
+                        self.region_refusals += 1;
+                    }
+                }
+            }
+        }
+        for job in &mut jobs {
+            let Some(result) = &job.result else {
+                continue;
+            };
+            let to_rect = |edges: [f32; 4]| Rect::new(edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1]);
+            // A blur at a level is read with filtering over the pixels that its texels cover, as the output pass of
+            // blurs reads it, and drawn over the pixels of the image only.
+            let (texels, destination, filter, drawn) = match result.level {
+                Some(level) => {
+                    let place = level.place;
+                    let texels = Rect::new(0.0, 0.0, place.width as f32, place.height as f32);
+                    let filter = if level.scale == (1, 1) {
+                        crate::draw::Filter::Nearest
+                    } else {
+                        crate::draw::Filter::Bilinear
+                    };
+                    let drawn = result.rect.map(|edge| edge as f32);
+                    (
+                        texels,
+                        to_rect(level.covered().map(|edge| edge as f32)),
+                        filter,
+                        Some(drawn),
+                    )
+                }
+                None => {
+                    let rect = match job.kind {
+                        FilterKind::Layer { covered, .. } if result.has_colors() => {
+                            geometry::intersect(result.rect, covered).unwrap_or([result.rect[0]; 4])
+                        }
+                        _ => result.rect,
+                    };
+                    let texels = rect.map(|edge| edge as f32);
+                    let (x, y) = (result.origin.0 as f32, result.origin.1 as f32);
+                    (
+                        to_rect([texels[0] - x, texels[1] - y, texels[2] - x, texels[3] - y]),
+                        to_rect(texels),
+                        crate::draw::Filter::Nearest,
+                        None,
+                    )
+                }
+            };
+            match job.kind {
+                FilterKind::Layer { draw, .. } => {
+                    let instance = instance::texture(
+                        texels,
+                        destination,
+                        &Transform::IDENTITY,
+                        filter,
+                        draw.opacity,
+                        &Target::of_space(self.space),
+                    );
+                    let mut instance = match instance {
+                        Some(fitted) => fitted.instance,
+                        None => Instance::zeroed(),
+                    };
+                    if let Some(drawn) = drawn {
+                        instance = instance.with_quad(drawn);
+                    }
+                    if result.has_colors() {
+                        instance = match self.push_texels(&result.color_texels(job.graph)) {
+                            Some(first) => instance.with_colors(first),
+                            None => Instance::zeroed(),
+                        };
+                    }
+                    let index = job.instance as usize;
+                    instance.set_draw_clip(self.instances[index].draw_clip());
+                    self.instances[index] = instance;
+                }
+                FilterKind::Backdrop { draw } => {
+                    let filter::Input::Pooled(index) = result.input else {
+                        continue;
+                    };
+                    let texture = &mut textures.textures[index];
+                    let (width, height) = texture.size();
+                    let source = SourceTexture {
+                        width,
+                        height,
+                        alpha: AlphaType::Premultiplied,
+                        converted: false,
+                    };
+                    let common = image::Common {
+                        transform: &Transform::IDENTITY,
+                        filter,
+                        antialias: false,
+                        clip: Some(&draw.region),
+                        target: Target::of_space(self.space),
+                    };
+                    let instance = image::image(
+                        source,
+                        texels,
+                        destination,
+                        crate::draw::SourceConstraint::Strict,
+                        &common,
+                    );
+                    let mut instance = instance.map_or_else(ImageInstance::zeroed, |fitted| fitted.instance);
+                    let index = job.instance as usize;
+                    instance.set_draw_clip(self.images[index].draw_clip());
+                    self.images[index] = instance;
+                    let bind_group = texture.image_bind_group.get_or_insert_with(|| {
+                        self.image_bindings
+                            .bind_group_from_views(resources.device, &texture.view, &texture.view)
+                    });
+                    job.image_bind_group = Some(bind_group.clone());
+                }
+            }
+        }
+        self.filter_jobs = jobs;
     }
 
     #[inline(never)]
@@ -6162,6 +6874,50 @@ impl<'a> Batches<'a> {
             instances: index..index + 1,
         });
     }
+}
+
+/// A filter can defer color operations to the draw where they do not make visible pixels outside the source.
+fn run_layer<'a>(
+    runner: &mut filter::Runner<'_, 'a>,
+    graph: &FilterGraph<'a>,
+    geometry: &Geometry,
+    draw: &'a FilteredTexture<'a>,
+    (source, covered): (Edges, Edges),
+) -> Result<Option<filter::Image<'a>>, filter::DoesNotFit> {
+    let source = layer_filter_source(draw, source);
+    let applies_colors = blend::keeps_destination_under_transparent(draw.blend_mode);
+    let result = match runner.run(graph, geometry, source.as_ref(), applies_colors)? {
+        Some(result) if result.has_colors() => return Ok(Some(result)),
+        Some(result) => result,
+        // A transparent result changes the destination under some blend modes.
+        None => runner.begin(covered, BlurFormat::Color, [0.0; 4])?,
+    };
+    runner.filled(result, covered).map(Some)
+}
+
+fn layer_filter_source<'a>(draw: &'a FilteredTexture<'a>, source: Edges) -> Option<filter::Image<'a>> {
+    let origin = (
+        i64::from(draw.x) - i64::from(draw.source.x),
+        i64::from(draw.y) - i64::from(draw.source.y),
+    );
+    (source[0] < source[2]).then(|| filter::placed(filter::Input::Texture(draw.texture), source, origin))
+}
+
+/// The first pass that reads the backdrop applies the base color. Past the edges of the backdrop, it repeats its edge texels.
+fn run_backdrop<'a>(
+    runner: &mut filter::Runner<'_, 'a>,
+    graph: &FilterGraph<'a>,
+    geometry: &Geometry,
+    (backdrop_edges, backdrop): (Edges, filter::Image<'a>),
+    base_color: Color,
+) -> Result<Option<filter::Image<'a>>, filter::DoesNotFit> {
+    let Some(read) = geometry.source_required else {
+        return runner.run(graph, geometry, None, false);
+    };
+    let source = filter::backdrop(backdrop, backdrop_edges, base_color.premultiplied(), read);
+    let result = runner.run(graph, geometry, Some(&source), false);
+    runner.done_with(&source);
+    result
 }
 
 fn page_quad(
