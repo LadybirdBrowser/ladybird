@@ -4755,11 +4755,23 @@ impl Object {
         self.indexed_put(self.indexed_array_like_size(), value, attributes);
     }
 
-    /// indexed_append(source.indexed_packed_elements_span()): appends the elements of an object whose indexed storage
-    /// is packed, reading each from that storage as it is written.
     pub fn indexed_append_packed_elements_of(&self, source: &Object) {
-        assert!(source.indexed_storage_kind() == IndexedStorageKind::Packed);
-        let values_size = source.indexed_packed_element_count();
+        self.append_packed_range(source, 0, source.indexed_packed_elements_span_size());
+    }
+
+    /// Replace the elements of a distinct result object with a slice of packed storage.
+    pub(crate) fn set_packed_slice(&self, source: &Object, start: u32, count: u32) {
+        assert!(!core::ptr::eq(self, source));
+        self.free_indexed_elements();
+        self.append_packed_range(source, start, count);
+    }
+
+    fn append_packed_range(&self, source: &Object, start: u32, values_size: u32) {
+        assert!(
+            start
+                .checked_add(values_size)
+                .is_some_and(|end| end <= source.indexed_packed_elements_span_size())
+        );
         assert!(matches!(
             self.indexed_storage_kind(),
             IndexedStorageKind::None | IndexedStorageKind::Packed
@@ -4774,13 +4786,16 @@ impl Object {
         let new_size = old_size + values_size;
         self.ensure_indexed_elements(new_size);
 
-        // NB: The storage is packed before the elements are written, since writing checks the capacity of packed or
-        //     holey storage.
-        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-        for index in 0..values_size {
-            self.set_indexed_element(old_size + index, source.indexed_element(index));
+        // SAFETY: The source range is within its packed elements and the destination has room
+        // for the whole range. Even for a self-append the destination starts past the source.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                source.indexed_elements.get().add(start as usize),
+                self.indexed_elements.get().add(old_size as usize),
+                values_size as usize,
+            );
         }
-
+        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         self.set_indexed_array_like_size_field(new_size);
     }
 
