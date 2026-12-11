@@ -699,31 +699,4 @@ DOM::Document const& Node::document() const
     return *m_arena->document();
 }
 
-// https://drafts.csswg.org/css-ui/#propdef-user-select
-CSS::UserSelect Node::user_select_used_value() const
-{
-    if (!has_style_or_parent_with_style())
-        return CSS::UserSelect::None;
-
-    if (!is_generated_for_pseudo_element()) {
-        if (auto const* node = dom_node())
-            return node->user_select_used_value();
-    }
-
-    auto const* style_source = as_if<NodeWithStyle>(*this);
-    if (!style_source)
-        style_source = parent();
-    auto computed_value = style_source->user_select();
-    if (computed_value != CSS::UserSelect::Auto)
-        return computed_value;
-
-    if (is_generated_for_before_pseudo_element() || is_generated_for_after_pseudo_element())
-        return CSS::UserSelect::None;
-
-    if (auto parent_node = parent())
-        return parent_node->user_select_used_value();
-
-    return CSS::UserSelect::Text;
-}
-
 }

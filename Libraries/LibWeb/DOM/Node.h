@@ -243,7 +243,6 @@ public:
     GC::Ptr<Node> editing_host();
 
     bool has_spelling_markers() const { return m_core.flags & RustFFI::NODE_HAS_SPELLING_MARKERS; }
-    CSS::UserSelect user_select_used_value() const;
 
     bool in_editable_subtree() const { return m_core.flags & RustFFI::NODE_IN_EDITABLE_SUBTREE; }
     bool recompute_editable_subtree_flag();

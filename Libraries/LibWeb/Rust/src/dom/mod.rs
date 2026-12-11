@@ -67,6 +67,7 @@ pub mod trace;
 pub mod traversal;
 mod tree;
 pub mod tree_version;
+pub mod user_select;
 pub mod weak_cells;
 pub mod xml_serialization;
 pub mod xpath;
