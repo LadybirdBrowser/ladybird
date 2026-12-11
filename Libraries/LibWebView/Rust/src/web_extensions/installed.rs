@@ -331,8 +331,10 @@ impl InstalledExtensions {
         directory.join(LIST_FILE_NAME)
     }
 
-    // Reads the list, and gives what it skips as it is in the file, for update() to write back unchanged, as the package,
-    // the UUID and the storage of an entry that is skipped are kept for it.
+    // Reads the list, and gives the entries that it skips as not valid as they are in the file, for update() to write
+    // back unchanged, as the package, the UUID and the storage of such an entry are kept for it. So is one that names
+    // the UUID of an entry before it for another ID, as one of the two is damaged. An entry for an extension that is
+    // listed already is dropped, so that it never takes the place of the one that is listed first.
     fn read(
         directory: &Path,
         warnings: &mut Vec<String>,
@@ -353,13 +355,18 @@ impl InstalledExtensions {
         let mut entries: Vec<InstalledExtension> = Vec::new();
         for value in values {
             match InstalledExtension::from_json(value) {
-                Ok(entry)
-                    if entries
-                        .iter()
-                        .any(|other| other.id == entry.id || other.uuid == entry.uuid) =>
-                {
+                Ok(entry) if entries.iter().any(|other| other.id == entry.id) => {
+                    // NB: Only the entry is dropped. A package with another name that it named stays where it is.
                     warnings.push(format!(
-                        "Skipped the installed extension {}, which is listed twice",
+                        "Dropped an entry of the installed extension {}, which is listed twice. Its package {} is \
+                         left in place",
+                        entry.id,
+                        entry.package_file_name()
+                    ));
+                }
+                Ok(entry) if entries.iter().any(|other| other.uuid == entry.uuid) => {
+                    warnings.push(format!(
+                        "Skipped the installed extension {}, whose UUID is that of another installed extension",
                         entry.id
                     ));
                     skipped.push(value.clone());
@@ -1019,25 +1026,36 @@ pub(crate) mod tests {
             r#"{{ "id": "string@example.com", "uuid": "{}", "enabled": "false", "unknown": [1] }}"#,
             generate_uuid()
         );
+        let good_uuid = generate_uuid();
+        let same_uuid = format!(r#"{{ "id": "other@example.com", "uuid": "{good_uuid}" }}"#);
         profile.write(
             LIST_FILE_NAME,
             &format!(
-                r#"{{ "extensions": [ {skipped}, {{ "id": "good@example.com", "uuid": "{}" }} ] }}"#,
+                r#"{{ "extensions": [ {skipped}, {{ "id": "good@example.com", "uuid": "{good_uuid}" }},
+                    {{ "id": "good@example.com", "uuid": "{}" }}, {same_uuid} ] }}"#,
                 generate_uuid()
             ),
         );
         let (mut installed, warnings) = InstalledExtensions::open(Some(&profile.path));
-        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings.len(), 3);
         installed.set_enabled("good@example.com", false).unwrap();
 
         let (reopened, warnings) = InstalledExtensions::open(Some(&profile.path));
-        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings.len(), 2);
         assert_eq!(reopened.entries().len(), 1);
         assert!(!reopened.entries()[0].enabled);
         let list: Value =
             serde_json::from_str(&std::fs::read_to_string(profile.path.join(LIST_FILE_NAME)).unwrap()).unwrap();
-        let skipped: Value = serde_json::from_str(&skipped).unwrap();
-        assert!(list["extensions"].as_array().unwrap().contains(&skipped));
+        let extensions = list["extensions"].as_array().unwrap();
+        assert!(extensions.contains(&serde_json::from_str(&skipped).unwrap()));
+        // An entry with the UUID of another is damaged, so it is kept as it is too.
+        assert!(extensions.contains(&serde_json::from_str(&same_uuid).unwrap()));
+
+        // An entry for an extension that is listed twice is dropped, so none takes the place of one that is removed.
+        assert_eq!(extensions.len(), 3);
+        installed.remove("good@example.com", None, || Ok(())).unwrap();
+        let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
+        assert!(reopened.find("good@example.com").is_none());
     }
 
     #[test]
