@@ -34,6 +34,7 @@ Description:
 Endpoints:
     - POST /echo <json body>, Creates an echo response for later use. See "Echo" class below for body properties.
       With "replace": true, the echo replaces one that exists for its method and path.
+      With "not_modified_headers": {...}, the echo adds those headers to a 304 that it answers a revalidation with.
     - Echo responses accept chunks=<byte-counts> and chunk_unblock_tokens=<tokens> query parameters.
     - Echo responses accept request_body_read_size=<bytes> and request_body_read_delay_ms=<ms> query parameters,
       which read the request's body that many bytes at a time, waiting that long before each read.
@@ -76,6 +77,7 @@ class Echo:
     close_connection: bool
     ignore_range: bool
     wait_for_unblock: Optional[str]
+    not_modified_headers: Dict[str, str]
 
     def __eq__(self, other):
         if not isinstance(other, Echo):
@@ -94,6 +96,7 @@ class Echo:
             and self.close_connection == other.close_connection
             and self.ignore_range == other.ignore_range
             and self.wait_for_unblock == other.wait_for_unblock
+            and self.not_modified_headers == other.not_modified_headers
         )
 
 
@@ -557,6 +560,7 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         echo.close_connection = data.get("close_connection", False)
         echo.ignore_range = data.get("ignore_range", False)
         echo.wait_for_unblock = data.get("wait_for_unblock", None)
+        echo.not_modified_headers = data.get("not_modified_headers", {})
 
         is_invalid_echo_path = echo.path is None or not echo.path.startswith("/echo/")
 
@@ -791,6 +795,7 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if send_not_modified:
             self.send_response(304)
+            response_headers.update(echo.not_modified_headers)
         else:
             self.send_response_only(response_status, response_reason_phrase)
 

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A 304 whose validators do not match the stored response cannot freshen it, so the request is made again, but
+    // the cookie that the 304 sets is still stored.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of the test may run at the same time.
+        const name = `not-modified-${crypto.randomUUID()}`;
+        const echo = (entityTag, notModifiedHeaders = {}) =>
+            server.createEcho("GET", `/${name}`, {
+                status: 200,
+                headers: {
+                    "Cache-Control": "no-cache",
+                    "Last-Modified": "Thu, 01 Jan 1970 00:00:00 GMT",
+                    ETag: entityTag,
+                },
+                body: "stored",
+                not_modified_headers: notModifiedHeaders,
+                replace: true,
+            });
+
+        const url = await echo('"a"');
+        await (await fetch(url, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
+        await echo('"b"', { "Set-Cookie": `${name}=1; Path=/` });
+        const response = await fetch(url, {
+            headers: { "X-Ladybird-Enable-Disk-Cache": "1", "X-Ladybird-Respond-With-Not-Modified": "1" },
+        });
+        println(`status: ${response.status}`);
+        println(`cookie of the 304 stored: ${document.cookie.includes(`${name}=1`)}`);
+    });
+</script>
