@@ -324,7 +324,6 @@ private:
     virtual void did_get_selected_text(u64 request_id, ByteString selection) override;
     virtual void did_get_selected_text_for_lookup(u64 request_id, Optional<DictionaryLookup> lookup) override;
     virtual void did_select_word_for_dictionary_lookup(u64 request_id, bool selected) override;
-    virtual void did_cut_selected_text(u64 request_id, ByteString selection) override;
     virtual void did_execute_js_console_input(DebuggerValue result) override;
     virtual void did_output_js_console_message(ConsoleOutput console_output) override;
     virtual void did_block_resource(URL::URL url, String kind) override;
@@ -435,6 +434,9 @@ private:
     virtual void did_update_indexed_database(String update) override;
     virtual void did_request_clipboard_entries_for_paste(u64 request_id) override;
     virtual void did_request_clipboard_entries(u64 request_id, Web::HTML::CrossProcessId reading_document_id) override;
+    virtual void did_run_clipboard_command() override;
+    virtual void did_request_copy_selection_for_testing() override;
+    virtual void did_request_cut_selection_for_testing() override;
     virtual void did_request_paste_from_clipboard_for_testing() override;
     virtual void did_set_disk_cache_enabled_for_navigations_for_testing(bool enabled) override;
     virtual void did_set_site_compatibility_data_for_testing(JsonValue data) override;

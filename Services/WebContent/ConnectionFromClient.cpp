@@ -3222,14 +3222,22 @@ void ConnectionFromClient::select_word_for_dictionary_lookup(Web::PageId page_id
     async_did_select_word_for_dictionary_lookup(page_id, request_id, selected);
 }
 
-void ConnectionFromClient::cut_selected_text(Web::PageId page_id, u64 request_id)
+void ConnectionFromClient::copy_selection(Web::PageId page_id)
 {
-    ByteString selection;
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto navigable = page->page().hosted_focused_navigable())
-            selection = navigable->cut_selected_text().to_utf8().to_byte_string();
+            navigable->copy_selection();
     }
-    async_did_cut_selected_text(page_id, request_id, selection);
+    async_did_run_clipboard_command(page_id);
+}
+
+void ConnectionFromClient::cut_selection(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value()) {
+        if (auto navigable = page->page().hosted_focused_navigable())
+            navigable->cut_selection();
+    }
+    async_did_run_clipboard_command(page_id);
 }
 
 void ConnectionFromClient::select_all(Web::PageId page_id)

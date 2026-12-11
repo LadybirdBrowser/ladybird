@@ -188,7 +188,6 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_get_selected_text(Web::PageId page_id, u64 request_id, ByteString selection) =|
     did_get_selected_text_for_lookup(Web::PageId page_id, u64 request_id, Optional<WebView::DictionaryLookup> lookup) =|
     did_select_word_for_dictionary_lookup(Web::PageId page_id, u64 request_id, bool selected) =|
-    did_cut_selected_text(Web::PageId page_id, u64 request_id, ByteString selection) =|
 
     did_change_favicon(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Gfx::ShareableBitmap favicon, Web::HTML::FaviconChangeCause cause) =|
 
@@ -317,6 +316,9 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_insert_clipboard_item(Web::PageId page_id, Web::Clipboard::SystemClipboardItem item, String presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id) =|
     did_request_clipboard_entries_for_paste(Web::PageId page_id, u64 request_id) =|
     did_request_clipboard_entries(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId reading_document_id) =|
+    did_run_clipboard_command(Web::PageId page_id) =|
+    did_request_copy_selection_for_testing(Web::PageId page_id) =|
+    did_request_cut_selection_for_testing(Web::PageId page_id) =|
     did_request_paste_from_clipboard_for_testing(Web::PageId page_id) =|
     did_set_disk_cache_enabled_for_navigations_for_testing(Web::PageId page_id, bool enabled) =|
     did_set_site_compatibility_data_for_testing(Web::PageId page_id, JsonValue data) =|

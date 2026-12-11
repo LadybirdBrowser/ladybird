@@ -145,6 +145,9 @@ interface Internals {
     undefined sendKeyAtPosition(HTMLElement target, DOMString positionKeyName, DOMString character, optional unsigned short modifiers = 0);
     undefined sendTextEditingCommand(HTMLElement target, DOMString commandName, optional boolean extendSelection = false);
     undefined paste(HTMLElement target, DOMString text);
+    // Copy, cut, and paste as the browser's Copy, Cut, and Paste commands do.
+    undefined copySelection();
+    undefined cutSelection();
     undefined pasteFromClipboard();
     undefined commitText();
 

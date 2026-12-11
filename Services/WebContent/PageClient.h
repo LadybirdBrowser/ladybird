@@ -431,6 +431,8 @@ private:
     virtual void page_did_insert_clipboard_item(Web::Clipboard::SystemClipboardItem const&, StringView presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id) override;
     virtual void page_did_request_clipboard_entries_for_paste(u64 request_id) override;
     virtual void page_did_request_clipboard_entries(u64 request_id, Web::HTML::CrossProcessId reading_document_id) override;
+    virtual void page_did_request_copy_selection_for_testing() override;
+    virtual void page_did_request_cut_selection_for_testing() override;
     virtual void page_did_request_paste_from_clipboard_for_testing() override;
     virtual void page_did_set_disk_cache_enabled_for_navigations_for_testing(bool) override;
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) override;

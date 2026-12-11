@@ -1034,6 +1034,16 @@ void Internals::paste(HTML::HTMLElement& target, Utf16String const& text)
         navigable->paste(text);
 }
 
+void Internals::copy_selection()
+{
+    page().client().page_did_request_copy_selection_for_testing();
+}
+
+void Internals::cut_selection()
+{
+    page().client().page_did_request_cut_selection_for_testing();
+}
+
 void Internals::paste_from_clipboard()
 {
     page().client().page_did_request_paste_from_clipboard_for_testing();

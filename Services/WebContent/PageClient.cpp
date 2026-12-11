@@ -2550,6 +2550,16 @@ void PageClient::page_did_request_clipboard_entries(u64 request_id, Web::HTML::C
     client().async_did_request_clipboard_entries(m_id, request_id, reading_document_id);
 }
 
+void PageClient::page_did_request_copy_selection_for_testing()
+{
+    client().async_did_request_copy_selection_for_testing(m_id);
+}
+
+void PageClient::page_did_request_cut_selection_for_testing()
+{
+    client().async_did_request_cut_selection_for_testing(m_id);
+}
+
 void PageClient::page_did_request_paste_from_clipboard_for_testing()
 {
     client().async_did_request_paste_from_clipboard_for_testing(m_id);

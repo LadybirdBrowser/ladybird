@@ -173,7 +173,7 @@ public:
     void update_system_theme(Core::AnonymousBuffer const& theme) { HubConnection::the().async_view_set_system_theme(view_id(), theme); }
 
     NonnullRefPtr<Core::Promise<ByteString>> selected_text();
-    void copy_selection();
+    void copy_selection() const { HubConnection::the().async_view_copy_selection(view_id()); }
     void cut_selection() const { HubConnection::the().async_view_cut_selection(view_id()); }
     void paste(Web::Clipboard::PasteMode mode) const { HubConnection::the().async_view_paste(view_id(), mode); }
     void select_all() const { HubConnection::the().async_view_select_all(view_id()); }

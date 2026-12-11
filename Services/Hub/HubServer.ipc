@@ -295,6 +295,7 @@ endpoint HubServer
     view_stop_loading(u64 view_id) =|
     view_undo(u64 view_id) =|
     view_redo(u64 view_id) =|
+    view_copy_selection(u64 view_id) =|
     view_cut_selection(u64 view_id) =|
     view_paste(u64 view_id, Web::Clipboard::PasteMode paste_mode) =|
     view_select_all(u64 view_id) =|
