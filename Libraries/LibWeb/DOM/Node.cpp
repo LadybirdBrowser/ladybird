@@ -4194,6 +4194,8 @@ public:
         case RustFFI::FocusStep::SequentialFocusNavigationStartingPoint:
             *result = as<Document>(*node).sequential_focus_navigation_starting_point().ptr();
             return true;
+        case RustFFI::FocusStep::MeetsFocusableAreaRenderingRequirements:
+            return as<Element>(*node).meets_focusable_area_rendering_requirements();
         }
         VERIFY_NOT_REACHED();
     }
