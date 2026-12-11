@@ -584,11 +584,18 @@ fn typed_array_accesses_without_their_typed_array_do_not_verify() {
         vec![data, zero],
         Some(Repr::Int32),
     );
-    graph.blocks[0].body.extend([object, address, offset, data, load]);
+    let other = node(&mut graph, Op::LoadSlot { slot: 1 }, vec![], Some(Repr::Tagged));
+    let other_address = node(&mut graph, Op::CellAddress, vec![other], Some(Repr::Pointer));
+    graph.blocks[0]
+        .body
+        .extend([object, address, other, other_address, offset, data, load]);
     let ret = node(&mut graph, Op::Return, vec![object], None);
     graph.blocks[0].control = Some(ret);
     assert!(verify(&graph).is_err());
     graph.nodes[load.index()].inputs = graph.list(&[data, zero, data]);
+    assert!(verify(&graph).is_err());
+    // NB: Another typed array than the accessed one keeps the wrong one alive.
+    graph.nodes[load.index()].inputs = graph.list(&[data, zero, other_address]);
     assert!(verify(&graph).is_err());
     graph.nodes[load.index()].inputs = graph.list(&[data, zero, address]);
     verify(&graph).unwrap();
