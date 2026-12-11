@@ -660,6 +660,8 @@ pub struct ExtensionRegistry {
 struct PendingInstall {
     staged_package: PathBuf,
     prompt: InstallPrompt,
+    /// The UUID that the extension has once installed, which is bound only once the user accepts.
+    uuid: String,
 }
 
 /// Whether a browser owns its profile, as the one browser of the profile that runs with a UI does, rather than running
@@ -865,11 +867,19 @@ impl ExtensionRegistry {
             .package_path(extension)
             .ok_or_else(|| "This browser keeps no installed extensions".to_owned())?;
         let update_time = extension.update_time;
+        let first_load_pending = extension.first_load_pending;
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
-        let loaded = self
+        let mut loaded = self
             .load_with(&path, UndeclaredId::Installed(id))
             .map_err(|error| error.to_string())?;
         self.loaded_installed.insert(id.to_owned(), update_time);
+        // NB: The UUID of an installed extension is bound as the user accepts the install, before it first loads, so
+        //     the list tells whether it is new to the profile. Only the browser that owns the profile installs, so only
+        //     that one tells the extension.
+        if first_load_pending && self.ownership == ProfileOwnership::Owner {
+            loaded.is_new_to_profile = true;
+            self.installed.did_first_load(id).ok();
+        }
         Ok(loaded)
     }
 
@@ -899,7 +909,7 @@ impl ExtensionRegistry {
         installed::judge_package(&package)?;
         let staged_package = self.installed.stage_package(&package)?;
         match self.check_staged_package(&staged_package) {
-            Ok(prompt) => {
+            Ok((prompt, uuid)) => {
                 let request = self.next_install_request;
                 self.next_install_request += 1;
                 self.pending_installs.insert(
@@ -907,6 +917,7 @@ impl ExtensionRegistry {
                     PendingInstall {
                         staged_package,
                         prompt: prompt.clone(),
+                        uuid,
                     },
                 );
                 Ok((request, prompt))
@@ -920,17 +931,24 @@ impl ExtensionRegistry {
 
     // Loads the staged package as it will load once installed, but with UUIDs kept in memory only, so that nothing is
     // bound for it yet.
-    fn check_staged_package(&self, staged_package: &Path) -> Result<InstallPrompt, String> {
-        let mut uuids_in_memory = ExtensionUuids::load(None)?;
+    // The UUID that the extension will have is given too, as the one that an update keeps, or a new one that is kept
+    // only once the user accepts.
+    fn check_staged_package(&self, staged_package: &Path) -> Result<(InstallPrompt, String), String> {
         let given_id = new_undeclared_id();
-        let extension = Extension::load(
-            staged_package,
-            &mut uuids_in_memory,
-            &self.ui_locale,
-            UndeclaredId::Given(&given_id),
-        )
-        .map_err(|error| error.to_string())?;
-        let id = extension.id.clone();
+        let load_staged = |uuid: Option<(&str, &str)>| -> Result<Extension, String> {
+            let mut uuids_in_memory = ExtensionUuids::load(None)?;
+            if let Some((id, uuid)) = uuid {
+                uuids_in_memory.pin(id, uuid)?;
+            }
+            Extension::load(
+                staged_package,
+                &mut uuids_in_memory,
+                &self.ui_locale,
+                UndeclaredId::Given(&given_id),
+            )
+            .map_err(|error| error.to_string())
+        };
+        let id = load_staged(None)?.id;
         // NB: Only a package that declares its ID updates an installed extension. One that the user removed while it
         //     was loaded is still the extension that is loaded, so installing it again keeps it.
         let installed = if id == given_id { None } else { self.installed.find(&id) };
@@ -947,20 +965,27 @@ impl ExtensionRegistry {
             Some(path) => canonical_path_of_file(&path)?,
             None => staged_package.to_path_buf(),
         };
-        if let Err(UuidError::BoundToAnotherDirectory(bound_directory)) = uuids.lookup(&id, &installed_path) {
-            return Err(LoadError::IdOfAnotherDirectory {
-                id,
-                bound_directory,
-                directory: installed_path.display().to_string(),
+        let uuid = match uuids.lookup(&id, &installed_path) {
+            Ok(uuid) => uuid,
+            Err(UuidError::BoundToAnotherDirectory(bound_directory)) => {
+                return Err(LoadError::IdOfAnotherDirectory {
+                    id,
+                    bound_directory,
+                    directory: installed_path.display().to_string(),
+                }
+                .to_string());
             }
-            .to_string());
-        }
-        installed::install_prompt(
+            Err(UuidError::BoundMeanwhile(message) | UuidError::Write(message)) => return Err(message),
+        };
+        // NB: What the prompt shows is localized as the extension will be, as a message may name its UUID.
+        let extension = load_staged(Some((&id, &uuid)))?;
+        let prompt = installed::install_prompt(
             &id,
             extension.display_name(),
             &extension.manifest,
             installed.filter(|installed| !installed.removed),
-        )
+        )?;
+        Ok((prompt, uuid))
     }
 
     /// Installs the extension of the request if the user accepted it, or drops it. Now is the time in milliseconds
@@ -978,12 +1003,19 @@ impl ExtensionRegistry {
             std::fs::remove_file(&pending.staged_package).ok();
             return Ok(None);
         }
-        let result = self.installed.install(&pending.staged_package, &pending.prompt, now);
-        if let Err(error) = result {
-            std::fs::remove_file(&pending.staged_package).ok();
-            return Err(error);
-        }
+        let path = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
+            Ok((_, path)) => path,
+            Err(error) => {
+                std::fs::remove_file(&pending.staged_package).ok();
+                return Err(error);
+            }
+        };
         let id = pending.prompt.id;
+        // NB: The UUID that the prompt was made with is the one the extension loads with. If it cannot be kept now,
+        //     the extension gets one as it loads, as any other does.
+        if let (Ok(uuids), Ok(path)) = (self.uuids.as_mut(), canonical_path_of_file(&path)) {
+            uuids.bind(&id, &path, &pending.uuid).ok();
+        }
         let change = if self.loaded_ids.contains(&id) {
             InstalledChange::AtNextStart
         } else {
@@ -2117,6 +2149,69 @@ mod tests {
             restarted.set_installed_enabled(&id, true).unwrap(),
             InstalledChange::AtNextStart
         );
+    }
+
+    #[test]
+    fn an_installed_extension_is_new_to_the_profile_only_as_it_first_loads() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        assert!(registry.load_installed(&id).unwrap().is_new_to_profile);
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        assert!(!restarted.load_installed(&id).unwrap().is_new_to_profile);
+
+        // One whose first load is at the next start is new to the profile then, and an update is not.
+        let other = r#"{ "manifest_version": 3, "name": "Other", "version": "1",
+            "browser_specific_settings": { "gecko": { "id": "other@example.com" } } }"#;
+        let (request, _) = restarted
+            .begin_install(&write_package(&downloads, "other.xpi", other))
+            .unwrap();
+        let (other_id, _) = restarted.answer_install(request, true, 2).unwrap().unwrap();
+        let (request, _) = restarted
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        restarted.answer_install(request, true, 2).unwrap();
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        assert!(restarted.load_installed(&other_id).unwrap().is_new_to_profile);
+        assert!(!restarted.load_installed(&id).unwrap().is_new_to_profile);
+    }
+
+    #[test]
+    fn the_prompt_names_the_uuid_that_the_extension_will_have() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let manifest = |version: u8| {
+            format!(
+                r#"{{ "manifest_version": 2, "name": "__MSG_@@extension_id__", "version": "{version}",
+                    "default_locale": "en", "browser_specific_settings": {{ "gecko": {{ "id": "uuid@example.com" }} }} }}"#
+            )
+        };
+        let package = |name: &str, version: u8| {
+            use super::super::zip_archive::tests::{TestEntry, archive_of};
+            let path = downloads.path.join(name);
+            let archive = archive_of(&[
+                TestEntry::new("manifest.json", manifest(version).as_bytes(), true),
+                TestEntry::new("_locales/en/messages.json", b"{}", true),
+            ]);
+            std::fs::write(&path, archive).unwrap();
+            path
+        };
+
+        let (request, prompt) = registry.begin_install(&package("v1.xpi", 1)).unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        let extension = registry.load_installed(&id).unwrap();
+        assert_eq!(prompt.name, extension.uuid);
+        assert_eq!(registry.installed()[0].extension.name, extension.uuid);
+
+        let (_, update) = registry.begin_install(&package("v2.xpi", 2)).unwrap();
+        assert_eq!(update.name, extension.uuid);
     }
 
     #[test]
