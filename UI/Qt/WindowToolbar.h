@@ -76,6 +76,7 @@ public:
     void set_window_controls_visible(bool);
     int lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size, bool window_controls_visible) const;
     void set_leading_room(int);
+    void activate_layout();
     void update_window_control_icons();
     void set_vertical_tabs_enabled(bool);
     void set_bookmarks_bar_below(bool);
