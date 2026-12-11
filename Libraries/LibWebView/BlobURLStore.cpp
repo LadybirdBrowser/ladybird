@@ -96,9 +96,13 @@ void BlobURLStore::remove_entries_added_by(BlobURLEntryOwner const& owner)
     if (!owner_to_remove)
         return;
 
-    m_entries.remove_all_matching([&](auto const&, auto const& entry) {
+    m_entries.remove_all_matching([&](auto const&, auto& entry) {
         if (owner_pointer(entry.added_by) != owner_to_remove)
             return false;
+        if (entry.handles > 0) {
+            entry.revoked = true;
+            return false;
+        }
         if (auto token = token_of(entry.entry); token.has_value())
             m_entry_urls_by_token.remove(*token);
         return true;

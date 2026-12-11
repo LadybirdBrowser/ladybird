@@ -23,3 +23,5 @@ enum class CORSSettingAttribute : u8 {
 [[nodiscard]] WEBCOMMON_API CORSSettingAttribute cors_setting_attribute_from_keyword(Optional<Utf16View> keyword);
 
 }
+
+#include <LibWebCommon/HTML/CORSSettingAttributeCodecs.h>

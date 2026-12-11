@@ -43,6 +43,7 @@
 #include <LibWebView/FetchController.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebDriverBiDi.h>
 
 namespace WebView {
@@ -93,6 +94,19 @@ Web::Fetch::Engine::FetchExecutor& fetch_executor(BrowsingSession& session)
 NonnullRefPtr<NetworkLoader> NetworkLoader::create(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
 {
     return adopt_ref(*new NetworkLoader(move(client_provider), content_blocking, may_read_local_file));
+}
+
+NonnullRefPtr<NetworkLoader> NetworkLoader::create(BrowsingSession& session, ViewImplementation const* view, MayReadLocalFile may_read_local_file)
+{
+    auto content_blocking = Application::the().content_blocking_enabled() ? ContentBlocking::Enabled : ContentBlocking::Disabled;
+    auto performance_owner = view ? view->owner_view_id().value_or(view->view_id()) : Optional<u64> {};
+    auto network_loader = create(client_provider_for(session, performance_owner), content_blocking, may_read_local_file);
+    if (Application::web_content_options().proxy_autoconfig_url.has_value())
+        network_loader->set_uses_proxy_autoconfig();
+    if (view && view->disk_cache_enabled_for_navigations_for_testing())
+        network_loader->set_disk_cache_enabled_for_testing();
+    network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
+    return network_loader;
 }
 
 NonnullRefPtr<Web::LoaderConfigSnapshot const> NetworkLoader::loader_config() const

@@ -1946,6 +1946,20 @@ pub unsafe extern "C" fn rust_html_image_apply_dimension_attributes(img: &NodeCe
     apply_dimension_attributes(&main_thread, img, width, height);
 }
 
+/// https://html.spec.whatwg.org/multipage/images.html#use-srcset-or-picture
+///
+/// # Safety
+///
+/// The img element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_image_uses_srcset_or_picture(img: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    uses_srcset_or_picture(&main_thread, img)
+}
+
 /// Whether `img` allows auto-sizes. Runs no script.
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes
 ///

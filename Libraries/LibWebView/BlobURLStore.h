@@ -39,8 +39,8 @@ public:
 
     bool is_entry_of_local_file_content(Utf16String const& url, URL::Origin const&) const;
 
-    // A revoked entry outlives its revocation for as long as handles are held on its token, and is dropped with the
-    // last of them. Session history holds none, so a blob URL cannot be traversed back to once it is revoked.
+    // A revoked entry, or one whose process exited, is kept for as long as handles are held on its token, and is dropped
+    // with the last of them. Session history holds none, so a blob URL cannot be traversed back to once it is revoked.
     void acquire(URL::BlobURLEntry::Token);
     void release(URL::BlobURLEntry::Token);
 

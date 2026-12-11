@@ -1418,7 +1418,7 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     }
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     if (operation->algorithm->source_snapshot_params().has_value())
-        potentially_target_specific_source_snapshot_params->allows_downloading = source.has_value() && source->allows_downloading;
+        potentially_target_specific_source_snapshot_params->allows_downloading = source.has_value() && source->allows_downloading();
     else
         potentially_target_specific_source_snapshot_params->allows_downloading = navigable.active_document().allows_downloading();
 
