@@ -55,13 +55,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load32(scratch, &Address::new(cache, layout.property_iterator_shape as i32));
         self.masm.branch32(Condition::NotEqual, temp, scratch, no);
-        self.emit_decompress_cell(temp);
         let not_dictionary = self.masm.new_label();
         self.masm.load8(
             scratch,
             &Address::new(cache, layout.property_iterator_shape_is_dictionary as i32),
         );
         self.masm.branch_test32(Condition::Zero, scratch, 0xFF, not_dictionary);
+        self.emit_decompress_cell(temp);
         let expected = Address::new(cache, layout.property_iterator_shape_dictionary_generation as i32);
         self.branch_unless_dictionary_generation_is(temp, expected, [temp, scratch], no);
         self.masm.bind(not_dictionary);

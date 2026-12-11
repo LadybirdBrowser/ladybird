@@ -642,6 +642,19 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
             .map(|holds| Op::Jump {
                 target: if holds { if_true } else { if_false },
             }),
+            // A property probe produces a tagged boolean or the empty sentinel.
+            // The builder handles the sentinel before using the result as a JS value.
+            (Op::BranchTruthy { if_true, if_false, .. }, Some(input))
+                if matches!(graph.node(graph.unrefined(input)).op, Op::ProbeHasProperty { .. }) =>
+            {
+                control_inputs.push(input);
+                control_inputs.push(constants.get(graph, value::TRUE));
+                Some(Op::Branch {
+                    condition: BranchCondition::TaggedEquals { equal: true },
+                    if_true,
+                    if_false,
+                })
+            }
             (Op::BranchTruthy { if_true, if_false, .. }, Some(input)) if graph.node(input).op == Op::BoxBool => {
                 control_inputs.push(graph.node(input).inputs[0]);
                 Some(Op::Branch {
