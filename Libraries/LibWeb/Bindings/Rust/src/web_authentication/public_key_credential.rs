@@ -13,7 +13,7 @@ use super::authenticator_assertion_response::AuthenticatorAssertionResponse;
 use super::authenticator_attestation_response::AuthenticatorAttestationResponse;
 use super::authenticator_response::array_buffer_from_bytes;
 use super::ceremony::is_user_verifying_platform_authenticator_available;
-use crate::bindings::conversions::{BufferSource, ToJs, copy_of_bytes_of_buffer, record_to_js, sequence_to_js};
+use crate::bindings::conversions::{BufferSource, ToJs, record_to_js, sequence_to_js};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, create_dictionary_object, set_dictionary_member, wrap};
@@ -292,11 +292,11 @@ fn set_member(cx: &BrandedCallContext<'_>, object: Gc<Object>, name: &str, value
     set_dictionary_member(cx, object, &PropertyKey::from_utf8(name), value)
 }
 
-/// The base64url encoding of the bytes that the ArrayBuffer over the bytes of the wrapper world of the call holds, which
-/// are none if script detached it.
+/// The base64url encoding of the bytes that the credential stores.
+/// NB: These are the bytes that script of every world writes through its buffer, which detaching a buffer leaves as
+///     they are, so the JSON describes the credential whatever buffer script of any world detached.
 fn base64url_value(cx: &BrandedCallContext<'_>, bytes: WorldBytesRef) -> ThrowCompletionOr<Value> {
-    let buffer = WorldBytes::array_buffer(bytes, cx);
-    base64url_encode(&copy_of_bytes_of_buffer(&buffer, 0..buffer.byte_length()).unwrap_or_default()).to_js(cx)
+    base64url_encode(&bytes.to_vec()).to_js(cx)
 }
 
 impl PublicKeyCredential {
