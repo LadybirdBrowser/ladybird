@@ -19,6 +19,7 @@
 use crate::ast::BinaryOp;
 use crate::ast::DeclarationKind;
 use crate::ast::LocalType;
+use crate::ast::LogicalOp;
 use crate::ast::Name;
 use crate::ast::UnaryOp;
 use crate::ast::UpdateOp;
@@ -3031,15 +3032,37 @@ impl Generator<'_> {
 
     // --- Branches inside expressions ---
 
-    /// The value on top of the stack is the test of a conditional expression.
-    pub(super) fn conditional_after_test(&mut self) {
+    /// When a test ends in `&&` or `||`, its left operand already branched. Send that
+    /// branch directly to its arm and test only the right operand here.
+    fn branch_on_test(&mut self, logical: Option<LogicalOp>, expression: bool) -> (Label, u32) {
         let (test, first_temporary) = self.pop_operand();
-        self.copy_locals_on_stack();
+        let (else_label, then_label, first_temporary) = if let Some(operator) = logical {
+            // logical_after_left already copied the locals on the stack.
+            let (_, end_label, first_temporary) = self.pop_logical();
+            match operator {
+                LogicalOp::And => (end_label, None, first_temporary),
+                LogicalOp::Or => (self.new_label(), Some(end_label), first_temporary),
+                LogicalOp::NullishCoalescing => unreachable!("a nullish test does not decide truthiness"),
+            }
+        } else {
+            if expression {
+                self.copy_locals_on_stack();
+            }
+            (self.new_label(), None, first_temporary)
+        };
+        self.jump_unless(test, else_label);
+        if let Some(then_label) = then_label {
+            self.bind_label(then_label);
+        }
+        (else_label, first_temporary)
+    }
+
+    /// The value on top of the stack is the test of a conditional expression.
+    pub(super) fn conditional_after_test(&mut self, logical: Option<LogicalOp>) {
+        let (else_label, first_temporary) = self.branch_on_test(logical, true);
         self.release_temporaries_from(first_temporary);
         let dst = self.temporary();
-        let else_label = self.new_label();
         let end_label = self.new_label();
-        self.jump_unless(test, else_label);
         self.context.stream.controls.push(Control::Conditional {
             dst,
             else_label,
@@ -3083,8 +3106,7 @@ impl Generator<'_> {
     }
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
-    pub(super) fn logical_after_left(&mut self, operator: crate::ast::LogicalOp) {
-        use crate::ast::LogicalOp;
+    pub(super) fn logical_after_left(&mut self, operator: LogicalOp) {
         let (left, first_temporary) = self.pop_operand();
         self.copy_locals_on_stack();
         self.release_temporaries_from(first_temporary);
@@ -3121,7 +3143,7 @@ impl Generator<'_> {
         });
     }
 
-    pub(super) fn logical_end(&mut self) {
+    fn pop_logical(&mut self) -> (Operand, Label, u32) {
         let Some(Control::Logical {
             dst,
             end_label,
@@ -3130,6 +3152,11 @@ impl Generator<'_> {
         else {
             unreachable!("a logical expression is what is going on")
         };
+        (dst, end_label, first_temporary)
+    }
+
+    pub(super) fn logical_end(&mut self) {
+        let (dst, end_label, first_temporary) = self.pop_logical();
         let (value, _) = self.pop_operand();
         self.move_value_to(dst, value);
         self.release_temporaries_from(dst.index() + 1);
@@ -3966,11 +3993,9 @@ impl Generator<'_> {
         self.end_of_statement();
     }
 
-    pub(super) fn if_after_test(&mut self) {
-        let (test, _) = self.pop_operand();
+    pub(super) fn if_after_test(&mut self, logical: Option<LogicalOp>) {
+        let (else_label, _) = self.branch_on_test(logical, false);
         self.end_of_statement();
-        let else_label = self.new_label();
-        self.jump_unless(test, else_label);
         self.context.stream.controls.push(Control::If {
             else_label,
             end_label: None,
