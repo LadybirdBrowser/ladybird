@@ -2519,6 +2519,7 @@ dependencies = [
  "libmedia_rust",
  "libmediadecoders_rust",
  "rustc-demangle",
+ "videodecoderserver_service",
 ]
 
 [[package]]

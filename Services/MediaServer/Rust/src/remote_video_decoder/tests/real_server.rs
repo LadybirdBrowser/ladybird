@@ -7,8 +7,7 @@
 use super::*;
 use crate::producers::decoded_video_producer::DecodedVideoProducer;
 use crate::tests::read_test_file;
-use libipc_rust::TransportHandle;
-use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
+use libcore_rust::test_support::ManuallyPumpedEventLoop;
 use libmedia_rust::containers::matroska::matroska_demuxer::MatroskaDemuxer;
 use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
 use libmedia_rust::invalidate_held_data::InvalidateHeldData;
@@ -17,42 +16,123 @@ use libmedia_rust::pipeline_status::PipelineStatus;
 use libmedia_rust::producers::video_producer::VideoProducer;
 use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
 use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
+use libmediadecoders_rust::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 use libmediadecoders_rust::test_support::read_vp9_frames;
+use videodecoderserver_service::video_decoder_server_connection::VideoDecoderServerConnection;
 
-// The functions of Tests/LibMedia/VideoDecoderServerTestHook.cpp, which hosts the C++ VideoDecoderServerConnection
-// with FFmpeg's decoders.
-unsafe extern "C" {
-    fn ladybird_media_test_launch_video_decoder_server(handle: FfiTransportHandle) -> bool;
-    fn ladybird_media_test_close_video_decoder_servers_after_decoded_frames(frame_count: u32);
-    fn ladybird_media_test_stall_video_decoder_servers_after_decoded_frames(frame_count: u32);
-    fn ladybird_media_test_withhold_outputs_of_new_decoders();
-    fn ladybird_media_test_stop_withholding_outputs_of_new_decoders();
-    fn ladybird_media_test_maximum_withheld_output_count() -> usize;
-    fn ladybird_media_test_wait_until_withheld_output_count_reaches(count: usize, timeout_in_milliseconds: i64)
-    -> bool;
-    fn ladybird_media_test_release_next_withheld_output() -> bool;
+fn hosted_decoders() -> &'static [VideoDecoderRegistration] {
+    // The withholding decoder answers only while a test is withholding outputs.
+    static DECODERS: OnceLock<[VideoDecoderRegistration; 2]> = OnceLock::new();
+    DECODERS.get_or_init(|| {
+        [
+            WithholdingVideoDecoder::registrations()[0],
+            VideoDecoderRegistration::Functions {
+                capabilities: FFmpegVideoDecoder::capabilities,
+                create: FFmpegVideoDecoder::try_create,
+            },
+        ]
+    })
 }
 
-pub(super) fn launch_in_process_cpp_server() -> ErrorOr<Transport> {
+// The server that is running, if any.
+struct RunningRealServer {
+    connection: Option<Arc<VideoDecoderServerConnection>>,
+    close_every_server_after_frames: u32,
+    stall_every_server_after_frames: u32,
+}
+
+static RUNNING_REAL_SERVER: Mutex<RunningRealServer> = Mutex::new(RunningRealServer {
+    connection: None,
+    close_every_server_after_frames: 0,
+    stall_every_server_after_frames: 0,
+});
+
+static WITHHELD_OUTPUTS: Mutex<Option<Arc<WithheldOutputs>>> = Mutex::new(None);
+
+fn withheld_outputs() -> Option<Arc<WithheldOutputs>> {
+    WITHHELD_OUTPUTS.lock().unwrap().clone()
+}
+
+// Hosts the decoder server's connection on a thread of its own, as the VideoDecoderServer process would.
+pub(super) fn launch_in_process_real_server() -> ErrorOr<Transport> {
     let (local_transport, remote_handle) = Transport::create_paired()?;
     SERVER_LAUNCH_COUNT.fetch_add(1, Ordering::SeqCst);
 
-    let mut was_launched = false;
-    with_transport_handle_for_cpp(TransportHandle(remote_handle), |handle| {
-        // SAFETY: The server takes over the end of the connection that it is handed.
-        was_launched = unsafe { ladybird_media_test_launch_video_decoder_server(handle) };
-    });
-    if !was_launched {
-        return Err(Error::from_string_literal(
-            "The C++ video decoder server could not be launched",
-        ));
-    }
-    Ok(local_transport)
+    std::thread::Builder::new()
+        .name("Video Decoder Server".to_string())
+        .spawn(move || {
+            let event_loop = ManuallyPumpedEventLoop::create();
+            let connection =
+                VideoDecoderServerConnection::construct(local_transport, event_loop.handle(), hosted_decoders());
+            {
+                let mut running_server = RUNNING_REAL_SERVER.lock().unwrap();
+                if running_server.close_every_server_after_frames > 0 {
+                    connection.close_after_decoded_frame_count(running_server.close_every_server_after_frames);
+                }
+                if running_server.stall_every_server_after_frames > 0 {
+                    connection.stall_after_decoded_frame_count(running_server.stall_every_server_after_frames);
+                }
+                running_server.connection = Some(connection.clone());
+            }
+            let died = Arc::new(AtomicBool::new(false));
+            connection.set_on_death(Some(Box::new({
+                let died = died.clone();
+                let dying_connection = Arc::downgrade(&connection);
+                move || {
+                    let mut running_server = RUNNING_REAL_SERVER.lock().unwrap();
+                    if running_server
+                        .connection
+                        .as_ref()
+                        .is_some_and(|connection| std::ptr::eq(Arc::as_ptr(connection), dying_connection.as_ptr()))
+                    {
+                        running_server.connection = None;
+                    }
+                    died.store(true, Ordering::SeqCst);
+                }
+            })));
+            while !died.load(Ordering::SeqCst) {
+                event_loop.pump_waiting_for_tasks(Duration::from_milliseconds(100));
+            }
+        })?;
+    Ok(Transport::from_handle(remote_handle)?)
 }
 
-fn close_cpp_servers_after_decoded_frames(frame_count: u32) {
-    // SAFETY: The function only takes the count.
-    unsafe { ladybird_media_test_close_video_decoder_servers_after_decoded_frames(frame_count) };
+// Applies to the running server, and to every one launched after it while the count is set.
+fn close_real_servers_after_decoded_frames(frame_count: u32) {
+    let mut running_server = RUNNING_REAL_SERVER.lock().unwrap();
+    running_server.close_every_server_after_frames = frame_count;
+    if let Some(connection) = &running_server.connection {
+        connection.close_after_decoded_frame_count(frame_count);
+    }
+}
+
+// Likewise, for servers whose decoders stop making progress.
+fn stall_real_servers_after_decoded_frames(frame_count: u32) {
+    let mut running_server = RUNNING_REAL_SERVER.lock().unwrap();
+    running_server.stall_every_server_after_frames = frame_count;
+    if let Some(connection) = &running_server.connection {
+        connection.stall_after_decoded_frame_count(frame_count);
+    }
+}
+
+// The decoders that the servers create from here on are WithholdingVideoDecoders, until the function after this one
+// is called.
+fn withhold_outputs_of_new_decoders() {
+    let outputs = WithheldOutputs::create();
+    *WITHHELD_OUTPUTS.lock().unwrap() = Some(outputs.clone());
+    WithholdingVideoDecoder::set_withheld_outputs_for_new_decoders(Some(outputs));
+}
+
+fn stop_withholding_outputs_of_new_decoders() {
+    WithholdingVideoDecoder::set_withheld_outputs_for_new_decoders(None);
+}
+
+fn wait_until_withheld_output_count_reaches(count: usize, timeout: Duration) -> bool {
+    withheld_outputs().is_some_and(|outputs| outputs.wait_until_withheld_count_reaches(count, timeout))
+}
+
+fn release_next_withheld_output() -> bool {
+    withheld_outputs().is_some_and(|outputs| outputs.release_next())
 }
 
 fn use_remote_ffmpeg_decoders() {
@@ -66,17 +146,14 @@ fn use_local_ffmpeg_decoders() {
     install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
 }
 
-fn set_up_with_the_cpp_server() -> MutexGuard<'static, ()> {
+fn set_up_with_the_real_server() -> MutexGuard<'static, ()> {
     let guard = set_up();
     load_bundled_ffmpeg().unwrap();
     launch_servers_of_kind(true);
     use_remote_ffmpeg_decoders();
-    close_cpp_servers_after_decoded_frames(0);
-    // SAFETY: The functions only take what they are given.
-    unsafe {
-        ladybird_media_test_stall_video_decoder_servers_after_decoded_frames(0);
-        ladybird_media_test_stop_withholding_outputs_of_new_decoders();
-    }
+    close_real_servers_after_decoded_frames(0);
+    stall_real_servers_after_decoded_frames(0);
+    stop_withholding_outputs_of_new_decoders();
     guard
 }
 
@@ -102,8 +179,8 @@ fn decode_every_frame_locally_with_ffmpeg(stream: &[CodedFrame]) -> Vec<FrameDig
 }
 
 #[test]
-fn frames_decoded_by_the_cpp_server_match_local_decoding() {
-    let _guard = set_up_with_the_cpp_server();
+fn frames_decoded_by_the_real_server_match_local_decoding() {
+    let _guard = set_up_with_the_real_server();
     let stream = vp9_stream();
     let expected = decode_every_frame_locally_with_ffmpeg(&stream);
     assert!(expected.len() > 10);
@@ -116,28 +193,28 @@ fn frames_decoded_by_the_cpp_server_match_local_decoding() {
 }
 
 #[test]
-fn a_lost_cpp_server_is_relaunched_and_decoding_resumes_where_it_left_off() {
-    let _guard = set_up_with_the_cpp_server();
+fn a_lost_real_server_is_relaunched_and_decoding_resumes_where_it_left_off() {
+    let _guard = set_up_with_the_real_server();
     let stream = vp9_stream();
     let expected = decode_every_frame_locally_with_ffmpeg(&stream);
 
     let launches_before = SERVER_LAUNCH_COUNT.load(Ordering::SeqCst);
-    close_cpp_servers_after_decoded_frames(7);
+    close_real_servers_after_decoded_frames(7);
     let actual = decode_every_frame_of_codec_while(&vp9(), &stream, || {
         // Only the first server is lost.
         if SERVER_LAUNCH_COUNT.load(Ordering::SeqCst) > launches_before.wrapping_add(1) {
-            close_cpp_servers_after_decoded_frames(0);
+            close_real_servers_after_decoded_frames(0);
         }
     });
-    close_cpp_servers_after_decoded_frames(0);
+    close_real_servers_after_decoded_frames(0);
     assert_eq!(actual, expected);
     assert!(SERVER_LAUNCH_COUNT.load(Ordering::SeqCst) > launches_before.wrapping_add(1));
 }
 
 // The server decodes into a real VideoFramePool, whose slots are the limit.
 #[test]
-fn a_cpp_server_out_of_slots_is_waited_for_until_a_frame_is_released() {
-    let _guard = set_up_with_the_cpp_server();
+fn a_real_server_out_of_slots_is_waited_for_until_a_frame_is_released() {
+    let _guard = set_up_with_the_real_server();
     let stream = vp9_stream();
     let mut decoder = create_remote_vp9_decoder().decoder;
     let storage_freed_count = Arc::new(AtomicUsize::new(0));
@@ -192,8 +269,8 @@ fn a_cpp_server_out_of_slots_is_waited_for_until_a_frame_is_released() {
 }
 
 #[test]
-fn a_remote_decoder_is_named_after_the_cpp_server_decoder_it_decodes_with() {
-    let _guard = set_up_with_the_cpp_server();
+fn a_remote_decoder_is_named_after_the_real_server_decoder_it_decodes_with() {
+    let _guard = set_up_with_the_real_server();
     let created = create_remote_vp9_decoder();
     let local_decoder = ffmpeg_video_decoders()[0].create(CodecID::VP9, &[]).unwrap();
     assert_eq!(created.decoder.name(), local_decoder.name());
@@ -204,18 +281,14 @@ fn a_remote_decoder_is_named_after_the_cpp_server_decoder_it_decodes_with() {
 // The server answers the submissions a flush supersedes only once its decoder lets it, so the frames submitted after
 // the flush must not wait behind them.
 #[test]
-fn superseded_submissions_to_the_cpp_server_are_not_waited_for_after_a_flush() {
-    let _guard = set_up_with_the_cpp_server();
+fn superseded_submissions_to_the_real_server_are_not_waited_for_after_a_flush() {
+    let _guard = set_up_with_the_real_server();
     let stream = vp9_stream();
 
-    // SAFETY: The functions take nothing, or only what they are given.
-    let maximum_withheld_output_count = unsafe {
-        ladybird_media_test_withhold_outputs_of_new_decoders();
-        ladybird_media_test_maximum_withheld_output_count()
-    };
+    withhold_outputs_of_new_decoders();
+    let maximum_withheld_output_count = WithholdingVideoDecoder::MAXIMUM_WITHHELD_OUTPUTS;
     let created = create_remote_vp9_decoder();
-    // SAFETY: The function takes nothing.
-    unsafe { ladybird_media_test_stop_withholding_outputs_of_new_decoders() };
+    stop_withholding_outputs_of_new_decoders();
     assert_eq!(created.index, 0);
     let mut decoder = created.decoder;
     decoder.set_decode_completed_callback(Some(Box::new(|_| {})));
@@ -223,10 +296,10 @@ fn superseded_submissions_to_the_cpp_server_are_not_waited_for_after_a_flush() {
     for coded_frame in &stream[..maximum_withheld_output_count + RemoteVideoDecoder::MAXIMUM_FRAMES_IN_FLIGHT] {
         decoder.receive_coded_data(coded_frame, DecodeIntent::Output).unwrap();
     }
-    // SAFETY: The function only takes the count and the timeout.
-    assert!(unsafe {
-        ladybird_media_test_wait_until_withheld_output_count_reaches(maximum_withheld_output_count, 5000)
-    });
+    assert!(wait_until_withheld_output_count_reaches(
+        maximum_withheld_output_count,
+        Duration::from_milliseconds(5000)
+    ));
     decoder.flush();
 
     let (answer_sender, answers) = mpsc::channel();
@@ -240,8 +313,7 @@ fn superseded_submissions_to_the_cpp_server_are_not_waited_for_after_a_flush() {
 
         let answer = answers.recv_timeout(std::time::Duration::from_secs(2));
         // Letting the server's decoder finish answers the superseded submissions and ends the taker either way.
-        // SAFETY: The function takes nothing.
-        while unsafe { ladybird_media_test_release_next_withheld_output() } {}
+        while release_next_withheld_output() {}
         match answer {
             Ok(answer) => assert_eq!(answer, DecoderErrorCategory::NeedsMoreInput),
             Err(_) => panic!("The frames submitted before the flush were waited for"),
@@ -287,8 +359,8 @@ fn take_produced_frame(producer: &DecodedVideoProducer, event_loop: &ManuallyPum
 }
 
 #[test]
-fn a_seek_discards_the_frames_the_cpp_server_has_in_flight() {
-    let _guard = set_up_with_the_cpp_server();
+fn a_seek_discards_the_frames_the_real_server_has_in_flight() {
+    let _guard = set_up_with_the_real_server();
     let expected = decode_every_frame_locally_with_ffmpeg(&vp9_stream());
     assert!(expected.len() > 20);
 
