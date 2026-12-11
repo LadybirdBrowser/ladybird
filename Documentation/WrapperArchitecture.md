@@ -242,7 +242,9 @@ Two lists track the code that keeps raw values. Both only shrink:
 - `Meta/Linters/libweb_raw_script_value_files.txt` names the Rust files that
   keep raw values in their structs and enums by design, each with its reason:
   the binding infrastructure, and the few files whose raw values reach no
-  script of another world, such as the objects of WebAssembly.
+  script of another world, such as the objects of WebAssembly: their
+  interfaces are `[NotSharedAcrossWorlds]`, so script of another world gets
+  null for them, or a clone of its own for a module and a shared memory.
   `Meta/Linters/check_libweb_raw_script_values.py` fails when any other file
   does, when a file on the list no longer keeps a raw value or settles a promise
   raw, and when a file outside `world.rs` uses the conversions of
