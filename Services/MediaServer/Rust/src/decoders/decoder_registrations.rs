@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#[cfg(target_os = "macos")]
+use crate::decoders::audio_toolbox::audio_toolbox_audio_decoder::AudioToolboxAudioDecoder;
 use crate::decoders::ffi;
 use crate::decoders::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use crate::decoders::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
@@ -35,7 +37,13 @@ pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration]
 pub fn audio_decoders() -> &'static [AudioDecoderRegistration] {
     static DECODERS: OnceLock<Vec<AudioDecoderRegistration>> = OnceLock::new();
     DECODERS.get_or_init(|| {
-        let mut decoders = ffi::audio_decoders().to_vec();
+        let mut decoders = Vec::new();
+        #[cfg(target_os = "macos")]
+        decoders.push(AudioDecoderRegistration::Functions {
+            capabilities: AudioToolboxAudioDecoder::capabilities,
+            create: AudioToolboxAudioDecoder::try_create,
+        });
+        decoders.extend_from_slice(ffi::audio_decoders());
         decoders.push(AudioDecoderRegistration::Functions {
             capabilities: FFmpegAudioDecoder::capabilities,
             create: FFmpegAudioDecoder::try_create,

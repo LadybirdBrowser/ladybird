@@ -90,6 +90,16 @@ impl AudioBlock {
         &mut self.data[start..start.wrapping_add(self.frame_count)]
     }
 
+    pub fn all_channel_data_mut(&mut self) -> impl Iterator<Item = &mut [f32]> {
+        let frame_capacity = self.frame_capacity().max(1);
+        let frame_count = self.frame_count;
+        let channel_count = usize::from(self.channel_count());
+        self.data
+            .chunks_mut(frame_capacity)
+            .take(channel_count)
+            .map(move |channel_data| &mut channel_data[..frame_count])
+    }
+
     pub fn sample(&self, channel: usize, frame: usize) -> f32 {
         self.channel_data(channel)[frame]
     }

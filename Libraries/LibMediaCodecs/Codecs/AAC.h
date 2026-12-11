@@ -73,8 +73,6 @@ public:
 
     // Builds the configuration record that a container implies when it describes an AAC stream without carrying one.
     static MEDIACODECS_API DecoderErrorOr<FixedArray<u8>> create_configuration_record(u32 audio_object_type, u32 sample_rate, u8 channel_count, Optional<u32> spectral_band_replication_sample_rate = {}, GeneralAudioSpecificConfig const& = {});
-
-    static MEDIACODECS_API DecoderErrorOr<FixedArray<u8>> elementary_stream_descriptor_for_configuration_record(ReadonlyBytes audio_specific_config);
 };
 
 }
