@@ -14,10 +14,11 @@ use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world_realms::principal_realm_of_window;
 use crate::dom::document::CppDocument;
 use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimingStateRef};
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
@@ -25,7 +26,6 @@ use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 unsafe extern "C" {
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
     fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
-    fn web_bindings_window_relevant_settings_object(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_page_id(window: *mut c_void) -> u64;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
     fn web_bindings_window_has_sticky_activation(window: *mut c_void) -> bool;
@@ -175,9 +175,9 @@ impl CppWindow {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-realm
     pub(crate) fn realm(&self) -> Gc<Realm> {
-        // SAFETY: The Window is live, and LibWeb returns its live relevant settings object.
-        unsafe { CppEnvironmentSettingsObject::from_raw(web_bindings_window_relevant_settings_object(self.0.as_ptr())) }
-            .realm()
+        // NB: That of its relevant settings object, which is the realm of its wrapper in the main world.
+        // SAFETY: The Window is live.
+        unsafe { principal_realm_of_window(self.0.non_null()) }
     }
 
     /// The Window as an EventTarget.
