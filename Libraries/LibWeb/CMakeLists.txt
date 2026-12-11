@@ -406,6 +406,7 @@ set(SOURCES
     MathML/MathMLElement.cpp
     MathML/TagNames.cpp
     MediaCapabilitiesAPI/MediaCapabilities.cpp
+    MediaClient/AudioDecoder.cpp
     MediaClient/Client.cpp
     MediaClient/RemoteLiveSource.cpp
     MediaClient/RemoteMediaStream.cpp

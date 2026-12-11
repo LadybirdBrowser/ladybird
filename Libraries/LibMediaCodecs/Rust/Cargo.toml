@@ -30,7 +30,9 @@ windows = { version = "0.62", features = [
 libmedia_rust = { path = "../../LibMedia/Rust", features = ["test-support"] }
 
 [features]
-default = []
+default = ["platform-decoders"]
+# The decoders of the platform's media frameworks, and the registrations that offer them beside FFmpeg's.
+platform-decoders = []
 # The helpers that the unit tests of the crates that depend on this one share with its own.
 test-support = ["libmedia_rust/test-support"]
 
