@@ -74,6 +74,7 @@ void ExtensionsUI::load_extensions()
         object.set("version"sv, extension.version);
         object.set("enabled"sv, extension.enabled);
         object.set("loaded"sv, extension.is_loaded);
+        object.set("updatePending"sv, extension.is_update_pending);
         object.set("removed"sv, extension.removed);
         extensions.must_append(move(object));
     }

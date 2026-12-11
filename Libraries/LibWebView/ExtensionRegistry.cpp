@@ -193,6 +193,7 @@ Vector<InstalledExtension> ExtensionRegistry::installed() const
             .version = object.get_string("version"sv).value_or({}),
             .enabled = object.get_bool("enabled"sv).value_or(false),
             .is_loaded = object.get_bool("loaded"sv).value_or(false),
+            .is_update_pending = object.get_bool("updatePending"sv).value_or(false),
             .removed = object.get_bool("removed"sv).value_or(false),
         });
     });
