@@ -203,13 +203,12 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
+#include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
-#include <LibWeb/Layout/TextNode.h>
 #include <LibWeb/Layout/TreeBuilder.h>
-#include <LibWeb/Layout/Viewport.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
@@ -1022,13 +1021,8 @@ Layout::NodeArena& Document::layout_node_arena()
                 Layout::allocate_layout_node<Layout::NodeWithStyle>(document, Layout::BindToPreparedArenaSlot::Yes, slot, kind);
                 return;
             case Layout::RustFFI::NodeKind::TextNode:
-                Layout::allocate_layout_node<Layout::TextNode>(document, Layout::BindToPreparedArenaSlot::Yes, slot, kind);
-                return;
-            case Layout::RustFFI::NodeKind::Viewport:
-                Layout::allocate_layout_node<Layout::Viewport>(document, Layout::BindToPreparedArenaSlot::Yes, slot, kind);
-                return;
             case Layout::RustFFI::NodeKind::GeneratedTextNode:
-                Layout::allocate_layout_node<Layout::GeneratedTextNode>(document, Layout::BindToPreparedArenaSlot::Yes, slot, kind);
+                Layout::allocate_layout_node<Layout::Node>(document, Layout::BindToPreparedArenaSlot::Yes, slot, kind);
                 return;
             case Layout::RustFFI::NodeKind::Unset:
             case Layout::RustFFI::NodeKind::Node:
@@ -3617,24 +3611,24 @@ Color Document::theme_color(Layout::BegunRead const& read)
     return theme_color;
 }
 
-Layout::Viewport const* Document::layout_node(Layout::BegunRead const& read) const
+Layout::Box const* Document::layout_node(Layout::BegunRead const& read) const
 {
-    return static_cast<Layout::Viewport const*>(Node::layout_node(read));
+    return static_cast<Layout::Box const*>(Node::layout_node(read));
 }
 
-Layout::Viewport* Document::layout_node(Layout::BegunRead const& read)
+Layout::Box* Document::layout_node(Layout::BegunRead const& read)
 {
-    return static_cast<Layout::Viewport*>(Node::layout_node(read));
+    return static_cast<Layout::Box*>(Node::layout_node(read));
 }
 
-Layout::Viewport const* Document::unsafe_layout_node(Layout::BegunRead const& read) const
+Layout::Box const* Document::unsafe_layout_node(Layout::BegunRead const& read) const
 {
-    return static_cast<Layout::Viewport const*>(Node::unsafe_layout_node(read));
+    return static_cast<Layout::Box const*>(Node::unsafe_layout_node(read));
 }
 
-Layout::Viewport* Document::unsafe_layout_node(Layout::BegunRead const& read)
+Layout::Box* Document::unsafe_layout_node(Layout::BegunRead const& read)
 {
-    return static_cast<Layout::Viewport*>(Node::unsafe_layout_node(read));
+    return static_cast<Layout::Box*>(Node::unsafe_layout_node(read));
 }
 
 bool Document::has_committed_viewport_box() const

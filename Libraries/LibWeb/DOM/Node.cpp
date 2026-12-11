@@ -137,7 +137,6 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
-#include <LibWeb/Layout/TextNode.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Namespace.h>
@@ -3450,8 +3449,8 @@ public:
             auto parent = node->parent_element();
             if (parent && !(parent->is_referenced() || !parent->is_hidden(context.read) || !parent->has_hidden_ancestor(context.read) || parent->has_referenced_and_hidden_ancestor(context.read)))
                 return false;
-            if (auto const* text_node = as_if<Layout::TextNode>(node->layout_node(context.read))) {
-                auto text = text_node->rendered_text_for_dom();
+            if (auto const* text_node = node->layout_node(context.read); text_node && text_node->is_text_node()) {
+                auto text = Utf16String::adopt_raw(Layout::RustFFI::layout_script_rendered_text(text_node->document_host(), Layout::Node::slot_id(text_node)));
                 if (!text.is_empty())
                     return give(move(text));
             }

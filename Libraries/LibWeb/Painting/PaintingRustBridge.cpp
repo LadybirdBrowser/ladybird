@@ -37,8 +37,6 @@
 #include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
-#include <LibWeb/Layout/TextNode.h>
-#include <LibWeb/Layout/Viewport.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/MiddleButtonScrollHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -379,7 +377,7 @@ static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bo
             push_bytes_to_dump_sink(url_sink, serialized_url.bytes());
             // The nested document's tree is the dump's own read of that document's render state.
             Layout::ForcedReadScope read { *content_document };
-            return { .has_document = true, .layout_root = const_cast<Layout::Viewport*>(content_document->layout_node(read)) }; },
+            return { .has_document = true, .layout_root = const_cast<Layout::Box*>(content_document->layout_node(read)) }; },
         .svg_as_image_layout_root = [](void* document, Layout::RustFFI::FfiNodeIdentity node) -> void* {
             auto const* image_element = as_if<HTML::HTMLImageElement>(node_identity_of(node).resolve(*static_cast<DOM::Document*>(document)).ptr());
             if (!image_element)
@@ -389,7 +387,7 @@ static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bo
                 return nullptr;
             // The image's tree is the dump's own read of its document's render state.
             Layout::ForcedReadScope read { svg_image_data->svg_document() };
-            return const_cast<Layout::Viewport*>(svg_image_data->svg_document().unsafe_layout_node(read)); },
+            return const_cast<Layout::Box*>(svg_image_data->svg_document().unsafe_layout_node(read)); },
         .dump_nested_layout_tree = [](void*, void* layout_root, size_t indent, bool interactive, void* output_sink) { dump_layout_tree(*static_cast<Layout::Node const*>(layout_root), indent, interactive, output_sink, Layout::RustFFI::layout_arena_paint_push_bytes); },
         .append_text = append_text,
     };
@@ -514,8 +512,8 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             auto* text = as_if<DOM::Text>(&node);
             if (!text)
                 return TraversalDecision::Continue;
-            auto* layout_text = as_if<Layout::TextNode>(text->unsafe_layout_node(read));
-            if (!layout_text)
+            auto* layout_text = text->unsafe_layout_node(read);
+            if (!layout_text || !layout_text->is_text_node())
                 return TraversalDecision::Continue;
 
             for (auto const& range : document.text_fragment_ranges()) {

@@ -10,7 +10,7 @@
 #include <LibUnicode/Segmenter.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/Layout/TextNode.h>
+#include <LibWeb/Layout/Box.h>
 
 namespace Web::DOM {
 

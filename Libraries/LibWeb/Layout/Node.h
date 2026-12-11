@@ -192,8 +192,8 @@ public:
 
     // These optimize hot is<T> variants for the surviving layout classes where dynamic_cast is too slow.
     virtual bool is_box() const { return false; }
-    virtual bool is_text_node() const { return false; }
-    virtual bool is_viewport() const { return false; }
+    bool is_text_node() const { return kind() == RustFFI::NodeKind::TextNode || kind() == RustFFI::NodeKind::GeneratedTextNode; }
+    bool is_viewport() const { return kind() == RustFFI::NodeKind::Viewport; }
     virtual bool is_node_with_style() const { return false; }
 
     bool is_inline_node() const { return kind() == RustFFI::NodeKind::InlineNode; }
@@ -218,9 +218,9 @@ public:
     // https://drafts.csswg.org/css-ui/#propdef-user-select
     CSS::UserSelect user_select_used_value() const;
 
-protected:
     Node(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId, RustFFI::NodeKind);
 
+protected:
     bool has_flag(RustFFI::NodeFlag flag) const
     {
         return (RustFFI::layout_row_flags(document_host(), m_slot) & static_cast<u32>(flag)) != 0;

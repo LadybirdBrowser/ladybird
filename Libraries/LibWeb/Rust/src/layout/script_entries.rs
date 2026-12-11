@@ -761,12 +761,6 @@ fn read_arena<R>(host: &DocumentHost, read: impl FnOnce(&mut crate::layout::Layo
     })
 }
 
-#[repr(C)]
-pub struct FfiRenderedTextView {
-    pub text: *const u16,
-    pub length_in_code_units: usize,
-}
-
 /// The text the rows of the text node whose primary row is `primary` render, which must be a live text row with a styled
 /// parent, on the document's thread.
 pub(crate) fn rendered_text_of_text_row(host: &DocumentHost, primary: NodeSlotId) -> Vec<u16> {
@@ -793,26 +787,12 @@ pub(crate) fn rendered_text_with_dom_offsets_of_text_row(
     })
 }
 
-/// The text the rows of the text node whose primary row is `primary` render, handed to `append`.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, the primary and its fragments live text rows with
-/// styled parents, and `append` must copy the view synchronously.
+/// The text the rows of the text node whose primary row is `primary` render, as a raw `AK::Utf16String`
+/// representation for which the caller takes one reference. The primary and its fragments must be live text rows with
+/// styled parents, on the document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_script_rendered_text(
-    host: &DocumentHost,
-    primary: NodeSlotId,
-    context: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, FfiRenderedTextView),
-) {
-    let text = rendered_text_of_text_row(host, primary);
-    let view = FfiRenderedTextView {
-        text: text.as_ptr(),
-        length_in_code_units: text.len(),
-    };
-    // SAFETY: The text outlives the call, which copies it.
-    unsafe { append(context, view) };
+pub extern "C" fn layout_script_rendered_text(host: &DocumentHost, primary: NodeSlotId) -> usize {
+    ak::Utf16String::from_utf16(&rendered_text_of_text_row(host, primary)).into_raw()
 }
 
 /// The text the pseudo-element of kind `generated_for` on the element `style_node` resolved its generated content to

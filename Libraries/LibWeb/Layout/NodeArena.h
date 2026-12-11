@@ -22,7 +22,6 @@
 namespace Web::Layout {
 
 class Node;
-class TextNode;
 
 // A document's layout node arena, in the render state the document's style engine created, which the host reaches
 // only through the document's host. It is kept alive by the layout shells and paint objects that reach the arena.
