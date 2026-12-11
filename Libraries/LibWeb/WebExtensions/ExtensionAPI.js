@@ -30,6 +30,8 @@
     const ReflectApply = Reflect.apply;
     const RegExpPrototypeSymbolReplace = RegExp.prototype[Symbol.replace];
     const StringConstructor = String;
+    const StringPrototypeSlice = String.prototype.slice;
+    const StringPrototypeStartsWith = String.prototype.startsWith;
     const StringPrototypeToLowerCase = String.prototype.toLowerCase;
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
@@ -268,8 +270,13 @@
     function buildAPI(takesCallbacks) {
         const runtime = {
             id: bootstrap.id,
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getURL
+            // INTEROP: The path goes after the base of the extension's URLs, less one leading "/". It never replaces
+            //          the base, so that even an absolute URL gives a URL of the extension.
             getURL(path) {
-                return new URLConstructor(StringConstructor(path), bootstrap.baseURL).href;
+                if (typeof path !== "string") throw new TypeErrorConstructor("The path is not a string");
+                if (call(StringPrototypeStartsWith, path, "/")) path = call(StringPrototypeSlice, path, 1);
+                return new URLConstructor(bootstrap.baseURL + path).href;
             },
             getManifest() {
                 return JSONParse(manifestJSON);
