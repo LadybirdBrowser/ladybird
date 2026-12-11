@@ -2070,7 +2070,7 @@ bool EventHandler::is_handling_user_key_press_or_paste()
     return s_is_handling_user_key_press_or_paste;
 }
 
-EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, bool should_insert_text, bool async_scroll_performed_default_action, ReadonlySpan<TextEditingCommand> editing_commands, bool native_editing_binding_resolved, UIEvents::KeyCode physical_key)
+EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, bool should_insert_text, bool async_scroll_performed_default_action, ReadonlySpan<TextEditingCommand> editing_commands, bool native_editing_binding_resolved, UIEvents::KeyCode physical_key, UIEvents::KeyCode unmodified_key)
 {
     TemporaryChange handling_user_key_press { s_is_handling_user_key_press_or_paste, true };
     if (!m_navigable->active_document())
@@ -2094,6 +2094,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         .modifiers = modifiers,
         .code_point = code_point,
         .physical_key = to_underlying(physical_key),
+        .unmodified_key = to_underlying(unmodified_key),
         .repeat = repeat,
         .should_insert_text = should_insert_text,
         .async_scroll_performed_default_action = async_scroll_performed_default_action,
@@ -2223,7 +2224,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
     VERIFY_NOT_REACHED();
 }
 
-EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key)
+EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key, UIEvents::KeyCode unmodified_key)
 {
     TemporaryChange handling_user_key_press { s_is_handling_user_key_press_or_paste, true };
     // Keyup events as a result of auto-repeat are not fired.
@@ -2237,7 +2238,7 @@ EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32
     // NB: libweb_rust fires the event, see Rust/src/html/key_input.rs.
     DOM::RustFFI::KeyInputState state;
     fill_key_input_state(state);
-    return from_rust(DOM::RustFFI::rust_html_handle_keyup(this, &state, to_underlying(key), modifiers, code_point, to_underlying(physical_key)));
+    return from_rust(DOM::RustFFI::rust_html_handle_keyup(this, &state, to_underlying(key), modifiers, code_point, to_underlying(physical_key), to_underlying(unmodified_key)));
 }
 
 EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Vector<HTML::SelectedFile> files)

@@ -14,21 +14,21 @@ namespace Web::UIEvents {
 extern "C" {
 
 // Defined in Bindings/Rust/src/ui_events/keyboard_event.rs.
-void web_ui_events_initialize_keyboard_event_from_platform_event(DOM::Event*, FlatPtr event_name, KeyCode, u32 modifiers, u32 code_point, bool repeat, KeyCode physical_key);
+void web_ui_events_initialize_keyboard_event_from_platform_event(DOM::Event*, FlatPtr event_name, KeyCode, u32 modifiers, u32 code_point, bool repeat, KeyCode physical_key, KeyCode unmodified_key);
 u32 web_ui_events_keyboard_event_key_code(Bindings::RustInterfaceCell const*);
 
 // Called by Bindings/Rust/src/ui_events/keyboard_event.rs.
 Bindings::RustInterfaceCell* web_ui_events_keyboard_event_of_event(DOM::Event const*);
 }
 
-GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& event_name, KeyCode platform_key, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key)
+GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& event_name, KeyCode platform_key, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key, KeyCode unmodified_key)
 {
     UIEventInit event_init;
     event_init.bubbles = true;
     event_init.cancelable = true;
     event_init.composed = true;
     auto event = Bindings::RustUIEvent::create(event_name, event_init, time_stamp);
-    web_ui_events_initialize_keyboard_event_from_platform_event(event.ptr(), event_name.raw_identity(), platform_key, modifiers, code_point, repeat, physical_key);
+    web_ui_events_initialize_keyboard_event_from_platform_event(event.ptr(), event_name.raw_identity(), platform_key, modifiers, code_point, repeat, physical_key, unmodified_key);
     return event;
 }
 
