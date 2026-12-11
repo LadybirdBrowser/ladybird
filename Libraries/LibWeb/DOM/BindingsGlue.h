@@ -29,7 +29,6 @@ namespace Web::Bindings {
 
 struct ParseHTMLUnsafeOptions;
 struct SetHTMLOptions;
-struct SetHTMLUnsafeOptions;
 
 WEB_API HTML::Window* window_from_callback(WebIDL::CallbackType&);
 
@@ -42,13 +41,6 @@ WEB_API GC::Ptr<ViewTransition::ViewTransition> start_view_transition(DOM::Docum
 
 WEB_API WebIDL::ExceptionOr<TrustedTypes::TrustedHTMLOrString> inner_html(DOM::ShadowRoot&);
 WEB_API WebIDL::ExceptionOr<void> set_inner_html(DOM::ShadowRoot&, TrustedTypes::TrustedHTMLOrString const&);
-WEB_API WebIDL::ExceptionOr<void> set_html_unsafe(DOM::ShadowRoot&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
-WEB_API WebIDL::ExceptionOr<void> append_html_unsafe(DOM::ShadowRoot&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
-WEB_API WebIDL::ExceptionOr<void> prepend_html_unsafe(DOM::ShadowRoot&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
 WEB_API GC::Ref<CSS::StyleSheetList> style_sheets(DOM::ShadowRoot&);
-
-WEB_API WebIDL::ExceptionOr<void> before_html_unsafe(DOM::Node&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
-WEB_API WebIDL::ExceptionOr<void> after_html_unsafe(DOM::Node&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
-WEB_API WebIDL::ExceptionOr<void> replace_with_html_unsafe(DOM::Node&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
 
 }

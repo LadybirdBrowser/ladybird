@@ -6,19 +6,28 @@
 
 //! The members of ShadowRoot that are implemented in Rust, https://dom.spec.whatwg.org/#interface-shadowroot
 
+use ak::Utf16String;
 use libjs_rust::api::MarkedVec;
-use libweb_rust::dom::bindings::{self as dom_bindings, ShadowRootFlag};
+use libweb_rust::dom::bindings::{self as dom_bindings, ShadowRootFlag, TreeLink};
 
 pub(crate) use super::document_or_shadow_root::{
     active_element, adopted_style_sheets, custom_element_registry, element_from_point, elements_from_point,
     fullscreen_element, picture_in_picture_element, pointer_lock_element, set_adopted_style_sheets, style_sheets,
 };
-use super::node::node_of;
+use super::node::{node_of, tree_link};
 use crate::animations::animation::AnyAnimation;
 use crate::animations::document_or_shadow_root;
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::element::relevant_global_object_of_node_document;
+use crate::html::html_insertion::{
+    FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_set_html,
+};
+use crate::html::sanitizer::SetHTMLOptions;
+use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
+use crate::trusted_types::trusted_html_parser_options::SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions;
+use crate::trusted_types::trusted_type_policy::get_trusted_type_compliant_input;
 
 /// https://drafts.csswg.org/web-animations-1/#dom-documentorshadowroot-getanimations
 pub(crate) fn get_animations<'vm>(
@@ -90,4 +99,136 @@ pub(crate) fn clonable(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResu
 pub(crate) fn host(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live shadow root, and the bindings run on the main thread.
     Ok(node_of(unsafe { dom_bindings::shadow_root_host(this.cell()) }))
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-sethtml
+pub(crate) fn set_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // ShadowRoot's setHTML(html, options) method steps are to filter and set HTML given this, html, options, and Safe.
+    filter_and_set_html(
+        this,
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-appendhtml
+pub(crate) fn append_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // ShadowRoot's appendHTML(html, options) method steps are to filter and pre-insert HTML given this, null, html,
+    // options, and Safe.
+    filter_and_pre_insert_html(
+        this,
+        None,
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-prependhtml
+pub(crate) fn prepend_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // ShadowRoot's prependHTML(html, options) method steps are to filter and pre-insert HTML given this, this's first
+    // child, html, options, and Safe.
+    filter_and_pre_insert_html(
+        this,
+        tree_link(this, TreeLink::FirstChild).as_ref(),
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-sethtmlunsafe
+pub(crate) fn set_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "ShadowRoot setHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "ShadowRoot setHTMLUnsafe",
+    )?;
+
+    // 2. Filter and set HTML given this, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_set_html(
+        this,
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-appendhtmlunsafe
+pub(crate) fn append_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "ShadowRoot appendHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "ShadowRoot appendHTMLUnsafe",
+    )?;
+
+    // 2. Filter and pre-insert HTML given this, null, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_pre_insert_html(
+        this,
+        None,
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-prependhtmlunsafe
+pub(crate) fn prepend_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "ShadowRoot prependHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "ShadowRoot prependHTMLUnsafe",
+    )?;
+
+    // 2. Filter and pre-insert HTML given this, this's first child, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_pre_insert_html(
+        this,
+        tree_link(this, TreeLink::FirstChild).as_ref(),
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
 }

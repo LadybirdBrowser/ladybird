@@ -18,6 +18,15 @@ use crate::bindings::dom_node::{
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document_or_shadow_root::{NodeObject, node_object};
+use crate::dom::element::relevant_global_object_of_node_document;
+use crate::html::html_insertion::{
+    FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_replace_with_html,
+    parent_for_html_insertion,
+};
+use crate::html::sanitizer::SetHTMLOptions;
+use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
+use crate::trusted_types::trusted_html_parser_options::SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions;
+use crate::trusted_types::trusted_type_policy::get_trusted_type_compliant_input;
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
 #[inline(always)]
@@ -103,7 +112,7 @@ pub(crate) fn next_sibling(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdl
 }
 
 #[inline(always)]
-fn tree_link(this: &DomNode, link: TreeLink) -> Option<DomNode> {
+pub(crate) fn tree_link(this: &DomNode, link: TreeLink) -> Option<DomNode> {
     // SAFETY: The node is live, and the bindings run on the main thread.
     unsafe { dom_bindings::tree_link(this.cell(), link) }.map(node_of)
 }
@@ -444,4 +453,172 @@ pub(crate) fn base_uri(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResu
     // SAFETY: The node is live, and LibWeb hands over the serialized URL, which is ASCII.
     let base_url = unsafe { Utf16String::from_raw_owned(web_dom_node_base_uri(this.as_ptr())) };
     Ok(UsvString::from_ascii_string(base_url))
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-beforehtml
+pub(crate) fn before_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // 1. Let parent be the parent for HTML insertion given this.
+    // 2. If parent is null, then return.
+    let Some(parent) = parent_for_html_insertion(this)? else {
+        return Ok(());
+    };
+
+    // 3. Filter and pre-insert HTML given parent, this, html, options, and Safe.
+    filter_and_pre_insert_html(
+        &parent,
+        Some(this),
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-afterhtml
+pub(crate) fn after_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // 1. Let parent be the parent for HTML insertion given this.
+    // 2. If parent is null, then return.
+    let Some(parent) = parent_for_html_insertion(this)? else {
+        return Ok(());
+    };
+
+    // 3. Filter and pre-insert HTML given parent, this's next sibling, html, options, and Safe.
+    filter_and_pre_insert_html(
+        &parent,
+        tree_link(this, TreeLink::NextSibling).as_ref(),
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-replacewithhtml
+pub(crate) fn replace_with_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // 1. Let parent be the parent for HTML insertion given this.
+    // 2. If parent is null, then return.
+    let Some(parent) = parent_for_html_insertion(this)? else {
+        return Ok(());
+    };
+
+    // 3. Filter and replace with HTML given parent, this, html, options, and Safe.
+    filter_and_replace_with_html(
+        &parent,
+        this,
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-beforehtmlunsafe
+pub(crate) fn before_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "Node beforeHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "Node beforeHTMLUnsafe",
+    )?;
+
+    // 2. Let parent be the parent for HTML insertion given this.
+    // 3. If parent is null, then return.
+    let Some(parent) = parent_for_html_insertion(this)? else {
+        return Ok(());
+    };
+
+    // 4. Filter and pre-insert HTML given parent, this, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_pre_insert_html(
+        &parent,
+        Some(this),
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-afterhtmlunsafe
+pub(crate) fn after_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "Node afterHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "Node afterHTMLUnsafe",
+    )?;
+
+    // 2. Let parent be the parent for HTML insertion given this.
+    // 3. If parent is null, then return.
+    let Some(parent) = parent_for_html_insertion(this)? else {
+        return Ok(());
+    };
+
+    // 4. Filter and pre-insert HTML given parent, this's next sibling, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_pre_insert_html(
+        &parent,
+        tree_link(this, TreeLink::NextSibling).as_ref(),
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-replacewithhtmlunsafe
+pub(crate) fn replace_with_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "Node replaceWithHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "Node replaceWithHTMLUnsafe",
+    )?;
+
+    // 2. Let parent be the parent for HTML insertion given this.
+    // 3. If parent is null, then return.
+    let Some(parent) = parent_for_html_insertion(this)? else {
+        return Ok(());
+    };
+
+    // 4. Filter and replace with HTML given parent, this, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_replace_with_html(
+        &parent,
+        this,
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
 }

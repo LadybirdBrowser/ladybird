@@ -18,11 +18,12 @@ use super::document_or_shadow_root::{NodeCollection, node_collection};
 pub(crate) use super::document_or_shadow_root::{
     assigned_slot, children, custom_element_registry, move_before, query_selector, query_selector_all,
 };
-use super::node::node_of;
 pub(crate) use super::node::{
-    after, append, before, child_element_count, first_element_child, last_element_child, next_element_sibling, prepend,
-    previous_element_sibling, remove, replace_children, replace_with,
+    after, after_html, after_html_unsafe, append, before, before_html, before_html_unsafe, child_element_count,
+    first_element_child, last_element_child, next_element_sibling, prepend, previous_element_sibling, remove,
+    replace_children, replace_with, replace_with_html, replace_with_html_unsafe,
 };
+use super::node::{node_of, tree_link};
 use crate::animations::animatable::{self, GetAnimationsOptions, UnrestrictedDoubleOrKeyframeAnimationOptions};
 use crate::animations::animation::AnyAnimation;
 use crate::bindings::WebIdlResult;
@@ -50,16 +51,22 @@ use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::environments::realm_execution_context_of_raw_settings_object;
+use crate::html::html_insertion::{
+    FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_set_html, target_for_html_insertion,
+};
+use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
-use crate::trusted_types::trusted_html::TrustedHTML;
+use crate::trusted_types::trusted_html::{TrustedHTML, TrustedHTMLOrDOMString};
+use crate::trusted_types::trusted_html_parser_options::SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions;
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_script_url::TrustedScriptURL;
 use crate::trusted_types::trusted_type_policy::{
-    SCRIPT_SINK_GROUP, TrustedType, TrustedTypeOrString, get_trusted_types_compliant_attribute_value,
+    SCRIPT_SINK_GROUP, TrustedType, TrustedTypeOrString, get_trusted_type_compliant_input,
+    get_trusted_types_compliant_attribute_value,
 };
 use libweb_rust::dom::attributes;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, HookException, SetAnAttributeResult, SetAttributeNsError,
+    self as dom_bindings, ElementNamePart, HookException, SetAnAttributeResult, SetAttributeNsError, TreeLink,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::qualified_name;
@@ -1198,4 +1205,152 @@ pub(crate) fn webkit_request_fullscreen(this: &DomNode, _: &BrandedCallContext<'
     // SAFETY: The node is a live element.
     unsafe { web_dom_element_request_fullscreen(this.as_ptr(), core::ptr::null_mut()) };
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtml
+pub(crate) fn set_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // 1. Let target be the target for HTML insertion given this.
+    let target = target_for_html_insertion(this);
+
+    // 2. Filter and set HTML given target, html, options, and Safe.
+    filter_and_set_html(
+        &target,
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-appendhtml
+pub(crate) fn append_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // 1. Let target be the target for HTML insertion given this.
+    let target = target_for_html_insertion(this);
+
+    // 2. Filter and pre-insert HTML given target, null, html, options, and Safe.
+    filter_and_pre_insert_html(
+        &target,
+        None,
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-prependhtml
+pub(crate) fn prepend_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<()> {
+    // 1. Let target be the target for HTML insertion given this.
+    let target = target_for_html_insertion(this);
+
+    // 2. Filter and pre-insert HTML given target, target's first child, html, options, and Safe.
+    filter_and_pre_insert_html(
+        &target,
+        tree_link(&target, TreeLink::FirstChild).as_ref(),
+        &html,
+        InsertionOptions::SetHTML(options),
+        FragmentParserMode::Safe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+pub(crate) fn set_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "Element setHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "Element setHTMLUnsafe",
+    )?;
+
+    // 2. Let target be the target for HTML insertion given this.
+    let target = target_for_html_insertion(this);
+
+    // 3. Filter and set HTML given target, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_set_html(
+        &target,
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-appendhtmlunsafe
+pub(crate) fn append_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "Element appendHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "Element appendHTMLUnsafe",
+    )?;
+
+    // 2. Let target be the target for HTML insertion given this.
+    let target = target_for_html_insertion(this);
+
+    // 3. Filter and pre-insert HTML given target, null, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_pre_insert_html(
+        &target,
+        None,
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-prependhtmlunsafe
+pub(crate) fn prepend_html_unsafe(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<()> {
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with this's relevant global object, html, options, and "Element prependHTMLUnsafe".
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        relevant_global_object_of_node_document(this),
+        html,
+        options,
+        "Element prependHTMLUnsafe",
+    )?;
+
+    // 2. Let target be the target for HTML insertion given this.
+    let target = target_for_html_insertion(this);
+
+    // 3. Filter and pre-insert HTML given target, target's first child, compliantHTML, compliantOptions, and Unsafe.
+    filter_and_pre_insert_html(
+        &target,
+        tree_link(&target, TreeLink::FirstChild).as_ref(),
+        &compliant_html,
+        compliant_options.into(),
+        FragmentParserMode::Unsafe,
+    )
 }

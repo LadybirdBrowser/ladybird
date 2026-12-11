@@ -9,7 +9,14 @@
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::html::sanitizer::SetHTMLUnsafeOptions;
 use crate::html::sanitizer_configuration::SanitizerConfiguration;
+
+/// (SetHTMLUnsafeOptions or TrustedHTMLParserOptions), which the IDL of several interfaces names without a typedef.
+pub(crate) enum SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions {
+    SetHTMLUnsafeOptions(SetHTMLUnsafeOptions),
+    TrustedHTMLParserOptions(Ref<TrustedHTMLParserOptions>),
+}
 
 /// https://w3c.github.io/trusted-types/dist/spec/#trusted-html-parser-options
 #[derive(Trace)]

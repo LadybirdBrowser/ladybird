@@ -23,7 +23,6 @@
 #include <LibUnicode/CharacterTypes.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Node.h>
-#include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CountersSet.h>
@@ -98,7 +97,6 @@
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
@@ -151,7 +149,6 @@
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/Translation/DocumentTranslator.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/UIEvents/UIEvent.h>
@@ -2099,48 +2096,6 @@ WebIDL::ExceptionOr<Utf16String> Node::serialize_fragment(HTML::RequireWellForme
         return WebIDL::InvalidStateError::create("CDATA section data contains a CDATA section end delimiter"_utf16);
     }
     VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-beforehtml
-WebIDL::ExceptionOr<void> Node::before_html(Utf16String const& html, Bindings::SetHTMLOptions const& options)
-{
-    // 1. Let parent be the parent for HTML insertion given this.
-    auto parent = TRY(HTML::parent_for_html_insertion(*this));
-
-    // 2. If parent is null, then return.
-    if (!parent.has_value())
-        return {};
-
-    // 3. Filter and pre-insert HTML given parent, this, html, options, and Safe.
-    return HTML::filter_and_pre_insert_html(*parent, this, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-afterhtml
-WebIDL::ExceptionOr<void> Node::after_html(Utf16String const& html, Bindings::SetHTMLOptions const& options)
-{
-    // 1. Let parent be the parent for HTML insertion given this.
-    auto parent = TRY(HTML::parent_for_html_insertion(*this));
-
-    // 2. If parent is null, then return.
-    if (!parent.has_value())
-        return {};
-
-    // 3. Filter and pre-insert HTML given parent, this's next sibling, html, options, and Safe.
-    return HTML::filter_and_pre_insert_html(*parent, next_sibling(), html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-replacewithhtml
-WebIDL::ExceptionOr<void> Node::replace_with_html(Utf16String const& html, Bindings::SetHTMLOptions const& options)
-{
-    // 1. Let parent be the parent for HTML insertion given this.
-    auto parent = TRY(HTML::parent_for_html_insertion(*this));
-
-    // 2. If parent is null, then return.
-    if (!parent.has_value())
-        return {};
-
-    // 3. Filter and replace with HTML given parent, this, html, options, and Safe.
-    return HTML::filter_and_replace_with_html(*parent, *this, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
 }
 
 // https://dom.spec.whatwg.org/#locate-a-namespace
@@ -5143,71 +5098,5 @@ void forget_select_type_ahead(HTMLSelectElement const& select)
 }
 
 namespace Web::Bindings {
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-beforehtmlunsafe
-WebIDL::ExceptionOr<void> before_html_unsafe(DOM::Node& node, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    //    with this's relevant global object, html, options, and "Node beforeHTMLUnsafe".
-    auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_settings_object(node),
-        html,
-        options,
-        TrustedTypes::InjectionSink::Node_beforeHTMLUnsafe));
-
-    // 2. Let parent be the parent for HTML insertion given this.
-    auto parent = TRY(HTML::parent_for_html_insertion(node));
-
-    // 3. If parent is null, then return.
-    if (!parent.has_value())
-        return {};
-
-    // 4. Filter and pre-insert HTML given parent, this, compliantHTML, compliantOptions, and Unsafe.
-    return HTML::filter_and_pre_insert_html(*parent, node, compliant_html.utf16_view(), HTML::to_sanitizer_options(compliant_options), HTML::FragmentParserMode::Unsafe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-afterhtmlunsafe
-WebIDL::ExceptionOr<void> after_html_unsafe(DOM::Node& node, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    //    with this's relevant global object, html, options, and "Node afterHTMLUnsafe".
-    auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_settings_object(node),
-        html,
-        options,
-        TrustedTypes::InjectionSink::Node_afterHTMLUnsafe));
-
-    // 2. Let parent be the parent for HTML insertion given this.
-    auto parent = TRY(HTML::parent_for_html_insertion(node));
-
-    // 3. If parent is null, then return.
-    if (!parent.has_value())
-        return {};
-
-    // 4. Filter and pre-insert HTML given parent, this's next sibling, compliantHTML, compliantOptions, and Unsafe.
-    return HTML::filter_and_pre_insert_html(*parent, node.next_sibling(), compliant_html.utf16_view(), HTML::to_sanitizer_options(compliant_options), HTML::FragmentParserMode::Unsafe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-replacewithhtmlunsafe
-WebIDL::ExceptionOr<void> replace_with_html_unsafe(DOM::Node& node, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    //    with this's relevant global object, html, options, and "Node replaceWithHTMLUnsafe".
-    auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_settings_object(node),
-        html,
-        options,
-        TrustedTypes::InjectionSink::Node_replaceWithHTMLUnsafe));
-
-    // 2. Let parent be the parent for HTML insertion given this.
-    auto parent = TRY(HTML::parent_for_html_insertion(node));
-
-    // 3. If parent is null, then return.
-    if (!parent.has_value())
-        return {};
-
-    // 4. Filter and replace with HTML given parent, this, compliantHTML, compliantOptions, and Unsafe.
-    return HTML::filter_and_replace_with_html(*parent, node, compliant_html.utf16_view(), HTML::to_sanitizer_options(compliant_options), HTML::FragmentParserMode::Unsafe);
-}
 
 }

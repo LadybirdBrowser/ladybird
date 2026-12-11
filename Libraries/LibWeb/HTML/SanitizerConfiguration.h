@@ -19,7 +19,6 @@ namespace Web::Bindings {
 enum class SanitizerPresets : u8;
 struct SanitizerConfig;
 struct SetHTMLOptions;
-struct SetHTMLUnsafeOptions;
 struct ParseHTMLUnsafeOptions;
 
 }
@@ -68,7 +67,7 @@ enum class SanitizerSafety : u8 {
     Safe,
 };
 
-using SanitizerOptions = Variant<Bindings::SetHTMLOptions const*, Bindings::SetHTMLUnsafeOptions const*, Bindings::ParseHTMLUnsafeOptions const*, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>>;
+using SanitizerOptions = Variant<Bindings::SetHTMLOptions const*, Bindings::ParseHTMLUnsafeOptions const*, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>>;
 
 WEB_API WebIDL::ExceptionOr<Optional<SanitizerConfiguration>> get_a_sanitizer_config_from_options(SanitizerOptions const&, SanitizerSafety);
 

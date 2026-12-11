@@ -36,8 +36,10 @@ use crate::html::window_or_worker_global_scope::trusted_types;
 use crate::trusted_types::require_trusted_types_for_directive::{
     does_sink_require_trusted_types, should_sink_type_mismatch_violation_be_blocked_by_content_security_policy,
 };
-use crate::trusted_types::trusted_html::TrustedHTML;
-use crate::trusted_types::trusted_html_parser_options::TrustedHTMLParserOptions;
+use crate::trusted_types::trusted_html::{TrustedHTML, TrustedHTMLOrDOMString};
+use crate::trusted_types::trusted_html_parser_options::{
+    SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions, TrustedHTMLParserOptions,
+};
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_script_url::TrustedScriptURL;
 use crate::trusted_types::trusted_type_policy_factory::{
@@ -622,6 +624,58 @@ pub(crate) fn get_trusted_type_compliant_parser_options(
         sanitizer_config,
         run_scripts,
     )))
+}
+
+// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input
+// NB: Every caller passes "html" as documentType and true as optionsFromAuthor.
+pub(crate) fn get_trusted_type_compliant_input(
+    vm: &Vm,
+    global: Gc<Object>,
+    input: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+    sink: &str,
+) -> WebIdlResult<(Utf16String, SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions)> {
+    let sink = Utf16String::from_utf8(sink);
+
+    // 1. Let compliantOptions be options.
+    let mut compliant_options = options;
+
+    // 2. If documentType is "html":
+    //    1. Set compliantOptions to the result of calling get trusted type compliant parser options, passing global,
+    //       options, false, sink, and optionsFromAuthor.
+    //    NOTE: Sinks that construct options themselves, rather than taking them from the author, pass false for
+    //          optionsFromAuthor. For example, createContextualFragment() sets runScripts to true.
+    if let SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::SetHTMLUnsafeOptions(dictionary) = &compliant_options
+        && let Some(trusted_options) =
+            get_trusted_type_compliant_parser_options(vm, global, dictionary, false, &sink, true)?
+    {
+        compliant_options = SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(trusted_options);
+    }
+
+    //    2. If compliantOptions is an instance of TrustedHTMLParserOptions, return (stringified input,
+    //       compliantOptions).
+    let input = TrustedTypeOrString::from(input);
+    if matches!(
+        compliant_options,
+        SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(_)
+    ) {
+        return Ok((input.stringified(), compliant_options));
+    }
+
+    // 3. Let compliantHTML be the result of calling get trusted type compliant string, passing TrustedHTML, global,
+    //    input, sink, and "script".
+    // 4. If the algorithm threw an error, rethrow the error.
+    let compliant_html = get_trusted_type_compliant_string(
+        vm,
+        TrustedTypeName::TrustedHTML,
+        global,
+        &input,
+        &sink,
+        &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
+    )?;
+
+    // 5. Return (compliantHTML, compliantOptions).
+    Ok((compliant_html, compliant_options))
 }
 
 // https://w3c.github.io/trusted-types/dist/spec/#process-value-with-a-default-policy-algorithm

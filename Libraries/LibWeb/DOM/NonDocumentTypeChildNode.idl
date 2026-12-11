@@ -6,10 +6,10 @@ interface mixin NonDocumentTypeChildNode {
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsing-and-serialization
 partial interface mixin NonDocumentTypeChildNode {
-    [CEReactions] undefined beforeHTML(DOMString html, optional SetHTMLOptions options = {});
-    [CEReactions] undefined afterHTML(DOMString html, optional SetHTMLOptions options = {});
-    [CEReactions] undefined replaceWithHTML(DOMString html, optional SetHTMLOptions options = {});
-    [CEReactions, ImplementedInBindings] undefined beforeHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-    [CEReactions, ImplementedInBindings] undefined afterHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-    [CEReactions, ImplementedInBindings] undefined replaceWithHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+    [CEReactions, ImplementedIn=Rust] undefined beforeHTML(DOMString html, optional SetHTMLOptions options = {});
+    [CEReactions, ImplementedIn=Rust] undefined afterHTML(DOMString html, optional SetHTMLOptions options = {});
+    [CEReactions, ImplementedIn=Rust] undefined replaceWithHTML(DOMString html, optional SetHTMLOptions options = {});
+    [CEReactions, ImplementedIn=Rust] undefined beforeHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+    [CEReactions, ImplementedIn=Rust] undefined afterHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+    [CEReactions, ImplementedIn=Rust] undefined replaceWithHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
 };

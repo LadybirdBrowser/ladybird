@@ -9,7 +9,10 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings as dom_bindings;
 
-pub(crate) use super::node::{after, before, next_element_sibling, previous_element_sibling, remove, replace_with};
+pub(crate) use super::node::{
+    after, after_html, after_html_unsafe, before, before_html, before_html_unsafe, next_element_sibling,
+    previous_element_sibling, remove, replace_with, replace_with_html, replace_with_html_unsafe,
+};
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::world::BrandedCallContext;
