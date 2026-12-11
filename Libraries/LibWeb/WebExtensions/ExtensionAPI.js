@@ -235,9 +235,20 @@
         };
     }
 
-    const onBeforeRequest = makeWebRequestEvent("onBeforeRequest");
-    const onBeforeSendHeaders = makeWebRequestEvent("onBeforeSendHeaders");
-    const onHeadersReceived = makeWebRequestEvent("onHeadersReceived");
+    const webRequestEventNames = [
+        "onBeforeRequest",
+        "onBeforeSendHeaders",
+        "onSendHeaders",
+        "onHeadersReceived",
+        "onAuthRequired",
+        "onResponseStarted",
+        "onBeforeRedirect",
+        "onCompleted",
+        "onErrorOccurred",
+    ];
+    const webRequestEvents = {};
+    for (let i = 0; i < webRequestEventNames.length; ++i)
+        webRequestEvents[webRequestEventNames[i]] = makeWebRequestEvent(webRequestEventNames[i]);
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation
     // The Hub keeps the URL filters of each listener, and sends the event of a navigation with the IDs of the listeners
@@ -1200,12 +1211,16 @@
             const resourceTypes = {};
             const types = bootstrap.webRequest.resourceTypes;
             for (let i = 0; i < types.length; ++i) resourceTypes[call(StringPrototypeToUpperCase, types[i])] = types[i];
-            api.webRequest = {
-                onBeforeRequest: onBeforeRequest,
-                onBeforeSendHeaders: onBeforeSendHeaders,
-                onHeadersReceived: onHeadersReceived,
+            const webRequest = {
+                // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/handlerBehaviorChanged
+                // NB: Nothing caches what listeners decided, so there is nothing to flush.
+                handlerBehaviorChanged: stubFunction(takesCallbacks, () => undefined),
+                MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
                 ResourceType: ObjectFreeze(resourceTypes),
             };
+            for (let i = 0; i < webRequestEventNames.length; ++i)
+                webRequest[webRequestEventNames[i]] = webRequestEvents[webRequestEventNames[i]];
+            api.webRequest = webRequest;
         }
         return api;
     }

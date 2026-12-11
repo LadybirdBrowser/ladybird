@@ -387,7 +387,7 @@ void RequestServerManager::web_request_interception_changed()
 {
     for (auto& instance : m_instances) {
         auto events = ExtensionWebRequests::observed_events(instance->session().is_private());
-        instance->control_client().async_set_web_request_interception(events.before_request, events.before_send_headers, events.headers_received);
+        instance->control_client().async_set_web_request_interception(events.before_request, events.before_send_headers, events.headers_received, events.finished);
     }
 }
 

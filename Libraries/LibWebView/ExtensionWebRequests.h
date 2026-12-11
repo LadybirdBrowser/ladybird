@@ -9,6 +9,7 @@
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
+#include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestControlClient.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Extension.h>
@@ -28,6 +29,7 @@ struct ObservedEvents {
     bool before_request { false };
     bool before_send_headers { false };
     bool headers_received { false };
+    bool finished { false };
 
     bool operator==(ObservedEvents const&) const = default;
 };
@@ -49,6 +51,9 @@ void will_send_headers(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Requ
 // The headers of the response to the request, with the ID that the Hub gave it if it saw it before, arrived, and the
 // response waits for the decision.
 void headers_received(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+
+// The request, with the ID that the Hub gave it if it saw it before, finished, or failed with the error.
+void request_did_finish(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Optional<Requests::NetworkError>);
 
 // The documents of the page answer none of the events they got.
 void page_did_close(WebContentPage&);

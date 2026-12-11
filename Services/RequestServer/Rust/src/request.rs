@@ -384,6 +384,9 @@ pub struct Request {
     web_request_state: WebRequestState,
     /// What the UI process names the request with for the webRequest listeners of extensions, or 0.
     web_request_extension_id: u64,
+    /// Whether the UI process learned how the request finished, or reports it itself, as for a request that a listener
+    /// canceled.
+    web_request_finish_reported: bool,
     web_request_send_headers_state: WebRequestState,
     web_request_headers_state: WebRequestHeadersState,
     // NB: A webRequest listener changes what goes out on the wire and what the client sees, never what RequestServer
@@ -538,6 +541,7 @@ pub struct WebRequestInterception {
     pub before_request: bool,
     pub before_send_headers: bool,
     pub headers_received: bool,
+    pub finished: bool,
 }
 
 /// What a client tells of a request that the webRequest listeners of extensions may see.
@@ -917,6 +921,7 @@ impl Request {
                 web_request: parameters.web_request,
                 web_request_state: WebRequestState::NotAsked,
                 web_request_extension_id: 0,
+                web_request_finish_reported: false,
                 web_request_send_headers_state: WebRequestState::NotAsked,
                 web_request_headers_state: WebRequestHeadersState::NotAsked,
                 web_request_sent_headers: None,
@@ -2641,6 +2646,8 @@ impl Request {
             self.web_request_state = WebRequestState::Decided;
             self.note_extension_request_id(decision.extension_request_id);
             if decision.cancel {
+                // NB: The UI process reports a request that a listener canceled itself.
+                self.web_request_finish_reported = true;
                 self.fail_with(Requests_NetworkError::Unknown);
             } else if let Some(redirect_url) = decision.redirect_url {
                 self.web_request_redirect = Some(redirect_url.serialized.0);
@@ -2657,6 +2664,8 @@ impl Request {
             self.web_request_send_headers_state = WebRequestState::Decided;
             self.note_extension_request_id(decision.extension_request_id);
             if decision.cancel {
+                // NB: The UI process reports a request that a listener canceled itself.
+                self.web_request_finish_reported = true;
                 self.fail_with(Requests_NetworkError::Unknown);
             } else {
                 self.web_request_sent_headers = decision
@@ -2687,6 +2696,7 @@ impl Request {
             self.invalidate_disk_cache_after_unsafe_request();
         }
         if decision.cancel {
+            self.web_request_finish_reported = true;
             self.free_curl_structs();
             self.fail_with(Requests_NetworkError::Unknown);
             return true;
@@ -2757,6 +2767,37 @@ impl Request {
             .wait_for_web_request_decision(web_request_id, self.client.id, self.request_id);
         self.web_request_headers_state = WebRequestHeadersState::Waiting(web_request_id, continuation);
         true
+    }
+
+    /// Tells the UI process, once, that a request that the webRequest listeners of extensions may see finished.
+    fn report_web_request_finished(&mut self, network_error: Option<Requests_NetworkError>) {
+        if std::mem::replace(&mut self.web_request_finish_reported, true)
+            || self.kind != RequestType::Fetch
+            || !self.server.web_request_interception().finished
+        {
+            return;
+        }
+        let Some(hints) = &self.web_request else {
+            return;
+        };
+        let status_code = match (self.status_code, network_error) {
+            (Some(status_code), _) => status_code,
+            (None, None) => self.acquire_status_code(),
+            (None, Some(_)) => 0,
+        };
+        self.server
+            .post_to_control(request_server_control_client::messages::WebRequestFinished {
+                client_id: self.client.id,
+                page_id: self.performance_origin.map(|(_, page_id)| page_id),
+                extension_request_id: self.web_request_extension_id,
+                url: self.wire_url.clone(),
+                method: ByteString(self.method.clone()),
+                resource_type: ByteString(hints.resource_type.clone()),
+                document_url: hints.document_url.clone(),
+                status_code,
+                response_headers: to_wire_headers(self.client_response_headers()),
+                network_error,
+            });
     }
 
     // NB: A listener redirects a request as if the server answered with a redirect, which the client follows as it
@@ -3373,6 +3414,7 @@ impl Request {
                 self.transition_to_state(State::Error);
                 return;
             }
+            self.report_web_request_finished(None);
 
             let timing_info = self.acquire_timing_info();
             self.timing_info = Some(timing_info);
@@ -3446,6 +3488,7 @@ impl Request {
         if matches!(self.web_request_headers_state, WebRequestHeadersState::Waiting(..)) {
             self.web_request_headers_state = WebRequestHeadersState::Decided;
         }
+        self.report_web_request_finished(Some(self.network_error.unwrap_or(Requests_NetworkError::Unknown)));
         // A transfer lease can keep this request alive long after it has failed.
         self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
         self.response_body_state = ResponseBodyState::Failed;

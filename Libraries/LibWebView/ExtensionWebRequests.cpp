@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <LibCore/Timer.h>
 #include <LibURL/ExtensionScheme.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -99,7 +101,13 @@ void listeners_may_have_changed()
     for (auto const& extension : Application::extension_registry().extensions()) {
         listened_events.before_request |= extension->has_web_request_listeners("onBeforeRequest"sv);
         listened_events.before_send_headers |= extension->has_web_request_listeners("onBeforeSendHeaders"sv);
+        // NB: The events that listeners only see go out once RequestServer asks about the stage they come after.
+        listened_events.before_send_headers |= extension->has_web_request_listeners("onSendHeaders"sv);
         listened_events.headers_received |= extension->has_web_request_listeners("onHeadersReceived"sv);
+        for (auto event_name : { "onAuthRequired"sv, "onResponseStarted"sv })
+            listened_events.headers_received |= extension->has_web_request_listeners(event_name);
+        for (auto event_name : { "onBeforeRedirect"sv, "onCompleted"sv, "onErrorOccurred"sv })
+            listened_events.finished |= extension->has_web_request_listeners(event_name);
     }
     if (exchange(s_listened_events, listened_events) == listened_events)
         return;
@@ -193,14 +201,91 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
     pending_events().set(token, move(pending));
 }
 
+// Sends an event that listeners only see to the webRequest listeners of each extension that it matches.
+static void notify(StringView event_name, ExtensionWebRequest const& request)
+{
+    dispatch(event_name, request, [](Decision) { });
+}
+
+// INTEROP: Extensions read the errors of requests as Chromium names them.
+static StringView error_name(Requests::NetworkError network_error)
+{
+    switch (network_error) {
+    case Requests::NetworkError::UnableToResolveProxy:
+        return "net::ERR_PROXY_CONNECTION_FAILED"sv;
+    case Requests::NetworkError::UnableToResolveHost:
+        return "net::ERR_NAME_NOT_RESOLVED"sv;
+    case Requests::NetworkError::UnableToConnect:
+        return "net::ERR_CONNECTION_FAILED"sv;
+    case Requests::NetworkError::TimeoutReached:
+        return "net::ERR_TIMED_OUT"sv;
+    case Requests::NetworkError::TooManyRedirects:
+        return "net::ERR_TOO_MANY_REDIRECTS"sv;
+    case Requests::NetworkError::SSLHandshakeFailed:
+        return "net::ERR_SSL_PROTOCOL_ERROR"sv;
+    case Requests::NetworkError::SSLSelfSignedCertificate:
+    case Requests::NetworkError::SSLCertificateUnknownIssuer:
+    case Requests::NetworkError::SSLRootCertificatesUnavailable:
+        return "net::ERR_CERT_AUTHORITY_INVALID"sv;
+    case Requests::NetworkError::SSLCertificateExpired:
+    case Requests::NetworkError::SSLCertificateNotYetValid:
+        return "net::ERR_CERT_DATE_INVALID"sv;
+    case Requests::NetworkError::SSLCertificateNameMismatch:
+        return "net::ERR_CERT_COMMON_NAME_INVALID"sv;
+    case Requests::NetworkError::SSLVerificationFailed:
+    case Requests::NetworkError::SSLCertificateInvalid:
+        return "net::ERR_CERT_INVALID"sv;
+    case Requests::NetworkError::MalformedUrl:
+        return "net::ERR_INVALID_URL"sv;
+    case Requests::NetworkError::IncompleteContent:
+        return "net::ERR_CONTENT_LENGTH_MISMATCH"sv;
+    case Requests::NetworkError::InvalidContentEncoding:
+        return "net::ERR_CONTENT_DECODING_FAILED"sv;
+    case Requests::NetworkError::CacheReadFailed:
+        return "net::ERR_CACHE_READ_FAILURE"sv;
+    case Requests::NetworkError::RequestServerDied:
+    case Requests::NetworkError::Unknown:
+        return "net::ERR_FAILED"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onErrorOccurred
+// NB: RequestServer does not report a request that a listener canceled, which fails here instead.
+static void did_cancel(ExtensionWebRequest request)
+{
+    request.error = "net::ERR_BLOCKED_BY_CLIENT"sv;
+    notify("onErrorOccurred"sv, request);
+}
+
+// The URL that the response redirects to, if it is a redirect.
+static Optional<URL::URL> redirect_url_of(ExtensionWebRequest const& request)
+{
+    // https://fetch.spec.whatwg.org/#redirect-status
+    static constexpr Array redirect_statuses { 301u, 302u, 303u, 307u, 308u };
+    if (!request.status_code.has_value() || !redirect_statuses.contains_slow(*request.status_code))
+        return {};
+    for (auto const& header : request.response_headers) {
+        if (header.name.equals_ignoring_ascii_case("Location"sv))
+            return URL::Parser::basic_parse(header.value, request.url);
+    }
+    return {};
+}
+
 // Sends the event of the request, which RequestServer asks about, and gives RequestServer the decision, with the ID that
 // extensions name the request with in each of its events. The Hub gives the request that ID when it first sees it.
-static void dispatch_for_request_server(StringView event_name, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+// The events that listeners only see follow once the decision is known: a request that a listener cancels fails here, as
+// RequestServer does not report it, and the callback sends the others.
+static void dispatch_for_request_server(StringView event_name, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request, Function<void(ExtensionWebRequest&, Decision const&)> notify_after_decision = {})
 {
     if (request.id == 0)
         request.id = Extension::allocate_event_token();
-    dispatch(event_name, request, [id = request.id, decide_request = move(decide_request)](Decision decision) mutable {
-        decision.extension_request_id = id;
+    dispatch(event_name, request, [request, decide_request = move(decide_request), notify_after_decision = move(notify_after_decision)](Decision decision) mutable {
+        decision.extension_request_id = request.id;
+        if (decision.cancel)
+            did_cancel(request);
+        else if (notify_after_decision)
+            notify_after_decision(request, decision);
         decide_request(move(decision));
     });
 }
@@ -217,23 +302,61 @@ void will_start_request(RefPtr<BrowsingSession> const& session, ExtensionWebRequ
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeSendHeaders
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onSendHeaders
 void will_send_headers(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
 {
     if (!session || !observed_events(session->is_private()).before_send_headers) {
         decide_request({});
         return;
     }
-    dispatch_for_request_server("onBeforeSendHeaders"sv, move(request), move(decide_request));
+    dispatch_for_request_server("onBeforeSendHeaders"sv, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
+        if (decision.headers.has_value())
+            request.request_headers = *decision.headers;
+        notify("onSendHeaders"sv, request);
+    });
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onHeadersReceived
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onAuthRequired
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onResponseStarted
 void headers_received(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
 {
     if (!session || !observed_events(session->is_private()).headers_received) {
         decide_request({});
         return;
     }
-    dispatch_for_request_server("onHeadersReceived"sv, move(request), move(decide_request));
+    dispatch_for_request_server("onHeadersReceived"sv, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
+        if (decision.redirect_url.has_value())
+            return;
+        if (decision.headers.has_value())
+            request.response_headers = *decision.headers;
+        // FIXME: Let a blocking listener of onAuthRequired answer the authentication, with its own design: which requests,
+        //        which permission, and the credentials never visible to the process of the page. Until then the response
+        //        goes on to the page as it is.
+        if (request.status_code == 401u || request.status_code == 407u)
+            notify("onAuthRequired"sv, request);
+        if (!redirect_url_of(request).has_value())
+            notify("onResponseStarted"sv, request);
+    });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRedirect
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onCompleted
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onErrorOccurred
+void request_did_finish(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Optional<Requests::NetworkError> network_error)
+{
+    if (!session || !observed_events(session->is_private()).finished)
+        return;
+    if (request.id == 0)
+        request.id = Extension::allocate_event_token();
+    if (network_error.has_value()) {
+        request.error = error_name(*network_error);
+        notify("onErrorOccurred"sv, request);
+        return;
+    }
+    // NB: The client follows a redirect, of the server or of a listener, as a new request.
+    request.redirect_url = redirect_url_of(request);
+    notify(request.redirect_url.has_value() ? "onBeforeRedirect"sv : "onCompleted"sv, request);
 }
 
 void page_did_close(WebContentPage& page)

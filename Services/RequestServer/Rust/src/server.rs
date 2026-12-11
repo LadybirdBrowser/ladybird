@@ -726,6 +726,7 @@ impl Server {
                     before_request: message.before_request,
                     before_send_headers: message.before_send_headers,
                     headers_received: message.headers_received,
+                    finished: message.finished,
                 });
             }
             Message::DecidedWebRequest(decided) => {
