@@ -3592,8 +3592,9 @@ impl Request {
             self.web_request_headers_state = WebRequestHeadersState::Decided;
         }
         self.report_web_request_finished(Some(self.network_error.unwrap_or(Requests_NetworkError::Unknown)));
-        // A transfer lease can keep this request alive long after it has failed.
+        // A transfer lease can keep this request alive long after it has failed, so it lets go of its cache entries.
         self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+        self.set_cache_entry_reader(None);
         self.response_body_state = ResponseBodyState::Failed;
         self.finish_response_body_prefix_reads();
 
