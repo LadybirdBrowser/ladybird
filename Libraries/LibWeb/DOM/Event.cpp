@@ -104,6 +104,9 @@ Event::Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp
     static_assert(offsetof(Event, m_event_core) == RustFFI::EVENT_CORE_OFFSET);
     static_assert(offsetof(Event, m_type) == RustFFI::EVENT_TYPE_OFFSET);
     static_assert(offsetof(Event, m_time_stamp) == RustFFI::EVENT_TIME_STAMP_OFFSET);
+    static_assert(offsetof(Event, m_touch_target_list) == RustFFI::EVENT_TOUCH_TARGET_LIST_OFFSET);
+    // NB: That size leaves the list no inline capacity, and the layout of its size, capacity and buffer.
+    static_assert(sizeof(TouchTargetList) == 3 * sizeof(void*));
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.

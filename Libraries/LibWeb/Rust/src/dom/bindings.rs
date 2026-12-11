@@ -518,6 +518,32 @@ pub unsafe fn prepare_to_dispatch_event_for_bindings(event: &EventCell) -> Resul
     Ok(())
 }
 
+/// Dispatches `event`, which prepare_to_dispatch_event_for_bindings() made not trusted, to `target`, for
+/// dispatchEvent(), and returns false if the event's canceled flag is set, and true otherwise. `is_mouse_event` tells
+/// whether the event is a MouseEvent object.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+///
+/// # Safety
+///
+/// The event and the target must be live, which the caller keeps them for as long as the call takes, and the call must
+/// be made on the main thread.
+pub unsafe fn dispatch_untrusted_event(
+    event: &EventCell,
+    target: &EventTargetCell,
+    is_mouse_event: impl FnOnce() -> bool,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The event and the target are live.
+    let (event, target) = unsafe {
+        (
+            EventRef::from_cell(event, &main_thread),
+            EventTargetRef::from_cell(target, &main_thread),
+        )
+    };
+    super::dispatch::dispatch_untrusted_event(&mut main_thread, event, target, is_mouse_event)
+}
+
 /// https://w3c.github.io/uievents/#dom-uievent-detail
 ///
 /// # Safety
