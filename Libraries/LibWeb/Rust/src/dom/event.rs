@@ -25,6 +25,9 @@ use crate::stage::MainThread;
 
 /// Where DOM::Event embeds its core, in bytes from the start of the event's cell, which Event.cpp asserts.
 pub const EVENT_CORE_OFFSET: usize = 32;
+/// Where DOM::Event keeps the AK::Utf16FlyString of its type attribute value, in bytes from the start of the event's cell,
+/// which Event.cpp asserts.
+pub const EVENT_TYPE_OFFSET: usize = 24;
 /// Where DOM::Event keeps the GC::Member that names its target, in bytes from the start of the event's cell.
 pub const EVENT_TARGET_MEMBER_OFFSET: usize = EVENT_CORE_OFFSET + offset_of!(EventCore, target);
 
@@ -506,6 +509,15 @@ impl EventRef {
     pub(crate) fn target_node(self) -> Option<NodeRef> {
         // SAFETY: The event is alive, which keeps its target alive.
         unsafe { self.core().target() }.and_then(|target| target.as_node())
+    }
+
+    /// The raw word of the interned string of the event's type attribute value, which the event holds a reference to
+    /// until its type changes.
+    #[inline(always)]
+    pub(crate) fn type_raw(self) -> usize {
+        // SAFETY: Every event keeps its type EVENT_TYPE_OFFSET bytes into its cell, which Event.cpp asserts, and the
+        //         event is alive for as long as the reference is held.
+        unsafe { *self.cell.as_ptr().cast::<u8>().add(EVENT_TYPE_OFFSET).cast::<usize>() }
     }
 
     /// The event's core, read for as long as the reference is borrowed, during which nothing may call into C++.

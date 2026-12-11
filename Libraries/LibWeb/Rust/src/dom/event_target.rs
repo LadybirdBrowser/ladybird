@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 use libgc_api::Trace;
 use libgc_api::member::write_barrier;
 
+use super::event_handlers::EventHandlerMaps;
 use super::event_listeners::EventListenerList;
 use super::node::NodeCell;
 use super::node::compress;
@@ -33,35 +34,103 @@ use crate::stage::MainThread;
 #[repr(transparent)]
 pub struct EventTargetMember(Cell<u32>);
 
-/// A field that holds the pointer to a DOM::EventTarget::Data, laid out as C++'s OwnPtr of it, which C++ allocates and
-/// frees. The data starts with the target's event listener list, which is all Rust reads of it.
+/// A field that holds the pointer to the target's EventTargetData, which Rust allocates as the target first needs it,
+/// and frees as C++ destroys the target.
 #[repr(transparent)]
-pub struct EventTargetDataField(UnsafeCell<*const EventListenerList>);
+pub struct EventTargetDataField(UnsafeCell<*mut EventTargetData>);
+
+/// The data of an event target that ever needed it: its event listener list and its event handler maps, which C++
+/// sees as an opaque type.
+pub struct EventTargetData {
+    pub(super) listener_list: EventListenerList,
+    pub(super) event_handlers: EventHandlerMaps,
+}
 
 super::trace::member_fields!(EventTargetMember);
 
-// SAFETY: Traces the target's event listener list. C++ visits the rest of the data.
+// SAFETY: Traces the target's event listener list and its event handlers.
 unsafe impl Trace for EventTargetDataField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
-        // SAFETY: The field is that of a live event target, and C++ does not change it while its edges are visited.
-        if let Some(list) = unsafe { self.listener_list() } {
-            list.trace(visitor);
+        // SAFETY: The field is that of a live event target, whose data does not change while its edges are visited.
+        if let Some(data) = unsafe { self.data() } {
+            data.listener_list.trace(visitor);
+            data.event_handlers.trace(visitor);
         }
     }
 }
 
 impl EventTargetDataField {
+    /// The target's data, if it ever needed it.
+    ///
+    /// # Safety
+    ///
+    /// The field must be that of a live event target.
+    #[inline(always)]
+    pub(super) unsafe fn data(&self) -> Option<&EventTargetData> {
+        // SAFETY: Guaranteed by the caller. Only Rust allocates and frees the data, which lives as long as the target.
+        unsafe { (*self.0.get()).as_ref() }
+    }
+
     /// The target's event listener list, if it ever needed one.
     ///
     /// # Safety
     ///
-    /// The field must be that of a live event target, which C++ does not give new data while the list is borrowed.
+    /// The field must be that of a live event target.
     #[inline(always)]
     pub(super) unsafe fn listener_list(&self) -> Option<&EventListenerList> {
-        // SAFETY: Guaranteed by the caller. The data starts with the list.
-        unsafe { (*self.0.get()).as_ref() }
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.data() }.map(|data| &data.listener_list)
     }
+
+    /// The target's data, which this allocates if the target never needed it before.
+    ///
+    /// # Safety
+    ///
+    /// The field must be that of a live event target, used on the main thread.
+    pub(super) unsafe fn ensure(&self) -> &EventTargetData {
+        // SAFETY: Guaranteed by the caller.
+        unsafe {
+            if (*self.0.get()).is_null() {
+                *self.0.get() = Box::into_raw(Box::new(EventTargetData {
+                    listener_list: EventListenerList::new(),
+                    event_handlers: EventHandlerMaps::default(),
+                }));
+            }
+            &**self.0.get()
+        }
+    }
+}
+
+/// Frees the data of an event target that C++ is destroying.
+///
+/// # Safety
+///
+/// `data` must be the data of a target that is being destroyed, or null, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_event_target_data_destroy(data: *mut EventTargetData) {
+    if data.is_null() {
+        return;
+    }
+    // SAFETY: Guaranteed by the caller; Rust allocated the data as a Box.
+    let data = unsafe { Box::from_raw(data) };
+    data.listener_list.free();
+}
+
+/// The size of the memory outside the heap that the data of an event target holds, or 0 for null.
+///
+/// # Safety
+///
+/// `data` must be the data of a live target, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_event_target_data_external_memory_size(data: *const EventTargetData) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let Some(data) = (unsafe { data.as_ref() }) else {
+        return 0;
+    };
+    size_of::<EventTargetData>()
+        + data.listener_list.external_memory_size()
+        + data.event_handlers.external_memory_size()
 }
 
 // The flags of an event target's core, a bit each in its flags byte, which C++ sets as it constructs the target, from
@@ -313,17 +382,17 @@ impl EventTargetCore {
 }
 
 impl EventTargetDataField {
-    /// The field of a target that has never needed its data, which holds a null OwnPtr.
+    /// The field of a target that has never needed its data.
     #[inline(always)]
     pub(super) fn null() -> Self {
-        Self(UnsafeCell::new(core::ptr::null()))
+        Self(UnsafeCell::new(core::ptr::null_mut()))
     }
 
     /// Whether the target has never needed its data.
     ///
     /// # Safety
     ///
-    /// The field must be that of a live event target, which C++ does not give data during the call.
+    /// The field must be that of a live event target.
     #[inline(always)]
     pub(super) unsafe fn is_null(&self) -> bool {
         // SAFETY: Guaranteed by the caller.

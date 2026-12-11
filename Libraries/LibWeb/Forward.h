@@ -636,7 +636,6 @@ class DOMStringList;
 class DOMStringMap;
 class DragDataStore;
 class ElementInternals;
-class EventHandler;
 class EventLoop;
 class External;
 class FormAssociatedElement;

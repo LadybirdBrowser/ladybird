@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{MarkedVec, Value};
+use libjs_rust::api::{MarkedVec, Value, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_event_target::DomEventTarget;
@@ -24,6 +24,15 @@ pub(crate) use crate::html::window_or_worker_global_scope::{cancel_animation_fra
 unsafe extern "C" {
     fn web_html_dedicated_worker_global_scope_internal_port(global_scope: *mut c_void) -> *mut c_void;
     fn web_html_worker_global_scope_close(global_scope: *mut c_void, is_dedicated: bool);
+}
+
+/// Enables the port message queue of the inside port of `global_scope`, a DedicatedWorkerGlobalScope, as its onmessage
+/// setter does.
+pub(crate) fn enable_internal_port(vm: &Vm, global_scope: *mut c_void) {
+    // SAFETY: The global scope is live, and LibWeb returns its live inside port.
+    let port: Ref<MessagePort> =
+        unsafe { cell_from_abi(web_html_dedicated_worker_global_scope_internal_port(global_scope)) };
+    MessagePort::enable(port, vm);
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-name

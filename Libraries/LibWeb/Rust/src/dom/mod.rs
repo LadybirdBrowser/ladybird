@@ -25,6 +25,7 @@ pub mod element_kind_facts;
 pub mod element_objects;
 pub mod element_steps;
 pub mod event;
+pub mod event_handlers;
 pub mod event_listeners;
 pub mod event_target;
 pub mod fullscreen;
