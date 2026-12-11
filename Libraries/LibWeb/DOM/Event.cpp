@@ -103,6 +103,7 @@ Event::Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp
     // NB: libweb_rust finds the core of an event at this offset into the event's cell.
     static_assert(offsetof(Event, m_event_core) == RustFFI::EVENT_CORE_OFFSET);
     static_assert(offsetof(Event, m_type) == RustFFI::EVENT_TYPE_OFFSET);
+    static_assert(offsetof(Event, m_time_stamp) == RustFFI::EVENT_TIME_STAMP_OFFSET);
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
@@ -187,57 +188,14 @@ void Event::init_event(Utf16FlyString const& type, bool bubbles, bool cancelable
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event.rs.
 namespace Web::DOM {
 
-enum class EventSteps : u8 {
-    StopPropagation,
-    StopImmediatePropagation,
-    PreventDefault,
-    SetCancelBubble,
-    SetReturnValue,
-};
-
 enum class EventWindowValue : u8 {
     TargetOrComposedPath,
     CurrentTarget,
 };
 
 extern "C" {
-FlatPtr web_dom_event_type(Event*);
-double web_dom_event_time_stamp(Event*);
-void web_dom_event_steps(Event*, EventSteps, bool value);
 HTML::WindowProxy* web_dom_event_window_proxy(EventTarget&, EventWindowValue);
 void web_dom_event_init_event(Event*, FlatPtr type, bool bubbles, bool cancelable);
-}
-
-FlatPtr web_dom_event_type(Event* event)
-{
-    return event->type().to_raw_leaked();
-}
-
-double web_dom_event_time_stamp(Event* event)
-{
-    return event->time_stamp();
-}
-
-void web_dom_event_steps(Event* event, EventSteps which, bool value)
-{
-    switch (which) {
-    case EventSteps::StopPropagation:
-        event->stop_propagation();
-        return;
-    case EventSteps::StopImmediatePropagation:
-        event->stop_immediate_propagation();
-        return;
-    case EventSteps::PreventDefault:
-        event->prevent_default();
-        return;
-    case EventSteps::SetCancelBubble:
-        event->set_cancel_bubble(value);
-        return;
-    case EventSteps::SetReturnValue:
-        event->set_return_value(value);
-        return;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 // NB: The WindowProxy that the bindings convert a Window to for an event, which they map into the world of the realm of
