@@ -9,16 +9,10 @@ use ak::error::ErrorOr;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::decoder_error::DecoderErrorOr;
-use libmedia_rust::video_decoder_registry::VideoDecoderRegistration;
-use libmediadecoders_rust::ffi::{
-    CppDecoderError, CppVideoDecoderRegistration, FfiError, decoder_result_from_ffi, result_from_ffi,
-    video_decoder_registrations,
-};
+use libmediadecoders_rust::ffi::{CppDecoderError, FfiError, decoder_result_from_ffi, result_from_ffi};
 use std::ptr::NonNull;
-use std::sync::OnceLock;
 
-// The sets of LibMediaCodecs/DecoderRegistrationsFFI.h that the MediaServer installs, and the functions of
-// LibMediaCodecs/FFmpeg/FFmpegAudioConverterFFI.h.
+// The functions of LibMediaCodecs/FFmpeg/FFmpegAudioConverterFFI.h.
 
 #[repr(C)]
 struct CppFFmpegAudioConverter {
@@ -26,8 +20,6 @@ struct CppFFmpegAudioConverter {
 }
 
 unsafe extern "C" {
-    fn ladybird_media_platform_software_video_decoders() -> ak::Span<'static, CppVideoDecoderRegistration>;
-
     fn ladybird_media_ffmpeg_audio_converter_create(converter: *mut *mut CppFFmpegAudioConverter) -> FfiError;
     fn ladybird_media_ffmpeg_audio_converter_destroy(converter: *mut CppFFmpegAudioConverter);
     fn ladybird_media_ffmpeg_audio_converter_set_output_sample_specification(
@@ -44,13 +36,6 @@ unsafe extern "C" {
     ) -> *mut CppDecoderError;
     fn ladybird_media_ffmpeg_audio_converter_signal_end_of_stream(converter: *mut CppFFmpegAudioConverter);
     fn ladybird_media_ffmpeg_audio_converter_flush(converter: *mut CppFFmpegAudioConverter);
-}
-
-pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration] {
-    static REGISTRATIONS: OnceLock<Vec<VideoDecoderRegistration>> = OnceLock::new();
-    // SAFETY: The function takes nothing, and the set that it returns lives as long as the process.
-    REGISTRATIONS
-        .get_or_init(|| video_decoder_registrations(unsafe { ladybird_media_platform_software_video_decoders() }))
 }
 
 pub struct FFmpegAudioConverter {
