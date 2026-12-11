@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/svg-stroke-dasharray-with-too-many-dashes-ref.html" />
+<svg width="400" height="40" viewBox="0 0 80000 8000">
+    <!-- The pattern would cut the line into some 2,000,000 dashes, which are too many: the stroke covers nothing. -->
+    <line x1="0" y1="2000" x2="80000" y2="2000" stroke="black" stroke-width="800" stroke-dasharray="0.02" />
+    <!-- A pattern of a few dashes strokes the line. -->
+    <line x1="0" y1="6000" x2="80000" y2="6000" stroke="black" stroke-width="800" stroke-dasharray="20000" />
+</svg>

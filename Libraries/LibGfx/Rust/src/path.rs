@@ -334,6 +334,22 @@ impl Path {
         ))
     }
 
+    /// Reports whether pieces overlap for a rasterizer that adds the coverage of each piece.
+    pub fn stroke_to_fill_for_rasterizer(&self, style: &StrokeStyle) -> (Path, bool) {
+        let (geometry, overlaps) = stroke::stroke_to_fill_for_rasterizer(
+            &self.geometry,
+            &stroke::StrokeStyle {
+                thickness: style.thickness,
+                cap_style: style.cap_style,
+                join_style: style.join_style,
+                miter_limit: style.miter_limit,
+                dash_array: &style.dash_array,
+                dash_offset: style.dash_offset,
+            },
+        );
+        (Self::from_geometry(geometry), overlaps)
+    }
+
     pub fn copy_transformed(&self, affine_values: [f32; 6]) -> Path {
         Self::from_geometry(
             self.geometry
