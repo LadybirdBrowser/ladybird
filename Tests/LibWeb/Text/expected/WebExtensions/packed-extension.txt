@@ -10,3 +10,4 @@ fetch /WAR/exposed.txt: TypeError
 fetch /war//exposed.txt: TypeError
 fetch /war%2fexposed.txt: TypeError
 fetch /manifest.json: TypeError
+content script: module of a packed extension

@@ -35,5 +35,25 @@
             );
             println(`fetch ${path}: ${result}`);
         }
+
+        // The content scripts of a packed extension run, and import its modules.
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its page with an ID of its own.
+        const url = new URL(
+            await server.createEcho("GET", `/packed-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>",
+            })
+        );
+        url.hostname = "packed.localhost";
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.script === "packed") resolve(event.data.line);
+            })
+        );
+        const popup = window.open(url.href);
+        println(`content script: ${await report}`);
+        popup.close();
     });
 </script>
