@@ -3391,7 +3391,14 @@ impl<'a> Planner<'a> {
         if resolved.renders_list_item_counter_value {
             self.report_list_item_counter_rendering(element);
         }
-        let decision_makes_items = resolved.is_list && shape.decision != PseudoElementDecision::ContentReplacement;
+        // INTEROP: Other engines only generate a content list's text and quotes in ::before, ::after and ::marker. A
+        //          ::backdrop takes an image from `content`, but nothing else.
+        let generates_content = matches!(
+            generated_for,
+            GENERATED_FOR_BEFORE | GENERATED_FOR_AFTER | GENERATED_FOR_MARKER
+        ) || view.content_is_single_image();
+        let decision_makes_items =
+            generates_content && resolved.is_list && shape.decision != PseudoElementDecision::ContentReplacement;
         let flags_before_items = self.tree.node(node).flags();
         let mut rows = Vec::new();
         let mut is_pending = matches!(resolved.accessible_text, AccessibleText::Pending);
