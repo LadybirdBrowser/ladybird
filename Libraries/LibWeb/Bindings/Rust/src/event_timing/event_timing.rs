@@ -10,6 +10,8 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 
+use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEvent;
@@ -726,51 +728,49 @@ fn dispatch_pending_event_timing_entries(vm: &Vm, window: &CppWindow) {
     }
 }
 
-/// https://w3c.github.io/event-timing/#compute-interactionid
+/// Steps 1 and 2 of the event timing modifications of dispatch for `event`, whose target's relevant global object is
+/// `window`, which the dispatch in libweb_rust calls through its event hooks: answers the timing entry.
+/// https://w3c.github.io/event-timing/#sec-modifications-DOM
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_compute_interaction_id(
+pub extern "C" fn web_dom_initialize_event_timing(
+    event: &LentCppCell<cpp_class::Event>,
     window: &LentCppCell<cpp_class::Window>,
-    event: &LentCppCell<cpp_class::Event>,
-) -> u64 {
-    let vm = window.vm();
-    let (window, event) = (CppWindow::from_lent(window), CppEvent::from_lent(event));
-    compute_interaction_id(vm, &event, &window)
-}
-
-/// https://w3c.github.io/event-timing/#initialize-event-timing
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_initialize_event_timing(
-    event: &LentCppCell<cpp_class::Event>,
     processing_start: f64,
-    interaction_id: u64,
 ) -> *mut c_void {
     let vm = event.vm();
-    let event = CppEvent::from_lent(event);
+    let (event, window) = (CppEvent::from_lent(event), CppWindow::from_lent(window));
+
+    // 1. Let interactionId be the result of computing interactionId given event.
+    let interaction_id = compute_interaction_id(vm, &event, &window);
+
+    // 2. Let timingEntry be the result of initializing event timing given event, the current high resolution time, and
+    //    interactionId.
     cell_into_abi(initialize_event_timing(vm, &event, processing_start, interaction_id))
 }
 
+/// Finalizes event timing for `timing_entry`, `event` and `target`, whose relevant global object is the Window
+/// `relevant_global`, which the dispatch in libweb_rust calls through its event hooks.
 /// https://w3c.github.io/event-timing/#finalize-event-timing
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_finalize_event_timing(
+pub extern "C" fn web_dom_finalize_event_timing(
     timing_entry: &InterfaceCell,
     event: &LentCppCell<cpp_class::Event>,
     relevant_global: &LentCppCell<cpp_class::Window>,
-    target_node: Option<&LentCppCell<cpp_class::Node>>,
-    target_selector: Utf16String,
+    target: &EventTargetCell,
     processing_end: f64,
 ) {
     let vm = timing_entry.vm();
-    let (timing_entry, event, relevant_global, target_node) = (
-        timing_entry.object::<PerformanceEventTiming>(),
-        CppEvent::from_lent(event),
-        CppWindow::from_lent(relevant_global),
-        target_node.map(CppCell::from_lent),
-    );
+    // SAFETY: The dispatch keeps the target alive, and runs on the main thread.
+    let (target_node, target_selector) = unsafe {
+        let target_node = dom_bindings::event_target_is_node(target)
+            .then(|| CppCell::from_raw(core::ptr::from_ref(target).cast_mut().cast()));
+        (target_node, dom_bindings::generate_a_css_selector(target))
+    };
     finalize_event_timing(
         vm,
-        timing_entry,
-        &event,
-        &relevant_global,
+        timing_entry.object::<PerformanceEventTiming>(),
+        &CppEvent::from_lent(event),
+        &CppWindow::from_lent(relevant_global),
         target_node,
         target_selector,
         processing_end,

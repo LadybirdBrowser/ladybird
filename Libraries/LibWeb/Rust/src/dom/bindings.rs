@@ -49,6 +49,7 @@ use super::collection::COLLECTION_LENGTH_UNKNOWN;
 use super::collection::CollectionCell;
 pub use super::collection::CollectionFilter;
 use super::collection::cached_collection;
+pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
 use super::dispatch::retarget_node;
 pub use super::event::EventCell;
@@ -3737,6 +3738,60 @@ fn html_uppercased_qualified_name(element: NodeRef) -> ak::Utf16FlyString {
         return name.ascii_uppercased_as_string();
     }
     name.as_string().to_fly_string()
+}
+
+/// https://w3c.github.io/event-timing/#generate-a-css-selector
+///
+/// # Safety
+///
+/// The target must be live, and the call must be made on the main thread.
+pub unsafe fn generate_a_css_selector(target: &EventTargetCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The target is live.
+    let target_ref = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+
+    // 1. If target is a Node, run the following steps:
+    let Some(node) = target_ref.as_node() else {
+        // 2. Otherwise, return an empty string.
+        return ak::Utf16String::from_ascii(b"");
+    };
+
+    // 1. Let selector be a string with an initial value of target's nodeName.
+    // SAFETY: A node starts with its event target.
+    let selector = unsafe { node_name(&*core::ptr::from_ref(target).cast::<NodeCell>()) };
+
+    // 2. If target is an Element, run the following steps:
+    if node.node_type() == NodeType::ELEMENT_NODE {
+        let attribute = |main_thread: &mut MainThread<'_>, name: &[u8]| {
+            let index = get_an_attribute_by_name(main_thread, node, borrowed(&ak::Utf16String::from_ascii(name)))?;
+            Some(attribute_value_at(node, index))
+        };
+
+        // 1. If target has an id attribute, set selector to the concatenation of « selector, "#", the value of the id
+        //    attribute ».
+        if let Some(id) = attribute(&mut main_thread, b"id") {
+            return ak::Utf16String::from_units_concatenation([
+                selector.as_units(),
+                ak::Utf16StringUnits::Ascii(b"#"),
+                id.as_units(),
+            ]);
+        }
+
+        // 2. Otherwise, if target has a src attribute, set selector to the concatenation of « selector, "[src=", the
+        //    value of the src attribute, "]" ».
+        if let Some(src) = attribute(&mut main_thread, b"src") {
+            return ak::Utf16String::from_units_concatenation([
+                selector.as_units(),
+                ak::Utf16StringUnits::Ascii(b"[src="),
+                src.as_units(),
+                ak::Utf16StringUnits::Ascii(b"]"),
+            ]);
+        }
+    }
+
+    // 3. Return selector.
+    selector
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodename

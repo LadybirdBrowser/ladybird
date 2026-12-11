@@ -38,6 +38,7 @@ use super::event_target::EVENT_TARGET_HAS_GET_THE_PARENT;
 use super::event_target::EventTargetCell;
 use super::event_target::EventTargetMember;
 use super::event_target::EventTargetRef;
+use super::event_target::NullableEventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RawNullableEventTargetRef;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
@@ -45,6 +46,8 @@ use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
+use super::strings::BorrowedString;
+use super::strings::units_equal_ascii;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
@@ -60,19 +63,37 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-// What C++ works out about an event before it dispatches it, a bit each, which only C++ knows how to tell.
+// What dispatching an event works out about it before it runs the steps of dispatch, a bit each.
 
 /// Whether the event is a MouseEvent object whose type attribute is "click".
-pub const DISPATCH_IS_ACTIVATION_EVENT: u8 = 1 << 0;
+const DISPATCH_IS_ACTIVATION_EVENT: u8 = 1 << 0;
 /// Whether the event's type attribute is "load".
-pub const DISPATCH_TYPE_IS_LOAD: u8 = 1 << 1;
+const DISPATCH_TYPE_IS_LOAD: u8 = 1 << 1;
 /// Whether the event's path ends below a disabled form control, which it does for a trusted mousedown, mouseup, click
 /// or dblclick MouseEvent.
-pub const DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL: u8 = 1 << 2;
+const DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL: u8 = 1 << 2;
 /// Whether the event is a trusted PointerEvent, whose coalesced events have its target.
-pub const DISPATCH_IS_TRUSTED_POINTER_EVENT: u8 = 1 << 3;
+const DISPATCH_IS_TRUSTED_POINTER_EVENT: u8 = 1 << 3;
 
-/// The type of an event that is being dispatched, as C++ works it out before it dispatches it.
+/// Which of the interfaces that the dispatch treats apart an event implements, as only the class of the event tells.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    /// Neither MouseEvent nor PointerEvent.
+    Other,
+    /// MouseEvent, and not PointerEvent.
+    MouseEvent,
+    /// PointerEvent, which inherits from MouseEvent.
+    PointerEvent,
+}
+
+impl EventKind {
+    fn is_mouse_event(self) -> bool {
+        self != EventKind::Other
+    }
+}
+
+/// The type of an event that is being dispatched, as dispatching it works it out first.
 #[derive(Clone, Copy)]
 pub(crate) struct EventTypes {
     /// The bits of the event's type in the listener type summaries of the targets' cores, and those of its legacy type
@@ -137,6 +158,35 @@ pub struct EventHooks {
     /// See [`window_of_document`].
     pub window_of_document:
         unsafe extern "C" fn(document: RawNodeRef, which: WindowOfDocument) -> RawNullableEventTargetRef,
+    /// The raw word of the interned string of the legacy event type of a trusted event whose type is the interned
+    /// string `event_type`, one of the types that have one.
+    pub legacy_event_type: unsafe extern "C" fn(event_type: usize) -> usize,
+    /// Sets the has dispatched scroll event flag of the relevant global object of `target`, if that is a Window.
+    pub note_dispatched_scroll_event: unsafe extern "C" fn(target: RawEventTargetRef),
+    /// What C++ answers for event timing about `target`: its relevant global object, if that is a Window, which it
+    /// writes to `window`, and as the result, the current high resolution time of the relevant settings object of
+    /// `clock_window`, or of that Window if it is null, or 0 if there is neither.
+    pub event_timing_clock: unsafe extern "C" fn(
+        target: RawEventTargetRef,
+        clock_window: RawNullableEventTargetRef,
+        window: &mut RawNullableEventTargetRef,
+    ) -> f64,
+    /// Steps 1 and 2 of the event timing modifications of dispatch for `event`, whose target's relevant global object
+    /// is `window`, which the Rust bindings run, in Libraries/LibWeb/Bindings/Rust/src/event_timing/event_timing.rs:
+    /// computes the event's interactionId and answers the PerformanceEventTiming that initializing event timing given
+    /// it and `processing_start` makes. C++ registers the function of the bindings itself, so that the call goes from
+    /// Rust to Rust.
+    pub initialize_event_timing:
+        unsafe extern "C" fn(event: RawEventRef, window: RawEventTargetRef, processing_start: f64) -> *mut c_void,
+    /// Finalizes event timing for `timing_entry`, `event` and `target`, whose relevant global object is the Window
+    /// `relevant_global`, given `processing_end`, which the Rust bindings run as for the above.
+    pub finalize_event_timing: unsafe extern "C" fn(
+        timing_entry: *mut c_void,
+        event: RawEventRef,
+        relevant_global: RawEventTargetRef,
+        target: RawEventTargetRef,
+        processing_end: f64,
+    ),
 }
 
 /// The registered table, which C++ sets once, before any event exists, and never changes after that.
@@ -1344,16 +1394,224 @@ fn inner_invoke(
 const CLICK: usize = ak::utf16_short_string_raw("click").expect("click is a short string");
 /// The raw word of the interned string "load", which is short.
 const LOAD: usize = ak::utf16_short_string_raw("load").expect("load is a short string");
+/// The raw word of the interned string "scroll", which is short.
+const SCROLL: usize = ak::utf16_short_string_raw("scroll").expect("scroll is a short string");
 
-/// Dispatches `event`, whose isTrusted attribute is false, to `target`, as DOM::EventDispatcher does without the legacy
-/// target override flag, and returns false if the event's canceled flag is set, and true otherwise.
-/// `is_mouse_event` tells whether the event is a MouseEvent object, which the bindings know, and which only an event
-/// whose type is click asks.
+/// The types of the events that are considered for Event Timing, in the order the spec lists them.
+/// https://w3c.github.io/event-timing/#considered-for-event-timing
+pub const EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING: [&str; 36] = [
+    // MouseEvents
+    "auxclick",
+    "click",
+    "contextmenu",
+    "dblclick",
+    "mousedown",
+    "mouseenter",
+    "mouseleave",
+    "mouseout",
+    "mouseover",
+    "mouseup",
+    // PointerEvents
+    "pointerover",
+    "pointerenter",
+    "pointerdown",
+    "pointerup",
+    "pointercancel",
+    "pointerout",
+    "pointerleave",
+    "gotpointercapture",
+    "lostpointercapture",
+    // TouchEvents
+    "touchstart",
+    "touchend",
+    "touchcancel",
+    // KeyboardEvents
+    "keydown",
+    "keypress",
+    "keyup",
+    // InputEvents
+    "beforeinput",
+    "input",
+    // CompositionEvents
+    "compositionstart",
+    "compositionupdate",
+    "compositionend",
+    // Drag and Drop
+    "dragstart",
+    "dragend",
+    "dragenter",
+    "dragleave",
+    "dragover",
+    "drop",
+];
+
+/// Whether the event type whose interned string's raw word is `event_type` is one of `types`.
+fn event_type_is_one_of(event_type: usize, types: &[&str]) -> bool {
+    // SAFETY: The event keeps its type alive for as long as it is dispatched.
+    let event_type = unsafe { BorrowedString::from_raw(event_type) };
+    types.iter().any(|ascii| units_equal_ascii(event_type.units(), ascii))
+}
+
+/// https://w3c.github.io/event-timing/#considered-for-event-timing
+fn is_considered_for_event_timing(event: EventRef) -> bool {
+    // 1. If event's isTrusted attribute value is set to false, return false.
+    if !event.is_trusted() {
+        return false;
+    }
+
+    // 2. If event's type is one of the following: auxclick, click, contextmenu, dblclick, mousedown, mouseenter,
+    //    mouseleave, mouseout, mouseover, mouseup, pointerover, pointerenter, pointerdown, pointerup, pointercancel,
+    //    pointerout, pointerleave, gotpointercapture, lostpointercapture, touchstart, touchend, touchcancel, keydown,
+    //    keypress, keyup, beforeinput, input, compositionstart, compositionupdate, compositionend, dragstart, dragend,
+    //    dragenter, dragleave, dragover, drop, return true.
+    // 3. Return false.
+    event_type_is_one_of(event.type_raw(), &EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING)
+}
+
+/// The legacy event type of a trusted event whose type is `event_type`, or 0 if it has none.
+/// https://dom.spec.whatwg.org/#concept-event-listener-invoke
+fn legacy_event_type(main_thread: &mut MainThread<'_>, event_type: usize) -> usize {
+    // INTEROP: Other browsers use mousewheel as the legacy event type for trusted wheel events.
+    if !event_type_is_one_of(
+        event_type,
+        &[
+            "animationend",
+            "animationiteration",
+            "animationstart",
+            "transitionend",
+            "wheel",
+        ],
+    ) {
+        return 0;
+    }
+    // NB: C++ interns the legacy types, as webkitAnimationEnd for animationend.
+    // SAFETY: The event's type is an interned string.
+    unsafe { (hooks(main_thread).legacy_event_type)(event_type) }
+}
+
+/// Dispatches `event` to `target`, with `target_override` as targetOverride, and returns false if the event's canceled
+/// flag is set, and true otherwise. `kind` tells which interfaces the event implements, which only the class of the
+/// event knows, and which only the steps for some types of events ask.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
-///
-/// NB: An event that is not trusted is neither timed by event timing, nor has a legacy type, nor has a scroll that
-///     largest contentful paint notes, nor does it activate anything as user input does, so C++ has nothing to do
-///     before or after it.
+pub(crate) fn dispatch_event(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    target: EventTargetRef,
+    target_override: EventTargetRef,
+    kind: impl FnOnce() -> EventKind,
+    legacy_output_did_listeners_throw: &mut bool,
+) -> bool {
+    let event_type = event.type_raw();
+    let is_trusted = event.is_trusted();
+
+    // https://w3c.github.io/largest-contentful-paint/#sec-modifications-DOM
+    // If target's relevant global object is a Window object, event's type is scroll and its isTrusted is true, set
+    // target's relevant global object's has dispatched scroll event to true.
+    if is_trusted && event_type == SCROLL {
+        // SAFETY: The caller keeps the target alive.
+        unsafe { (hooks(main_thread).note_dispatched_scroll_event)(target) };
+    }
+
+    // https://w3c.github.io/event-timing/#sec-modifications-DOM
+    // NB: The timing entry and its Window stay on the stack while listeners run, which keeps them alive.
+    let mut timing: Option<(NonNull<c_void>, EventTargetRef)> = None;
+    if is_considered_for_event_timing(event) {
+        let mut window = NullableEventTargetRef::from(None);
+        // SAFETY: The caller keeps the target alive.
+        let now = unsafe { (hooks(main_thread).event_timing_clock)(target, None.into(), &mut window) };
+        if let Some(timing_window) = Option::<EventTargetRef>::from(window) {
+            // 1. Let interactionId be the result of computing interactionId given event.
+            // 2. Let timingEntry be the result of initializing event timing given event, the current high resolution
+            //    time, and interactionId.
+            // SAFETY: The event and the Window are live.
+            let timing_entry = unsafe { (hooks(main_thread).initialize_event_timing)(event, timing_window, now) };
+            timing = NonNull::new(timing_entry).map(|timing_entry| (timing_entry, timing_window));
+        }
+    }
+
+    // NB: The dispatch tells which targets may have listeners for the event by the bit of its type in their listener
+    //     type summaries, and by that of its legacy type, as a trusted event's listeners of that type run where none of
+    //     its own type do.
+    let mut bits = event_listeners::event_type_summary_bit(event_type);
+    let legacy_event_type = if is_trusted {
+        legacy_event_type(main_thread, event_type)
+    } else {
+        0
+    };
+    if legacy_event_type != 0 {
+        bits |= event_listeners::event_type_summary_bit(legacy_event_type);
+    }
+
+    let mut flags = 0;
+    // NB: Only some types of events ask for the kind, which the caller may have to work out.
+    let mut kind_of_event = Some(kind);
+    let mut known_kind = None;
+    let mut kind =
+        move || *known_kind.get_or_insert_with(|| (kind_of_event.take().expect("the kind is worked out once"))());
+    // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
+    //    otherwise false.
+    if event_type == CLICK && kind().is_mouse_event() {
+        flags |= DISPATCH_IS_ACTIVATION_EVENT;
+    }
+    if event_type == LOAD {
+        flags |= DISPATCH_TYPE_IS_LOAD;
+    }
+    if is_trusted && kind().is_mouse_event() {
+        if event_type == CLICK || event_type_is_one_of(event_type, &["mousedown", "mouseup", "dblclick"]) {
+            flags |= DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL;
+        }
+        if kind() == EventKind::PointerEvent {
+            flags |= DISPATCH_IS_TRUSTED_POINTER_EVENT;
+        }
+    }
+
+    let last_target = dispatch(
+        main_thread,
+        event,
+        target,
+        target_override,
+        EventTypes {
+            bits,
+            event_type,
+            legacy_event_type,
+        },
+        flags,
+        legacy_output_did_listeners_throw,
+    );
+
+    // https://w3c.github.io/event-timing/#sec-modifications-DOM
+    // 1. Finalize event timing passing timingEntry, event, target, and the current high resolution time as inputs.
+    if let Some((timing_entry, timing_window)) = timing {
+        // https://w3c.github.io/event-timing/#finalize-event-timing
+        // 1. If timingEntry is null, then return.
+        // 2. Let relevantGlobal be target's relevant global object.
+        let mut window = NullableEventTargetRef::from(None);
+        // SAFETY: The event keeps its last target alive, and the Window is on the stack.
+        let now =
+            unsafe { (hooks(main_thread).event_timing_clock)(last_target, Some(timing_window).into(), &mut window) };
+        // 3. If relevantGlobal does not implement Window, return.
+        if let Some(relevant_global) = Option::<EventTargetRef>::from(window) {
+            // SAFETY: As above, and the timing entry is on the stack.
+            unsafe {
+                (hooks(main_thread).finalize_event_timing)(
+                    timing_entry.as_ptr(),
+                    event,
+                    relevant_global,
+                    last_target,
+                    now,
+                );
+            }
+        }
+    }
+
+    // 13. Return false if event's canceled flag is set; otherwise true.
+    !event.core().canceled()
+}
+
+/// Dispatches `event`, whose isTrusted attribute is false, to `target`, as dispatching does without the legacy target
+/// override flag, and returns false if the event's canceled flag is set, and true otherwise. `is_mouse_event` tells
+/// whether the event is a MouseEvent object, which the bindings know, and which only an event whose type is click asks.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
 pub(crate) fn dispatch_untrusted_event(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
@@ -1363,6 +1621,9 @@ pub(crate) fn dispatch_untrusted_event(
     debug_assert!(!event.is_trusted());
     let event_type = event.type_raw();
 
+    // NB: An event that is not trusted is neither timed by event timing, nor has a legacy type, nor has a scroll that
+    //     largest contentful paint notes, nor does it activate anything as user input does, so only these steps of
+    //     dispatch_event() apply to it.
     let mut flags = 0;
     // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
     //    otherwise false.
@@ -1396,24 +1657,20 @@ pub(crate) fn dispatch_untrusted_event(
     !event.core().canceled()
 }
 
-/// Dispatches `event` to `target`, for DOM::EventDispatcher, see [`dispatch`].
+/// Dispatches `event` to `target`, for DOM::EventDispatcher, see [`dispatch_event`].
 ///
 /// # Safety
 ///
 /// The event and the targets must be live, which the caller keeps them for as long as the call takes, and the call
 /// must be made on the main thread.
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn rust_dom_dispatch(
     event: &EventCell,
     target: &EventTargetCell,
     target_override: &EventTargetCell,
-    type_bits: u16,
-    event_type: usize,
-    legacy_event_type: usize,
-    flags: u8,
+    kind: EventKind,
     legacy_output_did_listeners_throw: &mut bool,
-) -> *const EventTargetCell {
+) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The event and the targets are live.
@@ -1424,20 +1681,14 @@ pub unsafe extern "C" fn rust_dom_dispatch(
             EventTargetRef::from_cell(target_override, &main_thread),
         )
     };
-    dispatch(
+    dispatch_event(
         &mut main_thread,
         event,
         target,
         target_override,
-        EventTypes {
-            bits: type_bits,
-            event_type,
-            legacy_event_type,
-        },
-        flags,
+        || kind,
         legacy_output_did_listeners_throw,
     )
-    .as_ptr()
 }
 
 /// Where a target goes in the composed path of an event: before or after the targets it already has.
