@@ -13,48 +13,32 @@
 
 namespace Web::Layout {
 
-Optional<CSSPixels> ImageProvider::intrinsic_width() const
+CSS::SizeWithAspectRatio ImageProvider::natural_size() const
 {
     if (auto const& data = decoded_image_data())
-        return data->intrinsic_width();
+        return data->natural_size();
     return {};
 }
 
-Optional<CSSPixels> ImageProvider::intrinsic_height() const
+// The size to draw an image at that its caller does not size: its natural size, or nothing where it has none.
+static Gfx::IntSize natural_frame_size(CSS::SizeWithAspectRatio const& natural_size)
 {
-    if (auto const& data = decoded_image_data())
-        return data->intrinsic_height();
-    return {};
-}
-
-Optional<CSSPixelFraction> ImageProvider::intrinsic_aspect_ratio() const
-{
-    if (auto const& data = decoded_image_data())
-        return data->intrinsic_aspect_ratio();
-    return {};
-}
-
-Optional<CSSPixelSize> ImageProvider::intrinsic_size() const
-{
-    auto width = intrinsic_width();
-    auto height = intrinsic_height();
-    if (!width.has_value() || !height.has_value())
+    if (!natural_size.width.has_value() || !natural_size.height.has_value())
         return {};
-
-    return CSSPixelSize { *width, *height };
+    return CSSPixelSize { *natural_size.width, *natural_size.height }.to_type<int>();
 }
 
 Optional<Gfx::DecodedImageFrame> ImageProvider::current_image_frame(Optional<Gfx::IntSize> size) const
 {
     if (auto const& data = decoded_image_data())
-        return data->current_frame(size.value_or(intrinsic_size().value_or({}).to_type<int>()));
+        return data->current_frame(size.value_or(natural_frame_size(natural_size())));
     return {};
 }
 
 Optional<Gfx::DecodedImageFrame> ImageProvider::default_image_frame(Optional<Gfx::IntSize> size) const
 {
     if (auto const& data = decoded_image_data())
-        return data->default_frame(size.value_or(intrinsic_size().value_or({}).to_type<int>()));
+        return data->default_frame(size.value_or(natural_frame_size(natural_size())));
     return {};
 }
 

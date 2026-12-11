@@ -471,14 +471,7 @@ CSSPixelSize HTMLImageElement::density_corrected_natural_width_and_height() cons
 
     // 4. Let intrinsicWidth, intrinsicHeight, and intrinsicRatio be img's intrinsic width, intrinsic height, and
     //    intrinsic aspect ratio, if any, respectively.
-    Optional<CSSPixels> intrinsic_width;
-    Optional<CSSPixels> intrinsic_height;
-    Optional<CSSPixelFraction> intrinsic_ratio;
-    if (auto const& data = decoded_image_data()) {
-        intrinsic_width = data->intrinsic_width();
-        intrinsic_height = data->intrinsic_height();
-        intrinsic_ratio = data->intrinsic_aspect_ratio();
-    }
+    auto [intrinsic_width, intrinsic_height, intrinsic_ratio] = decoded_image_data() ? decoded_image_data()->natural_size() : CSS::SizeWithAspectRatio {};
 
     // 5. If intrinsicWidth is not absent, then set intrinsicWidth to intrinsicWidth divided by density.
     intrinsic_width = density_correct_dimension(intrinsic_width, density);
@@ -899,25 +892,14 @@ bool HTMLImageElement::is_image_pending() const
 }
 
 // NB: Nothing sets the preferred density-corrected dimensions of the current request, which stay null.
-Optional<CSSPixels> HTMLImageElement::intrinsic_width() const
+CSS::SizeWithAspectRatio HTMLImageElement::natural_size() const
 {
-    if (auto const& data = decoded_image_data())
-        return density_correct_dimension(data->intrinsic_width(), current_pixel_density_or_default(current_request()));
-    return {};
-}
-
-Optional<CSSPixels> HTMLImageElement::intrinsic_height() const
-{
-    if (auto const& data = decoded_image_data())
-        return density_correct_dimension(data->intrinsic_height(), current_pixel_density_or_default(current_request()));
-    return {};
-}
-
-Optional<CSSPixelFraction> HTMLImageElement::intrinsic_aspect_ratio() const
-{
-    if (auto const& data = decoded_image_data())
-        return data->intrinsic_aspect_ratio();
-    return {};
+    auto const& data = decoded_image_data();
+    if (!data)
+        return {};
+    auto natural_size = data->natural_size();
+    auto density = current_pixel_density_or_default(current_request());
+    return { density_correct_dimension(natural_size.width, density), density_correct_dimension(natural_size.height, density), natural_size.aspect_ratio };
 }
 
 }

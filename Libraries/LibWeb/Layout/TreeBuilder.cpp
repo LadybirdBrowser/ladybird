@@ -60,9 +60,13 @@ public:
         return m_image_client->decoded_image_data();
     }
 
-    virtual Optional<CSSPixels> intrinsic_width() const override { return natural_size().width; }
-    virtual Optional<CSSPixels> intrinsic_height() const override { return natural_size().height; }
-    virtual Optional<CSSPixelFraction> intrinsic_aspect_ratio() const override { return natural_size().aspect_ratio; }
+    virtual CSS::SizeWithAspectRatio natural_size() const override
+    {
+        auto decoded_image_data = this->decoded_image_data();
+        if (!decoded_image_data)
+            return {};
+        return m_image->natural_size(*decoded_image_data);
+    }
 
 private:
     // NB: The provider hears of changes to its image through the image's style value instead.
@@ -117,14 +121,6 @@ private:
             published.aspect_ratio_denominator = natural_size.aspect_ratio->denominator();
         }
         RustFFI::render_state_set_owned_image_natural_size(m_layout_node->document_host(), Node::slot_id(m_layout_node.ptr()), published);
-    }
-
-    CSS::SizeWithAspectRatio natural_size() const
-    {
-        auto decoded_image_data = this->decoded_image_data();
-        if (!decoded_image_data)
-            return {};
-        return m_image->natural_size(*decoded_image_data);
     }
 
     mutable WeakPtr<Layout::Node> m_layout_node;

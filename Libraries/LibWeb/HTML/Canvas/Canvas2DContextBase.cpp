@@ -491,15 +491,16 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
         // NB: The natural size of an SVG image can take a style update of its document to find.
         if (wanted == ImageSourceFactsWanted::OriginCleanliness)
             return;
-        if (auto width = image.intrinsic_width(); width.has_value()) {
+        auto natural_size = image.natural_size();
+        if (auto width = natural_size.width; width.has_value()) {
             facts.has_natural_width = true;
             facts.natural_width = width->raw_value();
         }
-        if (auto height = image.intrinsic_height(); height.has_value()) {
+        if (auto height = natural_size.height; height.has_value()) {
             facts.has_natural_height = true;
             facts.natural_height = height->raw_value();
         }
-        if (auto aspect_ratio = image.intrinsic_aspect_ratio(); aspect_ratio.has_value()) {
+        if (auto aspect_ratio = natural_size.aspect_ratio; aspect_ratio.has_value()) {
             facts.has_natural_aspect_ratio = true;
             facts.natural_aspect_ratio_numerator = aspect_ratio->numerator().raw_value();
             facts.natural_aspect_ratio_denominator = aspect_ratio->denominator().raw_value();
@@ -579,10 +580,9 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
         }
 
         Gfx::IntSize size;
-        auto intrinsic_width = image.intrinsic_width();
-        auto intrinsic_height = image.intrinsic_height();
-        if (intrinsic_width.has_value() && intrinsic_height.has_value())
-            size = { intrinsic_width->to_int(), intrinsic_height->to_int() };
+        auto natural_size = image.natural_size();
+        if (natural_size.width.has_value() && natural_size.height.has_value())
+            size = { natural_size.width->to_int(), natural_size.height->to_int() };
 
         return image_data->default_frame(size);
     }();

@@ -117,9 +117,7 @@ public:
     virtual bool is_image_pending() const override;
 
     virtual GC::Ptr<DecodedImageData> decoded_image_data() const override;
-    virtual Optional<CSSPixels> intrinsic_width() const override;
-    virtual Optional<CSSPixels> intrinsic_height() const override;
-    virtual Optional<CSSPixelFraction> intrinsic_aspect_ratio() const override;
+    virtual CSS::SizeWithAspectRatio natural_size() const override;
 
     virtual void visit_edges(Cell::Visitor&) override;
 

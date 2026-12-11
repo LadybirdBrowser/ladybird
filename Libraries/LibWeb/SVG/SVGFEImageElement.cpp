@@ -107,9 +107,10 @@ bool web_svg_fe_image_natural_size(DOM::Node const* node, float* width, float* h
     auto image_data = as<SVG::SVGFEImageElement>(*node).image_data();
     if (!image_data)
         return false;
-    *width = image_data->intrinsic_width().map([](auto width) { return width.to_float(); }).value_or(0);
-    *height = image_data->intrinsic_height().map([](auto height) { return height.to_float(); }).value_or(0);
-    *aspect_ratio = image_data->intrinsic_aspect_ratio().map([](auto ratio) { return ratio.to_float(); }).value_or(0);
+    auto natural_size = image_data->natural_size();
+    *width = natural_size.width.map([](auto width) { return width.to_float(); }).value_or(0);
+    *height = natural_size.height.map([](auto height) { return height.to_float(); }).value_or(0);
+    *aspect_ratio = natural_size.aspect_ratio.map([](auto ratio) { return ratio.to_float(); }).value_or(0);
     return true;
 }
 
