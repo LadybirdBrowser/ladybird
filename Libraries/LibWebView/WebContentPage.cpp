@@ -4508,6 +4508,11 @@ Messages::WebContentClient::DidRequestNewWebViewResponse WebContentPage::did_req
     if (!current_navigable.has_value())
         return { {}, {}, {}, {}, {}, {}, {}, Web::HTML::VisibilityState::Hidden, {} };
 
+    // AD-HOC: The background page of a WebExtension has no window, and nothing would show one that it opens.
+    // FIXME: Open a tab through the browser UI instead, as tabs.create() does.
+    if (view().is_extension_background_page())
+        return { {}, {}, {}, {}, {}, {}, {}, Web::HTML::VisibilityState::Hidden, {} };
+
     Optional<CanonicalNavigable&> picture_in_picture_navigable;
     if (hints.picture_in_picture_window.has_value()) {
         picture_in_picture_navigable = hosted_navigable(hints.picture_in_picture_window->navigable_id);
