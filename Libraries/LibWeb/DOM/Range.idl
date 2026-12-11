@@ -42,5 +42,5 @@ interface Range : AbstractRange {
     [ImplementedIn=Rust] stringifier;
 
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
-    [CEReactions, NewObject] DocumentFragment createContextualFragment((TrustedHTML or DOMString) string);
+    [CEReactions, NewObject, ImplementedIn=Rust] DocumentFragment createContextualFragment((TrustedHTML or DOMString) string);
 };

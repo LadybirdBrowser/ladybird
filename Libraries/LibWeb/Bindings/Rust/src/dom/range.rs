@@ -22,6 +22,8 @@ use crate::bindings::interface::{ConstructedCppCell, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
+use crate::html::html_insertion::{get_trusted_type_compliant_input_for_legacy_sink, trusted_options_for_cpp};
+use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 
 /// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
 #[inline(always)]
@@ -37,6 +39,13 @@ unsafe extern "C" {
         end_container: *const NodeCell,
         end_offset: u32,
     ) -> *mut RangeCell;
+    fn web_dom_range_create_contextual_fragment(
+        exception: *mut HookException,
+        node: *const NodeCell,
+        string: usize,
+        trusted_options: *mut core::ffi::c_void,
+        result: *mut *const NodeCell,
+    ) -> bool;
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-clonerange
@@ -307,4 +316,49 @@ pub(crate) fn get_bounding_client_rect(this: &DomRange, cx: &BrandedCallContext<
     // SAFETY: The range is live, and the bindings run on the main thread.
     let rect = unsafe { libweb_rust::dom::cssom_view::range_get_bounding_client_rect(this.cell()) };
     Ok(dom_rect(cx, rect))
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
+pub(crate) fn create_contextual_fragment(
+    this: &DomRange,
+    cx: &BrandedCallContext<'_>,
+    string: TrustedHTMLOrDOMString,
+) -> WebIdlResult<DomNode> {
+    // 1. Let node be this's start node.
+    // SAFETY: The range is live, and the bindings run on the main thread.
+    let node = node_of(unsafe { dom_bindings::range_start_container(this.cell()) });
+
+    // 2. Let (compliantString, compliantOptions) be the result of invoking the get trusted type compliant input
+    //    algorithm with this's relevant global object, string, a new SetHTMLUnsafeOptions dictionary whose runScripts
+    //    member is set to true and whose other members are set to their default values, "Range
+    //    createContextualFragment", node's node document's type, and false.
+    // NOTE: A Trusted Types default policy can override the options, for example by setting runScripts to false to
+    //       prevent scripts from executing when inserting the returned fragment.
+    // NB: This uses node's relevant global object rather than this's, as LibWeb always has.
+    let (compliant_string, trusted_options) = get_trusted_type_compliant_input_for_legacy_sink(
+        cx.vm(),
+        &node,
+        string,
+        "Range createContextualFragment",
+        true,
+    )?;
+
+    // NB: C++ runs the remaining steps, which other C++ code also uses, see Range::create_contextual_fragment().
+    let mut exception = HookException::new();
+    let mut fragment = core::ptr::null();
+    // SAFETY: The node and the options are live, the slot holds no exception, and the bindings run on the main thread.
+    let completed_normally = unsafe {
+        web_dom_range_create_contextual_fragment(
+            &raw mut exception,
+            node.cell(),
+            compliant_string.raw_identity(),
+            trusted_options_for_cpp(trusted_options.as_ref()),
+            &raw mut fragment,
+        )
+    };
+    if !completed_normally {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    // SAFETY: C++ gives a live DocumentFragment node.
+    Ok(node_of(unsafe { &*fragment }))
 }

@@ -26,7 +26,7 @@ use crate::html::html_insertion::{
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_html_parser_options::SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions;
-use crate::trusted_types::trusted_type_policy::get_trusted_type_compliant_input;
+use crate::trusted_types::trusted_type_policy::{DocumentType, get_trusted_type_compliant_input};
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
 #[inline(always)]
@@ -539,6 +539,8 @@ pub(crate) fn before_html_unsafe(
         html,
         options,
         "Node beforeHTMLUnsafe",
+        DocumentType::Html,
+        true,
     )?;
 
     // 2. Let parent be the parent for HTML insertion given this.
@@ -572,6 +574,8 @@ pub(crate) fn after_html_unsafe(
         html,
         options,
         "Node afterHTMLUnsafe",
+        DocumentType::Html,
+        true,
     )?;
 
     // 2. Let parent be the parent for HTML insertion given this.
@@ -605,6 +609,8 @@ pub(crate) fn replace_with_html_unsafe(
         html,
         options,
         "Node replaceWithHTMLUnsafe",
+        DocumentType::Html,
+        true,
     )?;
 
     // 2. Let parent be the parent for HTML insertion given this.

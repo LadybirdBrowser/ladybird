@@ -21,14 +21,12 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 
 namespace Web::DOM {
 
@@ -254,6 +252,9 @@ GC::Ref<Range> Range::clone_range() const
 extern "C" {
 // NB: The Rust bindings of Range call this, see Bindings/Rust/src/dom/range.rs.
 WEB_API Range* web_dom_range_create(Node* start_container, u32 start_offset, Node* end_container, u32 end_offset);
+// NB: The Rust bindings of Range call this with the node and the result of the get trusted type compliant input
+//     algorithm, see Bindings/Rust/src/dom/range.rs.
+bool web_dom_range_create_contextual_fragment(RustFFI::HookException*, Node*, FlatPtr string, TrustedTypes::TrustedHTMLParserOptions*, DocumentFragment** result);
 }
 
 Range* web_dom_range_create(Node* start_container, u32 start_offset, Node* end_container, u32 end_offset)
@@ -357,21 +358,14 @@ static WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> create_contextual_fragment
     return Element::parse_fragment(Variant<GC::Ref<Element>, GC::Ref<DocumentFragment>> { *element }, markup.utf16_view(), scripting_mode, HTML::FragmentFastPath::Allow, trusted_options);
 }
 
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
-WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::create_contextual_fragment(TrustedTypes::TrustedHTMLOrString const& string)
+bool web_dom_range_create_contextual_fragment(RustFFI::HookException* exception, Node* node, FlatPtr string, TrustedTypes::TrustedHTMLParserOptions* trusted_options, DocumentFragment** result)
 {
-    // 1. Let node be this's start node.
-    GC::Ref<Node> node = *start_container();
-
-    // 2. Let (compliantString, compliantOptions) be the result of invoking the get trusted type compliant input
-    //    algorithm with this's relevant global object, string, a new SetHTMLUnsafeOptions dictionary whose runScripts
-    //    member is set to true and whose other members are set to their default values, "Range
-    //    createContextualFragment", node's node document's type, and false.
-    // NOTE: A Trusted Types default policy can override the options, for example by setting runScripts to false to
-    //       prevent scripts from executing when inserting the returned fragment.
-    auto const [compliant_string, trusted_options] = TRY(HTML::get_trusted_type_compliant_input_for_legacy_sink(node, string, TrustedTypes::InjectionSink::Range_createContextualFragment, HTML::LegacySinkRunScripts::Yes));
-
-    return create_contextual_fragment_for_node(node, compliant_string.to_utf8_but_should_be_ported_to_utf16(), trusted_options, HTML::ParserScriptingMode::Fragment);
+    *result = nullptr;
+    auto fragment = create_contextual_fragment_for_node(*node, Utf16String::from_raw(string).to_utf8_but_should_be_ported_to_utf16(), trusted_options, HTML::ParserScriptingMode::Fragment);
+    if (!completed_normally(*exception, fragment))
+        return false;
+    *result = fragment.release_value().ptr();
+    return true;
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment

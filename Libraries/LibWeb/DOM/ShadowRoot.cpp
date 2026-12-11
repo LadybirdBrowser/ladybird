@@ -17,7 +17,6 @@
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
@@ -25,9 +24,30 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 
 namespace Web::DOM {
+
+extern "C" {
+
+// Called by Bindings/Rust/src/dom/shadow_root.rs.
+bool web_dom_shadow_root_inner_html(RustFFI::HookException*, ShadowRoot*, FlatPtr* result);
+bool web_dom_shadow_root_set_inner_html(RustFFI::HookException*, ShadowRoot*, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions*);
+}
+
+bool web_dom_shadow_root_inner_html(RustFFI::HookException* exception, ShadowRoot* shadow_root, FlatPtr* result)
+{
+    *result = 0;
+    auto html = shadow_root->inner_html();
+    if (!completed_normally(*exception, html))
+        return false;
+    *result = html.release_value().into_raw();
+    return true;
+}
+
+bool web_dom_shadow_root_set_inner_html(RustFFI::HookException* exception, ShadowRoot* shadow_root, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions* trusted_options)
+{
+    return completed_normally(*exception, shadow_root->set_inner_html(Utf16String::from_raw(html), trusted_options));
+}
 
 GC::Ref<ShadowRoot> ShadowRoot::create(Document& document, Element& host, ShadowRootMode mode)
 {
@@ -330,21 +350,6 @@ GC::Ptr<HTML::CustomElementRegistry> ShadowRoot::custom_element_registry() const
 }
 
 namespace Web::Bindings {
-
-WebIDL::ExceptionOr<TrustedTypes::TrustedHTMLOrString> inner_html(DOM::ShadowRoot& shadow_root)
-{
-    return TRY(shadow_root.inner_html());
-}
-
-WebIDL::ExceptionOr<void> set_inner_html(DOM::ShadowRoot& shadow_root, TrustedTypes::TrustedHTMLOrString const& value)
-{
-    // 1. Let (compliantString, compliantOptions) be the result of invoking the get trusted type compliant input
-    //    algorithm with this's relevant global object, the given value, a new SetHTMLUnsafeOptions dictionary,
-    //    "ShadowRoot innerHTML", this's node document's type, and false.
-    auto const [compliant_string, trusted_options] = TRY(HTML::get_trusted_type_compliant_input_for_legacy_sink(shadow_root, value, TrustedTypes::InjectionSink::ShadowRoot_innerHTML));
-
-    return shadow_root.set_inner_html(compliant_string, trusted_options);
-}
 
 GC::Ref<CSS::StyleSheetList> style_sheets(DOM::ShadowRoot& shadow_root)
 {
