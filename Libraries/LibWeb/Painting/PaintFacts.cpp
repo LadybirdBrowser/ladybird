@@ -37,14 +37,8 @@ static void queue_element_paint_facts(DOM::Element const& element, Queue queue)
 
 static void queue_form_control_paint_facts(HTML::HTMLInputElement const& input)
 {
-    Layout::RustFFI::FfiFormControlPaintFacts facts {
-        .enabled = input.enabled(),
-        .checked = input.checked(),
-        .indeterminate = input.indeterminate(),
-        .being_activated = input.is_being_activated(),
-    };
     queue_element_paint_facts(input, [&](auto* host, u32 element) {
-        Layout::RustFFI::render_state_set_form_control_paint_facts(host, element, facts);
+        DOM::RustFFI::rust_html_push_form_control_paint_facts(host, element, &input, input.is_being_activated());
     });
 }
 

@@ -488,12 +488,8 @@ fn queue_element_paint_facts(host: &DocumentHost, element: u32, facts: ReplacedP
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_form_control_paint_facts(
-    host: &DocumentHost,
-    element: u32,
-    facts: FfiFormControlPaintFacts,
-) {
+/// The checkbox or radio button with `element` paints by `facts` now.
+pub(crate) fn set_form_control_paint_facts(host: &DocumentHost, element: u32, facts: FfiFormControlPaintFacts) {
     queue_element_paint_facts(host, element, ReplacedPaintFacts::FormControl(facts));
 }
 
