@@ -13,8 +13,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::interface::{Ref, create_dictionary_object, implementation_if_wrapper, wrap};
-use crate::bindings::promise::{WebIdlPromise, resolve_promise};
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{StoredValue, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::crypto::crypto_algorithms::{Bytes, EncapsulatedBitsData, EncapsulatedKeyData};
 use crate::crypto::crypto_key::CryptoKey;
@@ -57,12 +56,12 @@ pub(crate) struct CryptoKeyPair {
 
 pub(crate) struct EncapsulatedKey {
     pub(crate) shared_key: Option<Ref<CryptoKey>>,
-    pub(crate) ciphertext: Option<Gc<ArrayBuffer>>,
+    pub(crate) ciphertext: Option<StoredValue>,
 }
 
 pub(crate) struct EncapsulatedBits {
-    pub(crate) shared_key: Option<Gc<ArrayBuffer>>,
-    pub(crate) ciphertext: Option<Gc<ArrayBuffer>>,
+    pub(crate) shared_key: Option<StoredValue>,
+    pub(crate) ciphertext: Option<StoredValue>,
 }
 
 // https://w3c.github.io/webcrypto/#concept-parse-a-jwk
@@ -97,14 +96,6 @@ pub(crate) fn parse_json_web_key(vm: &Vm, data: &[u8]) -> WebIdlResult<JsonWebKe
 #[cfg(not(web_idl_bindings))]
 pub(crate) fn bindings_unavailable<T>(_: impl Sized) -> T {
     unreachable!("Crypto dictionary conversions require the generated bindings")
-}
-
-pub(crate) fn resolve_crypto_key_promise(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, key: Ref<CryptoKey>) {
-    resolve_promise(
-        vm,
-        promise,
-        Value::from_object(with_call_context(vm, realm, |cx| wrap(cx, key))),
-    );
 }
 
 pub(crate) fn encapsulated_bits(
