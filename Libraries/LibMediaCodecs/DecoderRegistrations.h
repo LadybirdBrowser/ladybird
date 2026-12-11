@@ -14,7 +14,6 @@
 
 namespace Media {
 
-MEDIACODECS_API ReadonlySpan<VideoDecoderRegistration> ffmpeg_video_decoders();
 MEDIACODECS_API ReadonlySpan<VideoDecoderRegistration> platform_software_video_decoders();
 MEDIACODECS_API ReadonlySpan<AudioDecoderRegistration> audio_decoders();
 

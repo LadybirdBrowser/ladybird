@@ -6,7 +6,7 @@
 
 use super::*;
 #[cfg(cpp_media_libraries)]
-use crate::decoders::ffi::ffmpeg_video_decoders;
+use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
 #[cfg(cpp_media_libraries)]
 use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::registry::install_video_decoders;

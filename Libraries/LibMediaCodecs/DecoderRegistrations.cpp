@@ -7,7 +7,6 @@
 #include <AK/Array.h>
 #include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #ifdef AK_OS_MACOS
 #    include <LibMediaCodecs/AudioToolbox/AudioToolboxAudioDecoder.h>
 #endif
@@ -20,22 +19,6 @@
 #endif
 
 namespace Media {
-
-static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_ffmpeg_video_decoder(CodecID codec_id, ReadonlyBytes codec_initialization_data)
-{
-    return NonnullOwnPtr<VideoDecoder> { TRY(FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data)) };
-}
-
-ReadonlySpan<VideoDecoderRegistration> ffmpeg_video_decoders()
-{
-    static Array const decoders {
-        VideoDecoderRegistration { FFmpeg::FFmpegVideoDecoder::capabilities, create_ffmpeg_video_decoder },
-#ifdef AK_OS_LINUX
-        VideoDecoderRegistration { FFmpeg::system_ffmpeg_video_decoder_capabilities, FFmpeg::create_system_ffmpeg_video_decoder },
-#endif
-    };
-    return decoders;
-}
 
 #ifdef AK_OS_WINDOWS
 static Optional<DecoderCapabilities> windows_media_foundation_software_capabilities(ParsedCodec const& codec)

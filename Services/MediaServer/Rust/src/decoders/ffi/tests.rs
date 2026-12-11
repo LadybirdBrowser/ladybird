@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::decoders::decoder_registrations::{audio_decoders, ffmpeg_video_decoders};
 use crate::tests::{SetsFlagWhenDropped, read_test_file};
 use libaudio_rust::channel_map::ChannelMap;
 use libmedia_rust::codecs::aac;
@@ -533,6 +534,3 @@ fn the_ffmpeg_audio_converter_converts_blocks_to_its_output_specification() {
             .is_err()
     );
 }
-
-mod h264_decode;
-mod vp9_decode;

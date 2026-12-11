@@ -6,7 +6,7 @@
  */
 
 use super::*;
-use crate::decoders::ffi::audio_decoders;
+use crate::decoders::decoder_registrations::audio_decoders;
 use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::registry::install_audio_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
