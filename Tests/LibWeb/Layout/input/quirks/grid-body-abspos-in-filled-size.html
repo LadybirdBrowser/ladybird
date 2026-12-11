@@ -1,0 +1,26 @@
+<!DOCTYPE quirks>
+<style>
+  body {
+    margin: 0;
+    display: grid;
+    position: relative;
+    grid-template-rows: 100px;
+    align-content: end;
+  }
+  div {
+    position: absolute;
+    top: 0;
+    width: 50px;
+    height: 20px;
+    background: crimson;
+  }
+  .open-end {
+    grid-row: 1 / auto;
+  }
+  .closed {
+    left: 100px;
+    grid-row: 1 / 2;
+  }
+</style>
+<div class="open-end"></div>
+<div class="closed"></div>

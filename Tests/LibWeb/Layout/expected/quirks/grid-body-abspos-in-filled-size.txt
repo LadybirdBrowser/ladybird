@@ -1,0 +1,8 @@
+Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+    Box <body> at [0,0] positioned [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [GFC] children: not-inline
+      BlockContainer <div.open-end> at [0,500] positioned [0+0+0 50 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
+      BlockContainer <div.closed> at [100,500] positioned [0+0+0 50 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
+
+SC for Viewport<#document> [0,0 800x600] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x600] (z-index: auto)
