@@ -1,0 +1,20 @@
+When focus() or sequential keyboard focus reveals a target that’s only
+partly visible in a scroll container, Ladybird now leaves its horizontal
+scroll offset as it is, and scrolls vertically just far enough to bring
+in the target’s nearest edge. That’s Blink’s rule: Its Element::
+UpdateSelectionOnFocus() scrolls with CenterIfNeeded() alignment, whose
+partial behavior is kClosestEdge, and then sets align_x->rect_partial
+to kNoScroll. And CalculateScrollAlignment() decides each physical axis
+on its own, from the ranges the target and the scrollport span on it.
+
+Measured with Playwright, Chrome 158 matches Ladybird on every case in
+the new test, for the viewport and an inner scroller, in horizontal-tb
+and vertical-rl. Firefox 151 and WebKit 26.5 agree on the horizontal
+axis, but don’t scroll a partly visible target vertically at all. For
+text fields, the engines differ further: Chrome reveals the caret
+instead, through FrameSelection::RevealSelection(), Firefox centers a
+partly visible input or textarea, and WebKit leaves it.
+
+On netzpolitik.org, the theme’s extra.js focuses its 15,700px-tall main
+element at load, while that element’s top is in view; Chrome and
+Ladybird now both stay at scrollY 0.
