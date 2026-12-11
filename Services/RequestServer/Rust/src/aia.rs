@@ -23,8 +23,9 @@ use crate::openssl_sys::*;
 // A certificate rarely names more than a couple of caIssuers URLs. Any beyond this many are ignored.
 const MAX_CA_ISSUERS_URLS_PER_CERTIFICATE: usize = 5;
 
-// On macOS, curl leaves OpenSSL's trust store empty, so OpenSSL cannot identify missing issuers or untrusted roots.
-// SecTrust fetches missing intermediates and verifies after the handshake unless OpenSSL already verified.
+// On macOS, OpenSSL's trust store lacks the roots that only the Keychain trusts, so OpenSSL cannot tell whether an
+// issuer is really missing or a root is really untrusted. SecTrust decides that after the handshake, and fetches
+// missing intermediates, unless OpenSSL already verified the certificate.
 const OPENSSL_TRUST_STORE_IS_AUTHORITATIVE: bool = !cfg!(target_os = "macos");
 
 // Upper bound on the process-wide cache of fetched intermediates, so that a long-lived process that visits many
@@ -571,8 +572,8 @@ pub unsafe fn apply_aia_verification(ssl_context: *mut SSL_CTX, collector: *cons
         }
         SSL_CTX_set_cert_verify_callback(ssl_context, Some(verify_callback), collector.cast_mut().cast());
 
-        // curl sets SSL_VERIFY_NONE and looks at the verification result once the handshake is done. Then a host name
-        // mismatch found during verification has to fail the handshake.
+        // The verify mode may be SSL_VERIFY_NONE, with curl only looking at the verification result once the handshake
+        // is done. Then a host name mismatch found during verification has to fail the handshake.
         if (*collector).checks_host_name.get() {
             SSL_CTX_set_verify(ssl_context, SSL_VERIFY_PEER, SSL_CTX_get_verify_callback(ssl_context));
         }
