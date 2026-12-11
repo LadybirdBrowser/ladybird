@@ -77,9 +77,26 @@ pub struct FFmpegHardwareCompletedFrame {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct FfiDmaBufPlane {
+    object_index: u32,
+    offset: u32,
+    pitch: u32,
+}
+
+#[repr(C)]
 struct FfiHardwareSurface {
     kind: u8,
     texture: *mut c_void,
+    id: u64,
+    width: i32,
+    height: i32,
+    modifier: u64,
+    drm_format: u32,
+    object_count: u32,
+    objects: [i32; 4],
+    plane_count: u32,
+    planes: [FfiDmaBufPlane; 4],
 }
 
 const _: () = assert!(size_of::<FfiHardwareResult>() == 24);
@@ -94,8 +111,15 @@ const _: () = assert!(size_of::<FFmpegHardwareCompletedFrame>() == 24);
 const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, width) == 8);
 const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, height) == 12);
 const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, bit_depth) == 16);
-const _: () = assert!(size_of::<FfiHardwareSurface>() == 16);
+const _: () = assert!(size_of::<FfiHardwareSurface>() == 120);
 const _: () = assert!(offset_of!(FfiHardwareSurface, texture) == 8);
+const _: () = assert!(offset_of!(FfiHardwareSurface, id) == 16);
+const _: () = assert!(offset_of!(FfiHardwareSurface, width) == 24);
+const _: () = assert!(offset_of!(FfiHardwareSurface, modifier) == 32);
+const _: () = assert!(offset_of!(FfiHardwareSurface, drm_format) == 40);
+const _: () = assert!(offset_of!(FfiHardwareSurface, objects) == 48);
+const _: () = assert!(offset_of!(FfiHardwareSurface, plane_count) == 64);
+const _: () = assert!(offset_of!(FfiHardwareSurface, planes) == 68);
 
 unsafe extern "C" {
     fn ladybird_media_ffmpeg_hardware_backend(
@@ -475,6 +499,15 @@ impl FFmpegHardwareCompletionSide {
         let mut surface = FfiHardwareSurface {
             kind: 0,
             texture: std::ptr::null_mut(),
+            id: 0,
+            width: 0,
+            height: 0,
+            modifier: 0,
+            drm_format: 0,
+            object_count: 0,
+            objects: [-1; 4],
+            plane_count: 0,
+            planes: [FfiDmaBufPlane::default(); 4],
         };
         // SAFETY: The decoder's Drop stops this thread before the session goes, and `frame` owns the frame.
         let result = FFmpegHardwareResult(unsafe {

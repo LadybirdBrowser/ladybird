@@ -10,6 +10,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringView.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderShim.h>
 #include <LibMediaCodecs/GpuDeviceFailure.h>
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
 #include <dlfcn.h>
@@ -278,6 +279,29 @@ bool VAAPIDisplay::decodes_profile(int profile, u8 bit_depth) const
             return (decodable.render_target_formats & *render_target_format) != 0;
     }
     return false;
+}
+
+bool VAAPIDisplay::decodes_profile(LadybirdMediaVAAPIProfile profile, u8 bit_depth) const
+{
+    switch (profile) {
+    case LadybirdMediaVAAPIProfile::VP9Profile0:
+        return decodes_profile(VAProfileVP9Profile0, bit_depth);
+    case LadybirdMediaVAAPIProfile::VP9Profile2:
+        return decodes_profile(VAProfileVP9Profile2, bit_depth);
+    case LadybirdMediaVAAPIProfile::AV1Profile0:
+        return decodes_profile(VAProfileAV1Profile0, bit_depth);
+    case LadybirdMediaVAAPIProfile::H264ConstrainedBaseline:
+        return decodes_profile(VAProfileH264ConstrainedBaseline, bit_depth);
+    case LadybirdMediaVAAPIProfile::H264Main:
+        return decodes_profile(VAProfileH264Main, bit_depth);
+    case LadybirdMediaVAAPIProfile::H264High:
+        return decodes_profile(VAProfileH264High, bit_depth);
+    case LadybirdMediaVAAPIProfile::HEVCMain:
+        return decodes_profile(VAProfileHEVCMain, bit_depth);
+    case LadybirdMediaVAAPIProfile::HEVCMain10:
+        return decodes_profile(VAProfileHEVCMain10, bit_depth);
+    }
+    VERIFY_NOT_REACHED();
 }
 
 bool VAAPIDisplay::decodes(CodecID codec_id, u8 bit_depth) const

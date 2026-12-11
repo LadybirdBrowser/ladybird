@@ -72,12 +72,23 @@ struct LadybirdMediaFFmpegHardwareCompletedFrame {
 
 enum class LadybirdMediaFFmpegHardwareSurfaceKind : u8 {
     Direct3D12Texture,
+    DmaBuf,
 };
 
 struct LadybirdMediaFFmpegHardwareSurface {
     LadybirdMediaFFmpegHardwareSurfaceKind kind;
     // The ID3D12Resource of a Direct3D12Texture, which lives as long as the frame.
     void* texture;
+    // The image of a DmaBuf. Its file descriptors are the caller's, which closes them.
+    u64 id;
+    i32 width;
+    i32 height;
+    u64 modifier;
+    u32 drm_format;
+    u32 object_count;
+    i32 objects[4];
+    u32 plane_count;
+    LadybirdMediaDmaBufPlane planes[4];
 };
 
 // Null unless this build decodes through the acceleration with the library, and the process has loaded the library.
@@ -125,4 +136,24 @@ MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware
 
 // Callable from any thread.
 MEDIACODECS_API void ladybird_media_ffmpeg_hardware_frame_release(Media::FFmpeg::FFmpegHardwareFrame*);
+
+// The VA-API profiles that decode to the 4:2:0 formats that export.
+enum class LadybirdMediaVAAPIProfile : u8 {
+    VP9Profile0,
+    VP9Profile2,
+    AV1Profile0,
+    H264ConstrainedBaseline,
+    H264Main,
+    H264High,
+    HEVCMain,
+    HEVCMain10,
+};
+
+// Whether the process has created its VA-API display.
+MEDIACODECS_API bool ladybird_media_vaapi_display_exists();
+// Whether the process's VA-API display decodes the profile into 4:2:0 surfaces of the bit depth.
+MEDIACODECS_API bool ladybird_media_vaapi_display_decodes_profile(LadybirdMediaVAAPIProfile, u8 bit_depth);
+// Creates the process's VA-API display on the render node of the first of the machine's Vulkan devices that it can be
+// created on, unless there is one, for the unit tests of the decoders. Returns whether the process has a display.
+MEDIACODECS_API bool ladybird_media_vaapi_display_create_for_testing();
 }

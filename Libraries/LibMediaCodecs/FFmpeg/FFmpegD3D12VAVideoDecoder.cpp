@@ -101,10 +101,10 @@ private:
 
     virtual DecoderErrorOr<LadybirdMediaFFmpegHardwareSurface> export_frame(FFmpegHardwareFrame const& hardware_frame) override
     {
-        return LadybirdMediaFFmpegHardwareSurface {
-            .kind = LadybirdMediaFFmpegHardwareSurfaceKind::Direct3D12Texture,
-            .texture = d3d12_frame_of(frame_of(hardware_frame)).texture,
-        };
+        LadybirdMediaFFmpegHardwareSurface surface {};
+        surface.kind = LadybirdMediaFFmpegHardwareSurfaceKind::Direct3D12Texture;
+        surface.texture = d3d12_frame_of(frame_of(hardware_frame)).texture;
+        return surface;
     }
 };
 
