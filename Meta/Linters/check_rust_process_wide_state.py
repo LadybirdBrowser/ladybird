@@ -61,6 +61,7 @@ ALLOWED = {
     "Libraries/LibWeb/HTML/Parser/Rust/src/token.rs:SPARE_ATTRIBUTE_LISTS": "per-thread allocation pool; a second copy costs memory, never an answer",
     "Libraries/LibWeb/HTML/Parser/Rust/src/token.rs:SPARE_ATTRIBUTE_VALUES": "per-thread allocation pool; a second copy costs memory, never an answer",
     "Services/Compositor/Renderer/src/device.rs:LOG_FXC": "logs once that Direct3D 12 compiles with FXC; a second copy of the crate only logs it once more",
+    "Services/Compositor/Renderer/src/gpu.rs:NEXT_TEXTURE_ALLOCATION": "identifies textures within one wgpu device, whose renderer, textures and allocator report stay in one copy of the crate",
 }
 
 # The crates that another crate depends on by path but that are in one library of a process all the same: the crates

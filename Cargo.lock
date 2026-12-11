@@ -735,6 +735,9 @@ dependencies = [
 name = "compositor_renderer"
 version = "0.1.0"
 dependencies = [
+ "ak",
+ "bytemuck",
+ "guillotiere",
  "pollster",
  "vello_common",
  "wgpu",

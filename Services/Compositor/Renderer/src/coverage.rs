@@ -110,6 +110,22 @@ impl Coverage {
         })
     }
 
+    /// The rect of the quad in target pixels, or None where it does not fit i32.
+    pub(crate) fn target_rect(&self, quad: &CoverageQuad) -> Option<IntRect> {
+        let x = i32::try_from(i64::from(self.clip.x) + i64::from(quad.x)).ok()?;
+        let y = i32::try_from(i64::from(self.clip.y) + i64::from(quad.y)).ok()?;
+        Some(IntRect::new(x, y, i32::from(quad.width), i32::from(quad.height)))
+    }
+
+    pub(crate) fn alpha_bytes_in(&self, region: crate::geometry::Edges) -> usize {
+        self.quads()
+            .filter(|quad| quad.alpha_column.is_some())
+            .filter_map(|quad| self.target_rect(&quad))
+            .filter_map(|rect| crate::geometry::intersect(crate::geometry::edges_of(rect), region))
+            .map(|[left, _, right, _]| (right - left) as usize * 4)
+            .sum()
+    }
+
     /// Each 4 by 4 block of `samples` gives one pixel by its mean.
     pub(crate) fn take_means_of_samples(&mut self, samples: &Coverage) {
         self.strips.clear();
@@ -150,6 +166,62 @@ impl Coverage {
             self.push_row_of_strips(strip_row, 0..tiles, &values);
         }
         self.push_sentinel(height);
+    }
+
+    pub fn mask_product<'a>(
+        clip: IntRect,
+        paths: impl IntoIterator<Item = (&'a Coverage, crate::ClipMode)>,
+    ) -> Option<Self> {
+        use crate::ClipMode;
+        use crate::geometry::intersect;
+
+        let (width, height) = (usize::try_from(clip.width).ok()?, usize::try_from(clip.height).ok()?);
+        let size = width.checked_mul(height)?;
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(size).ok()?;
+        pixels.resize(size, 255u8);
+        let mut factor = Vec::new();
+        factor.try_reserve_exact(size).ok()?;
+        factor.resize(size, 0u8);
+        let edges_of = |rect: IntRect| {
+            let [x, y, width, height] = [rect.x, rect.y, rect.width, rect.height].map(i64::from);
+            [x, y, x + width, y + height]
+        };
+        let edges = edges_of(clip);
+        for (path, mode) in paths {
+            let outside = if mode == ClipMode::Intersect { 0 } else { 255 };
+            factor.fill(outside);
+            for quad in path.quads() {
+                let Some(rect) = path.target_rect(&quad) else {
+                    continue;
+                };
+                let Some([left, top, right, bottom]) = intersect(edges, edges_of(rect)) else {
+                    continue;
+                };
+                for y in top..bottom {
+                    let row = (y - edges[1]) as usize * width;
+                    let first = row + (left - edges[0]) as usize;
+                    let end = row + (right - edges[0]) as usize;
+                    if let Some(column) = quad.alpha_column {
+                        for (x, pixel) in (left..right).zip(&mut factor[first..end]) {
+                            let column = column as usize + (x - i64::from(rect.x)) as usize;
+                            let sample = path.alphas[column * 4 + (y - i64::from(rect.y)) as usize];
+                            *pixel = if mode == ClipMode::Intersect {
+                                sample
+                            } else {
+                                255 - sample
+                            };
+                        }
+                    } else {
+                        factor[first..end].fill(255 - outside);
+                    }
+                }
+            }
+            for (pixel, &alpha) in pixels.iter_mut().zip(&factor) {
+                *pixel = ((u16::from(*pixel) * u16::from(alpha) + 127) / 255) as u8;
+            }
+        }
+        Some(Self::from_alpha(clip, &pixels))
     }
 
     /// Builds coverage from one byte per pixel in row order.
