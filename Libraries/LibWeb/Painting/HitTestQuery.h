@@ -46,7 +46,7 @@ private:
     }
 
     [[nodiscard]] Layout::RustFFI::FfiHitTestQuery ffi_query() const;
-    [[nodiscard]] HitTestResult hit_test_result_for(Layout::BegunRead const& read, Layout::RustFFI::FfiPointHit const&) const;
+    [[nodiscard]] HitTestResult hit_test_result_for(Layout::RustFFI::FfiPointHit const&) const;
     [[nodiscard]] Optional<CaretPosition> caret_position_from(Layout::RustFFI::FfiCaretAt const&) const;
 
     NonnullRefPtr<Layout::NodeArena> m_arena;

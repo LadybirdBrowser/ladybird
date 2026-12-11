@@ -18,6 +18,8 @@ pub struct FfiHitTestQuery {
     /// Where set, the query reads the compositor's animations at this time, as a frame of the compositor's shows them.
     pub has_visual_animation_sample_time: bool,
     pub visual_animation_sample_time_ns: i64,
+    /// The StyleNodeID of the document's root element, or 0, which a hit on the viewport names instead of the document.
+    pub root_element: u32,
 }
 
 /// What a query of a hit test list reads besides the list, as an entry point put it together.
@@ -133,10 +135,16 @@ impl FfiHitTestQueryCallbacks {
 pub struct FfiPointHit {
     pub paintable: NodeSlotId,
     pub hit_node: NodeSlotId,
+    /// The node the hit names: the root element for a hit on the viewport, an area of the image map of an image, or
+    /// the node it dispatches its events to.
+    pub node: FfiNodeIdentity,
     pub chrome_widget_kind: u8,
     /// The point in the space of what was hit.
     pub local: used_values::FfiCssPixelPoint,
     pub resolved: FfiResolvedHit,
+    /// Whether the hit may name an area of an image map, which its consumer looks up, and which takes the place of
+    /// `node` where there is one.
+    pub image_map_area_is_unresolved: bool,
 }
 
 pub use crate::layout::node_data::FfiNodeIdentity;
