@@ -70,6 +70,9 @@ private:
     DecoderErrorOr<void> refuse_sizes_that_cannot_be_decoded_into_textures(DecoderErrorOr<bool> const& format_tracking) const;
     DecoderErrorOr<ByteBuffer> annex_b_access_unit_for(CodedFrame const&);
     DecoderErrorOr<void> give_pending_input_to_transform();
+    void finish_draining_before_pending_input();
+    void flush_transform();
+    void discard_frames_once_decoded();
 
     DecoderErrorOr<void> collect_available_outputs();
     DecoderErrorOr<void> negotiate_output_format();

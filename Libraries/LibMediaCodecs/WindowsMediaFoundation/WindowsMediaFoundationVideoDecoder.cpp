@@ -55,6 +55,8 @@ struct WindowsMediaFoundationVideoDecoder::Transform {
     {
         if (ready_event != nullptr)
             CloseHandle(ready_event);
+        if (decoder_thread_ready_event != nullptr)
+            CloseHandle(decoder_thread_ready_event);
     }
 
     ComPtr<IMFTransform> transform;
@@ -65,6 +67,7 @@ struct WindowsMediaFoundationVideoDecoder::Transform {
     // The rest are only used when the transform decodes into textures.
     // Signaled once the output being completed has been decoded.
     HANDLE ready_event { nullptr };
+    HANDLE decoder_thread_ready_event { nullptr };
     // The transform recycles its textures, so each is shared once and its surface is handed out again. The textures are
     // kept alive alongside, so that none of them can be freed while the cache names it.
     struct CachedTexture {
@@ -75,6 +78,7 @@ struct WindowsMediaFoundationVideoDecoder::Transform {
     // A sample that the transform has not taken yet. It refuses input while it holds an output, which stays in it while
     // the most outputs that may wait have been taken out, so the sample is given again once one of those is handed out.
     ComPtr<IMFSample> pending_input;
+    bool pending_input_awaits_drain { false };
 };
 
 // Media Foundation hands frames back in presentation order, once nothing decoded later could precede them.
@@ -342,7 +346,8 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
             if (coded_size.has_value())
                 TRY(refuse_size_that_cannot_be_decoded_into_textures(codec_id, coded_size.value()));
             transform->ready_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-            if (transform->ready_event == nullptr)
+            transform->decoder_thread_ready_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+            if (transform->ready_event == nullptr || transform->decoder_thread_ready_event == nullptr)
                 return DecoderError::with_description(DecoderErrorCategory::Unknown, "Could not create an event to wait for decoding with"sv);
             // The transform keeps a reference to the device manager.
             auto device_manager = TRY(create_device_manager());
@@ -408,6 +413,7 @@ String WindowsMediaFoundationVideoDecoder::name() const
 WindowsMediaFoundationVideoDecoder::~WindowsMediaFoundationVideoDecoder()
 {
     m_completion_queue->stop();
+    discard_frames_once_decoded();
 
     if (m_transform->output_stream_info.has_value())
         m_transform->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
@@ -497,6 +503,9 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::receive_coded_data(Code
         TRY(refuse_sizes_that_cannot_be_decoded_into_textures(format_tracking));
     auto const& high_dynamic_range_metadata = m_format_tracker->bitstream_metadata_tracker().metadata();
 
+    auto changes_format = m_surface_budget && coded_frame.is_keyframe() && !format_tracking.is_error() && format_tracking.value();
+    auto transform_holds_frames = !m_submitted_frames.is_empty();
+
     auto sample = TRY(create_input_sample(access_unit, coded_frame.presentation_timestamp(), coded_frame.duration()));
     auto sample_time = sample_time_from_duration(coded_frame.presentation_timestamp());
     if (coded_frame.is_keyframe())
@@ -511,9 +520,15 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::receive_coded_data(Code
     DECODER_TRY_ALLOC(m_submitted_frames.try_insert(insertion_index, submitted_frame));
 
     if (m_surface_budget)
-        m_completion_queue->wait_until_decodes_in_progress_are_fewer_than(MAXIMUM_FRAMES_DECODING);
+        m_completion_queue->wait_until_decodes_in_progress_are_fewer_than(changes_format ? 1 : MAXIMUM_FRAMES_DECODING);
 
     m_transform->pending_input = move(sample);
+    if (changes_format && transform_holds_frames) {
+        auto& transform = *m_transform->transform.Get();
+        transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+        transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+        m_transform->pending_input_awaits_drain = true;
+    }
     TRY(give_pending_input_to_transform());
     m_next_input_is_discontinuous = false;
 
@@ -523,6 +538,12 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::receive_coded_data(Code
 
 DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::give_pending_input_to_transform()
 {
+    if (m_transform->pending_input_awaits_drain) {
+        TRY(collect_available_outputs());
+        if (m_transform->pending_input_awaits_drain)
+            return {};
+    }
+
     auto& transform = *m_transform->transform.Get();
     auto sample = m_transform->pending_input;
     auto result = transform.ProcessInput(0, sample.Get(), 0);
@@ -624,6 +645,8 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::collect_available_outpu
             D3D12VideoDevice::the()->end_process_if_removed();
         auto output = TRY(move(processed_output));
         if (output.has<NeedsMoreInput>()) {
+            if (m_transform->pending_input_awaits_drain)
+                finish_draining_before_pending_input();
             // A draining transform that wants input has handed out everything it had.
             if (m_draining && !m_drained) {
                 m_drained = true;
@@ -651,8 +674,11 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::collect_available_outpu
         if (submitted_frame_index.has_value())
             submitted_frame = m_submitted_frames[*submitted_frame_index];
         retire_submitted_frames_through(submitted_frame_index);
-        if (submitted_frame.intent == DecodeIntent::Reference)
+        if (submitted_frame.intent == DecodeIntent::Reference) {
+            if (m_surface_budget)
+                TRY(wait_until_decoded(*sample.Get(), m_transform->decoder_thread_ready_event));
             continue;
+        }
 
         DecodedOutput decoded_output;
         decoded_output.sample = move(sample);
@@ -844,17 +870,64 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::sh
 
 void WindowsMediaFoundationVideoDecoder::flush()
 {
-    m_transform->transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+    discard_frames_once_decoded();
+    flush_transform();
     m_transform->pending_input = nullptr;
-    // The transform may replace its textures after a flush, and the old ones are not decoded into again.
-    m_transform->surface_cache.clear();
-    m_transform->textures_in_surface_cache.clear();
+    m_transform->pending_input_awaits_drain = false;
     m_submitted_frames.clear();
     m_format_tracker->bitstream_metadata_tracker().forget_stream();
     m_draining = false;
     m_drained = false;
+}
+
+void WindowsMediaFoundationVideoDecoder::flush_transform()
+{
+    m_transform->transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+    // The transform may replace its textures after a flush, and the old ones are not decoded into again.
+    m_transform->surface_cache.clear();
+    m_transform->textures_in_surface_cache.clear();
     m_next_input_is_discontinuous = true;
-    m_completion_queue->discard_all();
+}
+
+void WindowsMediaFoundationVideoDecoder::discard_frames_once_decoded()
+{
+    auto discarded = m_completion_queue->discard_all();
+    if (!m_surface_budget)
+        return;
+
+    auto* ready_event = m_transform->decoder_thread_ready_event;
+    m_completion_queue->wait_until_decodes_in_progress_are_fewer_than(1);
+    for (auto& output : discarded)
+        (void)wait_until_decoded(*output.sample.Get(), ready_event);
+    if (!m_transform->output_stream_info.has_value())
+        return;
+
+    auto& transform = *m_transform->transform.Get();
+    transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+    transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+    while (true) {
+        auto processed_output = process_output(transform, m_transform->output_stream_info);
+        if (processed_output.is_error())
+            return;
+        auto output = processed_output.release_value();
+        if (output.has<NeedsMoreInput>())
+            return;
+        if (output.has<OutputTypeNeeded>()) {
+            if (negotiate_output_format().is_error())
+                return;
+            continue;
+        }
+        (void)wait_until_decoded(*output.get<ComPtr<IMFSample>>().Get(), ready_event);
+    }
+}
+
+void WindowsMediaFoundationVideoDecoder::finish_draining_before_pending_input()
+{
+    m_completion_queue->wait_until_decodes_in_progress_are_fewer_than(1);
+    flush_transform();
+    m_transform->pending_input->SetUINT32(MFSampleExtension_Discontinuity, TRUE);
+    m_next_input_is_discontinuous = false;
+    m_transform->pending_input_awaits_drain = false;
 }
 
 }
