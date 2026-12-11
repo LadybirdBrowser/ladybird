@@ -479,8 +479,6 @@ inline Gfx::Font const& NodeWithStyle::first_available_font() const
     return font_list().first_available_font();
 }
 
-bool overflow_value_makes_box_a_scroll_container(CSS::Overflow overflow);
-
 // Whether the render side installed `style_record_identity` in the row of `node` ahead of the host, with the relayout
 // and the repaint the move asks for, as it installs a style update.
 bool style_record_installed_by_render_state(NodeWithStyle const& node, CSS::StyleRecordID style_record_identity);

@@ -154,6 +154,17 @@ const _: () = {
     assert!(mask == NON_BOX_NODE_KINDS);
 };
 
+/// The values of ‘overflow’ that make a box other than the viewport a scroll container, one bit per keyword, which C++
+/// reads: auto, hidden and scroll.
+pub const SCROLL_CONTAINER_OVERFLOW_KEYWORDS: u8 = (1 << 0) | (1 << 2) | (1 << 3);
+
+const _: () = {
+    use crate::css::css_enums::overflow;
+    assert!(
+        SCROLL_CONTAINER_OVERFLOW_KEYWORDS == (1 << overflow::AUTO) | (1 << overflow::HIDDEN) | (1 << overflow::SCROLL)
+    );
+};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum NodeKind {
