@@ -131,9 +131,9 @@
 #include <LibWeb/HTML/ScrollOptions.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
-#include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
+#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilder.h>
 #include <LibWeb/MathML/MathMLAnchorElement.h>
@@ -3348,7 +3348,7 @@ static CSSPixelPoint determine_the_scroll_into_view_position(Layout::BegunRead c
         visible_scrollport_rect = scrolling_box_rect;
         if (auto* layout_node = document.layout_node(read)) {
             scrolling_box_rect = Painting::scroll_snapport_rect(*layout_node, scrolling_box_rect);
-            scrolling_box_layout_node = as_if<Layout::NodeWithStyle>(layout_node);
+            scrolling_box_layout_node = layout_node;
         }
         current_scroll_position = document.navigable()->viewport_scroll_offset();
         if (auto* layout_node = document.layout_node(read))

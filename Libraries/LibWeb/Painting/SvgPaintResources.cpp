@@ -5,7 +5,6 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
@@ -85,8 +84,8 @@ FfiSvgPaintResourceResolution push_svg_paint_server_description(Layout::BegunRea
         auto const* content_element = Layout::RustFFI::rust_svg_pattern_content_element(pattern);
         if (!content_element)
             return FfiSvgPaintResourceResolution::Resolved;
-        Layout::Box const* pattern_box = nullptr;
-        layout_node.for_each_child_of_type<Layout::Box>([&](auto const& candidate) {
+        Layout::NodeWithStyle const* pattern_box = nullptr;
+        layout_node.for_each_child_of_type<Layout::NodeWithStyle>([&](auto const& candidate) {
             if (candidate.is_svg_pattern_box() && candidate.dom_node() == content_element) {
                 pattern_box = &candidate;
                 return IterationDecision::Break;

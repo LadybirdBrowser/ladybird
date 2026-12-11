@@ -428,7 +428,6 @@ set(SOURCES
     Internals/WebUI.cpp
     IntersectionObserver/IntersectionObserver.cpp
     LargestContentfulPaint/LargestContentfulPaint.cpp
-    Layout/Box.cpp
     Layout/LayoutRustBridge.cpp
     Layout/Node.cpp
     Layout/NodeArena.cpp

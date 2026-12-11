@@ -20,7 +20,6 @@
 #include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilder.h>
@@ -31,7 +30,7 @@ namespace Web::Layout {
 
 // Gives an image box the image of generated content it shows, which the box owns, and answers whether the image is
 // already there.
-static bool attach_owned_image_provider(Box& image_box, CSS::AbstractImageStyleValue& image)
+static bool attach_owned_image_provider(NodeWithStyle& image_box, CSS::AbstractImageStyleValue& image)
 {
     auto& document = image_box.document();
     image.load_any_resources(document);
@@ -61,7 +60,7 @@ static RefPtr<CSS::AbstractImageStyleValue const> content_replacement_image(CSS:
 
 // The image box the build stamped for an element or pseudo-element whose content is a single image owns the provider
 // of that image.
-static bool attach_content_replacement_image(Box& image_box)
+static bool attach_content_replacement_image(NodeWithStyle& image_box)
 {
     auto replacement_image = content_replacement_image(image_box.style_group<CSS::ComputedValues::ContentValues>().computed_content_value());
     VERIFY(replacement_image);
@@ -103,7 +102,7 @@ bool attach_owed_style_resources(Layout::BegunRead const& read, DOM::Document& d
     // style asks for.
     bool image_was_available = false;
     if (owns_content_replacement_image)
-        image_was_available = attach_content_replacement_image(as<Box>(*layout_node));
+        image_was_available = attach_content_replacement_image(as<NodeWithStyle>(*layout_node));
     attach_owed_style_images(as<NodeWithStyle>(*layout_node), images);
     return image_was_available;
 }
@@ -116,7 +115,7 @@ bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& d
     if (!element)
         return false;
     auto& arena = document.layout_node_arena();
-    auto& image_box = as<Box>(*static_cast<Node*>(RustFFI::render_state_node_shell_if_live(arena.host(), &read, slot)));
+    auto& image_box = as<NodeWithStyle>(*static_cast<Node*>(RustFFI::render_state_node_shell_if_live(arena.host(), &read, slot)));
     auto image = [&] -> NonnullRefPtr<CSS::AbstractImageStyleValue const> {
         if (generated_image.kind == RustFFI::FfiGeneratedImageKind::ListStyleImage) {
             auto& marker = as<NodeWithStyle>(*static_cast<Node*>(RustFFI::render_state_node_shell_if_live(arena.host(), &read, generated_image.marker)));

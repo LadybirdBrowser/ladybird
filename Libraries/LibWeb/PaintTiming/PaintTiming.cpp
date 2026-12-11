@@ -26,7 +26,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/LargestContentfulPaint/LargestContentfulPaint.h>
-#include <LibWeb/Layout/Box.h>
+#include <LibWeb/Layout/Node.h>
 #include <LibWeb/PaintTiming/PaintTiming.h>
 #include <LibWeb/PaintTiming/PerformancePaintTiming.h>
 #include <LibWeb/Painting/BoxViews.h>
@@ -290,7 +290,7 @@ public:
     }
 
     Layout::BegunRead const& read() const { return m_read; }
-    Layout::Box const* viewport() const { return m_scrolling_area.has_value() ? m_viewport : nullptr; }
+    Layout::NodeWithStyle const* viewport() const { return m_scrolling_area.has_value() ? m_viewport : nullptr; }
 
     enum class CheckAncestorOpacity {
         No,
@@ -374,7 +374,7 @@ private:
 
     GC::Ref<DOM::Document> m_document;
     Layout::ForcedReadScope m_read;
-    Layout::Box const* m_viewport { nullptr };
+    Layout::NodeWithStyle const* m_viewport { nullptr };
     Optional<CSSPixelRect> m_scrolling_area;
     CSSPixelPoint m_scroll_offset;
     mutable Optional<Layout::RustFFI::FfiViewportMapping> m_viewport_mapping;

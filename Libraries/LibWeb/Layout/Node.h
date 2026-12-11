@@ -170,7 +170,7 @@ public:
     bool has_style_or_parent_with_style() const;
 
     // These optimize hot is<T> variants for the surviving layout classes where dynamic_cast is too slow.
-    virtual bool is_box() const { return false; }
+    bool is_box() const { return !(RustFFI::NON_BOX_NODE_KINDS & (1ull << to_underlying(kind()))); }
     bool is_text_node() const { return kind() == RustFFI::NodeKind::TextNode || kind() == RustFFI::NodeKind::GeneratedTextNode; }
     bool is_viewport() const { return kind() == RustFFI::NodeKind::Viewport; }
     virtual bool is_node_with_style() const { return false; }
@@ -184,8 +184,8 @@ public:
     bool fast_is() const = delete;
 
     // The arena finds the containing block by walking up the layout tree; it is always a Box or null.
-    [[nodiscard]] Box const* containing_block() const;
-    [[nodiscard]] Box* containing_block();
+    [[nodiscard]] NodeWithStyle const* containing_block() const;
+    [[nodiscard]] NodeWithStyle* containing_block();
 
     Gfx::Font const& first_available_font() const;
 

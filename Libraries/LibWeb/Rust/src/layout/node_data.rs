@@ -130,6 +130,30 @@ impl FfiNodeIdentity {
     }
 }
 
+/// The kinds of nodes that are not boxes, one bit per kind, which C++ reads: Unset, BreakNode, GeneratedTextNode,
+/// InlineNode, Node, TextNode and WordBreakOpportunityNode.
+pub const NON_BOX_NODE_KINDS: u64 =
+    (1u64 << 0) | (1u64 << 4) | (1u64 << 8) | (1u64 << 10) | (1u64 << 15) | (1u64 << 35) | (1u64 << 40);
+
+const _: () = {
+    let kinds = [
+        NodeKind::Unset,
+        NodeKind::BreakNode,
+        NodeKind::GeneratedTextNode,
+        NodeKind::InlineNode,
+        NodeKind::Node,
+        NodeKind::TextNode,
+        NodeKind::WordBreakOpportunityNode,
+    ];
+    let mut mask = 0u64;
+    let mut index = 0;
+    while index < kinds.len() {
+        mask |= 1 << kinds[index] as u8;
+        index += 1;
+    }
+    assert!(mask == NON_BOX_NODE_KINDS);
+};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum NodeKind {

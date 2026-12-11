@@ -848,16 +848,7 @@ pub(crate) fn style_makes_scroll_container(style: ComputedValuesView<'_>) -> boo
 }
 
 pub(crate) fn kind_is_box(kind: NodeKind) -> bool {
-    !matches!(
-        kind,
-        NodeKind::Unset
-            | NodeKind::BreakNode
-            | NodeKind::WordBreakOpportunityNode
-            | NodeKind::InlineNode
-            | NodeKind::Node
-            | NodeKind::GeneratedTextNode
-            | NodeKind::TextNode
-    )
+    super::node_data::NON_BOX_NODE_KINDS & (1 << kind as u8) == 0
 }
 
 pub(crate) fn kind_is_block_container(kind: NodeKind) -> bool {

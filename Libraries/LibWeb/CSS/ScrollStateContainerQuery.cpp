@@ -11,7 +11,7 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/Layout/Box.h>
+#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/ScrollSnap.h>
@@ -94,7 +94,7 @@ static u8 scrollable_edges(Layout::Node const& scrolling_box)
 static u8 snapped_axes(DOM::Document& document, DOM::Element& element, Layout::Node const& layout_node)
 {
     // A snap area is snapped by its nearest ancestor scroll container, if that is a snap container.
-    Layout::Box const* snap_container = layout_node.containing_block();
+    Layout::NodeWithStyle const* snap_container = layout_node.containing_block();
     while (snap_container && !snap_container->is_scroll_container())
         snap_container = snap_container->containing_block();
     if (!snap_container || !Painting::is_scroll_snap_container(*snap_container))
