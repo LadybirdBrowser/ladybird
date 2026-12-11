@@ -373,6 +373,47 @@ fn content_versions(document: NodeRef) -> [u64; 2] {
     [dom_tree_version(document), character_data_version(document)]
 }
 
+/// Inserts `value` as the user does where they type in an editing host of `document`, with the input type
+/// `input_type` and the editing services `services`, as C++'s EditingHostManager::handle_insert() does.
+/// https://w3c.github.io/editing/docs/execCommand/#additional-requirements
+pub(crate) fn insert_text_for_the_user(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    value: &Utf16String,
+    input_type: &Utf16FlyString,
+    services: u8,
+) {
+    // When the user instructs the user agent to insert text inside an editing host, such as by typing on the keyboard
+    // while the cursor is in an editable node, the user agent must call execCommand("inserttext", false, value) on the
+    // relevant document, with value equal to the text the user provided.
+    let content_versions_before = content_versions(document);
+    let result = exec_command_internal(
+        main_thread,
+        document,
+        Some(EditingCommand::InsertText),
+        value,
+        Some(input_type),
+        services,
+        None,
+        None,
+    );
+    match result {
+        Err(NotAnHtmlDocument) => {
+            ak::dbgln!("Editing resulted in exception: execCommand is only supported on HTML documents");
+        }
+        // NB: A command can succeed without changing anything, such as a deletion at the start of the editing host.
+        // OPTIMIZATION: Only the first edit of a document that a script does not make on its own notes anything.
+        Ok(true)
+            if content_versions(document) != content_versions_before
+                && !document.document_core().had_user_edits()
+                && !has_editing_flag(document, DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN) =>
+        {
+            hooks::did_make_user_edit(main_thread, document);
+        }
+        Ok(_) => {}
+    }
+}
+
 /// An "InvalidStateError" DOMException: the document is not an HTML document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotAnHtmlDocument;
