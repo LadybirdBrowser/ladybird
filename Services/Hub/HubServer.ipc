@@ -217,6 +217,8 @@ endpoint HubServer
     extension_action_clicked(u64 owner_view_id, String extension_id) =|
     extension_popup_did_show(u64 view_id) =|
     extension_popup_dismissed(u64 view_id) =|
+    install_extension_from_file(ByteString path) =|
+    answer_extension_install(u64 request_id, bool accepted) =|
     notification_shown(u64 id) =|
     notification_failed(u64 id) =|
     notification_clicked(u64 id) =|

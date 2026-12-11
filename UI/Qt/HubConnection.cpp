@@ -11,6 +11,7 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/RemoteDownloads.h>
@@ -514,6 +515,21 @@ void HubConnection::extension_popup_close(u64 view_id)
 {
     if (auto* popover = ExtensionPopover::find(view_id))
         popover->close();
+}
+
+void HubConnection::extension_install_prompt(Hub::ExtensionInstallPrompt prompt)
+{
+    show_extension_install_prompt(prompt);
+}
+
+void HubConnection::extension_notice(String title, String text)
+{
+    show_extension_notice(title, text);
+}
+
+void HubConnection::choose_extension_to_install()
+{
+    Ladybird::choose_extension_to_install();
 }
 
 void HubConnection::media_session_update(Optional<Web::MediaSession::MediaSessionState> state)

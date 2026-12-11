@@ -154,6 +154,38 @@ void Application::extensions_did_change()
     send_extension_actions_to_ui();
 }
 
+void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt const& prompt)
+{
+    auto* ui = ConnectionFromUI::the();
+    if (!ui) {
+        WebView::Application::show_extension_install_prompt(prompt);
+        return;
+    }
+    ui->async_extension_install_prompt({
+        .request_id = prompt.request_id,
+        .name = prompt.name,
+        .version = prompt.version,
+        .api_permissions = prompt.api_permissions,
+        .hosts = prompt.hosts,
+        .all_websites = prompt.all_websites,
+        .installed_version = prompt.installed_version,
+    });
+}
+
+void Application::show_extension_notice(String const& title, String const& text)
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->async_extension_notice(title, text);
+    else
+        WebView::Application::show_extension_notice(title, text);
+}
+
+void Application::choose_extension_to_install()
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->async_choose_extension_to_install();
+}
+
 void Application::send_extension_actions_to_ui()
 {
     auto* ui = ConnectionFromUI::the();
