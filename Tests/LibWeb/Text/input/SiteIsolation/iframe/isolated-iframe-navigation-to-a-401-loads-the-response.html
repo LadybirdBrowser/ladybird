@@ -2,7 +2,7 @@
 <script src="../../include.js"></script>
 <script>
     // An isolated iframe navigates a sibling that another process hosts to a response asking for credentials. The
-    // navigation's request has the sibling's tab to prompt in, so the response does not load as a document.
+    // tab gives none, so the response loads as a document.
     promiseTest(async () => {
         const httpServer = httpTestServer();
         const runId = uniqueID();

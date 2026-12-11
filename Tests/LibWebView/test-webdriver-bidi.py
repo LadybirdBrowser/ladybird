@@ -1174,8 +1174,7 @@ def check_network_authentication_gates(bidi, context, server, kinds, credentials
             if kind == "stream":
                 assert result == {"error": "TypeError"}, result
             else:
-                # NB: With the default action, no prompt can ask for credentials, so the fetch gets the 401 response,
-                #     as it does when the end user cancels the prompt.
+                # The browser has no credentials of its own to send for the default action either.
                 assert result == {"status": 401, "body": "authentication required"}, result
             bidi.evaluate(context, "0")
             assert not any(
@@ -1243,7 +1242,7 @@ def check_network_continue_response_auth(bidi, context, server, credentials):
             authorization = [value for key, value in records[1]["headers"] if key.lower() == "authorization"]
             assert authorization == ["Basic dXNlcjpwYXNz"], records
         else:
-            # NB: Default authentication finds no prompt to ask for credentials, so the fetch gets the 401 response.
+            # The browser has no credentials of its own to send.
             assert result == {"status": 401, "body": "authentication required"}, result
             assert len(records) == 1 and records[0]["method"] == "GET", records
         bidi.evaluate(context, "0")

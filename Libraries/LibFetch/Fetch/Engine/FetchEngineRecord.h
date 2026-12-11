@@ -39,6 +39,7 @@ class PreflightCache;
 
 namespace Web::Fetch::Engine {
 
+class AuthenticationEntries;
 class FetchEngineRecords;
 class FetchExecutor;
 class KnownHSTSHostProvider;
@@ -149,6 +150,7 @@ public:
     void main_fetch_cannot_hand_over();
 
     [[nodiscard]] KnownHSTSHostProvider& known_hsts_host_provider();
+    [[nodiscard]] AuthenticationEntries& authentication_entries();
     [[nodiscard]] Infrastructure::PreflightCache& preflight_cache();
 
     // The loader of the fetch's network requests, which its agent gave with its start, kept until the fetch ends.

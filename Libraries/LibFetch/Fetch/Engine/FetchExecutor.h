@@ -39,6 +39,7 @@ public:
     void shutdown();
 
     [[nodiscard]] KnownHSTSHostProvider& known_hsts_host_provider() const;
+    [[nodiscard]] AuthenticationEntries& authentication_entries() const { return m_services.authentication_entries; }
     [[nodiscard]] Infrastructure::PreflightCache& preflight_cache() const { return m_services.preflight_cache; }
 
 protected:
