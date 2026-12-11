@@ -71,10 +71,58 @@ Extension::~Extension()
         FFI::web_extensions_extension_destroy(m_extension);
 }
 
-// A resource that the FFI found: the path of a file to read, or contents that the browser makes. The headers lack
-// Content-Length until the contents are read.
+// Owns a reader of a file of an extension, which the FFI gave. Any thread may read the file, since the reader touches
+// nothing but the file and the bytes it returns.
+class FileReader {
+    AK_MAKE_NONCOPYABLE(FileReader);
+
+public:
+    explicit FileReader(FFI::FfiFileReader* reader)
+        : m_reader(reader)
+    {
+    }
+
+    FileReader(FileReader&& other)
+        : m_reader(exchange(other.m_reader, nullptr))
+    {
+    }
+
+    FileReader& operator=(FileReader&& other)
+    {
+        if (this != &other) {
+            destroy();
+            m_reader = exchange(other.m_reader, nullptr);
+        }
+        return *this;
+    }
+
+    ~FileReader() { destroy(); }
+
+    Optional<ByteBuffer> read(size_t maximum_size) const
+    {
+        Optional<ByteBuffer> contents;
+        FFI::web_extensions_file_reader_read(m_reader, maximum_size, &contents, [](void* context, FFI::FfiBytes bytes) {
+            auto data = ByteBuffer::copy(bytes.data, bytes.length);
+            if (!data.is_error())
+                *static_cast<Optional<ByteBuffer>*>(context) = data.release_value();
+        });
+        return contents;
+    }
+
+private:
+    void destroy()
+    {
+        if (m_reader)
+            FFI::web_extensions_file_reader_destroy(exchange(m_reader, nullptr));
+    }
+
+    FFI::FfiFileReader* m_reader { nullptr };
+};
+
+// A resource that the FFI found: a file to read, or contents that the browser makes. The headers lack Content-Length
+// until the contents are read.
 struct LocatedResource {
-    Optional<ByteString> file_path;
+    Optional<FileReader> file_reader;
     ByteBuffer contents;
     Vector<HTTP::Header> response_headers;
 };
@@ -89,11 +137,11 @@ static Optional<LocatedResource> locate_resource(FFI::FfiExtension const* ffi_ex
         Optional<LocatedResource> resource;
     } context { content_security_policy, {} };
     auto ffi_access = access == ExtensionResourceAccess::All ? FFI::ResourceAccess::All : FFI::ResourceAccess::WebAccessibleOnly;
-    FFI::web_extensions_extension_locate_resource(ffi_extension, bytes_of(url_path), ffi_access, &context, [](void* context_pointer, FFI::FfiBytes file_path, FFI::FfiBytes contents, FFI::FfiBytes relative_path) {
+    FFI::web_extensions_extension_locate_resource(ffi_extension, bytes_of(url_path), ffi_access, &context, [](void* context_pointer, FFI::FfiFileReader* file_reader, FFI::FfiBytes contents, FFI::FfiBytes relative_path) {
         auto& context = *static_cast<Context*>(context_pointer);
         LocatedResource resource;
-        if (file_path.length > 0) {
-            resource.file_path = ByteString { string_view_of(file_path) };
+        if (file_reader) {
+            resource.file_reader = FileReader { file_reader };
         } else {
             auto data = ByteBuffer::copy(contents.data, contents.length);
             if (data.is_error())
@@ -109,18 +157,6 @@ static Optional<LocatedResource> locate_resource(FFI::FfiExtension const* ffi_ex
     return move(context.resource);
 }
 
-// NB: Any thread may read a file, since this touches nothing but the path and the bytes it returns.
-static Optional<ByteBuffer> read_extension_file(ByteString const& path, size_t maximum_size)
-{
-    Optional<ByteBuffer> contents;
-    FFI::web_extensions_read_extension_file(bytes_of(path), maximum_size, &contents, [](void* context, FFI::FfiBytes bytes) {
-        auto data = ByteBuffer::copy(bytes.data, bytes.length);
-        if (!data.is_error())
-            *static_cast<Optional<ByteBuffer>*>(context) = data.release_value();
-    });
-    return contents;
-}
-
 static ExtensionResource resource_with_contents(Vector<HTTP::Header> response_headers, ByteBuffer contents)
 {
     response_headers.insert(1, { "Content-Length"sv, ByteString::number(contents.size()) });
@@ -130,7 +166,7 @@ static ExtensionResource resource_with_contents(Vector<HTTP::Header> response_he
 void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, Function<void(Optional<ExtensionResource>)> on_complete) const
 {
     auto located = locate_resource(m_extension, m_content_security_policy, url_path, access);
-    if (!located.has_value() || !located->file_path.has_value()) {
+    if (!located.has_value() || !located->file_reader.has_value()) {
         Optional<ExtensionResource> resource;
         if (located.has_value())
             resource = resource_with_contents(move(located->response_headers), move(located->contents));
@@ -141,8 +177,8 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
     }
 
     // NB: The Hub reads the file off its main thread, and answers on the loop that asked.
-    Threading::ThreadPool::the().submit([path = located->file_path.release_value(), response_headers = move(located->response_headers), event_loop = Core::EventLoop::current_weak(), on_complete = move(on_complete)] mutable {
-        auto contents = read_extension_file(path, maximum_resource_size);
+    Threading::ThreadPool::the().submit([file_reader = located->file_reader.release_value(), response_headers = move(located->response_headers), event_loop = Core::EventLoop::current_weak(), on_complete = move(on_complete)] mutable {
+        auto contents = file_reader.read(maximum_resource_size);
         event_loop->deferred_invoke([contents = move(contents), response_headers = move(response_headers), on_complete = move(on_complete)] mutable {
             if (!contents.has_value()) {
                 on_complete({});
