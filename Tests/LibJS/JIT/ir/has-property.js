@@ -30,3 +30,16 @@ jit.compile(has);
 // CHECK-NEXT: BranchTaggedEquals ([[HAS]], #empty)
 // CHECK: cold:
 // CHECK-NEXT: CallSlowPath In {{@[0-9]+}} ([[K]], [[O]])
+
+function choose(o, k) {
+    return o.hasOwnProperty(k) ? 42 : 17;
+}
+jit.prepare(choose);
+for (let i = 0; i < 10; ++i) choose({ a: 1 }, i % 2 ? "a" : "b");
+jit.compile(choose);
+
+// CHECK-FUNCTION: choose
+// CHECK-PASS: frame initialization
+// CHECK: [[RESULT:v[0-9]+]] = ProbeHasOwnProperty
+// CHECK-NEXT: BranchTaggedEquals ([[RESULT]], #empty)
+// CHECK: BranchTaggedEquals ([[RESULT]], #true)
