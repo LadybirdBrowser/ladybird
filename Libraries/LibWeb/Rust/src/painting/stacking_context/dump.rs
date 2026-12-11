@@ -24,22 +24,12 @@ use std::fmt::Write;
 #[repr(C)]
 pub struct FfiStackingContextDumpCallbacks {
     context: *mut c_void,
-    /// Describes the row in the slot, as its layout node describes itself.
-    debug_description: extern "C" fn(context: *mut c_void, slot: NodeSlotId, description_sink: *mut c_void),
     append_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
 }
 
 crate::stage::main_thread_ffi_entries!();
 
 impl FfiStackingContextDumpCallbacks {
-    fn debug_description(&self, _: &MainThread, slot: NodeSlotId) -> String {
-        let mut description = Vec::new();
-        // The C++ host fills the description sink synchronously through the exported push
-        // function.
-        (self.debug_description)(self.context, slot, (&raw mut description).cast());
-        String::from_utf8_lossy(&description).into_owned()
-    }
-
     fn append_text(&self, _: &MainThread, text: &str) {
         // The C++ sink copies the completed dump synchronously.
         (self.append_text)(self.context, text.as_ptr(), text.len());
@@ -48,17 +38,20 @@ impl FfiStackingContextDumpCallbacks {
 
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread. `debug_description` is called synchronously with a `Vec<u8>` sink the host fills through
-/// `layout_arena_paint_push_bytes`, and `append_text` copies the completed dump synchronously.
+/// `host` must be the live document host of the live document `document`, on its document's thread, and `append_text`
+/// copies the completed dump synchronously.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_dump_stacking_context_tree(
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     callbacks: FfiStackingContextDumpCallbacks,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let mut main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
     crate::painting::paint_passes::prepare_paint_properties(&main_thread, host, read);
     let lines = {
         crate::painting::ffi::read_arena(host, read, viewport, |arena, viewport| {
@@ -79,7 +72,7 @@ pub unsafe extern "C" fn render_state_dump_stacking_context_tree(
             None => output.push_str("SC for (gone)\n"),
             Some(context) => push_line(
                 &mut output,
-                &callbacks.debug_description(&main_thread, context.slot),
+                &crate::dom::box_description::describe_box(&mut main_thread, document, host, read, context.slot),
                 context.rect,
                 context.effective_z_index,
                 context.has_transform,

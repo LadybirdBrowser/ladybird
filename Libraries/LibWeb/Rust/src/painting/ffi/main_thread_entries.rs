@@ -715,14 +715,14 @@ pub unsafe extern "C" fn render_state_publish_recording(
 
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread; `describe_node` and `append_text` are called
-/// synchronously with `context`, and the slots handed to `describe_node` name the last recording's live paintables.
+/// `host` must be the live document host of the live document `document`, on its document's thread, and `append_text`
+/// is called synchronously with `context`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_take_recording_trace(
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     context: *mut c_void,
-    describe_node: unsafe extern "C" fn(*mut c_void, NodeSlotId, *mut c_void),
     append_text: unsafe extern "C" fn(*mut c_void, *const u8, usize),
 ) -> bool {
     let Some(pending) = host.recording().take_pending_recording_trace() else {
@@ -735,14 +735,15 @@ pub unsafe extern "C" fn render_state_take_recording_trace(
     let Some(log) = recording.capture_log.as_ref() else {
         return false;
     };
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
     let mut name = |slot| {
         if slot == pending.viewport {
             return "@viewport".into();
         }
-        let mut name = Vec::<u8>::new();
-        // SAFETY: the host copies the description synchronously into the sink.
-        unsafe { describe_node(context, slot, (&raw mut name).cast()) };
-        String::from_utf8(name).expect("trace label must be UTF-8")
+        crate::dom::box_description::describe_box(&mut main_thread, document, host, read, slot)
     };
     let text = format!(
         "recording (overlay={})\n{}",

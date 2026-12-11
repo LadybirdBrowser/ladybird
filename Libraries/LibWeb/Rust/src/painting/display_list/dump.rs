@@ -67,8 +67,6 @@ pub struct FfiDisplayListDumpOptions {
 #[repr(C)]
 pub struct FfiPaintingDumpCallbacks {
     context: *mut c_void,
-    /// Describes the row in the slot, as its layout node describes itself.
-    debug_description: extern "C" fn(context: *mut c_void, slot: NodeSlotId, description_sink: *mut c_void),
     append_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
     /// Describes the font, a `Gfx::Font`, by its family, pixel size and weight.
     describe_font: extern "C" fn(context: *mut c_void, font: *const c_void, description_sink: *mut c_void),
@@ -76,14 +74,6 @@ pub struct FfiPaintingDumpCallbacks {
 }
 
 impl FfiPaintingDumpCallbacks {
-    fn debug_description(&self, _: &MainThread, slot: NodeSlotId) -> String {
-        let mut description = Vec::new();
-        // The C++ host fills the description sink synchronously through the exported push
-        // function.
-        (self.debug_description)(self.context, slot, (&raw mut description).cast());
-        String::from_utf8_lossy(&description).into_owned()
-    }
-
     fn describe_font(&self, _: &MainThread, font: &libgfx_rust::font::FontHandle) -> String {
         let mut description = Vec::new();
         // The C++ host fills the description sink synchronously through the exported push function, and the handle
@@ -215,18 +205,13 @@ pub unsafe extern "C" fn render_state_dump_compositor_animations(
 #[repr(C)]
 pub struct FfiVisualContextNodeOwnerCallbacks {
     context: *mut c_void,
-    /// Describes the row in the slot, as its layout node describes itself.
-    debug_description: extern "C" fn(context: *mut c_void, slot: NodeSlotId, description_sink: *mut c_void),
     /// Takes the description of the owner of the node at `position` among the nodes asked of.
     take_owner: extern "C" fn(context: *mut c_void, position: usize, bytes: *const u8, byte_count: usize),
 }
 
 impl FfiVisualContextNodeOwnerCallbacks {
-    fn take_owner(&self, _: &MainThread, slot: NodeSlotId, position: usize) {
-        let mut description = Vec::new();
-        // The C++ host fills the description sink synchronously through the exported push function, and copies the
-        // description it takes.
-        (self.debug_description)(self.context, slot, (&raw mut description).cast());
+    fn take_owner(&self, _: &MainThread, description: &str, position: usize) {
+        // The C++ host copies the description it takes synchronously.
         (self.take_owner)(self.context, position, description.as_ptr(), description.len());
     }
 }
@@ -239,10 +224,11 @@ impl FfiVisualContextNodeOwnerCallbacks {
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread. Each pointer and count of indices must make a
-/// valid slice for this call, and the callbacks are called synchronously, with a `Vec<u8>` sink the host fills through
-/// `layout_arena_paint_push_bytes`.
+/// valid slice for this call, `document` must be the live document of `host`, and the callbacks are called
+/// synchronously.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
@@ -253,7 +239,9 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
     callbacks: FfiVisualContextNodeOwnerCallbacks,
 ) -> u64 {
     // SAFETY: Guaranteed by the entry point's contract.
-    let main_thread = unsafe { main_thread(host) };
+    let mut main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
     // SAFETY: As above.
     let Some(visual_context_tree) = (unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }) else {
         return 0;
@@ -282,7 +270,8 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
     });
     for (position, owner) in live_owners.into_iter().enumerate() {
         if let Some(owner) = owner {
-            callbacks.take_owner(&main_thread, owner, position);
+            let description = crate::dom::box_description::describe_box(&mut main_thread, document, host, read, owner);
+            callbacks.take_owner(&main_thread, &description, position);
         }
     }
     visual_context_tree.structural_epoch
@@ -295,10 +284,11 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread; `display_list` is the storage handle of the display
-/// list, and it and every storage handle `callbacks` returns must remain live for this call. `debug_description` is
-/// called synchronously with a `Vec<u8>` sink the host fills through `layout_arena_paint_push_bytes`.
+/// list, and it and every storage handle `callbacks` returns must remain live for this call. `document` must be the
+/// live document of `host`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn painting_dump(
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
@@ -319,7 +309,9 @@ pub unsafe extern "C" fn painting_dump(
         options
     };
     // SAFETY: Guaranteed by the entry point's contract.
-    let main_thread = unsafe { main_thread(host) };
+    let mut main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
     // SAFETY: As above.
     let published_visual_context_tree = unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }
         .expect("a document with a committed viewport box has a visual context tree");
@@ -351,7 +343,7 @@ pub unsafe extern "C" fn painting_dump(
     let owner_labels = record_notes
         .as_ref()
         .filter(|_| options.owners)
-        .map(|notes| owner_labels(host, read, &main_thread, &callbacks, notes))
+        .map(|notes| owner_labels(host, read, &mut main_thread, document, notes))
         .unwrap_or_default();
     let resources = recording.resources.with_vector_image_resources();
     let gain_map_sizes: HashMap<u64, IntSize> = resources
@@ -376,7 +368,13 @@ pub unsafe extern "C" fn painting_dump(
         .then(|| RecordIdsOfTopLevelRecords::of(&display_list));
     let nodes = visual_context_tree.reachable_nodes_in_print_order(display_list.runs(), &mut names, |kind, index| {
         let owner = owners.owner(kind, index)?;
-        Some(callbacks.debug_description(&main_thread, owner))
+        Some(crate::dom::box_description::describe_box(
+            &mut main_thread,
+            document,
+            host,
+            read,
+            owner,
+        ))
     });
     let mut output = String::new();
     if options.jsonl {
@@ -931,8 +929,8 @@ fn record_notes_in_tape_order(display_list: &RecordedDisplayList, notes: &Record
 fn owner_labels(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    main_thread: &MainThread,
-    callbacks: &FfiPaintingDumpCallbacks,
+    main_thread: &mut MainThread,
+    document: crate::dom::node_ref::NodeRef,
     notes: &[RecordNote],
 ) -> HashMap<NodeSlotId, String> {
     let owners: Vec<NodeSlotId> = notes
@@ -950,7 +948,12 @@ fn owner_labels(
     });
     live_owners
         .into_iter()
-        .map(|owner| (owner, callbacks.debug_description(main_thread, owner)))
+        .map(|owner| {
+            (
+                owner,
+                crate::dom::box_description::describe_box(main_thread, document, host, read, owner),
+            )
+        })
         .collect()
 }
 
