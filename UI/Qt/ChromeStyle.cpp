@@ -104,9 +104,9 @@ QColor chrome_background(QPalette const& palette)
     return Theme::chrome(palette).toolbar;
 }
 
-QColor chrome_surface(QPalette const&)
+QColor chrome_surface(QPalette const& palette)
 {
-    return Theme::panel().surface;
+    return Theme::panel(palette).surface;
 }
 
 QColor chrome_surface_recessed(QPalette const&)
