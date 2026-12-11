@@ -31,6 +31,7 @@ pub(crate) enum Key {
     Filter(FilterPipeline),
     Blur(BlurPass),
     MipLevels,
+    Video,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,9 +56,10 @@ pub(crate) enum Module {
     Blurs,
     Filters,
     MipLevels,
+    Video,
 }
 
-const MODULES: usize = Module::MipLevels as usize + 1;
+const MODULES: usize = Module::Video as usize + 1;
 
 /// The shader modules, by `Module`, then the same modules with dual-source blending, see `Module::source()`. The first
 /// thread that needs a module makes it.
@@ -100,6 +102,7 @@ impl Module {
         const QUAD_COVERAGE: &str = include_str!("quad_coverage.wgsl");
         const QUADS: &str = include_str!("quads.wgsl");
         const REGION: &str = include_str!("region.wgsl");
+        const SOURCE_COLOR: &str = include_str!("source_color.wgsl");
         match self {
             Self::Primitives => &[COVERAGE, CLIP, PRIMITIVES, QUAD_COVERAGE, GRADIENT, COLORS],
             Self::Quads => &[COVERAGE, CLIP, QUADS, QUAD_COVERAGE, GRADIENT],
@@ -215,6 +218,7 @@ impl Module {
             Self::Blurs => &[REGION, BLUR],
             Self::Filters => &[BLEND, COLORS, SAMPLING, FILTER],
             Self::MipLevels => &[include_str!("mipmap.wgsl")],
+            Self::Video => &[SOURCE_COLOR, include_str!("video.wgsl")],
         }
     }
 }
@@ -243,6 +247,9 @@ pub(crate) struct Layouts {
     pub(crate) filters: wgpu::PipelineLayout,
     pub(crate) filter_images: wgpu::PipelineLayout,
     pub(crate) mip_levels: wgpu::PipelineLayout,
+    pub(crate) video: wgpu::PipelineLayout,
+    /// The bind group of the pass of video frames, see video.rs.
+    pub(crate) video_planes: wgpu::BindGroupLayout,
 }
 
 #[derive(Default)]
@@ -306,6 +313,10 @@ impl Pipelines {
             shared,
             pipelines: HashMap::default(),
         }
+    }
+
+    pub(crate) fn layouts(&self) -> &Layouts {
+        &self.shared.layouts
     }
 
     pub(crate) fn count(&self) -> usize {
@@ -615,6 +626,14 @@ fn create(
             None,
             "fragment_main",
             replace(color_format),
+            &[][..],
+        ),
+        Key::Video => (
+            Module::Video,
+            &layouts.video,
+            None,
+            "fragment_main",
+            replace(TEXTURE_FORMAT),
             &[][..],
         ),
     };

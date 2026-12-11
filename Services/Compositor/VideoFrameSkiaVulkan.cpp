@@ -10,7 +10,6 @@
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/ImportedYCbCrVulkanImage.h>
 #include <LibGfx/LinuxDmaBufHandle.h>
-#include <LibIPC/File.h>
 
 #include <core/SkColorSpace.h>
 #include <core/SkImage.h>
@@ -56,21 +55,6 @@ static VkChromaLocation chroma_location(VkFormatFeatureFlags format_features, bo
 }
 
 // The frame lends its descriptors, and the import keeps duplicates of its own, so these duplicates last for the import.
-static ErrorOr<Gfx::LinuxDmaBufHandle> dma_buf_of_video_surface(VideoFramePixelsView const& surface)
-{
-    Gfx::LinuxDmaBufHandle dma_buf;
-    dma_buf.size = { surface.surface_width, surface.surface_height };
-    dma_buf.drm_format = surface.drm_format;
-    dma_buf.modifier = surface.drm_modifier;
-    for (u32 i = 0; i < surface.dma_buf_object_count; i++)
-        dma_buf.objects.append(TRY(IPC::File::clone_fd(surface.dma_buf_objects[i])));
-    for (u32 i = 0; i < surface.dma_buf_plane_count; i++) {
-        auto const& plane = surface.dma_buf_planes[i];
-        dma_buf.planes.append({ .object_index = plane.object_index, .offset = plane.offset, .pitch = plane.pitch });
-    }
-    return dma_buf;
-}
-
 // Borrows the surface's image, sampled through a conversion of the given model and range.
 static sk_sp<SkImage> borrowed_image_of_video_surface(VideoFramePixelsView const& surface, VkSamplerYcbcrModelConversion model, VkSamplerYcbcrRange range, sk_sp<SkColorSpace> color_space, Gfx::SkiaBackendContext& skia_backend_context)
 {

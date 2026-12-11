@@ -24,6 +24,11 @@ ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transpo
     m_compositor_state->on_screenshot_taken = [this](Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) {
         async_did_take_screenshot(request_id, move(screenshot));
     };
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    m_compositor_state->on_video_surface_cannot_be_imported = [this] {
+        async_gpu_device_reported({}, {});
+    };
+#endif
 }
 
 void ConnectionFromClient::die()

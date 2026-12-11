@@ -12,7 +12,8 @@ use crate::color_spaces::pixels::{PixelLayout, RowConverter};
 use crate::color_spaces::resolve_color_space;
 use crate::raster_host::{
     FfiCanvasState, FfiColorSpace, FfiGlyphRun, FfiGlyphRunFont, FfiImageFramePixels, FfiRasterHost, FfiSurfacePixels,
-    GlyphRunDrawing, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling, lend, parts_on_axis,
+    FfiVideoFramePlanes, GlyphRunDrawing, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling, lend,
+    parts_on_axis,
 };
 use crate::surfaces::canvas_state::Edges;
 use crate::surfaces::glyph_masks::{GLYPH_RECORD_SIZE, GlyphCache, GlyphCounters, PlacedMask, RunFallback, RunToPlace};
@@ -31,6 +32,7 @@ use crate::surfaces::path_coverage::{CoverageCounters, PathCoverages};
 use crate::surfaces::shape_draws::{to_gpu_float_rect, to_gpu_int_rect};
 use crate::surfaces::shared_texture::{FrameSignal, SharedTexture, SharedTextures, WorkDoneFile};
 use crate::surfaces::tile_rasters::TileRasters;
+use crate::surfaces::video_textures::{VideoCounters, VideoFallback, VideoKey, VideoTextures, VideoUse};
 use compositor_renderer::device::GpuDevice;
 use compositor_renderer::{
     BlendMode, Clip, ClipElement, ColorSpace, Draw, EXTENDED_TEXTURE_FORMAT, Filter, FrameCounters, ParametricCurve,
@@ -461,6 +463,7 @@ struct Counters {
     painter: PainterCounters,
     glyphs: GlyphCounters,
     images: ImageCounters,
+    videos: VideoCounters,
     path_coverages: CoverageCounters,
     gradients: GradientCounters,
     clips: u64,
@@ -524,6 +527,10 @@ struct Counters {
     image_invalid_formats: u64,
     image_color_spaces_defaulted: u64,
     filter_image_uploads_omitted_under_pressure: u64,
+    video_allocation_retries: u64,
+    video_allocations_exhausted: u64,
+    invalid_video_frames: u64,
+    video_surface_frames_unavailable: u64,
     text_sources_missing: u64,
     small_glyph_masks_unavailable: u64,
     surface_sources_missing: u64,
@@ -605,6 +612,11 @@ pub struct SurfaceDraw {
     pub replaces_every_pixel: bool,
 }
 
+struct LentVideoFrame {
+    size: IntSize,
+    in_memory: bool,
+}
+
 /// The renderer that composites surfaces through wgpu, with the counters of what it did. Each surface that it drew holds
 /// a reference to it.
 pub struct GpuComposition {
@@ -647,6 +659,7 @@ pub struct GpuComposition {
     idle_release_scheduled: Cell<bool>,
     glyphs: RefCell<GlyphCache>,
     images: RefCell<ImageTextures>,
+    videos: RefCell<VideoTextures>,
     tile_rasters: RefCell<TileRasters>,
     coverages: RefCell<PathCoverages>,
     gradients: RefCell<GradientCache>,
@@ -734,6 +747,7 @@ impl GpuComposition {
             queue: device.queue.clone(),
             glyphs: RefCell::new(GlyphCache::new(&renderer)),
             images: RefCell::default(),
+            videos: RefCell::default(),
             tile_rasters: RefCell::default(),
             coverages: RefCell::default(),
             gradients: RefCell::default(),
@@ -1939,6 +1953,19 @@ impl GpuComposition {
         )
     }
 
+    fn draw_lent_video(
+        &self,
+        key: u64,
+        sink: u64,
+        frame: &FfiVideoFramePlanes,
+        usage: VideoUse,
+    ) -> Result<Texture, VideoFallback> {
+        let flush_painters = || self.flush_painters();
+        let mut videos = self.videos.borrow_mut();
+        let key = VideoKey { context_id: key, sink };
+        videos.draw_lent(&self.renderer, &self.device, key, frame, usage, &flush_painters)
+    }
+
     pub(super) fn image_frame_parts(&self, context_id: u64, frame_id: u64) -> Vec<ImagePart> {
         self.image_rendition_parts(ImageKey::base(context_id, frame_id))
     }
@@ -1964,6 +1991,97 @@ impl GpuComposition {
 
     pub fn keep_only_image_frames(&self, context_id: u64, page_image_frame_ids: Option<&[u64]>) {
         self.images.borrow_mut().keep_only(context_id, page_image_frame_ids);
+    }
+
+    pub(super) fn page_video_image(&self, context_id: u64, sink: u64) -> Result<Option<DecodedImage>, VideoFallback> {
+        let held = self.videos.borrow().held_frame_id(context_id, sink);
+        let (mut result, lent) = self.lend_page_video(context_id, sink, held, VideoUse::Page);
+        if lent.is_some() && matches!(result, Err(VideoFallback::TextureCreationFailed)) {
+            self.frame.borrow_mut().video_allocation_retries += 1;
+            self.flush_painters();
+            if self.retire_paint_memory() {
+                let (retry, source) = self.lend_page_video(context_id, sink, 0, VideoUse::Page);
+                result = retry;
+                if let Some(source) = source
+                    && source.in_memory
+                {
+                    let side = source.size.width.max(source.size.height).max(1) as u32;
+                    let levels = u32::BITS - (side - 1).leading_zeros();
+                    for level in 1..=levels {
+                        if !matches!(result, Err(VideoFallback::TextureCreationFailed)) || !self.retire_paint_memory() {
+                            break;
+                        }
+                        result = self
+                            .lend_page_video(context_id, sink, 0, VideoUse::PageReduced(level))
+                            .0;
+                    }
+                }
+            }
+        }
+        match result {
+            Err(VideoFallback::Surface) => {
+                self.frame.borrow_mut().video_surface_frames_unavailable += 1;
+                Ok(None)
+            }
+            Err(VideoFallback::TextureCreationFailed) => {
+                self.frame.borrow_mut().video_allocations_exhausted += 1;
+                Ok(None)
+            }
+            Err(VideoFallback::Format) => {
+                self.frame.borrow_mut().invalid_video_frames += 1;
+                Ok(None)
+            }
+            Err(VideoFallback::TooLarge) => {
+                let parts = self.videos.borrow().parts(context_id, sink);
+                if parts.is_empty() {
+                    self.frame.borrow_mut().invalid_video_frames += 1;
+                    return Ok(None);
+                }
+                Ok(Some(DecodedImage::Parts(parts)))
+            }
+            result => result.map(|texture| texture.map(DecodedImage::Texture)),
+        }
+    }
+
+    fn lend_page_video(
+        &self,
+        context_id: u64,
+        sink: u64,
+        held: u64,
+        usage: VideoUse,
+    ) -> (Result<Option<Texture>, VideoFallback>, Option<LentVideoFrame>) {
+        let mut texture = None;
+        let mut source = None;
+        // SAFETY: The host outlives this, and calls the receiver only before it returns.
+        let frame_id = unsafe {
+            let frame_id = lend(
+                |frame: &FfiVideoFramePlanes| {
+                    source = Some(LentVideoFrame {
+                        size: frame.size,
+                        in_memory: frame.in_memory,
+                    });
+                    texture = Some(self.draw_lent_video(context_id, sink, frame, usage));
+                },
+                |receiver, receive| {
+                    (self.host.lend_video_frame_planes)(self.host.host, context_id, sink, held, receiver, receive)
+                },
+            );
+            if matches!(texture, Some(Err(VideoFallback::Surface))) {
+                (self.host.request_video_frames_in_memory)(self.host.host);
+            }
+            frame_id
+        };
+        if frame_id == 0 {
+            return (Ok(None), None);
+        }
+        let texture = texture
+            .or_else(|| self.videos.borrow_mut().draw_held(context_id, sink))
+            .transpose();
+        (texture, source)
+    }
+
+    pub fn keep_only_video_sinks(&self, context_id: u64, page_sinks: Option<&[u64]>) {
+        self.videos.borrow_mut().keep_only(context_id, page_sinks);
     }
 
     pub fn forget_context(&self, context_id: u64) {
@@ -2448,6 +2566,8 @@ impl GpuComposition {
         frame.glyphs.add(&glyphs);
         let images = self.images.borrow_mut().end_frame();
         frame.images.add(&images);
+        let videos = self.videos.borrow_mut().end_frame();
+        frame.videos.add(&videos);
         let coverages = self.coverages.borrow_mut().take_counters();
         frame.path_coverages.add(&coverages);
         let gradients = self.gradients.borrow_mut().take_counters();
@@ -2552,10 +2672,11 @@ impl GpuComposition {
 
     fn image_textures_json(&self) -> String {
         let (textures, bytes) = self.images.borrow().usage();
+        let (videos, video_bytes) = self.videos.borrow().usage();
         let (tiles, tile_bytes) = self.tile_rasters.borrow().usage();
         format!(
-            "{{\"textures\":{textures},\"bytes\":{bytes},\"budget\":{IMAGE_TEXTURE_BUDGET_BYTES},\
-             \"tile_rasters\":{tiles},\"tile_raster_bytes\":{tile_bytes}}}"
+            "{{\"textures\":{textures},\"bytes\":{bytes},\"budget\":{IMAGE_TEXTURE_BUDGET_BYTES},\"videos\":{videos},\
+             \"video_bytes\":{video_bytes},\"tile_rasters\":{tiles},\"tile_raster_bytes\":{tile_bytes}}}"
         )
     }
 

@@ -9,10 +9,12 @@
 //! presents shared textures in the COMMON state on the same adapter.
 
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
-pub use vulkan::{FrameSignal, SharedTexture, SharedTextures};
+pub use vulkan::{
+    FrameSignal, SharedTexture, SharedTextures, acquire_video_planes, vulkan_device_of_video_frames, wrap_video_plane,
+};
 
 #[cfg(target_os = "macos")]
-pub use metal::{FrameSignal, SharedTexture, SharedTextures};
+pub use metal::{FrameSignal, SharedTexture, SharedTextures, metal_device_of, wrap_video_plane};
 
 #[cfg(windows)]
 pub use dx12::{FrameSignal, SharedTexture, SharedTextures};
@@ -379,6 +381,153 @@ mod vulkan {
         })
     }
 
+    pub fn vulkan_device_of_video_frames(device: &GpuDevice) -> Option<FfiRendererVulkanDevice> {
+        if device.adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            return None;
+        }
+        // SAFETY: Reading what the device enabled leaves it as it was.
+        let hal_device = unsafe { device.device.as_hal::<wgpu::hal::api::Vulkan>() }?;
+        let enabled = hal_device.enabled_device_extensions();
+        if !EXTENSIONS_TO_SHARE_IMAGES
+            .into_iter()
+            .all(|name| enabled.contains(&name))
+        {
+            return None;
+        }
+        drop(hal_device);
+        vulkan_device_of(device)
+    }
+
+    /// The texture gives the image up once the GPU is done with it, which keeps the decoder frame alive.
+    pub fn wrap_video_plane(
+        device: &wgpu::Device,
+        image: RendererImage,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> Result<wgpu::Texture, String> {
+        if !matches!(
+            format,
+            wgpu::TextureFormat::R8Unorm | wgpu::TextureFormat::Rg8Unorm | wgpu::TextureFormat::Rgba8Unorm
+        ) {
+            return Err("A plane of a video frame has no image of this format".to_string());
+        }
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let raw_image = vk::Image::from_raw(image.image);
+        // SAFETY: Reading the handle leaves the device as it was.
+        let hal_device = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }
+            .ok_or("The device of the renderer is not a Vulkan device")?;
+        let release = ReleaseWhenDestroyed(image);
+        // SAFETY: C++ made the image on this device as 2D of the format and the size, with one level and one layer, to
+        //         be sampled, without other formats for its views. The memory is bound and stays with the image, which
+        //         lives until the callback runs, and wgpu owns neither. The callback also keeps the frame until then.
+        let hal_texture = unsafe {
+            hal_device.texture_from_raw(
+                raw_image,
+                &wgpu::hal::TextureDescriptor {
+                    label: Some("Plane of a video frame"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUses::RESOURCE,
+                    memory_flags: wgpu::hal::MemoryFlags::empty(),
+                    view_formats: Vec::new(),
+                },
+                Some(Box::new(move || release.run())),
+                wgpu::hal::vulkan::TextureMemory::External,
+            )
+        };
+        drop(hal_device);
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        // SAFETY: The texture is of this device and fits the descriptor. The command buffer of
+        //         `acquire_video_planes()`, which goes before any use of the texture, puts the image in the layout of
+        //         this state.
+        let texture = unsafe {
+            device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
+                hal_texture,
+                &wgpu::TextureDescriptor {
+                    label: Some("Plane of a video frame"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::TextureUses::RESOURCE,
+            )
+        };
+        match std::pin::pin!(scope.pop()).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(None) => Ok(texture),
+            Poll::Ready(Some(error)) => Err(error.to_string()),
+            Poll::Pending => Err("wgpu did not answer at once".to_string()),
+        }
+    }
+
+    /// The command buffer that acquires the images from the decoder in GENERAL must precede any use in submission order.
+    pub fn acquire_video_planes(device: &wgpu::Device, textures: &[wgpu::Texture; 2]) -> Option<wgpu::CommandBuffer> {
+        // Each guard of `as_hal()` holds a lock of the device, which a second guard must not take while the first lives.
+        let image_of = |texture: &wgpu::Texture| {
+            // SAFETY: Reading the handle leaves the device and the texture as they were.
+            unsafe {
+                texture
+                    .as_hal::<wgpu::hal::api::Vulkan>()
+                    .map(|texture| texture.raw_handle())
+            }
+        };
+        let images = [image_of(&textures[0])?, image_of(&textures[1])?];
+        // SAFETY: As above.
+        let hal_device = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }?;
+        let raw_device = hal_device.raw_device().clone();
+        let queue_family = hal_device.queue_family_index();
+        drop(hal_device);
+        let barriers = images.map(|image| {
+            vk::ImageMemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::empty())
+                .dst_access_mask(vk::AccessFlags::SHADER_READ)
+                .old_layout(vk::ImageLayout::GENERAL)
+                .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
+                .dst_queue_family_index(queue_family)
+                .image(image)
+                .subresource_range(vk::ImageSubresourceRange {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    base_mip_level: 0,
+                    level_count: 1,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                })
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Acquire of the planes of a video frame"),
+        });
+        // SAFETY: The encoder is new and records only these barriers, into a command buffer of this device that wgpu
+        //         began and ends. The images are of this device. The caller submits the command buffer with work that
+        //         reads the textures, which keeps them until the GPU is done with the submission.
+        unsafe {
+            encoder.as_hal_mut::<wgpu::hal::api::Vulkan, _, _>(|encoder| {
+                let encoder = encoder.expect("a new encoder of a Vulkan device records");
+                raw_device.cmd_pipeline_barrier(
+                    encoder.raw_handle(),
+                    vk::PipelineStageFlags::TOP_OF_PIPE,
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::DependencyFlags::empty(),
+                    &[],
+                    &[],
+                    &barriers,
+                );
+            });
+        }
+        Some(encoder.finish())
+    }
+
     /// The signal goes out as a sync file, which becomes readable once the GPU is done with that submission.
     pub struct FrameSignal {
         /// Keeps the device of the semaphore alive until the semaphore is destroyed.
@@ -608,6 +757,95 @@ mod metal {
     impl FrameSignal {
         pub fn submit_with_signal(&self, _: &wgpu::Queue, _: impl FnOnce()) -> Option<super::WorkDoneFile> {
             match *self {}
+        }
+    }
+
+    pub fn metal_device_of(device: &GpuDevice) -> Option<FfiRendererMetalDevice> {
+        // SAFETY: Reading the handles leaves the device and the queue as they were.
+        let (hal_device, queue) = unsafe {
+            (
+                device.device.as_hal::<wgpu::hal::api::Metal>()?,
+                device.queue.as_hal::<wgpu::hal::api::Metal>()?,
+            )
+        };
+        Some(FfiRendererMetalDevice {
+            device: Retained::as_ptr(hal_device.raw_device()).cast_mut().cast(),
+            queue: std::ptr::from_ref(queue.as_raw()).cast_mut().cast(),
+        })
+    }
+
+    /// Wraps the Metal texture of the image, over a plane of the IOSurface of a video frame, as a texture that the
+    /// renderer reads. The texture gives the image up once wgpu destroys it, after the GPU is done with it.
+    pub fn wrap_video_plane(
+        device: &wgpu::Device,
+        image: RendererImage,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> Result<wgpu::Texture, String> {
+        let raw_texture = image.image as usize as *mut ProtocolObject<dyn MTLTexture>;
+        // SAFETY: C++ made the image as an `id<MTLTexture>` that it keeps alive while the image lives. wgpu takes a
+        //         reference of its own.
+        let raw_texture = unsafe { Retained::retain(raw_texture) }.ok_or("The image has no Metal texture")?;
+        let raw_format = match format {
+            wgpu::TextureFormat::R8Unorm => MTLPixelFormat::R8Unorm,
+            wgpu::TextureFormat::Rg8Unorm => MTLPixelFormat::RG8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm => MTLPixelFormat::RGBA8Unorm,
+            _ => return Err("A plane of a video frame has no texture of this format".to_string()),
+        };
+        if raw_texture.width() != width as usize
+            || raw_texture.height() != height as usize
+            || raw_texture.pixelFormat() != raw_format
+            || raw_texture.textureType() != MTLTextureType::Type2D
+        {
+            return Err("The Metal texture of a plane is not 2D of its size and format".to_string());
+        }
+        let release = ReleaseWhenDestroyed(image);
+        // SAFETY: C++ made the texture on the device of the renderer, to be sampled. It is 2D of the format and the size,
+        //         with one level and one layer, as checked above. The texture keeps the IOSurface that it is over alive,
+        //         and the callback keeps the frame until wgpu destroys the texture.
+        let hal_texture = unsafe {
+            wgpu::hal::metal::Device::texture_from_raw(
+                raw_texture,
+                format,
+                MTLTextureType::Type2D,
+                1,
+                1,
+                wgpu::hal::CopyExtent {
+                    width,
+                    height,
+                    depth: 1,
+                },
+                Some(Box::new(move || release.run())),
+            )
+        };
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        // SAFETY: The texture is of this device and fits the descriptor. The decoder wrote it before it handed the frame
+        //         over, and wgpu only reads it.
+        let texture = unsafe {
+            device.create_texture_from_hal::<wgpu::hal::api::Metal>(
+                hal_texture,
+                &wgpu::TextureDescriptor {
+                    label: Some("Plane of a video frame"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::TextureUses::RESOURCE,
+            )
+        };
+        match std::pin::pin!(scope.pop()).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(None) => Ok(texture),
+            Poll::Ready(Some(error)) => Err(error.to_string()),
+            Poll::Pending => Err("wgpu did not answer at once".to_string()),
         }
     }
 }

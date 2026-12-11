@@ -334,13 +334,13 @@ ErrorOr<NonnullRefPtr<VulkanImage>> create_shared_vulkan_image(VulkanContext con
     return image;
 }
 
-ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical_device, VkDevice device, PFN_vkGetMemoryFdPropertiesKHR get_memory_fd_properties, LinuxDmaBufHandle const& dmabuf, VkFormat format, VkImageUsageFlags usage)
-{
-    if (dmabuf.objects.size() != 1 || dmabuf.planes.size() != 1 || dmabuf.size.is_empty())
-        return Error::from_string_literal("dma-buf is not a single-plane image");
-    if (!can_import_dmabuf_image(physical_device, format, dmabuf.modifier, usage))
-        return Error::from_string_literal("The device cannot import the dma-buf's layout");
+enum class ChecksDmaBufSize {
+    No,
+    Yes,
+};
 
+static ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_plane(VkPhysicalDevice physical_device, VkDevice device, PFN_vkGetMemoryFdPropertiesKHR get_memory_fd_properties, int fd, LinuxDmaBufPlane const& plane, uint64_t modifier, IntSize size, VkFormat format, VkImageUsageFlags usage, ChecksDmaBufSize checks_dma_buf_size)
+{
     ImportedDmaBufImage imported;
     ArmedScopeGuard destroy_on_failure = [&] {
         if (imported.image != VK_NULL_HANDLE)
@@ -350,7 +350,6 @@ ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical
     };
 
     // The dma-buf names the exact layout of its pixels, so the image takes that layout rather than one the driver picks.
-    auto const& plane = dmabuf.planes.first();
     VkSubresourceLayout plane_layout = {
         .offset = plane.offset,
         .size = 0,
@@ -361,7 +360,7 @@ ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical
     VkImageDrmFormatModifierExplicitCreateInfoEXT explicit_modifier_info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
         .pNext = nullptr,
-        .drmFormatModifier = dmabuf.modifier,
+        .drmFormatModifier = modifier,
         .drmFormatModifierPlaneCount = 1,
         .pPlaneLayouts = &plane_layout,
     };
@@ -376,7 +375,7 @@ ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical
         .flags = 0,
         .imageType = VK_IMAGE_TYPE_2D,
         .format = format,
-        .extent = { .width = static_cast<uint32_t>(dmabuf.size.width()), .height = static_cast<uint32_t>(dmabuf.size.height()), .depth = 1 },
+        .extent = { .width = static_cast<uint32_t>(size.width()), .height = static_cast<uint32_t>(size.height()), .depth = 1 },
         .mipLevels = 1,
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -392,12 +391,19 @@ ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical
 
     VkMemoryRequirements memory_requirements;
     vkGetImageMemoryRequirements(device, imported.image, &memory_requirements);
+    if (checks_dma_buf_size == ChecksDmaBufSize::Yes) {
+        auto dma_buf_size = lseek(fd, 0, SEEK_END);
+        if (dma_buf_size < 0)
+            return Error::from_errno(errno);
+        if (static_cast<uint64_t>(dma_buf_size) < memory_requirements.size)
+            return Error::from_string_literal("The dma-buf is smaller than the image it is said to hold");
+    }
     VkMemoryFdPropertiesKHR memory_fd_properties = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR,
         .pNext = nullptr,
         .memoryTypeBits = 0,
     };
-    if (get_memory_fd_properties(device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, dmabuf.objects.first().fd(), &memory_fd_properties) != VK_SUCCESS)
+    if (get_memory_fd_properties(device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, fd, &memory_fd_properties) != VK_SUCCESS)
         return Error::from_string_literal("dma-buf memory properties are unavailable");
 
     VkPhysicalDeviceMemoryProperties memory_properties;
@@ -408,7 +414,7 @@ ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical
         return Error::from_string_literal("dma-buf memory cannot be imported");
 
     // NB: A successful import takes ownership of the descriptor it is given, so it is given a duplicate.
-    int imported_fd = fcntl(dmabuf.objects.first().fd(), F_DUPFD_CLOEXEC, 0);
+    int imported_fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (imported_fd < 0)
         return Error::from_errno(errno);
     VkMemoryDedicatedAllocateInfo dedicated_allocate_info = {
@@ -438,6 +444,27 @@ ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical
 
     destroy_on_failure.disarm();
     return imported;
+}
+
+ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice physical_device, VkDevice device, PFN_vkGetMemoryFdPropertiesKHR get_memory_fd_properties, LinuxDmaBufHandle const& dmabuf, VkFormat format, VkImageUsageFlags usage)
+{
+    if (dmabuf.objects.size() != 1 || dmabuf.planes.size() != 1 || dmabuf.size.is_empty())
+        return Error::from_string_literal("dma-buf is not a single-plane image");
+    if (!can_import_dmabuf_image(physical_device, format, dmabuf.modifier, usage))
+        return Error::from_string_literal("The device cannot import the dma-buf's layout");
+    return import_linux_dmabuf_plane(physical_device, device, get_memory_fd_properties, dmabuf.objects.first().fd(), dmabuf.planes.first(), dmabuf.modifier, dmabuf.size, format, usage, ChecksDmaBufSize::No);
+}
+
+ErrorOr<ImportedDmaBufImage> import_plane_of_linux_dmabuf_image(VulkanContext const& context, LinuxDmaBufHandle const& dmabuf, size_t plane_index, VkFormat format, IntSize size, VkImageUsageFlags usage)
+{
+    if (plane_index >= dmabuf.planes.size() || size.is_empty())
+        return Error::from_string_literal("The dma-buf image has no such plane");
+    auto const& plane = dmabuf.planes[plane_index];
+    if (plane.object_index >= dmabuf.objects.size())
+        return Error::from_string_literal("A dma-buf image plane refers to an object it does not have");
+    if (!can_import_dmabuf_image(context.physical_device, format, dmabuf.modifier, usage))
+        return Error::from_string_literal("The device cannot import the dma-buf's layout");
+    return import_linux_dmabuf_plane(context.physical_device, context.logical_device, context.ext_procs.get_memory_fd_properties, dmabuf.objects[plane.object_index].fd(), plane, dmabuf.modifier, size, format, usage, ChecksDmaBufSize::Yes);
 }
 
 ErrorOr<NonnullRefPtr<VulkanImage>> create_scanout_capable_shared_vulkan_image(VulkanContext const& context, uint32_t width, uint32_t height, VkFormat format, ReadonlySpan<uint64_t> modifiers)

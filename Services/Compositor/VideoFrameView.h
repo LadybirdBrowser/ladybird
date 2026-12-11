@@ -17,6 +17,10 @@
 #include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/Subsampling.h>
 
+#ifdef USE_VULKAN_DMABUF_IMAGES
+#    include <LibGfx/LinuxDmaBufHandle.h>
+#endif
+
 namespace Compositor {
 
 // A video frame as the C++ that draws it sees it. What the view points to is borrowed from whoever holds the frame.
@@ -36,6 +40,10 @@ Optional<Gfx::AlphaType> alpha_type_in_storage_of(VideoFrameView const&);
 
 bool pixels_are_in_surface(VideoFramePixelsView const&);
 bool pixels_are_in_buffer(VideoFramePixelsView const&);
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+ErrorOr<Gfx::LinuxDmaBufHandle> dma_buf_of_video_surface(VideoFramePixelsView const&);
+#endif
 
 // A view of the planes in the frame's buffer, absent when a surface holds them instead. Attached alpha is viewed as a
 // plane too, and the view is absent if it cannot be, as when it is in a surface or differs in depth.

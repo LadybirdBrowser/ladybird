@@ -29,6 +29,7 @@ use crate::pipelines::{Key, Layouts, Pipelines};
 use crate::shadow::{self, CacheRequest, JobShape, ShadowJob};
 use crate::shadow_cache::{NewRegions, PageWrites, PlacementFailure, ShadowCache, ShadowCacheCounters};
 use crate::source_color::{self, ColorSpace};
+use crate::video::{self, VideoConverter, VideoFrame};
 use bytemuck::Zeroable;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -407,6 +408,7 @@ pub struct MemoryReport {
     /// The vertex buffers of instances and of the passes of blurs and filters, including the pool of mapped buffers.
     /// Also includes the buffer of the origins of parts of targets.
     pub instance_buffers: u64,
+    pub video_planes: u64,
     pub shadow_cache: u64,
     pub shadow_scratch: u64,
     pub atlas_pages: u64,
@@ -427,6 +429,7 @@ impl MemoryReport {
             + self.pool_in_use
             + self.data_textures
             + self.instance_buffers
+            + self.video_planes
             + self.shadow_cache
             + self.shadow_scratch
             + self.atlas_pages
@@ -444,6 +447,7 @@ impl MemoryReport {
             pool_in_use: self.pool_in_use.saturating_sub(other.pool_in_use),
             data_textures: self.data_textures.saturating_sub(other.data_textures),
             instance_buffers: self.instance_buffers.saturating_sub(other.instance_buffers),
+            video_planes: self.video_planes.saturating_sub(other.video_planes),
             shadow_cache: self.shadow_cache.saturating_sub(other.shadow_cache),
             shadow_scratch: self.shadow_scratch.saturating_sub(other.shadow_scratch),
             atlas_pages: self.atlas_pages.saturating_sub(other.atlas_pages),
@@ -860,6 +864,7 @@ pub struct Renderer {
     empty_view: wgpu::TextureView,
     filter_instances: Vec<FilterInstance>,
     filter_buffer: Option<wgpu::Buffer>,
+    video: Option<VideoConverter>,
     readback_buffer: Option<wgpu::Buffer>,
     readback_used_at: Instant,
     data_needed: DataNeeded,
@@ -969,6 +974,7 @@ impl Renderer {
         let image_bindings = ImageBindings::new(device);
         let image_layout = gpu::pipeline_layout(device, "compositor_renderer images", &[clip, &image_bindings.layout]);
         let mip_generator = MipGenerator::new(device, &bilinear_sampler);
+        let video_planes = video::bind_group_layout(device);
         let layouts = Layouts {
             fill: fill_layout,
             texture: texture_layout,
@@ -1000,6 +1006,8 @@ impl Renderer {
                 &[&image_bindings.layout, texture, gradients],
             ),
             mip_levels: gpu::pipeline_layout(device, "compositor_renderer mip levels", &[&mip_generator.layout]),
+            video: gpu::pipeline_layout(device, "compositor_renderer video", &[&video_planes]),
+            video_planes,
         };
         let radv = frame::is_radv(device);
         let source_over_alpha = if radv {
@@ -1090,6 +1098,7 @@ impl Renderer {
             },
             filter_instances: Vec::new(),
             filter_buffer: None,
+            video: None,
             readback_buffer: None,
             readback_used_at: Instant::now(),
             data_needed: DataNeeded::new(),
@@ -1373,6 +1382,120 @@ impl Renderer {
         Ok(())
     }
 
+    /// The converted frame is opaque. Tone-mapped frames use sRGB. Other frames keep their source color space.
+    pub fn create_video_frame_region(
+        &mut self,
+        frame: &VideoFrame<'_>,
+        origin: [u32; 2],
+        size: [u32; 2],
+    ) -> Result<Texture, ImageError> {
+        let texture = self.allocate_video_frame_region(frame, origin, size)?;
+        self.convert_video_frame(&texture, frame, origin)?;
+        Ok(texture)
+    }
+
+    pub fn allocate_video_frame_region(
+        &self,
+        frame: &VideoFrame<'_>,
+        origin: [u32; 2],
+        size: [u32; 2],
+    ) -> Result<Texture, ImageError> {
+        let live = self.try_count_texture().ok_or(ImageError::TooManyTextures)?;
+        let conversion = video::output_conversion(frame, origin, size, self.max_texture_size()).map_err(image_error)?;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
+        let [width, height] = size;
+        let texture = gpu::texture(
+            &self.device,
+            "compositor_renderer video frame",
+            (width, height),
+            TEXTURE_FORMAT,
+            usage,
+        );
+        Ok(self
+            .wrap_texture_with_count(texture, live)
+            .with_source(AlphaType::Opaque, conversion.map(Vec::into_boxed_slice)))
+    }
+
+    /// The frame must have the size of the texture, and its texels the same color space. Earlier recorded draws read the preceding frame.
+    pub fn update_video_frame(&mut self, texture: &Texture, frame: &VideoFrame<'_>) -> Result<(), ImageError> {
+        self.update_video_frame_region(texture, frame, [0; 2], [frame.width, frame.height])
+    }
+
+    pub fn update_video_frame_region(
+        &mut self,
+        texture: &Texture,
+        frame: &VideoFrame<'_>,
+        origin: [u32; 2],
+        size: [u32; 2],
+    ) -> Result<(), ImageError> {
+        let conversion = video::output_conversion(frame, origin, size, self.max_texture_size()).map_err(image_error)?;
+        let same = texture.width() == size[0]
+            && texture.height() == size[1]
+            && texture.texture.format() == TEXTURE_FORMAT
+            && texture.texture.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+            && texture.state.alpha == AlphaType::Opaque
+            && texture.state.conversion.as_deref() == conversion.as_deref();
+        if !same {
+            return Err(ImageError::Invalid);
+        }
+        self.convert_video_frame(texture, frame, origin)
+    }
+
+    fn convert_video_frame(
+        &mut self,
+        texture: &Texture,
+        frame: &VideoFrame<'_>,
+        origin: [u32; 2],
+    ) -> Result<(), ImageError> {
+        let video = self
+            .video
+            .get_or_insert_with(|| VideoConverter::new(&self.device, &self.pipelines.layouts().video_planes));
+        let (set, uploads) = video.take_set(&self.device, frame, origin).map_err(image_error)?;
+        self.frame.record_clear_of(&self.device, &texture.texture);
+        for upload in uploads {
+            match upload {
+                video::Upload::Plane(plane_texture, plane) => {
+                    let copy = TexelCopy {
+                        x: 0,
+                        y: 0,
+                        width: plane_texture.width(),
+                        height: plane_texture.height(),
+                    };
+                    self.write_texels(&plane_texture, copy, plane.data, plane.stride);
+                }
+                video::Upload::Parameters(buffer, parameters) => {
+                    self.write_buffer(&buffer, bytemuck::cast_slice(parameters.as_slice()));
+                }
+            }
+        }
+        self.frame.counters.render_passes += 1;
+        self.pipelines.make(&self.device, Key::Video);
+        if let (Some(video), Some(pipeline)) = (&mut self.video, self.pipelines.get(Key::Video)) {
+            video.record_pass(self.frame.encoder(&self.device), pipeline, set, &texture.view);
+        }
+        texture.state.texels_change();
+        Ok(())
+    }
+
+    /// Records a copy of the bytes into the start of the buffer, through a staging buffer, at the place of the call.
+    fn write_buffer(&mut self, buffer: &wgpu::Buffer, bytes: &[u8]) {
+        let frame = &mut self.frame;
+        let size = bytes.len();
+        let staged = frame
+            .staging
+            .write(&self.device, &mut frame.counters, size as u64, |mut staging| {
+                staging.slice(..size).copy_from_slice(bytes);
+            });
+        if let Some((staging, offset)) = staged {
+            frame.counters.copies += 1;
+            frame
+                .encoder(&self.device)
+                .copy_buffer_to_buffer(&staging, offset, buffer, 0, size as u64);
+        }
+    }
+
     /// The memory that the renderer holds, by kind: on the GPU, and the arrays of the frame in CPU memory, with the
     /// number of pipelines that it made. Cheap: it adds the sizes that the renderer keeps. The textures and atlases of
     /// the caller are not in it.
@@ -1411,6 +1534,7 @@ impl Renderer {
                         .sum::<u64>()
                     + replaced_buffers
             }),
+            video_planes: self.video.as_ref().map_or(0, VideoConverter::pool_bytes),
             shadow_cache: self.shadow_cache.as_ref().map_or(0, ShadowCache::page_bytes),
             shadow_scratch: self.shadow_cache.as_ref().map_or(0, ShadowCache::scratch_bytes),
             atlas_pages: self.atlas_bytes.textures.load(Ordering::Relaxed),
@@ -1462,6 +1586,9 @@ impl Renderer {
         self.alpha_textures.clear();
         self.clear_instance_buffers();
         self.first_instance_buffers = FirstInstanceBuffers::default();
+        if let Some(video) = &mut self.video {
+            video.trim();
+        }
         if let Some(cache) = &mut self.shadow_cache {
             if with_cache {
                 cache.trim();
@@ -1641,6 +1768,9 @@ impl Renderer {
         }
         // An idle renderer runs no rounds of the pool, so free textures also go by time.
         self.pool.drop_idle(FRAME_DATA_KEEP_TIME);
+        if let Some(video) = &mut self.video {
+            video.drop_idle(FRAME_DATA_KEEP_TIME);
+        }
         if now.duration_since(self.readback_used_at) >= FRAME_DATA_KEEP_TIME {
             self.readback_buffer = None;
         }
@@ -4210,6 +4340,13 @@ impl DataWriter<'_> {
             );
         }
         true
+    }
+}
+
+fn image_error(error: video::FrameError) -> ImageError {
+    match error {
+        video::FrameError::Invalid => ImageError::Invalid,
+        video::FrameError::TooLarge => ImageError::TooLarge,
     }
 }
 

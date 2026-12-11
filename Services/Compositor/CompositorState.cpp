@@ -47,6 +47,15 @@
 #    include <gpu/ganesh/GrDirectContext.h>
 #endif
 
+#ifdef AK_OS_MACOS
+#    include <LibCore/IOSurface.h>
+#    include <LibGfx/VideoSurfaceImage.h>
+#endif
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+#    include <libdrm/drm_fourcc.h>
+#endif
+
 namespace Compositor {
 
 static constexpr int gpu_completion_check_interval_ms = 1;
@@ -426,7 +435,7 @@ void CompositorState::add_video_sink(ConnectionFromWebContent& client, Media::Vi
     auto& sinks = m_video_sink_states.ensure(&client, [] { return HashMap<Media::VideoSinkHandle, VideoSinkState> {}; });
     if (sinks.contains(handle))
         return;
-    sinks.set(handle, VideoSinkState { .sink = nullptr, .requires_updates = false, .was_ticking = false, .published_frame_is_up_to_date = false, .up_to_date_request_token = {} });
+    sinks.set(handle, VideoSinkState {});
     client.create_video_edge(handle);
 }
 
@@ -1385,6 +1394,284 @@ u64 CompositorState::lend_pixels_of_image_frame(Gfx::DecodedImageFrame const& fr
     return frame.id();
 }
 
+#if defined(AK_OS_MACOS) || defined(USE_VULKAN_DMABUF_IMAGES)
+namespace {
+
+// Holds a video frame so its decoder cannot write into its surface while the renderer can read a plane of the surface.
+struct VideoFrameHold {
+    AK_ALLOC_WITH_KMALLOC;
+
+    RetainedVideoFrame frame;
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+    NonnullRefPtr<VideoSurfacePlaneImages> images;
+#    endif
+};
+
+}
+
+static constexpr auto VIDEO_SURFACE_TEXTURE_LIFETIME = AK::Duration::from_seconds(1);
+static constexpr size_t MAX_VIDEO_SURFACES_WITH_TEXTURES = 16;
+#endif
+
+#ifdef AK_OS_MACOS
+
+// Each plane texture holds the frame alive. Lends none where the planes of the surface are not those of the frame.
+static void lend_planes_of_video_surface(HashMap<u64, VideoSurfaceTextures>& textures_of_surfaces, RetainedVideoFrame const& retained_frame, RustFFI::FfiRendererImage (&planes)[2])
+{
+    auto* metal_context = metal_context_for_video_surfaces();
+    if (!metal_context)
+        return;
+    auto const& frame = retained_frame.view();
+    auto const& surface = frame.pixels;
+    auto now = MonotonicTime::now_coarse();
+    textures_of_surfaces.remove_all_matching([&](auto id, auto const& textures) {
+        return id != surface.surface_id && now - textures.last_used > VIDEO_SURFACE_TEXTURE_LIFETIME;
+    });
+
+    auto io_surface = Core::IOSurfaceHandle::from_ref(surface.io_surface);
+    auto format = Gfx::video_surface_pixel_format(io_surface.pixel_format());
+    if (!format.has_value() || io_surface.plane_count() != 2 || format->bit_depth != frame.bit_depth || format->subsampling != subsampling_of(frame))
+        return;
+    auto& textures = textures_of_surfaces.ensure(surface.surface_id);
+    textures.last_used = now;
+    if (textures.pixel_format != io_surface.pixel_format() || textures.sender_id != frame.sender_id || textures.size != size_of(frame) || !textures.planes[0] || !textures.planes[1]) {
+        textures = { .pixel_format = io_surface.pixel_format(), .size = size_of(frame), .sender_id = frame.sender_id, .planes = {}, .last_used = now };
+        auto luma_size = size_of(frame).to_type<size_t>();
+        Array plane_sizes { luma_size, subsampling_of(frame).subsampled_size(luma_size) };
+        auto wide = format->bit_depth > 8;
+        Array plane_formats {
+            wide ? Gfx::MetalTextureFormat::RG8 : Gfx::MetalTextureFormat::R8,
+            wide ? Gfx::MetalTextureFormat::RGBA8 : Gfx::MetalTextureFormat::RG8,
+        };
+        for (size_t plane = 0; plane < textures.planes.size(); ++plane) {
+            if (io_surface.plane_width(plane) != plane_sizes[plane].width() || io_surface.plane_height(plane) != plane_sizes[plane].height())
+                return;
+            textures.planes[plane] = metal_context->create_texture_from_iosurface(io_surface, plane_formats[plane], plane);
+            if (!textures.planes[plane])
+                return;
+        }
+    }
+    if (textures_of_surfaces.size() > MAX_VIDEO_SURFACES_WITH_TEXTURES) {
+        Optional<u64> least_recently_used;
+        MonotonicTime least_recent_use = now;
+        for (auto const& [id, other] : textures_of_surfaces) {
+            if (id != surface.surface_id && (!least_recently_used.has_value() || other.last_used < least_recent_use)) {
+                least_recently_used = id;
+                least_recent_use = other.last_used;
+            }
+        }
+        textures_of_surfaces.remove(*least_recently_used);
+    }
+
+    auto const& lent_textures = textures_of_surfaces.get(surface.surface_id).value();
+    for (size_t plane = 0; plane < lent_textures.planes.size(); ++plane) {
+        planes[plane] = {
+            .image = reinterpret_cast<u64>(lent_textures.planes[plane]->texture()),
+            .owner = make<VideoFrameHold>(retained_frame).leak_ptr(),
+            .release = [](void* hold) { (void)adopt_own(*static_cast<VideoFrameHold*>(hold)); },
+        };
+    }
+}
+#endif
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+VideoSurfacePlaneImages::~VideoSurfacePlaneImages()
+{
+    for (auto const& plane : planes) {
+        if (plane.image != VK_NULL_HANDLE)
+            vkDestroyImage(m_context.logical_device, plane.image, nullptr);
+        if (plane.memory != VK_NULL_HANDLE)
+            vkFreeMemory(m_context.logical_device, plane.memory, nullptr);
+    }
+}
+
+namespace {
+
+// The bit depth of the samples of a surface of two planes in the DRM format, and the formats of the images over its
+// plane of Y and its plane of U and V, with one byte of a sample in each channel.
+struct BiplanarDrmFormat {
+    u8 bit_depth { 0 };
+    VkFormat luma { VK_FORMAT_UNDEFINED };
+    VkFormat chroma { VK_FORMAT_UNDEFINED };
+};
+
+Optional<BiplanarDrmFormat> biplanar_drm_format(u32 drm_format)
+{
+    switch (drm_format) {
+    case DRM_FORMAT_NV12:
+        return BiplanarDrmFormat { 8, VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM };
+    case DRM_FORMAT_P010:
+        return BiplanarDrmFormat { 10, VK_FORMAT_R8G8_UNORM, VK_FORMAT_R8G8B8A8_UNORM };
+    default:
+        return {};
+    }
+}
+
+}
+
+enum class LentPlanes {
+    Yes,
+    No,
+};
+
+// Each plane image holds the frame and the imported image alive. Lends none if the layout differs or the images cannot be made.
+static LentPlanes lend_planes_of_video_surface(Gfx::VulkanContext const& vulkan_context, HashMap<u64, VideoSurfaceTextures>& textures_of_surfaces, RetainedVideoFrame const& retained_frame, RustFFI::FfiRendererImage (&planes)[2])
+{
+    auto const& frame = retained_frame.view();
+    auto const& surface = frame.pixels;
+    auto now = MonotonicTime::now_coarse();
+    textures_of_surfaces.remove_all_matching([&](auto id, auto const& textures) {
+        return id != surface.surface_id && now - textures.last_used > VIDEO_SURFACE_TEXTURE_LIFETIME;
+    });
+
+    auto handle = dma_buf_of_video_surface(surface);
+    if (handle.is_error())
+        return LentPlanes::No;
+    auto const& dma_buf = handle.value();
+    auto format = biplanar_drm_format(dma_buf.drm_format);
+    if (!format.has_value() || dma_buf.planes.size() != 2 || format->bit_depth != frame.bit_depth || subsampling_of(frame) != Media::Subsampling::yuv420())
+        return LentPlanes::No;
+    if (frame.width > static_cast<u32>(dma_buf.size.width()) || frame.height > static_cast<u32>(dma_buf.size.height()))
+        return LentPlanes::No;
+    Array plane_layouts { dma_buf.planes[0], dma_buf.planes[1] };
+    auto& textures = textures_of_surfaces.ensure(surface.surface_id);
+    textures.last_used = now;
+    if (textures.drm_format != dma_buf.drm_format || textures.modifier != dma_buf.modifier || textures.sender_id != frame.sender_id || textures.size != size_of(frame) || textures.plane_layouts != plane_layouts) {
+        textures = { .drm_format = dma_buf.drm_format, .modifier = dma_buf.modifier, .size = size_of(frame), .sender_id = frame.sender_id, .plane_layouts = plane_layouts, .images = nullptr, .last_used = now };
+        auto luma_size = size_of(frame);
+        Array plane_sizes { luma_size, subsampling_of(frame).subsampled_size(luma_size) };
+        Array plane_formats { format->luma, format->chroma };
+        auto images = make_ref_counted<VideoSurfacePlaneImages>(vulkan_context);
+        for (size_t plane = 0; plane < images->planes.size(); ++plane) {
+            auto image = Gfx::import_plane_of_linux_dmabuf_image(vulkan_context, dma_buf, plane, plane_formats[plane], plane_sizes[plane], VK_IMAGE_USAGE_SAMPLED_BIT);
+            if (image.is_error()) {
+                dbgln("Could not import a plane of a video surface: {}", image.error());
+                return LentPlanes::No;
+            }
+            images->planes[plane] = image.release_value();
+        }
+        textures.images = move(images);
+    }
+    if (!textures.images)
+        return LentPlanes::No;
+    NonnullRefPtr images = *textures.images;
+    if (textures_of_surfaces.size() > MAX_VIDEO_SURFACES_WITH_TEXTURES) {
+        Optional<u64> least_recently_used;
+        MonotonicTime least_recent_use = now;
+        for (auto const& [id, other] : textures_of_surfaces) {
+            if (id != surface.surface_id && (!least_recently_used.has_value() || other.last_used < least_recent_use)) {
+                least_recently_used = id;
+                least_recent_use = other.last_used;
+            }
+        }
+        textures_of_surfaces.remove(*least_recently_used);
+    }
+
+    for (size_t plane = 0; plane < images->planes.size(); ++plane) {
+        planes[plane] = {
+            .image = reinterpret_cast<u64>(images->planes[plane].image),
+            .owner = make<VideoFrameHold>(retained_frame, images).leak_ptr(),
+            .release = [](void* hold) { (void)adopt_own(*static_cast<VideoFrameHold*>(hold)); },
+        };
+    }
+    return LentPlanes::Yes;
+}
+#endif
+
+u64 CompositorState::lend_video_frame_planes(Web::CompositorContextId context_id, Media::VideoSinkHandle handle, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*))
+{
+    auto resources = page_resources(context_id);
+    if (!resources.has_value())
+        return 0;
+    auto frame = current_video_frame(resources->web_content_client, handle);
+    if (!frame.has_value())
+        return 0;
+    return lend_planes_of_video_frame(resources->web_content_client, handle, *frame, held_frame_id, receiver, receive);
+}
+
+void CompositorState::request_video_frames_in_memory()
+{
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    if (auto on_cannot_be_imported = move(on_video_surface_cannot_be_imported))
+        on_cannot_be_imported();
+#endif
+}
+
+u64 CompositorState::lend_planes_of_video_frame(ConnectionFromWebContent& client, Media::VideoSinkHandle handle, RetainedVideoFrame const& frame_to_lend, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*))
+{
+    auto const& frame = frame_to_lend.view();
+    if (frame.id == held_frame_id)
+        return frame.id;
+    auto const& cicp = cicp_of(frame);
+    // In the color space of its code points, or in sRGB where they have none.
+    auto color_space = Gfx::ColorSpace::from_cicp(cicp);
+    RustFFI::FfiVideoFramePlanes planes {
+        .frame_id = frame.id,
+        .size = size_of(frame),
+        .bit_depth = frame.bit_depth,
+        .subsampling_x = frame.subsampling_x,
+        .subsampling_y = frame.subsampling_y,
+        .in_memory = false,
+        .planes = {},
+        .rgba = {},
+        .matrix_coefficients = to_underlying(cicp.matrix_coefficients()),
+        .full_range = cicp.video_full_range_flag() == Media::VideoFullRangeFlag::Full,
+        .color_space = color_space.is_error() ? RustFFI::FfiColorSpace {} : ffi_color_space_of(color_space.value()),
+        .peak_luminance = 0,
+        .surface_planes = {},
+    };
+    // The tone map uses the peak of the content, with the peak of the scene in its place where given.
+    auto const& color_metadata = color_metadata_of(frame);
+    if (color_metadata.maximum_scene_luminance.has_value())
+        planes.peak_luminance = *color_metadata.maximum_scene_luminance;
+    else if (auto const& information = color_metadata.content_light_level_information; information.has_value())
+        planes.peak_luminance = information->maximum_content_light_level;
+    // The YUV shader samples only colour. Let the frame reader apply any separate or interleaved alpha plane.
+    if (alpha_type_of(frame).has_value()) {
+        auto bitmap = bitmap_of(frame);
+        if (bitmap.is_error() || bitmap.value()->format() != Gfx::BitmapFormat::RGBA8888) {
+            if (pixels_are_in_surface(frame.pixels) || pixels_are_in_surface(frame.attached_alpha_pixels))
+                request_video_frames_in_memory();
+            return 0;
+        }
+        auto& pixels = *bitmap.value();
+        planes.rgba = { .data = pixels.scanline_u8(0), .stride = pixels.pitch(), .size = pixels.data_size() };
+        planes.in_memory = true;
+        receive(receiver, &planes);
+        return frame.id;
+    }
+    auto yuv_data = yuv_data_of(frame);
+    if (yuv_data.has_value()) {
+        size_t sample_size = yuv_data->bit_depth() > 8 ? 2 : 1;
+        auto chroma_size = yuv_data->subsampling().subsampled_size(yuv_data->size());
+        auto plane = [](ReadonlyBytes data, size_t stride) {
+            return RustFFI::FfiVideoPlane { .data = data.data(), .stride = stride, .size = data.size() };
+        };
+        planes.in_memory = true;
+        planes.planes[0] = plane(yuv_data->y_data(), static_cast<size_t>(yuv_data->size().width()) * sample_size);
+        planes.planes[1] = plane(yuv_data->u_data(), static_cast<size_t>(chroma_size.width()) * sample_size);
+        planes.planes[2] = plane(yuv_data->v_data(), static_cast<size_t>(chroma_size.width()) * sample_size);
+    }
+#ifdef AK_OS_MACOS
+    if (pixels_are_in_surface(frame.pixels)) {
+        if (auto* sink_state = video_sink_state(client, handle))
+            lend_planes_of_video_surface(sink_state->surface_textures, frame_to_lend, planes.surface_planes);
+    }
+#elif defined(USE_VULKAN_DMABUF_IMAGES)
+    auto const* vulkan_context = vulkan_context_for_video_surfaces();
+    if (pixels_are_in_surface(frame.pixels) && vulkan_context) {
+        auto* sink_state = video_sink_state(client, handle);
+        if (sink_state && lend_planes_of_video_surface(*vulkan_context, sink_state->surface_textures, frame_to_lend, planes.surface_planes) == LentPlanes::No)
+            request_video_frames_in_memory();
+    }
+#else
+    (void)client;
+    (void)handle;
+#endif
+    receive(receiver, &planes);
+    return frame.id;
+}
+
 Gfx::PaintingSurface const* CompositorState::canvas_surface(Web::CompositorContextId context_id, Compositing::CanvasId canvas_id)
 {
     auto resources = page_resources(context_id);
@@ -2055,6 +2342,8 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .context_holds_fonts = [](void* host, u64 context_id, ReadonlySpan<u64> font_ids) { return state_of(host).context_holds_fonts(Context { context_id }, font_ids); },
         .lend_image_frame_pixels = [](void* host, u64 context_id, u64 image_frame_id, u64 held_pixels_id, bool gain_map, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*)) { return state_of(host).lend_image_frame_pixels(Context { context_id }, Compositing::ImageFrameResourceId { image_frame_id }, held_pixels_id, gain_map, receiver, receive); },
         .image_frame_should_force_dark = [](void* host, u64 context_id, u64 image_frame_id, bool as_fill) { return state_of(host).image_frame_should_force_dark(Context { context_id }, Compositing::ImageFrameResourceId { image_frame_id }, as_fill); },
+        .lend_video_frame_planes = [](void* host, u64 context_id, u64 sink, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*)) { return state_of(host).lend_video_frame_planes(Context { context_id }, Media::VideoSinkHandle { sink }, held_frame_id, receiver, receive); },
+        .request_video_frames_in_memory = [](void* host) { state_of(host).request_video_frames_in_memory(); },
         .canvas_surface = [](void* host, u64 context_id, u64 canvas_id) { return state_of(host).canvas_surface(Context { context_id }, Compositing::CanvasId { canvas_id }); },
         .staged_rasterization_has_resources = [](void* host, u64 client, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) { return state_of(host).staged_rasterization_has_resources(WebContentClientId { client }, token, font_ids, image_frame_ids); },
         .begin_staged_rasterization = [](void* host, u64 client, u64 token) { return state_of(host).begin_staged_rasterization(WebContentClientId { client }, token); },

@@ -673,7 +673,7 @@ pub(super) fn halve_mip(
 }
 
 /// A copy of the rows of pixels with the first and the third byte of each pixel swapped, without padding.
-fn blue_first_copy(pixels: &[u8], stride: usize, width: usize, height: usize) -> Option<Vec<u8>> {
+pub(super) fn blue_first_copy(pixels: &[u8], stride: usize, width: usize, height: usize) -> Option<Vec<u8>> {
     let mut copy = Vec::new();
     copy.try_reserve_exact(width.checked_mul(height)?.checked_mul(4)?)
         .ok()?;
