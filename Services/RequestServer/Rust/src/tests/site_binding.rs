@@ -118,6 +118,8 @@ fn bound_client_claims_only_what_its_bindings_grant() {
                 request_type: retrieve.request_type,
                 cookie_request_id: retrieve.cookie_request_id,
                 cookie: "".into(),
+                authorization: None,
+                authentication_entry_id: None,
             });
             client.wait_for_request_finished(request_id).await;
             claim

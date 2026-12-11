@@ -1,4 +1,4 @@
-messages: none
+messages: the 401 response loaded as a document
 WebContent#0
   iframe#0: remote WebContent#1
   iframe#1: remote WebContent#2

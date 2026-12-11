@@ -722,6 +722,7 @@ pub struct Requests_ExportedRequest {
     pub response_headers: Vec<HTTP_Header>,
     pub may_rely_on_certificate_exception: bool,
     pub is_changed_by_extension: bool,
+    pub sent_stored_authorization: bool,
     pub body: Requests_ExportedRequestBody,
 }
 

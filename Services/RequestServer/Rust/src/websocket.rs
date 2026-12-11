@@ -428,6 +428,8 @@ impl WebSocket {
                 same_site_context: context.same_site_context,
                 cookies,
                 hsts_policy: None,
+                rejected_authentication_entry_id: None,
+                rejected_authentication_realm: None,
             },
         );
         is_sent.then_some(store_request_id)

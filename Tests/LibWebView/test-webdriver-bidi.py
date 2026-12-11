@@ -1173,10 +1173,8 @@ def check_network_authentication_gates(bidi, context, server, kinds, credentials
             result = fetch_records(bidi, pending)
             if kind == "stream":
                 assert result == {"error": "TypeError"}, result
-            elif kind == "default":
-                # The browser's existing interactive credential prompt is not implemented.
-                assert result == {"error": "AbortError"}, result
             else:
+                # The browser has no credentials of its own to send for the default action either.
                 assert result == {"status": 401, "body": "authentication required"}, result
             bidi.evaluate(context, "0")
             assert not any(
@@ -1244,8 +1242,8 @@ def check_network_continue_response_auth(bidi, context, server, credentials):
             authorization = [value for key, value in records[1]["headers"] if key.lower() == "authorization"]
             assert authorization == ["Basic dXNlcjpwYXNz"], records
         else:
-            # Default authentication reaches the browser's existing unimplemented prompt fallback.
-            assert result == {"error": "AbortError"}, result
+            # The browser has no credentials of its own to send.
+            assert result == {"status": 401, "body": "authentication required"}, result
             assert len(records) == 1 and records[0]["method"] == "GET", records
         bidi.evaluate(context, "0")
         assert not any(

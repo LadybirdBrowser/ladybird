@@ -255,6 +255,22 @@ void ResourceLoader::look_up_known_hsts_host(Optional<HTTP::NetworkIsolationKey>
     request_client->look_up_known_hsts_host(host, move(on_answer));
 }
 
+void ResourceLoader::look_up_authentication_entry(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, URL::URL const& url, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer)
+{
+    auto request_client = request_client_for(network_isolation_key);
+    if (!request_client) {
+        Core::deferred_invoke([on_answer = move(on_answer)] { on_answer({}); });
+        return;
+    }
+    request_client->look_up_authentication_entry(url, network_isolation_key, realm, move(on_answer));
+}
+
+void ResourceLoader::store_url_credentials(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, URL::URL const& url, ByteString const& realm)
+{
+    if (auto request_client = request_client_for(network_isolation_key))
+        request_client->store_url_credentials(url, network_isolation_key, realm);
+}
+
 static void log_request_start(Fetch::Engine::NetworkLoadRequest const& request)
 {
     auto url_for_logging = sanitized_url_for_logging(*request.url());
@@ -618,7 +634,7 @@ RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::N
         : Requests::RequestClient::CacheMissNotification::No;
     auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
     auto headers = request.headers().with_normalized_values();
-    auto protocol_request = request_client->start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), request.client_document_id().map([](auto id) { return id.namespace_id; }), request.client_document_id().map([](auto id) { return id.local_id; }), request.redirect_chain_id());
+    auto protocol_request = request_client->start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), request.client_document_id().map([](auto id) { return id.namespace_id; }), request.client_document_id().map([](auto id) { return id.local_id; }), request.redirect_chain_id(), request.authentication_realm());
     if (!protocol_request) {
         log_failure(request, "Failed to initiate load"sv);
         return nullptr;

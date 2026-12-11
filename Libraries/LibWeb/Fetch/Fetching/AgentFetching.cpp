@@ -923,12 +923,28 @@ public:
     }
 };
 
+class ResourceLoaderAuthenticationEntries final : public Engine::AuthenticationEntries {
+public:
+    virtual void look_up(Infrastructure::FetchParams const& fetch_params, URL::URL const& url, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer) override
+    {
+        auto network_isolation_key = Infrastructure::determine_the_network_partition_key(fetch_params.request());
+        ResourceLoader::the().look_up_authentication_entry(network_isolation_key, url, realm, move(on_answer));
+    }
+
+    virtual void store_url_credentials(Infrastructure::FetchParams const& fetch_params, URL::URL const& url, ByteString const& realm) override
+    {
+        auto network_isolation_key = Infrastructure::determine_the_network_partition_key(fetch_params.request());
+        ResourceLoader::the().store_url_credentials(network_isolation_key, url, realm);
+    }
+};
+
 NonnullRefPtr<Engine::FetchExecutor> create_inline_fetch_executor(NonnullRefPtr<Engine::NetworkActivityObservers const> network_activity_observers)
 {
     static NeverDestroyed<NonnullRefPtr<Infrastructure::PreflightCache>> session_preflight_cache { make_ref_counted<Infrastructure::PreflightCache>() };
     Engine::FetchExecutorServices services {
         .event_loop = Core::EventLoop::current_weak(),
         .known_hsts_host_provider = make_ref_counted<ResourceLoaderKnownHSTSHostProvider>(),
+        .authentication_entries = make_ref_counted<ResourceLoaderAuthenticationEntries>(),
         .preflight_cache = *session_preflight_cache,
     };
     return Engine::InlineFetchExecutor::create(move(services), make<FetchEngine>(move(network_activity_observers), make<Engine::FetchEngineRecords::Agent>()));

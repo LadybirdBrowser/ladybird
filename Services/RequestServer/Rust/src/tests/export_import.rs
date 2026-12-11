@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use libhttp_rust::cache::TEST_CACHE_ENABLED_HEADER;
+use libipc_rust::wire::ByteString;
 
 use super::harness::{
     TemporaryDirectory, TestClient, TestService, create_test_disk_cache, default_options, header,
@@ -15,7 +16,7 @@ use super::harness::{
 use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_NetworkIsolationKey, RequestServer_SiteBinding, Requests_CertificateError,
-    Requests_ExportedRequest, request_client, request_server, request_server_control,
+    Requests_ExportedRequest, request_client, request_server, request_server_control, request_server_control_client,
 };
 use crate::server::Options;
 
@@ -311,6 +312,83 @@ fn imported_response_that_may_rely_on_a_certificate_exception_is_not_cached() {
         // NB: The target RequestServer has no exception for the server, so only the exporter's word keeps this
         //     uncached.
         exported.may_rely_on_certificate_exception = true;
+
+        let mut target_ui = connect_without_reading_bodies(&mut target_service).await;
+        let mut target = connect(&mut target_service).await;
+        import(&target_ui, 20, exported);
+        target_ui.wait_for_headers(20).await;
+        adopt(&target, &target_ui, 20, 30, false);
+        let finished = target.wait_for_request_to_finish(30).await;
+        assert_eq!(finished.network_error, None);
+        target.read_whole_body(30).await;
+
+        start(&target, 31, &url, false);
+        let finished = target.wait_for_request_to_finish(31).await;
+        assert!(finished.cache_status.is_some());
+        assert_ne!(finished.cache_status.as_deref(), Some("read-from-cache"));
+        assert_eq!(http_server.connection_count(), 2);
+    });
+}
+
+#[test]
+fn exporter_reports_a_response_to_a_request_that_sent_stored_credentials() {
+    run_test_with_disk_cache(async |mut service| {
+        let http_server = start_dripping_server(16 * KIB, 16 * KIB, Duration::from_millis(2));
+        let url = http_server.url("/document");
+
+        let mut navigator = connect_without_reading_bodies(&mut service).await;
+        let mut ui = connect_without_reading_bodies(&mut service).await;
+        navigator.post(request_server::messages::StartRequest {
+            request_headers: vec![header(TEST_CACHE_ENABLED_HEADER, "1")],
+            network_isolation_key: Some(navigation_key()),
+            create_transfer_lease: true,
+            ..start_request(1, &url)
+        });
+        let cookie_request = service
+            .wait_for(|message| match message {
+                request_server_control_client::Message::RetrieveHttpCookie(cookie_request) => Some(cookie_request),
+                _ => None,
+            })
+            .await;
+        service.post(request_server_control::messages::RetrievedHttpCookie {
+            client_id: cookie_request.client_id,
+            request_id: cookie_request.request_id,
+            request_type: cookie_request.request_type,
+            cookie_request_id: cookie_request.cookie_request_id,
+            cookie: "".into(),
+            authorization: Some(ByteString(b"Basic dXNlcjpwYXNzd29yZA==".to_vec())),
+            authentication_entry_id: Some(7),
+        });
+        navigator.wait_for_headers(1).await;
+        adopt(&ui, &navigator, 1, 10, true);
+        ui.wait_for_headers(10).await;
+
+        let exported = export(&mut ui, 10).await.expect("the response is exported");
+        assert!(exported.sent_stored_authorization);
+    });
+}
+
+#[test]
+fn imported_response_to_stored_credentials_that_varies_on_authorization_is_not_cached() {
+    run_test_with_source_and_target(async |mut source, mut target_service| {
+        let body = patterned_body(64 * KIB);
+        let http_server = ScriptedHttpServer::start(move |_| {
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nCache-Control: max-age=600\r\nVary: Authorization\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n",
+                body.len()
+            );
+            Some(ServerResponse::in_pieces(
+                head,
+                &body,
+                16 * KIB,
+                Duration::from_millis(2),
+            ))
+        });
+        let url = http_server.url("/document");
+
+        let (_navigator, _source_ui, mut exported) = fetch_and_export(&mut source, &url).await;
+        exported.sent_stored_authorization = true;
 
         let mut target_ui = connect_without_reading_bodies(&mut target_service).await;
         let mut target = connect(&mut target_service).await;

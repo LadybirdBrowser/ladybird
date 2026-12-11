@@ -142,6 +142,8 @@ fn retrieved_http_cookie(
         request_type,
         cookie_request_id,
         cookie: "".into(),
+        authorization: None,
+        authentication_entry_id: None,
     });
 }
 
@@ -1023,6 +1025,178 @@ fn url_credentials_are_not_sent() {
             "{received_request}"
         );
         assert!(!received_request.contains("user"), "{received_request}");
+    });
+}
+
+const STORED_AUTHORIZATION: &str = "Basic dXNlcjpwYXNzd29yZA==";
+const STORED_AUTHENTICATION_ENTRY_ID: u64 = 7;
+
+fn answer_cookie_request_with_stored_credentials(service: &TestService, cookie_request: &CookieRequest) {
+    service.post(request_server_control::messages::RetrievedHttpCookie {
+        client_id: cookie_request.client_id,
+        request_id: cookie_request.request_id,
+        request_type: cookie_request.request_type,
+        cookie_request_id: cookie_request.cookie_request_id,
+        cookie: "".into(),
+        authorization: Some(ByteString(STORED_AUTHORIZATION.as_bytes().to_vec())),
+        authentication_entry_id: Some(STORED_AUTHENTICATION_ENTRY_ID),
+    });
+}
+
+#[test]
+fn stored_credentials_are_sent() {
+    run_test(default_options(), async |mut service| {
+        let client = connect(&mut service).await;
+        let http_server = TestHttpServer::start(SET_COOKIE_RESPONSE).await;
+
+        start_for_url(&client, 0, &format!("http://127.0.0.1:{}/", http_server.port()));
+        let cookie_request = take_cookie_request(&mut service).await;
+        assert!(cookie_request.wants_authorization);
+        assert!(cookie_request.authentication_realm.is_none());
+        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        let storage_request = wait_for_storage_request(&mut service).await;
+        assert!(storage_request.rejected_authentication_entry_id.is_none());
+
+        let received_request = &http_server.request_heads()[0];
+        assert!(
+            received_request.contains(&format!("Authorization: {STORED_AUTHORIZATION}")),
+            "{received_request}"
+        );
+    });
+}
+
+#[test]
+fn stored_credentials_that_a_server_rejects_are_reported() {
+    const CHALLENGE_RESPONSE: &str = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Negotiate\r\nWWW-Authenticate: Basic realm=\"the realm\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    run_test(default_options(), async |mut service| {
+        let mut client = connect(&mut service).await;
+        let http_server = TestHttpServer::start(CHALLENGE_RESPONSE).await;
+        let url = format!("http://127.0.0.1:{}/", http_server.port());
+
+        start_for_url(&client, 0, &url);
+        let cookie_request = take_cookie_request(&mut service).await;
+        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        let storage_request = wait_for_storage_request(&mut service).await;
+        assert_eq!(
+            storage_request.rejected_authentication_entry_id,
+            Some(STORED_AUTHENTICATION_ENTRY_ID)
+        );
+        assert_eq!(
+            storage_request
+                .rejected_authentication_realm
+                .as_ref()
+                .map(|realm| realm.0.as_slice()),
+            Some(b"the realm".as_slice())
+        );
+
+        client.post(request_server::messages::StartRequest {
+            request_headers: vec![header("Authorization", "Bearer token")],
+            ..request(1, &url)
+        });
+        let cookie_request = take_cookie_request(&mut service).await;
+        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        // The response would wait for the Hub process if there were an entry to remove.
+        assert_eq!(client.wait_for_headers(1).await.status_code, Some(401));
+    });
+}
+
+#[test]
+fn a_response_that_varies_on_authorization_is_not_stored_for_stored_credentials() {
+    let cache_directory = TemporaryDirectory::new("stored-credentials-vary");
+    let options = Options {
+        disk_cache: Some(create_test_disk_cache(&cache_directory)),
+        ..default_options()
+    };
+    run_test(options, async |mut service| {
+        let mut client = connect_ui_client(&mut service).await;
+        let http_server = TestHttpServer::start(
+            "HTTP/1.1 200 OK\r\nCache-Control: max-age=600\r\nVary: Authorization\r\nContent-Length: 2\r\n\
+             Connection: close\r\n\r\nok",
+        )
+        .await;
+        let cacheable_request = |request_id, path| request_server::messages::StartRequest {
+            request_headers: vec![header(TEST_CACHE_ENABLED_HEADER, "1")],
+            network_isolation_key: Some(network_isolation_key("http://localhost", Some("http://localhost"))),
+            ..request(request_id, &http_server.url(path))
+        };
+
+        for request_id in [0, 1] {
+            client.post(cacheable_request(request_id, "/stored"));
+            let cookie_request = take_cookie_request(&mut service).await;
+            answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+            assert_eq!(take_request_finished_error(&mut client, request_id).await, None);
+        }
+
+        client.post(cacheable_request(2, "/plain"));
+        let cookie_request = take_cookie_request(&mut service).await;
+        answer_cookie_request(&service, &cookie_request);
+        assert_eq!(take_request_finished_error(&mut client, 2).await, None);
+        client.post(cacheable_request(3, "/plain"));
+        assert_eq!(take_request_finished_error(&mut client, 3).await, None);
+
+        let request_heads = http_server.request_heads();
+        let request_count = |path: &str| {
+            request_heads
+                .iter()
+                .filter(|head| head.starts_with(&format!("GET {path} ")))
+                .count()
+        };
+        assert_eq!(request_count("/stored"), 2, "{request_heads:?}");
+        assert_eq!(request_count("/plain"), 1, "{request_heads:?}");
+    });
+}
+
+#[test]
+fn stored_credentials_do_not_replace_those_of_a_request() {
+    run_test(default_options(), async |mut service| {
+        let client = connect(&mut service).await;
+        let http_server = TestHttpServer::start(SET_COOKIE_RESPONSE).await;
+
+        client.post(request_server::messages::StartRequest {
+            request_headers: vec![header("Authorization", "Bearer token")],
+            ..request(0, &format!("http://127.0.0.1:{}/", http_server.port()))
+        });
+        let cookie_request = take_cookie_request(&mut service).await;
+        assert!(!cookie_request.wants_authorization);
+        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        wait_for_storage_request(&mut service).await;
+
+        let received_request = &http_server.request_heads()[0];
+        assert!(
+            received_request.contains("Authorization: Bearer token"),
+            "{received_request}"
+        );
+        assert!(!received_request.contains(STORED_AUTHORIZATION), "{received_request}");
+
+        let url = format!("http://user:secret@127.0.0.1:{}/", http_server.port());
+        start_for_url(&client, 1, &url);
+        let cookie_request = take_cookie_request(&mut service).await;
+        assert!(!cookie_request.wants_authorization);
+        answer_cookie_request(&service, &cookie_request);
+        wait_for_storage_request(&mut service).await;
+
+        client.post(request_server::messages::StartRequest {
+            authentication_realm: Some(ByteString(b"realm".to_vec())),
+            ..request(2, &url)
+        });
+        let cookie_request = take_cookie_request(&mut service).await;
+        assert!(cookie_request.wants_authorization);
+        assert_eq!(
+            cookie_request
+                .authentication_realm
+                .as_ref()
+                .map(|realm| realm.0.as_slice()),
+            Some(b"realm".as_slice())
+        );
+        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        wait_for_storage_request(&mut service).await;
+
+        let received_request = &http_server.request_heads()[2];
+        assert!(
+            received_request.contains(&format!("Authorization: {STORED_AUTHORIZATION}")),
+            "{received_request}"
+        );
     });
 }
 

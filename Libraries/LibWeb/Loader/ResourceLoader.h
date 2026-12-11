@@ -81,6 +81,8 @@ public:
 
     // Calls back with true when no RequestServer serves the key's requests.
     void look_up_known_hsts_host(Optional<HTTP::NetworkIsolationKey> const&, String const& host, Function<void(bool is_known)> on_answer);
+    void look_up_authentication_entry(Optional<HTTP::NetworkIsolationKey> const&, URL::URL const&, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer);
+    void store_url_credentials(Optional<HTTP::NetworkIsolationKey> const&, URL::URL const&, ByteString const& realm);
 
     // The engine the navigator claims to be. A process-wide setting, readable before the loader exists: the bindings
     // consult it while they build a realm's global object.

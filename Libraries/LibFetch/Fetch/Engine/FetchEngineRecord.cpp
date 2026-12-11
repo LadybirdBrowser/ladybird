@@ -271,6 +271,14 @@ KnownHSTSHostProvider& FetchEngineRecord::known_hsts_host_provider()
     return records->executor().known_hsts_host_provider();
 }
 
+AuthenticationEntries& FetchEngineRecord::authentication_entries()
+{
+    ASSERT(is_on_owner_thread());
+    auto* records = m_records.ptr();
+    VERIFY(records);
+    return records->executor().authentication_entries();
+}
+
 Infrastructure::PreflightCache& FetchEngineRecord::preflight_cache()
 {
     ASSERT(is_on_owner_thread());

@@ -74,6 +74,39 @@ private:
     WeakPtr<BrowsingSession> m_session;
 };
 
+class SessionAuthenticationEntries final : public Web::Fetch::Engine::AuthenticationEntries {
+public:
+    explicit SessionAuthenticationEntries(BrowsingSession& session)
+        : m_session(session)
+    {
+    }
+
+    virtual void look_up(Web::Fetch::Infrastructure::FetchParams const& fetch_params, URL::URL const& url, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer) override
+    {
+        Optional<u64> entry_id;
+        auto site = top_level_site(fetch_params);
+        if (auto session = m_session.strong_ref(); session && site.has_value())
+            entry_id = session->authentication_store.entry_for_realm(*site, url, realm);
+        on_answer(entry_id);
+    }
+
+    virtual void store_url_credentials(Web::Fetch::Infrastructure::FetchParams const& fetch_params, URL::URL const& url, ByteString const& realm) override
+    {
+        auto site = top_level_site(fetch_params);
+        if (auto session = m_session.strong_ref(); session && site.has_value())
+            session->authentication_store.set_credentials(*site, url, realm, AuthenticationStore::credentials_of(url));
+    }
+
+private:
+    static Optional<Utf16String> top_level_site(Web::Fetch::Infrastructure::FetchParams const& fetch_params)
+    {
+        auto network_isolation_key = Web::Fetch::Infrastructure::determine_the_network_partition_key(fetch_params.request());
+        return network_isolation_key.map([](auto const& key) { return key.top_level_site; });
+    }
+
+    WeakPtr<BrowsingSession> m_session;
+};
+
 }
 
 Web::Fetch::Engine::FetchExecutor& fetch_executor(BrowsingSession& session)
@@ -82,6 +115,7 @@ Web::Fetch::Engine::FetchExecutor& fetch_executor(BrowsingSession& session)
         Web::Fetch::Engine::FetchExecutorServices services {
             .event_loop = Core::EventLoop::current_weak(),
             .known_hsts_host_provider = make_ref_counted<SessionKnownHSTSHostProvider>(session),
+            .authentication_entries = make_ref_counted<SessionAuthenticationEntries>(session),
             .preflight_cache = make_ref_counted<Web::Fetch::Infrastructure::PreflightCache>(),
         };
         auto engine = make<Web::Fetch::Fetching::FetchEngine>(ui_process_network_activity_observers(), make<Web::Fetch::Engine::FetchEngineRecords::Agent>());
@@ -196,7 +230,7 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load_over_the_
         headers_for_testing->set({ HTTP::TEST_CACHE_ENABLED_HEADER, "1"sv });
         headers = headers_for_testing;
     }
-    auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), {}, {}, request.redirect_chain_id());
+    auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), {}, {}, request.redirect_chain_id(), request.authentication_realm());
     if (!protocol_request) {
         on_complete(false, {}, "Failed to start network request"sv, {});
         return nullptr;
