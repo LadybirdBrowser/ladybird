@@ -298,7 +298,11 @@ impl Extension {
         }
 
         uuids.bind(&id, &root, &uuid).map_err(LoadError::Uuid)?;
-        let display_name = ui_text::sanitize_ui_text(&manifest.name, ui_text::MAX_NAME_LENGTH);
+        let mut display_name = ui_text::sanitize_ui_text(&manifest.name, ui_text::MAX_NAME_LENGTH);
+        // NB: A name that shows nothing would leave the user nothing to tell the extension by.
+        if display_name.is_empty() {
+            display_name = id.clone();
+        }
         Ok(Self {
             id,
             uuid,
@@ -603,6 +607,18 @@ mod tests {
             registry().load(&directory.path).unwrap_err(),
             LoadError::InvalidLocale { .. }
         ));
+    }
+
+    #[test]
+    fn a_name_that_shows_nothing_is_shown_as_the_id() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "\u200b\u2060", "version": "1",
+                 "browser_specific_settings": { "gecko": { "id": "test@example.com" } } }"#,
+        );
+        assert_eq!(
+            registry().load(&directory.path).unwrap().display_name(),
+            "test@example.com"
+        );
     }
 
     #[test]
