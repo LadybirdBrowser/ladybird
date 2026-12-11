@@ -50,10 +50,6 @@ public:
     [[nodiscard]] bool uses_document_style_sheets() const { return m_uses_document_style_sheets; }
     void set_uses_document_style_sheets(bool value) { m_uses_document_style_sheets = value; }
 
-    WebIDL::ExceptionOr<Utf16String> inner_html() const;
-
-    WebIDL::ExceptionOr<Utf16String> get_html(HTMLSerializationOptions const&) const;
-
     GC::Ptr<Element> active_element();
 
     Element const* element_from_point(double x, double y);

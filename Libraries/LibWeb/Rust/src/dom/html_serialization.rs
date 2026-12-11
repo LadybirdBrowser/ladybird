@@ -455,9 +455,22 @@ pub unsafe extern "C" fn rust_dom_html_fragment_serialization(
     let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     // SAFETY: Guaranteed by the caller.
     let shadow_roots = unsafe { ak::slice_from_raw_parts(shadow_roots, shadow_root_count) };
+    html_fragment_serialization_given(&mut main_thread, node, serializable_shadow_roots, shadow_roots, outer).into_raw()
+}
+
+/// The HTML fragment serialization of `node` given `serializable_shadow_roots` and `shadow_roots`, or with `outer`, the
+/// serialization of the element `node` itself, which outerHTML returns.
+/// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
+pub(crate) fn html_fragment_serialization_given(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    serializable_shadow_roots: bool,
+    shadow_roots: &[RawNodeRef],
+    outer: bool,
+) -> ak::Utf16String {
     let mut markup = Vec::new();
     let mut serializer = Serializer {
-        main_thread: &mut main_thread,
+        main_thread,
         serializable_shadow_roots,
         shadow_roots,
         markup: &mut markup,
@@ -468,5 +481,5 @@ pub unsafe extern "C" fn rust_dom_html_fragment_serialization(
     } else {
         serializer.serialize_fragment(node);
     }
-    ak::Utf16String::from_utf16(&markup).into_raw()
+    ak::Utf16String::from_utf16(&markup)
 }

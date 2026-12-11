@@ -1248,25 +1248,37 @@ pub unsafe extern "C" fn rust_dom_xml_serialization(
 ) -> usize {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    let mut markup = Vec::new();
-    let serialized = match children_only {
-        // AD-HOC: XML serialization algorithm returns the "outer" XML serialization of the node.
-        //         For inner, concatenate the serialization of all children.
-        true => node
-            .children()
-            .try_for_each(|child| xml_serialization(&mut main_thread, child, require_well_formed, &mut markup)),
-        false => xml_serialization(&mut main_thread, node, require_well_formed, &mut markup),
-    };
-    match serialized {
-        Ok(()) => {
+    match fragment_xml_serialization(&mut main_thread, node, require_well_formed, children_only) {
+        Ok(markup) => {
             *exception = XmlSerializationException::None;
-            ak::Utf16String::from_utf16(&markup).into_raw()
+            markup.into_raw()
         }
         Err(error) => {
             *exception = error;
             0
         }
     }
+}
+
+/// The XML serialization of `node` given `require_well_formed`, or with `children_only`, that of each of its children,
+/// concatenated, as the fragment serializing algorithm steps take it.
+/// https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization
+pub(crate) fn fragment_xml_serialization(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    require_well_formed: bool,
+    children_only: bool,
+) -> Result<ak::Utf16String> {
+    let mut markup = Vec::new();
+    match children_only {
+        // AD-HOC: XML serialization algorithm returns the "outer" XML serialization of the node.
+        //         For inner, concatenate the serialization of all children.
+        true => node
+            .children()
+            .try_for_each(|child| xml_serialization(main_thread, child, require_well_formed, &mut markup))?,
+        false => xml_serialization(main_thread, node, require_well_formed, &mut markup)?,
+    }
+    Ok(ak::Utf16String::from_utf16(&markup))
 }
 
 /// The XML serialization of each child of `node` given `require_well_formed`, concatenated, as the fragment serializing

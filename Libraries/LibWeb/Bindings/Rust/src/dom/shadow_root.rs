@@ -8,7 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::MarkedVec;
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException, ShadowRootFlag, TreeLink};
+use libweb_rust::dom::bindings::{self as dom_bindings, ShadowRootFlag, TreeLink};
 
 pub(crate) use super::document_or_shadow_root::{
     active_element, adopted_style_sheets, custom_element_registry, element_from_point, elements_from_point,
@@ -18,25 +18,18 @@ use super::node::{node_of, tree_link};
 use crate::animations::animation::AnyAnimation;
 use crate::animations::document_or_shadow_root;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, hook_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::element::relevant_global_object_of_node_document;
+use crate::dom::element::{GetHTMLOptions, relevant_global_object_of_node_document};
 use crate::html::html_insertion::{
     FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_set_html,
-    get_trusted_type_compliant_input_for_legacy_sink,
+    fragment_serializing_algorithm_steps, get_trusted_type_compliant_input_for_legacy_sink,
+    html_fragment_serialization,
 };
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_html_parser_options::SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions;
 use crate::trusted_types::trusted_type_policy::{DocumentType, get_trusted_type_compliant_input};
-
-unsafe extern "C" {
-    fn web_dom_shadow_root_inner_html(
-        exception: *mut HookException,
-        shadow_root: *mut core::ffi::c_void,
-        result: *mut usize,
-    ) -> bool;
-}
 
 /// https://drafts.csswg.org/web-animations-1/#dom-documentorshadowroot-getanimations
 pub(crate) fn get_animations<'vm>(
@@ -249,19 +242,25 @@ pub(crate) fn prepend_html_unsafe(
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-innerhtml
-pub(crate) fn inner_html(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<TrustedHTMLOrDOMString> {
+pub(crate) fn inner_html(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<TrustedHTMLOrDOMString> {
     // ShadowRoot's innerHTML getter steps are to return the result of running fragment serializing algorithm steps
     // with this and true.
-    let mut exception = HookException::new();
-    let mut html = 0;
-    // SAFETY: The node is a live shadow root, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { web_dom_shadow_root_inner_html(&raw mut exception, this.as_ptr(), &raw mut html) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    // SAFETY: C++ gives up its reference to the string.
-    Ok(TrustedHTMLOrDOMString::DOMString(unsafe {
-        Utf16String::from_raw_owned(html)
-    }))
+    fragment_serializing_algorithm_steps(this, true, false).map(TrustedHTMLOrDOMString::DOMString)
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-gethtml
+pub(crate) fn get_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    options: GetHTMLOptions<'_>,
+) -> WebIdlResult<Utf16String> {
+    // ShadowRoot's getHTML(options) method steps are to return the result of HTML fragment serialization algorithm with
+    // this, options["serializableShadowRoots"], and options["shadowRoots"].
+    Ok(html_fragment_serialization(
+        this,
+        options.serializable_shadow_roots,
+        &options.shadow_roots.to_vec(),
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-innerhtml
