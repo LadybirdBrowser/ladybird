@@ -11,13 +11,13 @@ use core::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{Utf16View, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, ElementNamePart, TreeLink};
+use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
+use libweb_rust::dom::bindings::{self as dom_bindings, ElementNamePart, HookException, TreeLink};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, check_validity, dom_exception};
+use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, hook_exception_in_realm};
 use crate::bindings::interface::Ref;
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::dom::node::node_of;
@@ -38,9 +38,23 @@ unsafe extern "C" {
         markup: usize,
         allow_declarative_shadow_roots: bool,
         scripting_mode: ParserScriptingMode,
+        allow_fast_path: bool,
         configuration: *const core::ffi::c_void,
     ) -> NonNull<NodeCell>;
+    fn web_html_insertion_parse_xml_fragment(
+        exception: *mut HookException,
+        target: &NodeCell,
+        markup: usize,
+        result: *mut *const NodeCell,
+    ) -> bool;
     fn web_html_insertion_node_document_is_xml_document(node: &NodeCell) -> bool;
+    fn web_html_insertion_create_body_element(
+        exception: *mut HookException,
+        node: &NodeCell,
+        result: *mut *const NodeCell,
+    ) -> bool;
+    fn web_html_insertion_insert(parent: &NodeCell, node: &NodeCell, child: Option<&NodeCell>);
+    fn web_html_insertion_replace_all_with_fast_parsed_html(element: &NodeCell, markup: usize) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#parser-scripting-mode
@@ -54,11 +68,19 @@ enum ParserScriptingMode {
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parser-mode
-/// NB: The legacy sinks, which C++ implements, are the only users of Legacy mode, see HTML/HTMLInsertion.cpp.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FragmentParserMode {
     Safe,
     Unsafe,
+    Legacy,
+}
+
+/// Whether the HTML fragment parser may try its fast path, which only the innerHTML setter skips, having tried it
+/// already.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FragmentFastPath {
+    Allow,
+    Skip,
 }
 
 /// The options that the HTML insertion algorithms take: a SetHTMLOptions, SetHTMLUnsafeOptions or
@@ -83,6 +105,18 @@ impl From<SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions> for InsertionOptions {
 }
 
 impl InsertionOptions {
+    /// The compliantOptions of a legacy HTML sink: the TrustedHTMLParserOptions that a Trusted Types default policy
+    /// gave, or else a new SetHTMLUnsafeOptions dictionary whose runScripts member is runScripts.
+    pub(crate) fn legacy(trusted_options: Option<Ref<TrustedHTMLParserOptions>>, run_scripts: bool) -> Self {
+        match trusted_options {
+            Some(trusted_options) => Self::Trusted(trusted_options),
+            None => Self::SetHTMLUnsafe(SetHTMLUnsafeOptions {
+                sanitizer: None,
+                run_scripts,
+            }),
+        }
+    }
+
     /// options's runScripts if options is a TrustedHTMLParserOptions; otherwise options["runScripts"] with default
     /// false.
     fn run_scripts(&self) -> bool {
@@ -177,8 +211,19 @@ pub(crate) fn filter_and_set_html(
     options: InsertionOptions,
     mode: FragmentParserMode,
 ) -> WebIdlResult<()> {
+    filter_and_set_html_with_fast_path(target, html, options, mode, FragmentFastPath::Allow)
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#set-and-filter-html
+pub(crate) fn filter_and_set_html_with_fast_path(
+    target: &DomNode,
+    html: &Utf16String,
+    options: InsertionOptions,
+    mode: FragmentParserMode,
+    fast_path: FragmentFastPath,
+) -> WebIdlResult<()> {
     // 1. Let fragment be the result of parsing HTML for insertion given target, html, options, and mode.
-    let fragment = parse_html_for_insertion(target, html, options, mode)?;
+    let fragment = parse_html_for_insertion(target, html, options, mode, fast_path)?;
 
     // 2. If fragment is non-null, then replace all with fragment within target.
     if let Some(fragment) = fragment {
@@ -206,7 +251,7 @@ pub(crate) fn filter_and_pre_insert_html(
     }
 
     // 2. Let fragment be the result of parsing HTML for insertion given parent, html, options, and mode.
-    let fragment = parse_html_for_insertion(parent, html, options, mode)?;
+    let fragment = parse_html_for_insertion(parent, html, options, mode, FragmentFastPath::Allow)?;
 
     // 3. If fragment is non-null, then pre-insert fragment into parent before child.
     if let Some(fragment) = fragment {
@@ -234,7 +279,7 @@ pub(crate) fn filter_and_replace_with_html(
     }
 
     // 2. Let fragment be the result of parsing HTML for insertion given parent, html, options, and mode.
-    let fragment = parse_html_for_insertion(parent, html, options, mode)?;
+    let fragment = parse_html_for_insertion(parent, html, options, mode, FragmentFastPath::Allow)?;
 
     // 3. If fragment is non-null, then replace node with fragment within parent.
     if let Some(fragment) = fragment {
@@ -251,6 +296,7 @@ fn parse_html_for_insertion(
     html: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
+    fast_path: FragmentFastPath,
 ) -> WebIdlResult<Option<DomNode>> {
     // 1. If mode is Safe:
     if mode == FragmentParserMode::Safe {
@@ -280,7 +326,7 @@ fn parse_html_for_insertion(
     }
 
     // 2. Return the result of invoking the fragment parsing algorithm steps given target, html, options, and mode.
-    fragment_parsing_algorithm_steps(target, html, options, mode).map(Some)
+    fragment_parsing_algorithm_steps(target, html, options, mode, fast_path).map(Some)
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#determine-the-parser-context-element
@@ -298,16 +344,33 @@ fn determine_the_parser_context_element(target: &DomNode) -> DomNode {
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parsing-algorithm-steps
-fn fragment_parsing_algorithm_steps(
+pub(crate) fn fragment_parsing_algorithm_steps(
     target: &DomNode,
     markup: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
+    fast_path: FragmentFastPath,
 ) -> WebIdlResult<DomNode> {
     // 1. If mode is Legacy and target's node document is an XML document, then return the result of invoking the XML
     //    fragment parsing algorithm given target and markup.
     // NOTE: Sanitization is not supported for XML documents.
-    // NB: The mode is not Legacy, see FragmentParserMode.
+    if mode == FragmentParserMode::Legacy && is_in_xml_document(target) {
+        let mut exception = HookException::new();
+        let mut fragment = core::ptr::null();
+        // SAFETY: The target is live, the slot holds no exception, and the bindings run on the main thread.
+        if !unsafe {
+            web_html_insertion_parse_xml_fragment(
+                &raw mut exception,
+                target.cell(),
+                markup.raw_identity(),
+                &raw mut fragment,
+            )
+        } {
+            return Err(hook_exception_in_realm(realm_for_exceptions(target), &mut exception));
+        }
+        // SAFETY: C++ gives a live DocumentFragment node.
+        return Ok(node_of(unsafe { &*fragment }));
+    }
 
     // 2. Let safe be true if mode is Safe; otherwise false.
     let safe = mode == FragmentParserMode::Safe;
@@ -324,7 +387,7 @@ fn fragment_parsing_algorithm_steps(
     assert!(!run_scripts || mode != FragmentParserMode::Safe);
 
     // 6. Let allowDeclarativeShadowRoots be false if mode is Legacy; otherwise true.
-    let allow_declarative_shadow_roots = true;
+    let allow_declarative_shadow_roots = mode != FragmentParserMode::Legacy;
 
     // 7. Return the result of invoking the HTML fragment parsing algorithm given target, markup,
     //    allowDeclarativeShadowRoots, runScripts, and sanitizerConfig.
@@ -346,11 +409,51 @@ fn fragment_parsing_algorithm_steps(
             markup.raw_identity(),
             allow_declarative_shadow_roots,
             scripting_mode,
+            fast_path == FragmentFastPath::Allow,
             configuration,
         )
     };
     // SAFETY: C++ gives a live DocumentFragment node.
     Ok(node_of(unsafe { fragment.as_ref() }))
+}
+
+pub(crate) fn is_in_xml_document(node: &DomNode) -> bool {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    unsafe { web_html_insertion_node_document_is_xml_document(node.cell()) }
+}
+
+/// The realm that an exception of C++ is thrown in: the current realm of a call of the bindings, or else, for C++ that
+/// runs a legacy HTML sink, the relevant realm of the node.
+fn realm_for_exceptions(node: &DomNode) -> Gc<Realm> {
+    Vm::of_this_thread()
+        .current_realm()
+        .unwrap_or_else(|| relevant_global_object_of_node_document(node).shape().realm())
+}
+
+/// The result of creating an element given node's node document, "body", and the HTML namespace.
+pub(crate) fn create_body_element(node: &DomNode) -> WebIdlResult<DomNode> {
+    let mut exception = HookException::new();
+    let mut element = core::ptr::null();
+    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
+    if !unsafe { web_html_insertion_create_body_element(&raw mut exception, node.cell(), &raw mut element) } {
+        return Err(hook_exception_in_realm(realm_for_exceptions(node), &mut exception));
+    }
+    // SAFETY: C++ gives a live element.
+    Ok(node_of(unsafe { &*element }))
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-insert
+pub(crate) fn insert(node: &DomNode, parent: &DomNode, child: Option<&DomNode>) {
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    unsafe { web_html_insertion_insert(parent.cell(), node.cell(), child.map(DomNode::cell)) }
+}
+
+/// OPTIMIZATION: Markup the fast fragment parser supports needs no fragment. Inserting the parsed nodes directly runs
+///               their insertion steps once and skips removing them from a fragment no one can observe. This returns
+///               false, having changed nothing, for markup that the fast parser does not support.
+pub(crate) fn replace_all_with_fast_parsed_html(element: &DomNode, markup: &Utf16String) -> bool {
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    unsafe { web_html_insertion_replace_all_with_fast_parsed_html(element.cell(), markup.raw_identity()) }
 }
 
 /// The compliantString and compliantOptions of a legacy HTML sink: the result of invoking the get trusted type
@@ -368,8 +471,7 @@ pub(crate) fn get_trusted_type_compliant_input_for_legacy_sink(
         sanitizer: None,
         run_scripts,
     };
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    let document_type = match unsafe { web_html_insertion_node_document_is_xml_document(node.cell()) } {
+    let document_type = match is_in_xml_document(node) {
         true => DocumentType::Xml,
         false => DocumentType::Html,
     };
@@ -389,11 +491,4 @@ pub(crate) fn get_trusted_type_compliant_input_for_legacy_sink(
         }
     };
     Ok((compliant_string, trusted_options))
-}
-
-/// The TrustedHTMLParserOptions that C++ takes for compliantOptions, or null when compliantOptions is the dictionary.
-pub(crate) fn trusted_options_for_cpp(
-    trusted_options: Option<&Ref<TrustedHTMLParserOptions>>,
-) -> *mut core::ffi::c_void {
-    trusted_options.map_or(core::ptr::null_mut(), |trusted_options| trusted_options.as_ptr().cast())
 }

@@ -23,7 +23,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::html::html_insertion::{
     FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_set_html,
-    get_trusted_type_compliant_input_for_legacy_sink, trusted_options_for_cpp,
+    get_trusted_type_compliant_input_for_legacy_sink,
 };
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
@@ -35,12 +35,6 @@ unsafe extern "C" {
         exception: *mut HookException,
         shadow_root: *mut core::ffi::c_void,
         result: *mut usize,
-    ) -> bool;
-    fn web_dom_shadow_root_set_inner_html(
-        exception: *mut HookException,
-        shadow_root: *mut core::ffi::c_void,
-        html: usize,
-        trusted_options: *mut core::ffi::c_void,
     ) -> bool;
 }
 
@@ -283,20 +277,10 @@ pub(crate) fn set_inner_html(
         get_trusted_type_compliant_input_for_legacy_sink(cx.vm(), this, value, "ShadowRoot innerHTML", false)?;
 
     // 2. Filter and set HTML given this, compliantString, compliantOptions, and Legacy.
-    // NB: C++ runs this step, see ShadowRoot::set_inner_html().
-    let mut exception = HookException::new();
-    // SAFETY: The node is a live shadow root, the options are live, the slot holds no exception, and the bindings run
-    //         on the main thread.
-    let completed_normally = unsafe {
-        web_dom_shadow_root_set_inner_html(
-            &raw mut exception,
-            this.as_ptr(),
-            compliant_string.raw_identity(),
-            trusted_options_for_cpp(trusted_options.as_ref()),
-        )
-    };
-    if !completed_normally {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(())
+    filter_and_set_html(
+        this,
+        &compliant_string,
+        InsertionOptions::legacy(trusted_options, false),
+        FragmentParserMode::Legacy,
+    )
 }

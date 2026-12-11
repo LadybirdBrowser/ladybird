@@ -14,6 +14,7 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::cssom_view::ClientRect;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, current_global_object_associated_document, hook_exception};
@@ -23,8 +24,12 @@ use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
-use crate::html::html_insertion::{get_trusted_type_compliant_input_for_legacy_sink, trusted_options_for_cpp};
+use crate::html::html_insertion::{
+    FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, fragment_parsing_algorithm_steps,
+    get_trusted_type_compliant_input_for_legacy_sink,
+};
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
+use crate::trusted_types::trusted_html_parser_options::TrustedHTMLParserOptions;
 
 unsafe extern "C" {
     fn web_dom_range_create(
@@ -33,13 +38,6 @@ unsafe extern "C" {
         end_container: *const NodeCell,
         end_offset: u32,
     ) -> *mut RangeCell;
-    fn web_dom_range_create_contextual_fragment(
-        exception: *mut HookException,
-        node: *const NodeCell,
-        string: usize,
-        trusted_options: *mut core::ffi::c_void,
-        result: *mut *const NodeCell,
-    ) -> bool;
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-clonerange
@@ -337,22 +335,82 @@ pub(crate) fn create_contextual_fragment(
         true,
     )?;
 
-    // NB: C++ runs the remaining steps, which other C++ code also uses, see Range::create_contextual_fragment().
-    let mut exception = HookException::new();
-    let mut fragment = core::ptr::null();
-    // SAFETY: The node and the options are live, the slot holds no exception, and the bindings run on the main thread.
-    let completed_normally = unsafe {
-        web_dom_range_create_contextual_fragment(
-            &raw mut exception,
-            node.cell(),
-            compliant_string.raw_identity(),
-            trusted_options_for_cpp(trusted_options.as_ref()),
-            &raw mut fragment,
-        )
+    create_contextual_fragment_from_compliant_input(&node, &compliant_string, trusted_options, true)
+}
+
+/// The createContextualFragment() method steps that follow the get trusted type compliant input algorithm, given node,
+/// and runScripts for the SetHTMLUnsafeOptions dictionary of compliantOptions.
+fn create_contextual_fragment_from_compliant_input(
+    node: &DomNode,
+    compliant_string: &Utf16String,
+    trusted_options: Option<Ref<TrustedHTMLParserOptions>>,
+    run_scripts: bool,
+) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    let node_is_a = |class| unsafe { dom_bindings::node_is_a(node.cell(), class) };
+
+    // 3. Let element be null.
+    // 4. If node implements Element, set element to node.
+    // 5. Otherwise, if node implements Text or Comment node, set element to node's parent element.
+    // NB: LibWeb leaves element null for a CDATASection node, which implements Text.
+    let is_text_or_comment =
+        (node_is_a(NodeClassId::Text) && !node_is_a(NodeClassId::CDATASection)) || node_is_a(NodeClassId::Comment);
+    let element = if node_is_a(NodeClassId::Element) {
+        Some(*node)
+    } else if is_text_or_comment {
+        // SAFETY: The node is live, and the bindings run on the main thread.
+        unsafe { dom_bindings::parent_element(node.cell()) }.map(node_of)
+    } else {
+        None
     };
-    if !completed_normally {
-        return Err(hook_exception(cx.vm(), &mut exception));
+
+    // 6. If either element is null or all of the following are true:
+    //    - element's node document is an HTML document;
+    //    - element's local name is "html"; and
+    //    - element's namespace is the HTML namespace,
+    //    then set element to the result of creating an element given node's node document, "body", and the HTML
+    //    namespace.
+    // NB: LibWeb checks that element is an html element, which it also is in an XML document.
+    let element = match element {
+        Some(element)
+            // SAFETY: The node is live, and the bindings run on the main thread.
+            if !unsafe { dom_bindings::node_is_a(element.cell(), NodeClassId::HTMLHtmlElement) } =>
+        {
+            element
+        }
+        _ => create_body_element(node)?,
+    };
+
+    // 7. Return the result of invoking the fragment parsing algorithm steps given element, compliantString,
+    //    compliantOptions, and Legacy.
+    fragment_parsing_algorithm_steps(
+        &element,
+        compliant_string,
+        InsertionOptions::legacy(trusted_options, run_scripts),
+        FragmentParserMode::Legacy,
+        FragmentFastPath::Allow,
+    )
+}
+
+/// Runs createContextualFragment() on the range for C++, which has no Trusted Types step, with runScripts true if the
+/// scripting mode is Fragment: the fragment, or null if the steps threw.
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_dom_range_create_contextual_fragment(
+    range: &RangeCell,
+    string: usize,
+    run_scripts: bool,
+) -> *const NodeCell {
+    // SAFETY: C++ gives its reference to the string.
+    let string = unsafe { Utf16String::from_raw_owned(string) };
+    // 1. Let node be this's start node.
+    // SAFETY: The range is live, and the call is made on the main thread.
+    let node = node_of(unsafe { dom_bindings::range_start_container(range) });
+    match create_contextual_fragment_from_compliant_input(&node, &string, None, run_scripts) {
+        Ok(fragment) => fragment.cell(),
+        Err(_) => core::ptr::null(),
     }
-    // SAFETY: C++ gives a live DocumentFragment node.
-    Ok(node_of(unsafe { &*fragment }))
 }

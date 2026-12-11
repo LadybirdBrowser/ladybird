@@ -18,7 +18,6 @@
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/TrustedTypes/TrustedHTMLParserOptions.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Element and HTMLElement that query the layout
@@ -105,10 +104,7 @@ void web_dom_element_set_tab_index(Element*, i32);
 void web_html_or_svg_element_focus(Element*, FocusSteps, bool prevent_scroll, bool has_focus_visible, bool focus_visible);
 bool web_html_element_attach_internals(RustFFI::HookException*, HTML::HTMLElement*, HTML::ElementInternals** result);
 bool web_dom_element_inner_html(RustFFI::HookException*, Element*, FlatPtr* result);
-bool web_dom_element_set_inner_html(RustFFI::HookException*, Element*, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions*);
 bool web_dom_element_outer_html(RustFFI::HookException*, Element*, FlatPtr* result);
-bool web_dom_element_set_outer_html(RustFFI::HookException*, Element*, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions*);
-bool web_dom_element_insert_adjacent_html(RustFFI::HookException*, Element*, FlatPtr position, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions*);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -320,11 +316,6 @@ bool web_dom_element_inner_html(RustFFI::HookException* exception, Element* elem
     return true;
 }
 
-bool web_dom_element_set_inner_html(RustFFI::HookException* exception, Element* element, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions* trusted_options)
-{
-    return completed_normally(*exception, element->set_inner_html(Utf16String::from_raw(html), trusted_options));
-}
-
 bool web_dom_element_outer_html(RustFFI::HookException* exception, Element* element, FlatPtr* result)
 {
     *result = 0;
@@ -333,16 +324,6 @@ bool web_dom_element_outer_html(RustFFI::HookException* exception, Element* elem
         return false;
     *result = html.release_value().into_raw();
     return true;
-}
-
-bool web_dom_element_set_outer_html(RustFFI::HookException* exception, Element* element, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions* trusted_options)
-{
-    return completed_normally(*exception, element->set_outer_html(Utf16String::from_raw(html).to_utf8_but_should_be_ported_to_utf16(), trusted_options));
-}
-
-bool web_dom_element_insert_adjacent_html(RustFFI::HookException* exception, Element* element, FlatPtr position, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions* trusted_options)
-{
-    return completed_normally(*exception, element->insert_adjacent_html(Utf16String::from_raw(position).to_utf8(), Utf16String::from_raw(html).to_utf8_but_should_be_ported_to_utf16(), trusted_options));
 }
 
 }

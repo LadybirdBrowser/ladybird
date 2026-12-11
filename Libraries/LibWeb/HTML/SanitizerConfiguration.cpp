@@ -11,16 +11,8 @@
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/WindowEventHandlers.h>
-#include <LibWeb/TrustedTypes/TrustedHTMLParserOptions.h>
 
 namespace Web::HTML {
-
-// NB: These match the enums of the same names in sanitizer_configuration.rs.
-enum class SanitizerConfigurationStatus : u8 {
-    Null,
-    Configuration,
-    Invalid,
-};
 
 struct SanitizerStringView {
     ReadonlyBytes latin1;
@@ -30,7 +22,6 @@ struct SanitizerStringView {
 extern "C" {
 void web_rust_sanitizer_configuration_retain(void const*);
 void web_rust_sanitizer_configuration_release(void const*);
-SanitizerConfigurationStatus web_rust_get_a_sanitizer_config_from_options(TrustedTypes::TrustedHTMLParserOptions const*, bool safe, void const** out_configuration);
 bool web_rust_sanitizer_config_allows_comments(void const*);
 SanitizerAction web_rust_sanitizer_action_for_element_name(void const*, FlatPtr name, FlatPtr namespace_);
 bool web_rust_sanitizer_config_allows_attribute(void const*, FlatPtr name, FlatPtr namespace_, SanitizerStringView, FlatPtr element_name, FlatPtr element_namespace);
@@ -84,20 +75,6 @@ void const* SanitizerConfiguration::rust_configuration() const
 {
     VERIFY(m_configuration);
     return m_configuration;
-}
-
-WebIDL::ExceptionOr<Optional<SanitizerConfiguration>> get_a_sanitizer_config_from_options(GC::Ref<TrustedTypes::TrustedHTMLParserOptions> options, SanitizerSafety safety)
-{
-    void const* configuration = nullptr;
-    switch (web_rust_get_a_sanitizer_config_from_options(options.ptr(), safety == SanitizerSafety::Safe, &configuration)) {
-    case SanitizerConfigurationStatus::Null:
-        return Optional<SanitizerConfiguration> {};
-    case SanitizerConfigurationStatus::Configuration:
-        return Optional<SanitizerConfiguration> { SanitizerConfiguration { configuration } };
-    case SanitizerConfigurationStatus::Invalid:
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Sanitizer configuration is not valid"_utf16 };
-    }
-    VERIFY_NOT_REACHED();
 }
 
 static SanitizerStringView to_string_view(Utf16View value)

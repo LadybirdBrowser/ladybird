@@ -89,7 +89,7 @@ void EditingHostManager::handle_insert_from_clipboard(Utf16FlyString const& inpu
     }
 
     auto fragment = Editing::sanitize_clipboard_html(*range, *html);
-    if (fragment.is_exception() || !fragment.value()->has_children()) {
+    if (!fragment || !fragment->has_children()) {
         handle_insert(input_type, plain_text);
         return;
     }
@@ -99,7 +99,7 @@ void EditingHostManager::handle_insert_from_clipboard(Utf16FlyString const& inpu
     // NB: insertHTML inserts the sanitized fragment itself. Serializing and reparsing it could produce a different
     //     tree from the one the sanitizer inspected.
     auto content_versions_before = content_versions(*m_document);
-    auto editing_result = run_user_edit_command(*m_document, RustFFI::EditingCommand::InsertHTML, {}, &input_type, nullptr, fragment.value().ptr());
+    auto editing_result = run_user_edit_command(*m_document, RustFFI::EditingCommand::InsertHTML, {}, &input_type, nullptr, fragment.ptr());
     did_run_user_edit(*m_document, editing_result, content_versions_before);
 }
 

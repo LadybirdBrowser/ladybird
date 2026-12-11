@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ffi::c_void;
 use std::sync::{Arc, OnceLock};
 
 use ak::Utf16String;
@@ -16,7 +15,7 @@ use super::sanitizer::{
     SanitizerElementNamespace, SanitizerElementNamespaceWithAttributes, SanitizerPI, SanitizerPresets,
     SanitizerProcessingInstruction,
 };
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::interface::Ref;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::trusted_types::trusted_html_parser_options::TrustedHTMLParserOptions;
@@ -1525,14 +1524,6 @@ pub(crate) fn get_a_sanitizer_from_sanitizer_input(
     Ok(Sanitizer::create_with_configuration(vm, canonical_configuration))
 }
 
-// NB: SanitizerConfigurationStatus in SanitizerConfiguration.cpp matches this.
-#[repr(u8)]
-pub(crate) enum SanitizerConfigurationStatus {
-    Null,
-    Configuration,
-    Invalid,
-}
-
 /// Retains an immutable configuration snapshot.
 ///
 /// # Safety
@@ -1554,29 +1545,6 @@ pub unsafe extern "C" fn web_rust_sanitizer_configuration_release(configuration:
     if !configuration.is_null() {
         // SAFETY: C++ hands back its owned Arc reference.
         drop(unsafe { Arc::from_raw(configuration) });
-    }
-}
-
-/// Gets a sanitizer config from the TrustedHTMLParserOptions that a legacy HTML sink in C++ has.
-///
-/// # Safety
-///
-/// `trusted_options` must be a live TrustedHTMLParserOptions cell.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_get_a_sanitizer_config_from_options(
-    trusted_options: *mut c_void,
-    safe: bool,
-    out_configuration: &mut *const SanitizerConfiguration,
-) -> SanitizerConfigurationStatus {
-    // SAFETY: C++ passes a live TrustedHTMLParserOptions cell.
-    let options = SanitizerOptions::Trusted(unsafe { cell_from_abi(trusted_options) });
-    match get_a_sanitizer_config_from_options(&options, safe) {
-        Ok(Some(configuration)) => {
-            *out_configuration = Arc::into_raw(Arc::new(configuration));
-            SanitizerConfigurationStatus::Configuration
-        }
-        Ok(None) => SanitizerConfigurationStatus::Null,
-        Err(_) => SanitizerConfigurationStatus::Invalid,
     }
 }
 

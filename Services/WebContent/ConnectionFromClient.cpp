@@ -2600,7 +2600,8 @@ void ConnectionFromClient::set_dom_node_outer_html(Web::PageId page_id, Web::Uni
 
     if (dom_node->is_element()) {
         auto& element = static_cast<Web::DOM::Element&>(*dom_node);
-        element.set_outer_html(html).release_value_but_fixme_should_propagate_errors();
+        auto completed_normally = element.set_outer_html(Utf16String::from_utf8(html));
+        VERIFY(completed_normally);
     } else if (dom_node->is_text() || dom_node->is_comment()) {
         auto& character_data = static_cast<Web::DOM::CharacterData&>(*dom_node);
         character_data.set_data(Utf16String::from_utf8(html));
