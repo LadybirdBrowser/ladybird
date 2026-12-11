@@ -1,0 +1,14 @@
+create(): undefined
+get(): about an hour away: true, period: undefined
+get() of a repeating alarm: period: 5
+get() of a missing alarm: undefined
+getAll(): later, repeating
+create() without a time: The alarm info needs when, delayInMinutes or periodInMinutes
+create() with a time that is not a number: when is not a finite number
+chrome callback: later, lastError: undefined
+clear(): true
+clear() again: false
+clear() of the repeating alarm: true
+getAll() after clear(): ""
+onAlarm: past, scheduledTime: 1000
+get() after it fired: undefined

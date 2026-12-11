@@ -8,12 +8,14 @@
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/MimeData.h>
+#include <LibCore/Timer.h>
 #include <LibThreading/ThreadPool.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/WebContentPage.h>
 #include <RustFFI.h>
 
 namespace WebView {
@@ -476,8 +478,43 @@ Optional<String> Extension::message_response_error(StringView json)
     return error;
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/alarms
+// NB: The Hub owns the timer, so that the alarms outlive the pages of the extension.
+void Extension::schedule_alarms()
+{
+    if (!m_extension)
+        return;
+    auto delay = FFI::web_extensions_extension_milliseconds_until_next_alarm(m_extension);
+    if (delay < 0) {
+        if (m_alarm_timer)
+            m_alarm_timer->stop();
+        return;
+    }
+    // NB: The timer waits an hour at most, and then for the alarm again, so that its interval stays small.
+    static constexpr i64 longest_wait = 60 * 60 * 1000;
+    if (!m_alarm_timer)
+        m_alarm_timer = Core::Timer::create_single_shot(AK::Duration::zero(), [this] { fire_due_alarms(); });
+    m_alarm_timer->restart(AK::Duration::from_milliseconds(min(delay, longest_wait)));
+}
+
+void Extension::fire_due_alarms()
+{
+    if (!m_extension)
+        return;
+    NonnullRefPtr protector { *this };
+    Vector<String> event_arguments;
+    FFI::web_extensions_extension_take_due_alarms(m_extension, &event_arguments, [](void* context, FFI::FfiBytes json) {
+        static_cast<Vector<String>*>(context)->append(string_of(json));
+    });
+    for (auto const& arguments_json : event_arguments)
+        WebContentPage::fire_alarm(*this, arguments_json);
+    schedule_alarms();
+}
+
 void Extension::did_unload(Badge<ExtensionRegistry>)
 {
+    if (m_alarm_timer)
+        m_alarm_timer->stop();
     m_background_page = nullptr;
     if (m_extension)
         FFI::web_extensions_extension_destroy(exchange(m_extension, nullptr));

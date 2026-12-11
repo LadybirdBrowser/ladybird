@@ -122,6 +122,7 @@
 
     const onMessage = makeEvent();
     const onStorageChanged = makeEvent();
+    const onAlarm = makeEvent();
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // The Hub sends the events of tabs only to the documents that listen to them.
@@ -408,6 +409,10 @@
             dispatchWebRequestEvent(id, idsAndDetails[0], idsAndDetails[1]);
             return;
         }
+        if (text === "alarms.onAlarm") {
+            dispatchEvent(onAlarm, JSONParse(json));
+            return;
+        }
         if (text === "storage.onChanged") {
             const changesAndAreaName = JSONParse(json);
             dispatchStorageChange(changesAndAreaName[0], changesAndAreaName[1]);
@@ -446,14 +451,21 @@
 
     // A function that the Hub runs. Functions of the chrome namespace take a callback as their last argument, and
     // return a promise without one.
-    function asyncFunction(namespaceName, functionName, takesCallback, normalizeArguments = args => args) {
+    function asyncFunction(
+        namespaceName,
+        functionName,
+        takesCallback,
+        normalizeArguments = args => args,
+        normalizeResult = null
+    ) {
         return function (...args) {
             let callback = null;
             if (takesCallback && args.length > 0 && typeof args[args.length - 1] === "function") {
                 callback = args[args.length - 1];
                 args.length -= 1;
             }
-            const promise = request(namespaceName, functionName, normalizeArguments(args));
+            let promise = request(namespaceName, functionName, normalizeArguments(args));
+            if (normalizeResult !== null) promise = call(PromisePrototypeThen, promise, normalizeResult);
             if (callback === null) return promise;
             call(
                 PromisePrototypeThen,
@@ -496,6 +508,30 @@
     function normalizeTabArguments(args) {
         if (args.length >= 2 || typeof args[0] === "number") return [args[0] ?? null, args[1] ?? null];
         return [null, args[0] ?? null];
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/alarms/create
+    // The arguments are ([name,] alarmInfo).
+    function normalizeAlarmCreateArguments(args) {
+        if (args.length === 1 || (typeof args[0] === "object" && args[0] !== null)) return [null, args[0] ?? null];
+        return [args[0] ?? null, args[1] ?? null];
+    }
+
+    // The Hub answers null for nothing, which these functions resolve with as undefined.
+    function undefinedForNull(result) {
+        return result === null ? undefined : result;
+    }
+
+    function buildAlarms(takesCallbacks) {
+        const nameArgument = args => [args[0] ?? null];
+        return {
+            create: asyncFunction("alarms", "create", takesCallbacks, normalizeAlarmCreateArguments, undefinedForNull),
+            get: asyncFunction("alarms", "get", takesCallbacks, nameArgument, undefinedForNull),
+            getAll: asyncFunction("alarms", "getAll", takesCallbacks, () => []),
+            clear: asyncFunction("alarms", "clear", takesCallbacks, nameArgument),
+            clearAll: asyncFunction("alarms", "clearAll", takesCallbacks, () => []),
+            onAlarm: onAlarm.event,
+        };
     }
 
     // The keys of storage.*.get() and storage.*.getBytesInUse(): a key, a list of keys, an object of keys with their
@@ -660,6 +696,8 @@
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
         if (isContentScript) return api;
         api.tabs = tabs;
+        // NB: Only an extension with the alarms permission has the alarms API.
+        if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
         // NB: Only an extension with the webRequest permission has the webRequest API.
         if (bootstrap.webRequest !== null) {
             const resourceTypes = {};

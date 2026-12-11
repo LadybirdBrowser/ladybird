@@ -16,6 +16,7 @@
 #include <AK/RefCounted.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
+#include <LibCore/Forward.h>
 #include <LibHTTP/Header.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -217,6 +218,10 @@ public:
     // Runs the function of the namespace that a document of the extension called, with its arguments as a JSON array.
     ExtensionAPIAnswer handle_api_request(Web::HTML::CrossProcessId document_id, StringView namespace_name, StringView function_name, StringView arguments_json) const;
 
+    // Arms the timer for the next alarm of the extension, if it has one. When alarms are due, alarms.onAlarm fires in
+    // the documents of the extension.
+    void schedule_alarms();
+
     // Whether the extension has the webRequest permission.
     bool uses_web_requests() const { return m_uses_web_requests; }
     // Whether a page of the extension has a listener of the webRequest event.
@@ -258,6 +263,8 @@ public:
 private:
     explicit Extension(FFI::FfiExtension*);
 
+    void fire_due_alarms();
+
     FFI::FfiExtension* m_extension { nullptr };
     String m_id;
     String m_uuid;
@@ -273,6 +280,7 @@ private:
     bool m_has_browser_action { false };
     OwnPtr<ExtensionBackgroundPage> m_background_page;
     String m_api_bootstrap_json;
+    RefPtr<Core::Timer> m_alarm_timer;
 };
 
 }

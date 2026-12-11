@@ -12,6 +12,7 @@ use std::ffi::c_void;
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
+use super::alarms::{self, ExtensionAlarms};
 use super::api;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::extension_files::FileReader;
@@ -35,6 +36,8 @@ pub struct FfiExtension {
     storage: Option<ExtensionStorage>,
     /// The webRequest listeners of the extension's pages, if it may use webRequest.
     web_requests: Option<WebRequestListeners>,
+    /// The alarms of the extension, if it may use alarms.
+    alarms: Option<ExtensionAlarms>,
     /// What the extension may see of tabs and open in them.
     tabs: TabAccess,
     content_scripts: ContentScripts,
@@ -115,6 +118,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                     )
                 });
                 let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
+                let alarms = api::has_permission(&extension, "alarms").then(ExtensionAlarms::default);
                 let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
                 let content_scripts = ContentScripts::new(&extension.content_scripts);
                 Box::into_raw(Box::new(FfiExtension {
@@ -123,6 +127,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                     background_page_url_path,
                     storage,
                     web_requests,
+                    alarms,
                     tabs,
                     content_scripts,
                 }))
@@ -457,6 +462,42 @@ pub unsafe extern "C" fn web_extensions_check_api_request(
     })
 }
 
+/// The milliseconds until the next alarm of the extension is due, 0 if one is due now, or -1 if it has no alarm.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_milliseconds_until_next_alarm(extension: &FfiExtension) -> i64 {
+    abort_on_panic(|| {
+        let Some(scheduled_time) = extension.alarms.as_ref().and_then(ExtensionAlarms::next_scheduled_time) else {
+            return -1;
+        };
+        // NB: The cast saturates, and the time is never NaN.
+        (scheduled_time - alarms::now()).ceil().max(0.0) as i64
+    })
+}
+
+/// Calls `on_alarm` with the JSON of the arguments of alarms.onAlarm for each alarm of the extension that is due, see
+/// ExtensionAlarms::take_due().
+///
+/// # Safety
+/// `extension` must be live, and `on_alarm` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_take_due_alarms(
+    extension: &mut FfiExtension,
+    ctx: *mut c_void,
+    on_alarm: OnString,
+) {
+    abort_on_panic(|| {
+        let Some(extension_alarms) = extension.alarms.as_mut() else {
+            return;
+        };
+        for alarm in extension_alarms.take_due(alarms::now()) {
+            report(ctx, on_alarm, &serde_json::Value::Array(vec![alarm]).to_string());
+        }
+    });
+}
+
 /// What C++ does for a request of an extension page, which it gets with the JSON or the message, see api::Answer.
 #[repr(u8)]
 pub enum FfiAnswerKind {
@@ -496,6 +537,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             document: (document_namespace_id, document_local_id),
             storage: extension.storage.as_mut(),
             web_requests: extension.web_requests.as_mut(),
+            alarms: extension.alarms.as_mut(),
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);
         let (kind, string) = match answer {
