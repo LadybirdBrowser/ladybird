@@ -124,8 +124,8 @@ public:
     void navigate(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     Web::HTML::PreparedNavigationDescriptor prepare_navigation(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     // NB: A held source is the one the UI process found for the navigation before the browser's UI held on to it.
-    void begin_navigation(Web::HTML::PreparedNavigationDescriptor, RefPtr<WebContentPage> source_page = {}, Optional<WebContentPage::SourceOfNavigation> held_source = {});
-    void admit_navigation(Web::HTML::NavigationStartRequest, Optional<WebContentPage::SourceOfNavigation>, WebContentPage& worker);
+    void begin_navigation(Web::HTML::PreparedNavigationDescriptor, RefPtr<WebContentPage> source_page = {}, Optional<WebContentPage::SourceOfNavigation> held_source = {}, StartedInBrowserUI = StartedInBrowserUI::No);
+    void admit_navigation(Web::HTML::NavigationStartRequest, Optional<WebContentPage::SourceOfNavigation>, WebContentPage& worker, StartedInBrowserUI);
 
     CanonicalBrowsingContext::BrowsingContextAndDocument obtain_a_browsing_context_to_use_for_a_navigation_response(NavigationParams const&);
 
@@ -303,6 +303,7 @@ private:
         Web::HTML::PreparedNavigationDescriptor navigation;
         RefPtr<WebContentPage> source_page;
         Optional<WebContentPage::SourceOfNavigation> held_source;
+        StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
     };
     struct Handoff {
         Web::HTML::CrossProcessId operation_id;

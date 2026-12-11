@@ -208,7 +208,7 @@ Web::HTML::PreparedNavigationDescriptor CanonicalNavigable::prepare_navigation(U
 }
 
 // Continue the navigate algorithm at step 9 with the values prepared by steps 1-7.
-void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page, Optional<WebContentPage::SourceOfNavigation> held_source)
+void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page, Optional<WebContentPage::SourceOfNavigation> held_source, StartedInBrowserUI started_in_browser_ui)
 {
     auto& traversable = top_level_traversable();
     auto const& url = navigation.url;
@@ -218,7 +218,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     // AD-HOC: Step 8 continues these steps given navigable's active window, which no page holds while the navigable is
     //         handed to another page. They continue against the document activated next.
     if (m_handoff.has_value()) {
-        m_handoff->waiting_navigations.append({ move(navigation), move(source_page), move(held_source) });
+        m_handoff->waiting_navigations.append({ move(navigation), move(source_page), move(held_source), started_in_browser_ui });
         return;
     }
 
@@ -362,10 +362,10 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         .navigation_id = navigation_id,
     };
     worker->async_set_ongoing_navigation(id(), navigation_id);
-    admit_navigation(move(start_request), move(source), *worker);
+    admit_navigation(move(start_request), move(source), *worker, started_in_browser_ui);
 }
 
-void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest start_request, Optional<WebContentPage::SourceOfNavigation> source, WebContentPage& worker)
+void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest start_request, Optional<WebContentPage::SourceOfNavigation> source, WebContentPage& worker, StartedInBrowserUI started_in_browser_ui)
 {
     auto retry = prepare_navigation_to_retry(start_request);
     if (source.has_value())
@@ -386,6 +386,7 @@ void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest star
         .sequence_number = top_level_traversable().next_sequence_number(),
         .state = move(state),
         .page = waits_for_worker ? nullptr : &worker,
+        .started_in_browser_ui = started_in_browser_ui,
     });
     if (!waits_for_worker)
         worker.begin_navigation_unload_check(*this, navigation_id);
@@ -2080,7 +2081,7 @@ void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
         for (auto& waiting : handoff.waiting_navigations) {
             if (!weak_this)
                 return;
-            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source_page), move(waiting.held_source));
+            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source_page), move(waiting.held_source), waiting.started_in_browser_ui);
         }
         if (weak_this)
             weak_this->top_level_traversable().run_webdriver_commands_waiting_for_a_document();
