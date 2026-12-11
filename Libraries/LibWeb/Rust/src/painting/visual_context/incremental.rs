@@ -199,6 +199,7 @@ fn expand_dirty_entries(
         .chain(revalidate_children_of.iter().copied())
         .collect();
     let mut visited = HashSet::default();
+    let mut visited_for_backdrop_root = HashSet::default();
     for slot in changed {
         let mut ancestor = Some(slot);
         while let Some(parent) = ancestor {
@@ -209,6 +210,9 @@ fn expand_dirty_entries(
                 work.entry(parent)
                     .or_default()
                     .insert(VisualContextBoxDirtyKind::StyleValueChange);
+                // A backdrop-filter reads the backdrop up to the nearest Backdrop Root, which isolates itself while it
+                // has one below. That root can lie past this stacking context.
+                mark_enclosing_backdrop_root(layout_arena, &mut work, &mut visited_for_backdrop_root, parent);
                 break;
             }
             ancestor = layout_arena.node_parent_if_live(parent);
@@ -332,6 +336,33 @@ impl WorkPlan {
                 break;
             }
         }
+    }
+}
+
+/// Marks the nearest Backdrop Root at or above `stacking_context`, as a change below it can change its isolation.
+fn mark_enclosing_backdrop_root(
+    layout_arena: &impl PaintableRowsRead,
+    work: &mut HashMap<NodeSlotId, BoxDirtyBits>,
+    visited: &mut HashSet<NodeSlotId>,
+    stacking_context: NodeSlotId,
+) {
+    let mut ancestor = Some(stacking_context);
+    while let Some(slot) = ancestor {
+        if !visited.insert(slot) {
+            return;
+        }
+        if layout_arena
+            .node_style_if_live(slot)
+            .is_some_and(crate::painting::style_queries::is_backdrop_root)
+        {
+            if slot != stacking_context {
+                work.entry(slot)
+                    .or_default()
+                    .insert(VisualContextBoxDirtyKind::StyleValueChange);
+            }
+            return;
+        }
+        ancestor = layout_arena.node_parent_if_live(slot);
     }
 }
 

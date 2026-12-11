@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/backdrop-filter-will-change-is-a-backdrop-root-ref.html">
+<style>
+    div {
+        position: absolute;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+    #masked {
+        left: 150px;
+        mask-image: none, url(#mask);
+    }
+    #gradient-masked {
+        left: 300px;
+        mask-image: none, linear-gradient(white, white);
+    }
+    .invert {
+        backdrop-filter: invert(1);
+    }
+</style>
+<svg width="0" height="0" style="position: absolute">
+    <mask id="mask" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="white"/></mask>
+</svg>
+<div class="invert"></div>
+<div id="masked"><div class="invert"></div></div>
+<div id="gradient-masked"><div class="invert"></div></div>

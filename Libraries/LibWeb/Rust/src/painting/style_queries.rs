@@ -136,32 +136,44 @@ pub(crate) fn will_change_promotes_effects_node(style: ComputedValuesView<'_>) -
     will_change_has_any_property(style, &[b"opacity".as_slice(), b"filter".as_slice()])
 }
 
+// https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
+// Whether the element is a Backdrop Root, which the backdrop of a backdrop-filter below it does not read past.
+pub(crate) fn is_backdrop_root(style: ComputedValuesView<'_>) -> bool {
+    let effects = style.effects();
+    let mask = style.mask();
+    filter_has_filters(&effects.filter)
+        || effects.opacity < 1.0
+        || mask_layers_reference_url(mask)
+        || has_css_mask_image(mask)
+        || clip_path_has_value(mask)
+        || filter_has_filters(&effects.backdrop_filter)
+        || effects.mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL
+        || will_change_has_any_property(
+            style,
+            &[
+                b"filter".as_slice(),
+                b"opacity".as_slice(),
+                b"mask".as_slice(),
+                b"mask-image".as_slice(),
+                b"mask-border".as_slice(),
+                b"mask-border-source".as_slice(),
+                b"-webkit-mask-box-image".as_slice(),
+                b"clip-path".as_slice(),
+                b"backdrop-filter".as_slice(),
+                b"mix-blend-mode".as_slice(),
+            ],
+        )
+}
+
 fn filter_has_filters(filter: &ComputedFilter) -> bool {
     filter.operations.length != 0
 }
 
-fn mask_references_url(mask: &MaskValues) -> bool {
+fn mask_layers_reference_url(mask: &MaskValues) -> bool {
     let Some(value) = handle_value(&mask.mask_image) else {
         return false;
     };
-    let mut first = None;
-    for_each_comma_item(value, |item| {
-        first.get_or_insert(matches!(item, StyleValueData::Url { .. }));
-        true
-    });
-    first.unwrap_or(false)
-}
-
-fn mask_image_is_image(mask: &MaskValues) -> bool {
-    let Some(value) = handle_value(&mask.mask_image) else {
-        return false;
-    };
-    let mut first = None;
-    for_each_comma_item(value, |item| {
-        first.get_or_insert(is_abstract_image(item));
-        true
-    });
-    first.unwrap_or(false)
+    for_each_comma_item(value, |item| matches!(item, StyleValueData::Url { .. }))
 }
 
 pub(crate) fn mask_layers_have_image(mask: &MaskValues) -> bool {
@@ -533,7 +545,7 @@ fn used_transform_style_is_preserve_3d(arena: &impl PaintRead, node: NodeSlotId)
         || effects.clip_is_rect
         || clip_path_has_value(mask_values)
         || effects.isolation == isolation::ISOLATE
-        || mask_references_url(mask_values)
+        || mask_layers_reference_url(mask_values)
         || has_css_mask_image(mask_values)
         || effects.mix_blend_mode != mix_blend_mode::NORMAL
         || filter_has_filters(&effects.backdrop_filter);
@@ -869,9 +881,9 @@ pub(crate) fn establishes_stacking_context(arena: &impl PaintRead, node: NodeSlo
     }
 
     let mask_values = style.mask();
-    if mask_references_url(mask_values)
+    if mask_layers_reference_url(mask_values)
         || clip_path_has_value(mask_values)
-        || mask_image_is_image(mask_values)
+        || mask_layers_have_image(mask_values)
         || mask_border_has_image(mask_values)
         || will_change(b"mask")
         || will_change(b"clip-path")
