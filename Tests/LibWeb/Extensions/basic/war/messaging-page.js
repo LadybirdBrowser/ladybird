@@ -61,28 +61,10 @@
     await receiverReady;
     report(`receiver: ${await describe(send({ kind: "receiver" }))}`);
 
-    // NB: The messages of a document that went away do not count against the page any more.
-    const senderDone = new Promise(resolve =>
-        addEventListener("message", event => {
-            if (event.data === "sender done") resolve();
-        })
-    );
-    const sender = document.createElement("iframe");
-    sender.src = `messaging-sender.html#${page}`;
-    document.body.appendChild(sender);
-    await senderDone;
-    sender.remove();
-    // NB: The browser learns that the document of the frame went away some time after the frame is removed.
-    const tooMany = `error: Too many messages are waiting for an answer`;
-    let afterSender;
-    while ((afterSender = await describe(send({ kind: "receiver" }))) === tooMany)
-        await new Promise(resolve => setTimeout(resolve, 10));
-    report(`after a sender with held messages is gone: ${afterSender}`);
-
-    // NB: A page has at most 1024 messages that wait for an answer.
+    // NB: The receiver answers the message after the ones it holds, so it has them all before it goes away.
     const held = [];
-    for (let i = 0; i < 1024; ++i) held.push(describe(send({ kind: "hold" })));
-    report(`one message too many: ${await describe(send({ kind: "hold" }))}`);
+    for (let i = 0; i < 3; ++i) held.push(describe(send({ kind: "hold" })));
+    report(`after held messages: ${await describe(send({ kind: "receiver" }))}`);
     receiver.remove();
     const answers = new Set(await Promise.all(held));
     report(`held messages once the receiver is gone: ${[...answers].map(String).join(", ")}`);
