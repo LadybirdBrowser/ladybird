@@ -243,6 +243,13 @@ browser.webRequest.onBeforeSendHeaders.addListener(
         const path = new URL(details.url).pathname;
         if (path.endsWith("/send-headers") || path.endsWith("/send-headers-cached"))
             return { requestHeaders: [...details.requestHeaders, { name: "X-Extension", value: "added" }] };
+        if (path.endsWith("/send-cookies")) {
+            const cookies = [
+                { name: "Cookie", value: "a=1" },
+                { name: "Cookie", value: "b=2" },
+            ];
+            return { requestHeaders: [...details.requestHeaders, ...cookies] };
+        }
         const asksForChange = details.requestHeaders.some(header => header.name.toLowerCase() === "x-change");
         if (path.endsWith("/send-headers-not-modified") && asksForChange) {
             const conditional = [

@@ -1,4 +1,5 @@
 request header added: ["added"]
+cookie headers added: ["a=1; b=2"]
 response header added: saw 200
 response header removed: null
 blocked: TypeError

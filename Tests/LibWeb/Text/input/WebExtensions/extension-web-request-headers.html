@@ -42,6 +42,15 @@
         const added = Object.entries(recorded).find(([name]) => name.toLowerCase() === "x-extension")?.[1];
         println(`request header added: ${JSON.stringify(added)}`);
 
+        // NB: The page sends no cookies of its own, as the server set none.
+        const withCookies = await echo("/send-cookies", "sent");
+        await fetch(withCookies, { credentials: "omit" });
+        const recordedCookies = await (
+            await fetch(server.recordedRequestHeadersURL(withCookies), { cache: "no-store" })
+        ).json();
+        const cookies = Object.entries(recordedCookies).find(([name]) => name.toLowerCase() === "cookie")?.[1];
+        println(`cookie headers added: ${JSON.stringify(cookies)}`);
+
         const changed = await fetch(await echo("/headers-changed", "changed", { "X-Remove": "1" }));
         println(`response header added: ${changed.headers.get("X-Extension")}`);
         println(`response header removed: ${changed.headers.get("X-Remove")}`);

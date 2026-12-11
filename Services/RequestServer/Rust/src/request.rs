@@ -544,6 +544,25 @@ pub struct WebRequestInterception {
     pub finished: bool,
 }
 
+/// The value of the one Cookie header that goes out for all Cookie headers of the list.
+fn cookie_header_value(headers: &HeaderList) -> Vec<u8> {
+    let mut value = Vec::new();
+    for header in headers
+        .headers()
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case(b"Cookie"))
+    {
+        if header.value.is_empty() {
+            continue;
+        }
+        if !value.is_empty() {
+            value.extend_from_slice(b"; ");
+        }
+        value.extend_from_slice(&header.value);
+    }
+    value
+}
+
 /// What a client tells of a request that the webRequest listeners of extensions may see.
 pub struct WebRequestHints {
     /// The type of the request, as the webRequest API names it.
@@ -3365,9 +3384,15 @@ impl Request {
             curl_headers.append("Connection: keep-alive");
         }
 
-        // NB: Send each header name once, with the combined value of all headers of that name.
+        // NB: Send each header name once, with the combined value of all headers of that name. The values of Cookie
+        //     headers, which a webRequest listener may give separately, are cookie pairs that "; " separates.
+        // https://httpwg.org/specs/rfc6265.html#rfc.section.5.4
         for name in request_headers.unique_names() {
-            let value = request_headers.get(&name).unwrap_or_default();
+            let value = if name.eq_ignore_ascii_case(b"Cookie") {
+                cookie_header_value(request_headers)
+            } else {
+                request_headers.get(&name).unwrap_or_default()
+            };
             let mut header = name;
             if value.is_empty() {
                 // curl will discard the header unless we pass the header name followed by a semicolon (i.e. we need to
