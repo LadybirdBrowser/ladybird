@@ -1,0 +1,17 @@
+A page of the extension:
+fetch() of its own file: TypeError
+remote script: error
+violation: connect-src moz-extension
+violation: script-src-elem http:
+violation: script-src-elem http:
+A web page whose policy allows nothing but its inline script:
+web accessible image: error
+web accessible fetch(): TypeError
+fetch() of a file that is not web accessible: TypeError
+image of its own origin: error
+web accessible frame: blocked
+violation: img-src moz-extension
+violation: connect-src moz-extension
+violation: connect-src moz-extension
+violation: img-src http:
+violation: frame-src moz-extension
