@@ -595,10 +595,12 @@ fn parse_headers(value: &Value) -> Option<Vec<Header>> {
         .collect()
 }
 
-/// What the JSON of a blocking listener's answer to the event of the request asks for. A cancel overrides the rest.
-/// A redirect, for onBeforeRequest and onHeadersReceived, is to an http or https URL other than that of the request, or
-/// to a URL that `may_redirect_to_extension_url` allows. The headers replace those of the request, for
-/// onBeforeSendHeaders, or of the response, for onHeadersReceived, and are left out if one of them is not valid.
+/// What the JSON of the answer of a document's blocking listeners to the event of the request asks for. A cancel
+/// overrides the rest. Each other part lists what each listener gave for it, in the order of the listeners, and the
+/// first that is valid counts. A redirect, for onBeforeRequest and onHeadersReceived, is to an http or https URL other
+/// than that of the request, or to a URL that `may_redirect_to_extension_url` allows. The headers replace those of the
+/// request, for onBeforeSendHeaders, or of the response, for onHeadersReceived, and a list with one header that is not
+/// valid is not.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
 pub fn parse_blocking_response(
     json: &str,
@@ -615,13 +617,19 @@ pub fn parse_blocking_response(
             ..BlockingResponse::default()
         };
     }
-    let redirect_url = response
-        .get("redirectUrl")
+    let candidates = |name: &str| {
+        response
+            .get(name)
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+    };
+    let redirect_url = candidates("redirectUrl")
+        .iter()
         .filter(|_| matches!(event, "onBeforeRequest" | "onHeadersReceived"))
-        .and_then(Value::as_str)
+        .filter_map(Value::as_str)
         .filter(|url| url.len() <= MAX_REDIRECT_URL_LENGTH)
-        .and_then(parse_url)
-        .filter(|url| match url.scheme() {
+        .filter_map(parse_url)
+        .find(|url| match url.scheme() {
             "http" | "https" => url.as_str() != request_url,
             // FIXME: A main_frame request redirected to an extension page loads nothing, as navigations do not follow
             //        such a redirect yet.
@@ -630,18 +638,21 @@ pub fn parse_blocking_response(
         })
         .map(|url| url.as_str().to_owned());
     let headers = match event {
-        "onBeforeSendHeaders" => response.get("requestHeaders").and_then(parse_headers).map(|headers| {
-            // NB: RequestServer sets these itself, and a request with others than it set is not what it sends.
-            headers
-                .into_iter()
-                .filter(|(name, _)| {
-                    !MANAGED_REQUEST_HEADERS
-                        .iter()
-                        .any(|managed| name.eq_ignore_ascii_case(managed.as_bytes()))
-                })
-                .collect()
-        }),
-        "onHeadersReceived" => response.get("responseHeaders").and_then(parse_headers),
+        "onBeforeSendHeaders" => candidates("requestHeaders")
+            .iter()
+            .find_map(parse_headers)
+            .map(|headers| {
+                // NB: RequestServer sets these itself, and a request with others than it set is not what it sends.
+                headers
+                    .into_iter()
+                    .filter(|(name, _)| {
+                        !MANAGED_REQUEST_HEADERS
+                            .iter()
+                            .any(|managed| name.eq_ignore_ascii_case(managed.as_bytes()))
+                    })
+                    .collect()
+            }),
+        "onHeadersReceived" => candidates("responseHeaders").iter().find_map(parse_headers),
         _ => None,
     };
     BlockingResponse {
@@ -821,27 +832,31 @@ mod tests {
     #[test]
     fn blocking_responses_cancel_or_redirect_to_web_urls() {
         assert_eq!(
-            parse(r#"{"cancel":true,"redirectUrl":"https://a.org/"}"#, "onBeforeRequest"),
+            parse(r#"{"cancel":true,"redirectUrl":["https://a.org/"]}"#, "onBeforeRequest"),
             BlockingResponse {
                 cancel: true,
                 ..BlockingResponse::default()
             }
         );
         assert_eq!(
-            parse(r#"{"redirectUrl":"https://a.org/x"}"#, "onBeforeRequest").redirect_url,
+            parse(r#"{"redirectUrl":["https://a.org/x"]}"#, "onBeforeRequest").redirect_url,
             Some("https://a.org/x".to_owned())
         );
         let extension_url = "moz-extension://00000000-0000-4000-8000-0000000000aa/war.js";
         assert_eq!(
-            parse(&format!(r#"{{"redirectUrl":"{extension_url}"}}"#), "onHeadersReceived").redirect_url,
+            parse(
+                &format!(r#"{{"redirectUrl":["{extension_url}"]}}"#),
+                "onHeadersReceived"
+            )
+            .redirect_url,
             Some(extension_url.to_owned())
         );
         for response in [
-            r#"{"redirectUrl":"https://example.com/"}"#,
-            r#"{"redirectUrl":"javascript:alert(1)"}"#,
-            r#"{"redirectUrl":"file:///etc/passwd"}"#,
-            r#"{"redirectUrl":"relative"}"#,
-            r#"{"redirectUrl":"moz-extension://00000000-0000-4000-8000-0000000000aa/private.js"}"#,
+            r#"{"redirectUrl":["https://example.com/"]}"#,
+            r#"{"redirectUrl":["javascript:alert(1)"]}"#,
+            r#"{"redirectUrl":["file:///etc/passwd"]}"#,
+            r#"{"redirectUrl":["relative"]}"#,
+            r#"{"redirectUrl":["moz-extension://00000000-0000-4000-8000-0000000000aa/private.js"]}"#,
             r#"{"cancel":1}"#,
             "null",
             "[",
@@ -854,7 +869,7 @@ mod tests {
         }
         // onBeforeSendHeaders does not redirect.
         assert_eq!(
-            parse(r#"{"redirectUrl":"https://a.org/x"}"#, "onBeforeSendHeaders"),
+            parse(r#"{"redirectUrl":["https://a.org/x"]}"#, "onBeforeSendHeaders"),
             BlockingResponse::default()
         );
     }
@@ -863,7 +878,7 @@ mod tests {
     fn blocking_responses_replace_valid_headers() {
         assert_eq!(
             parse(
-                r#"{"requestHeaders":[{"name":"X-A","value":"1"},{"name":"Host","value":"evil"},{"name":"X-B","binaryValue":[255]}]}"#,
+                r#"{"requestHeaders":[[{"name":"X-A","value":"1"},{"name":"Host","value":"evil"},{"name":"X-B","binaryValue":[255]}]]}"#,
                 "onBeforeSendHeaders"
             )
             .headers,
@@ -874,7 +889,7 @@ mod tests {
         );
         assert_eq!(
             parse(
-                r#"{"responseHeaders":[{"name":"Content-Security-Policy","value":"script-src 'none'"}]}"#,
+                r#"{"responseHeaders":[[{"name":"Content-Security-Policy","value":"script-src 'none'"}]]}"#,
                 "onHeadersReceived"
             )
             .headers,
@@ -890,11 +905,32 @@ mod tests {
             r#"[{"name":"X-A"}]"#,
             r#"{"name":"X-A","value":"1"}"#,
         ] {
-            let json = format!(r#"{{"responseHeaders":{headers}}}"#);
+            let json = format!(r#"{{"responseHeaders":[{headers}]}}"#);
             assert_eq!(parse(&json, "onHeadersReceived").headers, None, "{headers}");
         }
+        // The first listener whose headers are valid replaces the headers, and the first that redirects to a valid URL
+        // redirects the request.
+        assert_eq!(
+            parse(
+                r#"{"responseHeaders":[[{"name":"X A","value":"1"}],[{"name":"X-B","value":"2"}],[]]}"#,
+                "onHeadersReceived"
+            )
+            .headers,
+            Some(vec![(b"X-B".to_vec(), b"2".to_vec())])
+        );
+        assert_eq!(
+            parse(
+                r#"{"redirectUrl":["relative","https://a.org/y","https://a.org/z"]}"#,
+                "onBeforeRequest"
+            )
+            .redirect_url,
+            Some("https://a.org/y".to_owned())
+        );
         // Each event replaces only its own headers.
-        assert_eq!(parse(r#"{"responseHeaders":[]}"#, "onBeforeSendHeaders").headers, None);
+        assert_eq!(
+            parse(r#"{"responseHeaders":[[]]}"#, "onBeforeSendHeaders").headers,
+            None
+        );
     }
 
     #[test]
