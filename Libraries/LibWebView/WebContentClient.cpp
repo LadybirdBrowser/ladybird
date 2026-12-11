@@ -349,7 +349,7 @@ RefPtr<WebContentClient> WebContentClient::process_hosting_extension(StringView 
 {
     RefPtr<WebContentClient> process;
     for_each_client([&](WebContentClient& client) {
-        if (client.is_open() && client.is_private() == is_private && client.hosted_extension_uuid() == extension_uuid) {
+        if (client.is_open() && !client.has_requested_close() && client.is_private() == is_private && client.hosted_extension_uuid() == extension_uuid) {
             process = client;
             return IterationDecision::Break;
         }
