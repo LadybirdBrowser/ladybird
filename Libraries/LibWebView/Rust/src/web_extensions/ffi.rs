@@ -16,9 +16,10 @@ use super::alarms::{self, ExtensionAlarms};
 use super::api;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::extension_files::FileReader;
+use super::installed::InstallPrompt;
 use super::manifest::RunAt;
 use super::popup;
-use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
+use super::registry::{Extension, ExtensionRegistry, InstalledChange, ResourceAccess, ResourceSource};
 use super::storage::ExtensionStorage;
 use super::tabs::{self, TabAccess};
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
@@ -111,38 +112,275 @@ pub unsafe extern "C" fn web_extensions_registry_load(
         // SAFETY: The caller lends the bytes.
         let directory = unsafe { path_of(directory) };
         match registry.load(&directory) {
-            Ok(extension) => {
-                let background_page_url_path = extension.background_page_url_path();
-                let base_url = extension.base_url();
-                let storage = api::has_permission(&extension, "storage").then(|| {
-                    ExtensionStorage::new(
-                        registry.storage_directory(&extension.uuid),
-                        api::has_permission(&extension, "unlimitedStorage"),
-                    )
-                });
-                let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
-                let alarms = api::has_permission(&extension, "alarms").then(ExtensionAlarms::default);
-                let web_navigation =
-                    api::has_permission(&extension, "webNavigation").then(WebNavigationListeners::default);
-                let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
-                let content_scripts = ContentScripts::new(&extension.content_scripts);
-                Box::into_raw(Box::new(FfiExtension {
-                    extension,
-                    base_url,
-                    background_page_url_path,
-                    storage,
-                    web_requests,
-                    alarms,
-                    web_navigation,
-                    tabs,
-                    content_scripts,
-                }))
-            }
+            Ok(extension) => ffi_extension_of(registry, extension),
             Err(error) => {
                 report(ctx, on_error, &terminal_text(&error.to_string()));
                 std::ptr::null_mut()
             }
         }
+    })
+}
+
+fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut FfiExtension {
+    let background_page_url_path = extension.background_page_url_path();
+    let base_url = extension.base_url();
+    let storage = api::has_permission(&extension, "storage").then(|| {
+        ExtensionStorage::new(
+            registry.storage_directory(&extension.uuid),
+            api::has_permission(&extension, "unlimitedStorage"),
+        )
+    });
+    let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
+    let alarms = api::has_permission(&extension, "alarms").then(ExtensionAlarms::default);
+    let web_navigation = api::has_permission(&extension, "webNavigation").then(WebNavigationListeners::default);
+    let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
+    let content_scripts = ContentScripts::new(&extension.content_scripts);
+    Box::into_raw(Box::new(FfiExtension {
+        extension,
+        base_url,
+        background_page_url_path,
+        storage,
+        web_requests,
+        alarms,
+        web_navigation,
+        tabs,
+        content_scripts,
+    }))
+}
+
+/// What became of an installed extension that the user installed, enabled or removed, see InstalledChange.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FfiInstalledChange {
+    Failed,
+    Nothing,
+    AtNextStart,
+    LoadNow,
+    Done,
+}
+
+impl From<InstalledChange> for FfiInstalledChange {
+    fn from(change: InstalledChange) -> Self {
+        match change {
+            InstalledChange::AtNextStart => Self::AtNextStart,
+            InstalledChange::LoadNow => Self::LoadNow,
+            InstalledChange::Done => Self::Done,
+        }
+    }
+}
+
+fn change_or_report(
+    result: Result<InstalledChange, String>,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> FfiInstalledChange {
+    match result {
+        Ok(change) => change.into(),
+        Err(error) => {
+            report(ctx, on_error, &terminal_text(&error));
+            FfiInstalledChange::Failed
+        }
+    }
+}
+
+/// Calls `on_warning` with each warning about the list of installed extensions, once.
+///
+/// # Safety
+/// `registry` must be live, and `on_warning` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_take_installed_warnings(
+    registry: &mut ExtensionRegistry,
+    ctx: *mut c_void,
+    on_warning: OnString,
+) {
+    abort_on_panic(|| {
+        for warning in registry.take_installed_warnings() {
+            report(ctx, on_warning, &terminal_text(&warning));
+        }
+    });
+}
+
+/// Deletes the installed extensions that the user removed, and calls `on_id` with the ID of each enabled one, which
+/// `web_extensions_registry_load_installed()` loads, and `on_warning` with each warning about what is skipped.
+///
+/// # Safety
+/// `registry` must be live, and the callbacks must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_prepare_installed_for_start(
+    registry: &mut ExtensionRegistry,
+    ctx: *mut c_void,
+    on_id: OnString,
+    on_warning: OnString,
+) {
+    abort_on_panic(|| {
+        let (ids, warnings) = registry.prepare_installed_for_start();
+        for warning in warnings {
+            report(ctx, on_warning, &terminal_text(&warning));
+        }
+        for id in ids {
+            report(ctx, on_id, &id);
+        }
+    });
+}
+
+/// Loads the installed extension with the ID, which the caller owns from then on. Calls `on_error` and returns null if
+/// it cannot.
+///
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_load_installed(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> *mut FfiExtension {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        match registry.load_installed(&id) {
+            Ok(extension) => ffi_extension_of(registry, extension),
+            Err(error) => {
+                report(ctx, on_error, &terminal_text(&error));
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
+    serde_json::json!({
+        "requestId": request,
+        "id": prompt.id,
+        "name": prompt.name,
+        "version": prompt.version,
+        "apiPermissions": prompt.api_permissions,
+        "hosts": prompt.hosts,
+        "allWebsites": prompt.all_websites,
+        "installedVersion": prompt.installed_version,
+    })
+    .to_string()
+}
+
+/// Copies the package at the path, which the user picked, into the profile and checks it. Calls `on_prompt` with what
+/// to ask the user, as a JSON object with the request ID that `web_extensions_registry_answer_install()` takes, or
+/// `on_error` with why the package cannot be installed.
+///
+/// # Safety
+/// `registry` must be live, `path` must lend its bytes for the call, and the callbacks must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_begin_install(
+    registry: &mut ExtensionRegistry,
+    path: FfiBytes,
+    ctx: *mut c_void,
+    on_prompt: OnString,
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let path = unsafe { path_of(path) };
+        match registry.begin_install(&path) {
+            Ok((request, prompt)) => report(ctx, on_prompt, &prompt_json(request, &prompt)),
+            Err(error) => report(ctx, on_error, &terminal_text(&error)),
+        }
+    });
+}
+
+/// Installs the extension of the request if the user accepted it, and calls `on_id` with its ID, or drops it. `now` is
+/// the time in milliseconds since the epoch.
+///
+/// # Safety
+/// `registry` must be live, and the callbacks must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_answer_install(
+    registry: &mut ExtensionRegistry,
+    request: u64,
+    accepted: bool,
+    now: u64,
+    ctx: *mut c_void,
+    on_id: OnString,
+    on_error: OnString,
+) -> FfiInstalledChange {
+    abort_on_panic(|| match registry.answer_install(request, accepted, now) {
+        Ok(Some((id, change))) => {
+            report(ctx, on_id, &id);
+            change.into()
+        }
+        Ok(None) => FfiInstalledChange::Nothing,
+        Err(error) => {
+            report(ctx, on_error, &terminal_text(&error));
+            FfiInstalledChange::Failed
+        }
+    })
+}
+
+/// Calls `on_list` with the installed extensions, as a JSON array.
+///
+/// # Safety
+/// `registry` must be live, and `on_list` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_installed(
+    registry: &ExtensionRegistry,
+    ctx: *mut c_void,
+    on_list: OnString,
+) {
+    abort_on_panic(|| {
+        let list: Vec<serde_json::Value> = registry
+            .installed()
+            .iter()
+            .map(|state| {
+                let extension = &state.extension;
+                serde_json::json!({
+                    "id": extension.id,
+                    "name": extension.name,
+                    "version": extension.version,
+                    "enabled": extension.enabled,
+                    "removed": extension.removed,
+                    "loaded": state.is_loaded,
+                    "installTime": extension.install_time,
+                    "updateTime": extension.update_time,
+                })
+            })
+            .collect();
+        report(ctx, on_list, &serde_json::Value::Array(list).to_string());
+    });
+}
+
+/// Enables or disables the installed extension with the ID.
+///
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_set_installed_enabled(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    enabled: bool,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> FfiInstalledChange {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        change_or_report(registry.set_installed_enabled(&id, enabled), ctx, on_error)
+    })
+}
+
+/// Removes the installed extension with the ID, with its package, its storage and its UUID.
+///
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_remove_installed(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> FfiInstalledChange {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        change_or_report(registry.remove_installed(&id), ctx, on_error)
     })
 }
 

@@ -127,6 +127,15 @@ public:
     // Loads the extension in the directory, which must be an absolute path, and starts its background page.
     ErrorOr<NonnullRefPtr<Extension>, String> load_extension(StringView directory);
 
+    // Installs the extension in the packed file at the path, which the user picked, once the user accepts the prompt
+    // that this has the UI show. Nothing is copied into the profile for good or loaded before then.
+    void begin_extension_install(StringView path);
+    void answer_extension_install(u64 request_id, bool accepted);
+    // Enables, disables or removes an extension that the user installed. What cannot take effect at once does at the
+    // next start, which the UI tells the user.
+    void set_installed_extension_enabled(StringView id, bool enabled);
+    void remove_installed_extension(StringView id);
+
     // Opens the popup of the toolbar button of the extension with the ID, as part of the tab of the view, and closes the
     // one that the tab had open. See ExtensionPopup.h.
     ErrorOr<void, String> open_extension_popup(ViewImplementation& owner_view, StringView extension_id);
@@ -203,6 +212,13 @@ public:
     virtual OwnPtr<ExtensionPopup> create_extension_popup(ViewImplementation& owner_view, String extension_id);
     // An extension was loaded.
     virtual void extensions_did_change() { }
+    // Asks the user whether to install the extension, which the UI answers with answer_extension_install(). A browser
+    // without a UI installs nothing.
+    virtual void show_extension_install_prompt(ExtensionInstallPrompt const&);
+    // Tells the user what became of an install or another change to the installed extensions, or why it failed.
+    virtual void show_extension_notice(String const& title, String const& text);
+    // Has the UI ask the user for a packed extension to install.
+    virtual void choose_extension_to_install() { }
 
     // The platform's notification support; the NotificationManager asks once, the first time a page shows one.
     virtual NonnullOwnPtr<NotificationBackend> create_notification_backend();
@@ -577,6 +593,7 @@ private:
 
     void initialize_page_options();
     void initialize_extensions();
+    void did_load_extension(NonnullRefPtr<Extension> const&);
 
     void update_ui_process_loader_config();
 
