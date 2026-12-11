@@ -9,3 +9,7 @@ pub use libmedia_rust::test_support::*;
 
 // The helpers that decode test media.
 pub mod streams;
+
+// The helpers that decode test media through hardware decoders.
+#[cfg(all(feature = "platform-decoders", cpp_media_libraries, windows))]
+pub mod hardware_decode_test_harness;

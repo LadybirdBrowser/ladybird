@@ -6,7 +6,10 @@
 
 #include <AK/ByteString.h>
 #include <AK/GenericShorthands.h>
+#include <AK/Mutex.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/Random.h>
+#include <AK/StdLibExtras.h>
 #include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
 #include <LibMediaCodecs/GpuDeviceFailure.h>
 
@@ -33,6 +36,15 @@ enum class DecodeProfile : u8 {
     HEVCMain10,
     Count,
 };
+
+static_assert(to_underlying(DecodeProfile::VP9) == 0);
+static_assert(to_underlying(DecodeProfile::VP9Profile2TenBit) == 1);
+static_assert(to_underlying(DecodeProfile::AV1) == 2);
+static_assert(to_underlying(DecodeProfile::AV1TenBit) == 3);
+static_assert(to_underlying(DecodeProfile::H264) == 4);
+static_assert(to_underlying(DecodeProfile::HEVCMain) == 5);
+static_assert(to_underlying(DecodeProfile::HEVCMain10) == 6);
+static_assert(to_underlying(DecodeProfile::Count) == 7);
 
 struct ProfileAndFormat {
     GUID profile;
@@ -209,4 +221,35 @@ ErrorOr<NonnullRefPtr<VideoSurface>> D3D12VideoDevice::share_texture(ID3D12Resou
     return VideoSurface::create_from_shared_texture(get_random<u64>(), Core::Handle::adopt(shared_handle), size, bit_depth);
 }
 
+}
+
+static_assert(IsPOD<LadybirdMediaD3D12VideoDevice>);
+static_assert(sizeof(LadybirdMediaD3D12VideoDevice) == 16);
+static_assert(offsetof(LadybirdMediaD3D12VideoDevice, decodable_profiles) == 8);
+
+bool ladybird_media_d3d12_video_device(LadybirdMediaD3D12VideoDevice* device)
+{
+    auto* the_device = Media::D3D12VideoDevice::the();
+    if (the_device == nullptr)
+        return false;
+    *device = { .device = the_device->device(), .decodable_profiles = the_device->decodable_profiles() };
+    return true;
+}
+
+bool ladybird_media_d3d12_video_device_create_for_testing()
+{
+    static NeverDestroyed<Mutex> mutex;
+    MutexLocker locker { *mutex };
+    if (Media::D3D12VideoDevice::the() != nullptr)
+        return true;
+
+    auto context = Gfx::create_direct3d_context();
+    if (context.is_error())
+        return false;
+    auto adapter_luid = context.value()->adapter_luid();
+    if (auto result = Media::D3D12VideoDevice::create_for_process(Gfx::GpuDeviceIdentity::from_direct3d_adapter_luid(adapter_luid)); result.is_error()) {
+        warnln("Could not create a Direct3D 12 device for decoding video: {}", result.error());
+        return false;
+    }
+    return true;
 }

@@ -42,6 +42,8 @@ public:
 
     ID3D12Device* device() const { return m_context->device(); }
     ID3D12VideoDevice* video_device() const { return m_video_device; }
+    // One bit for each profile that the driver decodes.
+    u32 decodable_profiles() const { return m_decodable_profiles; }
 
     // Whether the driver decodes the stream's profile at its bit depth, into NV12 or P010.
     bool decodes(ParsedCodec const&) const;
@@ -64,6 +66,25 @@ private:
     u32 m_decodable_profiles { 0 };
 };
 
+}
+
+// Libraries/LibMediaCodecs/Rust/src/direct3d12/d3d12_video_device.rs declares the same structure and functions, and the
+// profiles that the bits of the decodable profiles stand for.
+
+extern "C" {
+
+// The process's device, which the process keeps alive, and which no reference is handed out to.
+struct LadybirdMediaD3D12VideoDevice {
+    ID3D12Device* device;
+    u32 decodable_profiles;
+};
+
+// Returns whether the process has a device, which it then describes.
+MEDIACODECS_API bool ladybird_media_d3d12_video_device(LadybirdMediaD3D12VideoDevice*);
+
+// Creates the process's device on the adapter that the Compositor paints on, unless there is one, for the unit tests of
+// the decoders. Returns whether the process has a device.
+MEDIACODECS_API bool ladybird_media_d3d12_video_device_create_for_testing();
 }
 
 #endif

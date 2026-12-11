@@ -22,6 +22,7 @@ use windows::Win32::System::Com::{CoIncrementMTAUsage, CoTaskMemFree};
 use windows::core::GUID;
 
 pub mod windows_media_foundation_audio_decoder;
+pub mod windows_media_foundation_video_decoder;
 
 // Media Foundation counts time in units of 100 nanoseconds.
 const NANOSECONDS_PER_SAMPLE_TIME_UNIT: i64 = 100;
