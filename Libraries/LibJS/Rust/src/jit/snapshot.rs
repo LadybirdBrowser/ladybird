@@ -32,7 +32,6 @@ use super::allocation::{
     lexical_environment_templates,
 };
 use super::code::{CapturedBindingAccesses, InlinedFunction, SnapshotExecutable, speculated_cache_size};
-use super::runtime_info::RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
 use crate::bytecode::feedback::{CallFeedback, CallFeedbackForwarding, call_feedback_flags};
 use crate::bytecode::instruction::instruction_length_from_bytes;
@@ -380,9 +379,8 @@ fn direct_call_target(feedback: &CallFeedback) -> Option<(Gc<EcmascriptFunctionO
 }
 
 /// The target of a call site if it is a native function, which JIT code can call directly in the frame the
-/// interpreter's call fast path builds for it, or replace with an intrinsic, and the entry it calls it at, if it can:
-/// none where native functions do not return their completion in two registers, and JIT code leaves calls of them to
-/// the runtime. Function.prototype.call and apply forward their calls, which the runtime does for JIT code.
+/// interpreter's call fast path builds for it, or replace with an intrinsic, and the entry it calls it at, if it has
+/// one. Function.prototype.call and apply forward their calls, which the runtime does for JIT code.
 fn native_call_target(vm: &Vm, feedback: &CallFeedback) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
     if feedback.flags.get() & call_feedback_flags::POLYMORPHIC != 0 {
         return None;
@@ -402,9 +400,7 @@ fn native_function_call_target(vm: &Vm, target: Gc<CellHeader>) -> Option<(Gc<Na
     } else {
         function.capturing_call_entry()
     };
-    let entry = entry
-        .filter(|_| RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS)
-        .and_then(|pointer| NonZeroU64::new(pointer as usize as u64));
+    let entry = entry.and_then(|pointer| NonZeroU64::new(pointer as usize as u64));
     Some((function, entry))
 }
 
@@ -1289,9 +1285,6 @@ impl SnapshotBuilder<'_> {
         function_cell: CellId,
         direct_getter_validated: bool,
     ) -> Option<NativeCallTarget> {
-        if !RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS {
-            return None;
-        }
         let native_function = function.downcast::<RawNativeFunction>()?;
         let entry = NonZeroU64::new(native_function.native_function(self.vm)? as usize as u64)?;
         let direct_getter = function
