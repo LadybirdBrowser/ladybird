@@ -36,6 +36,12 @@ extern "C" WebIDL::CallbackType* web_dom_create_event_handler_listener_callback(
 //     bindings implement in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
 extern "C" bool web_dom_run_listener(Event*, void* callback, bool invocation_target_in_shadow_tree, bool passive);
 
+// NB: Steps 1 and 2 of the event timing modifications of dispatch, and finalizing event timing, which the dispatch in
+//     libweb_rust calls through its event hooks, and which the Rust bindings implement in
+//     Libraries/LibWeb/Bindings/Rust/src/event_timing/event_timing.rs.
+extern "C" void* web_dom_initialize_event_timing(Event*, EventTarget* window, double processing_start);
+extern "C" void web_dom_finalize_event_timing(void* timing_entry, Event*, EventTarget* relevant_global, EventTarget* target, double processing_end);
+
 // NB: Step 13 of inner invoke, which the Rust bindings implement in
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
 extern "C" bool web_dom_invoke_event_listener(WebIDL::CallbackType&, Event&);
@@ -46,24 +52,6 @@ extern "C" bool web_dom_invoke_event_listener(WebIDL::CallbackType&, Event&);
 extern "C" bool web_dom_listener_is_of_world_of_event(WebIDL::CallbackType&, Bindings::RustInterfaceCell* error_event, Bindings::RustInterfaceCell* promise_rejection_event);
 
 // https://dom.spec.whatwg.org/#concept-event-listener-invoke
-static Optional<Utf16FlyString> legacy_event_type_for_event_type(Utf16FlyString const& event_type)
-{
-    if (event_type == HTML::EventNames::animationend)
-        return HTML::EventNames::webkitAnimationEnd;
-    if (event_type == HTML::EventNames::animationiteration)
-        return HTML::EventNames::webkitAnimationIteration;
-    if (event_type == HTML::EventNames::animationstart)
-        return HTML::EventNames::webkitAnimationStart;
-    if (event_type == HTML::EventNames::transitionend)
-        return HTML::EventNames::webkitTransitionEnd;
-    // INTEROP: Other browsers use mousewheel as the legacy event type for trusted wheel events.
-    if (event_type == UIEvents::EventNames::wheel) {
-        static NeverDestroyed<Utf16FlyString> mousewheel_event_type { "mousewheel"_utf16_fly_string };
-        return *mousewheel_event_type;
-    }
-    return {};
-}
-
 // Steps 8 to 15 of https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke, for the Rust bindings, which ran
 // steps 6 and 7 in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs and call this where
 // listenerGlobal is a Window, given as listener_global, or where event's currentTarget is a node, or where its relevant
@@ -221,6 +209,35 @@ struct RustEventHooks {
             return nullptr;
         return node_document.window().ptr();
     }
+    static size_t legacy_event_type(size_t event_type)
+    {
+        auto type = Utf16FlyString::from_raw(event_type);
+        if (type == HTML::EventNames::animationend)
+            return HTML::EventNames::webkitAnimationEnd.raw_identity();
+        if (type == HTML::EventNames::animationiteration)
+            return HTML::EventNames::webkitAnimationIteration.raw_identity();
+        if (type == HTML::EventNames::animationstart)
+            return HTML::EventNames::webkitAnimationStart.raw_identity();
+        if (type == HTML::EventNames::transitionend)
+            return HTML::EventNames::webkitTransitionEnd.raw_identity();
+        // NB: The legacy type of a trusted wheel event, which the dispatch in libweb_rust asks for no other type.
+        static NeverDestroyed<Utf16FlyString> mousewheel_event_type { "mousewheel"_utf16_fly_string };
+        return mousewheel_event_type->raw_identity();
+    }
+
+    static void note_dispatched_scroll_event(EventTarget* target)
+    {
+        if (auto* window = EventTiming::relevant_window_of_event_target(*target))
+            window->set_has_dispatched_scroll_event();
+    }
+
+    static double event_timing_clock(EventTarget* target, EventTarget* clock_window, EventTarget** relevant_window)
+    {
+        auto* window = EventTiming::relevant_window_of_event_target(*target);
+        *relevant_window = window;
+        auto* clock = clock_window ? &as<HTML::Window>(*clock_window) : window;
+        return clock ? HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*clock)) : 0;
+    }
 };
 
 static constexpr RustFFI::EventHooks s_rust_event_hooks {
@@ -237,6 +254,11 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .create_event_handler_listener = RustEventHooks::create_event_handler_listener,
     .inline_event_handler_is_blocked = RustEventHooks::inline_event_handler_is_blocked,
     .window_of_document = RustEventHooks::window_of_document,
+    .legacy_event_type = RustEventHooks::legacy_event_type,
+    .note_dispatched_scroll_event = RustEventHooks::note_dispatched_scroll_event,
+    .event_timing_clock = RustEventHooks::event_timing_clock,
+    .initialize_event_timing = web_dom_initialize_event_timing,
+    .finalize_event_timing = web_dom_finalize_event_timing,
 };
 
 static struct RustEventHooksRegistration {
@@ -253,72 +275,16 @@ bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool l
 // https://dom.spec.whatwg.org/#concept-event-dispatch
 bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool legacy_target_override, bool& legacy_output_did_listeners_throw)
 {
-    // https://w3c.github.io/largest-contentful-paint/#sec-modifications-DOM
-    // If target's relevant global object is a Window object, event's type is scroll and its isTrusted is true, set
-    // target's relevant global object's has dispatched scroll event to true.
-    if (event.is_trusted() && event.type() == HTML::EventNames::scroll) {
-        if (auto* window = EventTiming::relevant_window_of_event_target(*target))
-            window->set_has_dispatched_scroll_event();
-    }
-
-    // https://w3c.github.io/event-timing/#sec-modifications-DOM
-    // OPTIMIZATION: Only trusted events of some types are timed, so nothing else needs to look up the window.
-    GC::Ptr<EventTiming::PerformanceEventTiming> timing_entry;
-    GC::Ptr<HTML::Window> timing_window;
-    if (EventTiming::is_considered_for_event_timing(event)) {
-        timing_window = EventTiming::relevant_window_of_event_target(*target);
-        if (timing_window) {
-            // 1. Let interactionId be the result of computing interactionId given event.
-            auto interaction_id = EventTiming::compute_interaction_id(event, *timing_window);
-
-            // 2. Let timingEntry be the result of initializing event timing given event, the current high resolution
-            //    time, and interactionId.
-            timing_entry = EventTiming::initialize_event_timing(event, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*timing_window)), interaction_id);
-        }
-    }
-
     // 2. Let targetOverride be target, if legacy target override flag is not given, and target's associated Document
     //    otherwise. [HTML]
     // NOTE: legacy target override flag is only used by HTML and only when target is a Window object.
     GC::Ref<EventTarget> target_override = legacy_target_override ? GC::Ref<EventTarget> { as<HTML::Window>(*target).associated_document() } : target;
 
-    // NB: The dispatch in libweb_rust tells which targets may have listeners for the event by the bit of its type in
-    //     their listener type summaries, and by that of its legacy type, as a trusted event's listeners of that type
-    //     run where none of its own type do. While those run, it names the event by its legacy type, and by the raw
-    //     identity of its type again after, which stays valid as every type with a legacy type is one of the
-    //     EventNames, which live as long as the process.
-    u16 type_bits = event_type_summary_bit(event.type());
-    Optional<Utf16FlyString> legacy_event_type;
-    if (event.is_trusted()) {
-        legacy_event_type = legacy_event_type_for_event_type(event.type());
-        if (legacy_event_type.has_value())
-            type_bits |= event_type_summary_bit(*legacy_event_type);
-    }
-
-    u8 flags = 0;
-    // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
-    //    otherwise false.
-    bool is_mouse_event = event.is_mouse_event();
-    if (is_mouse_event && event.type() == HTML::EventNames::click)
-        flags |= RustFFI::DISPATCH_IS_ACTIVATION_EVENT;
-    if (event.type() == HTML::EventNames::load)
-        flags |= RustFFI::DISPATCH_TYPE_IS_LOAD;
-    if (event.is_trusted() && is_mouse_event
-        && (event.type() == UIEvents::EventNames::mousedown || event.type() == UIEvents::EventNames::mouseup
-            || event.type() == UIEvents::EventNames::click || event.type() == UIEvents::EventNames::dblclick))
-        flags |= RustFFI::DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL;
-    if (event.is_trusted() && event.is_pointer_event())
-        flags |= RustFFI::DISPATCH_IS_TRUSTED_POINTER_EVENT;
-
-    auto const* last_target = RustFFI::rust_dom_dispatch(&event, target.ptr(), target_override.ptr(), type_bits, event.type().raw_identity(), legacy_event_type.has_value() ? legacy_event_type->raw_identity() : 0, flags, &legacy_output_did_listeners_throw);
-
-    // https://w3c.github.io/event-timing/#sec-modifications-DOM
-    // 1. Finalize event timing passing timingEntry, event, target, and the current high resolution time as inputs.
-    if (timing_entry)
-        EventTiming::finalize_event_timing(timing_entry, event, const_cast<EventTarget&>(*last_target), HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*timing_window)));
-
-    // 13. Return false if event's canceled flag is set; otherwise true.
-    return !event.cancelled();
+    // NB: libweb_rust runs the other steps, see Rust/src/dom/dispatch.rs, given which of the interfaces that the steps
+    //     treat apart the event implements.
+    auto kind = event.is_pointer_event() ? RustFFI::EventKind::PointerEvent : event.is_mouse_event() ? RustFFI::EventKind::MouseEvent
+                                                                                                     : RustFFI::EventKind::Other;
+    return RustFFI::rust_dom_dispatch(&event, target.ptr(), target_override.ptr(), kind, &legacy_output_did_listeners_throw);
 }
 
 // The "get the parent" of target given event, which is not being dispatched, as it would be if origin were the

@@ -7,22 +7,15 @@
 //! EventCounts, https://w3c.github.io/event-timing/#sec-event-counts
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 use libjs_rust::api::{Gc, Map, Trace, Value, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::maplike::Maplike;
 use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    fn web_event_timing_for_each_event_type_considered_for_event_timing(
-        context: *mut c_void,
-        callback: unsafe extern "C" fn(*mut c_void, usize),
-    );
-}
 
 /// https://w3c.github.io/event-timing/#sec-event-counts
 #[derive(Trace)]
@@ -39,14 +32,10 @@ impl EventCounts {
         // Upon construction of a Performance object whose relevant global object is a Window, its eventCounts must be
         // initialized to a map containing 0s for all event types that the user agent supports from the list described in
         // Events exposed.
-        unsafe extern "C" fn append(context: *mut c_void, event_type: usize) {
-            // SAFETY: The context is the list below, and LibWeb lends a live fly string for the call.
-            let entries = unsafe { &mut *context.cast::<Vec<(Utf16String, u64)>>() };
-            entries.push((unsafe { Utf16FlyString::from_raw_borrowed(event_type) }.into(), 0));
-        }
-        let mut entries = Vec::new();
-        // SAFETY: The list outlives the call.
-        unsafe { web_event_timing_for_each_event_type_considered_for_event_timing((&raw mut entries).cast(), append) };
+        let entries = dom_bindings::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING
+            .iter()
+            .map(|event_type| (Utf16String::from_ascii(event_type.as_bytes()), 0))
+            .collect();
         allocate(vm, |_| Self {
             entries: RefCell::new(entries),
         })
@@ -54,8 +43,8 @@ impl EventCounts {
 
     pub(crate) fn increment(&self, event_type: &Utf16String) {
         let mut entries = self.entries.borrow_mut();
-        // OPTIMIZATION: An event's type is the interned string that the list was made from, so look for the same
-        //               string first, and compare characters only if that finds nothing.
+        // OPTIMIZATION: An event's type of up to seven characters is stored inline, as the string of the list is, so
+        //               look for the same string first, and compare characters only if that finds nothing.
         let identity = event_type.raw_identity();
         let index = entries
             .iter()
