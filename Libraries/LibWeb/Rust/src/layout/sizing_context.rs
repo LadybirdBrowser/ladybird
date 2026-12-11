@@ -32,6 +32,14 @@ impl ResolvedBlockSize {
     }
 }
 
+/// Whether a block size resolved for a quirks-mode body grows to fill the html element.
+/// https://quirks.spec.whatwg.org/#the-body-element-fills-the-html-element-quirk
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BodyFillsHtmlElementQuirk {
+    Apply,
+    Defer,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct OuterInlineContributions {
     pub(crate) min_content_inline_size: CssPixels,
@@ -2350,13 +2358,35 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         child_automatic_block_size: Option<CssPixels>,
         automatic_block_size_fallback: impl FnOnce() -> CssPixels,
     ) {
+        self.resolve_used_block_size_if_treated_as_auto_with_body_quirk(
+            sized_cells,
+            available_space,
+            constraints,
+            child_automatic_block_size,
+            automatic_block_size_fallback,
+            BodyFillsHtmlElementQuirk::Apply,
+        );
+    }
+
+    /// Like `resolve_used_block_size_if_treated_as_auto`, where `body_quirk` says whether a quirks-mode body grows to
+    /// fill the html element.
+    pub(crate) fn resolve_used_block_size_if_treated_as_auto_with_body_quirk(
+        &self,
+        sized_cells: SizedCells<'_>,
+        available_space: AvailableSpace,
+        constraints: ContainingBlockConstraints,
+        child_automatic_block_size: Option<CssPixels>,
+        automatic_block_size_fallback: impl FnOnce() -> CssPixels,
+        body_quirk: BodyFillsHtmlElementQuirk,
+    ) {
         let sized = sized_cells.sized_box();
-        if let Some(resolved) = self.used_block_size_if_treated_as_auto(
+        if let Some(resolved) = self.used_block_size_if_treated_as_auto_with_body_quirk(
             sized,
             available_space,
             constraints,
             child_automatic_block_size,
             automatic_block_size_fallback,
+            body_quirk,
         ) {
             sized_cells.cells.update_cells(|cells| resolved.apply_to_cells(cells));
         }
@@ -2391,6 +2421,25 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         constraints: ContainingBlockConstraints,
         child_automatic_block_size: Option<CssPixels>,
         automatic_block_size_fallback: impl FnOnce() -> CssPixels,
+    ) -> Option<ResolvedBlockSize> {
+        self.used_block_size_if_treated_as_auto_with_body_quirk(
+            sized,
+            available_space,
+            constraints,
+            child_automatic_block_size,
+            automatic_block_size_fallback,
+            BodyFillsHtmlElementQuirk::Apply,
+        )
+    }
+
+    fn used_block_size_if_treated_as_auto_with_body_quirk(
+        &self,
+        sized: SizedBox<'_>,
+        available_space: AvailableSpace,
+        constraints: ContainingBlockConstraints,
+        child_automatic_block_size: Option<CssPixels>,
+        automatic_block_size_fallback: impl FnOnce() -> CssPixels,
+        body_quirk: BodyFillsHtmlElementQuirk,
     ) -> Option<ResolvedBlockSize> {
         let node = sized.node;
         if !self.should_treat_block_size_as_auto(sized, available_space, constraints) {
@@ -2444,36 +2493,58 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             makes_block_size_definite = true;
         }
 
-        if facts.document_in_quirks_mode() && facts.is_html_body_element() && is_plain_auto(style.height()) {
-            // 3.7. The body element fills the html element quirk
-            // https://quirks.spec.whatwg.org/#the-body-element-fills-the-html-element-quirk
-            // FIXME: Handle vertical writing mode.
-
-            // The element body must additionally meet the following conditions:
-            // - The computed value of the 'position' property of element is neither 'absolute' nor 'fixed'.
-            // - The computed value of the 'float' property of element is 'none'.
-            // - Element is not an inline-level element.
-            // - Element is not a multi-column spanning element.
-            // NON-STANDARD: We don't check column-span since no browser actually excludes it.
-            if !facts.is_absolutely_positioned() && !facts.is_floating() && !facts.is_inline() {
-                // 1. Let margins be sum of the used values of the margin-left and margin-right properties of element
-                //    if element has a vertical writing mode, otherwise let margins be the sum of the used values of
-                //    the margin-top and margin-bottom properties of element.
-                let metrics = sized.metrics();
-                let margins = metrics.margin_top() + metrics.margin_bottom();
-                // 2. Let size be the size of element's parent element's content box in the block flow direction minus margins.
-                let size = constraints.block_basis() - margins;
-                // 3. Return the bigger value of size and the normal border box size the element would have
-                //    according to the CSS specification.
-                // NB: block_size is a content box size, so this takes the border and padding off size.
-                block_size = block_size.max(size - metrics.border_box_top(false) - metrics.border_box_bottom(false));
-            }
+        if body_quirk == BodyFillsHtmlElementQuirk::Apply {
+            block_size = self.block_size_grown_to_fill_html_element(sized, constraints, block_size);
         }
         Some(ResolvedBlockSize {
             content_block_size: block_size,
             makes_block_size_definite,
             follows_layout_input: false,
         })
+    }
+
+    /// Whether `node` is a body that fills the html element.
+    /// https://quirks.spec.whatwg.org/#the-body-element-fills-the-html-element-quirk
+    fn fills_html_element(&self, node: Node) -> bool {
+        let facts = self.facts(node);
+        // 3.7. The body element fills the html element quirk
+        // The element body must additionally meet the following conditions:
+        // - The computed value of the 'position' property of element is neither 'absolute' nor 'fixed'.
+        // - The computed value of the 'float' property of element is 'none'.
+        // - Element is not an inline-level element.
+        // - Element is not a multi-column spanning element.
+        // NON-STANDARD: We don't check column-span since no browser actually excludes it.
+        facts.document_in_quirks_mode()
+            && facts.is_html_body_element()
+            && is_plain_auto(self.style(node).height())
+            && !facts.is_absolutely_positioned()
+            && !facts.is_floating()
+            && !facts.is_inline()
+    }
+
+    /// `block_size`, a content block size of `sized`, grown to the size with which it fills the html element where it
+    /// is a body that the quirk applies to.
+    fn block_size_grown_to_fill_html_element(
+        &self,
+        sized: SizedBox<'_>,
+        constraints: ContainingBlockConstraints,
+        block_size: CssPixels,
+    ) -> CssPixels {
+        if !self.fills_html_element(sized.node) {
+            return block_size;
+        }
+        // FIXME: Handle vertical writing mode.
+        // 1. Let margins be sum of the used values of the margin-left and margin-right properties of element
+        //    if element has a vertical writing mode, otherwise let margins be the sum of the used values of
+        //    the margin-top and margin-bottom properties of element.
+        let metrics = sized.metrics();
+        let margins = metrics.margin_top() + metrics.margin_bottom();
+        // 2. Let size be the size of element's parent element's content box in the block flow direction minus margins.
+        let size = constraints.block_basis() - margins;
+        // 3. Return the bigger value of size and the normal border box size the element would have
+        //    according to the CSS specification.
+        // NB: Block sizes here are content box sizes, so this takes the border and padding off size.
+        block_size.max(size - metrics.border_box_top(false) - metrics.border_box_bottom(false))
     }
 
     pub(crate) fn resolve_box_model_metrics_against_inline_basis(
