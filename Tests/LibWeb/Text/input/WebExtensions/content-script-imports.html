@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // Content scripts resolve what they import against their own URL, and the modules run in the world of the content
+    // scripts, not in the page.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its page with an ID of its own.
+        const url = new URL(
+            await server.createEcho("GET", `/imports-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>",
+            })
+        );
+        url.hostname = "imports.contentscript.localhost";
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.script === "imports") resolve(event.data.lines);
+            })
+        );
+        const popup = window.open(url.href);
+        for (const line of await report) println(line);
+        popup.close();
+    });
+</script>

@@ -60,6 +60,10 @@
             "run_at": "document_start"
         },
         {
+            "matches": ["*://*.contentscript.localhost/*imports*"],
+            "js": ["content/imports.js"]
+        },
+        {
             "matches": ["*://*.contentscript.localhost/*early*"],
             "js": ["content/early.js"],
             "run_at": "document_start",
