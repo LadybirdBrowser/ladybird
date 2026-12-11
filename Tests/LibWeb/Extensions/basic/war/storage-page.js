@@ -41,12 +41,19 @@
         if (Object.keys(own(changes)).length > 0) report(`local.onChanged: ${JSON.stringify(own(changes))}`);
     });
 
-    report(`set: ${await describe(browser.storage.local.set(keys({ a: 1, b: { c: [true] }, u: undefined })))}`);
+    report(
+        `set: ${await describe(browser.storage.local.set(keys({ a: 1, b: { c: [true, undefined], u: undefined }, u: undefined })))}`
+    );
     report(`set without a change: ${await describe(browser.storage.local.set(keys({ a: 1 })))}`);
     report(`get(): ${await describeOwn(browser.storage.local.get())}`);
     report(`get("a"): ${await describeOwn(browser.storage.local.get(key("a")))}`);
     report(`get(["a", "x"]): ${await describeOwn(browser.storage.local.get([key("a"), key("x")]))}`);
     report(`get({ a: 5, x: 6 }): ${await describeOwn(browser.storage.local.get(keys({ a: 5, x: 6 })))}`);
+    report(
+        `get({ a: undefined, x: undefined, y: { u: undefined } }): ${await describeOwn(
+            browser.storage.local.get(keys({ a: undefined, x: undefined, y: { u: undefined } }))
+        )}`
+    );
     report(`getBytesInUse("a"): ${await describe(browser.storage.local.getBytesInUse(key("a")))}`);
     report(`remove("a"): ${await describe(browser.storage.local.remove(key("a")))}`);
     report(`get() after remove: ${await describeOwn(browser.storage.local.get(null))}`);
