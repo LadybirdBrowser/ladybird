@@ -19,6 +19,7 @@ use crate::webgl::host::{
 use crate::window_server::{VideoColorMetadata, VideoFrameAlpha, VideoFrameForWindowServer};
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, DisplayListCommandType};
+use libcompositing_rust::display_list::paint_source::{PaintSource, play_paint_source};
 use libcompositing_rust::display_list::storage::{
     ListChunk, PackedChunkSize, receive_packed_chunks_from_shared_memory,
 };
@@ -624,34 +625,16 @@ impl RasterHost {
         unsafe { (self.0.flush_surface)(Rc::as_ptr(surface)) };
     }
 
-    /// Paints into the surface through a painter, which `paint` drives.
+    /// Paints the source into the surface through a painter, which the host drives.
     pub fn paint(
         &self,
         context_id: CompositorContextId,
         surface: &Rc<PaintingSurface>,
         resources: PaintingResources,
         allows_lcd_text: bool,
-        gain_map_headroom: Option<f32>,
-        paint: impl FnOnce(&mut FfiRasterPainter),
+        source: &PaintSource<'_>,
     ) {
-        let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
-        // SAFETY: The host outlives this, the surface is live, and the host writes the painter.
-        let mut painter = unsafe {
-            (self.0.begin_painting)(
-                self.host(),
-                context_id.0,
-                Rc::as_ptr(surface),
-                &surface.target_state(),
-                resources,
-                allows_lcd_text,
-                gain_map_headroom.unwrap_or(1.0),
-                painter.as_mut_ptr(),
-            );
-            painter.assume_init()
-        };
-        paint(&mut painter);
-        // SAFETY: The host outlives this, and the painting began above.
-        unsafe { (self.0.end_painting)(self.host()) };
+        paint_through_host(&self.0, context_id.0, surface, resources, allows_lcd_text, source);
     }
 
     pub fn create_store(&self, context_id: CompositorContextId, kind: StoreKind, size: IntSize) -> Option<NewStore> {
@@ -1064,6 +1047,34 @@ impl RasterHost {
         // SAFETY: The host outlives this, and reads the IDs during the call.
         unsafe { (self.0.flush_canvas_2d_contexts)(self.host(), client, ak::Span::new(canvas_ids)) };
     }
+}
+
+fn paint_through_host(
+    host: &FfiRasterHost,
+    context_id: u64,
+    surface: &Rc<PaintingSurface>,
+    resources: PaintingResources,
+    allows_lcd_text: bool,
+    source: &PaintSource<'_>,
+) {
+    let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
+    // SAFETY: The host outlives this, the surface is live, and the host writes the painter.
+    let mut painter = unsafe {
+        (host.begin_painting)(
+            host.host,
+            context_id,
+            Rc::as_ptr(surface),
+            &surface.target_state(),
+            resources,
+            allows_lcd_text,
+            source.gain_map_headroom().unwrap_or(1.0),
+            painter.as_mut_ptr(),
+        );
+        painter.assume_init()
+    };
+    play_paint_source(source, painter.start, &mut painter);
+    // SAFETY: The host outlives this, and the painting began above.
+    unsafe { (host.end_painting)(host.host) };
 }
 
 impl WebGLHost for RasterHost {

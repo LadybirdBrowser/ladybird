@@ -13,9 +13,7 @@ use libcompositing_rust::display_list::commands::{
     FillPath, FillRect, FontResourceId, OptionalFloatRect, PathPaintKind, PathShape, ReplayLayer, StrokePath,
 };
 use libcompositing_rust::display_list::ffi_bytes::FfiBytes;
-use libcompositing_rust::display_list::replay::{
-    RecordsContext, ReplayCanvas, ReplayFrame, ReplayPainter, replay_records,
-};
+use libcompositing_rust::display_list::paint_source::{OverlayPart, PaintSource};
 pub use libcompositing_rust::ipc_types::{
     Compositing_CompositorLayersOverlayState as CompositorLayersOverlayState,
     Compositing_PausedDebuggerOverlayAction as PausedDebuggerOverlayAction,
@@ -272,17 +270,13 @@ impl OverlayRecords {
         Self(AlignedRecords::new(&builder.finish().bytes))
     }
 
-    pub fn paint(&self, canvas: &mut ReplayCanvas<'_, impl ReplayPainter>) {
-        replay_overlay_records(&self.0, canvas);
+    pub fn with_paint_source(&self, paint: impl FnOnce(&PaintSource<'_>)) {
+        let parts = [OverlayPart {
+            records: self.0.as_bytes(),
+            layer: None,
+        }];
+        OVERLAY_TREE.with(|tree| paint(&PaintSource::Overlay { tree, parts: &parts }));
     }
-}
-
-fn replay_overlay_records(records: &AlignedRecords, canvas: &mut ReplayCanvas<'_, impl ReplayPainter>) {
-    OVERLAY_TREE.with(|tree| {
-        let frame = ReplayFrame::unscrolled(0);
-        let context = RecordsContext { tree, frame: &frame };
-        replay_records(records.as_bytes(), &context, canvas);
-    });
 }
 
 impl OverlayPicture {
@@ -328,11 +322,13 @@ impl OverlayPicture {
         }
     }
 
-    /// Paints the overlays over a frame.
-    pub fn paint(&self, canvas: &mut ReplayCanvas<'_, impl ReplayPainter>) {
-        replay_overlay_records(&self.ui_overlay_records, canvas);
+    pub fn with_paint_source(&self, paint: impl FnOnce(&PaintSource<'_>)) {
+        let mut parts = vec![OverlayPart {
+            records: self.ui_overlay_records.as_bytes(),
+            layer: None,
+        }];
         if let Some(controls) = &self.picture_in_picture_controls {
-            canvas.push_layer(&ReplayLayer {
+            let layer = ReplayLayer {
                 can_draw_directly_for_lcd_text: false,
                 opacity: controls.opacity,
                 blend_mode: CompositingAndBlendingOperator::Normal,
@@ -346,10 +342,13 @@ impl OverlayPicture {
                 backdrop_blur_edge: OptionalFloatRect::none(),
                 filter_cache_key: 0,
                 content_bounds: OptionalFloatRect::from(Some(controls.bounds.to_float())),
+            };
+            parts.push(OverlayPart {
+                records: controls.records.as_bytes(),
+                layer: Some(layer),
             });
-            replay_overlay_records(&controls.records, canvas);
-            canvas.pop();
         }
+        OVERLAY_TREE.with(|tree| paint(&PaintSource::Overlay { tree, parts: &parts }));
     }
 }
 

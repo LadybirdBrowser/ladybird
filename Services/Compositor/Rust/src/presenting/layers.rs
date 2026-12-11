@@ -44,6 +44,7 @@ use libcompositing_rust::display_list::layers::{
     VisualContextNodeNamer, WhatWindowServerShowsOfFrame, WhyFrameHoldsLayer, WhyListIsOneLayer,
     WindowServerCompositing, WindowServerPlacementsOfEffects, WindowServerPlacementsOfMedia,
 };
+use libcompositing_rust::display_list::paint_source::CompositeSteps;
 use libcompositing_rust::display_list::placement::{
     RasterSpaceGeometry, RasterSpaceGeometrySnapshot, RasterSpaces, WhatEverySpaceOfTreeShares, raster_scroll_offsets,
 };
@@ -2317,7 +2318,9 @@ impl ContextPresenting {
                 (CompositedInto::SurfaceOfFrame, None)
             }
         };
-        composite_inside_effects_of_frame(env, surface, frame, composited_into, |compositing_session| {
+        let mut steps = CompositeSteps::default();
+        {
+            let compositing_session = &mut steps;
             visit_compositing_tree(
                 stack,
                 outermost_group,
@@ -2380,6 +2383,7 @@ impl ContextPresenting {
                         match draw {
                             TileDraw::TileSurface {
                                 surface,
+                                every_pixel_is_opaque,
                                 rect_in_layer_space,
                                 rect_in_surface,
                                 ..
@@ -2389,6 +2393,7 @@ impl ContextPresenting {
                                 rect_in_layer_space.translated(layer_to_frame_offset.x, layer_to_frame_offset.y),
                                 clips_of_layer,
                                 layer_to_frame_transform,
+                                every_pixel_is_opaque,
                             ),
                             TileDraw::FillOfJoinedOneColorTiles {
                                 rect_in_layer_space,
@@ -2406,7 +2411,8 @@ impl ContextPresenting {
                     }
                 },
             );
-        });
+        }
+        composite_inside_effects_of_frame(env, surface, frame, composited_into, &steps);
     }
 }
 

@@ -80,6 +80,7 @@ pub struct SurfaceDraw {
     pub source_rect: IntRect,
     pub target_rect: IntRect,
     pub filtered: bool,
+    pub opaque: bool,
 }
 
 /// A group of records that is composited as one: inside `clip_rect`, with the opacity, the blend mode and the filter.

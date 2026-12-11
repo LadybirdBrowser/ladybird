@@ -19,6 +19,7 @@ use crate::display_list::effect_geometry::{
     nearest_effects_at_or_above_where,
 };
 use crate::display_list::nested_records::{holds_nested_records, span_bytes};
+use crate::display_list::paint_source::{CompositeStep, CompositeSteps};
 use crate::display_list::placement::{CompositeClipPath, enclosing_int_rect_within_extent_limit, is_finite_rect};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
@@ -2235,7 +2236,7 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
 /// The compositing of rasters of a frame inside the effects the compositor applies to them as it composites them,
 /// which it enters and leaves through the same context switches a replay of the list makes, so that every effect
 /// composites as a replay of the list composites it.
-pub struct CompositingInsideEffects<'d, 'a, Painter: ReplayPainter + ?Sized> {
+struct CompositingInsideEffects<'d, 'a, Painter: ReplayPainter + ?Sized> {
     driver: &'d mut ReplayDriver<'a, Painter>,
     canvas_matrix_of_raster_pixels: FloatMatrix4x4,
     canvas_stack_lengths_inside_entered_effects: Vec<usize>,
@@ -2243,7 +2244,7 @@ pub struct CompositingInsideEffects<'d, 'a, Painter: ReplayPainter + ?Sized> {
 
 impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> {
     /// Enters `effect` from the innermost effect entered so far, which is one of the effects around it.
-    pub fn enter_effect(&mut self, effect: EffectNodeIndex) {
+    fn enter_effect(&mut self, effect: EffectNodeIndex) {
         let node = &self.driver.geometry.tree.effect_nodes[effect.0 as usize];
         let context = ContextRef {
             spatial: node.spatial,
@@ -2256,7 +2257,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
     }
 
     /// Leaves the innermost effect entered, which composites what was drawn inside it.
-    pub fn leave_effect(&mut self) {
+    fn leave_effect(&mut self) {
         self.canvas_stack_lengths_inside_entered_effects.pop();
         self.return_to_innermost_entered_effect();
     }
@@ -2273,13 +2274,14 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
 
     /// Draws the pixels of `source_rect` of a raster over `target_rect` of the surface, within `clips` of the surface,
     /// inside the innermost effect entered.
-    pub fn draw_raster(
+    fn draw_raster(
         &mut self,
         surface: *mut std::ffi::c_void,
         source_rect: IntRect,
         target_rect: IntRect,
         clips: CompositeClipsOfRaster<'_>,
         target_to_surface: Option<AffineTransform>,
+        opaque: bool,
     ) {
         let filtered = target_to_surface.is_some()
             || !matrix_translates_by_whole_device_pixels(&self.canvas_matrix_of_raster_pixels);
@@ -2289,13 +2291,14 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
                 source_rect,
                 target_rect,
                 filtered,
+                opaque,
             });
         });
     }
 
     /// Fills `rect` of the surface with `color` over what is below, within `clips` of the surface, inside the
     /// innermost effect entered, as a raster all of that color would draw.
-    pub fn fill_rect(
+    fn fill_rect(
         &mut self,
         rect: IntRect,
         color: Color,
@@ -2374,7 +2377,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
     }
 
     /// Replays the records within `span` inside the innermost effect entered, which they are recorded within.
-    pub fn replay_records(&mut self, span: ListSpan) {
+    fn replay_records(&mut self, span: ListSpan) {
         self.return_to_innermost_entered_effect();
         self.driver.execute_record_span(span);
     }
@@ -2406,9 +2409,21 @@ pub enum CompositedInto {
     },
 }
 
-/// Composites rasters of the frame into the painter's surface, which is what `composited_into` says, through
-/// `composite`, which draws them at the matrix of `start` and enters effects as a replay of the list under that matrix
-/// would, outside the root isolation layer, which the surface stands for.
+impl CompositedInto {
+    /// The effect that compositing into the surface leaves out, and where the frame is, where the surface is not the
+    /// surface of the frame.
+    pub(crate) fn effect_and_frame_rect(self) -> (Option<EffectNodeIndex>, Option<FloatRect>) {
+        match self {
+            CompositedInto::SurfaceOfFrame => (None, None),
+            CompositedInto::SurfaceOfPrecompositedEffect {
+                effect_composited_around_surface,
+                frame_rect,
+            } => (effect_composited_around_surface, Some(frame_rect)),
+        }
+    }
+}
+
+/// Composites outside the root isolation layer, which the destination surface stands for.
 #[allow(clippy::too_many_arguments)]
 pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
     tree: &VisualContextTree,
@@ -2418,16 +2433,10 @@ pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
     composited_into: CompositedInto,
     start: CanvasAtStart,
     painter: &mut Painter,
-    composite: impl FnOnce(&mut CompositingInsideEffects<'_, '_, Painter>),
+    steps: &CompositeSteps,
 ) {
     let canvas_matrix_of_raster_pixels = start.matrix;
-    let (composited_effect, frame_edge_backdrop_blurs_mirror_at) = match composited_into {
-        CompositedInto::SurfaceOfFrame => (None, None),
-        CompositedInto::SurfaceOfPrecompositedEffect {
-            effect_composited_around_surface,
-            frame_rect,
-        } => (effect_composited_around_surface, Some(frame_rect)),
-    };
+    let (composited_effect, frame_edge_backdrop_blurs_mirror_at) = composited_into.effect_and_frame_rect();
     let mut driver = ReplayDriver::new(
         tree,
         display_list,
@@ -2447,7 +2456,34 @@ pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
         canvas_matrix_of_raster_pixels,
         canvas_stack_lengths_inside_entered_effects: Vec::new(),
     };
-    composite(&mut compositing);
+    for step in &steps.steps {
+        match *step {
+            CompositeStep::EnterEffect(effect) => compositing.enter_effect(effect),
+            CompositeStep::LeaveEffect => compositing.leave_effect(),
+            CompositeStep::DrawRaster {
+                surface,
+                source_rect,
+                target_rect,
+                clips,
+                target_to_surface,
+                opaque,
+            } => compositing.draw_raster(
+                surface,
+                source_rect,
+                target_rect,
+                steps.clips_of(&clips),
+                target_to_surface,
+                opaque,
+            ),
+            CompositeStep::FillRect {
+                rect,
+                color,
+                clips,
+                rect_to_surface,
+            } => compositing.fill_rect(rect, color, steps.clips_of(&clips), rect_to_surface),
+            CompositeStep::ReplayRecords(span) => compositing.replay_records(span),
+        }
+    }
     driver.restore_canvas_stack_to_length(0);
     driver.canvas.set_matrix(&canvas_matrix_of_raster_pixels, None);
     driver.return_scratch_storage();
@@ -2828,6 +2864,43 @@ mod tests {
         );
     }
 
+    fn offscreens_and_clips_of_data(
+        tree: &VisualContextTree,
+        runs: &[DisplayListCommandRun],
+        painter: &RecordingPainter,
+    ) -> (Vec<(Option<f32>, u32)>, Vec<String>) {
+        use crate::display_list::paint_data::{ClipShape, OffscreenKind, build_paint_data};
+        use crate::display_list::paint_source::PaintSource;
+        let list = list_of_runs(runs);
+        let source = PaintSource::List {
+            tree,
+            display_list: &list,
+            root_group_color: Color::TRANSPARENT,
+            frame: ReplayFrame::unscrolled(0),
+            selection: ReplaySelection::default(),
+        };
+        let data = build_paint_data(&source, painter.start());
+        let offscreens = data
+            .offscreens
+            .iter()
+            .map(|offscreen| match offscreen.kind {
+                OffscreenKind::Layer(layer) => (Some(layer.opacity), offscreen.clip),
+                _ => (None, offscreen.clip),
+            })
+            .collect();
+        let clips = data
+            .clips
+            .iter()
+            .map(|clip| match clip.shape {
+                ClipShape::Nothing => "nothing".to_string(),
+                ClipShape::Rect(rect) => format!("rect {:?} in {}", rect.rect, clip.parent),
+                ClipShape::Polygon { count, .. } => format!("polygon of {count} in {}", clip.parent),
+                _ => "path".to_string(),
+            })
+            .collect();
+        (offscreens, clips)
+    }
+
     fn replay_selection(
         tree: &VisualContextTree,
         runs: &mut [DisplayListCommandRun],
@@ -3193,6 +3266,12 @@ mod tests {
                 PainterEvent::SetMatrix(base),
             ]
         );
+        let (offscreens, clips) = offscreens_and_clips_of_data(&tree, &runs, &painter);
+        assert_eq!(offscreens, vec![(Some(0.25), 1)]);
+        assert_eq!(
+            clips[1],
+            format!("rect {:?} in 0", FloatRect::new(0.0, 0.0, 50.0, 50.0))
+        );
     }
 
     #[test]
@@ -3407,6 +3486,8 @@ mod tests {
                 PainterEvent::SetMatrix(base),
             ]
         );
+        let (offscreens, _) = offscreens_and_clips_of_data(&tree, &runs, &painter);
+        assert_eq!(offscreens, vec![(Some(0.5), 0)]);
     }
 
     #[test]
@@ -3636,6 +3717,9 @@ mod tests {
 
         let runs = [run_in(box_with_blurred_backdrop)];
         let mut painter = RecordingPainter::new();
+        let mut steps = CompositeSteps::default();
+        steps.enter_effect(mask_drawing_backdrop);
+        steps.leave_effect();
         composite_inside_effects(
             &tree,
             &list_of_runs(&runs),
@@ -3644,10 +3728,7 @@ mod tests {
             CompositedInto::SurfaceOfFrame,
             painter.start(),
             &mut painter,
-            |compositing| {
-                compositing.enter_effect(mask_drawing_backdrop);
-                compositing.leave_effect();
-            },
+            &steps,
         );
         assert_eq!(painter.masks_drawing_backdrop, vec![true]);
     }
@@ -3939,6 +4020,9 @@ mod tests {
         assert_eq!(pops, plane_clip_pushes);
         assert!(executed_runs >= runs.len());
         assert_eq!(painter.events.last(), Some(&PainterEvent::SetMatrix(base)));
+        let (_, clips) = offscreens_and_clips_of_data(&tree, &runs, &painter);
+        let polygons = clips.iter().filter(|clip| clip.starts_with("polygon")).count();
+        assert_eq!(polygons, plane_clip_pushes);
     }
 
     #[test]
