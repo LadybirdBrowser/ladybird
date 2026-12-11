@@ -10,9 +10,6 @@ test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service
         "LADYBIRD_LINKS_AK=1")
 # The unit tests call into the C++ decoders, and so link what the executable does.
 add_dependencies(mediaserver_service-test LibCore LibIPC LibMediaCodecs)
-if (TARGET LibMediaTestSupport)
-    add_dependencies(mediaserver_service-test LibMediaTestSupport)
-endif()
 if (TARGET LibAudioTestSupport)
     add_dependencies(mediaserver_service-test LibAudioTestSupport)
 endif()
