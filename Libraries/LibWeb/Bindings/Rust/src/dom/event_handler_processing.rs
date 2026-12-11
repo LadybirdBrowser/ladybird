@@ -15,6 +15,7 @@ use libjs_rust::api::{
     Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr,
     Value, Vm, wrappable_of,
 };
+use libweb_rust::dom::bindings::{self as dom_bindings, EventState};
 use libweb_rust::dom::event::EventCell;
 use libweb_rust::dom::event_handlers;
 
@@ -40,8 +41,12 @@ unsafe extern "C" {
         before_unload_event: *mut *const InterfaceCell,
         is_beforeunload: *mut bool,
     ) -> *mut c_void;
+}
 
-    fn web_bindings_event_set_canceled(event: *mut c_void);
+/// Sets the canceled flag of `event`, https://dom.spec.whatwg.org/#canceled-flag
+fn set_canceled_flag(event: NonNull<c_void>) {
+    // SAFETY: The event is live, and the bindings run on the main thread.
+    unsafe { dom_bindings::set_event_state(event.cast::<EventCell>().as_ref(), EventState::Canceled) };
 }
 
 /// The steps of the callback of the listener that activating an event handler adds: the event handler processing
@@ -167,8 +172,7 @@ fn process_event_handler_for_event(
         //        If return value is not null, then:
         if !return_value.is_nullish() {
             // 1. Set event's canceled flag.
-            // SAFETY: The event is live.
-            unsafe { web_bindings_event_set_canceled(event.as_ptr()) };
+            set_canceled_flag(event);
 
             // 2. If event's returnValue attribute's value is the empty string, then set event's returnValue
             //    attribute's value to return value.
@@ -184,8 +188,7 @@ fn process_event_handler_for_event(
         // NB: the return type of EventHandler is `any`, so no coercion happens, meaning we have to check if it's a
         //     boolean first.
         if return_value.is_boolean() && return_value.as_bool() {
-            // SAFETY: The event is live.
-            unsafe { web_bindings_event_set_canceled(event.as_ptr()) };
+            set_canceled_flag(event);
         }
     } else {
         // -> Otherwise
@@ -196,8 +199,7 @@ fn process_event_handler_for_event(
         //       BeforeUnloadEvent object, then return value will never be false, since in such cases return value will
         //       have been coerced into either null or a DOMString.
         if return_value.is_boolean() && !return_value.as_bool() && !is_beforeunload {
-            // SAFETY: The event is live.
-            unsafe { web_bindings_event_set_canceled(event.as_ptr()) };
+            set_canceled_flag(event);
         }
     }
 

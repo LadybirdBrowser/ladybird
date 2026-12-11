@@ -13,6 +13,8 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use ak::Utf16FlyString;
+
 use super::adopt::adopt;
 use super::attr::AttrCore;
 use super::attr::GetOrRemove;
@@ -308,6 +310,172 @@ pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
         EventBoolean::IsTrusted => core.is_trusted(),
         EventBoolean::Dispatch => core.dispatch(),
     }
+}
+
+/// https://dom.spec.whatwg.org/#dom-event-type
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_type(this: &EventCell) -> Utf16FlyString {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    // SAFETY: The event holds a reference to its type, which this takes one of its own of.
+    unsafe { Utf16FlyString::from_raw_borrowed(event.type_raw()) }
+}
+
+/// https://dom.spec.whatwg.org/#dom-event-timestamp
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_time_stamp(this: &EventCell) -> f64 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    unsafe { EventRef::from_cell(this, &main_thread) }.time_stamp()
+}
+
+/// The steps of an event that its methods and attribute setters run.
+#[derive(Clone, Copy)]
+pub enum EventSteps {
+    /// https://dom.spec.whatwg.org/#dom-event-stoppropagation
+    StopPropagation,
+    /// https://dom.spec.whatwg.org/#dom-event-stopimmediatepropagation
+    StopImmediatePropagation,
+    /// https://dom.spec.whatwg.org/#dom-event-preventdefault
+    PreventDefault,
+    /// https://dom.spec.whatwg.org/#dom-event-cancelbubble
+    SetCancelBubble(bool),
+    /// https://dom.spec.whatwg.org/#dom-event-returnvalue
+    SetReturnValue(bool),
+}
+
+/// Runs the steps `which` of `this`, an event.
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn run_event_steps(this: &EventCell, which: EventSteps) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let core = event.core();
+    match which {
+        // The stopPropagation() method steps are to set this's stop propagation flag.
+        EventSteps::StopPropagation => core.set_stop_propagation(),
+        // The stopImmediatePropagation() method steps are to set this's stop propagation flag and this's stop immediate
+        // propagation flag.
+        EventSteps::StopImmediatePropagation => {
+            core.set_stop_propagation();
+            core.set_stop_immediate_propagation();
+        }
+        // The preventDefault() method steps are to set the canceled flag with this.
+        EventSteps::PreventDefault => core.set_the_canceled_flag(),
+        // The cancelBubble setter steps are to set this's stop propagation flag if the given value is true; otherwise
+        // do nothing.
+        EventSteps::SetCancelBubble(value) => {
+            if value {
+                core.set_stop_propagation();
+            }
+        }
+        // The returnValue setter steps are to set the canceled flag with this if the given value is false; otherwise do
+        // nothing.
+        EventSteps::SetReturnValue(value) => {
+            if !value {
+                core.set_the_canceled_flag();
+            }
+        }
+    }
+}
+
+/// A flag or attribute of an event that the bindings set, see set_event_state().
+#[derive(Clone, Copy)]
+pub enum EventState {
+    /// Initializes the event's isTrusted attribute to the value.
+    /// https://dom.spec.whatwg.org/#dom-event-istrusted
+    IsTrusted(bool),
+    /// Sets the event's canceled flag, whatever its cancelable attribute and in passive listener flag.
+    /// https://dom.spec.whatwg.org/#canceled-flag
+    Canceled,
+    /// Makes the event one that is dispatched only to the listeners of one wrapper world.
+    ForOneWorld,
+}
+
+/// Sets the state `which` of `this`, an event.
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_event_state(this: &EventCell, which: EventState) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let core = event.core();
+    match which {
+        EventState::IsTrusted(is_trusted) => core.set_is_trusted(is_trusted),
+        EventState::Canceled => core.set_canceled(),
+        EventState::ForOneWorld => core.set_for_one_world(),
+    }
+}
+
+/// Sets the target of `this`, an event, to `target`.
+/// https://dom.spec.whatwg.org/#event-target
+///
+/// # Safety
+///
+/// The event, and the target if given, must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_event_target(this: &EventCell, target: Option<&EventTargetCell>) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    // SAFETY: The target is live.
+    let target = target.map(|target| unsafe { EventTargetRef::from_cell(target, &main_thread) });
+    event.core().set_target(target);
+}
+
+/// The relatedTarget of `this`, an event, unretargeted.
+/// https://dom.spec.whatwg.org/#event-relatedtarget
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_related_target(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    // SAFETY: The event is live, and keeps its related target alive.
+    let related_target = unsafe { event.core().related_target() }?;
+    NonNull::new(related_target.as_ptr().cast_mut())
+}
+
+/// Sets the relatedTarget of `this`, an event, to `related_target`.
+/// https://dom.spec.whatwg.org/#event-relatedtarget
+///
+/// # Safety
+///
+/// The event, and the related target if given, must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_event_related_target(this: &EventCell, related_target: Option<&EventTargetCell>) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    // SAFETY: The related target is live.
+    let related_target = related_target.map(|target| unsafe { EventTargetRef::from_cell(target, &main_thread) });
+    event.core().set_related_target(related_target);
 }
 
 /// Why dispatchEvent() threw an "InvalidStateError" DOMException.

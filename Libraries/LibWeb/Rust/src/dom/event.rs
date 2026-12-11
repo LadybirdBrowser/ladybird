@@ -28,6 +28,8 @@ pub const EVENT_CORE_OFFSET: usize = 32;
 /// Where DOM::Event keeps the AK::Utf16FlyString of its type attribute value, in bytes from the start of the event's cell,
 /// which Event.cpp asserts.
 pub const EVENT_TYPE_OFFSET: usize = 24;
+/// Where DOM::Event keeps its time stamp, an f64, in bytes from the start of the event's cell, which Event.cpp asserts.
+pub const EVENT_TIME_STAMP_OFFSET: usize = 112;
 /// Where DOM::Event keeps the GC::Member that names its target, in bytes from the start of the event's cell.
 pub const EVENT_TARGET_MEMBER_OFFSET: usize = EVENT_CORE_OFFSET + offset_of!(EventCore, target);
 
@@ -459,6 +461,36 @@ impl EventCore {
         self.dispatch.set(dispatch);
     }
 
+    /// https://dom.spec.whatwg.org/#set-the-canceled-flag
+    #[inline(always)]
+    pub(super) fn set_the_canceled_flag(&self) {
+        // To set the canceled flag, given an event event, if event's cancelable attribute value is true and event's in
+        // passive listener flag is unset, then set event's canceled flag, and do nothing otherwise.
+        if self.cancelable.get() && !self.in_passive_listener.get() {
+            self.canceled.set(true);
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn set_canceled(&self) {
+        self.canceled.set(true);
+    }
+
+    #[inline(always)]
+    pub(super) fn set_stop_propagation(&self) {
+        self.stop_propagation.set(true);
+    }
+
+    #[inline(always)]
+    pub(super) fn set_stop_immediate_propagation(&self) {
+        self.stop_immediate_propagation.set(true);
+    }
+
+    #[inline(always)]
+    pub(super) fn set_for_one_world(&self) {
+        self.is_for_one_world.set(true);
+    }
+
     #[inline(always)]
     pub(super) fn unset_propagation_flags(&self) {
         self.stop_propagation.set(false);
@@ -518,6 +550,21 @@ impl EventRef {
         // SAFETY: Every event keeps its type EVENT_TYPE_OFFSET bytes into its cell, which Event.cpp asserts, and the
         //         event is alive for as long as the reference is held.
         unsafe { *self.cell.as_ptr().cast::<u8>().add(EVENT_TYPE_OFFSET).cast::<usize>() }
+    }
+
+    /// https://dom.spec.whatwg.org/#dom-event-timestamp
+    #[inline(always)]
+    pub(crate) fn time_stamp(self) -> f64 {
+        // SAFETY: Every event keeps its time stamp EVENT_TIME_STAMP_OFFSET bytes into its cell, which Event.cpp asserts,
+        //         and the event is alive for as long as the reference is held.
+        unsafe {
+            *self
+                .cell
+                .as_ptr()
+                .cast::<u8>()
+                .add(EVENT_TIME_STAMP_OFFSET)
+                .cast::<f64>()
+        }
     }
 
     /// The event's core, read for as long as the reference is borrowed, during which nothing may call into C++.

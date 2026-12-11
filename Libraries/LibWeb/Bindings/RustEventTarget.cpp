@@ -178,21 +178,8 @@ RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool 
 void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
 void web_bindings_ui_event_set_view(RustUIEvent*, HTML::WindowProxy* view);
 void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, HTML::WindowProxy* view, i32 detail);
-void web_bindings_event_set_target(DOM::Event*, DOM::EventTarget* target);
-DOM::EventTarget* web_bindings_event_related_target(DOM::Event*);
-void web_bindings_event_set_related_target(DOM::Event*, Wrappable* related_target);
-void web_bindings_event_set_is_trusted(DOM::Event*, bool is_trusted);
-void web_bindings_event_set_for_one_world(DOM::Event*);
-void web_bindings_event_stop_immediate_propagation(DOM::Event*);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget*, DOM::Event*);
-bool web_bindings_event_canceled(DOM::Event*);
-void web_bindings_event_set_canceled(DOM::Event*);
-bool web_bindings_event_dispatched(DOM::Event*);
-FlatPtr web_bindings_event_type(DOM::Event const*);
-bool web_bindings_event_is_trusted(DOM::Event const*);
-double web_bindings_event_time_stamp(DOM::Event const*);
-bool web_bindings_event_cancelable(DOM::Event const*);
 void web_bindings_initialize_event(RustEvent*, FlatPtr type, bool bubbles, bool cancelable);
 DOM::EventTarget* web_bindings_event_retarget_against_current_target(DOM::Event*, DOM::EventTarget* object);
 }
@@ -278,36 +265,6 @@ void web_bindings_ui_event_set_view_and_detail(RustUIEvent* event, HTML::WindowP
     event->set_detail(detail);
 }
 
-void web_bindings_event_set_target(DOM::Event* event, DOM::EventTarget* target)
-{
-    event->set_target(target);
-}
-
-DOM::EventTarget* web_bindings_event_related_target(DOM::Event* event)
-{
-    return event->related_target().ptr();
-}
-
-void web_bindings_event_set_related_target(DOM::Event* event, Wrappable* related_target)
-{
-    event->set_related_target(related_target ? as_if<DOM::EventTarget>(*related_target) : nullptr);
-}
-
-void web_bindings_event_set_is_trusted(DOM::Event* event, bool is_trusted)
-{
-    event->set_is_trusted(is_trusted);
-}
-
-void web_bindings_event_set_for_one_world(DOM::Event* event)
-{
-    event->set_for_one_world();
-}
-
-void web_bindings_event_stop_immediate_propagation(DOM::Event* event)
-{
-    event->stop_immediate_propagation();
-}
-
 bool web_bindings_dispatch_event(DOM::EventTarget* target, DOM::Event* event)
 {
     return target->dispatch_event(*event);
@@ -318,41 +275,6 @@ bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM
     bool legacy_output_did_listeners_throw_flag = false;
     DOM::EventDispatcher::dispatch(*target, *event, false, legacy_output_did_listeners_throw_flag);
     return legacy_output_did_listeners_throw_flag;
-}
-
-bool web_bindings_event_canceled(DOM::Event* event)
-{
-    return event->cancelled();
-}
-
-void web_bindings_event_set_canceled(DOM::Event* event)
-{
-    event->set_cancelled(true);
-}
-
-bool web_bindings_event_dispatched(DOM::Event* event)
-{
-    return event->dispatched();
-}
-
-FlatPtr web_bindings_event_type(DOM::Event const* event)
-{
-    return event->type().raw_identity();
-}
-
-bool web_bindings_event_is_trusted(DOM::Event const* event)
-{
-    return event->is_trusted();
-}
-
-double web_bindings_event_time_stamp(DOM::Event const* event)
-{
-    return event->time_stamp();
-}
-
-bool web_bindings_event_cancelable(DOM::Event const* event)
-{
-    return event->cancelable();
 }
 
 void web_bindings_initialize_event(RustEvent* event, FlatPtr type, bool bubbles, bool cancelable)
