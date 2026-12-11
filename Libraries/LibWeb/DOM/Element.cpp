@@ -27,7 +27,6 @@
 #include <LibURL/Parser.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/CSS.h>
-#include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/Bindings/Window.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -5235,37 +5234,6 @@ WebIDL::ExceptionOr<Utf16String> Element::get_html(HTMLSerializationOptions cons
         options.shadow_roots);
 }
 
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtml
-WebIDL::ExceptionOr<void> Element::set_html(Utf16String const& html, Bindings::SetHTMLOptions const& options)
-{
-    // 1. Let target be the target for HTML insertion given this.
-    auto target = HTML::target_for_html_insertion(*this);
-
-    // 2. Filter and set HTML given target, html, options, and Safe.
-    return HTML::filter_and_set_html(target, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-appendhtml
-WebIDL::ExceptionOr<void> Element::append_html(Utf16String const& html, Bindings::SetHTMLOptions const& options)
-{
-    // 1. Let target be the target for HTML insertion given this.
-    auto target = HTML::target_for_html_insertion(*this);
-
-    // 2. Filter and pre-insert HTML given target, null, html, options, and Safe.
-    return HTML::filter_and_pre_insert_html(target, nullptr, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-prependhtml
-WebIDL::ExceptionOr<void> Element::prepend_html(Utf16String const& html, Bindings::SetHTMLOptions const& options)
-{
-    // 1. Let target be the target for HTML insertion given this.
-    auto target = HTML::target_for_html_insertion(*this);
-
-    // 2. Filter and pre-insert HTML given target, target's first child, html, options, and Safe.
-    auto first_child = target.visit([](auto node) { return GC::Ptr<Node> { node->first_child() }; });
-    return HTML::filter_and_pre_insert_html(target, first_child, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#advisory-information
 Utf16String Element::advisory_information() const
 {
@@ -5843,61 +5811,6 @@ WebIDL::ExceptionOr<void> set_outer_html(DOM::Element& element, TrustedTypes::Tr
     auto const [compliant_string, trusted_options] = TRY(HTML::get_trusted_type_compliant_input_for_legacy_sink(element, value, TrustedTypes::InjectionSink::Element_outerHTML));
 
     return element.set_outer_html(compliant_string.to_utf8_but_should_be_ported_to_utf16(), trusted_options);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
-WebIDL::ExceptionOr<void> set_html_unsafe(DOM::Element& element, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    //    with this's relevant global object, html, options, and "Element setHTMLUnsafe".
-    auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_settings_object(element),
-        html,
-        options,
-        TrustedTypes::InjectionSink::Element_setHTMLUnsafe));
-
-    // 2. Let target be the target for HTML insertion given this.
-    auto target = HTML::target_for_html_insertion(element);
-
-    // 3. Filter and set HTML given target, compliantHTML, compliantOptions, and Unsafe.
-    return HTML::filter_and_set_html(target, compliant_html.utf16_view(), HTML::to_sanitizer_options(compliant_options), HTML::FragmentParserMode::Unsafe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-appendhtmlunsafe
-WebIDL::ExceptionOr<void> append_html_unsafe(DOM::Element& element, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    //    with this's relevant global object, html, options, and "Element appendHTMLUnsafe".
-    auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_settings_object(element),
-        html,
-        options,
-        TrustedTypes::InjectionSink::Element_appendHTMLUnsafe));
-
-    // 2. Let target be the target for HTML insertion given this.
-    auto target = HTML::target_for_html_insertion(element);
-
-    // 3. Filter and pre-insert HTML given target, null, compliantHTML, compliantOptions, and Unsafe.
-    return HTML::filter_and_pre_insert_html(target, nullptr, compliant_html.utf16_view(), HTML::to_sanitizer_options(compliant_options), HTML::FragmentParserMode::Unsafe);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-prependhtmlunsafe
-WebIDL::ExceptionOr<void> prepend_html_unsafe(DOM::Element& element, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    //    with this's relevant global object, html, options, and "Element prependHTMLUnsafe".
-    auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_settings_object(element),
-        html,
-        options,
-        TrustedTypes::InjectionSink::Element_prependHTMLUnsafe));
-
-    // 2. Let target be the target for HTML insertion given this.
-    auto target = HTML::target_for_html_insertion(element);
-
-    // 3. Filter and pre-insert HTML given target, target's first child, compliantHTML, compliantOptions, and Unsafe.
-    auto first_child = target.visit([](auto node) { return GC::Ptr<DOM::Node> { node->first_child() }; });
-    return HTML::filter_and_pre_insert_html(target, first_child, compliant_html.utf16_view(), HTML::to_sanitizer_options(compliant_options), HTML::FragmentParserMode::Unsafe);
 }
 
 WebIDL::ExceptionOr<void> insert_adjacent_html(DOM::Element& element, Utf16String const& position, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& text)

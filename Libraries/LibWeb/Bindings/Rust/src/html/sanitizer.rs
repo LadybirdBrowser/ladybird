@@ -101,6 +101,11 @@ pub(crate) enum SanitizerOrSanitizerConfigOrSanitizerPresets {
     SanitizerPresets(#[gc(untraced)] SanitizerPresets),
 }
 
+// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sethtmloptions
+pub(crate) struct SetHTMLOptions {
+    pub(crate) sanitizer: SanitizerOrSanitizerConfigOrSanitizerPresets,
+}
+
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sethtmlunsafeoptions
 pub(crate) struct SetHTMLUnsafeOptions {
     pub(crate) sanitizer: Option<SanitizerOrSanitizerConfigOrSanitizerPresets>,

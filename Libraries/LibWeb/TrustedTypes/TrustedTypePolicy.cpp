@@ -60,10 +60,14 @@ WebIDL::ExceptionOr<CompliantParserOptions<Options>> get_trusted_type_compliant_
     bool run_scripts = false;
     if constexpr (requires { dictionary.run_scripts; })
         run_scripts = dictionary.run_scripts;
-    if (dictionary.sanitizer.has_value()) {
-        HTML::lend_sanitizer_input(*dictionary.sanitizer, [&](HTML::SanitizerInputKind kind, void const* sanitizer) {
-            get_compliant_parser_options({ .run_scripts = run_scripts, .sanitizer_kind = kind, .sanitizer = sanitizer });
-        });
+    if constexpr (requires { dictionary.sanitizer; }) {
+        if (dictionary.sanitizer.has_value()) {
+            HTML::lend_sanitizer_input(*dictionary.sanitizer, [&](HTML::SanitizerInputKind kind, void const* sanitizer) {
+                get_compliant_parser_options({ .run_scripts = run_scripts, .sanitizer_kind = kind, .sanitizer = sanitizer });
+            });
+        } else {
+            get_compliant_parser_options({ .run_scripts = run_scripts });
+        }
     } else {
         get_compliant_parser_options({ .run_scripts = run_scripts });
     }
@@ -115,7 +119,7 @@ WebIDL::ExceptionOr<CompliantInput<Options>> get_trusted_type_compliant_input(HT
     return CompliantInput<Options> { move(compliant_html), move(compliant_options) };
 }
 
-template WebIDL::ExceptionOr<CompliantInput<Bindings::SetHTMLUnsafeOptions>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject&, TrustedHTMLOrString const&, CompliantParserOptions<Bindings::SetHTMLUnsafeOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
+template WebIDL::ExceptionOr<CompliantInput<LegacySinkParserOptions>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject&, TrustedHTMLOrString const&, CompliantParserOptions<LegacySinkParserOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
 template WebIDL::ExceptionOr<CompliantInput<Bindings::ParseHTMLUnsafeOptions>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject&, TrustedHTMLOrString const&, CompliantParserOptions<Bindings::ParseHTMLUnsafeOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
 
 // The kind is 0 for a string, or the TrustedTypeName plus one.

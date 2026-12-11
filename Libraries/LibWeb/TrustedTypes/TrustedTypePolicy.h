@@ -19,7 +19,6 @@
 namespace Web::Bindings {
 
 struct ParseHTMLUnsafeOptions;
-struct SetHTMLUnsafeOptions;
 
 }
 
@@ -63,6 +62,13 @@ enum class DocumentType : u8 {
 enum class OptionsFromAuthor : u8 {
     No,
     Yes,
+};
+
+// NB: The new SetHTMLUnsafeOptions dictionary that the legacy HTML sinks pass to the get trusted type compliant input
+//     algorithm, see HTML/HTMLInsertion.cpp. Its sanitizer member is absent, and the other members have their default
+//     values, except runScripts.
+struct LegacySinkParserOptions {
+    bool run_scripts { false };
 };
 
 template<typename Options>

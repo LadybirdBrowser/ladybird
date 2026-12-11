@@ -151,6 +151,7 @@ pub use super::range_contents::range_change_contents;
 use super::remove::pre_remove as remove_pre_remove;
 use super::remove::remove;
 use super::replace::replace;
+use super::replace::replace_all_collecting;
 use super::rooted_nodes::with_rooted_node_list;
 use super::slots;
 use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
@@ -5537,6 +5538,57 @@ pub unsafe fn shadow_root_host(this: &NodeCell) -> &NodeCell {
     // The host getter steps are to return this’s host.
     let host = shadow_root.host().expect("a shadow root has a host");
     cell_of(this, host)
+}
+
+/// Whether the node is an object of the C++ class `class`, or of a class that descends from it.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn node_is_a(this: &NodeCell, class: NodeClassId) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { node(this) }.class_id().is_a(class)
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#template-contents
+///
+/// # Safety
+///
+/// The node must be a live template element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn template_contents(this: &NodeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let template = unsafe { node(this) };
+    cell_of(this, template::template_contents(template))
+}
+
+/// https://dom.spec.whatwg.org/#concept-documentfragment-host
+///
+/// # Safety
+///
+/// The node must be a live DocumentFragment node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_fragment_host(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let fragment = unsafe { node(this) };
+    fragment.host().map(|host| cell_of(this, host))
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-replace-all
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn replace_all(parent: &NodeCell, node: Option<&NodeCell>) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (parent, node) = (reference(parent), node.map(reference));
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_rooted_node_list(|list| replace_all_collecting(&mut main_thread, node, parent, list)) };
 }
 
 /// The form element `this` and the main thread, for the members of HTMLFormElement below.

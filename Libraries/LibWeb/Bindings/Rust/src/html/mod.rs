@@ -184,6 +184,8 @@ pub(crate) mod html_image_element;
 #[cfg(not(test))]
 pub(crate) mod html_input_element;
 #[cfg(not(test))]
+pub(crate) mod html_insertion;
+#[cfg(not(test))]
 pub(crate) mod html_label_element;
 #[cfg(not(test))]
 pub(crate) mod html_legend_element;
