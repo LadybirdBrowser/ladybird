@@ -6,7 +6,7 @@
 
 //! The per-quad data that the shaders read, and how draws turn into it.
 
-use crate::draw::{CornerRadii, Filter, IntRect, Rect, Transform};
+use crate::draw::{CornerRadii, Filter, IntRect, Rect, RoundedRect, Transform};
 use crate::geometry::{Edges, Matrix3, apply, intersect, invert, multiply};
 use bytemuck::{Pod, Zeroable};
 
@@ -94,6 +94,11 @@ const RING: u32 = 8;
 /// The paint bits hold 0 for the color of the instance, or the first texel of a gradient in the gradient texture plus 1.
 pub(crate) const PAINT_SHIFT: u32 = 5;
 
+/// The bits below this one hold the first texel of the pattern data plus 1. Keep this bit in sync with pattern.wgsl.
+pub(crate) const PATTERN_PAINT: u32 = 1 << (31 - PAINT_SHIFT);
+
+const _: () = assert!(PATTERN_PAINT == 0x400_0000);
+
 /// The two bits hold 0 for a shape, or the quad kind plus 1. LCD and color masks use the mask kind with a separate flag.
 const QUAD_SHIFT: u32 = 1;
 
@@ -130,6 +135,10 @@ impl Instance {
 
     pub(crate) fn set_draw_clip(&mut self, clip: u32) {
         self.draw_clip = clip;
+    }
+
+    pub(crate) fn has_pattern(&self) -> bool {
+        self.flags & RING == 0 && (self.flags >> PAINT_SHIFT) & PATTERN_PAINT != 0
     }
 
     pub(crate) fn pixel_area(&self, target: &Target) -> f32 {
@@ -375,6 +384,18 @@ impl LocalOrigin {
             return rect;
         }
         Rect::new(rect.x - self.x, rect.y - self.y, rect.width, rect.height)
+    }
+
+    pub(crate) fn unmoved(self, rect: Rect) -> Rect {
+        Self { x: -self.x, y: -self.y }.rect(rect)
+    }
+
+    #[inline]
+    pub(crate) fn rounded(self, rounded: RoundedRect) -> RoundedRect {
+        RoundedRect {
+            rect: self.rect(rounded.rect),
+            radii: rounded.radii,
+        }
     }
 
     /// The rows of an affine map of points (x, y, 1) of the local space of the caller, as the same map of the points of

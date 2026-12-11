@@ -14,24 +14,28 @@ pub mod device;
 mod draw;
 mod flatten;
 mod frame;
+mod gain_map;
 mod geometry;
 mod gpu;
 mod gradient;
+mod image;
 mod instance;
 mod mipmap;
 mod path;
 mod pipelines;
 mod renderer;
 mod shadow;
+mod source_color;
 
 pub use atlas::{Atlas, AtlasFormat, AtlasLocation, AtlasRegion, PageUsage};
 pub use clip::{Clip, ClipElement, ClipMode, ClipShape};
 pub use coverage::{Coverage, CoverageOp, CoverageQuad};
 pub use draw::{
-    BlendMode, Color, CornerRadii, CornerRadius, Draw, Filter, IntRect, Paint, Rect, RoundedRect, RoundedRectRing,
-    TargetPart, Transform,
+    AlphaType, BlendMode, Color, CornerRadii, CornerRadius, Draw, Filter, IntRect, Paint, Pattern, Rect, RoundedRect,
+    RoundedRectRing, SourceConstraint, TargetPart, Tiling, Transform,
 };
 pub use frame::FrameCounters;
+pub use gain_map::ImageGainMap;
 pub use gpu::checked_allocation;
 pub use gradient::{
     ColorStop, Gradient, GradientDescription, GradientShape, HueInterpolation, Interpolation, InterpolationColorSpace,
@@ -44,5 +48,8 @@ pub use path::{
 pub use renderer::{
     EXTENDED_TEXTURE_FORMAT, ImageError, MemoryReport, PendingReadBack, ReadbackError, RenderStats, Renderer,
     TEXTURE_FORMAT, Texture,
+};
+pub use source_color::{
+    Chromaticities, ColorSpace, MAX_TABLE_SAMPLES, ParametricCurve, TransferFunction, srgb_to_xyz_d50, to_xyz_d50_of,
 };
 pub use wgpu;

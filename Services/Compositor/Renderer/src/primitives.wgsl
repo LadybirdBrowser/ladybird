@@ -180,6 +180,11 @@ fn source_texel(varyings: Varyings) -> vec2<f32> {
     return q.xy / q.z;
 }
 
+// The data of chains of color operations, for colors.wgsl, and of conversions of color spaces, for source_color.wgsl.
+fn conversion_texel(index: u32) -> vec4<f32> {
+    return clip_texel(index);
+}
+
 fn texture_color(varyings: Varyings) -> vec4<f32> {
     let color = sample_source(source_texture, source_texel(varyings), varyings.rect, (varyings.flags & 1u) != 0u);
     return color;

@@ -6,8 +6,9 @@
 
 use crate::blend::{Program, RareKey, SourceOverAlpha};
 use crate::gpu;
+use crate::image::{ImageInstance, ImageVariant};
 use crate::instance::{Instance, QuadInstance};
-use crate::renderer::{MaskQuads, Pipeline, TEXTURE_FORMAT};
+use crate::renderer::{EXTENDED_TEXTURE_FORMAT, ImagePipeline, MaskQuads, Pipeline, TEXTURE_FORMAT};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, OnceLock};
@@ -16,24 +17,35 @@ use std::sync::{Arc, OnceLock};
 pub(crate) enum Key {
     /// The second bool tells if it is the variant of fills for batches with rings, see primitives.wgsl.
     Draw(Pipeline, bool, bool),
+    Image(ImagePipeline, bool, ImageVariant),
     MaskQuads(MaskQuads),
     Rare(RareKey),
+    MipLevels,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Module {
     Primitives,
     Quads,
+    Images,
     /// Fills and quads of the pipelines of LCD masks, see lcd.wgsl. Only a device with dual-source blending makes them.
     LcdFills,
     LcdQuads,
+    ConvertedImages,
     /// The entry points of the draws that read the destination, see blend.rs. The pipelines that the renderer makes at
     /// start leave them out, so that they cost nothing at start. The modules of patterns hold all their entry points.
     PrimitivesDestination,
     QuadsDestination,
+    ImagesDestination,
+    ConvertedImagesDestination,
+    GainImages,
+    GainImagesDestination,
+    PatternFills,
+    PatternQuads,
+    MipLevels,
 }
 
-const MODULES: usize = Module::QuadsDestination as usize + 1;
+const MODULES: usize = Module::MipLevels as usize + 1;
 
 /// The shader modules, by `Module`, then the same modules with dual-source blending, see `Module::source()`. The first
 /// thread that needs a module makes it.
@@ -56,15 +68,23 @@ impl Module {
     fn files(self) -> &'static [&'static str] {
         const BLEND: &str = include_str!("blend.wgsl");
         const CLIP: &str = include_str!("clip.wgsl");
+        // colors.wgsl reads linear_to_srgb() of source_color.wgsl.
+        const COLORS: &str = concat!(include_str!("source_color.wgsl"), include_str!("colors.wgsl"));
         const COVERAGE: &str = include_str!("coverage.wgsl");
         const GRADIENT: &str = include_str!("gradient.wgsl");
+        const IMAGES: &str = include_str!("images.wgsl");
+        const IMAGES_CONVERTED: &str = include_str!("images_converted.wgsl");
+        const IMAGES_GAIN: &str = include_str!("images_gain.wgsl");
         const LCD: &str = include_str!("lcd.wgsl");
+        const SAMPLING: &str = include_str!("image_sampling.wgsl");
+        const PATTERN: &str = include_str!("pattern.wgsl");
         const PRIMITIVES: &str = include_str!("primitives.wgsl");
         const QUAD_COVERAGE: &str = include_str!("quad_coverage.wgsl");
         const QUADS: &str = include_str!("quads.wgsl");
         match self {
-            Self::Primitives => &[COVERAGE, CLIP, PRIMITIVES, QUAD_COVERAGE, GRADIENT],
+            Self::Primitives => &[COVERAGE, CLIP, PRIMITIVES, QUAD_COVERAGE, GRADIENT, COLORS],
             Self::Quads => &[COVERAGE, CLIP, QUADS, QUAD_COVERAGE, GRADIENT],
+            Self::Images => &[COVERAGE, CLIP, SAMPLING, IMAGES],
             Self::LcdFills => &[
                 LCD,
                 COVERAGE,
@@ -72,6 +92,7 @@ impl Module {
                 PRIMITIVES,
                 QUAD_COVERAGE,
                 GRADIENT,
+                COLORS,
                 include_str!("lcd_fills.wgsl"),
             ],
             Self::LcdQuads => &[
@@ -83,6 +104,7 @@ impl Module {
                 GRADIENT,
                 include_str!("lcd_quads.wgsl"),
             ],
+            Self::ConvertedImages => &[COVERAGE, CLIP, SAMPLING, IMAGES, COLORS, IMAGES_CONVERTED],
             Self::PrimitivesDestination => &[
                 COVERAGE,
                 CLIP,
@@ -91,6 +113,7 @@ impl Module {
                 PRIMITIVES,
                 QUAD_COVERAGE,
                 GRADIENT,
+                COLORS,
                 include_str!("primitives_destination.wgsl"),
             ],
             Self::QuadsDestination => &[
@@ -103,6 +126,74 @@ impl Module {
                 GRADIENT,
                 include_str!("quads_destination.wgsl"),
             ],
+            Self::ImagesDestination => &[
+                COVERAGE,
+                CLIP,
+                BLEND,
+                DESTINATION,
+                SAMPLING,
+                IMAGES,
+                include_str!("images_destination.wgsl"),
+            ],
+            Self::ConvertedImagesDestination => &[
+                COVERAGE,
+                CLIP,
+                BLEND,
+                DESTINATION,
+                SAMPLING,
+                IMAGES,
+                COLORS,
+                IMAGES_CONVERTED,
+                include_str!("images_converted_destination.wgsl"),
+            ],
+            Self::GainImages => &[
+                COVERAGE,
+                CLIP,
+                BLEND,
+                SAMPLING,
+                IMAGES,
+                COLORS,
+                IMAGES_CONVERTED,
+                IMAGES_GAIN,
+            ],
+            Self::GainImagesDestination => &[
+                COVERAGE,
+                CLIP,
+                BLEND,
+                DESTINATION,
+                SAMPLING,
+                IMAGES,
+                COLORS,
+                IMAGES_CONVERTED,
+                IMAGES_GAIN,
+                include_str!("images_gain_destination.wgsl"),
+            ],
+            Self::PatternFills => &[
+                COVERAGE,
+                CLIP,
+                BLEND,
+                DESTINATION,
+                PRIMITIVES,
+                QUAD_COVERAGE,
+                GRADIENT,
+                COLORS,
+                SAMPLING,
+                PATTERN,
+                include_str!("pattern_fills.wgsl"),
+            ],
+            Self::PatternQuads => &[
+                COVERAGE,
+                CLIP,
+                BLEND,
+                DESTINATION,
+                QUADS,
+                QUAD_COVERAGE,
+                GRADIENT,
+                SAMPLING,
+                PATTERN,
+                include_str!("pattern_quads.wgsl"),
+            ],
+            Self::MipLevels => &[include_str!("mipmap.wgsl")],
         }
     }
 }
@@ -117,6 +208,12 @@ pub(crate) struct Layouts {
     pub(crate) texture: wgpu::PipelineLayout,
     /// Group 1 is the alpha texture, group 2 the mask texture.
     pub(crate) quads: wgpu::PipelineLayout,
+    /// Group 1 is the base level and the mip levels of the image.
+    pub(crate) images: wgpu::PipelineLayout,
+    pub(crate) gain_images: wgpu::PipelineLayout,
+    pub(crate) pattern_fills: wgpu::PipelineLayout,
+    pub(crate) pattern_quads: wgpu::PipelineLayout,
+    pub(crate) mip_levels: wgpu::PipelineLayout,
 }
 
 #[derive(Default)]
@@ -213,6 +310,7 @@ fn create(
     key: Key,
     color_format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
+    let replace = |format| (format, None);
     let (module, layout, instances, entry, target, constants) = match key {
         Key::Draw(pipeline, clipped, rings) => {
             let (layout, entry, module) = match pipeline {
@@ -233,6 +331,14 @@ fn create(
                 constants(clipped, rings),
             )
         }
+        Key::Image(pipeline, clipped, image_variant) => (
+            Module::Images,
+            &layouts.images,
+            Some(ImageInstance::LAYOUT),
+            "fragment_main",
+            (color_format, pipeline.blend(alpha)),
+            image_constants(clipped, image_variant),
+        ),
         Key::MaskQuads(pipeline) => (
             Module::Quads,
             &layouts.quads,
@@ -244,8 +350,12 @@ fn create(
         Key::Rare(rare) => {
             let (layout, instances, rings) = match rare.program {
                 Program::Fill => (&layouts.fill, Instance::LAYOUT, true),
+                Program::PatternFill => (&layouts.pattern_fills, Instance::LAYOUT, false),
                 Program::Texture => (&layouts.texture, Instance::LAYOUT, false),
                 Program::Quads => (&layouts.quads, QuadInstance::LAYOUT, true),
+                Program::PatternQuads => (&layouts.pattern_quads, QuadInstance::LAYOUT, true),
+                Program::Image | Program::ConvertedImage => (&layouts.images, ImageInstance::LAYOUT, true),
+                Program::GainImage => (&layouts.gain_images, ImageInstance::LAYOUT, true),
             };
             (
                 rare.program.module(rare.output),
@@ -256,6 +366,14 @@ fn create(
                 constants(rare.clipped, rings),
             )
         }
+        Key::MipLevels => (
+            Module::MipLevels,
+            &layouts.mip_levels,
+            None,
+            "fragment_main",
+            replace(color_format),
+            &[][..],
+        ),
     };
     let dual = matches!(key, Key::Rare(rare) if rare.output.dual_mode().is_some());
     let module = modules[module as usize + usize::from(dual) * MODULES].get_or_init(|| {
@@ -265,6 +383,11 @@ fn create(
         })
     });
     let mut constants = constants.to_vec();
+    if color_format == EXTENDED_TEXTURE_FORMAT
+        && matches!(key, Key::Rare(rare) if matches!(rare.program, Program::ConvertedImage | Program::GainImage))
+    {
+        constants.push(("EXTENDED_RANGE", 1.0));
+    }
     if let Key::Rare(rare) = key
         && let Some(mode) = rare.output.dual_mode()
     {
@@ -282,5 +405,14 @@ pub(crate) fn constants(clipped: bool, rings: bool) -> &'static [(&'static str, 
         (false, true) => &[("CLIPPED", 0.0)],
         (true, false) => &[("RINGS", 0.0)],
         (false, false) => &[("CLIPPED", 0.0), ("RINGS", 0.0)],
+    }
+}
+
+fn image_constants(clipped: bool, image_variant: ImageVariant) -> &'static [(&'static str, f64)] {
+    match (clipped, image_variant) {
+        (false, ImageVariant::Simple) => &[("CLIPPED", 0.0), ("SIMPLE_ONLY", 1.0)],
+        (true, ImageVariant::Simple) => &[("SIMPLE_ONLY", 1.0)],
+        (false, ImageVariant::General) => &[("CLIPPED", 0.0)],
+        (true, ImageVariant::General) => &[],
     }
 }
