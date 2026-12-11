@@ -192,6 +192,20 @@ describe("species", () => {
         expect(Object.getPrototypeOf([1].slice())).toBe(Array.prototype);
     });
 
+    test("a species constructor that returns a longer array", () => {
+        const source = [1, 2, 3, 4];
+        const destination = [5, 6, 7, 8, 9];
+        source.constructor = {
+            [Symbol.species]: function () {
+                return destination;
+            },
+        };
+        expect(source.slice(1, 3)).toBe(destination);
+        expect(destination).toEqual([2, 3]);
+        expect(source.slice(4, 1)).toBe(destination);
+        expect(destination).toEqual([]);
+    });
+
     test("a species constructor that returns the array itself", () => {
         const array = [1, 2, 3, 4];
         array.constructor = {

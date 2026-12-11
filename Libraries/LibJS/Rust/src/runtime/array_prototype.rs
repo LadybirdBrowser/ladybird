@@ -1043,20 +1043,7 @@ impl ArrayPrototype {
             // NB: The result ends up with exactly the elements of the slice, as packed data properties with the
             //     default attributes: a species constructor can return an array with more elements, which setting
             //     the length at the end removes, and its storage holds no other attributes.
-            let result_length = end.saturating_sub(start);
-            result_array.set_indexed_property_elements_to_undefined(result_length);
-            for i in start..end {
-                result_array.set_packed_indexed_element(
-                    i - start,
-                    array
-                        .indexed_get(i)
-                        .expect("a packed array has every element below its size")
-                        .value,
-                );
-            }
-            if result_length == 0 {
-                assert!(result_array.set_indexed_array_like_size(0));
-            }
+            result_array.set_packed_slice(&array, start, end.saturating_sub(start));
             return Ok(Value::from_object(result_array));
         }
 
