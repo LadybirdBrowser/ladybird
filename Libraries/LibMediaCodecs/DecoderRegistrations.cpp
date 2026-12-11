@@ -36,9 +36,4 @@ ReadonlySpan<VideoDecoderRegistration> platform_software_video_decoders()
 #endif
 }
 
-ReadonlySpan<AudioDecoderRegistration> audio_decoders()
-{
-    return {};
-}
-
 }

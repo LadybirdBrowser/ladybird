@@ -14,36 +14,32 @@ use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmediadecoders_rust::ffmpeg::system_ffmpeg_decoders;
 #[cfg(windows)]
 use libmediadecoders_rust::windows_media_foundation::windows_media_foundation_audio_decoder::WindowsMediaFoundationAudioDecoder;
-use std::sync::OnceLock;
 
 pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration] {
     ffi::platform_software_video_decoders()
 }
 
 pub fn audio_decoders() -> &'static [AudioDecoderRegistration] {
-    static DECODERS: OnceLock<Vec<AudioDecoderRegistration>> = OnceLock::new();
-    DECODERS.get_or_init(|| {
-        let mut decoders = Vec::new();
+    static DECODERS: &[AudioDecoderRegistration] = &[
         #[cfg(target_os = "macos")]
-        decoders.push(AudioDecoderRegistration::Functions {
+        AudioDecoderRegistration::Functions {
             capabilities: AudioToolboxAudioDecoder::capabilities,
             create: AudioToolboxAudioDecoder::try_create,
-        });
+        },
         #[cfg(windows)]
-        decoders.push(AudioDecoderRegistration::Functions {
+        AudioDecoderRegistration::Functions {
             capabilities: WindowsMediaFoundationAudioDecoder::capabilities,
             create: WindowsMediaFoundationAudioDecoder::try_create,
-        });
-        decoders.extend_from_slice(ffi::audio_decoders());
-        decoders.push(AudioDecoderRegistration::Functions {
+        },
+        AudioDecoderRegistration::Functions {
             capabilities: FFmpegAudioDecoder::capabilities,
             create: FFmpegAudioDecoder::try_create,
-        });
+        },
         #[cfg(target_os = "linux")]
-        decoders.push(AudioDecoderRegistration::Functions {
+        AudioDecoderRegistration::Functions {
             capabilities: system_ffmpeg_decoders::system_ffmpeg_audio_decoder_capabilities,
             create: system_ffmpeg_decoders::create_system_ffmpeg_audio_decoder,
-        });
-        decoders
-    })
+        },
+    ];
+    DECODERS
 }

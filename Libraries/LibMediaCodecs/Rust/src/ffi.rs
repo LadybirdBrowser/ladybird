@@ -10,12 +10,8 @@ use ak::error::{Error, ErrorOr};
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use ak::time::Duration;
 use core::ffi::c_void;
-use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryHandle};
 use libipc_rust::wire::Encoder;
-use libmedia_rust::audio_block::AudioBlock;
-use libmedia_rust::audio_decoder::AudioDecoder;
-use libmedia_rust::audio_decoder_registry::AudioDecoderRegistrationObject;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::coded_frame::CodedFrame;
@@ -158,7 +154,6 @@ const _: () = assert!(offset_of!(FfiVideoFrame, storage) == 128);
 const _: () = assert!(offset_of!(FfiVideoFrame, surface) == 144);
 const _: () = assert!(size_of::<FfiVideoFramePoolSlot>() == 32);
 const _: () = assert!(size_of::<CppVideoDecoderRegistration>() == 16);
-const _: () = assert!(size_of::<CppAudioDecoderRegistration>() == 16);
 
 #[repr(C)]
 pub struct CppDecoderError {
@@ -172,17 +167,7 @@ pub struct CppVideoDecoderRegistration {
 }
 
 #[repr(C)]
-pub struct CppAudioDecoderRegistration {
-    function_pointers: [usize; 2],
-}
-
-#[repr(C)]
 struct CppVideoDecoder {
-    opaque: [u8; 0],
-}
-
-#[repr(C)]
-struct CppAudioDecoder {
     opaque: [u8; 0],
 }
 
@@ -264,35 +249,6 @@ unsafe extern "C" {
     ) -> bool;
     fn ladybird_media_video_frame_pool_shed_storage(pool: *mut CppVideoFramePool);
 
-    fn ladybird_media_audio_decoder_registration_capabilities(
-        registration: *const CppAudioDecoderRegistration,
-        encoded_codec: ak::Span<'_, u8>,
-        capabilities: *mut FfiDecoderCapabilities,
-    ) -> bool;
-    fn ladybird_media_audio_decoder_registration_create(
-        registration: *const CppAudioDecoderRegistration,
-        codec_id: CodecID,
-        sample_specification: *const SampleSpecification,
-        codec_initialization_data: ak::Span<'_, u8>,
-        decoder: *mut *mut CppAudioDecoder,
-    ) -> *mut CppDecoderError;
-
-    fn ladybird_media_audio_decoder_destroy(decoder: *mut CppAudioDecoder);
-    fn ladybird_media_audio_decoder_receive_coded_data(
-        decoder: *mut CppAudioDecoder,
-        coded_frame: *const FfiCodedFrame,
-    ) -> *mut CppDecoderError;
-    fn ladybird_media_audio_decoder_signal_end_of_stream(decoder: *mut CppAudioDecoder);
-    fn ladybird_media_audio_decoder_write_next_block(
-        decoder: *mut CppAudioDecoder,
-        block: *mut AudioBlock,
-    ) -> *mut CppDecoderError;
-    fn ladybird_media_audio_decoder_flush(decoder: *mut CppAudioDecoder);
-    fn ladybird_media_audio_decoder_name(
-        decoder: *const CppAudioDecoder,
-        context: *mut c_void,
-        receive_name: ReceiveBytes,
-    );
 }
 
 unsafe extern "C" fn receive_bytes(context: *mut c_void, data: *const u8, size: usize) {
@@ -742,60 +698,6 @@ impl VideoDecoder for CppVideoDecoderHandle {
     }
 }
 
-struct CppAudioDecoderHandle {
-    decoder: NonNull<CppAudioDecoder>,
-}
-
-// SAFETY: A C++ decoder is not bound to the thread that created it, and it is only called through &mut self.
-unsafe impl Send for CppAudioDecoderHandle {}
-
-impl Drop for CppAudioDecoderHandle {
-    fn drop(&mut self) {
-        // SAFETY: The handle owns the decoder.
-        unsafe { ladybird_media_audio_decoder_destroy(self.decoder.as_ptr()) };
-    }
-}
-
-impl AudioDecoder for CppAudioDecoderHandle {
-    fn receive_coded_data(&mut self, coded_frame: &CodedFrame) -> DecoderErrorOr<()> {
-        let ffi_frame = coded_frame_to_ffi(coded_frame);
-        // SAFETY: The decoder is alive, and the coded frame outlives the call.
-        unsafe {
-            decoder_result_from_ffi(ladybird_media_audio_decoder_receive_coded_data(
-                self.decoder.as_ptr(),
-                &raw const ffi_frame,
-            ))
-        }
-    }
-
-    fn signal_end_of_stream(&mut self) {
-        // SAFETY: The decoder is alive.
-        unsafe { ladybird_media_audio_decoder_signal_end_of_stream(self.decoder.as_ptr()) };
-    }
-
-    fn write_next_block(&mut self, block: &mut AudioBlock) -> DecoderErrorOr<()> {
-        // SAFETY: The decoder is alive, and the block has the layout of the C++ AudioBlock.
-        unsafe {
-            decoder_result_from_ffi(ladybird_media_audio_decoder_write_next_block(
-                self.decoder.as_ptr(),
-                &raw mut *block,
-            ))
-        }
-    }
-
-    fn flush(&mut self) {
-        // SAFETY: The decoder is alive.
-        unsafe { ladybird_media_audio_decoder_flush(self.decoder.as_ptr()) };
-    }
-
-    fn name(&self) -> String {
-        // SAFETY: The decoder is alive, and gives its name to the function before it returns.
-        name_from_ffi(|context, receive_name| unsafe {
-            ladybird_media_audio_decoder_name(self.decoder.as_ptr(), context, receive_name);
-        })
-    }
-}
-
 impl VideoDecoderRegistrationObject for CppVideoDecoderRegistration {
     fn capabilities(&self, codec: &CodecQuery<'_>) -> Option<DecoderCapabilities> {
         let encoded_codec = codec.encoded_codec(encode_codec);
@@ -849,44 +751,6 @@ pub fn video_decoder_registrations(
         registrations.push(VideoDecoderRegistration::Object(registration));
     }
     registrations
-}
-
-impl AudioDecoderRegistrationObject for CppAudioDecoderRegistration {
-    fn capabilities(&self, codec: &CodecQuery<'_>) -> Option<DecoderCapabilities> {
-        let encoded_codec = codec.encoded_codec(encode_codec);
-        let mut capabilities = FfiDecoderCapabilities::default();
-        // SAFETY: The registration lives as long as the process, and the codec is one that Rust encoded.
-        let has_capabilities = unsafe {
-            ladybird_media_audio_decoder_registration_capabilities(
-                self,
-                ak::Span::new(encoded_codec),
-                &raw mut capabilities,
-            )
-        };
-        capabilities_from_ffi(has_capabilities, &capabilities)
-    }
-
-    fn create(
-        &self,
-        codec_id: CodecID,
-        sample_specification: &SampleSpecification,
-        codec_initialization_data: &[u8],
-    ) -> DecoderErrorOr<Box<dyn AudioDecoder>> {
-        let mut decoder = std::ptr::null_mut();
-        // SAFETY: The registration lives as long as the process, and the function sets the decoder unless it fails.
-        unsafe {
-            decoder_result_from_ffi(ladybird_media_audio_decoder_registration_create(
-                self,
-                codec_id,
-                &raw const *sample_specification,
-                ak::Span::new(codec_initialization_data),
-                &raw mut decoder,
-            ))
-        }?;
-        Ok(Box::new(CppAudioDecoderHandle {
-            decoder: NonNull::new(decoder).unwrap(),
-        }))
-    }
 }
 
 // A slot of a VideoFramePool. Another process may still have the slot's memory mapped from an earlier frame, so the

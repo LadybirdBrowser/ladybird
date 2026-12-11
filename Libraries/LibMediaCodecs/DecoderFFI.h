@@ -9,9 +9,6 @@
 #include <AK/SharedMemoryValue.h>
 #include <AK/Time.h>
 #include <AK/Types.h>
-#include <LibAudio/SampleSpecification.h>
-#include <LibMediaCodecs/AudioBlock.h>
-#include <LibMediaCodecs/AudioDecoderRegistry.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/VideoBitstreamMetadata.h>
@@ -196,16 +193,6 @@ MEDIACODECS_API void ladybird_media_video_frame_pool_set_slot_freed_callback(Med
 // Returns whether it acquired a slot, which it then describes.
 MEDIACODECS_API bool ladybird_media_video_frame_pool_try_acquire(Media::VideoFramePool*, size_t byte_count, LadybirdMediaVideoFramePoolSlot*);
 MEDIACODECS_API void ladybird_media_video_frame_pool_shed_storage(Media::VideoFramePool*);
-
-MEDIACODECS_API bool ladybird_media_audio_decoder_registration_capabilities(Media::AudioDecoderRegistration const*, LadybirdMediaBytes encoded_codec, LadybirdMediaDecoderCapabilities*);
-MEDIACODECS_API Media::DecoderError* ladybird_media_audio_decoder_registration_create(Media::AudioDecoderRegistration const*, Media::CodecID, Audio::SampleSpecification const*, LadybirdMediaBytes codec_initialization_data, Media::AudioDecoder**);
-
-MEDIACODECS_API void ladybird_media_audio_decoder_destroy(Media::AudioDecoder*);
-MEDIACODECS_API Media::DecoderError* ladybird_media_audio_decoder_receive_coded_data(Media::AudioDecoder*, LadybirdMediaCodedFrame const*);
-MEDIACODECS_API void ladybird_media_audio_decoder_signal_end_of_stream(Media::AudioDecoder*);
-MEDIACODECS_API Media::DecoderError* ladybird_media_audio_decoder_write_next_block(Media::AudioDecoder*, Media::AudioBlock*);
-MEDIACODECS_API void ladybird_media_audio_decoder_flush(Media::AudioDecoder*);
-MEDIACODECS_API void ladybird_media_audio_decoder_name(Media::AudioDecoder const*, void* context, LadybirdMediaReceiveBytes receive_name);
 }
 
 namespace Media {

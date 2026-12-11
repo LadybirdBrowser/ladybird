@@ -12,9 +12,3 @@ LadybirdMediaVideoDecoderRegistrations ladybird_media_platform_software_video_de
     auto decoders = Media::platform_software_video_decoders();
     return { decoders.data(), decoders.size() };
 }
-
-LadybirdMediaAudioDecoderRegistrations ladybird_media_audio_decoders()
-{
-    auto decoders = Media::audio_decoders();
-    return { decoders.data(), decoders.size() };
-}
