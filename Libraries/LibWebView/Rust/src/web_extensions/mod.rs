@@ -14,6 +14,7 @@ pub mod ffi;
 mod ffi_test_stubs;
 pub mod manifest;
 pub mod messages;
+pub mod popup;
 pub mod profile_files;
 pub mod registry;
 pub mod resource_path;
