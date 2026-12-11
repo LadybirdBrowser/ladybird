@@ -305,21 +305,31 @@ pub unsafe extern "C" fn web_extensions_read_extension_file(
     })
 }
 
-/// Calls `on_bootstrap` with what the pages of the extension need from their start, see api::bootstrap().
+/// Calls `on_bootstrap` with what the pages of the extension need from their start, see api::bootstrap(), given the
+/// name and the version of the browser.
 ///
 /// # Safety
-/// `extension` must be live, and `on_bootstrap` must be safe to call with `ctx`.
+/// `extension` must be live, the strings must lend their bytes for the call, and `on_bootstrap` must be safe to call
+/// with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
     extension: &FfiExtension,
+    browser_name: FfiBytes,
+    browser_version: FfiBytes,
     ctx: *mut c_void,
     on_bootstrap: OnString,
 ) {
     abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (name, version) = unsafe { (browser_name.to_string_lossy(), browser_version.to_string_lossy()) };
+        let browser = api::BrowserInfo {
+            name: &name,
+            version: &version,
+        };
         report(
             ctx,
             on_bootstrap,
-            &api::bootstrap(&extension.extension, &extension.base_url),
+            &api::bootstrap(&extension.extension, &extension.base_url, &browser),
         );
     });
 }

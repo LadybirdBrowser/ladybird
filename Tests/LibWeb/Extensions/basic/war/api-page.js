@@ -36,6 +36,11 @@
     report(`runtime.getPlatformInfo(1): ${await failure(browser.runtime.getPlatformInfo(1))}`);
     report(`runtime.getPlatformInfo(function): ${await failure(browser.runtime.getPlatformInfo(() => {}))}`);
     report(`runtime.nothing: ${typeof browser.runtime.nothing}`);
+    const browserInfo = await browser.runtime.getBrowserInfo();
+    report(
+        `runtime.getBrowserInfo(): ${browserInfo.name}, ${browserInfo.vendor}, version: ${browserInfo.version.length > 0}`
+    );
+    report(`chrome.runtime.getBrowserInfo: ${typeof chrome.runtime.getBrowserInfo}`);
     await new Promise(resolve =>
         chrome.runtime.getPlatformInfo(info => {
             report(`chrome callback: ${typeof info.os}, lastError: ${chrome.runtime.lastError}`);

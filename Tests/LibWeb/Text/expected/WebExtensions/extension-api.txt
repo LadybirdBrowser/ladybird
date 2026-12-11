@@ -20,6 +20,8 @@ runtime.getPlatformInfo(): string string
 runtime.getPlatformInfo(1): Too many arguments
 runtime.getPlatformInfo(function): A function cannot be sent
 runtime.nothing: undefined
+runtime.getBrowserInfo(): Ladybird, Ladybird, version: true
+chrome.runtime.getBrowserInfo: undefined
 chrome callback: string, lastError: undefined
 chrome callback of a failed call: lastError: Too many arguments
 about:blank frame: string

@@ -5,6 +5,7 @@
  */
 
 #include <AK/Format.h>
+#include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/MimeData.h>
 #include <LibThreading/ThreadPool.h>
@@ -55,7 +56,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     if (m_background_page_url_path.has_value())
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, *m_background_page_url_path));
 
-    FFI::web_extensions_extension_api_bootstrap(m_extension, &m_api_bootstrap_json, [](void* context, FFI::FfiBytes json) {
+    FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), &m_api_bootstrap_json, [](void* context, FFI::FfiBytes json) {
         *static_cast<String*>(context) = string_of(json);
     });
 
