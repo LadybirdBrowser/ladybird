@@ -6,25 +6,13 @@
 
 #pragma once
 
-#include <AK/NonnullRefPtr.h>
-#include <AK/Optional.h>
-#include <AK/OwnPtr.h>
-#include <AK/RefPtr.h>
-#include <AK/Variant.h>
-#include <AK/Vector.h>
-#include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/PercentageOr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/TreeBuilderRustFFI.h>
 
 namespace Web::CSS {
 
 class InstalledStyle;
-class LengthPercentage;
-class LengthPercentageOrAuto;
-class Size;
 
 }
 

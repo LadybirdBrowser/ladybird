@@ -12,7 +12,6 @@
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/ImageProvider.h>
-#include <LibWeb/Layout/NodeArena.h>
 
 namespace Web::Layout {
 
