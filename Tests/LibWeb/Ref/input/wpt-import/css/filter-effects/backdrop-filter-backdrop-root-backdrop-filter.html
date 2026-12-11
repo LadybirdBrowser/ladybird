@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>backdrop-filter: The backdrop root concept</title>
+<link rel="author" href="mailto:masonf@chromium.org">
+<link rel="help" href="https://drafts.fxtf.org/filter-effects-2/#BackdropRoot">
+<link rel=stylesheet  href="resources/backdrop-filter-backdrop-root.css">
+<link rel="match"  href="../../../../expected/wpt-import/css/filter-effects/backdrop-filter-backdrop-root-ref.html">
+<meta name="fuzzy" content="0-1;0-2696">
+
+<!-- A Backdrop Root is formed, anywhere in the document, by:
+     - An element with a backdrop-filter value other than "none".
+     - An element with a will-change value specifying any property that would create a Backdrop Root on non-initial value. -->
+<div class=container>
+  <div class=testcase>
+    <div style="backdrop-filter: invert(0);"><div></div></div>
+  </div>
+  <div class=testcase>
+    <div style="will-change:backdrop-filter;"><div></div></div>
+  </div>
+</div>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/backdrop-filter-will-change-is-a-backdrop-root-ref.html">
+<style>
+    div {
+        position: absolute;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+    #root {
+        left: 150px;
+        clip-path: inset(0);
+        visibility: hidden;
+    }
+    #root > div {
+        left: 0;
+        visibility: visible;
+    }
+    .invert {
+        backdrop-filter: invert(1);
+    }
+</style>
+<div class="invert"></div>
+<div id="root" class="invert"><div class="invert"></div></div>

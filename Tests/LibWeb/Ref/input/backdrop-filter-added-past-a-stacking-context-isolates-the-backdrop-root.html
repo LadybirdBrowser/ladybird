@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/backdrop-filter-will-change-is-a-backdrop-root-ref.html">
+<style>
+    div {
+        position: absolute;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+    #root {
+        left: 150px;
+        clip-path: inset(0);
+    }
+    #stacking-context {
+        left: 0;
+        z-index: 0;
+    }
+    #target {
+        z-index: 0;
+    }
+    .invert {
+        backdrop-filter: invert(1);
+    }
+</style>
+<div class="invert"></div>
+<div id="root"><div id="stacking-context"><div id="target"></div></div></div>
+<script>
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.getElementById("target").classList.add("invert");
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

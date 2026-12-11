@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/backdrop-filter-will-change-is-a-backdrop-root-ref.html">
+<style>
+    div {
+        position: absolute;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+    #popover {
+        inset: auto;
+        top: 0;
+        left: 150px;
+        width: 100px;
+        height: 100px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        overflow: visible;
+        clip-path: inset(0);
+    }
+    .invert {
+        backdrop-filter: invert(1);
+    }
+</style>
+<div class="invert"></div>
+<div id="popover" popover><div class="invert"></div></div>
+<script>
+    document.getElementById("popover").showPopover();
+</script>
