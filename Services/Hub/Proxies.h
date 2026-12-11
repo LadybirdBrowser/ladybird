@@ -13,6 +13,7 @@
 #include <LibCore/GeolocationProvider.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/DefaultBrowser.h>
+#include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/GamepadSource.h>
 #include <LibWebView/MediaSessionCoordinator.h>
@@ -44,6 +45,22 @@ private:
     View& m_view;
     u64 m_view_id { 0 };
     Gfx::IntSize m_size;
+};
+
+class ExtensionPopupInUI final : public WebView::ExtensionPopup {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    ExtensionPopupInUI(View&, u64 owner_view_id, String extension_id);
+    virtual ~ExtensionPopupInUI() override;
+
+    virtual WebView::ViewImplementation& view() override { return m_view; }
+
+private:
+    virtual void did_resize(Gfx::IntSize) override;
+
+    View& m_view;
+    u64 m_view_id { 0 };
 };
 
 class MediaSessionPlatformBackendInUI final : public WebView::MediaSessionPlatformBackend {

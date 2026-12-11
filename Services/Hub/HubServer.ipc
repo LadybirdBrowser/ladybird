@@ -214,6 +214,9 @@ endpoint HubServer
     finish_prepared_close(u64 close_id) =|
     pip_did_resize(u64 view_id, Gfx::IntSize size) =|
     pip_did_close(u64 view_id, bool video_keeps_playing) =|
+    extension_action_clicked(u64 owner_view_id, String extension_id) =|
+    extension_popup_did_show(u64 view_id) =|
+    extension_popup_dismissed(u64 view_id) =|
     notification_shown(u64 id) =|
     notification_failed(u64 id) =|
     notification_clicked(u64 id) =|
