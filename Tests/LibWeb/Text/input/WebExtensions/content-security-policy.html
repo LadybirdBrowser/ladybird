@@ -1,0 +1,82 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The Content Security Policy of a document does not govern what it loads of an extension: a page of the extension
+    // loads its own files whatever its policy, and a web page loads the web accessible resources of an extension. The
+    // extension decides what a web page loads of it, and the policies still govern everything else.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const extension = "moz-extension://c0ffee00-0000-4000-8000-000000000001";
+        const remoteScript = await server.createEcho("GET", `/csp-remote-script-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "",
+        });
+
+        const extensionLines = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = `${extension}/war/csp-page.html#${encodeURIComponent(remoteScript)}`;
+        document.body.appendChild(iframe);
+        println("A page of the extension:");
+        for (const line of await extensionLines) println(line);
+
+        const image = await server.createEcho("GET", `/csp-image-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml" },
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>',
+        });
+        const page = await server.createEcho("GET", `/csp-page-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: {
+                "Content-Type": "text/html",
+                "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'",
+            },
+            body: `<!DOCTYPE html><script>
+                (async () => {
+                    const lines = [];
+                    const violations = [];
+                    addEventListener("securitypolicyviolation", event => violations.push(event.effectiveDirective + " " + event.blockedURI.split("/")[0]));
+                    const loadImage = src => new Promise(resolve => {
+                        const image = new Image();
+                        image.onload = () => resolve("loaded " + image.naturalWidth + "x" + image.naturalHeight);
+                        image.onerror = () => resolve("error");
+                        image.src = src;
+                    });
+                    const fetchOutcome = async url => {
+                        try {
+                            await fetch(url);
+                            return "loaded";
+                        } catch (error) {
+                            return error.name;
+                        }
+                    };
+                    lines.push("web accessible image: " + await loadImage("${extension}/war/image.svg"));
+                    lines.push("web accessible fetch(): " + await fetchOutcome("${extension}/war/page.html"));
+                    lines.push("fetch() of a file that is not web accessible: " + await fetchOutcome("${extension}/background.js"));
+                    lines.push("image of its own origin: " + await loadImage("${image}"));
+                    lines.push("web accessible frame: " + await new Promise(resolve => {
+                        addEventListener("message", event => resolve(event.data), { once: true });
+                        addEventListener("securitypolicyviolation", event => {
+                            if (event.effectiveDirective === "frame-src") resolve("blocked");
+                        });
+                        const frame = document.createElement("iframe");
+                        frame.src = "${extension}/war/reports-loaded.html";
+                        document.body.appendChild(frame);
+                    }));
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    for (const violation of violations) lines.push("violation: " + violation);
+                    opener.postMessage(lines, "*");
+                })();
+            <\/script>`,
+        });
+        const pageLines = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const popup = window.open(page);
+        println("A web page whose policy allows nothing but its inline script:");
+        for (const line of await pageLines) println(line);
+        popup.close();
+    });
+</script>
