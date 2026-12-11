@@ -6,7 +6,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibMediaCodecs/CodecParameters.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/AudioTrackList.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -16,7 +15,6 @@
 #include <LibWeb/HTML/TrackEvent.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/MediaClient/RustFFI.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
 
 namespace Web::MediaSourceExtensions {
@@ -37,8 +35,6 @@ void web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(Med
 void web_rust_media_source_detach_from_media_element(MediaSource*);
 
 // Declared in Bindings/Rust/src/media_source_extensions/media_source.rs.
-bool web_media_source_type_is_supported_in_a_byte_stream(FlatPtr type, FlatPtr* codecs);
-bool web_media_source_mime_type_is_supported_in_a_byte_stream(FlatPtr type);
 void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement*, GC::Cell*, void (*steps)(void*));
 void web_media_source_media_element_duration_changed(HTML::HTMLMediaElement&, double new_duration, double playback_position_before_the_change);
 bool web_media_source_media_element_has_error(HTML::HTMLMediaElement&);
@@ -176,97 +172,6 @@ void web_media_source_queue_media_element_track_event(HTML::HTMLMediaElement& me
 MediaSource* web_media_source_attached_media_source(HTML::HTMLMediaElement& media_element)
 {
     return media_element.attached_media_source().ptr();
-}
-
-// https://w3c.github.io/media-source/#dom-mediasource-istypesupported
-bool MediaSource::mime_type_is_supported_in_a_byte_stream(MimeSniff::MimeType const& mime_type)
-{
-    // 3. If type contains a media type or media subtype that the MediaSource does not support, then return false.
-    if (mime_type.type() != "video" && mime_type.type() != "audio")
-        return false;
-
-    using SupportsCodec = bool (*)(StringView, Media::CodecID);
-    auto supports_codec = [&]() -> SupportsCodec {
-        if (mime_type.subtype() == "webm") {
-            return [](StringView codec_string, Media::CodecID codec_id) {
-                return MediaClient::RustFFI::media_client_webm_byte_stream_supports_codec(codec_string.bytes(), to_underlying(codec_id));
-            };
-        }
-        if (mime_type.subtype() == "mp4") {
-            return [](StringView codec_string, Media::CodecID codec_id) {
-                return MediaClient::RustFFI::media_client_isobmff_byte_stream_supports_codec(codec_string.bytes(), to_underlying(codec_id));
-            };
-        }
-        return nullptr;
-    }();
-    // NB: A subtype that no byte stream format handles is the media subtype half of the step above.
-    if (!supports_codec)
-        return false;
-
-    // 4. If type contains a codec that the MediaSource does not support, then return false.
-    // 5. If the MediaSource does not support the specified combination of media type, media subtype, and codecs then
-    //    return false.
-    auto codecs_iter = mime_type.parameters().find("codecs"sv);
-    if (codecs_iter == mime_type.parameters().end())
-        return false;
-
-    auto codec_strings = codecs_iter->value.bytes_as_string_view().split_view(',', SplitBehavior::KeepEmpty);
-    if (codec_strings.is_empty())
-        return false;
-
-    for (auto codec_string : codec_strings) {
-        codec_string = codec_string.trim_whitespace();
-        auto codec = Media::parse_codec_parameters_string(codec_string);
-        if (!codec.has_value())
-            return false;
-
-        // AD-HOC: An underspecified codec string names a family rather than a specific codec, so we cannot confirm
-        //         support in this case.
-        if (!codec->is_fully_specified())
-            return false;
-
-        if (mime_type.type() == "audio" && Media::track_type_from_codec_id(codec->codec_id()) != Media::TrackType::Audio)
-            return false;
-
-        if (!supports_codec(codec_string, codec->codec_id()))
-            return false;
-    }
-
-    // NB: Steps 4 and 5 also ask whether the codecs can be decoded, which the caller answers.
-    return true;
-}
-
-// https://w3c.github.io/media-source/#dom-mediasource-istypesupported
-bool web_media_source_type_is_supported_in_a_byte_stream(FlatPtr raw_type, FlatPtr* codecs)
-{
-    auto type = Utf16String::from_raw(raw_type);
-
-    // 1. If type is an empty string, then return false.
-    if (type.is_empty())
-        return false;
-
-    // 2. If type does not contain a valid MIME type string, then return false.
-    auto mime_type = MimeSniff::MimeType::parse(type.utf16_view());
-    if (!mime_type.has_value())
-        return false;
-
-    // 3. If type contains a media type or media subtype that the MediaSource does not support, then return false.
-    // 4. If type contains a codec that the MediaSource does not support, then return false.
-    // 5. If the MediaSource does not support the specified combination of media type, media subtype, and codecs then
-    //    return false.
-    if (!MediaSource::mime_type_is_supported_in_a_byte_stream(*mime_type))
-        return false;
-
-    // NB: Rust asks the media server whether it can decode the codecs, and runs step 6.
-    *codecs = Utf16String::from_utf8(mime_type.value().parameters().get("codecs"sv).value()).into_raw();
-    return true;
-}
-
-bool web_media_source_mime_type_is_supported_in_a_byte_stream(FlatPtr raw_type)
-{
-    auto type = Utf16String::from_raw(raw_type);
-    auto mime_type = MimeSniff::MimeType::parse(type.utf16_view());
-    return mime_type.has_value() && MediaSource::mime_type_is_supported_in_a_byte_stream(mime_type.value());
 }
 
 }

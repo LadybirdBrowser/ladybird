@@ -8,7 +8,7 @@
 //! MediaSource, https://w3c.github.io/media-source/#mediasource
 //!
 //! The media element stays in C++, so a MediaSource reaches the element it is attached to through the
-//! web_media_source_* hooks, which also ask LibMedia whether a type is supported.
+//! web_media_source_* hooks.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -17,13 +17,21 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16String;
+use ak::character_types::is_ascii_space;
 use ak::time::Duration;
 use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm};
+use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
+use libmedia_rust::codec_parameters::parse_codec_parameters_string;
+use libmedia_rust::media_source_extensions::byte_stream_formats::{
+    isobmff_byte_stream_supports_codec, webm_byte_stream_supports_codec,
+};
 use libmedia_rust::time_ranges::Range;
+use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::media_element_playback_manager;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
@@ -33,6 +41,7 @@ use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, alloca
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::clipboard::clipboard::string_to_code_points;
 use crate::html::audio_track_list::AudioTrackList;
 use crate::html::text_track::{TextTrack, TextTrackMode};
 use crate::html::text_track_list::TextTrackList;
@@ -52,7 +61,6 @@ pub(crate) enum TrackListKind {
 }
 
 unsafe extern "C" {
-    fn web_media_source_type_is_supported_in_a_byte_stream(r#type: usize, codecs: *mut usize) -> bool;
     fn web_html_media_element_current_playback_position(element: *mut c_void) -> f64;
     fn web_media_source_media_element_duration_changed(
         media_element: *mut c_void,
@@ -170,22 +178,92 @@ pub(crate) fn attached_media_source(media_element: *mut c_void) -> Option<AnyMed
     (!cell.is_null()).then(|| unsafe { AnyMediaSource::from_abi(cell) })
 }
 
-/// Whether the user agent supports the type, https://w3c.github.io/media-source/#dom-mediasource-istypesupported
-pub(crate) fn type_is_supported(r#type: &Utf16String) -> bool {
-    // NB: C++ runs steps 1 to 5 and hands back the codecs of the type, whose decoding the media server answers for.
-    let mut codecs = 0;
-    // SAFETY: The call borrows the string, and hands back a string that the caller owns if the type is supported.
-    if !unsafe { web_media_source_type_is_supported_in_a_byte_stream(r#type.raw_identity(), &raw mut codecs) } {
+pub(crate) fn codecs_parameter_of(mime_type: &MimeType) -> Option<&str> {
+    mime_type
+        .parameters()
+        .find(|(name, _)| *name == "codecs")
+        .map(|(_, value)| value)
+}
+
+// https://w3c.github.io/media-source/#dom-mediasource-istypesupported
+pub(crate) fn mime_type_is_supported_in_a_byte_stream(mime_type: &MimeType) -> bool {
+    // 3. If type contains a media type or media subtype that the MediaSource does not support, then return false.
+    if mime_type.type_() != "video" && mime_type.type_() != "audio" {
         return false;
     }
-    // SAFETY: C++ handed over the string.
-    let codecs = unsafe { Utf16String::from_raw_owned(codecs) };
+
+    let supports_codec: fn(&str, CodecID) -> bool = match mime_type.subtype() {
+        "webm" => webm_byte_stream_supports_codec,
+        "mp4" => isobmff_byte_stream_supports_codec,
+        // NB: A subtype that no byte stream format handles is the media subtype half of the step above.
+        _ => return false,
+    };
+
+    // 4. If type contains a codec that the MediaSource does not support, then return false.
+    // 5. If the MediaSource does not support the specified combination of media type, media subtype, and codecs then
+    //    return false.
+    let Some(codecs) = codecs_parameter_of(mime_type) else {
+        return false;
+    };
+
+    let mut codec_strings: Vec<&str> = Vec::new();
+    if !codecs.is_empty() {
+        codec_strings = codecs.split(',').collect();
+    }
+    if codec_strings.is_empty() {
+        return false;
+    }
+
+    for codec_string in codec_strings {
+        let codec_string = codec_string.trim_matches(|character: char| is_ascii_space(character));
+        let Some(codec) = parse_codec_parameters_string(codec_string) else {
+            return false;
+        };
+
+        // AD-HOC: An underspecified codec string names a family rather than a specific codec, so we cannot confirm
+        //         support in this case.
+        if !codec.is_fully_specified() {
+            return false;
+        }
+
+        if mime_type.type_() == "audio" && track_type_from_codec_id(codec.codec_id()) != TrackType::Audio {
+            return false;
+        }
+
+        if !supports_codec(codec_string, codec.codec_id()) {
+            return false;
+        }
+    }
+
+    // NB: Steps 4 and 5 also ask whether the codecs can be decoded, which the caller answers.
+    true
+}
+
+/// Whether the user agent supports the type, https://w3c.github.io/media-source/#dom-mediasource-istypesupported
+pub(crate) fn type_is_supported(r#type: &Utf16String) -> bool {
+    // 1. If type is an empty string, then return false.
+    if r#type.is_empty() {
+        return false;
+    }
+
+    // 2. If type does not contain a valid MIME type string, then return false.
+    let Some(mime_type) = MimeType::parse(&string_to_code_points(r#type)) else {
+        return false;
+    };
+
+    // 3. If type contains a media type or media subtype that the MediaSource does not support, then return false.
+    // 4. If type contains a codec that the MediaSource does not support, then return false.
+    // 5. If the MediaSource does not support the specified combination of media type, media subtype, and codecs then
+    //    return false.
+    if !mime_type_is_supported_in_a_byte_stream(&mime_type) {
+        return false;
+    }
 
     let Ok(media_client) = Client::acquire() else {
         return false;
     };
     if media_client
-        .query_decoder_capabilities(&String::from_utf16_lossy(&codecs.to_utf16()))
+        .query_decoder_capabilities(codecs_parameter_of(&mime_type).unwrap_or_default())
         .is_none()
     {
         return false;

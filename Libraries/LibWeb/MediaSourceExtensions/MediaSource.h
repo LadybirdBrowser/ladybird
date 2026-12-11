@@ -11,7 +11,6 @@
 #include <LibWeb/Bindings/MediaSource.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::MediaSourceExtensions {
 
@@ -29,9 +28,6 @@ public:
 
     // https://w3c.github.io/media-source/#mediasource-detach
     void detach_from_media_element();
-
-    // Whether a byte stream format handles the type and every codec it lists; whether decoders exist is asked separately.
-    static bool mime_type_is_supported_in_a_byte_stream(MimeSniff::MimeType const&);
 };
 
 }
