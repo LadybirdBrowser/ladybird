@@ -1,0 +1,4 @@
+same object: true
+mark of the main world: undefined
+algorithm of its own world: true, same object: true
+mark of its own world: extension
