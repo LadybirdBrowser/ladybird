@@ -1,0 +1,11 @@
+After a restore, Ladybird’s getExtension() enables the extension in
+the new context, and returns a new object. Chrome 158, Firefox 151, and
+WebKit 26.5 all return a new object after a restore too, and accept a
+half-float upload once OES_texture_half_float is asked for again.
+
+Blink’s WebGLRenderingContextBase::LoseContextImpl() calls
+LoseExtension() on every ExtensionTracker, which drops the extension
+object. WebKit’s WebGLRenderingContextBase::loseExtensions() releases
+each extension member. And Gecko keeps the enabled extensions in the
+NotLostData of ClientWebGLContext, which a loss drops, and which
+RestoreContext() makes again.
