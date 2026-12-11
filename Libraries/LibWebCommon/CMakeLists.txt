@@ -28,6 +28,7 @@ set(SOURCES
     NotificationsAPI/NotificationData.cpp
     HTML/BroadcastChannelMessage.cpp
     HTML/BrowsingContext.cpp
+    HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/OpenerPolicy.cpp
     HTML/CrossOrigin/OpenerPolicyEnforcement.cpp
     HTML/CrossProcessId.cpp
