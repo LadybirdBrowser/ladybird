@@ -236,6 +236,11 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
         //     are set up, so that they can use the History and Navigation APIs.
         if (ran == Ran::Nothing && !document.latest_entry())
             return;
+        // INTEROP: The scripts that run at document_start wait for the document element of a document that is still
+        //          loading, so that they see what comes before it, as the doctype that decides the mode of the
+        //          document, as in other browsers.
+        if (ran == Ran::Nothing && document.readiness() == HTML::DocumentReadyState::Loading && !document.document_element())
+            return;
         if (ran == Ran::DocumentStart && document.readiness() == HTML::DocumentReadyState::Loading)
             return;
         if (ran == Ran::DocumentEnd && document.readiness() != HTML::DocumentReadyState::Complete)

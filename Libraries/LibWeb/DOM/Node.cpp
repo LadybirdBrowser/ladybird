@@ -152,6 +152,7 @@
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/UIEvents/UIEvent.h>
+#include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/XLink/AttributeNames.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
@@ -2707,6 +2708,11 @@ public:
         // 9. Run the children changed steps for parent.
         Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Inserted, *node };
         parent->children_changed(metadata);
+
+        // AD-HOC: The content scripts of extensions that run at document_start run once the document has its document
+        //         element, of whatever kind it is.
+        if (auto* document = as_if<Document>(*parent); document && node->is_element() && document->document_element())
+            WebExtensions::run_content_scripts_whose_time_came(*document);
 
         // NB: The parser inserts into a tree the layout tree does not hold yet, see RustFFI::InsertionKind::Parser.
         if constexpr (kind == RustFFI::InsertionKind::Parser)
