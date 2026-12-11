@@ -1559,7 +1559,9 @@ RedirectHopPreparation prepare_redirect_hop(Infrastructure::FetchParams const& f
     auto location_url = location_url_or_error.release_value().release_value();
 
     // 6. If locationURL’s scheme is not an HTTP(S) scheme, then return a network error.
-    if (!Infrastructure::is_http_or_https_scheme(location_url.scheme()))
+    // AD-HOC: A webRequest listener of a WebExtension may redirect a request to a web-accessible file of its extension.
+    //         A page may load such a file anyway, and the Hub serves the file only to a process that may load it.
+    if (!Infrastructure::is_http_or_https_scheme(location_url.scheme()) && !URL::is_extension_scheme(location_url.scheme()))
         return Infrastructure::Response::network_error("Request redirect URL must have HTTP or HTTPS scheme"_string);
 
     // 7. If request’s redirect count is 20, then return a network error.
