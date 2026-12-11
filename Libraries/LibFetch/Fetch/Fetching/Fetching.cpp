@@ -2401,6 +2401,8 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
         load_request.set_top_level_creation_url(reserved_client->environment.top_level_creation_url);
     else if (auto const& client = request->client_snapshot())
         load_request.set_top_level_creation_url(client->environment.top_level_creation_url);
+    if (auto const& client = request->client_snapshot())
+        load_request.set_client_document_id(client->document_id);
 
     if (auto const* body = request->body().get_pointer<Infrastructure::FetchBody>()) {
         if (auto const& source = body->source(); source.has_value())

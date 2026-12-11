@@ -18,6 +18,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibHTTP/NetworkIsolationKey.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 
@@ -88,6 +89,10 @@ public:
     void start_timer() { m_load_timer.start(); }
     AK::Duration load_time() const { return m_load_timer.elapsed_time(); }
 
+    // The Document of the Window that makes the request, if the request's client is one that this process hosts.
+    Optional<HTML::CrossProcessId> const& client_document_id() const { return m_client_document_id; }
+    void set_client_document_id(Optional<HTML::CrossProcessId> document_id) { m_client_document_id = document_id; }
+
     Optional<PageId> originating_page_id() const { return m_originating_page_id; }
     void set_originating_page_id(Optional<PageId> page_id) { m_originating_page_id = page_id; }
 
@@ -114,6 +119,7 @@ private:
     Optional<URL::URL> m_top_level_creation_url;
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;
+    Optional<HTML::CrossProcessId> m_client_document_id;
 };
 
 }

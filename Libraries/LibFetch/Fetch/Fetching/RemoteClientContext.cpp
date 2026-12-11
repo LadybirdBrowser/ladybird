@@ -63,6 +63,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .time_origin = settings.time_origin,
         .navigable_id = {},
         .top_level_traversable_id = {},
+        .document_id = {},
         .id = settings.id,
         // A client another process hosts makes no subresource requests here, which alone read this.
         .active_service_worker = {},

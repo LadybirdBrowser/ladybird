@@ -153,6 +153,24 @@ pub struct BrowserSpecificSettings {
     pub value: Option<Value>,
 }
 
+/// Files of an extension that pages other than the extension's own may load, and which pages may load them.
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/web_accessible_resources
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct WebAccessibleResourcesEntry {
+    /// The paths of the files, relative to the extension's directory, in which "*" stands for any run of characters.
+    pub resources: Vec<String>,
+    /// Who may load the files: anyone, in Manifest V2, or the pages that the entry names, in Manifest V3.
+    pub allowed: Option<WebAccessibleResourcesRequesters>,
+}
+
+/// The pages that an entry of web_accessible_resources of Manifest V3 lets load its files: those whose URLs `matches`
+/// matches, and those of the extensions of `extension_ids`, in which "*" stands for every extension.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct WebAccessibleResourcesRequesters {
+    pub matches: Vec<String>,
+    pub extension_ids: Vec<String>,
+}
+
 /// The default Content Security Policy of the pages of a Manifest V2 extension.
 pub const DEFAULT_CONTENT_SECURITY_POLICY: &str = "script-src 'self'; object-src 'self';";
 
@@ -321,7 +339,7 @@ pub struct Manifest {
     pub options_ui: Option<OptionsUi>,
     pub permissions: Permissions,
     pub optional_permissions: Permissions,
-    pub web_accessible_resources: Vec<String>,
+    pub web_accessible_resources: Vec<WebAccessibleResourcesEntry>,
     pub browser_specific_settings: BrowserSpecificSettings,
     /// The manifest's custom policy, if it has one that `check_content_security_policy()` takes.
     pub content_security_policy: Option<String>,
@@ -900,9 +918,16 @@ fn read_permissions(reader: &Reader<'_>, key: &str) -> Result<Permissions> {
     Ok(permissions)
 }
 
-fn read_web_accessible_resources(reader: &Reader<'_>) -> Result<Vec<String>> {
+fn read_web_accessible_resources(reader: &Reader<'_>) -> Result<Vec<WebAccessibleResourcesEntry>> {
     match reader.string_list("web_accessible_resources") {
-        Ok(resources) => Ok(resources.unwrap_or_default()),
+        Ok(resources) => Ok(resources
+            .map(|resources| {
+                vec![WebAccessibleResourcesEntry {
+                    resources,
+                    allowed: None,
+                }]
+            })
+            .unwrap_or_default()),
         Err(_) => Err(ManifestError::new(
             "web_accessible_resources",
             "Expected an array of paths, as in Manifest V2",
@@ -1244,7 +1269,13 @@ mod tests {
         assert_eq!(manifest.permissions.hosts, ["<all_urls>", "file:///*"]);
         assert_eq!(manifest.optional_permissions.api, ["downloads"]);
         assert_eq!(manifest.optional_permissions.hosts, ["*://*.example.com/*"]);
-        assert_eq!(manifest.web_accessible_resources, ["/web_accessible_resources/*"]);
+        assert_eq!(
+            manifest.web_accessible_resources,
+            [WebAccessibleResourcesEntry {
+                resources: vec!["/web_accessible_resources/*".to_owned()],
+                allowed: None
+            }]
+        );
         assert_eq!(
             manifest.content_security_policy(),
             "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"

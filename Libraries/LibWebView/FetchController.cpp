@@ -279,7 +279,7 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
         return;
     }
 
-    extension->read_resource_in_background(url.serialize_path(), *access, [on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)](Optional<ExtensionResource> resource) {
+    extension->read_resource_in_background(url.serialize_path(), *access, m_extension_access.requester, [on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)](Optional<ExtensionResource> resource) {
         if (!resource.has_value()) {
             on_complete(false, {}, "The extension has no such file"sv, {});
             return;

@@ -1827,7 +1827,7 @@ void WebContentPage::did_request_file(ByteString path, i32 request_id)
 
 // A process that hosts an extension's pages may load each of its files, and any other only the web-accessible files of
 // extensions. The response does not tell a file the process may not load from one that does not exist.
-void WebContentPage::did_request_extension_resource(URL::URL url, i32 request_id)
+void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::HTML::CrossProcessId> client_document_id, i32 request_id)
 {
     auto extension = Application::extension_registry().extension_for_url(url);
     // FIXME: Let extensions run in private sessions once the user can allow them to.
@@ -1836,7 +1836,17 @@ void WebContentPage::did_request_extension_resource(URL::URL url, i32 request_id
         return;
     }
     auto access = client().hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
-    extension->read_resource_in_background(url.serialize_path(), access, [page = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
+
+    // NB: The requester is the document that the process names, if this page hosts it or one was populated for this
+    //     page to host, with the origin that the Hub knows it by. A request that names no such document comes from no
+    //     one the Hub knows. A process can name any document that it hosts, which site isolation keeps to documents of
+    //     one site, so it can claim to be another document of that site, but never one of another site.
+    ExtensionResourceRequester requester;
+    if (client_document_id.has_value()) {
+        if (auto document = hosted_document_with_id(*client_document_id))
+            requester.origin = document->origin();
+    }
+    extension->read_resource_in_background(url.serialize_path(), access, requester, [page = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
         if (!page->is_open())
             return;
         if (!resource.has_value()) {
@@ -3767,16 +3777,19 @@ static ExtensionNavigationAccess extension_navigation_access(WebContentClient co
     using Scope = ExtensionNavigationAccess::Scope;
     // FIXME: Let extensions run in private sessions once the user can allow them to.
     if (requesting_client.is_private() == IsPrivate::Yes)
-        return { Scope::None, {} };
+        return { Scope::None, {}, {} };
     if (started_in_browser_ui == StartedInBrowserUI::Yes)
-        return { Scope::EveryExtension, {} };
+        return { Scope::EveryExtension, {}, {} };
+    ExtensionResourceRequester requester;
+    if (source.has_value())
+        requester.origin = source->client_context->origin;
     if (held_extension_uuid.has_value())
-        return { Scope::OneExtension, *held_extension_uuid };
+        return { Scope::OneExtension, *held_extension_uuid, move(requester) };
     if (source.has_value()) {
         if (auto const& extension_uuid = source->page->client().hosted_extension_uuid(); extension_uuid.has_value())
-            return { Scope::OneExtension, *extension_uuid };
+            return { Scope::OneExtension, *extension_uuid, move(requester) };
     }
-    return { Scope::WebAccessibleResources, {} };
+    return { Scope::WebAccessibleResources, {}, move(requester) };
 }
 
 RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, StartedInBrowserUI started_in_browser_ui, Optional<String> const& held_extension_uuid, NavigationParamsCreation::CompletionSteps completion_steps)

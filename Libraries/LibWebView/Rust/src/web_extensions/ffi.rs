@@ -18,6 +18,7 @@ use super::popup;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
 use super::storage::ExtensionStorage;
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
+use super::web_accessible_resources::Requester;
 use super::web_request::{self, DocumentKey, RequestInfo, WebRequestListeners};
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
@@ -293,25 +294,54 @@ type OnLocatedResource = unsafe extern "C" fn(
     relative_path: FfiBytes,
 );
 
-/// Finds the file that the path of an extension URL names, if the access allows it, and calls `on_located` with a
-/// reader of the file, which the callee owns from then on, or with the contents of a resource that the browser makes
+/// Who asks for a file of an extension that is not its own. See web_accessible_resources::Requester.
+#[repr(C)]
+pub struct FfiResourceRequester {
+    /// The serialized origin of the document or worker that asks, as "https://example.com" or "null" for an opaque
+    /// origin, which is empty if the browser does not know which one does.
+    pub origin: FfiBytes,
+    /// The ID of the extension whose origin that is, which is empty if it is no extension's.
+    pub extension_id: FfiBytes,
+}
+
+/// Finds the file that the path of an extension URL names, if the access allows it for the requester, and calls
+/// `on_located` with a reader of the file, which the callee owns from then on, or with the contents of a resource that the browser makes
 /// and a null reader. Returns false, as for a file that does not exist, if there is none.
 ///
 /// # Safety
-/// `extension` must be live, `url_path` must lend its bytes for the call, and `on_located` must be safe to call with
-/// `ctx`.
+/// `extension` must be live, `url_path` and the strings of `requester` must lend their bytes for the call, and
+/// `on_located` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_locate_resource(
     extension: &FfiExtension,
     url_path: FfiBytes,
     access: ResourceAccess,
+    requester: &FfiResourceRequester,
     ctx: *mut c_void,
     on_located: OnLocatedResource,
 ) -> bool {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let url_path = unsafe { url_path.to_string_lossy() };
-        let Ok(located) = extension.extension.locate_resource(&url_path, access) else {
+        // SAFETY: The caller lends the bytes.
+        let (origin, extension_id) = unsafe {
+            (
+                requester.origin.to_string_lossy(),
+                requester.extension_id.to_string_lossy(),
+            )
+        };
+        let requester = match origin.as_str() {
+            "" => Requester::Unknown,
+            "null" => Requester::OpaqueOrigin,
+            origin => match liburl_rust::basic_parse(origin, liburl_rust::BasicParseOptions::new()) {
+                Some(url) => Requester::Origin {
+                    url,
+                    extension_id: (!extension_id.is_empty()).then_some(extension_id),
+                },
+                None => Requester::Unknown,
+            },
+        };
+        let Ok(located) = extension.extension.locate_resource_for(&url_path, access, &requester) else {
             return false;
         };
         let (file_reader, contents): (*mut FfiFileReader, &[u8]) = match located.source {

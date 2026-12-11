@@ -277,7 +277,8 @@ void WebWorkerClient::did_request_extension_resource(URL::URL url, i32 request_i
         return;
     }
     auto access = m_host && m_host->hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
-    extension->read_resource_in_background(url.serialize_path(), access, [client = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
+    ExtensionResourceRequester requester { .origin = m_inside_settings->origin() };
+    extension->read_resource_in_background(url.serialize_path(), access, requester, [client = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
         if (!client->is_open())
             return;
         if (!resource.has_value()) {

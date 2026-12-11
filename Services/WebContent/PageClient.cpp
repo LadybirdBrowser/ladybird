@@ -2408,9 +2408,9 @@ void PageClient::request_file(Web::FileRequest file_request)
     client().request_file(m_id, move(file_request));
 }
 
-void PageClient::request_extension_resource(URL::URL const& url, ExtensionResourceCallback on_complete)
+void PageClient::request_extension_resource(URL::URL const& url, Optional<Web::HTML::CrossProcessId> client_document_id, ExtensionResourceCallback on_complete)
 {
-    client().request_extension_resource(m_id, url, move(on_complete));
+    client().request_extension_resource(m_id, url, client_document_id, move(on_complete));
 }
 
 void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json)
