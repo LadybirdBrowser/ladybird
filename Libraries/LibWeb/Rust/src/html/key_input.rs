@@ -31,7 +31,7 @@ use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::editing::deletion::backspace_start;
-use crate::editing::exec_command::is_mutable;
+use crate::editing::exec_command::{insert_text_for_the_user, is_mutable};
 use crate::editing::history::{HistoryAction, perform_history_action};
 use crate::editing::writing_suggestions;
 use crate::html::close_watcher::process_close_watchers;
@@ -45,6 +45,7 @@ use crate::html::input_interaction::{step_for_range_key, step_for_user_interacti
 use crate::html::input_state::{self, INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR, INPUT_FACT_HAS_DATE_PICKER};
 use crate::html::select_rendering::{self, ListBoxKey};
 use crate::html::text_control::text_control_core;
+use crate::html::text_control_editing;
 use crate::html::title::body_element;
 use crate::selection::caret_navigation::{
     SelectionAlteration, SelectionDirection, SelectionGranularity, grapheme_boundary,
@@ -266,6 +267,28 @@ pub struct InputData {
 }
 
 impl InputData {
+    /// The data as a string: an empty one where there is none.
+    fn to_utf16_string(self) -> ak::Utf16String {
+        if self.string != 0 {
+            // SAFETY: The steps keep the string alive.
+            return unsafe { ak::Utf16String::from_raw_borrowed(self.string) };
+        }
+        if !self.has_code_point {
+            return ak::Utf16String::from_ascii(b"");
+        }
+        // NB: As AK::Utf16String::from_code_point() does, a code point in the BMP takes one code unit, even where it is a
+        //     surrogate.
+        let code_point = self.code_point;
+        if code_point <= 0xffff {
+            return ak::Utf16String::from_utf16(&[code_point as u16]);
+        }
+        if code_point > 0x10ffff {
+            return ak::Utf16String::from_ascii(b"");
+        }
+        let offset = code_point - 0x10000;
+        ak::Utf16String::from_utf16(&[(0xd800 + (offset >> 10)) as u16, (0xdc00 + (offset & 0x3ff)) as u16])
+    }
+
     fn code_point(code_point: u32) -> Self {
         Self {
             string: 0,
@@ -350,6 +373,11 @@ pub struct InputEventSequence {
     edit: InputEventsTargetEdit,
     edit_data: InputData,
     typed_code_point: u32,
+    /// Where the hook leaves an insertion to the steps: the raw word of the name of the input type, which lives as
+    /// long as the process.
+    insert_input_type: usize,
+    /// As above: the editing services of the document of the target, as the edit sees them.
+    editing_services: u8,
 }
 
 /// What the hook of an InputEventSequence answers.
@@ -365,6 +393,8 @@ pub enum InputEventSequenceOutcome {
     TextInputLeftToTheSteps,
     /// The edit was made.
     Edited,
+    /// Neither event was canceled, and the edit, an insertion, is left to the steps.
+    InsertionLeftToTheSteps,
 }
 
 /// An edit that the InputEventsTarget of a document makes.
@@ -378,6 +408,8 @@ pub enum InputEventsTargetEdit {
     ReturnKey,
     /// Runs handle_delete().
     Delete,
+    /// Runs Editing::replace_word_after_typing() for the typed code point.
+    ReplaceWordAfterTyping,
     /// Runs handle_insert_from_clipboard() with the data as plain text, and its HTML, if any.
     InsertFromClipboard,
     /// Answers whether the target has a deletion target range for the input type, and gives it.
@@ -605,6 +637,14 @@ fn event_handler_answers(main_thread: &mut MainThread<'_>, handler: EventHandler
     hooks::event_handler_step(main_thread, handler, step, None, 0) == EventResult::Handled
 }
 
+/// Whether typing the code point ends a word, after which Editing::replace_word_after_typing() looks for a replacement.
+fn ends_a_word(code_point: u32) -> bool {
+    matches!(
+        code_point,
+        0x20 | 0x09 | 0x0a | 0xa0 | 0x2e | 0x2c | 0x3b | 0x3a | 0x21 | 0x3f
+    )
+}
+
 impl InputEventsTarget {
     /// Makes an edit with `input_type` and `data`, which runs script.
     fn edit(
@@ -626,6 +666,41 @@ impl InputEventsTarget {
             typed_code_point,
             &mut range,
         )
+    }
+
+    /// Inserts the data as the target does where the user types it, with the input type whose raw word is
+    /// `input_type`, and the editing services `services`.
+    /// NB: This runs the edit of the target in Rust itself, which C++'s InputEventsTarget::handle_insert() would run
+    ///     through a hook.
+    fn insert_typed_data(
+        self,
+        main_thread: &mut MainThread<'_>,
+        input_type: usize,
+        services: u8,
+        data: InputData,
+        typed_code_point: u32,
+    ) {
+        // SAFETY: The name of an input type lives as long as the process.
+        let input_type_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
+        let value = data.to_utf16_string();
+        match self.kind {
+            InputEventsTargetKind::EditingHost => {
+                insert_text_for_the_user(main_thread, self.node, &value, &input_type_name, services);
+            }
+            InputEventsTargetKind::TextControl => {
+                text_control_editing::handle_insert(main_thread, self.node, &input_type_name, &value);
+            }
+        }
+        // NB: Editing::replace_word_after_typing() does nothing for a code point that does not end a word.
+        if typed_code_point != 0 && ends_a_word(typed_code_point) {
+            self.edit(
+                main_thread,
+                InputEventsTargetEdit::ReplaceWordAfterTyping,
+                InputType::InsertText,
+                InputData::none(),
+                typed_code_point,
+            );
+        }
     }
 
     fn insert(self, main_thread: &mut MainThread<'_>, input_type: InputType, data: InputData, typed_code_point: u32) {
@@ -1170,7 +1245,7 @@ impl KeyInput<'_, '_> {
             return EventResult::Handled;
         };
 
-        let sequence = InputEventSequence {
+        let mut sequence = InputEventSequence {
             beforeinput: self.beforeinput_event(document, &state, input_type, data, None),
             text_input_data,
             edit_target: target.node,
@@ -1178,11 +1253,13 @@ impl KeyInput<'_, '_> {
             edit,
             edit_data: data,
             typed_code_point,
+            insert_input_type: 0,
+            editing_services: 0,
         };
         match hooks::fire_input_event_sequence(
             self.main_thread,
             beforeinput_target,
-            &sequence,
+            &mut sequence,
             self.handler,
             &mut self.state,
         ) {
@@ -1195,6 +1272,16 @@ impl KeyInput<'_, '_> {
                 EventResult::Handled
             }
             InputEventSequenceOutcome::Edited => EventResult::Handled,
+            InputEventSequenceOutcome::InsertionLeftToTheSteps => {
+                target.insert_typed_data(
+                    self.main_thread,
+                    sequence.insert_input_type,
+                    sequence.editing_services,
+                    data,
+                    typed_code_point,
+                );
+                EventResult::Handled
+            }
         }
     }
 

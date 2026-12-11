@@ -160,7 +160,7 @@ public:
     static DOM::RustFFI::KeyEventOutcome fire_key_event(DOM::Node* target, DOM::RustFFI::KeyEventDescription const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
     static bool fire_text_input_event(DOM::Node* target, DOM::RustFFI::InputData const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
     static bool fire_beforeinput_event(DOM::Node* target, DOM::RustFFI::BeforeInputEventDescription const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
-    static DOM::RustFFI::InputEventSequenceOutcome fire_input_event_sequence(DOM::Node* target, DOM::RustFFI::InputEventSequence const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
+    static DOM::RustFFI::InputEventSequenceOutcome fire_input_event_sequence(DOM::Node* target, DOM::RustFFI::InputEventSequence*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
     static bool input_events_target_edit(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetEdit, DOM::RustFFI::InputType, DOM::RustFFI::InputData const*, u32 typed_code_point, DOM::RustFFI::TargetRange*);
     static void input_events_target_move(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetMovement, bool collapse);
     static DOM::RustFFI::EventResult key_input_step(EventHandler*, DOM::RustFFI::EventHandlerStep, DOM::Node* document, u32 modifiers);

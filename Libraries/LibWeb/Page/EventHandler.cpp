@@ -32,6 +32,7 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
+#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
 #include <LibWeb/HTML/DragDataStore.h>
@@ -2878,7 +2879,7 @@ static InputEventsTarget& input_events_target_of(DOM::Node& node, DOM::RustFFI::
     return as<HTML::FormAssociatedTextControlElement>(node);
 }
 
-DOM::RustFFI::InputEventSequenceOutcome EventHandler::fire_input_event_sequence(DOM::Node* target, DOM::RustFFI::InputEventSequence const* sequence, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
+DOM::RustFFI::InputEventSequenceOutcome EventHandler::fire_input_event_sequence(DOM::Node* target, DOM::RustFFI::InputEventSequence* sequence, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
 {
     using Outcome = DOM::RustFFI::InputEventSequenceOutcome;
     if (!fire_beforeinput_event(target, &sequence->beforeinput, state_handler, state))
@@ -2894,6 +2895,12 @@ DOM::RustFFI::InputEventSequenceOutcome EventHandler::fire_input_event_sequence(
         }
     }
 
+    // NB: libweb_rust makes an insertion itself, see Rust/src/html/key_input.rs.
+    if (sequence->edit == DOM::RustFFI::InputEventsTargetEdit::Insert) {
+        sequence->insert_input_type = input_type_name(sequence->beforeinput.input_type).raw_identity();
+        sequence->editing_services = Editing::editing_services(sequence->edit_target->document());
+        return Outcome::InsertionLeftToTheSteps;
+    }
     input_events_target_edit(sequence->edit_target.ptr(), sequence->edit_target_kind, sequence->edit, sequence->beforeinput.input_type, &sequence->edit_data, sequence->typed_code_point, nullptr);
     return Outcome::Edited;
 }
@@ -2916,6 +2923,9 @@ bool EventHandler::input_events_target_edit(DOM::Node* node, DOM::RustFFI::Input
         return true;
     case Edit::Delete:
         target.handle_delete(input_type_string);
+        return true;
+    case Edit::ReplaceWordAfterTyping:
+        Editing::replace_word_after_typing(node->document(), target, typed_code_point);
         return true;
     case Edit::InsertFromClipboard: {
         Optional<Utf16String> html;

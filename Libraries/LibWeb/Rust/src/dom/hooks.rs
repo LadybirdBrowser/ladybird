@@ -509,7 +509,7 @@ pub struct KeyInputHooks {
     /// See [`fire_input_event_sequence`].
     pub fire_input_event_sequence: unsafe extern "C" fn(
         target: RawNodeRef,
-        sequence: &InputEventSequence,
+        sequence: &mut InputEventSequence,
         state_handler: EventHandlerRef,
         state: &mut KeyInputState,
     ) -> InputEventSequenceOutcome,
@@ -5681,7 +5681,7 @@ pub(crate) fn fire_beforeinput_event(
 pub(crate) fn fire_input_event_sequence(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
-    sequence: &InputEventSequence,
+    sequence: &mut InputEventSequence,
     state_handler: EventHandlerRef,
     state: &mut KeyInputState,
 ) -> InputEventSequenceOutcome {
