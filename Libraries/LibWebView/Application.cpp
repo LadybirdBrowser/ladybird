@@ -60,6 +60,7 @@
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/FontService.h>
 #include <LibWebView/FontServiceHost.h>
@@ -2789,6 +2790,11 @@ void Application::configure_request_server_control_client(Requests::RequestContr
                 url, elapsed_ms, cookie.bytes().size());
         }
         return cookie;
+    };
+
+    control_client.on_web_request_will_start = [](int client_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Requests::RequestControlClient::DecideWebRequest decide) {
+        auto session = the().session_for_request_server_client(client_id);
+        ExtensionWebRequests::will_start_request(session, { 0, url, method, resource_type, ExtensionWebRequests::document_url_of_request(client_id, document_url) }, move(decide));
     };
 
     TabPerformanceMonitor::configure(control_client);

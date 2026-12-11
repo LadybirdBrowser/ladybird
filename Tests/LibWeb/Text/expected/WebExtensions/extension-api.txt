@@ -26,5 +26,10 @@ chrome callback: string, lastError: undefined
 chrome callback of a failed call: lastError: Too many arguments
 about:blank frame: string
 web page: undefined undefined
+webRequest addListener({}, undefined): TypeError
+webRequest addListener({"urls":"<all_urls>"}, undefined): TypeError
+webRequest addListener({"urls":["<all_urls>"]}, blocking): TypeError
+webRequest hasListener() before the Hub refuses: true
+webRequest hasListener() after the Hub refuses: false
 without built-ins: Hello, $1 $$! $5
 without built-ins: chrome callback: string

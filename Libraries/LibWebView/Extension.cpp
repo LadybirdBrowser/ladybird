@@ -53,6 +53,7 @@ Extension::Extension(FFI::FfiExtension* extension)
         m_background_page_url_path = string_of(info.background_page_url_path);
     m_background_is_persistent = info.background_is_persistent;
     m_has_browser_action = info.has_browser_action;
+    m_uses_web_requests = info.uses_web_requests;
     // NB: The path is one that the manifest parser made, so it parses as it is.
     if (m_background_page_url_path.has_value())
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, *m_background_page_url_path));
@@ -222,13 +223,13 @@ Optional<String> Extension::check_api_request(StringView namespace_name, StringV
     return error;
 }
 
-ExtensionAPIAnswer Extension::handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json) const
+ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId document_id, StringView namespace_name, StringView function_name, StringView arguments_json) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension)
         return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
-    FFI::web_extensions_extension_handle_api_request(m_extension, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &answer, [](void* context, FFI::FfiAnswerKind kind, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &answer, [](void* context, FFI::FfiAnswerKind kind, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         switch (kind) {
         case FFI::FfiAnswerKind::Result:
@@ -247,6 +248,57 @@ ExtensionAPIAnswer Extension::handle_api_request(StringView namespace_name, Stri
         answer.value = string_of(string);
     });
     return answer;
+}
+
+bool Extension::has_web_request_listeners() const
+{
+    return m_extension && FFI::web_extensions_extension_has_web_request_listeners(m_extension);
+}
+
+void Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
+{
+    // NB: An extension that is unloaded has no listeners.
+    if (!m_extension)
+        return;
+    Vector<u64> document_ids;
+    document_ids.ensure_capacity(documents.size() * 2);
+    for (auto const& document : documents) {
+        document_ids.unchecked_append(document.namespace_id);
+        document_ids.unchecked_append(document.local_id);
+    }
+    auto url = request.url.serialize().to_byte_string();
+    auto document_url = request.document_url.has_value() ? request.document_url->serialize().to_byte_string() : ByteString {};
+    FFI::FfiWebRequest ffi_request {
+        .web_request_id = request.id,
+        .url = bytes_of(url),
+        .method = bytes_of(request.method),
+        .resource_type = bytes_of(request.resource_type),
+        .document_url = bytes_of(document_url),
+    };
+    FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
+        auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);
+        callback({ .namespace_id = namespace_id, .local_id = local_id }, blocking, string_of(arguments_json));
+    });
+}
+
+ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, URL::URL const& request_url)
+{
+    ExtensionBlockingResponse response;
+    auto url = request_url.serialize().to_byte_string();
+    FFI::web_extensions_parse_blocking_response(bytes_of(json), bytes_of(url), &response, [](void* context, bool cancel, FFI::FfiBytes redirect_url) {
+        auto& response = *static_cast<ExtensionBlockingResponse*>(context);
+        response.cancel = cancel;
+        // NB: The FFI gives an http or https URL that it parsed, or nothing.
+        if (redirect_url.length > 0)
+            response.redirect_url = URL::Parser::basic_parse(string_view_of(redirect_url));
+    });
+    return response;
+}
+
+u64 Extension::allocate_event_token()
+{
+    static u64 s_next_token = 1;
+    return s_next_token++;
 }
 
 Optional<String> Extension::message_response_error(StringView json)

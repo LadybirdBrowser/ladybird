@@ -21,4 +21,5 @@ pub mod resource_path;
 pub mod storage;
 pub mod ui_text;
 pub mod web_accessible_resources;
+pub mod web_request;
 pub mod zip_archive;
