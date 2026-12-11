@@ -1,0 +1,12 @@
+Ladybird now holds any number of large style sheets in a document and
+its shadow trees: Once a document’s rule index binds as many shared
+sheet segments as its invalidation map can number parts for, further
+large sheets are bucketed in the index itself. Chrome 158, Firefox 151,
+and WebKit 26.5 give the commit’s Text test the same computed colors,
+and load its crash test fine. None of them caps the number of sheets or
+shadow trees: Blink merges what invalidation needs from the RuleSet of
+every sheet into one RuleFeatureSet, Gecko’s Stylist keeps a CascadeData
+with an InvalidationMap of its own for each shadow tree’s styles, and
+WebKit keeps the rule sets of each Style::Scope in a ScopeRuleSets. The
+segment sharing whose numbering this bounds is Ladybird’s own design.
+The functions come from reading the sources; the colors were measured.
