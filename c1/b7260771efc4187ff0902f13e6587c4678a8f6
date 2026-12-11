@@ -1,0 +1,7 @@
+Ladybird leaves focus where it is when script calls focus() on an
+element in a frame whose container is in a display: none subtree, and
+focuses the element once the frame is shown. Chrome 158 does the same,
+and Firefox 151 agrees about the hidden frame (verified by running both
+on the test’s steps); WebKit 26.5 moves focus into the hidden frame.
+Blink focuses only an element with a layout object, in its
+Element::IsFocusableStyle().
