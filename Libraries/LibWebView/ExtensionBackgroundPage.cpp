@@ -76,10 +76,16 @@ void ExtensionBackgroundPage::start()
                 weak_this->did_crash();
         });
     };
-    // NB: A page that loaded and ran its scripts works, so only crashes that keep it from that count against it.
+    // NB: A page that loaded and ran its scripts works, so only crashes that keep it from that count against it. The
+    //     page may change its URL, or go to another page of its extension, as it loads, so any load of the extension's
+    //     origin counts.
+    m_load_finished_at = {};
     m_view->on_load_finish = [this](URL::URL const& loaded_url) {
-        if (loaded_url == m_extension.background_page_url())
-            m_restarts_after_crashes = 0;
+        auto const& background_page_url = m_extension.background_page_url();
+        if (!background_page_url.has_value() || !loaded_url.origin().is_same_origin(background_page_url->origin()))
+            return;
+        m_restarts_after_crashes = 0;
+        m_load_finished_at = MonotonicTime::now();
     };
     // NB: Placement gives the page the extension's process as it loads, since the page's origin is the extension's.
     m_view->load_from_browser_ui(*url);
@@ -89,7 +95,11 @@ void ExtensionBackgroundPage::did_crash()
 {
     m_view = nullptr;
     // NB: A page that crashes after each load that finishes would reset its count for ever, so its restarts in all
-    //     also have a limit.
+    //     also have a limit. A page that ran for a long time before it crashed is not in such a loop, so that limit
+    //     does not count its crash, and a browser that runs for weeks keeps the page.
+    auto ran_for_long = m_load_finished_at.has_value() && MonotonicTime::now() - *m_load_finished_at >= crash_loop_run_time;
+    if (ran_for_long)
+        m_restarts_in_total = 0;
     if (m_restarts_after_crashes >= max_restarts_after_crashes || m_restarts_in_total >= max_restarts_in_total) {
         warnln("The background page of the extension {} crashed too often, and is not started again", m_extension.id());
         return;
