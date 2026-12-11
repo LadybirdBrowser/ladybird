@@ -40,6 +40,8 @@ const report = (async () => ({
     visibilityState: document.visibilityState,
     // A background page has no window that one it opens could be shown next to.
     windowOpen: String(window.open("about:blank")),
+    // Nobody answers the dialogs of a background page, so they close at once.
+    dialogs: [alert("alert"), confirm("confirm"), prompt("prompt", "default")].map(String).join(", "),
 }))();
 
 channel.onmessage = async event => {
