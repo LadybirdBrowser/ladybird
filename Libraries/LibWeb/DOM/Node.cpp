@@ -5156,6 +5156,20 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
         .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,
     },
+    .key_input = {
+        .state = Web::EventHandler::key_input_state,
+        .fire_key_event = Web::EventHandler::fire_key_event,
+        .fire_text_input_event = Web::EventHandler::fire_text_input_event,
+        .fire_beforeinput_event = Web::EventHandler::fire_beforeinput_event,
+        .input_events_target_edit = Web::EventHandler::input_events_target_edit,
+        .input_events_target_move = Web::EventHandler::input_events_target_move,
+        .event_handler_step = Web::EventHandler::key_input_step,
+        .content_navigable_event_handler = Web::EventHandler::content_navigable_event_handler,
+        .hosted_focused_navigable_event_handler = Web::EventHandler::hosted_focused_navigable_event_handler,
+        .keyboard_activation_target = Web::EventHandler::keyboard_activation_target,
+        .fire_a_trusted_synthetic_click_event = Web::EventHandler::fire_a_trusted_synthetic_click_event,
+        .show_the_picker_if_applicable = Web::EventHandler::show_the_picker_if_applicable,
+    },
 };
 
 static struct RustDOMHooksRegistration {

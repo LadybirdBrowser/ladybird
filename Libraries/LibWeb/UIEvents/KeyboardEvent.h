@@ -33,7 +33,4 @@ Optional<u32> keyboard_event_key_code(DOM::Event const&);
 void set_keyboard_event_key_code(DOM::Event&, u32 key_code);
 void set_keyboard_event_is_composing(DOM::Event&, bool is_composing);
 
-// Whether a key event that types the code point produces a keypress event.
-bool produces_keypress(u32 code_point);
-
 }

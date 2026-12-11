@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::produces_keypress;
 
 use super::event_modifier::EventModifierInit;
 use super::ui_event::UIEventInit;
@@ -66,17 +67,6 @@ pub(crate) struct KeyboardEventInit {
 /// Whether the code point is in the "Other, Control" ("Cc") General Category, which never changes.
 fn has_control_general_category(code_point: u32) -> bool {
     code_point <= 0x1f || (0x7f..=0x9f).contains(&code_point)
-}
-
-fn is_unicode_surrogate(code_point: u32) -> bool {
-    (0xd800..=0xdfff).contains(&code_point)
-}
-
-/// Whether a key event with the code point produces a keypress event.
-fn produces_keypress(code_point: u32) -> bool {
-    code_point < FIRST_SUPPLEMENTARY_PLANE_CODE_POINT
-        && !is_unicode_surrogate(code_point)
-        && !has_control_general_category(code_point)
 }
 
 /// The string of the one code point.
@@ -898,10 +888,4 @@ pub(crate) extern "C" fn web_ui_events_keyboard_event_set_key_code(event: &Inter
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_keyboard_event_set_is_composing(event: &InterfaceCell, is_composing: bool) {
     event.implementation::<KeyboardEvent>().is_composing.set(is_composing);
-}
-
-/// Whether a key event with the code point produces a keypress event.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_produces_keypress(code_point: u32) -> bool {
-    produces_keypress(code_point)
 }

@@ -756,11 +756,10 @@ fn commit_value(main_thread: &mut MainThread<'_>, input: NodeRef, new_value: ak:
     hooks::input_step(main_thread, input, InputStep::FireChangeEvent, false);
 }
 
-/// A key that edits the fields of a focused date and time input, as C++ maps the key code of a keydown event to it.
-#[expect(dead_code, reason = "C++ constructs the variants")]
-#[repr(u8)]
+/// A key that edits the fields of a focused date and time input, as html/key_input.rs maps the key code of a keydown
+/// event to it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DateTimeFieldKey {
+pub(crate) enum DateTimeFieldKey {
     Tab,
     Left,
     Right,
@@ -780,7 +779,7 @@ fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
 
 /// Edits the fields of `input`, which has the focus, for a press of `key`, which types `code_point`, and answers
 /// whether the fields handled the key.
-fn handle_key(
+pub(crate) fn handle_key(
     main_thread: &mut MainThread<'_>,
     input: NodeRef,
     key: DateTimeFieldKey,
@@ -1071,28 +1070,6 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_focus_changed(
     }
     state.typed_digits.set(0);
     update_elements(&mut main_thread, input);
-}
-
-/// Edits the date and time fields of `input`, which has the focus, for a press of `key`, which types `code_point`,
-/// with a modifier key held where `has_command_modifier` (Ctrl, Alt or Super) and `shift` say so, and answers whether
-/// the fields handled the key, for C++.
-///
-/// # Safety
-///
-/// The input must be live, and the call must be made on the main thread. Runs script.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_handle_date_time_field_key(
-    input: &NodeCell,
-    key: DateTimeFieldKey,
-    has_command_modifier: bool,
-    shift: bool,
-    code_point: u32,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
-    handle_key(&mut main_thread, input, key, has_command_modifier, shift, code_point)
 }
 
 /// Activates the date and time field of `input` that a mousedown event at `target`, a node of the container of its

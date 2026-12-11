@@ -79,10 +79,8 @@ pub enum RequestedFocusVisibility {
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-direction
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum SequentialFocusDirection {
+pub(crate) enum SequentialFocusDirection {
     Forward,
     Backward,
 }
@@ -2035,7 +2033,7 @@ pub unsafe extern "C" fn rust_html_focus_candidate_inclusive_ancestor(node: &Nod
 
 /// The element that a press of Space, or of Enter where `key_is_space` is false, activates as its key events are
 /// dispatched at `target`, or none.
-fn keyboard_activation_target(
+pub(crate) fn keyboard_activation_target(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
     key_is_space: bool,
@@ -2083,24 +2081,6 @@ fn keyboard_activation_target(
     }
 
     None
-}
-
-/// See keyboard_activation_target().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_keyboard_activation_target(
-    target: &NodeCell,
-    key_is_space: bool,
-) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
-    keyboard_activation_target(&mut main_thread, target, key_is_space)
-        .map_or(core::ptr::null(), |element| core::ptr::from_ref(element.cell()))
 }
 
 /// Moves the focus sequentially, as the user requests the next control, or the previous one where `direction` is
@@ -2220,38 +2200,6 @@ pub(crate) fn navigate_focus_sequentially(
         focus_candidate(main_thread, candidate);
         true
     })
-}
-
-/// See navigate_focus_sequentially().
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigate_focus_sequentially(
-    document: &NodeCell,
-    direction: SequentialFocusDirection,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    navigate_focus_sequentially(&mut main_thread, document, direction)
-}
-
-/// The member of the radio button group of `input` that the arrow keys move the focus to, or null, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_radio_button_group_neighbor(input: &NodeCell, forward: bool) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
-    radio_button_group_neighbor(&mut main_thread, input, forward)
-        .map_or(core::ptr::null(), |neighbor| neighbor.cell() as *const NodeCell)
 }
 
 /// Runs the focusing steps for `new_focus_target`, or for `fallback_target` where it gives no focusable area.

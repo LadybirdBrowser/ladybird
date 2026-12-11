@@ -13,7 +13,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point};
 use crate::editing::algorithms::{BoundaryPoint, EditingBoundaryPoint};
-use crate::editing::deletion::{backspace_start, backspace_start_point};
+use crate::editing::deletion::backspace_start_point;
 use crate::editing::visible_position::VisiblePosition;
 use crate::selection::caret_navigation::{SelectionAlteration, SelectionDirection, SelectionGranularity};
 use crate::selection::core::selection_object_of;
@@ -322,19 +322,4 @@ pub unsafe extern "C" fn rust_editing_collapsed_deletion_target_range(
         end: EditingBoundaryPoint::of(target_end),
     };
     true
-}
-
-/// Where Backspace at `offset` in the data of the Text node `text` deletes from, where the caret would move back to
-/// `start`.
-///
-/// # Safety
-///
-/// The text must be live and a Text node, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_backspace_start(text: &NodeCell, start: usize, offset: usize) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The text is live.
-    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
-    backspace_start(&mut main_thread, text, start, offset)
 }

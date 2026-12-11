@@ -202,6 +202,7 @@ pub use crate::html::inner_text::OuterTextException;
 use crate::html::input;
 pub use crate::html::input::InputException;
 use crate::html::input_state;
+pub use crate::html::key_input::produces_keypress;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;

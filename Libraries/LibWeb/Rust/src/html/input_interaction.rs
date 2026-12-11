@@ -133,7 +133,12 @@ fn handle_return_key(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
 // AD-HOC: Steps the value of the element for the user's interaction with its spin buttons or arrow keys, and fires the
 //         events that such a change of the value fires.
-fn step_for_user_interaction(main_thread: &mut MainThread<'_>, input: NodeRef, is_down: bool, commit_change: bool) {
+pub(crate) fn step_for_user_interaction(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    is_down: bool,
+    commit_change: bool,
+) {
     if type_state(input) != INPUT_TYPE_STATE_NUMBER
         || !is_mutable(main_thread, input)
         || allowed_value_step(main_thread, input).is_none()
@@ -185,7 +190,7 @@ fn set_slider_value_from_user(main_thread: &mut MainThread<'_>, input: NodeRef, 
 
 /// Steps the value of `input`, an input element in the Range state, for a press of an arrow or page key, down where
 /// `is_down` and up otherwise, `n` times, and answers whether the key steps it.
-fn step_for_range_key(main_thread: &mut MainThread<'_>, input: NodeRef, is_down: bool, n: i32) -> bool {
+pub(crate) fn step_for_range_key(main_thread: &mut MainThread<'_>, input: NodeRef, is_down: bool, n: i32) -> bool {
     if type_state(input) != INPUT_TYPE_STATE_RANGE
         || !is_mutable(main_thread, input)
         || allowed_value_step(main_thread, input).is_none()
@@ -301,20 +306,6 @@ pub unsafe extern "C" fn rust_html_input_step_for_user_interaction(
     // SAFETY: The element is live.
     let input = unsafe { NodeRef::from_cell(input, &main_thread) };
     step_for_user_interaction(&mut main_thread, input, is_down, commit_change);
-}
-
-/// See [`step_for_range_key`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_step_for_range_key(input: &NodeCell, is_down: bool, n: i32) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
-    step_for_range_key(&mut main_thread, input, is_down, n)
 }
 
 /// See [`set_slider_value_from_user`], for C++.

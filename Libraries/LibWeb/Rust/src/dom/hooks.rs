@@ -48,6 +48,11 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
+use crate::html::key_input::{
+    BeforeInputEventDescription, EventHandlerRef, EventHandlerStep, EventResult, InputData, InputEventsTargetEdit,
+    InputEventsTargetKind, InputEventsTargetMovement, InputType, KeyEventDescription, KeyInputState,
+    KeyboardActivationStep, TargetRange,
+};
 use crate::html::media_data::MediaBufferedAhead;
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
@@ -469,6 +474,77 @@ pub struct DomHooks {
     pub element_steps: ElementStepHooks,
     /// See [`EditingHooks`].
     pub editing: EditingHooks,
+    /// See [`KeyInputHooks`].
+    pub key_input: KeyInputHooks,
+}
+
+/// The callbacks through which the handling of keys, see html/key_input.rs, reaches the event handler of a navigable,
+/// the events and the input events targets that C++ keeps, as Page/EventHandler.cpp registers them.
+#[repr(C)]
+pub struct KeyInputHooks {
+    /// See [`key_input_state`].
+    pub state: unsafe extern "C" fn(handler: EventHandlerRef, state: &mut KeyInputState),
+    /// See [`fire_key_event`].
+    pub fire_key_event: unsafe extern "C" fn(
+        target: RawNodeRef,
+        event: &KeyEventDescription,
+        state_handler: EventHandlerRef,
+        state: &mut KeyInputState,
+    ) -> bool,
+    /// See [`fire_text_input_event`].
+    pub fire_text_input_event: unsafe extern "C" fn(
+        target: RawNodeRef,
+        data: &InputData,
+        state_handler: EventHandlerRef,
+        state: &mut KeyInputState,
+    ) -> bool,
+    /// See [`fire_beforeinput_event`].
+    pub fire_beforeinput_event: unsafe extern "C" fn(
+        target: RawNodeRef,
+        event: &BeforeInputEventDescription,
+        state_handler: EventHandlerRef,
+        state: &mut KeyInputState,
+    ) -> bool,
+    /// See [`input_events_target_edit`].
+    pub input_events_target_edit: unsafe extern "C" fn(
+        target: RawNodeRef,
+        kind: InputEventsTargetKind,
+        edit: InputEventsTargetEdit,
+        input_type: InputType,
+        data: &InputData,
+        typed_code_point: u32,
+        range: &mut TargetRange,
+    ) -> bool,
+    /// See [`input_events_target_move`].
+    pub input_events_target_move: unsafe extern "C" fn(
+        target: RawNodeRef,
+        kind: InputEventsTargetKind,
+        movement: InputEventsTargetMovement,
+        collapse: bool,
+    ),
+    /// See [`event_handler_step`].
+    pub event_handler_step: unsafe extern "C" fn(
+        handler: EventHandlerRef,
+        step: EventHandlerStep,
+        document: RawNullableNodeRef,
+        key: u32,
+        modifiers: u32,
+    ) -> EventResult,
+    /// See [`content_navigable_event_handler`].
+    pub content_navigable_event_handler:
+        unsafe extern "C" fn(container: RawNodeRef, handler: &mut EventHandlerRef) -> bool,
+    /// See [`hosted_focused_navigable_event_handler`].
+    pub hosted_focused_navigable_event_handler: unsafe extern "C" fn(handler: EventHandlerRef) -> EventHandlerRef,
+    /// See [`keyboard_activation_target`].
+    pub keyboard_activation_target: unsafe extern "C" fn(
+        handler: EventHandlerRef,
+        step: KeyboardActivationStep,
+        element: RawNullableNodeRef,
+    ) -> RawNullableNodeRef,
+    /// See [`fire_a_trusted_synthetic_click_event`].
+    pub fire_a_trusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef, modifiers: u32),
+    /// See [`show_the_picker_if_applicable`].
+    pub show_the_picker_if_applicable: unsafe extern "C" fn(input: RawNodeRef),
 }
 
 /// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document, the
@@ -5524,4 +5600,153 @@ pub(crate) fn cached_text_segmenter(
 ) -> NonNull<c_void> {
     // SAFETY: The callback is called on the main thread with a live CharacterData node.
     unsafe { (hooks(main_thread).element_steps.cached_text_segmenter)(text, granularity) }
+}
+
+/// Fills `state` with what the event handler `handler` sees now. Runs no script.
+pub(crate) fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, state: &mut KeyInputState) {
+    // SAFETY: The callback is called on the main thread with a live event handler.
+    unsafe { (hooks(main_thread).key_input.state)(handler, state) }
+}
+
+/// Fires the key event at `target`, and fills `state` with what the event handler `state_handler` sees after it.
+/// Answers whether the event was not canceled. Runs script.
+pub(crate) fn fire_key_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    event: &KeyEventDescription,
+    state_handler: EventHandlerRef,
+    state: &mut KeyInputState,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live node and event handler.
+    unsafe { (hooks(main_thread).key_input.fire_key_event)(target, event, state_handler, state) }
+}
+
+/// Fires a textInput event with the data at `target`, and fills `state` with what the event handler `state_handler`
+/// sees after it. Answers whether the event was not canceled. Runs script.
+pub(crate) fn fire_text_input_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    data: InputData,
+    state_handler: EventHandlerRef,
+    state: &mut KeyInputState,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live node and event handler, and the caller keeps the
+    //         string of the data alive.
+    unsafe { (hooks(main_thread).key_input.fire_text_input_event)(target, &data, state_handler, state) }
+}
+
+/// Fires the beforeinput event at `target`, and fills `state` with what the event handler `state_handler` sees after
+/// it. Answers whether the event was not canceled. Runs script.
+pub(crate) fn fire_beforeinput_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    event: &BeforeInputEventDescription,
+    state_handler: EventHandlerRef,
+    state: &mut KeyInputState,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with live nodes and event handler, and the caller keeps the
+    //         string of the data alive.
+    unsafe { (hooks(main_thread).key_input.fire_beforeinput_event)(target, event, state_handler, state) }
+}
+
+/// Makes the edit with the InputEventsTarget of the kind whose node is `target`, and answers as the edit says. Runs
+/// script.
+#[allow(clippy::too_many_arguments, reason = "the arguments of an edit")]
+pub(crate) fn input_events_target_edit(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    kind: InputEventsTargetKind,
+    edit: InputEventsTargetEdit,
+    input_type: InputType,
+    data: InputData,
+    typed_code_point: u32,
+    range: &mut TargetRange,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live node, and the caller keeps the string of the data
+    //         alive.
+    unsafe {
+        (hooks(main_thread).key_input.input_events_target_edit)(
+            target,
+            kind,
+            edit,
+            input_type,
+            &data,
+            typed_code_point,
+            range,
+        )
+    }
+}
+
+/// Moves the selection of the InputEventsTarget of the kind whose node is `target`, collapsing it or extending it.
+/// Allocates, and can run script.
+pub(crate) fn input_events_target_move(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    kind: InputEventsTargetKind,
+    movement: InputEventsTargetMovement,
+    collapse: bool,
+) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).key_input.input_events_target_move)(target, kind, movement, collapse) }
+}
+
+/// Takes the step of the event handler `handler`, which answers as the step says. Can run script.
+pub(crate) fn event_handler_step(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    step: EventHandlerStep,
+    document: Option<NodeRef>,
+    key: u32,
+    modifiers: u32,
+) -> EventResult {
+    // SAFETY: The callback is called on the main thread with a live event handler and document.
+    unsafe { (hooks(main_thread).key_input.event_handler_step)(handler, step, document.into(), key, modifiers) }
+}
+
+/// Answers whether `container`, a navigable container, has a content navigable, and gives the event handler of that
+/// navigable where it is in this process, leaving it null otherwise. Runs no script.
+pub(crate) fn content_navigable_event_handler(
+    main_thread: &mut MainThread<'_>,
+    container: NodeRef,
+    handler: &mut EventHandlerRef,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).key_input.content_navigable_event_handler)(container, handler) }
+}
+
+/// The event handler of the focused navigable of the page of `handler`, if this process hosts it, or else null. Runs no
+/// script.
+pub(crate) fn hosted_focused_navigable_event_handler(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+) -> EventHandlerRef {
+    // SAFETY: The callback is called on the main thread with a live event handler.
+    unsafe { (hooks(main_thread).key_input.hosted_focused_navigable_event_handler)(handler) }
+}
+
+/// Takes the step with the keyboard activation target of the event handler `handler`, which it holds weakly. Runs no
+/// script.
+pub(crate) fn keyboard_activation_target(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    step: KeyboardActivationStep,
+    element: Option<NodeRef>,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live event handler and element.
+    unsafe { (hooks(main_thread).key_input.keyboard_activation_target)(handler, step, element.into()) }.into()
+}
+
+/// Fires a synthetic pointer event named click at `element`, without the not trusted flag, with the modifiers of the
+/// key that activates it. Runs script.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
+pub(crate) fn fire_a_trusted_synthetic_click_event(main_thread: &mut MainThread<'_>, element: NodeRef, modifiers: u32) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).key_input.fire_a_trusted_synthetic_click_event)(element, modifiers) }
+}
+
+/// Shows the picker of `input`, if applicable. Can run script.
+/// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
+pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).key_input.show_the_picker_if_applicable)(input) }
 }
