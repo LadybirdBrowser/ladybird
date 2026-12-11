@@ -24,6 +24,24 @@ pub struct PixelLayout {
 }
 
 impl PixelLayout {
+    pub(crate) fn of_format(format: ImageFramePixelFormat) -> Option<Self> {
+        use ImageFramePixelFormat as Format;
+        let (rgba, alpha) = match format {
+            Format::Bgra8888Premultiplied => (false, PixelAlpha::Premultiplied),
+            Format::Bgra8888Unpremultiplied => (false, PixelAlpha::Straight),
+            Format::Bgrx8888 => (false, PixelAlpha::Opaque),
+            Format::Rgba8888Premultiplied => (true, PixelAlpha::Premultiplied),
+            Format::Rgba8888Unpremultiplied => (true, PixelAlpha::Straight),
+            Format::Rgbx8888 => (true, PixelAlpha::Opaque),
+            Format::Other => return None,
+        };
+        Some(Self {
+            rgba,
+            unpremultiplied: alpha != PixelAlpha::Premultiplied,
+            opaque: alpha == PixelAlpha::Opaque,
+        })
+    }
+
     pub(crate) fn format(self) -> ImageFramePixelFormat {
         use ImageFramePixelFormat as Format;
         match (self.rgba, self.alpha()) {

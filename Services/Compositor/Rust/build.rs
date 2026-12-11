@@ -54,6 +54,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // An ak::Span is laid out as an AK ReadonlySpan, which C++ passes it as.
     for (rust_name, cpp_name) in [
         ("Span", "AK::ReadonlySpan"),
+        ("SpanMut", "AK::Span"),
         ("Color", "Gfx::Color"),
         ("CornerRadii", "Gfx::CornerRadii"),
         ("FloatPoint", "Gfx::FloatPoint"),
@@ -132,6 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "src/core/mod.rs",
         "src/backing_stores.rs",
         "src/color_spaces/mod.rs",
+        "src/color_spaces/pixels.rs",
         "src/cpp_object.rs",
         "src/surfaces/gpu_composition.rs",
         "src/surfaces/painting_surface.rs",

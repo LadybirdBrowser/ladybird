@@ -369,8 +369,29 @@ PixelRange PaintingSurface::pixel_range() const
     return static_cast<PixelRange>(Compositor::RustFFI::compositor_painting_surface_description(this)->pixel_range);
 }
 
+Optional<bool> PaintingSurface::read_native_pixels(Bitmap& bitmap, IntPoint source_position, ColorSpace const& color_space) const
+{
+    if (!Compositor::RustFFI::compositor_native_pixel_operations_enabled())
+        return {};
+    auto region = IntRect { source_position, bitmap.size() }.intersected(rect());
+    if (region.is_empty())
+        return true;
+    auto const offset = static_cast<size_t>(region.y() - source_position.y()) * bitmap.pitch()
+        + static_cast<size_t>(region.x() - source_position.x()) * sizeof(RawPixel);
+    auto output = Bytes { reinterpret_cast<u8*>(bitmap.begin()), bitmap.size_in_bytes() }.slice(offset);
+    return Compositor::RustFFI::compositor_read_surface_pixels(this, region, output, bitmap.pitch(),
+        {
+            .rgba = bitmap.format() == BitmapFormat::RGBA8888 || bitmap.format() == BitmapFormat::RGBx8888,
+            .unpremultiplied = bitmap.alpha_type() == AlphaType::Unpremultiplied,
+            .opaque = bitmap.format() == BitmapFormat::RGBx8888 || bitmap.format() == BitmapFormat::BGRx8888,
+        },
+        Compositor::ffi_color_space_of(color_space));
+}
+
 bool PaintingSurface::read_pixels(Bitmap& bitmap, IntPoint source_position, ColorSpace const& color_space) const
 {
+    if (auto result = read_native_pixels(bitmap, source_position, color_space); result.has_value())
+        return *result;
     read_host_pixels(bitmap, source_position, color_space);
     return true;
 }

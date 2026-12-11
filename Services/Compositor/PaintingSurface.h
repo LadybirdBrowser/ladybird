@@ -152,6 +152,7 @@ private:
 
     static NonnullRefPtr<PaintingSurface> adopt_impl(IntSize, NonnullOwnPtr<Impl>, PixelRange = PixelRange::Standard);
     Impl& impl() const;
+    Optional<bool> read_native_pixels(Bitmap&, IntPoint, ColorSpace const&) const;
     void read_host_pixels(Bitmap&, IntPoint, ColorSpace const&) const;
 };
 

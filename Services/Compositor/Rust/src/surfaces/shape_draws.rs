@@ -1592,3 +1592,14 @@ pub(super) fn to_gpu_float_rect(rect: IntRect) -> Rect {
 pub(super) fn to_gpu_int_rect(rect: IntRect) -> GpuIntRect {
     GpuIntRect::new(rect.x, rect.y, rect.width, rect.height)
 }
+
+pub(super) fn whole_pixels(edges: [f32; 4]) -> Option<IntRect> {
+    if !edges
+        .iter()
+        .all(|edge| edge.is_finite() && *edge == edge.floor() && edge.abs() < 1e9)
+    {
+        return None;
+    }
+    let [left, top, right, bottom] = edges.map(|edge| edge as i32);
+    Some(IntRect::new(left, top, right - left, bottom - top))
+}

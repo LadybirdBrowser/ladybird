@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+pub mod canvas_memory_draws;
 pub mod canvas_player;
 pub mod canvas_state;
 pub mod filter_graphs;

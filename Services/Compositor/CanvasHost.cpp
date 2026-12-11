@@ -266,6 +266,13 @@ Optional<Gfx::FloatRect> CanvasHost::canvas_2d_command_bounds(Compositing::Displ
 {
     using namespace Compositing;
 
+    if (command_type == DisplayListCommandType::Canvas2DPutImageFrame) {
+        auto command = read_display_list_object<Canvas2DPutImageFrame>(payload);
+        auto const* frame = canvas_2d_image_frame(command.frame_id.value());
+        if (!frame)
+            return Gfx::FloatRect {};
+        return Gfx::IntRect { command.position, frame->size() }.to_type<float>();
+    }
     if (command_type != DisplayListCommandType::Canvas2DDrawGlyphRuns)
         return {};
     auto command = read_display_list_object<Canvas2DDrawGlyphRuns>(payload);
@@ -449,7 +456,8 @@ Gfx::ShareableBitmap CanvasHost::read_back_surface(Gfx::PaintingSurface& surface
         return {};
 
     auto bitmap = bitmap_or_error.release_value();
-    surface.read_pixels(*bitmap, clipped_rect.location(), color_space);
+    if (!surface.read_pixels(*bitmap, clipped_rect.location(), color_space))
+        return {};
     return Gfx::ShareableBitmap { move(bitmap), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
 }
 
@@ -466,7 +474,8 @@ Optional<Gfx::IntSize> CanvasHost::read_back_surface_into(Gfx::PaintingSurface& 
     auto bitmap = Gfx::Bitmap::create_wrapper(format, alpha_type, clipped_rect.size(), pitch, pixels.data());
     if (bitmap.is_error())
         return {};
-    surface.read_pixels(*bitmap.value(), clipped_rect.location(), color_space);
+    if (!surface.read_pixels(*bitmap.value(), clipped_rect.location(), color_space))
+        return {};
     return clipped_rect.size();
 }
 

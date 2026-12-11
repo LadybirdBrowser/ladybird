@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::color_spaces::canvas_color_space;
 use crate::host::WebContentClientId;
 use crate::raster_host::RasterHost;
 use crate::surfaces::canvas_player::{CanvasChoice, CanvasCounters, CanvasPlayer};
@@ -13,8 +14,10 @@ use libcompositing_rust::display_list::canvas_2d::for_each_canvas_2d_command;
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::path_shape::payload_with_path_of_shape;
 use libcompositing_rust::display_list::validate::validate_canvas_2d_tape;
-use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, Web_Bindings_PredefinedColorSpace};
-use libgfx_rust::IntSize;
+use libcompositing_rust::ipc_types::{
+    Compositing_Canvas2DCommandStreamSegment, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace,
+};
+use libgfx_rust::{IntRect, IntSize};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -232,6 +235,7 @@ impl Canvas2DContexts {
                             client.0,
                             segment.canvas_id.0,
                             pixels,
+                            choice == CanvasChoice::NativeReadFrequently,
                         )));
                     }
                     context.player.as_mut().expect("the canvas has a native player").play(
@@ -258,6 +262,9 @@ impl Canvas2DContexts {
             {
                 context.drew_since_presenting = false;
                 canvases_that_presented.push(segment.canvas_id);
+                if let Some(player) = &mut context.player {
+                    player.presented();
+                }
             }
         }
         canvases_that_presented.sort_unstable();
@@ -268,6 +275,30 @@ impl Canvas2DContexts {
             raster.flush_canvas_2d_contexts(client.0, &contexts_that_sampled_video_frames);
         }
         Ok(canvases_that_presented)
+    }
+
+    /// A native canvas supplies a result even when a read fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_back(
+        &mut self,
+        client: WebContentClientId,
+        raster: &RasterHost,
+        canvas_id: CanvasId,
+        rect: IntRect,
+        alpha_type: Gfx_AlphaType,
+        color_space: Web_Bindings_PredefinedColorSpace,
+        pixels: &mut [u8],
+    ) -> Option<Option<IntSize>> {
+        let composition = raster.composition()?;
+        let context = self.clients.get_mut(&client)?.contexts.get_mut(&canvas_id)?;
+        let player = context.player.as_mut()?;
+        Some(player.read_back(
+            composition,
+            rect,
+            alpha_type == Gfx_AlphaType::Unpremultiplied,
+            &canvas_color_space(color_space),
+            pixels,
+        ))
     }
 
     pub fn forget_client(&mut self, client: WebContentClientId, raster: &RasterHost) {

@@ -37,7 +37,8 @@ use crate::surfaces::video_textures::{VideoCounters, VideoFallback, VideoKey, Vi
 use compositor_renderer::device::GpuDevice;
 use compositor_renderer::{
     AlphaType, BlendMode, Clip, ClipElement, ColorSpace, Draw, EXTENDED_TEXTURE_FORMAT, Filter, FrameCounters,
-    ParametricCurve, Rect, Renderer, TEXTURE_FORMAT, TargetPart, Texture, TransferFunction, Transform, wgpu,
+    ParametricCurve, PendingReadBack, Rect, Renderer, TEXTURE_FORMAT, TargetPart, Texture, TransferFunction, Transform,
+    wgpu,
 };
 use libcompositing_rust::display_list::paint_data::build_paint_data;
 use libcompositing_rust::display_list::paint_source::PaintSource;
@@ -249,6 +250,8 @@ pub struct SurfaceTexture {
     /// For a surface whose memory is its texture: whether GPU work used the texture since C++ last waited for the GPU.
     gpu_used_memory: bool,
     canvas_pixels: CanvasPixels,
+    /// A read back of the rect where memory is stale that runs on the GPU, see `start_canvas_read_back()`.
+    pending_read_back: Option<(PendingReadBack, IntRect)>,
 }
 
 impl SurfaceTexture {
@@ -263,6 +266,7 @@ impl Drop for SurfaceTexture {
     fn drop(&mut self) {
         if self.shared.is_none()
             && self.canvas_pixels.is_plain()
+            && self.pending_read_back.is_none()
             && let Ok(mut retired) = self.composition.retired_textures.try_borrow_mut()
         {
             retired.push(self.texture.clone());
@@ -755,6 +759,29 @@ pub fn set_main_composition(composition: &Rc<GpuComposition>) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn compositor_read_surface_pixels(
+    surface: &PaintingSurface,
+    rect: IntRect,
+    pixels: ak::SpanMut<'_, u8>,
+    stride: usize,
+    layout: PixelLayout,
+    color_space: FfiColorSpace,
+) -> bool {
+    let (Some(composition), Some(color_space)) = (main_composition(), resolve_color_space(&color_space, true)) else {
+        return false;
+    };
+    let destination = PixelDestination {
+        bytes: pixels.into_slice(),
+        stride,
+        layout,
+        color_space: &color_space,
+    };
+    composition
+        .read_surface_pixels(surface, rect, destination, false)
+        .is_some()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn compositor_native_pixel_operations_enabled() -> bool {
     main_composition().is_some()
 }
@@ -927,7 +954,11 @@ impl GpuComposition {
             .filter(|surface| !canvas_surfaces.contains(&Rc::as_ptr(surface)))
             .filter_map(|surface| {
                 let texture = match &*surface.gpu_side().borrow() {
-                    GpuSide::Texture(side) if side.shared.is_none() && side.canvas_pixels.is_plain() => {
+                    GpuSide::Texture(side)
+                        if side.shared.is_none()
+                            && side.canvas_pixels.is_plain()
+                            && side.pending_read_back.is_none() =>
+                    {
                         side.texture.clone()
                     }
                     _ => return None,
@@ -1477,6 +1508,7 @@ impl GpuComposition {
                 memory_touched_before_sweep: None,
                 gpu_used_memory: false,
                 canvas_pixels: CanvasPixels::default(),
+                pending_read_back: None,
             }));
             return Some(surface);
         }
@@ -2642,7 +2674,7 @@ impl GpuComposition {
             },
             color_space: &kind.color_space(),
         };
-        self.read_surface_pixels(surface, rect_of_size(size), destination)
+        self.read_surface_pixels(surface, rect_of_size(size), destination, false)
             .ok_or(Fallback::TransferFailed)?;
         Ok((bytes, stride, kind))
     }
@@ -2713,6 +2745,28 @@ impl GpuComposition {
         }
     }
 
+    /// Whether memory holds every current pixel of the surface of a 2D canvas, so that C++ or a draw into memory can read
+    /// it without a read back: no native draw of the canvas waits, and its texture holds no pixel that memory lacks.
+    pub(super) fn canvas_memory_is_current(&self, surface: &PaintingSurface) -> bool {
+        let draws_wait = self
+            .canvas_draw_lists
+            .borrow()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .any(|list| {
+                list.try_borrow().map_or(true, |list| {
+                    !list.is_empty() && std::ptr::eq(Rc::as_ptr(list.surface()), surface)
+                })
+            });
+        if draws_wait {
+            return false;
+        }
+        match &*surface.gpu_side().borrow() {
+            GpuSide::Texture(side) => side.current != CurrentPixels::InTexture || side.stale.is_empty(),
+            _ => true,
+        }
+    }
+
     /// After native draws of a 2D canvas changed `written` of the texture of its surface, which held the current
     /// pixels: memory is stale there too.
     pub(super) fn canvas_texture_written(surface: &PaintingSurface, written: IntRect) {
@@ -2722,6 +2776,9 @@ impl GpuComposition {
         let GpuSide::Texture(side) = &mut *gpu_side else {
             return;
         };
+        if !written.is_empty() {
+            side.pending_read_back = None;
+        }
         match side.current {
             CurrentPixels::InBoth if written.is_empty() => {}
             CurrentPixels::InBoth => {
@@ -2742,6 +2799,9 @@ impl GpuComposition {
         written: IntRect,
         write: impl FnOnce(&mut [u8], usize),
     ) -> bool {
+        if let GpuSide::Texture(side) = &mut *surface.gpu_side().borrow_mut() {
+            self.finish_canvas_read_back(surface, side);
+        }
         let Some(memory) = self.surface_memory_with_access(surface, true, true) else {
             return false;
         };
@@ -2773,6 +2833,69 @@ impl GpuComposition {
                 }
             }
         }
+        true
+    }
+
+    /// Starts to read back the pixels that only the texture holds, so the next read of memory need not wait for the GPU.
+    pub(super) fn start_canvas_read_back(&self, surface: &PaintingSurface) {
+        let rect = match &*surface.gpu_side().borrow() {
+            GpuSide::Texture(side)
+                if side.current == CurrentPixels::InTexture
+                    && side.shared.is_none()
+                    && !side.stale.is_empty()
+                    && side
+                        .pending_read_back
+                        .as_ref()
+                        .is_none_or(|(_, rect)| *rect != side.stale) =>
+            {
+                side.stale.intersected(rect_of_size(surface.size()))
+            }
+            _ => return,
+        };
+        self.flush_painters();
+        let mut gpu_side = surface.gpu_side().borrow_mut();
+        let GpuSide::Texture(side) = &mut *gpu_side else {
+            return;
+        };
+        let pending = self
+            .renderer
+            .borrow_mut()
+            .start_read_back(&side.texture, to_gpu_int_rect(rect));
+        side.pending_read_back = pending.map(|pending| (pending, rect));
+        let mut frame = self.frame.borrow_mut();
+        frame.canvas.count_read_back_started(byte_count(IntSize {
+            width: rect.width,
+            height: rect.height,
+        }));
+    }
+
+    /// The readback is used only where it holds every pixel that memory lacks.
+    fn finish_canvas_read_back(&self, surface: &PaintingSurface, side: &mut SurfaceTexture) -> bool {
+        let Some((pending, rect)) = side.pending_read_back.take() else {
+            return false;
+        };
+        if side.current != CurrentPixels::InTexture || side.stale != rect {
+            return false;
+        }
+        let Some(memory) = self.surface_memory_with_access(surface, true, true) else {
+            return false;
+        };
+        let (pixels, stride) = (memory.bytes, memory.stride);
+        let start = Instant::now();
+        let first = rect.y as usize * stride + rect.x as usize * 4;
+        let finished = self
+            .renderer
+            .borrow()
+            .finish_read_back(pending, &mut pixels[first..], stride);
+        let mut frame = self.frame.borrow_mut();
+        frame.readback += start.elapsed();
+        let Ok(waited) = finished else {
+            return false;
+        };
+        frame.canvas.count_read_back_finished(waited);
+        drop(frame);
+        side.current = CurrentPixels::InBoth;
+        note_memory_touch(surface, side);
         true
     }
 
@@ -2952,6 +3075,7 @@ impl GpuComposition {
         surface: &PaintingSurface,
         rect: IntRect,
         destination: PixelDestination<'_>,
+        prefer_memory: bool,
     ) -> Option<IntSize> {
         let rect = rect.intersected(rect_of_size(surface.size()));
         if rect.is_empty() {
@@ -2965,6 +3089,9 @@ impl GpuComposition {
         self.render_canvas_draw_lists(Some(surface));
         self.flush_painters();
         if let GpuSide::Texture(side) = &mut *surface.gpu_side().borrow_mut() {
+            if prefer_memory {
+                self.finish_canvas_read_back(surface, side);
+            }
             if side.current == CurrentPixels::InTexture || side.shared.is_some() && side.gpu_used_memory {
                 let was_handed_off = side.shared.as_ref().is_some_and(SharedTexture::is_handed_off);
                 self.take_back(side);
@@ -3154,6 +3281,7 @@ impl GpuComposition {
                     memory_touched_before_sweep: None,
                     gpu_used_memory: false,
                     canvas_pixels: CanvasPixels::default(),
+                    pending_read_back: None,
                 }));
                 true
             }
@@ -3746,6 +3874,7 @@ impl GpuComposition {
                     memory_touched_before_sweep: None,
                     gpu_used_memory: false,
                     canvas_pixels,
+                    pending_read_back: None,
                 })),
                 Ok(canvas_pixels),
             ),
@@ -4112,6 +4241,9 @@ fn make_memory_current(surface: &PaintingSurface, side: &mut SurfaceTexture) {
         return;
     }
     let composition = side.composition.clone();
+    if composition.finish_canvas_read_back(surface, side) {
+        return;
+    }
     // A texture that the presentation shows stays with it.
     let was_handed_off = side.shared.as_ref().is_some_and(SharedTexture::is_handed_off);
     composition.take_back(side);
@@ -4138,6 +4270,7 @@ pub fn texture_alone_is_current(surface: &PaintingSurface) {
         && side.current != CurrentPixels::InTexture;
     side.current = CurrentPixels::InTexture;
     side.stale = rect_of_size(surface.size());
+    side.pending_read_back = None;
     let composition = side.composition.clone();
     drop(gpu_side);
     if had_temporary_copy {

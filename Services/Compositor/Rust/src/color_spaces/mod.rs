@@ -17,6 +17,7 @@ use cicp::Transfer;
 use compositor_renderer::{ColorSpace, MAX_TABLE_SAMPLES, ParametricCurve, TransferFunction};
 use curves::{LEVEL, SRGB};
 use icc_profile::{CodePoints, DataColorSpace, ToneCurve};
+use libcompositing_rust::ipc_types::Web_Bindings_PredefinedColorSpace;
 use std::sync::{Arc, Mutex, PoisonError};
 
 const MAX_SRGB_CURVE_ERROR: f64 = 0.25 * LEVEL;
@@ -53,6 +54,18 @@ pub extern "C" fn compositor_color_space_of_code_points(
         return FfiColorSpace::default();
     }
     described(&to_xyz_d50, transfer)
+}
+
+pub(crate) fn canvas_color_space(space: Web_Bindings_PredefinedColorSpace) -> ColorSpace {
+    use Web_Bindings_PredefinedColorSpace::*;
+    let (primaries, transfer) = match space {
+        Srgb => return ColorSpace::Srgb,
+        SrgbLinear => (1, 8),
+        DisplayP3 => (12, 13),
+        DisplayP3Linear => (12, 8),
+    };
+    resolve_color_space(&compositor_color_space_of_code_points(primaries, transfer), false)
+        .expect("canvas presets have RGB descriptions")
 }
 
 /// Resolves the host's description into an owned color space. None means the caller cannot draw the pixels.

@@ -6,16 +6,22 @@
 
 //! Canvases that scripts read often keep a copy in memory.
 
+use crate::color_spaces::pixels::{PixelLayout, RowConverter};
+use crate::color_spaces::{canvas_color_space, resolve_color_space};
 use crate::raster_host::{
-    Canvas2DPainting, FfiCanvasState, FfiGlyphRun, GlyphMaskFormat, GlyphRunDrawing, PaintingResources,
+    Canvas2DPainting, FfiCanvasState, FfiGlyphRun, FfiImageFramePixels, GlyphMaskFormat, GlyphRunDrawing,
+    ImageFramePixelFormat, PaintingResources, lend,
+};
+use crate::surfaces::canvas_memory_draws::{
+    MemoryBlend, MemoryDraw, MemorySource, color_of_clear, premultiplied_color,
 };
 use crate::surfaces::filter_graphs::{self, FilterSpace, OwnedGraph};
 use crate::surfaces::glyph_masks::{
     GLYPH_RECORD_SIZE, MOST_GLYPHS_OF_A_RUN, PlacedMask, RunFallback, RunMatrix, RunToPlace,
 };
 use crate::surfaces::gpu_composition::{
-    CanvasPixels, Fallback as SurfaceFallback, GpuComposition, ListBudget, color_space_into, counters, rect_of_size,
-    write_counts,
+    CanvasPixels, Fallback as SurfaceFallback, GpuComposition, ListBudget, PixelDestination, color_space_into,
+    counters, has_srgb_curve, rect_of_size, write_counts,
 };
 use crate::surfaces::gpu_painter::{LayerSpace, LeafFallback, synthetic_bold_growth};
 use crate::surfaces::gradient_draws::{self, Fill};
@@ -29,10 +35,11 @@ use crate::surfaces::video_textures::VideoFallback;
 use compositor_renderer::{
     BlendMode, Clip, ClipElement, ClipMode, Color as GpuColor, ColorSpace, CornerRadii, CornerRadius, CoverageOp, Draw,
     Filter, FilterGraph, FilterInput, FilterNode, FilteredTexture, IntRect as GpuIntRect, MaskPlacement, Paint, Rect,
-    RoundedRect, RoundedRectRing, SourceConstraint, Texture, Transform,
+    RoundedRect, RoundedRectRing, SourceConstraint, Texture, TransferFunction, Transform,
 };
 use libcompositing_rust::display_list::builder::read_command;
 use libcompositing_rust::display_list::canvas_2d::for_each_canvas_2d_command;
+use libcompositing_rust::display_list::canvas_2d_recorder::MAX_PENDING_COMMANDS;
 use libcompositing_rust::display_list::commands::*;
 use libcompositing_rust::display_list::nested_records::span_bytes;
 use libcompositing_rust::display_list::path_shape::{Shape, ShapeOfPath, payload_with_path_of_shape};
@@ -45,6 +52,8 @@ use libgfx_rust::{
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+const READ_BACKS_PER_FRAME: u32 = 3;
 
 thread_local! {
     static PLAYS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -77,13 +86,21 @@ pub enum NativeKind {
     FillPattern,
     StrokePattern,
     Text,
+    PutImageData,
     WithShadow,
     StrokeLines,
     DrawVideo,
+    MemoryClearRect,
+    MemoryClearCanvas,
+    MemoryFillRect,
+    MemoryDrawImage,
+    MemoryDrawCanvas,
+    MemoryFillPath,
+    MemoryStrokePath,
 }
 
 impl NativeKind {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 29] = [
         Self::ClearRect,
         Self::ClearCanvas,
         Self::FillRect,
@@ -102,9 +119,17 @@ impl NativeKind {
         Self::FillPattern,
         Self::StrokePattern,
         Self::Text,
+        Self::PutImageData,
         Self::WithShadow,
         Self::StrokeLines,
         Self::DrawVideo,
+        Self::MemoryClearRect,
+        Self::MemoryClearCanvas,
+        Self::MemoryFillRect,
+        Self::MemoryDrawImage,
+        Self::MemoryDrawCanvas,
+        Self::MemoryFillPath,
+        Self::MemoryStrokePath,
     ];
 
     fn name(self) -> &'static str {
@@ -127,9 +152,17 @@ impl NativeKind {
             Self::FillPattern => "fill_pattern",
             Self::StrokePattern => "stroke_pattern",
             Self::Text => "text",
+            Self::PutImageData => "put_image_data",
             Self::WithShadow => "with_shadow",
             Self::StrokeLines => "stroke_lines",
             Self::DrawVideo => "draw_video",
+            Self::MemoryClearRect => "memory_clear_rect",
+            Self::MemoryClearCanvas => "memory_clear_canvas",
+            Self::MemoryFillRect => "memory_fill_rect",
+            Self::MemoryDrawImage => "memory_draw_image",
+            Self::MemoryDrawCanvas => "memory_draw_canvas",
+            Self::MemoryFillPath => "memory_fill_path",
+            Self::MemoryStrokePath => "memory_stroke_path",
         }
     }
 }
@@ -198,6 +231,9 @@ pub struct CanvasCounters {
     text_invalid_data: u64,
     text_missing_font: u64,
     text_bitmap_unavailable: u64,
+    put_image_data_invalid_data: u64,
+    put_image_data_allocation_failed: u64,
+    put_image_data_missing_frame: u64,
     invalid_stroke_data: u64,
     invalid_canvas_paint_data: u64,
     invalid_geometry_data: u64,
@@ -224,6 +260,15 @@ pub struct CanvasCounters {
     renders: u64,
     texture_evictions: u64,
     through_layers: u64,
+    rect_reads: u64,
+    rect_read_bytes: u64,
+    /// Read backs that canvases that scripts read often started after their draws, and their bytes; of those, the
+    /// ones whose pixels went into memory, and of those, the ones that waited for the GPU.
+    read_backs_started: u64,
+    read_back_started_bytes: u64,
+    read_backs_finished: u64,
+    read_back_waits: u64,
+    memory_regimes: u64,
     /// Time in the native player, without the GPU work and the transfers.
     playing: Duration,
 }
@@ -241,6 +286,16 @@ impl CanvasCounters {
             None => self.canvas_surface_missing += 1,
             _ => self.invalid_canvas_surface_data += 1,
         }
+    }
+
+    pub fn count_read_back_started(&mut self, bytes: u64) {
+        self.read_backs_started += 1;
+        self.read_back_started_bytes += bytes;
+    }
+
+    pub fn count_read_back_finished(&mut self, waited: bool) {
+        self.read_backs_finished += 1;
+        self.read_back_waits += u64::from(waited);
     }
 }
 
@@ -413,6 +468,13 @@ pub struct CanvasPlayer {
     canvas_id: u64,
     size: IntSize,
     pixels: CanvasPixels,
+    /// A canvas that scripts read often reads back the pixels changed by each native batch. Changes in memory are uploaded before presentation.
+    mirrors: bool,
+    /// Simple draws go into memory where it holds every current pixel and no GPU draws are queued.
+    draws_in_memory: bool,
+    /// Reads since the last present that followed draws, and whether the canvas drew since its last read.
+    reads_after_draws: u32,
+    drew_since_read: bool,
     state: DrawState,
     saved: Vec<DrawState>,
     list: Rc<RefCell<CanvasDrawList>>,
@@ -431,6 +493,7 @@ impl CanvasPlayer {
         client: u64,
         canvas_id: u64,
         pixels: CanvasPixels,
+        mirrors: bool,
     ) -> Self {
         let size = surface.size();
         let list = Rc::new(RefCell::new(CanvasDrawList {
@@ -450,6 +513,10 @@ impl CanvasPlayer {
             canvas_id,
             size,
             pixels,
+            mirrors,
+            draws_in_memory: false,
+            reads_after_draws: 0,
+            drew_since_read: false,
             state: DrawState::new(size),
             saved: Vec::new(),
             list,
@@ -468,10 +535,13 @@ impl CanvasPlayer {
         });
         self.counters.texture_evictions += composition.keep_canvas_textures_within_budget(&self.surface);
         composition.ensure_canvas_texture(&self.surface, self.pixels);
+        let mut command_count = 0;
         for_each_canvas_2d_command(tape, |command_type, payload| {
+            command_count += 1;
             if self.apply_state(composition, command_type, payload) {
                 return;
             }
+            self.drew_since_read |= self.mirrors;
             let command = CanvasDraw {
                 command_type,
                 payload,
@@ -487,11 +557,28 @@ impl CanvasPlayer {
                 }
             }
         });
+        // The draws that wait render when something needs the pixels: a present, a read, another canvas that draws this
+        // one, the next paint of a page, or a full list. So the batches of a frame share their render.
+        if self.mirrors {
+            self.render_pending(composition);
+        }
+        // A batch of the most commands that WebContent sends at once is followed by more draws, which would make the
+        // read back stale before anything reads it.
+        if self.mirrors && command_count < MAX_PENDING_COMMANDS {
+            composition.start_canvas_read_back(&self.surface);
+        }
         self.counters.renders += std::mem::take(&mut self.list.borrow_mut().renders);
         let work = composition.gpu_work_time().saturating_sub(work_before);
         self.counters.playing += start.elapsed().saturating_sub(work);
         composition.count_canvas(&std::mem::take(&mut self.counters));
         composition.submit_piled_up_work();
+    }
+
+    pub fn presented(&mut self) {
+        if self.draws_in_memory && self.reads_after_draws < READ_BACKS_PER_FRAME {
+            self.draws_in_memory = false;
+        }
+        self.reads_after_draws = 0;
     }
 
     fn apply_state(
@@ -529,9 +616,18 @@ impl CanvasPlayer {
         painting: &Canvas2DPainting<'_>,
         command: &CanvasDraw<'_>,
     ) -> Result<(), Reason> {
-        // A clear of the canvas ignores the clip.
-        if !matches!(command.command_type, DisplayListCommandType::Canvas2DClearCanvas) && self.state.scissor.is_empty()
+        // A clear of the canvas and putImageData() ignore the clip.
+        if !matches!(
+            command.command_type,
+            DisplayListCommandType::Canvas2DClearCanvas
+                | DisplayListCommandType::Canvas2DPutImageFrame
+                | DisplayListCommandType::Canvas2DPutPixels
+        ) && self.state.scissor.is_empty()
         {
+            return Ok(());
+        }
+        if let Some(kind) = self.draw_in_memory(composition, painting, command) {
+            self.counters.native[kind as usize] += 1;
             return Ok(());
         }
         let kind = match compositing_of(command.command_type, command.payload) {
@@ -1601,6 +1697,8 @@ impl CanvasPlayer {
                 Ok(NativeKind::ClearCanvas)
             }
             DisplayListCommandType::Canvas2DDrawGlyphRuns => self.glyph_runs(composition, painting, command),
+            DisplayListCommandType::Canvas2DPutImageFrame => Ok(self.put_image_data(composition, painting, command)),
+            DisplayListCommandType::Canvas2DPutPixels => Ok(self.put_inline_image_data(composition, payload)),
             DisplayListCommandType::Canvas2DFillPath => self.fill_path(composition, painting, command),
             DisplayListCommandType::Canvas2DStrokePath => {
                 self.stroke_path(composition, painting, command, layer_operator.is_none())
@@ -1780,6 +1878,436 @@ impl CanvasPlayer {
             }
             _ => Err(Reason::Geometry),
         }
+    }
+
+    /// `putImageData()` writes premultiplied pixels without the matrix, clip or blend mode.
+    fn put_image_data(
+        &mut self,
+        composition: &Rc<GpuComposition>,
+        painting: &Canvas2DPainting<'_>,
+        command: &CanvasDraw<'_>,
+    ) -> NativeKind {
+        let put = read_command::<Canvas2DPutImageFrame>(command.payload);
+        let canvas = self.pixels;
+        let size = self.size;
+        let mut lent = None;
+        let mut allocation_failed = false;
+        let on_lent = |pixels: &FfiImageFramePixels| {
+            let Some(source) = PixelLayout::of_format(pixels.format) else {
+                return;
+            };
+            if pixels.size.width <= 0
+                || pixels.size.height <= 0
+                || pixels.data.is_null()
+                || pixels.stride < pixels.size.width as usize * 4
+            {
+                return;
+            }
+            let Some(color_space) = resolve_color_space(&pixels.color_space, true) else {
+                return;
+            };
+            let row_size = pixels.size.width as usize * 4;
+            let rows = |y| {
+                // SAFETY: The frame holds `stride` bytes for each of its rows.
+                unsafe { ak::slice_from_raw_parts(pixels.data.add(y * pixels.stride), row_size) }
+            };
+            let image_rect = IntRect::new(put.position.x, put.position.y, pixels.size.width, pixels.size.height);
+            match convert_put_image_data(canvas, size, image_rect, source, &color_space, rows) {
+                Ok(converted) => lent = converted,
+                Err(_) => allocation_failed = true,
+            }
+        };
+        // SAFETY: The player calls the receiver only during the call.
+        let identity = unsafe {
+            lend(on_lent, |receiver, receive| {
+                painting.lend_image_frame_pixels(put.frame_id.0, 0, receiver, receive)
+            })
+        };
+        let Some((pixels, rect)) = lent else {
+            self.counters.put_image_data_allocation_failed += u64::from(allocation_failed);
+            self.counters.put_image_data_invalid_data += u64::from(identity != 0 && !allocation_failed);
+            self.counters.put_image_data_missing_frame += u64::from(identity == 0);
+            return NativeKind::PutImageData;
+        };
+        self.write_image_data(composition, rect, &pixels)
+    }
+
+    fn put_inline_image_data(&mut self, composition: &Rc<GpuComposition>, payload: &[u8]) -> NativeKind {
+        let put = read_command::<Canvas2DPutPixels>(payload);
+        let bytes = span_bytes(payload, put.pixels);
+        let stride = put.size.width as usize * 4;
+        let rows = |y| &bytes[y * stride..(y + 1) * stride];
+        let image_rect = IntRect::new(put.position.x, put.position.y, put.size.width, put.size.height);
+        let layout = PixelLayout {
+            rgba: true,
+            unpremultiplied: true,
+            opaque: false,
+        };
+        let color = canvas_color_space(put.color_space.into());
+        match convert_put_image_data(self.pixels, self.size, image_rect, layout, &color, rows) {
+            Ok(Some((pixels, rect))) => self.write_image_data(composition, rect, &pixels),
+            Ok(None) => {
+                self.counters.put_image_data_invalid_data += 1;
+                NativeKind::PutImageData
+            }
+            Err(_) => {
+                self.counters.put_image_data_allocation_failed += 1;
+                NativeKind::PutImageData
+            }
+        }
+    }
+
+    fn write_image_data(&mut self, composition: &Rc<GpuComposition>, rect: IntRect, pixels: &[u8]) -> NativeKind {
+        if rect.is_empty() {
+            return NativeKind::PutImageData;
+        }
+        self.render_pending(composition);
+        let row_size = rect.width as usize * 4;
+        if self.mirrors
+            && composition.write_canvas_memory(&self.surface, rect, |memory, stride| {
+                for (row, source) in pixels.chunks_exact(row_size).enumerate() {
+                    let start = (rect.y as usize + row) * stride + rect.x as usize * 4;
+                    memory[start..start + row_size].copy_from_slice(source);
+                }
+            })
+        {
+            return NativeKind::PutImageData;
+        }
+        let Ok(texture) = composition.canvas_texture(&self.surface) else {
+            self.counters.put_image_data_allocation_failed += 1;
+            return NativeKind::PutImageData;
+        };
+        composition.upload_pixels(&texture, rect, pixels, row_size);
+        GpuComposition::canvas_texture_written(&self.surface, rect);
+        NativeKind::PutImageData
+    }
+
+    pub fn read_back(
+        &mut self,
+        composition: &GpuComposition,
+        rect: IntRect,
+        unpremultiplied: bool,
+        color_space: &ColorSpace,
+        pixels: &mut [u8],
+    ) -> Option<IntSize> {
+        if self.mirrors && std::mem::take(&mut self.drew_since_read) {
+            self.reads_after_draws += 1;
+            if !self.draws_in_memory && self.reads_after_draws >= READ_BACKS_PER_FRAME {
+                self.draws_in_memory = true;
+                self.counters.memory_regimes += 1;
+            }
+        }
+        let rect = rect.intersected(rect_of_size(self.size));
+        let stride = rect.width.max(0) as usize * 4;
+        let size = composition.read_surface_pixels(
+            &self.surface,
+            rect,
+            PixelDestination {
+                bytes: pixels,
+                stride,
+                layout: PixelLayout {
+                    rgba: unpremultiplied,
+                    unpremultiplied,
+                    opaque: false,
+                },
+                color_space,
+            },
+            self.mirrors,
+        )?;
+        self.counters.rect_reads += 1;
+        self.counters.rect_read_bytes += (stride * size.height as usize) as u64;
+        self.counters.renders += std::mem::take(&mut self.list.borrow_mut().renders);
+        composition.count_canvas(&std::mem::take(&mut self.counters));
+        Some(size)
+    }
+
+    /// Draws a draw of a canvas that draws in memory into memory, see `draws_in_memory`, where it is one that memory
+    /// takes, memory holds every current pixel and no native draw waits. The texture gets the pixels that changed when
+    /// a GPU draw or the present needs them. None where the draw goes to the GPU.
+    fn draw_in_memory(
+        &mut self,
+        composition: &Rc<GpuComposition>,
+        painting: &Canvas2DPainting<'_>,
+        command: &CanvasDraw<'_>,
+    ) -> Option<NativeKind> {
+        if !self.draws_in_memory
+            || !self.list.borrow().draws.is_empty()
+            || !composition.canvas_memory_is_current(&self.surface)
+        {
+            return None;
+        }
+        let (draw, kind) = self.memory_draw_of(composition, painting, command)?;
+        let touched = draw.touched();
+        if touched.is_empty() {
+            return Some(kind);
+        }
+        composition
+            .write_canvas_memory(&self.surface, touched, |pixels, stride| draw.draw(pixels, stride))
+            .then_some(kind)
+    }
+
+    /// An image draw into memory needs one source texel per whole target pixel.
+    fn memory_draw_of(
+        &self,
+        composition: &Rc<GpuComposition>,
+        painting: &Canvas2DPainting<'_>,
+        command: &CanvasDraw<'_>,
+    ) -> Option<(MemoryDraw, NativeKind)> {
+        let whole = rect_of_size(self.size);
+        let payload = command.payload;
+        if command.command_type == DisplayListCommandType::Canvas2DClearCanvas {
+            let clear = read_command::<Canvas2DClearCanvas>(payload);
+            let draw = MemoryDraw {
+                rect: whole,
+                source: MemorySource::Color(color_of_clear(clear.color)),
+                blend: MemoryBlend::Copy,
+                cleared: IntRect::default(),
+            };
+            return Some((draw, NativeKind::MemoryClearCanvas));
+        }
+        if self.state.has_shapes {
+            return None;
+        }
+        let clip = self.state.scissor.intersected(whole);
+        let matrix = self.state.matrix;
+        let cleared_by = |blend: MemoryBlend| {
+            if blend == MemoryBlend::Copy {
+                clip
+            } else {
+                IntRect::default()
+            }
+        };
+        match command.command_type {
+            DisplayListCommandType::Canvas2DClearRect => {
+                if !is_scale_translate(matrix) {
+                    return None;
+                }
+                let clear = read_command::<Canvas2DClearRect>(payload);
+                let rect = sorted_rect(clear.rect.x, clear.rect.y, clear.rect.right(), clear.rect.bottom());
+                let mapped = map_rect(matrix, [rect.x, rect.y, rect.right(), rect.bottom()]).map(round_half_up);
+                let pixels = IntRect::new(
+                    mapped[0],
+                    mapped[1],
+                    mapped[2].saturating_sub(mapped[0]),
+                    mapped[3].saturating_sub(mapped[1]),
+                );
+                let draw = MemoryDraw {
+                    rect: pixels.intersected(clip),
+                    source: MemorySource::Color(premultiplied_color(clear.color, 1.0)),
+                    blend: MemoryBlend::Copy,
+                    cleared: IntRect::default(),
+                };
+                Some((draw, NativeKind::MemoryClearRect))
+            }
+            DisplayListCommandType::Canvas2DFillPath => {
+                let fill = read_command::<Canvas2DFillPath>(payload);
+                if fill.paint.kind != Canvas2DPaintKind::Color {
+                    return None;
+                }
+                let blend = memory_blend(&fill.compositing)?;
+                let color = premultiplied_color(fill.paint.color, fill.compositing.global_alpha);
+                let rect = ShapeOfPath::read(fill.shape, payload).and_then(|shape| match shape.shape {
+                    Shape::Rect { x0, y0, x1, y1 } => whole_pixels_of(
+                        shape.transform.map_or(matrix, |transform| multiply(matrix, transform)),
+                        sorted_rect(x0, y0, x1, y1),
+                    ),
+                    _ => None,
+                });
+                let Some(rect) = rect else {
+                    if blend != MemoryBlend::SourceOver {
+                        return None;
+                    }
+                    let mut storage = Vec::new();
+                    let payload = payload_with_path_of_shape(command.command_type, payload, &mut storage);
+                    let bytes = span_bytes(payload, read_command::<Canvas2DFillPath>(payload).path_data);
+                    let path = Path::from_serialized_bytes(bytes);
+                    let mut key = vec![b'f'];
+                    key.extend_from_slice(bytes);
+                    let coverage = match shape_draws::path_bounds(&path) {
+                        Some(local) => self
+                            .with_shape_context(composition, matrix, |context| {
+                                shape_draws::path_coverage_sampled_where_edges_coincide(
+                                    context,
+                                    &key,
+                                    fill_rule_of(fill.winding_rule),
+                                    local,
+                                    &path,
+                                )
+                            })
+                            .ok()?,
+                        None => None,
+                    };
+                    return Some((memory_coverage_draw(coverage, color, clip), NativeKind::MemoryFillPath));
+                };
+                let draw = MemoryDraw {
+                    rect: rect.intersected(clip),
+                    source: MemorySource::Color(color),
+                    blend,
+                    cleared: cleared_by(blend),
+                };
+                Some((draw, NativeKind::MemoryFillRect))
+            }
+            DisplayListCommandType::Canvas2DStrokePath => {
+                let stroke = read_command::<Canvas2DStrokePath>(payload);
+                if stroke.paint.kind != Canvas2DPaintKind::Color
+                    || memory_blend(&stroke.compositing)? != MemoryBlend::SourceOver
+                    || stroke.thickness.is_nan()
+                    || stroke.thickness <= 0.0
+                {
+                    return None;
+                }
+                let dash_array = dashes_of(&stroke, payload)?;
+                let mut storage = Vec::new();
+                let payload = payload_with_path_of_shape(command.command_type, payload, &mut storage);
+                let bytes = span_bytes(payload, read_command::<Canvas2DStrokePath>(payload).path_data);
+                let mut shapes = self
+                    .stroke_outline(
+                        composition,
+                        &stroke,
+                        bytes,
+                        dash_array,
+                        Fill::Color(stroke.paint.color),
+                        BlendMode::SourceOver,
+                    )
+                    .ok()?;
+                // The outline as one coverage alone: other strokes are shapes of the GPU.
+                let coverage = match (shapes.draws.len(), shapes.draws.pop()) {
+                    (0, _) => None,
+                    (1, Some(ShapeDraw::FillCoverage { coverage, .. })) => Some(coverage),
+                    _ => return None,
+                };
+                let color = premultiplied_color(stroke.paint.color, stroke.compositing.global_alpha);
+                Some((
+                    memory_coverage_draw(coverage, color, clip),
+                    NativeKind::MemoryStrokePath,
+                ))
+            }
+            DisplayListCommandType::Canvas2DDrawImageFrame => {
+                let image = read_command::<Canvas2DDrawImageFrame>(payload);
+                let blend = memory_blend(&image.compositing)?;
+                let (rect, source) = texel_for_pixel(matrix, image.src_rect, image.dst_rect)?;
+                let visible = rect.intersected(clip);
+                let part = IntRect::new(
+                    source.x + visible.x - rect.x,
+                    source.y + visible.y - rect.y,
+                    visible.width,
+                    visible.height,
+                );
+                let bytes = if visible.is_empty() {
+                    Vec::new()
+                } else {
+                    self.frame_pixels(painting, image.frame_id.0, part)?
+                };
+                let draw = MemoryDraw {
+                    rect: visible,
+                    source: MemorySource::Pixels {
+                        bytes,
+                        opacity: (image.compositing.global_alpha * 255.0) as u8,
+                    },
+                    blend,
+                    cleared: cleared_by(blend),
+                };
+                Some((draw, NativeKind::MemoryDrawImage))
+            }
+            DisplayListCommandType::Canvas2DDrawCanvas => {
+                let draw = read_command::<Canvas2DDrawCanvas>(payload);
+                let blend = memory_blend(&draw.compositing)?;
+                let (rect, source) = texel_for_pixel(matrix, draw.src_rect, draw.dst_rect)?;
+                let visible = rect.intersected(clip);
+                let part = IntRect::new(
+                    source.x + visible.x - rect.x,
+                    source.y + visible.y - rect.y,
+                    visible.width,
+                    visible.height,
+                );
+                // The source is this canvas, whose memory is current, or another one whose memory is current too, in
+                // the same color space.
+                let source_surface = if draw.source_canvas_id.0 == self.canvas_id {
+                    self.surface.clone()
+                } else {
+                    let surface = painting.canvas_surface(draw.source_canvas_id.0)?;
+                    if Rc::ptr_eq(&surface, &self.surface) || !composition.canvas_memory_is_current(&surface) {
+                        return None;
+                    }
+                    surface
+                };
+                if !rect_of_size(source_surface.size()).contains_rect(source) {
+                    return None;
+                }
+                let (pixels, stride, source_pixels) = composition.memory_pixels_of_any_kind(&source_surface, false)?;
+                if !source_pixels.same_color_space(&self.pixels) {
+                    return None;
+                }
+                let bytes = copy_rows(pixels, stride, part);
+                // An opaque canvas drawn with source-over and unit alpha copies its bytes as they are. Pixels outside the source are unchanged.
+                let copies_bytes =
+                    source_pixels.opaque && blend == MemoryBlend::SourceOver && draw.compositing.global_alpha >= 1.0;
+                let draw = MemoryDraw {
+                    rect: visible,
+                    source: MemorySource::Pixels {
+                        bytes,
+                        opacity: (draw.compositing.global_alpha * 255.0) as u8,
+                    },
+                    blend: if copies_bytes { MemoryBlend::Copy } else { blend },
+                    cleared: cleared_by(blend),
+                };
+                Some((draw, NativeKind::MemoryDrawCanvas))
+            }
+            _ => None,
+        }
+    }
+
+    /// A draw into memory borrows only premultiplied or opaque BGRA in the canvas color space.
+    fn frame_pixels(&self, painting: &Canvas2DPainting<'_>, frame_id: u64, part: IntRect) -> Option<Vec<u8>> {
+        let canvas = self.pixels;
+        let mut lent = None;
+        let on_lent = |pixels: &FfiImageFramePixels| {
+            let (swaps, opaque) = match pixels.format {
+                ImageFramePixelFormat::Bgra8888Premultiplied => (false, false),
+                ImageFramePixelFormat::Rgba8888Premultiplied => (true, false),
+                ImageFramePixelFormat::Bgrx8888 => (false, true),
+                ImageFramePixelFormat::Rgbx8888 => (true, true),
+                _ => return,
+            };
+            let size = IntRect::new(0, 0, pixels.size.width, pixels.size.height);
+            if canvas.linear
+                || !resolve_color_space(&pixels.color_space, true)
+                    .is_some_and(|space| is_in_color_space(&space, canvas.to_xyz_d50))
+                || !size.contains_rect(part)
+                || pixels.stride < pixels.size.width as usize * 4
+            {
+                return;
+            }
+            let row_size = part.width as usize * 4;
+            let mut bytes = vec![0u8; row_size * part.height as usize];
+            for (y, row) in bytes.chunks_exact_mut(row_size).enumerate() {
+                let start = (part.y as usize + y) * pixels.stride + part.x as usize * 4;
+                // SAFETY: The frame holds `stride` bytes for each of its rows, and the part lies inside it.
+                let source = unsafe { ak::slice_from_raw_parts(pixels.data.add(start), row_size) };
+                for (into, from) in row.as_chunks_mut::<4>().0.iter_mut().zip(source.as_chunks::<4>().0) {
+                    let mut pixel = if swaps {
+                        [from[2], from[1], from[0], from[3]]
+                    } else {
+                        *from
+                    };
+                    if opaque {
+                        pixel[3] = 255;
+                    }
+                    *into = pixel;
+                }
+            }
+            lent = Some(bytes);
+        };
+        // SAFETY: The player calls the receiver only during the call.
+        let identity = unsafe {
+            lend(on_lent, |receiver, receive| {
+                painting.lend_image_frame_pixels(frame_id, 0, receiver, receive)
+            })
+        };
+        if identity == 0 {
+            return None;
+        }
+        lent
     }
 
     /// Glyph masks use positive scales and translation. Other transforms and missing masks use outlines.
@@ -4328,6 +4856,97 @@ fn dashes_of(stroke: &Canvas2DStrokePath, payload: &[u8]) -> Option<Vec<f32>> {
     Some(if has_dashes { dash_array } else { Vec::new() })
 }
 
+/// How a draw into memory blends, see canvas_memory_draws.rs: source-over or copy, without a shadow or a filter. None for
+/// any other compositing.
+fn memory_blend(compositing: &Canvas2DCompositing) -> Option<MemoryBlend> {
+    if compositing.has_shadow || compositing.has_filter || !(0.0..=1.0).contains(&compositing.global_alpha) {
+        return None;
+    }
+    match compositing.compositing_and_blending_operator {
+        CompositingAndBlendingOperator::Normal | CompositingAndBlendingOperator::SourceOver => {
+            Some(MemoryBlend::SourceOver)
+        }
+        CompositingAndBlendingOperator::Copy => Some(MemoryBlend::Copy),
+        _ => None,
+    }
+}
+
+/// The pixels of a rect under a matrix that scales and translates, where its edges land on whole pixels. None for any
+/// other rect or matrix.
+fn whole_pixels_of(matrix: AffineTransform, rect: FloatRect) -> Option<IntRect> {
+    if !is_scale_translate(matrix) {
+        return None;
+    }
+    shape_draws::whole_pixels(map_rect(matrix, [rect.x, rect.y, rect.right(), rect.bottom()]))
+}
+
+fn memory_coverage_draw(
+    coverage: Option<Rc<compositor_renderer::Coverage>>,
+    color: [u8; 4],
+    clip: IntRect,
+) -> MemoryDraw {
+    let rect = coverage.as_ref().map_or(IntRect::default(), |coverage| {
+        let region = coverage.clip();
+        IntRect::new(region.x, region.y, region.width, region.height).intersected(clip)
+    });
+    MemoryDraw {
+        rect,
+        source: match coverage {
+            Some(coverage) => MemorySource::Coverage { coverage, color },
+            None => MemorySource::Color([0; 4]),
+        },
+        blend: MemoryBlend::SourceOver,
+        cleared: IntRect::default(),
+    }
+}
+
+/// Where an image draw maps the texels of its source rect one for one onto whole pixels, under a matrix that scales by
+/// positive factors and translates: the pixels of the destination and the texels of the source. None for any other.
+fn texel_for_pixel(matrix: AffineTransform, source: FloatRect, destination: FloatRect) -> Option<(IntRect, IntRect)> {
+    if !(matrix.a() > 0.0 && matrix.d() > 0.0) || destination.width <= 0.0 || destination.height <= 0.0 {
+        return None;
+    }
+    let texels = whole_pixels_of(AffineTransform::identity(), source)?;
+    let pixels = whole_pixels_of(matrix, destination)?;
+    (texels.x >= 0 && texels.y >= 0 && texels.width == pixels.width && texels.height == pixels.height)
+        .then_some((pixels, texels))
+}
+
+/// Whether pixels in the color space are in that of a canvas whose map to XYZ D50 is `to_xyz_d50`, None for sRGB.
+fn is_in_color_space(color_space: &ColorSpace, target: Option<[[f32; 3]; 3]>) -> bool {
+    match color_space {
+        ColorSpace::Srgb => target.is_none(),
+        ColorSpace::Rgb {
+            to_xyz_d50,
+            transfer: TransferFunction::Parametric(curve),
+        } if has_srgb_curve(curve) => {
+            let target = target
+                .unwrap_or_else(|| compositor_renderer::srgb_to_xyz_d50().map(|row| row.map(|value| value as f32)));
+            same_color_matrix(to_xyz_d50, &target)
+        }
+        _ => false,
+    }
+}
+
+fn same_color_matrix(source: &[[f32; 3]; 3], target: &[[f32; 3]; 3]) -> bool {
+    source
+        .iter()
+        .flatten()
+        .zip(target.iter().flatten())
+        .all(|(a, b)| (a - b).abs() < 1e-4)
+}
+
+/// The bytes of the rows of a rect of pixels whose rows are `stride` bytes apart.
+fn copy_rows(pixels: &[u8], stride: usize, rect: IntRect) -> Vec<u8> {
+    let row_size = rect.width.max(0) as usize * 4;
+    let mut bytes = Vec::with_capacity(row_size * rect.height.max(0) as usize);
+    for y in 0..rect.height.max(0) as usize {
+        let start = (rect.y as usize + y) * stride + rect.x as usize * 4;
+        bytes.extend_from_slice(&pixels[start..start + row_size]);
+    }
+    bytes
+}
+
 fn compositing_of(command_type: DisplayListCommandType, payload: &[u8]) -> Option<Canvas2DCompositing> {
     Some(match command_type {
         DisplayListCommandType::Canvas2DFillPath => read_command::<Canvas2DFillPath>(payload).compositing,
@@ -4617,8 +5236,58 @@ fn bounds_of_draw(
             in_clip(Some(local), state.matrix)
         }
         DisplayListCommandType::Canvas2DClearCanvas => whole,
+        DisplayListCommandType::Canvas2DPutPixels => {
+            let put = read_command::<Canvas2DPutPixels>(payload);
+            IntRect::new(put.position.x, put.position.y, put.size.width, put.size.height).intersected(whole)
+        }
+        DisplayListCommandType::Canvas2DPutImageFrame => {
+            painting
+                .bounds_of_command(command_type, payload)
+                .map_or(whole, |bounds| {
+                    IntRect::new(
+                        bounds.x as i32,
+                        bounds.y as i32,
+                        bounds.width as i32,
+                        bounds.height as i32,
+                    )
+                    .intersected(whole)
+                })
+        }
         _ => whole,
     }
+}
+
+fn convert_put_image_data<'a>(
+    canvas: CanvasPixels,
+    canvas_size: IntSize,
+    image_rect: IntRect,
+    source_layout: PixelLayout,
+    source_color: &ColorSpace,
+    rows: impl Fn(usize) -> &'a [u8],
+) -> Result<Option<(Vec<u8>, IntRect)>, std::collections::TryReserveError> {
+    let target_layout = PixelLayout {
+        rgba: false,
+        unpremultiplied: canvas.opaque,
+        opaque: false,
+    };
+    let target_color = canvas.color_space();
+    let Some(converter) = RowConverter::new(source_layout, source_color, target_layout, &target_color) else {
+        return Ok(None);
+    };
+    let rect = image_rect.intersected(rect_of_size(canvas_size));
+    let mut bytes = Vec::new();
+    if !rect.is_empty() {
+        let row_size = rect.width as usize * 4;
+        let length = row_size * rect.height as usize;
+        bytes.try_reserve_exact(length)?;
+        bytes.resize(length, 0);
+        let x = (rect.x - image_rect.x) as usize * 4;
+        let y = (rect.y - image_rect.y) as usize;
+        for (row_index, row) in bytes.chunks_exact_mut(row_size).enumerate() {
+            converter.convert(&rows(y + row_index)[x..x + row_size], row);
+        }
+    }
+    Ok(Some((bytes, rect)))
 }
 
 fn paint_is_opaque(paint: &Canvas2DPaint, payload: &[u8]) -> bool {
@@ -4825,6 +5494,12 @@ fn device_rect(rect: [f32; 4], margin: f32) -> IntRect {
     let bottom = clamp((edges[3] + margin).ceil());
     let fit = |value: i64| value.clamp(i64::from(i32::MIN / 4), i64::from(i32::MAX / 4)) as i32;
     IntRect::new(fit(left), fit(top), fit(right - left), fit(bottom - top))
+}
+
+fn round_half_up(value: f32) -> i32 {
+    (f64::from(value) + 0.5)
+        .floor()
+        .clamp(f64::from(i32::MIN / 4), f64::from(i32::MAX / 4)) as i32
 }
 
 fn map_rect(matrix: AffineTransform, rect: [f32; 4]) -> [f32; 4] {
