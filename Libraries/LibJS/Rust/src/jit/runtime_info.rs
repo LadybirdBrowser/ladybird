@@ -544,6 +544,7 @@ pub fn runtime_info(
         array_splice: jit_function_address!(super::intrinsics::libjs_jit_array_splice),
         store_holey_element: jit_function_address!(super::calls::libjs_jit_store_holey_element),
         slice_arguments: jit_function_address!(super::calls::libjs_jit_slice_arguments),
+        open_property_iteration: jit_function_address!(super::intrinsics::libjs_jit_open_property_iteration),
         open_array_iteration: jit_function_address!(super::intrinsics::libjs_jit_open_array_iteration),
         // NB: Filled in by capture_snapshot(), which lists the cells as embedded cells.
         array_iterator_next: None,

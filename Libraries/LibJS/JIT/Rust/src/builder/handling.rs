@@ -265,8 +265,8 @@ pub fn handling(opcode: OpCode) -> Handling {
         // Global variables through the interpreter's global variable caches.
         O::GetGlobal | O::SetGlobal => EXPANDED,
 
-        // The next key of a for-in loop over a cached key snapshot.
-        O::ObjectPropertyIteratorNext => EXPANDED,
+        // A for-in loop over a cached key snapshot.
+        O::GetObjectPropertyIterator | O::ObjectPropertyIteratorNext => EXPANDED,
 
         // Iteration over arrays.
         O::GetIterator | O::IteratorStep | O::IteratorNextUnpack => EXPANDED,
@@ -330,7 +330,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::PutBySpread
         | O::GetLengthWithThis
         | O::GetMethod
-        | O::GetObjectPropertyIterator
         | O::SetVariableBindingOfBlockFunction
         | O::IteratorToArray
         | O::CacheObjectShape

@@ -99,6 +99,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 iterator_done,
                 ..
             } => self.build_iterator_step(iterator_object, iterator_next, iterator_done, |outputs| outputs),
+            Instruction::GetObjectPropertyIterator { object, .. } => self.build_get_object_property_iterator(object),
             Instruction::ObjectPropertyIteratorNext {
                 dst_value,
                 receiver,

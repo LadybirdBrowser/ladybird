@@ -467,6 +467,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::CallArraySplice
         | Op::CallStoreHoleyElement
         | Op::OpenArrayIteration
+        | Op::OpenPropertyIteration
         | Op::LoadArrayIteratorArray
         | Op::LoadArrayIteratorIndex
         | Op::StoreArrayIteratorIndex
