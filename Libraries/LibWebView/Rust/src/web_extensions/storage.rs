@@ -11,15 +11,17 @@
 //! Each value is kept as the JSON that the page sent. An item takes up the length of its key as a JSON string and of
 //! its value as JSON, which is what the quotas count.
 //!
-//! Another process of the profile can change an area's file, so a change takes the file's lock and works on what the
-//! file holds right then, and a read reads the file again once it was replaced.
+//! Another process of the profile can change an area's file, so each call to an area with a file takes the file's
+//! lock, and works on what the file holds right then, which it reads again if the file was replaced since it last
+//! did. The directory of the files is made as the extension loads, and a call fails once it is gone, as when the
+//! extension was forgotten meanwhile, rather than make it again.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use super::profile_files;
+use super::profile_files::{self, MissingDirectory};
 use super::resource_path::{self, ResourcePathError};
 
 /// The quotas of a storage area, which the page sees as the constants of the area's object.
@@ -270,7 +272,16 @@ impl Area {
         }
     }
 
-    /// The items, which are read from the file if it was replaced since they last were. A file that cannot be read
+    /// Takes the lock of the area's file, if it has one, which is released when the returned file closes.
+    fn lock(&self) -> Result<Option<std::fs::File>, String> {
+        self.file
+            .as_ref()
+            .map(|file| profile_files::lock(&lock_path(file), MissingDirectory::Fail))
+            .transpose()
+    }
+
+    /// The items, under the lock of the area, which are read from the file if it was replaced since they last were. A
+    /// file that cannot be read
     /// fails the call, and the next call tries again. A file that is not valid, which the browser never writes, is
     /// kept aside under another name, so that nothing is ever written over what it may still hold, and the area goes
     /// on without its items.
@@ -312,7 +323,7 @@ impl Area {
             return Ok(());
         };
         let text = self.items()?.serialize();
-        profile_files::replace(&file, text.as_bytes())
+        profile_files::replace(&file, text.as_bytes(), MissingDirectory::Fail)
             .map_err(|error| format!("Could not write {}: {error}", file.display()))?;
         // NB: The items are read again if the file cannot be told apart from another, which is never the case on a
         //     platform where each write makes a new file.
@@ -327,10 +338,6 @@ impl Area {
     // fails only a change that adds bytes or items, so that an area over its quota, as one that lost the
     // unlimitedStorage permission, can still be made smaller.
     fn change(&mut self, changes: Vec<(String, Option<String>)>) -> Result<Outcome, String> {
-        let _lock = match &self.file {
-            Some(file) => Some(profile_files::lock(&file.with_extension("json.lock"))?),
-            None => None,
-        };
         let quotas = self.quotas;
         let items = self.items()?;
         let (bytes_before, items_before) = (items.bytes_in_use, items.values.len());
@@ -373,6 +380,7 @@ impl Area {
     }
 
     fn handle(&mut self, function: &str, arguments: &[Value]) -> Result<Outcome, String> {
+        let _lock = self.lock()?;
         let argument = |count: usize| -> Result<&Value, String> {
             if arguments.len() != count {
                 return Err("Wrong number of arguments".to_owned());
@@ -456,6 +464,36 @@ impl Area {
     }
 }
 
+fn lock_path(file: &Path) -> PathBuf {
+    file.with_extension("json.lock")
+}
+
+/// The areas whose items are kept in files.
+const AREAS_WITH_FILES: [AreaName; 2] = [AreaName::Local, AreaName::Sync];
+
+fn file_of(directory: &Path, area: AreaName) -> PathBuf {
+    directory.join(format!("{}.json", area.as_str()))
+}
+
+/// Deletes the directory of an extension's storage, under the lock of each of its areas, so that a call of another
+/// process of the profile to an area either finishes first, or fails once the directory is gone.
+pub fn delete_directory(directory: &Path) -> Result<(), String> {
+    let mut locks = Vec::new();
+    for area in AREAS_WITH_FILES {
+        match profile_files::lock(&lock_path(&file_of(directory, area)), MissingDirectory::Fail) {
+            Ok(lock) => locks.push(lock),
+            Err(_) if !directory.exists() => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+    match std::fs::remove_dir_all(directory) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("Could not delete {}: {error}", directory.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Renames the file that is not valid to one that no other has, next to it.
 fn keep_aside(file: &Path) -> Result<(), String> {
     for number in 1..1000 {
@@ -487,19 +525,24 @@ pub struct ExtensionStorage {
 impl ExtensionStorage {
     /// Storage whose local and sync areas are files in the directory, or only in memory if there is none.
     pub fn new(directory: Option<PathBuf>, has_unlimited_storage: bool) -> Self {
-        let file = |name: &str| {
-            directory
-                .as_ref()
-                .map(|directory| directory.join(format!("{name}.json")))
-        };
+        // NB: An area whose directory cannot be made fails each call.
+        if let Some(directory) = &directory {
+            profile_files::create_directories(directory).ok();
+        }
+        let file = |area: AreaName| directory.as_ref().map(|directory| file_of(directory, area));
         let mut local_quotas = AreaName::Local.quotas();
         if has_unlimited_storage {
             local_quotas.bytes = UNLIMITED_STORAGE_BYTES;
         }
         let largest_local_quota = LOCAL_QUOTA_BYTES.max(UNLIMITED_STORAGE_BYTES);
         Self {
-            local: Area::new(AreaName::Local, local_quotas, largest_local_quota, file("local")),
-            sync: Area::new(AreaName::Sync, SYNC_QUOTAS, SYNC_QUOTAS.bytes, file("sync")),
+            local: Area::new(
+                AreaName::Local,
+                local_quotas,
+                largest_local_quota,
+                file(AreaName::Local),
+            ),
+            sync: Area::new(AreaName::Sync, SYNC_QUOTAS, SYNC_QUOTAS.bytes, file(AreaName::Sync)),
             session: Area::new(AreaName::Session, AreaName::Session.quotas(), SESSION_QUOTA_BYTES, None),
         }
     }
@@ -699,5 +742,67 @@ mod tests {
         assert_eq!(get(&mut first, AreaName::Local, "null"), r#"{"a":1,"b":2}"#);
         assert!(call(&mut first, AreaName::Local, "remove", r#"["b"]"#).is_ok());
         assert_eq!(get(&mut second, AreaName::Local, "null"), r#"{"a":1}"#);
+    }
+
+    #[test]
+    fn changes_of_two_processes_at_the_same_time_are_all_kept() {
+        let directory = TemporaryDirectory::new("storage-two-writers");
+        std::thread::scope(|scope| {
+            for writer in ["first", "second"] {
+                let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+                scope.spawn(move || {
+                    for index in 0..50 {
+                        let items = format!(r#"[{{"{writer} {index}":{index}}}]"#);
+                        assert!(call(&mut storage, AreaName::Local, "set", &items).is_ok());
+                    }
+                });
+            }
+        });
+        let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        let Value::Object(items) = serde_json::from_str(&get(&mut storage, AreaName::Local, "null")).unwrap() else {
+            panic!("get() gives no object");
+        };
+        assert_eq!(items.len(), 100);
+    }
+
+    #[test]
+    fn a_file_that_another_process_repaired_is_not_kept_aside() {
+        let directory = TemporaryDirectory::new("storage-repaired");
+        let mut first = ExtensionStorage::new(Some(directory.path.clone()), false);
+        let mut second = ExtensionStorage::new(Some(directory.path.clone()), false);
+        std::fs::write(directory.path.join("local.json"), "[").unwrap();
+        assert_eq!(get(&mut first, AreaName::Local, "null"), "{}");
+        assert!(call(&mut first, AreaName::Local, "set", r#"[{"a":1}]"#).is_ok());
+        assert_eq!(get(&mut second, AreaName::Local, "null"), r#"{"a":1}"#);
+        assert!(directory.path.join("local.json.corrupt-1").exists());
+        assert!(!directory.path.join("local.json.corrupt-2").exists());
+    }
+
+    #[test]
+    fn clear_removes_what_another_process_just_set() {
+        let directory = TemporaryDirectory::new("storage-clear");
+        let mut first = ExtensionStorage::new(Some(directory.path.clone()), false);
+        let mut second = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(get(&mut first, AreaName::Local, "null"), "{}");
+        assert!(call(&mut second, AreaName::Local, "set", r#"[{"b":2}]"#).is_ok());
+        let Ok(Outcome::Changed(Some(changes))) = call(&mut first, AreaName::Local, "clear", "[]") else {
+            panic!("clear() changes nothing");
+        };
+        assert!(changes.contains(r#""b":{"oldValue":2}"#), "{changes}");
+        assert_eq!(get(&mut second, AreaName::Local, "null"), "{}");
+    }
+
+    #[test]
+    fn a_deleted_storage_directory_is_not_made_again() {
+        let directory = TemporaryDirectory::new("storage-deleted");
+        let storage_directory = directory.path.join("Storage").join("uuid");
+        let mut storage = ExtensionStorage::new(Some(storage_directory.clone()), false);
+        assert!(call(&mut storage, AreaName::Local, "set", r#"[{"a":1}]"#).is_ok());
+        delete_directory(&storage_directory).unwrap();
+        assert!(!storage_directory.exists());
+        assert!(call(&mut storage, AreaName::Local, "set", r#"[{"a":2}]"#).is_err());
+        assert!(call(&mut storage, AreaName::Sync, "get", "[null]").is_err());
+        assert!(!storage_directory.exists());
+        delete_directory(&storage_directory).unwrap();
     }
 }

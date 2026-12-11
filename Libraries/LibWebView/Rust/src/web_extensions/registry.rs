@@ -18,6 +18,7 @@ use super::extension_uuids::{ExtensionUuids, UuidError};
 use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
 use super::resource_path::{self, ResourcePathError};
+use super::storage;
 use super::ui_text;
 use super::web_accessible_resources::WebAccessibleResources;
 use super::zip_archive::ArchiveError;
@@ -612,22 +613,12 @@ impl ExtensionRegistry {
             return Err(format!("The extension with the ID {id} is loaded"));
         }
         let uuids = self.uuids.as_mut().map_err(|error| error.clone())?;
-        let Some(uuid) = uuids.bound_uuid(id)? else {
-            return Ok(false);
-        };
-        // NB: The UUID is forgotten only once what was kept for it is deleted, so that a failure leaves it for the next
-        //     attempt to find.
-        if let Some(root) = &self.storage_root {
-            let directory = root.join(&uuid);
-            match std::fs::remove_dir_all(&directory) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(format!("Could not delete {}: {error}", directory.display()));
-                }
-                _ => {}
-            }
-        }
-        uuids.forget(id)?;
-        Ok(true)
+        let storage_root = self.storage_root.as_ref();
+        let forgotten = uuids.forget(id, |uuid| match storage_root {
+            Some(root) => storage::delete_directory(&root.join(uuid)),
+            None => Ok(()),
+        })?;
+        Ok(forgotten.is_some())
     }
 }
 
