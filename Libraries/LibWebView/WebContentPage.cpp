@@ -1849,6 +1849,12 @@ void WebContentPage::did_request_extension_resource(URL::URL url, i32 request_id
 //     request that claims to come from any other document gets no answer.
 void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json)
 {
+    // NB: The Hub reads only what it has a function for, and no more of it than that function takes.
+    if (auto error = Extension::check_api_request(namespace_name, function_name, arguments_json.bytes().size()); error.has_value()) {
+        async_deliver_extension_api_response(document_id, request_id, move(error), {});
+        return;
+    }
+
     auto extension = client().hosted_extension();
     if (!extension)
         return;

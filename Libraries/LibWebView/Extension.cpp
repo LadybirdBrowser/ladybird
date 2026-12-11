@@ -157,6 +157,14 @@ void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_p
     m_background_page = move(background_page);
 }
 
+Optional<String> Extension::check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length)
+{
+    Optional<String> error;
+    auto on_error = [](void* context, FFI::FfiBytes message) { *static_cast<Optional<String>*>(context) = string_of(message); };
+    FFI::web_extensions_check_api_request(bytes_of(namespace_name), bytes_of(function_name), arguments_length, &error, on_error);
+    return error;
+}
+
 ExtensionAPIAnswer Extension::handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.

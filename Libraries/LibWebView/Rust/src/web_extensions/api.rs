@@ -11,8 +11,14 @@ use serde_json::{Value, json};
 
 use super::registry::Extension;
 
-/// The longest JSON of the arguments of a request that the Hub reads.
+/// The longest JSON of the arguments of a request that the Hub reads, for the functions that take the most.
 pub const MAX_ARGUMENTS_LENGTH: usize = 64 * 1024 * 1024;
+
+/// The longest JSON of the arguments of most functions, which take a few small values.
+pub const SMALL_ARGUMENTS_LENGTH: usize = 4 * 1024;
+
+/// The longest name of a namespace or of a function that the Hub reads.
+const MAX_NAME_LENGTH: usize = 64;
 
 /// What the pages of the extension need from their start, as JSON, from which the renderer builds their API: the
 /// extension's ID, the base of its URLs, its manifest, and its messages in the user's locale.
@@ -45,9 +51,8 @@ pub const NO_RECEIVER_ERROR: &str = "Could not establish connection. Receiving e
 /// Runs the function of the namespace that a page of the extension with the ID called, with the arguments, a JSON
 /// array.
 pub fn handle_request(extension_id: &str, namespace: &str, function: &str, arguments_json: &str) -> Answer {
-    let arguments = match parse_json(arguments_json, "The arguments are") {
-        Ok(Value::Array(arguments)) => arguments,
-        Ok(_) => return Answer::Error("The arguments are not a list".to_owned()),
+    let arguments = match read_arguments(namespace, function, arguments_json) {
+        Ok(arguments) => arguments,
         Err(error) => return Answer::Error(error),
     };
     let answer = match (namespace, function) {
@@ -58,6 +63,40 @@ pub fn handle_request(extension_id: &str, namespace: &str, function: &str, argum
         _ => Err(format!("{namespace}.{function}() is not supported")),
     };
     answer.unwrap_or_else(Answer::Error)
+}
+
+/// The longest JSON of the arguments of the function of the namespace, or none if the Hub has no such function.
+fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
+    match (namespace, function) {
+        ("runtime", "getPlatformInfo") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("runtime", "sendMessage") => Some(MAX_ARGUMENTS_LENGTH),
+        _ => None,
+    }
+}
+
+/// Checks a request to the function of the namespace before the Hub reads its arguments: that the Hub has the function,
+/// and that the JSON of its arguments, of the length in bytes of UTF-8, is not too long for it.
+pub fn check_request(namespace: &str, function: &str, arguments_length: usize) -> Result<(), String> {
+    // NB: The names come from a page that may be compromised, so the error repeats only short ones.
+    if namespace.len() > MAX_NAME_LENGTH || function.len() > MAX_NAME_LENGTH {
+        return Err("The name of the function is too long".to_owned());
+    }
+    let Some(limit) = arguments_limit(namespace, function) else {
+        return Err(format!("{namespace}.{function}() is not supported"));
+    };
+    if arguments_length > limit {
+        return Err(format!("The arguments are longer than {limit} bytes of UTF-8"));
+    }
+    Ok(())
+}
+
+/// Reads the arguments of a request to the function of the namespace, a JSON array, once check_request() passes.
+pub fn read_arguments(namespace: &str, function: &str, arguments_json: &str) -> Result<Vec<Value>, String> {
+    check_request(namespace, function, arguments_json.len())?;
+    match parse_json(arguments_json, "The arguments are")? {
+        Value::Array(arguments) => Ok(arguments),
+        _ => Err("The arguments are not a list".to_owned()),
+    }
 }
 
 /// Parses JSON that a page sent, or says why the Hub does not read it, with the subject of the error, such as "The
@@ -183,5 +222,29 @@ mod tests {
         assert!(response_error("[1]").is_none());
         assert!(response_error(&format!("{}{}", "[".repeat(200), "]".repeat(200))).is_some());
         assert!(response_error(r#""\ud800""#).is_some());
+    }
+
+    #[test]
+    fn requests_are_checked_before_their_arguments_are_read() {
+        let long_name = "a".repeat(MAX_NAME_LENGTH + 1);
+        for (namespace, function) in [(long_name.as_str(), "getPlatformInfo"), ("runtime", long_name.as_str())] {
+            assert_eq!(
+                handle_request(ID, namespace, function, "["),
+                Answer::Error("The name of the function is too long".to_owned())
+            );
+        }
+        assert_eq!(
+            handle_request(ID, "nothing", "nothing", "["),
+            Answer::Error("nothing.nothing() is not supported".to_owned())
+        );
+        let long_arguments = format!("[{}]", " ".repeat(SMALL_ARGUMENTS_LENGTH));
+        assert_eq!(
+            handle_request(ID, "runtime", "getPlatformInfo", &long_arguments),
+            Answer::Error(format!(
+                "The arguments are longer than {SMALL_ARGUMENTS_LENGTH} bytes of UTF-8"
+            ))
+        );
+        let arguments = format!("[{}]", " ".repeat(SMALL_ARGUMENTS_LENGTH - 2));
+        assert!(!is_error(&handle_request(ID, "runtime", "getPlatformInfo", &arguments)));
     }
 }
