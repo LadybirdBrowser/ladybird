@@ -32,7 +32,11 @@ pub enum AlphaType {
 
 pub use super::commands::Canvas2DColorSpace as ColorSpace;
 
+/// See `max_canvas_area` in LibCompositing/CanvasSize.h.
 pub const MAX_CANVAS_AREA: i64 = 16384 * 16384;
+
+/// See `max_canvas_2d_side` in LibCompositing/CanvasSize.h.
+pub const MAX_CANVAS_2D_SIDE: i32 = 16384;
 
 /// The most bytes of pixels that a putImageData() write carries in its record, rather than in a frame of its own. A
 /// frame is shared memory, which the Compositor holds a file descriptor for until it plays the write, so a script that
@@ -40,7 +44,7 @@ pub const MAX_CANVAS_AREA: i64 = 16384 * 16384;
 pub const LARGEST_INLINE_PUT_PIXELS_SIZE: usize = 16 * 1024;
 
 pub fn is_valid_canvas_2d_size(size: IntSize) -> bool {
-    size.width > 0 && size.height > 0 && i64::from(size.width) * i64::from(size.height) <= MAX_CANVAS_AREA
+    (1..=MAX_CANVAS_2D_SIDE).contains(&size.width) && (1..=MAX_CANVAS_2D_SIDE).contains(&size.height)
 }
 
 impl From<ColorSpace> for Web_Bindings_PredefinedColorSpace {
