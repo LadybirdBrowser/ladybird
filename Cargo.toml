@@ -50,6 +50,7 @@ members = [
     "Services/Compositor/Rust",
     "Services/MediaServer/Rust",
     "Services/RequestServer/Rust",
+    "Services/VideoDecoderServer/Rust",
     "Services/WebRTCClient",
     "Tests/LibGC/RustAPI",
     "Tests/LibJS/Rust",

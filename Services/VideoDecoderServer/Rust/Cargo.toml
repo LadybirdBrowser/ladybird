@@ -1,0 +1,31 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "videodecoderserver_service"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
+libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
+libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
+libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
+libmediadecoders_rust = { path = "../../../Libraries/LibMediaCodecs/Rust" }
+rustc-demangle = "0.1"
+
+[features]
+default = []
+allocator = ["dep:ladybird_allocator"]
+
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
+[lints]
+workspace = true

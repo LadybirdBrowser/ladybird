@@ -1,8 +1,7 @@
-set(SOURCES
-    ControlConnection.cpp
-)
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME videodecoderserver_service FEATURES allocator)
+# The crate calls into the C++ media library, event loop and transports through their C interfaces.
+target_link_libraries(videodecoderserver_service INTERFACE LibCore LibIPC LibMediaCodecs)
 
-add_library(videodecoderserverservice STATIC ${SOURCES})
 add_executable(VideoDecoderServer main.cpp)
 
 if (LINUX)
@@ -11,16 +10,9 @@ elseif (APPLE)
     target_sources(VideoDecoderServer PRIVATE SandboxMacOS.cpp)
 endif()
 
-add_dependencies(videodecoderserverservice
-    generate_VideoDecoderServerControlClientEndpoint.h
-    generate_VideoDecoderServerControlEndpoint.h
-)
+target_include_directories(VideoDecoderServer PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 
-target_include_directories(videodecoderserverservice PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
-target_include_directories(videodecoderserverservice PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
-
-target_link_libraries(VideoDecoderServer PRIVATE videodecoderserverservice LibCore LibGfx LibMain LibMediaCodecs LibPlatformFeatures LibSandbox)
-target_link_libraries(videodecoderserverservice PRIVATE LibCore LibIPC LibMediaCodecs)
+target_link_libraries(VideoDecoderServer PRIVATE videodecoderserver_service LibCore LibGfx LibMain LibMediaCodecs LibPlatformFeatures LibSandbox)
 
 if (WIN32)
     ladybird_windows_bin(VideoDecoderServer CONSOLE)
