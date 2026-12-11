@@ -1,0 +1,3 @@
+An img of the image that an object element of a controlled page loaded: 3x2
+The page is controlled: true
+unregister(): true

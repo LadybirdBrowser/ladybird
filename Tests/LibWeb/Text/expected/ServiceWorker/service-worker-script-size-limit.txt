@@ -1,0 +1,3 @@
+A worker whose script has more than 16 MiB: TypeError
+A worker that imports a script of more than 16 MiB: NetworkError
+unregister(): true

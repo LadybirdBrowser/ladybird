@@ -342,6 +342,12 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
             return;
         }
 
+        // AD-HOC: A script whose body has more bytes than a service worker's script can have is a network error too.
+        if (body_bytes.get<Core::ImmutableBytes>().size() > MAX_SCRIPT_SIZE) {
+            process_custom_fetch_response_function->function()(Fetch::Infrastructure::ResponseView::network_error("The imported script is larger than a service worker's script can be"_string), Empty {});
+            return;
+        }
+
         // 12. Set map[url] to response.
         // NB: The Hub holds the worker's script resource map, so it is told of the script.
         auto const& body = body_bytes.get<Core::ImmutableBytes>();

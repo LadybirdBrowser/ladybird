@@ -10,6 +10,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/StorageAPI/StorageManager.h>
+#include <LibWebCommon/StorageAPI/StorageQuota.h>
 
 namespace Web::StorageAPI {
 
@@ -20,6 +21,7 @@ void* web_rust_storage_api_create_storage_manager(HTML::EnvironmentSettingsObjec
 
 // Declared on the Rust side in Bindings/Rust/src/storage_api/storage_shelf.rs.
 u64 web_storage_api_storage_usage(HTML::EnvironmentSettingsObject*);
+u64 web_storage_api_quota_of_partition();
 }
 
 GC::Ref<StorageManager> StorageManager::create(HTML::EnvironmentSettingsObject& settings_object)
@@ -33,6 +35,11 @@ u64 web_storage_api_storage_usage(HTML::EnvironmentSettingsObject* environment)
     auto* window = as_if<HTML::Window>(environment->global_object_impl());
     VERIFY(window);
     return window->page().client().page_did_request_storage_usage(environment->id);
+}
+
+u64 web_storage_api_quota_of_partition()
+{
+    return QUOTA_OF_PARTITION;
 }
 
 }

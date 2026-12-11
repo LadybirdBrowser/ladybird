@@ -33,6 +33,9 @@ namespace Web::ServiceWorker {
 
 using ServiceWorkerUpdateViaCache = Bindings::ServiceWorkerUpdateViaCache;
 
+// The largest body of a script that a service worker can have.
+constexpr u64 MAX_SCRIPT_SIZE = 16 * MiB;
+
 // https://w3c.github.io/ServiceWorker/#dfn-job-type
 enum class ServiceWorkerJobType : u8 {
     Register,
@@ -115,6 +118,9 @@ enum class ServiceWorkerNavigationPreloadOperation : u8 {
     SetHeaderValue,
     GetState,
 };
+
+// The longest navigation preload header value that a registration can have, once normalized.
+constexpr size_t MAX_NAVIGATION_PRELOAD_HEADER_VALUE_LENGTH = 8 * KiB;
 
 // https://w3c.github.io/ServiceWorker/#dictdef-navigationpreloadstate
 struct ServiceWorkerNavigationPreloadState {

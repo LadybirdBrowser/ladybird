@@ -18,6 +18,7 @@
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 #include <LibWebCommon/StorageAPI/StorageKey.h>
+#include <LibWebCommon/StorageAPI/StorageQuota.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
@@ -56,10 +57,36 @@ public:
     void client_was_discarded(Web::HTML::EnvironmentId const& client);
     void client_released_cache_objects(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
     void remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches);
+    void remove_caches_written_since(UnixDateTime);
+
+    // What the partition is charged for its caches and the scripts of its service workers.
     u64 usage(ServiceWorkerPartition const&) const;
     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
-    void set_quota_for_testing(u64 quota) { m_quota = quota; }
-    void remove_caches_written_since(UnixDateTime);
+
+    // The partitions under one top-level site whose storage keys are of one site, and that all have a cross-site
+    // ancestor or all have none, share a pool.
+    static bool share_a_pool(ServiceWorkerPartition const&, ServiceWorkerPartition const&);
+
+    // Whether the partition can be charged added_size once removed_size is released, with size_charged_twice of its
+    // charge counted once. A change that does not leave it charged more than before is made even over a quota.
+    [[nodiscard]] bool fits_the_quotas(ServiceWorkerPartition const&, u64 removed_size, u64 added_size, u64 size_charged_twice = 0) const;
+
+    // The scripts of a partition's service workers count against the same quotas as its caches.
+    void charge_scripts(ServiceWorkerPartition const&, u64 size);
+    void release_scripts(ServiceWorkerPartition const&, u64 size);
+
+    // What a partition may be charged, what the partitions of a pool may be charged together, and what every partition
+    // of a session that keeps its caches in memory may be charged together.
+    static constexpr u64 QUOTA_OF_PARTITION = Web::StorageAPI::QUOTA_OF_PARTITION;
+    static constexpr u64 QUOTA_OF_POOL = 1 * GiB;
+    static constexpr u64 QUOTA_OF_SESSION_IN_MEMORY = 2 * GiB;
+
+    struct Quotas {
+        u64 of_partition { QUOTA_OF_PARTITION };
+        u64 of_pool { QUOTA_OF_POOL };
+        u64 of_session_in_memory { QUOTA_OF_SESSION_IN_MEMORY };
+    };
+    void set_quotas_for_testing(Quotas quotas) { m_quotas = quotas; }
 
 private:
     // An item of a request response list.
@@ -125,20 +152,28 @@ private:
     NameToCacheMap& name_to_cache_map_of(ServiceWorkerPartition const&);
     void forget_cache(Web::ServiceWorker::CacheId);
     Cache* cache_of_partition(ServiceWorkerPartition const&, Web::ServiceWorker::CacheId);
-    RequestResponseList& request_response_list_of(Web::ServiceWorker::CacheId, Cache&);
+    RequestResponseList* request_response_list_of(Web::ServiceWorker::CacheId, Cache&);
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_of(RequestResponseList const&, ReadonlySpan<size_t> indices, WithBodies);
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_for_first_match(RequestResponseList const&, ReadonlySpan<size_t> indices);
     void take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);
     void remove_cache(Web::ServiceWorker::CacheId);
     void remove_stored_request_response_list(Web::ServiceWorker::CacheId);
 
+    struct ChargeOfScripts {
+        ServiceWorkerPartition partition;
+        u64 charged_size { 0 };
+    };
+
+    template<typename Callback>
+    void for_each_charge(Callback) const;
+
     Vector<NonnullOwnPtr<PartitionCaches>> m_name_to_cache_maps;
+    Vector<ChargeOfScripts> m_charges_of_scripts;
     HashMap<Web::ServiceWorker::CacheId, NonnullOwnPtr<Cache>> m_caches;
     Web::ServiceWorker::CacheId m_next_cache_id { 0 };
     u64 m_next_item_id { 0 };
 
-    static constexpr u64 QUOTA = 1 * GiB;
-    u64 m_quota { QUOTA };
+    Quotas m_quotas;
 
     // Null for a session whose caches go when the browser exits. The session owns the store.
     ServiceWorkerCacheStore* m_store { nullptr };

@@ -13,13 +13,14 @@ using Web::Fetch::Infrastructure::ResponseBody;
 
 namespace {
 
-// The credit the channel grants its transport.
+// The credit the channel grants its transport, and whether its consumer cancelled it.
 class CreditRecordingProducerSink final : public FetchByteChannelProducerSink {
 public:
     virtual void grant_credit(u64 byte_count) override { granted += byte_count; }
-    virtual void consumer_cancelled() override { }
+    virtual void consumer_cancelled() override { was_cancelled = true; }
 
     u64 granted { 0 };
+    bool was_cancelled { false };
 };
 
 // Writes to its channel at the first credit the channel grants it, and closes the channel at the second.
@@ -49,10 +50,10 @@ struct ReadResults : RefCounted<ReadResults> {
 
 }
 
-static NonnullRefPtr<ReadResults> read(ResponseBody const& body)
+static NonnullRefPtr<ReadResults> read(ResponseBody const& body, Optional<u64> byte_limit = {})
 {
     auto results = make_ref_counted<ReadResults>();
-    read_whole_body(body, [results](WholeBodyReadResult result) { results->results.append(move(result)); });
+    read_whole_body(body, [results](WholeBodyReadResult result) { results->results.append(move(result)); }, byte_limit);
     return results;
 }
 
@@ -176,4 +177,34 @@ TEST_CASE(a_transferred_channel_fails_the_read)
     auto read_body = read(ResponseBody { channel, {} });
     (void)channel->transfer_out();
     EXPECT(failed(read_body));
+}
+
+TEST_CASE(a_body_of_bytes_past_the_byte_limit_fails_the_read)
+{
+    EXPECT(read_bytes(read(ResponseBody::from_bytes(bytes_of("ten bytes!"sv)), 10), "ten bytes!"sv));
+    EXPECT(failed(read(ResponseBody::from_bytes(bytes_of("eleven byte"sv)), 10)));
+}
+
+TEST_CASE(a_channel_past_the_byte_limit_fails_the_read_and_is_cancelled)
+{
+    auto producer = adopt_ref(*new CreditRecordingProducerSink);
+    auto channel = create_channel(producer);
+    auto read_body = read(ResponseBody { channel, {} }, 10);
+    EXPECT_EQ(channel->write(bytes_of("ten "sv)), FetchByteChannel::WriteResult::Accepted);
+    EXPECT_EQ(channel->write(bytes_of("bytes!"sv)), FetchByteChannel::WriteResult::Accepted);
+    EXPECT(read_body->results.is_empty());
+    EXPECT(!producer->was_cancelled);
+
+    EXPECT_EQ(channel->write(bytes_of("?"sv)), FetchByteChannel::WriteResult::Accepted);
+    EXPECT(failed(read_body));
+    EXPECT(producer->was_cancelled);
+}
+
+TEST_CASE(a_channel_that_closes_at_the_byte_limit_is_read)
+{
+    auto channel = create_channel();
+    auto read_body = read(ResponseBody { channel, {} }, 10);
+    EXPECT_EQ(channel->write(bytes_of("ten bytes!"sv)), FetchByteChannel::WriteResult::Accepted);
+    EXPECT_EQ(channel->close(), FetchByteChannel::TerminateResult::Terminated);
+    EXPECT(read_bytes(read_body, "ten bytes!"sv));
 }

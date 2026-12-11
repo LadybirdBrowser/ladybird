@@ -310,6 +310,7 @@ ErrorOr<ServiceWorkerCacheStore::StoredCaches> ServiceWorkerCacheStore::load_cac
 ErrorOr<Vector<ServiceWorkerCacheStore::Item>> ServiceWorkerCacheStore::load_items(CacheId cache_id)
 {
     Vector<Item> items;
+    Vector<ItemId> unreadable_items;
     TRY(m_database->try_execute_statement(
         m_statements.select_items,
         [&](auto statement_id) -> ErrorOr<void> {
@@ -382,7 +383,8 @@ ErrorOr<Vector<ServiceWorkerCacheStore::Item>> ServiceWorkerCacheStore::load_ite
                 && !response_cors_exposed_header_name_list.is_error()
                 && response_redirect_taint.has_value();
             if (!can_be_read) {
-                warnln("Leaving out a stored item of a cache of the Cache API that cannot be read, with the id {}", id);
+                warnln("Deleting a stored item of a cache of the Cache API that cannot be read, with the id {}", id);
+                unreadable_items.append(static_cast<ItemId>(id));
                 return {};
             }
 
@@ -430,6 +432,23 @@ ErrorOr<Vector<ServiceWorkerCacheStore::Item>> ServiceWorkerCacheStore::load_ite
             return {};
         },
         row_id(cache_id)));
+
+    if (!unreadable_items.is_empty()) {
+        Vector<ItemId> files_to_remove;
+        auto result = m_database->transaction([&]() -> ErrorOr<void> {
+            for (auto item_id : unreadable_items) {
+                TRY(m_database->try_execute_statement(m_statements.select_item_with_body, collect_items_into(files_to_remove), row_id(item_id), row_id(cache_id)));
+                TRY(m_database->try_execute_statement(m_statements.delete_item, {}, row_id(item_id), row_id(cache_id)));
+            }
+            return {};
+        });
+        if (result.is_error()) {
+            warnln("Unable to delete the stored items of a cache of the Cache API that cannot be read: {}", result.error());
+            return items;
+        }
+        for (auto file : files_to_remove)
+            m_body_files->remove(file);
+    }
     return items;
 }
 

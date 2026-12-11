@@ -7,6 +7,7 @@
 #include <LibCore/File.h>
 #include <LibDatabase/Database.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
@@ -106,6 +107,13 @@ static Vector<CachedRequestResponse> match_all(ServiceWorkerCacheStorage& storag
 static void expect_usage_to_be_what_the_caches_and_names_are_charged(ServiceWorkerCacheStorage const& storage, ServiceWorkerPartition const& partition)
 {
     EXPECT_EQ(storage.usage(partition), storage.computed_usage_for_testing(partition));
+}
+
+static void set_quota_of_partition(ServiceWorkerCacheStorage& storage, u64 quota)
+{
+    ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_partition = quota;
+    storage.set_quotas_for_testing(quotas);
 }
 
 TEST_CASE(a_partition_reaches_only_its_own_caches)
@@ -239,7 +247,7 @@ TEST_CASE(a_change_that_would_exceed_the_quota_of_its_partition_is_refused)
     EXPECT(usage_of_one >= body.length());
     EXPECT_EQ(storage.usage(other), usage_of_name);
 
-    storage.set_quota_for_testing(usage_of_name + usage_of_one * 2 + usage_of_one / 2);
+    set_quota_of_partition(storage, usage_of_name + usage_of_one * 2 + usage_of_one / 2);
     EXPECT(!put(storage, example, cache, request("https://example.com/b"sv), response(body)).has<CacheStorageError>());
     auto refused = put(storage, example, cache, request("https://example.com/c"sv), response(body));
     EXPECT(refused.get<CacheStorageError>() == CacheStorageError::QuotaExceededError);
@@ -270,6 +278,124 @@ static NonnullRefPtr<Database::Database> create_database()
     return database;
 }
 
+static bool is_refused(CacheStorageResult const& result)
+{
+    auto const* error = result.get_pointer<CacheStorageError>();
+    return error && *error == CacheStorageError::QuotaExceededError;
+}
+
+TEST_CASE(the_partitions_of_a_pool_share_its_quota)
+{
+    ServiceWorkerCacheStorage storage;
+    auto first = partition("https://a.example"sv, "https://top.example"_utf16);
+    auto of_the_same_site = partition("https://sub.a.example"sv, "https://top.example"_utf16);
+    auto of_another_site = partition("https://b.example"sv, "https://top.example"_utf16);
+    auto under_another_top_level_site = partition("https://a.example"sv, "https://elsewhere.example"_utf16);
+    auto with_a_cross_site_ancestor = first;
+    with_a_cross_site_ancestor.has_cross_site_ancestor = true;
+    auto first_cache = open(storage, first, "cache"_utf16);
+    auto cache_of_the_same_site = open(storage, of_the_same_site, "cache"_utf16);
+    auto usage_of_name = storage.usage(first);
+
+    auto body = ByteString::repeated('a', 4000);
+    EXPECT(!is_refused(put(storage, first, first_cache, request("https://a.example/1"sv), response(body))));
+    auto usage_of_one = storage.usage(first) - usage_of_name;
+
+    // The pool has room for the names of both caches and one put, but not for another.
+    ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_pool = usage_of_name * 2 + usage_of_one + usage_of_one / 2;
+    storage.set_quotas_for_testing(quotas);
+    EXPECT(is_refused(put(storage, of_the_same_site, cache_of_the_same_site, request("https://sub.a.example/1"sv), response(body))));
+    EXPECT(match_all(storage, of_the_same_site, cache_of_the_same_site).is_empty());
+    for (auto const& other : { of_another_site, under_another_top_level_site, with_a_cross_site_ancestor }) {
+        auto other_cache = open(storage, other, "cache"_utf16);
+        EXPECT(!is_refused(put(storage, other, other_cache, request("https://a.example/1"sv), response(body))));
+    }
+
+    EXPECT(delete_(storage, first, first_cache, request("https://a.example/1"sv)).get<bool>());
+    EXPECT(!is_refused(put(storage, of_the_same_site, cache_of_the_same_site, request("https://sub.a.example/1"sv), response(body))));
+}
+
+TEST_CASE(the_scripts_of_a_partition_count_against_the_quotas_of_its_caches)
+{
+    ServiceWorkerCacheStorage storage;
+    auto example = partition("https://example.com"sv, "https://top.example"_utf16);
+    auto other = partition("https://other.example.com"sv, "https://top.example"_utf16);
+    ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_partition = 1000;
+    quotas.of_pool = 1500;
+    storage.set_quotas_for_testing(quotas);
+
+    EXPECT(storage.fits_the_quotas(example, 0, 600));
+    storage.charge_scripts(example, 600);
+    EXPECT_EQ(storage.usage(example), 600u);
+    EXPECT(!storage.fits_the_quotas(example, 0, 401));
+    EXPECT(storage.fits_the_quotas(example, 0, 400));
+    EXPECT(storage.fits_the_quotas(example, 600, 1000));
+    EXPECT(!storage.fits_the_quotas(other, 0, 901));
+    EXPECT(storage.fits_the_quotas(other, 0, 900));
+
+    // A size charged twice counts once against the quotas of the partition and of its pool.
+    EXPECT(storage.fits_the_quotas(example, 0, 500, 100));
+    EXPECT(!storage.fits_the_quotas(example, 0, 501, 100));
+    storage.charge_scripts(other, 600);
+    EXPECT(storage.fits_the_quotas(example, 0, 400, 100));
+    EXPECT(!storage.fits_the_quotas(example, 0, 401, 100));
+    storage.release_scripts(other, 600);
+
+    auto cache = open(storage, example, "cache"_utf16);
+    auto body = ByteString::repeated('a', 400);
+    EXPECT(is_refused(put(storage, example, cache, request("https://example.com/a"sv), response(body))));
+
+    storage.release_scripts(example, 600);
+    EXPECT_EQ(storage.usage(example), "cache"sv.length() * sizeof(char16_t));
+    EXPECT(!is_refused(put(storage, example, cache, request("https://example.com/a"sv), response(body))));
+
+    // The scripts' charge stays when the partition's caches go.
+    storage.charge_scripts(example, 100);
+    storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == example; });
+    EXPECT_EQ(storage.usage(example), 100u);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+}
+
+// Each of three top-level sites puts twice. The quota of a session that keeps its caches in memory has room for five of
+// the puts, which no one site reaches.
+static Vector<bool> refusals_of_puts_by_three_sites(ServiceWorkerCacheStorage& storage)
+{
+    auto body = ByteString::repeated('a', 4000);
+    auto probe = partition("https://probe.example"sv, "https://probe.example"_utf16);
+    auto probe_cache = open(storage, probe, "cache"_utf16);
+    auto usage_of_name = storage.usage(probe);
+    (void)put(storage, probe, probe_cache, request("https://probe.example/1"sv), response(body));
+    auto usage_of_one = storage.usage(probe) - usage_of_name;
+    storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == probe; });
+
+    ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_session_in_memory = usage_of_name * 3 + usage_of_one * 5 + usage_of_one / 2;
+    storage.set_quotas_for_testing(quotas);
+
+    Vector<bool> refusals;
+    for (auto site : { "https://a.example"sv, "https://b.example"sv, "https://c.example"sv }) {
+        auto site_partition = partition(site, Utf16String::from_utf8(site));
+        auto cache = open(storage, site_partition, "cache"_utf16);
+        for (auto path : { "/1"sv, "/2"sv })
+            refusals.append(is_refused(put(storage, site_partition, cache, request(ByteString::formatted("{}{}", site, path)), response(body))));
+    }
+    return refusals;
+}
+
+TEST_CASE(a_session_without_a_store_refuses_a_write_once_its_sites_together_exceed_its_quota)
+{
+    ServiceWorkerCacheStorage storage;
+    EXPECT(refusals_of_puts_by_three_sites(storage) == (Vector { false, false, false, false, false, true }));
+
+    auto database = create_database();
+    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database));
+    ServiceWorkerCacheStorage storage_with_a_store;
+    storage_with_a_store.load_stored_caches(*store);
+    EXPECT(refusals_of_puts_by_three_sites(storage_with_a_store) == (Vector { false, false, false, false, false, false }));
+}
+
 static Vector<Utf16String> names(ServiceWorkerCacheStorage& storage, ServiceWorkerPartition const& partition)
 {
     auto keys = storage.perform(partition, client(), { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Keys, .cache_name = {} } });
@@ -288,7 +414,7 @@ TEST_CASE(the_name_of_a_cache_is_charged)
     EXPECT(open_cache("name"_utf16).has<CacheStorageOpenedCache>());
     EXPECT_EQ(storage.usage(example), 8u);
 
-    storage.set_quota_for_testing(16);
+    set_quota_of_partition(storage, 16);
     EXPECT(open_cache("a long name"_utf16).get<CacheStorageError>() == CacheStorageError::QuotaExceededError);
     EXPECT(names(storage, example) == (Vector { "name"_utf16 }));
     EXPECT(open_cache("name"_utf16).has<CacheStorageOpenedCache>());
@@ -303,6 +429,33 @@ TEST_CASE(the_name_of_a_cache_is_charged)
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
     storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == example; });
     EXPECT_EQ(storage.usage(example), 0u);
+}
+
+TEST_CASE(a_batch_matches_requests_that_differ_in_their_query_or_fragment_as_the_steps_say)
+{
+    ServiceWorkerCacheStorage storage;
+    auto example = partition("https://example.com"sv);
+    auto cache = open(storage, example, "cache"_utf16);
+    auto batch = [&](Vector<CacheBatchOperationDescriptor> operations) {
+        return storage.perform(example, client(), { CacheBatchRequest { .cache = cache, .operations = move(operations) } });
+    };
+    auto put_operation = [](StringView url) {
+        return CacheBatchOperationDescriptor { .type = CacheBatchOperationType::Put, .request = request(url), .response = response(url), .options = {} };
+    };
+    CacheQueryParameters ignoring_search { .ignore_search = true, .ignore_method = false, .ignore_vary = false };
+
+    EXPECT(batch({ put_operation("https://example.com/a#one"sv), put_operation("https://example.com/a#two"sv) }).get<CacheStorageError>() == CacheStorageError::InvalidStateError);
+    EXPECT(!batch({ put_operation("https://example.com/a?1"sv), put_operation("https://example.com/a?2"sv), put_operation("https://example.com/b"sv) }).has<CacheStorageError>());
+    EXPECT_EQ(match_all(storage, example, cache).size(), 3u);
+
+    auto deletion_ignoring_search = CacheBatchOperationDescriptor { .type = CacheBatchOperationType::Delete, .request = request("https://example.com/a#fragment"sv), .response = {}, .options = ignoring_search };
+    EXPECT(batch({ put_operation("https://example.com/a?2"sv), deletion_ignoring_search }).get<CacheStorageError>() == CacheStorageError::InvalidStateError);
+    EXPECT(batch({ deletion_ignoring_search, put_operation("https://example.com/c"sv) }).get<bool>());
+
+    auto all = match_all(storage, example, cache);
+    EXPECT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[0].request.url_list.first(), url("https://example.com/b"sv));
+    EXPECT_EQ(all[1].request.url_list.first(), url("https://example.com/c"sv));
 }
 
 TEST_CASE(a_put_with_a_description_that_cannot_be_read_throws)
@@ -414,7 +567,7 @@ TEST_CASE(what_a_stored_cache_is_charged_is_taken_up_with_it)
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
 
     // A response that is read from the cache has the padding that was stored with it.
-    storage.set_quota_for_testing(usage);
+    set_quota_of_partition(storage, usage);
     auto cached = match_all(storage, example, cache, request("https://example.com/b"sv));
     EXPECT_EQ(cached.size(), 1u);
     auto stored_again = put(storage, example, cache, request("https://example.com/b"sv), { .description = cached[0].response.description, .body = MUST(ByteBuffer::copy("another"sv.bytes())) });
@@ -426,6 +579,38 @@ TEST_CASE(what_a_stored_cache_is_charged_is_taken_up_with_it)
     EXPECT(delete_(storage, example, cache, request("https://example.com/b"sv)).get<bool>());
     EXPECT(storage.usage(example) < 32 * KiB);
     EXPECT(!put(storage, example, cache, request("https://example.com/c"sv), response("c"sv)).has<CacheStorageError>());
+}
+
+TEST_CASE(a_stored_item_that_cannot_be_read_is_deleted_when_its_cache_loads)
+{
+    Test::TemporaryDirectory temporary_directory { "TestServiceWorkerCacheStorage"sv };
+    auto const& directory = temporary_directory.path().string();
+    auto database = create_database();
+    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database, directory));
+    auto example = partition("https://example.com"sv);
+
+    CacheId cache = 0;
+    {
+        ServiceWorkerCacheStorage storage;
+        storage.load_stored_caches(*store);
+        cache = open(storage, example, "cache"_utf16);
+        (void)put(storage, example, cache, request("https://example.com/readable"sv), response("readable"sv));
+        (void)put(storage, example, cache, request("https://example.com/unreadable"sv), response("unreadable"sv));
+    }
+    auto statement = TRY_OR_FAIL(database->prepare_statement("UPDATE ServiceWorkerCacheItems SET request_mode = 99 WHERE id = 2;"sv));
+    database->execute_statement(statement, {});
+
+    ServiceWorkerCacheStorage storage;
+    storage.load_stored_caches(*store);
+    EXPECT_EQ(match_all(storage, example, cache).size(), 1u);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+    EXPECT_EQ(TRY_OR_FAIL(store->load_items(cache)).size(), 1u);
+    EXPECT_EQ(storage.usage(example), "cache"sv.length() * sizeof(char16_t) + TRY_OR_FAIL(store->charged_size_of_cache(cache)));
+    EXPECT(!FileSystem::exists(ByteString::formatted("{}/Caches/2", directory)));
+
+    EXPECT(delete_(storage, example, cache, request("https://example.com/readable"sv)).get<bool>());
+    EXPECT_EQ(storage.usage(example), "cache"sv.length() * sizeof(char16_t));
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
 }
 
 TEST_CASE(a_stored_cache_that_lost_its_name_is_not_taken_up_again)

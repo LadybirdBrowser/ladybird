@@ -139,6 +139,15 @@ public:
 
     void clear_registrations_for_testing(URL::Origin const& top_level_origin);
     void reload_stored_registrations_for_testing(URL::Origin const& top_level_origin);
+    void set_quotas_for_testing(ServiceWorkerCacheStorage::Quotas quotas) { m_cache_storage.set_quotas_for_testing(quotas); }
+    u64 usage_for_testing(ServiceWorkerPartition const& partition) const { return m_cache_storage.usage(partition); }
+
+    // The most register and update jobs of one pool that fetch and check their scripts at once.
+    static constexpr size_t MAX_RUNNING_UPDATES_PER_POOL = 8;
+
+    // The most bytes of imported scripts that differ from the newest worker's that an update check holds.
+    static constexpr u64 MAX_SIZE_OF_CHANGED_IMPORTS = 64 * MiB;
+    void set_max_size_of_changed_imports_for_testing(u64 size) { m_max_size_of_changed_imports = size; }
 
 private:
     using Partition = ServiceWorkerPartition;
@@ -198,6 +207,12 @@ private:
         // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
         bool script_resources_are_stored { false };
+
+        // What the scripts of the worker's script resource map count against the quotas of its partition.
+        u64 charged_size_of_scripts { 0 };
+
+        // Whether the Hub refused a script of the worker, for its size or for the quotas.
+        bool refused_a_script { false };
 
         // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
         Vector<URL::URL> set_of_used_scripts;
@@ -330,6 +345,7 @@ private:
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> updated_resource_map;
         bool has_updated_resources { false };
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> imported_scripts_to_check;
+        u64 size_of_changed_imports { 0 };
     };
 
     struct ReadyRequest {
@@ -384,6 +400,7 @@ private:
     void continue_update(u64 job_id, ServiceWorkerScriptFetch::Result);
     void fail_update(ServiceWorkerRecord&, Web::ServiceWorker::ServiceWorkerJobError);
     void record_script(ServiceWorkerRecord&, Web::ServiceWorker::ServiceWorkerScriptResource);
+    void set_charged_size_of_scripts(ServiceWorkerRecord&, u64 charged_size);
     bool run_service_worker(ServiceWorkerRecord&);
     void install(ServiceWorkerRecord&);
     void finish_install(ServiceWorkerRecord&, bool install_failed);
@@ -493,6 +510,7 @@ private:
     Vector<ScheduledSoftUpdate> m_scheduled_soft_updates;
     Vector<WaitingClientsGet> m_clients_gets_waiting_for_execution_ready;
     ServiceWorkerCacheStorage m_cache_storage;
+    u64 m_max_size_of_changed_imports { MAX_SIZE_OF_CHANGED_IMPORTS };
 
     HashMap<NavigationFetchEventId, NavigationFetchEvent> m_navigation_fetch_events;
 

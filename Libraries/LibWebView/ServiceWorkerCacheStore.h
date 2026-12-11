@@ -69,6 +69,7 @@ public:
         u64 charged_size { 0 };
     };
 
+    // Stored items that cannot be read are left out, and deleted with their bodies when the store can.
     ErrorOr<Vector<Item>> load_items(Web::ServiceWorker::CacheId);
 
     ErrorOr<u64> charged_size_of_cache(Web::ServiceWorker::CacheId);

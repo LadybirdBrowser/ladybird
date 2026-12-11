@@ -80,15 +80,67 @@ static bool request_matches_cached_item(CachedRequest const& request_query, Cach
     return matches;
 }
 
+// Items by the URL of their request without its fragment, which is that of every request that Request Matches Cached Item
+// matches with them, and when queries can ignore the search, also by that URL without its query.
+class ItemsByURL {
+public:
+    enum class CanIgnoreSearch : u8 {
+        No,
+        Yes,
+    };
+
+    explicit ItemsByURL(CanIgnoreSearch can_ignore_search)
+        : m_can_ignore_search(can_ignore_search)
+    {
+    }
+
+    void add(CachedRequest const& request, size_t index)
+    {
+        m_items.ensure(key_of(request)).append(index);
+        if (m_can_ignore_search == CanIgnoreSearch::Yes)
+            m_items_by_url_without_query.ensure(key_without_query_of(request)).append(index);
+    }
+
+    // The items that the request can match with the options, in the order that they were added.
+    ReadonlySpan<size_t> candidates_for(CachedRequest const& request, CacheQueryParameters options) const
+    {
+        if (options.ignore_search) {
+            VERIFY(m_can_ignore_search == CanIgnoreSearch::Yes);
+            auto items = m_items_by_url_without_query.get(key_without_query_of(request));
+            return items.has_value() ? items->span() : ReadonlySpan<size_t> {};
+        }
+        auto items = m_items.get(key_of(request));
+        return items.has_value() ? items->span() : ReadonlySpan<size_t> {};
+    }
+
+private:
+    static String key_of(CachedRequest const& request)
+    {
+        return url_of(request).serialize(URL::ExcludeFragment::Yes);
+    }
+
+    static String key_without_query_of(CachedRequest const& request)
+    {
+        auto url = url_of(request);
+        url.set_query({});
+        return url.serialize(URL::ExcludeFragment::Yes);
+    }
+
+    CanIgnoreSearch m_can_ignore_search { CanIgnoreSearch::No };
+    HashMap<String, Vector<size_t>> m_items;
+    HashMap<String, Vector<size_t>> m_items_by_url_without_query;
+};
+
 // https://w3c.github.io/ServiceWorker/#query-cache-algorithm
 template<typename RequestResponseList>
-static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQueryParameters options, RequestResponseList const& storage)
+static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQueryParameters options, RequestResponseList const& storage, ItemsByURL const* storage_by_url = nullptr)
 {
     // 1. Let resultList be an empty list.
     Vector<size_t> result_list;
 
     // 5. For each requestResponse of storage:
-    for (size_t index = 0; index < storage.size(); ++index) {
+    // NB: With an index of storage, only the items that requestQuery can match are checked.
+    auto query_item = [&](size_t index) {
         // 1. Let cachedRequest be requestResponse's request.
         // 2. Let cachedResponse be requestResponse's response.
         auto const& cached_request = storage[index].request_response.request;
@@ -102,6 +154,14 @@ static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQuery
         // NB: resultList holds the indices of the items, from which a caller copies what it needs.
         if (request_matches_cached_item(request_query, cached_request, &header_list_of_cached_response, options))
             result_list.append(index);
+    };
+
+    if (storage_by_url) {
+        for (auto index : storage_by_url->candidates_for(request_query, options))
+            query_item(index);
+    } else {
+        for (size_t index = 0; index < storage.size(); ++index)
+            query_item(index);
     }
 
     // 6. Return resultList.
@@ -162,13 +222,81 @@ static u64 charged_size_of_name(Utf16String const& cache_name)
     return cache_name.length_in_code_units() * sizeof(char16_t);
 }
 
+template<typename Callback>
+void ServiceWorkerCacheStorage::for_each_charge(Callback callback) const
+{
+    for (auto const& caches : m_name_to_cache_maps)
+        callback(caches->partition, caches->charged_size);
+    for (auto const& charge : m_charges_of_scripts)
+        callback(charge.partition, charge.charged_size);
+}
+
 u64 ServiceWorkerCacheStorage::usage(ServiceWorkerPartition const& partition) const
 {
-    for (auto const& caches : m_name_to_cache_maps) {
-        if (caches->partition == partition)
-            return caches->charged_size;
-    }
-    return 0;
+    u64 usage = 0;
+    for_each_charge([&](ServiceWorkerPartition const& charged_partition, u64 charged_size) {
+        if (charged_partition == partition)
+            usage += charged_size;
+    });
+    return usage;
+}
+
+bool ServiceWorkerCacheStorage::share_a_pool(ServiceWorkerPartition const& a, ServiceWorkerPartition const& b)
+{
+    if (a.top_level_site != b.top_level_site || a.has_cross_site_ancestor != b.has_cross_site_ancestor)
+        return false;
+    return a.storage_key.origin.is_same_site(b.storage_key.origin);
+}
+
+bool ServiceWorkerCacheStorage::fits_the_quotas(ServiceWorkerPartition const& partition, u64 removed_size, u64 added_size, u64 size_charged_twice) const
+{
+    if (added_size <= removed_size)
+        return true;
+    auto growth = added_size - removed_size;
+
+    u64 usage_of_partition = 0;
+    u64 usage_of_pool = 0;
+    u64 usage_of_session = 0;
+    for_each_charge([&](ServiceWorkerPartition const& charged_partition, u64 charged_size) {
+        usage_of_session += charged_size;
+        if (share_a_pool(charged_partition, partition))
+            usage_of_pool += charged_size;
+        if (charged_partition == partition)
+            usage_of_partition += charged_size;
+    });
+
+    auto has_room = [&](u64 usage, u64 quota) {
+        usage -= min(usage, size_charged_twice);
+        return usage <= quota && growth <= quota - usage;
+    };
+    if (!has_room(usage_of_partition, m_quotas.of_partition) || !has_room(usage_of_pool, m_quotas.of_pool))
+        return false;
+
+    // A session without a store keeps the caches' bodies and the workers' scripts in the Hub's memory.
+    return m_store || has_room(usage_of_session, m_quotas.of_session_in_memory);
+}
+
+void ServiceWorkerCacheStorage::charge_scripts(ServiceWorkerPartition const& partition, u64 size)
+{
+    if (size == 0)
+        return;
+    auto is_of_partition = [&](ChargeOfScripts const& candidate) { return candidate.partition == partition; };
+    auto charge = m_charges_of_scripts.find_if(is_of_partition);
+    if (charge != m_charges_of_scripts.end())
+        charge->charged_size += size;
+    else
+        m_charges_of_scripts.append({ partition, size });
+}
+
+void ServiceWorkerCacheStorage::release_scripts(ServiceWorkerPartition const& partition, u64 size)
+{
+    auto index = m_charges_of_scripts.find_first_index_if([&](ChargeOfScripts const& candidate) { return candidate.partition == partition; });
+    if (!index.has_value())
+        return;
+    auto& charge = m_charges_of_scripts[*index];
+    charge.charged_size -= min(size, charge.charged_size);
+    if (charge.charged_size == 0)
+        m_charges_of_scripts.remove(*index);
 }
 
 u64 ServiceWorkerCacheStorage::computed_usage_for_testing(ServiceWorkerPartition const& partition) const
@@ -183,6 +311,10 @@ u64 ServiceWorkerCacheStorage::computed_usage_for_testing(ServiceWorkerPartition
             continue;
         for (auto const& [cache_name, cache_id] : caches->name_to_cache_map)
             usage += charged_size_of_name(cache_name);
+    }
+    for (auto const& charge : m_charges_of_scripts) {
+        if (charge.partition == partition)
+            usage += charge.charged_size;
     }
     return usage;
 }
@@ -291,24 +423,32 @@ ServiceWorkerCacheStorage::Cache* ServiceWorkerCacheStorage::cache_of_partition(
     return *cache;
 }
 
-ServiceWorkerCacheStorage::RequestResponseList& ServiceWorkerCacheStorage::request_response_list_of(CacheId cache_id, Cache& cache)
+ServiceWorkerCacheStorage::RequestResponseList* ServiceWorkerCacheStorage::request_response_list_of(CacheId cache_id, Cache& cache)
 {
     if (!cache.list_is_loaded) {
-        cache.list_is_loaded = true;
+        // A list that cannot be loaded keeps its stored charge, and is loaded again when it is next used.
         auto items = m_store->load_items(cache_id);
         if (items.is_error()) {
             warnln("Unable to load the stored request response list of a cache of the Cache API: {}", items.error());
-            return cache.request_response_list;
+            return nullptr;
         }
+        cache.list_is_loaded = true;
+        u64 charged_size_of_items = 0;
         for (auto const& stored_item : items.value()) {
             auto item = item_from(stored_item.request, stored_item.response);
             item.stored_item = stored_item.id;
             item.body_is_stored = stored_item.has_body;
             item.charged_size = stored_item.charged_size;
+            charged_size_of_items += item.charged_size;
             cache.request_response_list.append(move(item));
         }
+
+        // A loaded cache is charged what its items are.
+        auto& charged_size_of_partition = caches_of(cache.partition).charged_size;
+        charged_size_of_partition = charged_size_of_partition - cache.charged_size + charged_size_of_items;
+        cache.charged_size = charged_size_of_items;
     }
-    return cache.request_response_list;
+    return &cache.request_response_list;
 }
 
 Vector<CachedRequestResponse> ServiceWorkerCacheStorage::copies_of(RequestResponseList const& request_response_list, ReadonlySpan<size_t> indices, WithBodies with_bodies)
@@ -408,7 +548,7 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         //      these steps.
         // NB: A cache is charged its name. A cache that the store cannot take is not made, as one that exceeds a limit
         //     would not be.
-        if (usage(partition) + charged_size_of_name(request.cache_name) > m_quota)
+        if (!fits_the_quotas(partition, 0, charged_size_of_name(request.cache_name)))
             return CacheStorageError::QuotaExceededError;
         auto cache_id = m_next_cache_id + 1;
         auto now = UnixDateTime::now();
@@ -423,6 +563,8 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
             });
             if (result.is_error()) {
                 warnln("Unable to store a cache of the Cache API: {}", result.error());
+                // AD-HOC: A write that the store fails is refused as one that exceeds the quota, as the spec names no
+                //         other error for a cache write that fails.
                 return CacheStorageError::QuotaExceededError;
             }
         }
@@ -508,9 +650,11 @@ CacheStorageResult ServiceWorkerCacheStorage::match(ServiceWorkerPartition const
     auto& name_to_cache_map = name_to_cache_map_of(partition);
 
     auto first_match = [&](CacheId cache_id) -> Vector<CachedRequestResponse> {
-        auto& request_response_list = request_response_list_of(cache_id, *m_caches.get(cache_id).value());
-        auto responses = match_all(request_response_list, request.request, request.options);
-        return copies_for_first_match(request_response_list, responses);
+        auto* request_response_list = request_response_list_of(cache_id, *m_caches.get(cache_id).value());
+        if (!request_response_list)
+            return {};
+        auto responses = match_all(*request_response_list, request.request, request.options);
+        return copies_for_first_match(*request_response_list, responses);
     };
 
     // 1. If options["cacheName"] exists, then:
@@ -553,14 +697,16 @@ CacheStorageResult ServiceWorkerCacheStorage::query(ServiceWorkerPartition const
     if (!cache || (request.request.has_value() && !is_well_formed(*request.request)))
         return CacheStorageError::TypeError;
 
-    auto& request_response_list = request_response_list_of(request.cache, *cache);
-    auto items = match_all(request_response_list, request.request, request.options);
+    auto* request_response_list = request_response_list_of(request.cache, *cache);
+    if (!request_response_list)
+        return CacheStorageItems {};
+    auto items = match_all(*request_response_list, request.request, request.options);
 
     if (request.kind == CacheQueryKind::FirstMatch)
-        return CacheStorageItems { copies_for_first_match(request_response_list, items) };
+        return CacheStorageItems { copies_for_first_match(*request_response_list, items) };
 
     auto with_bodies = request.kind == CacheQueryKind::Keys ? WithBodies::No : WithBodies::Yes;
-    return CacheStorageItems { copies_of(request_response_list, items, with_bodies) };
+    return CacheStorageItems { copies_of(*request_response_list, items, with_bodies) };
 }
 
 // https://w3c.github.io/ServiceWorker/#batch-cache-operations-algorithm
@@ -570,7 +716,12 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     auto* relevant_cache = cache_of_partition(partition, request.cache);
     if (!relevant_cache)
         return CacheStorageError::TypeError;
-    auto& cache = request_response_list_of(request.cache, *relevant_cache);
+    // AD-HOC: A write to a cache whose stored list cannot be read is refused as one that exceeds the quota, as the spec
+    //         names no other error for a cache write that fails.
+    auto* request_response_list = request_response_list_of(request.cache, *relevant_cache);
+    if (!request_response_list)
+        return CacheStorageError::QuotaExceededError;
+    auto& cache = *request_response_list;
 
     // 2. Let backupCache be a new request response list that is a copy of cache.
     // 3. Let addedItems be an empty list.
@@ -584,6 +735,9 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
         Optional<ByteBuffer> const* body { nullptr };
     };
     Vector<AddedItem> added_items;
+    auto ignores_search = [](CacheBatchOperationDescriptor const& operation) { return operation.options.ignore_search; };
+    auto can_ignore_search = any_of(request.operations, ignores_search) ? ItemsByURL::CanIgnoreSearch::Yes : ItemsByURL::CanIgnoreSearch::No;
+    ItemsByURL added_items_by_url { can_ignore_search };
     for (auto const& operation : request.operations) {
         if (!is_well_formed(operation.request))
             return CacheStorageError::TypeError;
@@ -595,8 +749,9 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
 
         // 2.3. If the result of running Query Cache with operation's request, operation's options, and addedItems is
         //      not empty, throw an "InvalidStateError" DOMException.
-        for (auto const& added_item : added_items) {
-            if (request_matches_cached_item(operation.request, added_item.item.request_response.request, &added_item.item.response_header_list, operation.options))
+        for (auto index : added_items_by_url.candidates_for(operation.request, operation.options)) {
+            auto const& added_item = added_items[index].item;
+            if (request_matches_cached_item(operation.request, added_item.request_response.request, &added_item.response_header_list, operation.options))
                 return CacheStorageError::InvalidStateError;
         }
 
@@ -631,6 +786,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             // 2.6.10. Append operation's request/operation's response to addedItems.
             auto item = item_from(r, response_description.value());
             item.charged_size = item.request_response.request.description.size() + charged_size_of_response(response_description.value(), item.request_response.response.description, operation.response->body);
+            added_items_by_url.add(item.request_response.request, added_items.size());
             added_items.append({
                 .request = move(r),
                 .response = response_description.release_value(),
@@ -653,6 +809,11 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
         removed_any_items |= !indices.is_empty();
     };
 
+    // NB: cache stays as it is until every operation has been queried.
+    ItemsByURL cache_by_url { can_ignore_search };
+    for (size_t index = 0; index < cache.size(); ++index)
+        cache_by_url.add(cache[index].request_response.request, index);
+
     // 2. For each operation in operations:
     size_t added_item_index = 0;
     for (auto const& operation : request.operations) {
@@ -663,7 +824,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             //    options.
             // 2. For each requestResponse in requestResponses:
             //    1. Remove the item whose value matches requestResponse from cache.
-            remove_items(query_cache(operation.request, operation.options, cache));
+            remove_items(query_cache(operation.request, operation.options, cache, &cache_by_url));
         }
         // 6. Else if operation's type matches "put", then:
         else {
@@ -672,7 +833,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             // 6. Set requestResponses to the result of running Query Cache with operation's request.
             // 7. For each requestResponse of requestResponses:
             //    1. Remove the item whose value matches requestResponse from cache.
-            remove_items(query_cache(added_items[added_item_index++].item.request_response.request, {}, cache));
+            remove_items(query_cache(added_items[added_item_index++].item.request_response.request, {}, cache, &cache_by_url));
 
             // 8. Append operation's request/operation's response to cache.
             // 9. If the cache write operation in the previous two steps failed due to exceeding the granted quota
@@ -688,7 +849,6 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     if (added_items.is_empty() && !removed_any_items)
         return false;
 
-    // NB: A change that does not leave the partition charged more than before is made even over the quota.
     u64 removed_size = 0;
     for (size_t index = 0; index < cache.size(); ++index) {
         if (is_removed[index])
@@ -697,7 +857,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     u64 added_size = 0;
     for (auto const& added_item : added_items)
         added_size += added_item.item.charged_size;
-    if (added_size > removed_size && usage(partition) - removed_size + added_size > m_quota)
+    if (!fits_the_quotas(partition, removed_size, added_size))
         return CacheStorageError::QuotaExceededError;
 
     // NB: The store takes the whole change before cache changes, or none of it.
@@ -724,6 +884,8 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
 
         if (auto result = m_store->change_items(request.cache, removed_stored_items, new_items, now); result.is_error()) {
             warnln("Unable to store a change of a cache of the Cache API: {}", result.error());
+            // AD-HOC: A write that the store fails is refused as one that exceeds the quota, as the spec names no
+            //         other error for a cache write that fails.
             return CacheStorageError::QuotaExceededError;
         }
     }

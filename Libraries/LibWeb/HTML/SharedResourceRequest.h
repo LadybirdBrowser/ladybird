@@ -23,14 +23,15 @@ namespace Web::HTML {
 // C++ fetches the resource and decodes the image.
 class SharedResourceRequest final : public GC::ForeignCell {
 public:
-    // NB: Only requests with the same mode, credentials mode, integrity metadata and referrer policy share a
-    //     resource. The origin is the same for every request of a document.
+    // NB: Only requests with the same mode, credentials mode, integrity metadata, referrer policy and service-workers
+    //     mode share a resource. The origin is the same for every request of a document.
     struct Key {
         URL::URL url;
         Fetch::Infrastructure::Request::Mode mode;
         Fetch::Infrastructure::Request::CredentialsMode credentials_mode;
         Utf16String integrity_metadata;
         ReferrerPolicy::ReferrerPolicy referrer_policy { ReferrerPolicy::ReferrerPolicy::EmptyString };
+        Fetch::Infrastructure::Request::ServiceWorkersMode service_workers_mode { Fetch::Infrastructure::Request::ServiceWorkersMode::All };
 
         [[nodiscard]] bool operator==(Key const&) const = default;
     };
@@ -132,7 +133,8 @@ struct Traits<Web::HTML::SharedResourceRequest::Key> : public DefaultTraits<Web:
         auto hash = pair_int_hash(Traits<URL::URL>::hash(key.url), to_underlying(key.mode));
         hash = pair_int_hash(hash, to_underlying(key.credentials_mode));
         hash = pair_int_hash(hash, key.integrity_metadata.hash());
-        return pair_int_hash(hash, to_underlying(key.referrer_policy));
+        hash = pair_int_hash(hash, to_underlying(key.referrer_policy));
+        return pair_int_hash(hash, to_underlying(key.service_workers_mode));
     }
 };
 

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", { status: 200, headers: { "Content-Type": "text/javascript" }, body: "" });
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+        const manager = registration.navigationPreload;
+        const lengthOfHeaderValue = async () => (await manager.getState()).headerValue.length;
+
+        await manager.setHeaderValue(" " + "a".repeat(8 * 1024) + "\t");
+        println(`Length after setting 8 KiB with whitespace around it: ${await lengthOfHeaderValue()}`);
+
+        try {
+            await manager.setHeaderValue("b".repeat(8 * 1024 + 1));
+            println("FAIL: a value longer than 8 KiB was set");
+        } catch (error) {
+            println(`A value longer than 8 KiB: ${error.name}`);
+        }
+        println(`Length after that: ${await lengthOfHeaderValue()}`);
+    });
+</script>

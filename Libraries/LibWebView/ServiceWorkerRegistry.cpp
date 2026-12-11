@@ -1127,6 +1127,26 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
         return;
     }
 
+    // AD-HOC: The Hub holds the scripts that an update fetches, so the jobs of one pool run at most eight updates at
+    //         once. A job past that fails as one whose script could not be fetched, rather than wait.
+    size_t running_updates_of_pool = 0;
+    for (auto const& ongoing_update : m_ongoing_updates) {
+        if (ServiceWorkerCacheStorage::share_a_pool(ongoing_update.job_queue_key.partition, job.partition))
+            ++running_updates_of_pool;
+    }
+    if (running_updates_of_pool >= MAX_RUNNING_UPDATES_PER_POOL) {
+        // 8.1. Invoke Reject Job Promise with job and TypeError.
+        reject_job_promise(job, ServiceWorkerJobError::TypeError);
+
+        // 8.2. If newestWorker is null, then remove registration map[(registration's storage key, serialized scopeURL)].
+        if (!newest_worker.has_value())
+            remove_registration(*registration);
+
+        // 8.3. Invoke Finish Job with job and abort these steps.
+        finish_job(job_queue_key, job);
+        return;
+    }
+
     // 5. Let hasUpdatedResources be false.
     // 6. Let updatedResourceMap be an ordered map where the keys are URLs and the values are responses.
     // 7. Switching on job's worker type, run these substeps with the following options:
@@ -1417,13 +1437,26 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
         // NOTE: Bad responses for importScripts() are ignored for the purpose of the byte-to-byte check. Only good
         //       responses for the incumbent worker and good responses for the potential update worker are considered.
         //       See issue #1374 for some rationale.
+        auto body_is_identical = script->body == stored_resource.body;
         if (!is_a_bad_import_script_response(fetched_response, job.worker_type)) {
             // 7.21.1.9. If fetchedResponse's body is not byte-for-byte identical with storedResponse's unsafe
             //           response's body, set hasUpdatedResources to true.
             // NOTE: The control does not break the loop in this step to continue with all the imported scripts to
             //       populate the cache.
-            if (script->body != stored_resource.body)
+            if (!body_is_identical)
                 ongoing_update->has_updated_resources = true;
+        }
+
+        // AD-HOC: An update check holds at most 64 MiB of imported scripts whose bodies differ from the newest
+        //         worker's, and fails past that, as the Hub holds them in its memory.
+        if (!body_is_identical) {
+            ongoing_update->size_of_changed_imports += script->body.size();
+            if (ongoing_update->size_of_changed_imports > m_max_size_of_changed_imports) {
+                auto refused_update = m_ongoing_updates.take(ongoing_update.index());
+                reject_job_promise(job, ServiceWorkerJobError::TypeError);
+                finish_job(refused_update.job_queue_key, job);
+                return;
+            }
         }
         fetched_resource.body = move(script->body);
     } else {
@@ -1495,6 +1528,8 @@ void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
             .top_level_origin = move(top_level_origin),
             .script_resources = {},
             .script_resources_are_stored = false,
+            .charged_size_of_scripts = 0,
+            .refused_a_script = false,
             .set_of_used_scripts = { *job.script_url },
             .force_bypass_cache_for_import_scripts = job.force_bypass_cache,
             .messages_waiting_for_run = {},
@@ -1506,6 +1541,13 @@ void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
     });
     for (auto& script_resource : ongoing_update.updated_resource_map)
         record_script(worker, move(script_resource));
+
+    // AD-HOC: A worker whose scripts the quotas of its partition have no room for is not run, and the job is rejected
+    //         as for a script that could not be fetched.
+    if (worker.refused_a_script) {
+        fail_update(worker, ServiceWorkerJobError::TypeError);
+        return;
+    }
 
     // 14. Let forceBypassCache be true if job's force bypass cache flag is set, and false otherwise.
     // 15. Let runResult be the result of running the Run Service Worker algorithm with worker and forceBypassCache.
@@ -1599,16 +1641,49 @@ void ServiceWorkerRegistry::schedule_soft_update(Registration& registration)
     m_scheduled_soft_updates.append({ registration_id, move(timer) });
 }
 
+// A script is charged what the store keeps of it.
+static u64 charged_size_of_script(ServiceWorkerScriptResource const& script)
+{
+    return ServiceWorkerStore::stored_size_of(script);
+}
+
 void ServiceWorkerRegistry::record_script(ServiceWorkerRecord& worker, ServiceWorkerScriptResource script)
 {
     VERIFY(!worker.script_resources_are_stored);
-    for (auto& recorded_script : worker.script_resources) {
-        if (recorded_script.url == script.url) {
-            recorded_script = move(script);
-            return;
-        }
+    auto has_the_url_of_script = [&](ServiceWorkerScriptResource const& candidate) { return candidate.url == script.url; };
+    auto recorded_script = worker.script_resources.find_if(has_the_url_of_script);
+    auto released_size = recorded_script != worker.script_resources.end() ? charged_size_of_script(*recorded_script) : 0;
+    auto charged_size = charged_size_of_script(script);
+
+    // AD-HOC: The scripts of a worker count against the quotas of its partition, and the Hub refuses a script that they
+    //         have no room for. A worker can take the room of the worker it replaces.
+    u64 room_of_replaced_worker = 0;
+    if (auto const& job_in_progress = worker.job_in_progress; job_in_progress.has_value() && job_in_progress->newest_worker.has_value()) {
+        if (auto replaced_worker = m_service_workers.get(*job_in_progress->newest_worker); replaced_worker.has_value())
+            room_of_replaced_worker = (*replaced_worker)->charged_size_of_scripts;
     }
-    worker.script_resources.append(move(script));
+    auto charged_size_of_worker = worker.charged_size_of_scripts - released_size + charged_size;
+    auto taken_room_before = min(room_of_replaced_worker, worker.charged_size_of_scripts);
+    auto taken_room_after = min(room_of_replaced_worker, charged_size_of_worker);
+    auto own_size_before = worker.charged_size_of_scripts - taken_room_before;
+    auto own_size_after = charged_size_of_worker - taken_room_after;
+    if (!m_cache_storage.fits_the_quotas(worker.partition, own_size_before, own_size_after, taken_room_before)) {
+        worker.refused_a_script = true;
+        return;
+    }
+    set_charged_size_of_scripts(worker, charged_size_of_worker);
+
+    if (recorded_script != worker.script_resources.end())
+        *recorded_script = move(script);
+    else
+        worker.script_resources.append(move(script));
+}
+
+void ServiceWorkerRegistry::set_charged_size_of_scripts(ServiceWorkerRecord& worker, u64 charged_size)
+{
+    m_cache_storage.release_scripts(worker.partition, worker.charged_size_of_scripts);
+    m_cache_storage.charge_scripts(worker.partition, charged_size);
+    worker.charged_size_of_scripts = charged_size;
 }
 
 // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
@@ -1743,6 +1818,13 @@ void ServiceWorkerRegistry::service_worker_did_import_script(Web::HTML::WorkerAg
     // NB: The Hub fetched the script at the worker's script url.
     auto* worker = service_worker_of_agent(agent_id);
     if (!worker || !first_is_one_of(worker->state, ServiceWorkerState::Parsed, ServiceWorkerState::Installing) || script.url == worker->script_url)
+        return;
+
+    // AD-HOC: A worker that imports a script whose body has more bytes than a service worker's script can have fails to
+    //         install, and the Hub records none of the scripts it imports from then on.
+    if (script.body.size() > Web::ServiceWorker::MAX_SCRIPT_SIZE)
+        worker->refused_a_script = true;
+    if (worker->refused_a_script)
         return;
 
     // 12. Set map[url] to response.
@@ -1914,6 +1996,10 @@ void ServiceWorkerRegistry::finish_install(ServiceWorkerRecord& worker, bool ins
     auto& job = *job_queue->first();
     auto& registration = *registration_by_id(worker.registration_id);
 
+    // AD-HOC: A worker that imported a script the Hub refused fails to install.
+    if (worker.refused_a_script)
+        install_failed = true;
+
     // 12. If installFailed is true, then:
     if (install_failed) {
         // AD-HOC: Step 2 runs before step 1, so that the worker has left the registration when its state changes to
@@ -1946,6 +2032,10 @@ void ServiceWorkerRegistry::finish_install(ServiceWorkerRecord& worker, bool ins
     VERIFY(!worker.script_resources_are_stored);
     worker.script_resources.remove_all_matching([&](auto const& script) { return !worker.set_of_used_scripts.contains_slow(script.url); });
     worker.set_of_used_scripts.clear();
+    u64 charged_size_of_used_scripts = 0;
+    for (auto const& script : worker.script_resources)
+        charged_size_of_used_scripts += charged_size_of_script(script);
+    set_charged_size_of_scripts(worker, charged_size_of_used_scripts);
 
     // 16. If registration's waiting worker is not null, then:
     if (registration.waiting_worker.has_value()) {
@@ -2580,22 +2670,7 @@ u64 ServiceWorkerRegistry::storage_usage(ServiceWorkerClientEnvironment const& c
     if (!partition.has_value())
         return 0;
 
-    auto usage = m_cache_storage.usage(*partition);
-    for (auto const& [worker_id, worker] : m_service_workers) {
-        if (worker->partition != *partition)
-            continue;
-        if (!worker->script_resources_are_stored) {
-            for (auto const& script_resource : worker->script_resources)
-                usage += script_resource.url.serialize().bytes().size() + script_resource.body.size();
-            continue;
-        }
-        auto size = m_session.service_worker_store->size_of_script_resources(worker_id);
-        if (size.is_error())
-            warnln("Unable to read the size of the stored scripts of the service worker {}: {}", worker->script_url, size.error());
-        else
-            usage += size.value();
-    }
-    return usage;
+    return m_cache_storage.usage(*partition);
 }
 
 void ServiceWorkerRegistry::cache_objects_were_released(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId> caches)
@@ -3217,6 +3292,7 @@ void ServiceWorkerRegistry::forget_service_worker_if_unused(ServiceWorkerId work
     // A redundant worker stays the active service worker of the clients it controls, until they unload.
     if (any_of(m_controlled_clients, [&](ControlledClient const& client) { return client.active_service_worker == worker_id; }))
         return;
+    set_charged_size_of_scripts(**worker, 0);
     m_service_workers.remove(worker_id);
 }
 
@@ -3846,6 +3922,7 @@ void ServiceWorkerRegistry::forget_stored_registration(Registration& registratio
 
     // A worker of a registration that is unregistered runs for as long as the registration is not cleared, with a
     // script resource map that the store is about to delete.
+    Vector<ServiceWorkerId, 2> workers_whose_scripts_were_not_read;
     if (keep_workers_runnable == KeepWorkersRunnable::Yes) {
         for (auto worker_id : { registration.waiting_worker, registration.active_worker }) {
             if (!worker_id.has_value())
@@ -3855,12 +3932,18 @@ void ServiceWorkerRegistry::forget_stored_registration(Registration& registratio
                 continue;
             if (auto script_resources = script_resource_map_of(worker); script_resources.has_value())
                 worker.script_resources = script_resources.release_value();
+            else
+                workers_whose_scripts_were_not_read.append(*worker_id);
             worker.script_resources_are_stored = false;
         }
     }
 
-    if (auto result = store->delete_registration(registration.id); result.is_error())
+    if (auto result = store->delete_registration(registration.id); result.is_error()) {
         warnln("Unable to delete the stored service worker registration for the scope {}: {}", registration.scope_url, result.error());
+    } else {
+        for (auto worker_id : workers_whose_scripts_were_not_read)
+            set_charged_size_of_scripts(**m_service_workers.get(worker_id), 0);
+    }
     registration.is_stored = false;
 }
 
@@ -3936,6 +4019,8 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                                  .top_level_origin = move(stored_worker->top_level_origin),
                                                  .script_resources = {},
                                                  .script_resources_are_stored = true,
+                                                 .charged_size_of_scripts = 0,
+                                                 .refused_a_script = false,
                                                  .set_of_used_scripts = {},
                                                  .force_bypass_cache_for_import_scripts = false,
                                                  .messages_waiting_for_run = {},
@@ -3944,6 +4029,14 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                                  .unanswered_heartbeat = {},
                                                  .fetch_channel_of_hub = {},
                                              }));
+
+            // Stored scripts are charged whether or not the quotas have room for them. Scripts whose size cannot be read
+            // are charged all that their partition may be.
+            auto charged_size = store->size_of_script_resources(worker_id);
+            if (charged_size.is_error())
+                warnln("Unable to read the size of the stored scripts of a service worker of the scope {}: {}", stored_registration.scope_url, charged_size.error());
+            auto conservative_size = ServiceWorkerCacheStorage::QUOTA_OF_PARTITION;
+            set_charged_size_of_scripts(**m_service_workers.get(worker_id), charged_size.is_error() ? conservative_size : charged_size.value());
             return worker_id;
         };
         auto waiting_worker = load_worker(stored_registration.waiting_worker);
@@ -4017,6 +4110,7 @@ void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
     }
     if ((*worker)->agent_id.has_value())
         WorkerAgentManager::the().close_service_worker_agent(*(*worker)->agent_id);
+    set_charged_size_of_scripts(**worker, 0);
     m_service_workers.remove(worker_id);
 }
 

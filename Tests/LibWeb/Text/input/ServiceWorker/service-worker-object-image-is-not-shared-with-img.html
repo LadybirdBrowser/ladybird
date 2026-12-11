@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+
+        // The network serves an image of 1x1, and the worker one of 3x2.
+        await server.createEcho("GET", "/object-image/photo.png", {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+            body: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC",
+            body_encoding: "base64",
+        });
+        const script = await server.createEcho("GET", "/object-image/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const image = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAD0lEQVR4nGNg+M8ARXAWADvYBfuy4lFgAAAAAElFTkSuQmCC"), character => character.charCodeAt(0));
+            self.addEventListener("fetch", event => {
+                if (event.request.url.endsWith("/photo.png"))
+                    event.respondWith(new Response(image, { headers: { "Content-Type": "image/png" } }));
+            });`,
+        });
+        const page = await server.createEcho("GET", "/object-image/page.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+            <object data="photo.png" type="image/png"></object>
+            <script>
+                document.querySelector("object").addEventListener("load", () => {
+                    const image = document.createElement("img");
+                    image.addEventListener("load", () => parent.postMessage(image.naturalWidth + "x" + image.naturalHeight, "*"));
+                    image.addEventListener("error", () => parent.postMessage("error", "*"));
+                    image.src = "photo.png";
+                    document.body.appendChild(image);
+                });
+            <\/script>`,
+        });
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await new Promise(resolve => {
+            worker.addEventListener("statechange", () => {
+                if (worker.state === "activated")
+                    resolve();
+            });
+        });
+
+        const size = new Promise(resolve => window.addEventListener("message", event => resolve(event.data), { once: true }));
+        const frame = document.createElement("iframe");
+        frame.src = page;
+        document.body.appendChild(frame);
+        println(`An img of the image that an object element of a controlled page loaded: ${await size}`);
+        println(`The page is controlled: ${frame.contentWindow.navigator.serviceWorker.controller !== null}`);
+        frame.remove();
+
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>
