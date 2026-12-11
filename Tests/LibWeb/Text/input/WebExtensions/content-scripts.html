@@ -78,6 +78,16 @@
                 ),
             ],
         ];
+        // A document whose document element is no html element.
+        const svgUrl = new URL(
+            await server.createEcho("GET", `/content-svg-${id}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "image/svg+xml" },
+                body: `<svg xmlns="http://www.w3.org/2000/svg"><script><![CDATA[${pageScript}]]><\/script></svg>`,
+            })
+        );
+        svgUrl.hostname = "frame.contentscript.localhost";
+        cases.push(["SVG frame", inFrame, svgUrl.href]);
         for (const [name, open, url] of cases) {
             println(`${name}:`);
             for (const message of await open(url)) println(`    ${message}`);
