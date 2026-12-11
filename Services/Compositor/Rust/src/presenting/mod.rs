@@ -33,8 +33,9 @@ use layers::ContextLayers;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::layers::SpaceToFrame;
 use libcompositing_rust::display_list::replay::{
-    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, ReplayCanvas, ReplayFrame,
-    ReplaySelection, ResolvedCompositedContext, composite_inside_effects, replay_display_list,
+    CompositedContextUnavailable, CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts,
+    ReplayCanvas, ReplayFrame, ReplaySelection, ResolvedCompositedContext, composite_inside_effects,
+    replay_display_list,
 };
 use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
@@ -852,20 +853,31 @@ impl ContextPresenting {
         self.painted_frame = None;
     }
 
-    pub fn composited_surface(&self) -> Option<ResolvedCompositedContext> {
-        let surface = self.surface_drawn_by_parent.as_ref()?;
-        let painted_frame = self.painted_frame.as_ref()?;
+    pub(crate) fn composited_surface(
+        &self,
+    ) -> Result<Option<(&Rc<PaintingSurface>, ResolvedCompositedContext)>, CompositedContextUnavailable> {
+        if self.viewport_size.is_empty() {
+            return Ok(None);
+        }
+        let surface = self
+            .surface_drawn_by_parent
+            .as_ref()
+            .ok_or(CompositedContextUnavailable)?;
+        let painted_frame = self.painted_frame.as_ref().ok_or(CompositedContextUnavailable)?;
         let content_rect = FloatRect::new(
             self.raster_translation.x,
             self.raster_translation.y,
             painted_frame.viewport_size.width as f32 * self.raster_scale.width,
             painted_frame.viewport_size.height as f32 * self.raster_scale.height,
         );
-        Some(ResolvedCompositedContext {
-            surface: surface.as_ffi().cast_mut().cast(),
-            content_rect,
-            held_content_rect: content_rect.intersected(rect_of_size(surface.size()).to_float()),
-        })
+        Ok(Some((
+            surface,
+            ResolvedCompositedContext {
+                surface: surface.as_ffi().cast_mut().cast(),
+                content_rect,
+                held_content_rect: content_rect.intersected(rect_of_size(surface.size()).to_float()),
+            },
+        )))
     }
 
     /// What a parent that draws the context tells its frames apart by: it changes with each frame queued, and each time

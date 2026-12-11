@@ -71,7 +71,8 @@ pub struct CompositedContextDraw {
 /// Pixels of a surface of the compositor, such as a tile of a layer, drawn without resampling where the two rects have
 /// one size and the painter's matrix only translates by whole pixels: those of `source_rect`, over `target_rect`.
 /// Drawn `filtered`, they are sampled bilinearly, as a tile of a layer that the frame composites through a transform
-/// is, never past `source_rect` and without antialiasing its edges, so that tiles meet without seams.
+/// is, never past `source_rect` and without antialiasing its edges, so that tiles meet without seams. An opaque source
+/// rect can bypass blending.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct SurfaceDraw {
@@ -103,6 +104,8 @@ pub struct TileRaster {
     /// for each pixel of the canvas that shows it.
     pub raster_scale: i32,
     pub cacheable: bool,
+    /// The visible region is in raster pixels and no wider or higher than the raster. Past the far edge it goes on from the near edge.
+    pub shown: IntRect,
 }
 
 /// Where the records of an SVG image are painted, and the size they were recorded at. The records stay the same for as
