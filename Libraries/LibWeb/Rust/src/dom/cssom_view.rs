@@ -29,6 +29,7 @@ use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportMapping
 use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
+use core::ptr::NonNull;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -148,6 +149,7 @@ fn root_and_body(element: NodeRef) -> (bool, bool) {
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
 fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> f64 {
+    let element = element_for_scrolling(main_thread, element);
     let is_top = metric == LayoutMetric::ScrollTop;
 
     // 1. Let document be the element’s node document.
@@ -557,6 +559,27 @@ fn scroll_window(
     hooks::scroll_step(main_thread, element, ScrollStep::ScrollWindow, &arguments, promise);
 }
 
+unsafe extern "C" {
+    fn web_html_input_element_scrolling_box_element(element: NonNull<NodeCell>) -> Option<NonNull<NodeCell>>;
+}
+
+/// The element whose box scrolls for the scrolling members of `element`.
+/// INTEROP: The text of a text field scrolls in a box inside the field, which other engines scroll for the field's
+///          scrollTop, scrollLeft, scroll(), scrollTo() and scrollBy().
+fn element_for_scrolling(main_thread: &mut MainThread<'_>, element: NodeRef) -> NodeRef {
+    if element.class_id() != NodeClassId::HTMLInputElement {
+        return element;
+    }
+    // NB: A field makes the box its text is in as layout is brought up to date for it.
+    hooks::prepare_geometry_read(main_thread, element, GeometryRead::ScrollLeft);
+    // SAFETY: The element is a live input element, and the call is made on the main thread.
+    let inner = unsafe { web_html_input_element_scrolling_box_element(NonNull::from(element.cell())) };
+    // SAFETY: The input element keeps its inner text element alive.
+    inner.map_or(element, |inner| unsafe {
+        NodeRef::from_cell(inner.as_ref(), main_thread)
+    })
+}
+
 /// The host and row of the scrolling box of `element`, its effective zoom and whether it has a committed box, or none if
 /// the element does not have an associated box, or the box is not a scroll container.
 fn scroll_container_of<'a>(
@@ -587,6 +610,7 @@ fn scrolling_box_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<(C
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
 fn set_scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric, value: f64) {
+    let element = element_for_scrolling(main_thread, element);
     let is_top = metric == LayoutMetric::ScrollTop;
 
     // 1. Let y be the given value.
@@ -707,6 +731,7 @@ fn scroll(
     promise: *mut core::ffi::c_void,
     relative_displacement: Option<CssPixelPoint>,
 ) {
+    let element = element_for_scrolling(main_thread, element);
     // 1. If invoked with one argument, follow these substeps:
     //     1. Let options be the argument.
     //     2. Normalize non-finite values for left and top dictionary members of options, if present.
@@ -822,6 +847,7 @@ fn scroll_by(
     options: ScrollToOptions,
     promise: *mut core::ffi::c_void,
 ) {
+    let element = element_for_scrolling(main_thread, element);
     // 1. If invoked with one argument, follow these substeps:
     //    1. Let options be the argument.
     //    2. Normalize non-finite values for left and top dictionary members of options, if present.

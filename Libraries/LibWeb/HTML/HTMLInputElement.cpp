@@ -2396,3 +2396,12 @@ bool web_html_input_element_show_picker(DOM::RustFFI::HookException* exception, 
 }
 
 }
+
+namespace Web::DOM::RustFFI {
+
+DOM::Node* web_html_input_element_scrolling_box_element(DOM::Node* element)
+{
+    return as<HTML::HTMLInputElement>(*element).text_control_scroll_container().ptr();
+}
+
+}

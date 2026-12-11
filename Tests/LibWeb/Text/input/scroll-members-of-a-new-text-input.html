@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+test(() => {
+    for (const scroll of [
+        input => { input.scrollLeft = 20; },
+        input => input.scrollTo({ left: 20, top: 0 }),
+        input => input.scrollBy({ left: 20, top: 0 }),
+    ]) {
+        const input = document.createElement("input");
+        input.style.width = "50px";
+        input.value = "x".repeat(100);
+        document.body.appendChild(input);
+        scroll(input);
+        println(`scrollLeft: ${input.scrollLeft}`);
+        input.remove();
+    }
+});
+</script>
