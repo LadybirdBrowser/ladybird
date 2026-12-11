@@ -32,6 +32,7 @@ use std::rc::Rc;
 const RASTER_SCRATCH_SURFACE_RELEASE_DELAY: Duration = Duration::from_milliseconds(1000);
 const TIME_SPARE_TILE_STAYS_POOLED_FOR_CONTENT_THAT_COMES_BACK: Duration = Duration::from_milliseconds(1000);
 const TIME_SPARE_SURFACE_IS_KEPT_FOR_NEXT_TILE: Duration = Duration::from_milliseconds(1000);
+const MAXIMUM_PARTS_KNOWN_OPAQUE_OR_NOT: usize = 256;
 // Keep a pool of spare tile surfaces for smooth scrolling: as many as hold the pixels of the tiles the layers hold, so
 // that a frame which rasters every tile anew makes no surface, and always this few.
 const SPARE_SURFACE_COUNT_KEPT_OVER_PIXEL_BUDGET: usize = 4;
@@ -87,6 +88,8 @@ pub(super) struct TileShownInFrame {
     pub(super) part_of_cell_needed: IntRect,
     pub(super) raster_margin_in_device_pixels: Option<i32>,
     pub(super) coverage: TileCoverage,
+    /// Whether every pixel of the part that the frame shows of `part_of_cell_needed` is opaque.
+    pub(super) is_opaque_where_frame_shows_it: bool,
 }
 
 impl TileShownInFrame {
@@ -326,11 +329,28 @@ pub(super) struct LayerTiles {
     raster_scratch_surfaces: [Option<Rc<PaintingSurface>>; 2],
     spare_surfaces: SpareSurfaces,
     surfaces_made: u64,
+    opaque_by_part: HashMap<(ContentHash, IntRect), bool>,
 }
 
 impl LayerTiles {
     pub(super) fn surfaces_made(&self) -> u64 {
         self.surfaces_made
+    }
+
+    /// The hash covers all that the pixels of the tile depend on.
+    pub(super) fn is_opaque_over(
+        &mut self,
+        content_hash: ContentHash,
+        part: IntRect,
+        coverage_over: impl FnOnce(IntRect) -> TileCoverage,
+    ) -> bool {
+        if self.opaque_by_part.len() >= MAXIMUM_PARTS_KNOWN_OPAQUE_OR_NOT {
+            self.opaque_by_part.clear();
+        }
+        *self
+            .opaque_by_part
+            .entry((content_hash, part))
+            .or_insert_with(|| coverage_over(part).is_opaque())
     }
 
     /// The coverage of the pooled tile of the content hash, where it holds current pixels over the part of its cell.
