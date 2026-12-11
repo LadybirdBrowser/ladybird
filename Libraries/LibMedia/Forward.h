@@ -9,16 +9,9 @@
 
 #include <LibMediaCodecs/Forward.h>
 
-namespace Media {
-
-class AudioDecoder;
-
-}
-
 namespace Media::FFmpeg {
 
 class FFmpegAudioConverter;
-class FFmpegAudioDecoder;
 class FFmpegAudioEncoder;
 
 }
