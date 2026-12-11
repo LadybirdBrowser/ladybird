@@ -3638,15 +3638,25 @@ void ConnectionFromClient::handle_file_return(Web::PageId, i32 error, Optional<I
 void ConnectionFromClient::request_extension_resource(Web::PageId page_id, URL::URL const& url, Web::PageClient::ExtensionResourceCallback on_complete)
 {
     i32 const id = last_id++;
-    m_requested_extension_resources.set(id, move(on_complete));
+    m_requested_extension_resources.set(id, { page_id, move(on_complete) });
     async_did_request_extension_resource(page_id, url, id);
+}
+
+// The reads that a page started end with it, so that what their callbacks hold does not outlive the page.
+void ConnectionFromClient::drop_requested_extension_resources(Web::PageId page_id)
+{
+    m_requested_extension_resources.remove_all_matching([&](auto, auto const& request) {
+        return request.page_id == page_id;
+    });
 }
 
 void ConnectionFromClient::handle_extension_resource_return(Web::PageId, i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
 {
-    auto on_complete = m_requested_extension_resources.take(request_id);
-    VERIFY(on_complete.has_value());
-    (*on_complete)(move(data), move(response_headers));
+    // NB: The read is no longer pending once its page has closed.
+    auto request = m_requested_extension_resources.take(request_id);
+    if (!request.has_value())
+        return;
+    request->on_complete(move(data), move(response_headers));
 }
 
 void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)

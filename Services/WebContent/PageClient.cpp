@@ -2034,6 +2034,7 @@ void PageClient::page_did_close()
 
     // FIXME: Rename this IPC call
     client().async_did_close_browsing_context(m_id);
+    client().drop_requested_extension_resources(m_id);
 
     page().drop_retired_page_compositor_context();
 
