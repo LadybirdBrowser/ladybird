@@ -55,6 +55,10 @@ impl VideoBitstreamAnalysis {
         })
     }
 
+    pub fn restricts_to_base_layer(&self) -> bool {
+        self.base_layer_restriction.is_some()
+    }
+
     // As a decoder's flush calls for.
     pub fn forget_stream(&mut self) {
         self.metadata_tracker.forget_stream();

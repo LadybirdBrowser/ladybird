@@ -560,11 +560,24 @@ impl VideoDecoder for CppVideoDecoderHandle {
         unsafe { ladybird_media_video_decoder_has_any_decode_in_progress(self.decoder.as_ptr()) }
     }
 
+    fn restricts_to_base_layer(&self) -> bool {
+        self.bitstream_analysis.restricts_to_base_layer()
+    }
+
     fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()> {
         let analyzed_frame = self.bitstream_analysis.analyze(coded_frame)?;
         let frame_to_send = analyzed_frame.restricted_frame.as_ref().unwrap_or(coded_frame);
-        let mut ffi_frame = coded_frame_to_ffi(frame_to_send);
-        ffi_frame.set_bitstream_metadata(&analyzed_frame.bitstream_metadata);
+        self.receive_analyzed_coded_data(frame_to_send, &analyzed_frame.bitstream_metadata, intent)
+    }
+
+    fn receive_analyzed_coded_data(
+        &mut self,
+        coded_frame: &CodedFrame,
+        bitstream_metadata: &VideoBitstreamMetadata,
+        intent: DecodeIntent,
+    ) -> DecoderErrorOr<()> {
+        let mut ffi_frame = coded_frame_to_ffi(coded_frame);
+        ffi_frame.set_bitstream_metadata(bitstream_metadata);
         // SAFETY: The decoder is alive, and the coded frame outlives the call.
         unsafe {
             decoder_result_from_ffi(ladybird_media_video_decoder_receive_coded_data(
