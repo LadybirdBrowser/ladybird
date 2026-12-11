@@ -424,26 +424,6 @@ void NodeWithStyle::refresh_style_from_arena(CSS::StyleRecordID record, CSS::Com
         attach_style_resources();
 }
 
-String Node::debug_description() const
-{
-    auto kind_name = Utf16String::adopt_raw(RustFFI::layout_node_kind_name(kind()));
-    StringBuilder builder;
-    builder.append(kind_name.utf16_view());
-    if (dom_node()) {
-        builder.appendff("<{}>", dom_node()->node_name());
-        if (dom_node()->is_element()) {
-            auto& element = static_cast<DOM::Element const&>(*dom_node());
-            if (element.id().has_value())
-                builder.appendff("#{}", element.id().value());
-            for (auto const& class_name : element.class_names())
-                builder.appendff(".{}", class_name);
-        }
-    } else {
-        builder.append("(anonymous)"sv);
-    }
-    return MUST(builder.to_string());
-}
-
 void NodeWithStyle::set_computed_values(Layout::BegunRead const& read, NonnullRefPtr<CSS::ComputedValues const> computed_values)
 {
     CSS::StyleRecordID record;

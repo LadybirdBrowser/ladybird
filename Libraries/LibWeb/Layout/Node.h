@@ -166,8 +166,6 @@ public:
     DOM::Document& document();
     DOM::Document const& document() const;
 
-    String debug_description() const;
-
     bool has_style() const { return has_flag(RustFFI::NodeFlag::HasStyle); }
     bool has_style_or_parent_with_style() const;
 

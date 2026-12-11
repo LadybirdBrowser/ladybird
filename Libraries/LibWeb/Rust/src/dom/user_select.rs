@@ -8,8 +8,8 @@
 //! box of the layout tree.
 //! https://drafts.csswg.org/css-ui/#propdef-user-select
 
+use super::box_description::dom_node_of_row;
 use super::editability::is_editing_host;
-use super::hooks;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
@@ -18,7 +18,7 @@ use super::queries::flat_tree_parent;
 use crate::css::css_enums::user_select;
 use crate::editing::exec_command::is_mutable;
 use crate::html::focus::is_inert;
-use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, NodeFlag, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
@@ -126,21 +126,6 @@ impl BoxReads<'_, '_> {
             })
     }
 
-    /// The DOM node the row stands for, if any.
-    fn dom_node(&mut self, row: NodeSlotId) -> Option<NodeRef> {
-        let node = self.rows.node(row)?;
-        if node.flags & NodeFlag::Anonymous as u32 != 0 {
-            return None;
-        }
-        // The document has no StyleNodeID; its row is the viewport.
-        if node.kind == NodeKind::Viewport {
-            return Some(self.document);
-        }
-        // A row kept after its node was removed has no style node and names nothing.
-        let style_node = node.style_node?;
-        hooks::node_for_style_node(self.main_thread, self.document, style_node.raw())
-    }
-
     /// The used value of `user-select` of the box of the row.
     /// https://drafts.csswg.org/css-ui/#propdef-user-select
     fn used_value(&mut self, row: NodeSlotId) -> u8 {
@@ -150,7 +135,7 @@ impl BoxReads<'_, '_> {
 
         let generated_for = self.rows.node(row).map_or(0, |node| node.generated_for);
         if generated_for == 0
-            && let Some(node) = self.dom_node(row)
+            && let Some(node) = dom_node_of_row(self.main_thread, self.document, self.rows, row)
         {
             return user_select_used_value(self.main_thread, node);
         }

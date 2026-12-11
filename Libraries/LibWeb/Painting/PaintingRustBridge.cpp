@@ -229,11 +229,7 @@ void rust_update_visual_viewport_transform(Layout::BegunRead const& read, DOM::D
 static void push_debug_description(DOM::Document const& document, Compositing::RustFFI::NodeSlotId slot, void* description_sink)
 {
     Layout::ForcedReadScope read { document };
-    auto const* layout_node = const_cast<DOM::Document&>(document).layout_node_arena().node_if_live(read, slot);
-    VERIFY(layout_node);
-    auto description = layout_node->debug_description();
-    auto bytes = description.bytes();
-    Layout::RustFFI::layout_arena_paint_push_bytes(description_sink, bytes.data(), bytes.size());
+    DOM::RustFFI::rust_layout_row_describe(&document, const_cast<DOM::Document&>(document).layout_node_arena().host(), read, slot, description_sink, Layout::RustFFI::layout_arena_paint_push_bytes);
 }
 
 Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document const& document, DisplayListDumpOptions const& options)
@@ -588,7 +584,11 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     if (overlay_inputs.highlighted_layout_node) {
         auto const& layout_node = *overlay_inputs.highlighted_layout_node;
         auto border_rect = absolute_border_box_rect(layout_node);
-        inspector_highlight_label_text = ByteString::formatted("{} {}x{} @ {},{}", layout_node.debug_description(), border_rect.width(), border_rect.height(), border_rect.x(), border_rect.y());
+        StringBuilder description;
+        DOM::RustFFI::rust_layout_row_describe(&layout_node.document(), layout_node.document_host(), &read, Layout::Node::slot_id(&layout_node), &description, [](void* sink, u8 const* bytes, size_t length) {
+            static_cast<StringBuilder*>(sink)->append(StringView { bytes, length });
+        });
+        inspector_highlight_label_text = ByteString::formatted("{} {}x{} @ {},{}", description.string_view(), border_rect.width(), border_rect.height(), border_rect.x(), border_rect.y());
         inspector_label_fonts = overlay_label_fonts(12.0f, device_pixels_per_css_pixel);
         inputs.inspector_highlight_label = {
             .fonts = inspector_label_fonts.ffi(),

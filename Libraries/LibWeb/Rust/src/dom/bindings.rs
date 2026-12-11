@@ -3730,7 +3730,7 @@ fn constant_node_name(_main_thread: &MainThread<'_>, name: ConstantNodeName) -> 
 
 /// https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name
 #[inline(always)]
-fn html_uppercased_qualified_name(element: NodeRef) -> ak::Utf16FlyString {
+pub(crate) fn html_uppercased_qualified_name(element: NodeRef) -> ak::Utf16FlyString {
     let name = element
         .element_core()
         .expect("an element has an element core")
