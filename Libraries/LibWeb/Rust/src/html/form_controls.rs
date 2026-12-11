@@ -33,6 +33,10 @@ use crate::html::input_state;
 use crate::html::option;
 use crate::html::option::nearest_ancestor_select;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::radio_button_group;
+use crate::painting::host::FfiFormControlPaintFacts;
+use crate::painting::paint_changes::set_form_control_paint_facts;
+use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -381,6 +385,33 @@ pub unsafe extern "C" fn rust_html_is_disabled_form_control(element: &NodeCell) 
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     is_disabled_form_control(&main_thread, element)
+}
+
+/// The checkbox or radio button `input`, with `input_style_node`, paints as it is enabled, checked and indeterminate
+/// now, and as being activated where `being_activated` says so.
+///
+/// # Safety
+///
+/// `host` must be the live host of the document of `input`, a live input element, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_push_form_control_paint_facts(
+    host: &DocumentHost,
+    input_style_node: u32,
+    input: &NodeCell,
+    being_activated: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The input is live.
+    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let facts = FfiFormControlPaintFacts {
+        enabled: !is_disabled_form_control(&main_thread, input),
+        checked: radio_button_group::is_checked(input),
+        indeterminate: radio_button_group::is_indeterminate(input),
+        being_activated,
+    };
+    set_form_control_paint_facts(host, input_style_node, facts);
 }
 
 /// Enqueues the formDisabledCallback of `element`, where it is a form-associated custom element whose disabled state
