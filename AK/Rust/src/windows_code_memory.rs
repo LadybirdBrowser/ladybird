@@ -7,7 +7,11 @@
 //! Memory for code generated at run time on Windows x86-64, which the JITs of LibJS and LibWasm share.
 //!
 //! A chunk of code is reserved as a whole and its pages are committed as code is written to them, so that only pages
-//! holding code count against the system's commit limit. Code is never writable and executable at once.
+//! holding code count against the system's commit limit. Code that goes through `make_writable()` and
+//! `make_executable()` is never writable and executable at once, at the price of two system calls for every write, each
+//! of which has every processor the process runs on drop its translations of the pages. Windows has no way to let only
+//! the thread that writes code write it, so code that is written often commits its pages with
+//! `commit_writable_and_executable()` instead, and then writes them like any memory.
 //!
 //! Windows walks stacks with unwind tables, not frame pointers, and takes code without a table entry for a leaf
 //! function. A walk through generated code would read a return address from the middle of a frame and derail, and the
@@ -36,6 +40,7 @@ const MEM_RELEASE: u32 = 0x8000;
 const PAGE_NOACCESS: u32 = 0x01;
 const PAGE_READWRITE: u32 = 0x04;
 const PAGE_EXECUTE_READ: u32 = 0x20;
+const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 
 const UNWIND_INFO_VERSION: u8 = 1;
 const UWOP_PUSH_NONVOL: u8 = 0;
@@ -71,7 +76,8 @@ pub unsafe fn release(base: *mut u8) {
     assert_ne!(result, 0, "releasing generated code memory failed");
 }
 
-/// Gives back the memory of the pages of a range, which `make_writable()` commits again.
+/// Gives back the memory of the pages of a range, which `make_writable()` or `commit_writable_and_executable()`
+/// commits again.
 ///
 /// # Safety
 ///
@@ -92,6 +98,19 @@ pub unsafe fn make_writable(address: *mut u8, size: usize) -> bool {
     // NB: Committing pages that are committed already keeps their contents and sets their protection.
     // SAFETY: The caller keeps the contract.
     !unsafe { VirtualAlloc(address.cast(), size, MEM_COMMIT, PAGE_READWRITE) }.is_null()
+}
+
+/// Commits the pages of a range as writable and executable, for code that is written with no further change of
+/// protection. Pages that are committed already keep their contents. Returns whether that worked, which only fails when
+/// the system is out of commit, and then leaves the pages as they were.
+///
+/// # Safety
+///
+/// The range must be inside a chunk from `reserve()`.
+pub unsafe fn commit_writable_and_executable(address: *mut u8, size: usize) -> bool {
+    // NB: Committing pages that are committed already keeps their contents and sets their protection.
+    // SAFETY: The caller keeps the contract.
+    !unsafe { VirtualAlloc(address.cast(), size, MEM_COMMIT, PAGE_EXECUTE_READWRITE) }.is_null()
 }
 
 /// Makes the pages of a range executable and not writable, and has the processor see what was written to them. Returns
@@ -399,6 +418,49 @@ mod tests {
     #[test]
     fn walks_through_frames_with_rbp_above_return_address() {
         check_walk_through(RBP_ABOVE_RETURN_ADDRESS_CODE, FrameLayout::RbpAboveReturnAddress);
+    }
+
+    #[test]
+    fn runs_code_written_to_writable_and_executable_pages() {
+        let base = reserve(CHUNK_SIZE);
+        assert!(!base.is_null());
+        // SAFETY: The chunk was just reserved, and the code runs once it is written.
+        unsafe {
+            assert!(add_unwind_info(
+                base,
+                &[CodeRange {
+                    start: 0,
+                    end: CHUNK_SIZE as u32,
+                    frame_layout: FrameLayout::RbpAtSavedRbp,
+                }],
+            ));
+            // NB: The first page holds the unwind info, which stays as it is.
+            let code = RBP_AT_SAVED_RBP_CODE;
+            let code_start = base.add(UNWIND_INFO_SIZE);
+            assert!(commit_writable_and_executable(base, PAGE_SIZE));
+            core::ptr::copy_nonoverlapping(code.as_ptr(), code_start, code.len());
+            let frames = call_generated_code(code_start);
+            let code_range = code_start as usize..code_start as usize + code.len();
+            let index = frames
+                .iter()
+                .position(|frame| code_range.contains(frame))
+                .expect("the walk goes through the generated code");
+            assert_ne!(frames[index + 1], 0, "the walk ends at the generated code");
+
+            // Code written over it runs without any change of protection.
+            decommit(base.add(PAGE_SIZE), PAGE_SIZE);
+            assert!(commit_writable_and_executable(base.add(PAGE_SIZE), PAGE_SIZE));
+            core::ptr::copy_nonoverlapping(code.as_ptr(), base.add(PAGE_SIZE), code.len());
+            let frames = call_generated_code(base.add(PAGE_SIZE));
+            assert!(
+                frames
+                    .iter()
+                    .any(|frame| (base as usize + PAGE_SIZE..base as usize + 2 * PAGE_SIZE).contains(frame))
+            );
+
+            delete_unwind_info(base);
+            release(base);
+        }
     }
 
     #[test]
