@@ -178,8 +178,6 @@ public:
     DOM::Document& document();
     DOM::Document const& document() const;
 
-    GC::Ptr<HTML::LocalNavigable> navigable() const;
-
     String debug_description() const;
 
     bool has_style() const { return has_flag(RustFFI::NodeFlag::HasStyle); }

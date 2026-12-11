@@ -119,11 +119,6 @@ void Node::pin_style_record_for_detachment()
         node_with_style->pin_style_record_for_cxx_consumers();
 }
 
-GC::Ptr<HTML::LocalNavigable> Node::navigable() const
-{
-    return document().navigable();
-}
-
 bool NodeWithStyle::is_positioned() const
 {
     return position() != CSS::Positioning::Static;
@@ -755,7 +750,7 @@ void Node::set_needs_layout_update(DOM::SetNeedsLayoutReason reason)
     if constexpr (UPDATE_LAYOUT_DEBUG) {
         // NOTE: We check some conditions here to avoid debug spam in documents that don't do layout.
         if (!needs_layout_update()) {
-            auto navigable = this->navigable();
+            auto navigable = document().navigable();
             if (navigable && navigable->active_document() == GC::Ptr { &document() })
                 dbgln_if(UPDATE_LAYOUT_DEBUG, "NEED LAYOUT {}", DOM::to_string(reason));
         }
