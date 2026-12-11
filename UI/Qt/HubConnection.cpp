@@ -11,11 +11,14 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/RemoteView.h>
+#include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WebUIPage.h>
+#include <UI/Qt/WindowToolbar.h>
 
 namespace Ladybird {
 
@@ -471,21 +474,46 @@ void HubConnection::pip_close(u64 view_id)
     Application::the().close_picture_in_picture_window(view_id);
 }
 
-// FIXME: Show the toolbar buttons of extensions, and their popups.
-void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction>)
+void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actions)
 {
+    set_extension_actions(move(actions));
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = as_if<BrowserWindow>(widget))
+            window->toolbar().update_extensions_button();
+    }
 }
 
-void HubConnection::extension_popup_open(u64, u64, String, Gfx::IntSize)
+// The popup shows in the window of the tab that it is part of, while that window shows the tab. Otherwise, the user has
+// moved on before it opened, so it closes.
+void HubConnection::extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size)
 {
+    auto* owner_view = RemoteView::find(owner_view_id);
+    auto* window = Application::the().window_of_view(owner_view_id);
+    auto* tab = window ? window->current_tab() : nullptr;
+    if (!owner_view || !tab || !tab->is_loaded() || &tab->view() != owner_view) {
+        async_extension_popup_dismissed(view_id);
+        return;
+    }
+
+    // NB: The header names the extension as the Hub knows it, never as its page calls itself.
+    auto extension_name = qstring_from_ak_string(extension_id);
+    for (auto const& action : extension_actions()) {
+        if (action.extension_id == extension_id)
+            extension_name = qstring_from_ak_string(action.display_name);
+    }
+    window->toolbar().show_extension_popup(*owner_view, view_id, extension_name, size);
 }
 
-void HubConnection::extension_popup_resize(u64, Gfx::IntSize)
+void HubConnection::extension_popup_resize(u64 view_id, Gfx::IntSize size)
 {
+    if (auto* popover = ExtensionPopover::find(view_id))
+        popover->set_page_size(size);
 }
 
-void HubConnection::extension_popup_close(u64)
+void HubConnection::extension_popup_close(u64 view_id)
 {
+    if (auto* popover = ExtensionPopover::find(view_id))
+        popover->close();
 }
 
 void HubConnection::media_session_update(Optional<Web::MediaSession::MediaSessionState> state)

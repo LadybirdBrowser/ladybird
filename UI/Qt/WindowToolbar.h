@@ -30,12 +30,14 @@ namespace Ladybird {
 class BrowserWindow;
 class DownloadsButton;
 class DownloadsPopover;
+class ExtensionPopover;
 class FeedbackButton;
 class FeedbackPopover;
 class LocationEdit;
 class PerformanceMonitorWidget;
 class ReloadButton;
 class FieldPanel;
+class RemoteView;
 class Tab;
 
 enum class ToolbarArrangement : u8 {
@@ -105,6 +107,8 @@ public:
     void update_downloads_button();
     void update_feedback_button();
     void update_home_button();
+    void update_extensions_button();
+    void show_extension_popup(RemoteView const& owner_view, u64 view_id, QString const& extension_name, Gfx::IntSize page_size);
 
     void set_update_button_label(Optional<QString> const&);
     void show_update_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> link, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept);
@@ -197,6 +201,10 @@ private:
 
     FeedbackButton* m_feedback_button { nullptr };
     QPointer<FeedbackPopover> m_feedback_popover;
+
+    QToolButton* m_extensions_button { nullptr };
+    QMenu* m_extensions_menu { nullptr };
+    QPointer<ExtensionPopover> m_extension_popover;
 
     QPushButton* m_update_button { nullptr };
     QMargins m_update_button_margins;

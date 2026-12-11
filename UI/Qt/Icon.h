@@ -64,6 +64,7 @@ enum class ChromeIcon {
     Warning,
     Pause,
     Feedback,
+    Extensions,
     ExternalLink,
     ZoomOut,
     Sidebar,
