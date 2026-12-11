@@ -68,7 +68,7 @@ pub(crate) fn window_of_realm(realm: Gc<Realm>) -> Option<NonNull<c_void>> {
 /// # Safety
 ///
 /// `window` must be the start of the cell of a live Window.
-unsafe fn principal_realm_of_window(window: NonNull<c_void>) -> Gc<Realm> {
+pub(crate) unsafe fn principal_realm_of_window(window: NonNull<c_void>) -> Gc<Realm> {
     // SAFETY: Guaranteed by the caller.
     unsafe { main_world_wrapper(window) }
         .expect("a Window has a wrapper in its principal realm")
