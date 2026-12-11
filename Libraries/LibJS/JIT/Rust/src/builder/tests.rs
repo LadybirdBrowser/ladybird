@@ -576,6 +576,28 @@ fn truthiness_values_and_tag_branches() {
     );
 }
 
+#[test]
+fn truthiness_fallback_calls_stay_in_loops() {
+    // `do { } while (a0)`, whose truthiness fallback calls the runtime.
+    let program = assemble(|label| {
+        vec![
+            Instruction::Mov { dst: l(0), src: c(0) },
+            Instruction::JumpIf {
+                condition: a(0),
+                true_target: label(1),
+                false_target: label(2),
+            },
+            Instruction::Return { value: a(0) },
+        ]
+    });
+    let text = dump(&optimized_graph(&snapshot_for(&program, test_layout())), &test_layout());
+    let header = text.find(" loop:").expect("the loop has a header");
+    assert!(
+        text.find("ToBoolean").is_some_and(|position| position > header),
+        "{text}"
+    );
+}
+
 /// `let i = 0; while (i < a0) i = i + 1; return i;`, with arithmetic
 /// feedback `feedback` for the comparison and the addition.
 #[test]
