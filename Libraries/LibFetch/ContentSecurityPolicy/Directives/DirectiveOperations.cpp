@@ -84,6 +84,12 @@ Optional<Utf16FlyString> get_the_effective_directive_for_request(NonnullRefPtr<F
 {
     // Each fetch directive controls a specific destination of request. Given a request request, the following algorithm
     // returns either null or the name of the request’s effective directive:
+    // AD-HOC: A download has the empty string as its destination, which would make connect-src control it. Pages
+    //         whose policy only lists 'self' save the blob: and data: URLs they generate through a link with a
+    //         download attribute, so no fetch directive controls a download.
+    if (request->initiator() == Fetch::Infrastructure::Request::Initiator::Download)
+        return {};
+
     // 1. If request’s initiator is "prefetch" or "prerender", return default-src.
     if (request->initiator() == Fetch::Infrastructure::Request::Initiator::Prefetch || request->initiator() == Fetch::Infrastructure::Request::Initiator::Prerender)
         return Names::DefaultSrc;
