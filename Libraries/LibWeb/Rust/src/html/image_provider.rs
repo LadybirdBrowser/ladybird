@@ -11,12 +11,21 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use crate::css::css_pixels::CssPixels;
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::html::decoded_image::SHARED_RESOURCE_REQUEST_FACTS_OFFSET;
+use crate::html::bitmap_image::{BitmapImage, rust_bitmap_image_current_frame};
+use crate::html::decoded_image::{DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, facts_of};
+use crate::layout::used_values::OptionalCssPixels;
+use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize};
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+mod svg_calls;
+
+use svg_calls::web_svg_image_has_active_view_box;
 
 /// The image of an element that shows the image of a shared resource request, which C++ embeds in SVGImageElement,
 /// HTMLObjectElement and HTMLEmbedElement, and at the start of the type specific state of HTMLInputElement.
@@ -104,22 +113,150 @@ fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_void>>, f32)> 
     Some((image_data, 1.0))
 }
 
-/// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or null, and the pixel density it
-/// shows it at in `density`, which is 0 for an element that shows no image in an image box.
+/// A natural size none of whose parts are there.
+fn absent_natural_size() -> FfiNaturalSize {
+    FfiNaturalSize {
+        width: OptionalCssPixels::from(None),
+        height: OptionalCssPixels::from(None),
+        has_aspect_ratio: false,
+        aspect_ratio_numerator: CssPixels::default(),
+        aspect_ratio_denominator: CssPixels::default(),
+    }
+}
+
+/// The natural size of the C++ HTML::DecodedImageData `image_data`.
+///
+/// # Safety
+///
+/// `image_data` must be live decoded image data, and the call must be made on the main thread.
+pub(crate) unsafe fn natural_size_of_image_data(image_data: NonNull<c_void>) -> FfiNaturalSize {
+    // SAFETY: Guaranteed by the caller.
+    let facts = unsafe { facts_of(image_data) };
+    if facts.kind != DecodedImageKind::Vector {
+        let width = CssPixels::from_integer(facts.natural_width.into());
+        let height = CssPixels::from_integer(facts.natural_height.into());
+        return FfiNaturalSize {
+            width: OptionalCssPixels::from(Some(width)),
+            height: OptionalCssPixels::from(Some(height)),
+            has_aspect_ratio: true,
+            aspect_ratio_numerator: width,
+            aspect_ratio_denominator: height,
+        };
+    }
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller; the image data holds an SVG image.
+    let vector = unsafe { hooks::decoded_image_vector_natural_size(&mut main_thread, image_data) };
+    FfiNaturalSize {
+        width: OptionalCssPixels::from(vector.has_width.then(|| CssPixels::from_raw(vector.width))),
+        height: OptionalCssPixels::from(vector.has_height.then(|| CssPixels::from_raw(vector.height))),
+        has_aspect_ratio: vector.has_aspect_ratio,
+        aspect_ratio_numerator: CssPixels::from_raw(vector.aspect_ratio_numerator),
+        aspect_ratio_denominator: CssPixels::from_raw(vector.aspect_ratio_denominator),
+    }
+}
+
+/// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none: the frame a raster
+/// image shows, which the image keeps alive, or what tells the renderings of an SVG image apart.
+///
+/// # Safety
+///
+/// `image_data` must be null or live decoded image data, and the call must be made on the main thread.
+pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) -> FfiImageContent {
+    let mut content = FfiImageContent {
+        kind: FfiImageContentKind::None,
+        vector_content_identity: 0,
+        vector_has_active_view_box: false,
+        frame: core::ptr::null(),
+    };
+    let Some(image_data) = image_data else {
+        return content;
+    };
+    // SAFETY: Guaranteed by the caller.
+    let facts = unsafe { facts_of(image_data) };
+    match facts.kind {
+        DecodedImageKind::Vector => {
+            content.kind = FfiImageContentKind::Vector;
+            content.vector_content_identity = facts.vector_content_identity.get();
+            // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
+            content.vector_has_active_view_box = unsafe {
+                web_svg_image_has_active_view_box(
+                    NonNull::new(facts.content.cast_mut()).expect("an SVG image has a root"),
+                )
+            };
+        }
+        DecodedImageKind::Bitmap => {
+            content.kind = FfiImageContentKind::Raster;
+            // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
+            content.frame = unsafe { rust_bitmap_image_current_frame(&*facts.content.cast::<BitmapImage>()) };
+        }
+        DecodedImageKind::AnimatedBitmap => {
+            content.kind = FfiImageContentKind::Raster;
+            // NB: The content of an animated image is the frame the compositor animates.
+            content.frame = facts.content;
+        }
+    }
+    content
+}
+
+/// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or none, and the natural size it
+/// shows it at, which the current pixel density of the current request of an img element corrects. None for an
+/// element that shows no image in an image box.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub(crate) unsafe fn shown_image_of(element: &NodeCell) -> Option<(Option<NonNull<c_void>>, FfiNaturalSize)> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let (image_data, density) = shown_image_data(unsafe { NodeRef::from_cell(element, &main_thread) })?;
+    let Some(image_data) = image_data else {
+        return Some((None, absent_natural_size()));
+    };
+    // SAFETY: The element keeps its image data alive.
+    let mut natural_size = unsafe { natural_size_of_image_data(image_data) };
+    if density != 1.0 {
+        // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
+        // NB: Nothing sets the preferred density-corrected dimensions of the current request, which stay null.
+        for dimension in [&mut natural_size.width, &mut natural_size.height] {
+            if dimension.has_value {
+                dimension.value = CssPixels::nearest_value_for(dimension.value.to_double() / f64::from(density));
+            }
+        }
+    }
+    Some((Some(image_data), natural_size))
+}
+
+/// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or null, without the natural size
+/// it shows it at, which can take a style update of the document of an SVG image to find.
 ///
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_element_shown_image_data(element: &NodeCell, density: &mut f32) -> *mut c_void {
+pub unsafe extern "C" fn rust_html_element_shown_image_data(element: &NodeCell) -> *mut c_void {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    let Some((image_data, shown_density)) = shown_image_data(element) else {
-        *density = 0.0;
-        return core::ptr::null_mut();
-    };
-    *density = shown_density;
-    image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    shown_image_data(unsafe { NodeRef::from_cell(element, &main_thread) })
+        .and_then(|(image_data, _)| image_data)
+        .map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
+/// How the element `element` fits the image it shows into its box, as the align and meet-or-slice of a
+/// ‘preserveAspectRatio’, which only an SVG image element lets authors change.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub(crate) unsafe fn shown_image_preserve_aspect_ratio(element: &NodeCell) -> (u8, u8) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    if unsafe { NodeRef::from_cell(element, &main_thread) }.class_id() != NodeClassId::SVGImageElement {
+        return (crate::svg::view_box::ALIGN_X_MID_Y_MID, crate::svg::view_box::MEET);
+    }
+    // SAFETY: Guaranteed by the caller.
+    unsafe { crate::svg::view_box::preserve_aspect_ratio_of(element) }
 }

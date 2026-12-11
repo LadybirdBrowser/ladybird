@@ -9,9 +9,10 @@
 
 use super::ffi::ScrollDirection;
 use super::host::{
-    FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiLayerImagePaintFactsEntry, FfiNavigableContainerPaintFacts,
-    FfiReplacedImagePaintFacts, FfiVideoPaintFacts,
+    FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiImageContent, FfiLayerImagePaintFactsEntry, FfiNaturalSize,
+    FfiNavigableContainerPaintFacts, FfiReplacedImagePaintFacts, FfiVideoPaintFacts,
 };
+use super::image_content::ImageContent;
 use super::image_map_areas::PublishedImageMapArea;
 use super::layer_image_paint_facts::{LayerImagePaintFacts, LayerImagePaintFactsEntry};
 use super::paint_read::GeometryRead;
@@ -26,10 +27,15 @@ use super::visual_context::dirty::VisualContextBoxDirtyKind;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::node::NodeCell;
+use crate::html::image_provider;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
+use crate::layout::replaced_sizing::SizeWithAspectRatio;
 use crate::layout::tree_update_marks::MarkedBox;
 use crate::render_state::{ArenaChange, DocumentHost};
+use core::ffi::c_void;
+use core::ptr::NonNull;
 use std::sync::Arc;
 
 /// One write of the host to a document's paint state.
@@ -540,6 +546,108 @@ pub unsafe extern "C" fn render_state_set_element_image_paint_facts(
     // SAFETY: Guaranteed by the caller.
     let facts = unsafe { ImagePaintFacts::from_ffi(&facts) };
     queue_element_paint_facts(host, element, ReplacedPaintFacts::Image(facts));
+}
+
+/// The facts of the image the element `element` shows in its image box, or none for an element that shows no image
+/// there.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+unsafe fn shown_image_paint_facts(element: &NodeCell) -> Option<ImagePaintFacts> {
+    // SAFETY: Guaranteed by the caller.
+    let (image_data, natural_size) = unsafe { image_provider::shown_image_of(element) }?;
+    // SAFETY: Guaranteed by the caller; the element keeps its image data alive.
+    let content = unsafe { image_provider::content_of_image_data(image_data) };
+    // SAFETY: Guaranteed by the caller.
+    let (preserve_aspect_ratio_align, preserve_aspect_ratio_meet_or_slice) =
+        unsafe { image_provider::shown_image_preserve_aspect_ratio(element) };
+    Some(ImagePaintFacts {
+        natural: SizeWithAspectRatio::from_ffi(&natural_size),
+        // SAFETY: The frame of the content, if any, is live for the call.
+        content: unsafe { ImageContent::from_ffi(&content) },
+        preserve_aspect_ratio_align,
+        preserve_aspect_ratio_meet_or_slice,
+    })
+}
+
+/// The image of the element `element`, with `element_style_node`, is the one it shows in its image box, which its box
+/// shows unless the box owns the provider of an image of its own.
+///
+/// # Safety
+///
+/// `host` must be a live document host, on the document's thread, and `element` a live element that shows an image in
+/// an image box.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_set_element_shown_image_paint_facts(
+    host: &DocumentHost,
+    element_style_node: u32,
+    element: &NodeCell,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let facts = unsafe { shown_image_paint_facts(element) }.expect("the element shows an image in an image box");
+    queue_element_paint_facts(host, element_style_node, ReplacedPaintFacts::Image(facts));
+}
+
+/// The image box `node` shows the image its element `element` shows, if that is one that shows an image in an image box.
+///
+/// # Safety
+///
+/// `host` must be a live document host, on the document's thread, and `element` a live element.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_set_row_shown_image_paint_facts(
+    host: &DocumentHost,
+    node: NodeSlotId,
+    element: &NodeCell,
+) {
+    // SAFETY: Guaranteed by the caller.
+    if let Some(facts) = unsafe { shown_image_paint_facts(element) } {
+        queue_replaced_paint_facts(host, MarkedBox::Row(node), ReplacedPaintFacts::Image(facts));
+    }
+}
+
+/// Writes what a box paints of the C++ HTML::DecodedImageData `image_data`, which may be null, to `content`.
+///
+/// # Safety
+///
+/// `image_data` must be null or live decoded image data, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_image_data_paint_content(image_data: *mut c_void, content: &mut FfiImageContent) {
+    // SAFETY: Guaranteed by the caller.
+    *content = unsafe { image_provider::content_of_image_data(NonNull::new(image_data)) };
+}
+
+/// Writes the natural size of the C++ HTML::DecodedImageData `image_data` to `natural_size`.
+///
+/// # Safety
+///
+/// `image_data` must be live decoded image data, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_image_data_natural_size(image_data: NonNull<c_void>, natural_size: &mut FfiNaturalSize) {
+    // SAFETY: Guaranteed by the caller.
+    *natural_size = unsafe { image_provider::natural_size_of_image_data(image_data) };
+}
+
+/// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or null, with the natural size it
+/// shows it at in `natural_size`. Answers in `shows_image` whether the element shows an image in an image box at all.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_element_shown_image(
+    element: &NodeCell,
+    natural_size: &mut FfiNaturalSize,
+    shows_image: &mut bool,
+) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let Some((image_data, shown_natural_size)) = (unsafe { image_provider::shown_image_of(element) }) else {
+        *shows_image = false;
+        return core::ptr::null_mut();
+    };
+    *shows_image = true;
+    *natural_size = shown_natural_size;
+    image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }
 
 /// # Safety

@@ -47,6 +47,7 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
+use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputData, InputEventsTargetEdit,
@@ -873,6 +874,9 @@ pub struct ElementStepHooks {
         continuation: ImageContinuation,
         state: &ImageContinuationState,
     ) -> u64,
+    /// See [`decoded_image_vector_natural_size`].
+    pub decoded_image_vector_natural_size:
+        unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
     /// See [`link_step`].
     pub link_step: unsafe extern "C" fn(link: RawNodeRef, step: LinkStep, argument: usize) -> bool,
     /// See [`rendered_text_box`].
@@ -3215,6 +3219,22 @@ pub(crate) fn queue_image_continuation(
 ) -> u64 {
     // SAFETY: The callback is called on the main thread with a live img element, its core and live strings.
     unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, core, continuation, state) }
+}
+
+/// The natural size of the SVG image of the decoded image data `image_data`, see the bindings crate's
+/// html::decoded_image_data.
+///
+/// # Safety
+///
+/// `image_data` must be live decoded image data that holds an SVG image.
+pub(crate) unsafe fn decoded_image_vector_natural_size(
+    main_thread: &mut MainThread<'_>,
+    image_data: NonNull<c_void>,
+) -> VectorNaturalSize {
+    let mut natural_size = VectorNaturalSize::default();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { (hooks(main_thread).element_steps.decoded_image_vector_natural_size)(image_data, &mut natural_size) };
+    natural_size
 }
 
 /// The toggle task tracker of an element that a toggle event task is queued for, see [`queue_toggle_event_task`].
