@@ -20,7 +20,8 @@ endpoint RequestServerControlClient
     retrieve_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context) =|
     look_up_known_hsts_host(int client_id, u64 lookup_id, String host) =|
     // A request that the webRequest listeners of extensions may see is about to start, and waits for decided_web_request().
-    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url) =|
+    // extension_request_id: what the UI process named the request that redirected to this one with, or 0.
+    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url) =|
     // A request that the webRequest listeners of extensions may see is about to go out with the headers, and waits for
     // decided_web_request(). extension_request_id: what the UI process named the request with, or 0 if it did not yet.
     web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Vector<HTTP::Header> request_headers) =|

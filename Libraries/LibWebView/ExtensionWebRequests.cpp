@@ -147,6 +147,10 @@ void listeners_may_have_changed()
         for (auto event_name : { "onBeforeRedirect"sv, "onCompleted"sv, "onErrorOccurred"sv })
             listened_events.finished |= extension->has_web_request_listeners(event_name);
     }
+    // NB: The Hub names a request as RequestServer first asks about it, and RequestServer gives the name to the request
+    //     that follows a redirect. So RequestServer asks about the start of a request for the listeners of its finish
+    //     too, so that a redirect and the finish of the request that follows it name the same request.
+    listened_events.before_request |= listened_events.finished;
     if (exchange(s_listened_events, listened_events) == listened_events)
         return;
     RequestServerManager::the().web_request_interception_changed();
@@ -335,7 +339,6 @@ void will_start_request(RefPtr<BrowsingSession> const& session, ExtensionWebRequ
         decide_request({});
         return;
     }
-    request.id = 0;
     dispatch_for_request_server("onBeforeRequest"sv, move(request), move(decide_request));
 }
 

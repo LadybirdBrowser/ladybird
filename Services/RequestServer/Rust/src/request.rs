@@ -29,8 +29,8 @@ use libhttp_rust::proxy::Proxy;
 use libhttp_rust::status::reason_phrase_for_code;
 use libhttp_rust::time::{Duration as HttpDuration, UnixDateTime as HttpTime};
 use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
-use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
+use liburl_rust::{BasicParseOptions, Url, basic_parse};
 use tokio::io::Interest;
 
 use crate::aia::{AiaCollector, explain_system_verifier_refusal};
@@ -551,6 +551,16 @@ pub struct WebRequestHints {
     pub document_url: Option<URL_URL>,
 }
 
+/// A request that redirected, as the webRequest listeners of extensions saw it. The client follows the redirect as a
+/// new request, which the listeners see as the same request, with the same ID.
+pub struct RedirectedWebRequest {
+    /// The URL that the request redirected to, without its fragment.
+    pub url: String,
+    pub resource_type: Vec<u8>,
+    pub document_url: Option<URL_URL>,
+    pub extension_request_id: u64,
+}
+
 /// Whether the UI process decided what the webRequest listeners of extensions make of a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WebRequestState {
@@ -907,6 +917,10 @@ impl Request {
             })
             .and_then(|_| server.options.disk_cache.clone());
         let disk_cache_partition = parameters.network_isolation_key.as_ref().and_then(disk_cache_partition);
+        let web_request_extension_id = match (&kind, &parameters.web_request) {
+            (RequestType::Fetch, Some(hints)) => client.take_redirected_web_request_id(&parameters.wire_url, hints),
+            _ => 0,
+        };
 
         Rc::new_cyclic(|this| {
             RefCell::new(Self {
@@ -920,7 +934,7 @@ impl Request {
                 state: State::Init,
                 web_request: parameters.web_request,
                 web_request_state: WebRequestState::NotAsked,
-                web_request_extension_id: 0,
+                web_request_extension_id,
                 web_request_finish_reported: false,
                 web_request_send_headers_state: WebRequestState::NotAsked,
                 web_request_headers_state: WebRequestHeadersState::NotAsked,
@@ -2569,6 +2583,7 @@ impl Request {
                 client_id: self.client.id,
                 page_id: self.performance_origin.map(|(_, page_id)| page_id),
                 web_request_id,
+                extension_request_id: self.web_request_extension_id,
                 url: self.wire_url.clone(),
                 method: ByteString(self.method.clone()),
                 resource_type: ByteString(hints.resource_type.clone()),
@@ -2621,6 +2636,39 @@ impl Request {
         self.web_request_send_headers_state = WebRequestState::Waiting(web_request_id);
         self.transition_to_state(State::WaitForWebRequest);
         true
+    }
+
+    /// Remembers what the response redirects to, if the webRequest listeners of extensions saw the request, so that they
+    /// see the request that follows the redirect as the same one.
+    fn remember_web_request_redirect(&self, status_code: u32) {
+        if self.web_request_extension_id == 0 || !matches!(status_code, 301 | 302 | 303 | 307 | 308) {
+            return;
+        }
+        let Some(hints) = &self.web_request else {
+            return;
+        };
+        let Some(location) = self
+            .client_response_headers()
+            .get(b"Location")
+            .and_then(|location| String::from_utf8(location).ok())
+        else {
+            return;
+        };
+        let Some(base) = std::str::from_utf8(&self.wire_url.serialized.0)
+            .ok()
+            .and_then(|url| basic_parse(url, BasicParseOptions::new()))
+        else {
+            return;
+        };
+        let Some(url) = basic_parse(location.as_str(), BasicParseOptions::new().base_url(&base)) else {
+            return;
+        };
+        self.client.remember_redirected_web_request(RedirectedWebRequest {
+            url: url.serialize(ExcludeFragment::Yes).to_owned(),
+            resource_type: hints.resource_type.clone(),
+            document_url: hints.document_url.clone(),
+            extension_request_id: self.web_request_extension_id,
+        });
     }
 
     /// The UI process names the request when it first sees it, which it does once a listener of any event can.
@@ -3778,6 +3826,7 @@ impl Request {
 
         self.invalidate_disk_cache_after_unsafe_request();
         let status_code = self.status_code.unwrap_or(0);
+        self.remember_web_request_redirect(status_code);
 
         // Cached responses could outlive a certificate exception and be served without the server presenting a
         // certificate.
