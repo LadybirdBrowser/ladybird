@@ -10,8 +10,9 @@
 mod rust_panic;
 
 pub mod audio_discard_intervals;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod audio_toolbox;
+#[cfg(feature = "platform-decoders")]
 pub mod decoder_registrations;
 pub mod ffi;
 pub mod ffmpeg;
@@ -21,9 +22,9 @@ pub mod test_support;
 #[cfg(test)]
 pub mod tests;
 pub mod video_bitstream_analysis;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod video_surface_budget;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod video_toolbox;
-#[cfg(windows)]
+#[cfg(all(feature = "platform-decoders", windows))]
 pub mod windows_media_foundation;

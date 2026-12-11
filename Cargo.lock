@@ -2209,6 +2209,7 @@ dependencies = [
  "libcore_rust",
  "libipc_rust",
  "libmedia_rust",
+ "libmediadecoders_rust",
 ]
 
 [[package]]

@@ -17,17 +17,23 @@ use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
+use ak::time::Duration;
 use ak::time::MonotonicTime;
 use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
+use libaudio_rust::sample_specification::SampleSpecification;
 use libipc_rust::wire::{Decoder, Utf16String};
+use libmedia_rust::audio_block::AudioBlock;
+use libmedia_rust::audio_decoder::AudioDecoder;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::codecs::nal_unit::NALUnitFraming;
 use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
+use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerMimeType, container_mime_type_from_mime_type};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use libmedia_rust::demuxer_registry::is_supported_file_container;
+use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::gfx::IntSize;
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_debug_info::PlaybackDebugInfo;
@@ -36,6 +42,8 @@ use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::track::{Kind, Track, VideoData};
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
+use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
+use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
 use std::rc::Rc;
 
 // A Media::DecoderError, lent for a call.
@@ -271,6 +279,83 @@ pub extern "C" fn media_client_stream_format_tracker_picture_size(
     *width = size.width();
     *height = size.height();
     true
+}
+
+// C++ copies the error during the call.
+type ReceiveDecoderError = unsafe extern "C" fn(*mut c_void, FfiDecoderError<'_>);
+
+// Decodes with the bundled FFmpeg. Returns null after calling receive_error() when the decoder cannot be created.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_audio_decoder_create(
+    codec_id: u8,
+    sample_specification: &SampleSpecification,
+    codec_initialization_data: ak::Span<'_, u8>,
+    error_sink: *mut c_void,
+    receive_error: ReceiveDecoderError,
+) -> *mut FFmpegAudioDecoder {
+    let codec_id = codec_id_of(codec_id).unwrap();
+    match FFmpegAudioDecoder::try_create_with_library(
+        FFmpegLibrary::bundled(),
+        codec_id,
+        sample_specification,
+        codec_initialization_data.as_slice(),
+    ) {
+        Ok(decoder) => Box::into_raw(Box::new(decoder)),
+        Err(error) => {
+            // SAFETY: C++ passed the sink with the function that receives the error.
+            unsafe { receive_error(error_sink, FfiDecoderError::lend(&error)) };
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_audio_decoder_destroy(decoder: *mut FFmpegAudioDecoder) {
+    // SAFETY: The caller gives up the decoder that media_client_audio_decoder_create() made.
+    drop(unsafe { Box::from_raw(decoder) });
+}
+
+// Decodes a key frame presented and decoded at the timestamp. Returns false after calling receive_error() on failure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_audio_decoder_receive_coded_data(
+    decoder: &mut FFmpegAudioDecoder,
+    timestamp: DurationRepresentation,
+    data: ak::Span<'_, u8>,
+    error_sink: *mut c_void,
+    receive_error: ReceiveDecoderError,
+) -> bool {
+    let timestamp = Duration::from_shared_memory_representation(timestamp).unwrap_or_default();
+    let coded_frame = CodedFrame::new(
+        decoder.codec_id(),
+        timestamp,
+        timestamp,
+        Duration::zero(),
+        FrameFlags::Keyframe,
+        Box::from(data.as_slice()),
+        None,
+    );
+    let Err(error) = decoder.receive_coded_data(&coded_frame) else {
+        return true;
+    };
+    // SAFETY: C++ passed the sink with the function that receives the error.
+    unsafe { receive_error(error_sink, FfiDecoderError::lend(&error)) };
+    false
+}
+
+// Returns false after calling receive_error() on failure. The block must be value-initialized.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_audio_decoder_write_next_block(
+    decoder: &mut FFmpegAudioDecoder,
+    block: &mut AudioBlock,
+    error_sink: *mut c_void,
+    receive_error: ReceiveDecoderError,
+) -> bool {
+    let Err(error) = decoder.write_next_block(block) else {
+        return true;
+    };
+    // SAFETY: C++ passed the sink with the function that receives the error.
+    unsafe { receive_error(error_sink, FfiDecoderError::lend(&error)) };
+    false
 }
 
 #[unsafe(no_mangle)]
