@@ -1,0 +1,20 @@
+When a caret in a box with sticky positioning needs bringing into view,
+Ladybird now measures the caret where the sticky box shows, so clicking
+into or typing in a field that’s stuck in view scrolls nothing. Chrome
+158, Firefox 151, and WebKit 26.5 all leave the page and an inner
+scroller where they are in that case, for clicks and for typing, as
+measured with Playwright on a sticky-bottom field in the viewport and
+sticky-top and sticky-bottom fields in a scroll container.
+
+The engines get that from the caret bounds their reveal code scrolls to:
+Blink’s FrameSelection::RevealSelection() uses AbsoluteCaretBounds(),
+which maps through LayoutBoxModelObject::StickyPositionOffset();
+WebKit’s FrameSelection::revealSelection() uses absoluteCaretBounds(),
+which maps through RenderBoxModelObject::stickyPositionOffset(); and
+Gecko’s StickyScrollContainer::UpdatePositions() moves the sticky frame
+itself, for nsFrameSelection::ScrollSelectionIntoView() to find.
+
+Once a sticky box’s containing block has scrolled out of view, typing in
+it scrolls it back: Chrome and Firefox end with the caret just in view
+(at scrollY 803 and 804), and so does Ladybird, while WebKit scrolls it
+further in (to scrollY 509).
