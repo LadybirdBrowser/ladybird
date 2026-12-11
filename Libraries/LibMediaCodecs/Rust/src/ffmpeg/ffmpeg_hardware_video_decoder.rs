@@ -70,9 +70,18 @@ struct FrameCompleter {
 impl FrameCompleter {
     fn complete_frame(&mut self, decoding_frame: &mut DecodingFrame) -> DecoderErrorOr<DecodedOutput> {
         let frame = decoding_frame.frame.as_ref().unwrap();
-        let completed_frame = self
+        let mut completed_frame = self
             .completion_side
             .complete_frame(frame, decoding_frame.completion_value)?;
+        if let Some(copy) = completed_frame.copy.take() {
+            let surface = (self.to_video_surface)(copy.surface)?;
+            return Ok(output_holding_contents(
+                decoding_frame,
+                surface,
+                Arc::new(copy.frame),
+                &completed_frame,
+            ));
+        }
         let surface = self.cached_surface_for_frame(frame, completed_frame.surface_key)?;
         Ok(output_holding_frame(decoding_frame, surface, &completed_frame))
     }
@@ -102,9 +111,18 @@ fn output_holding_frame(
     surface: Arc<VideoSurface>,
     completed_frame: &FFmpegHardwareCompletedFrame,
 ) -> DecodedOutput {
+    let contents: VideoSurfaceContents = Arc::new(decoding_frame.frame.take().unwrap());
+    output_holding_contents(decoding_frame, surface, contents, completed_frame)
+}
+
+fn output_holding_contents(
+    decoding_frame: &DecodingFrame,
+    surface: Arc<VideoSurface>,
+    contents: VideoSurfaceContents,
+    completed_frame: &FFmpegHardwareCompletedFrame,
+) -> DecodedOutput {
     let size = Size::<u32>::new(completed_frame.width, completed_frame.height);
     let bit_depth = completed_frame.bit_depth;
-    let contents: VideoSurfaceContents = Arc::new(decoding_frame.frame.take().unwrap());
     DecodedOutput {
         surface,
         contents,

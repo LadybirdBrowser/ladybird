@@ -62,14 +62,6 @@ struct LadybirdMediaFFmpegHardwareDecodingFrame {
     u64 completion_value;
 };
 
-struct LadybirdMediaFFmpegHardwareCompletedFrame {
-    // Names the surface that the frame was decoded into, among those of the frame's frames context.
-    u64 surface_key;
-    u32 width;
-    u32 height;
-    u8 bit_depth;
-};
-
 enum class LadybirdMediaFFmpegHardwareSurfaceKind : u8 {
     Direct3D12Texture,
     DmaBuf,
@@ -89,6 +81,19 @@ struct LadybirdMediaFFmpegHardwareSurface {
     i32 objects[4];
     u32 plane_count;
     LadybirdMediaDmaBufPlane planes[4];
+};
+
+struct LadybirdMediaFFmpegHardwareCompletedFrame {
+    // Names the surface that the frame was decoded into, among those of the frame's frames context.
+    u64 surface_key;
+    u32 width;
+    u32 height;
+    u8 bit_depth;
+    // Set when the frame was copied into an image that goes out in its place, which is held until this is freed by
+    // ladybird_media_ffmpeg_hardware_frame_release(). The frame itself is then no longer needed.
+    Media::FFmpeg::FFmpegHardwareFrame* copy;
+    // The surface of the copy's image.
+    LadybirdMediaFFmpegHardwareSurface copy_surface;
 };
 
 // Null unless this build decodes through the acceleration with the library, and the process has loaded the library.
@@ -156,4 +161,14 @@ MEDIACODECS_API bool ladybird_media_vaapi_display_decodes_profile(LadybirdMediaV
 // Creates the process's VA-API display on the render node of the first of the machine's Vulkan devices that it can be
 // created on, unless there is one, for the unit tests of the decoders. Returns whether the process has a display.
 MEDIACODECS_API bool ladybird_media_vaapi_display_create_for_testing();
+
+// Whether the process has created its Vulkan device for decoding video.
+MEDIACODECS_API bool ladybird_media_vulkan_video_device_exists();
+// Whether the process's Vulkan device decodes the codec's 4:2:0 profile, as the codec's bitstream numbers it, at the bit
+// depth through a library of the libavcodec version. Unless asked not to, this also checks that the decoded images can
+// be exported.
+MEDIACODECS_API bool ladybird_media_vulkan_video_device_decodes(Media::CodecID, u8 profile, u8 bit_depth, u32 library_version, bool checks_exportable_format);
+// Creates the process's Vulkan device for decoding video on the first of the machine's Vulkan devices that it can be
+// created on, unless there is one, for the unit tests of the decoders. Returns whether the process has a device.
+MEDIACODECS_API bool ladybird_media_vulkan_video_device_create_for_testing();
 }
