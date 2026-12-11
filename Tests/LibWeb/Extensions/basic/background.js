@@ -38,6 +38,8 @@ const report = (async () => ({
     ),
     indexedDB: await describe(openDatabase()),
     visibilityState: document.visibilityState,
+    // A background page has no window that one it opens could be shown next to.
+    windowOpen: String(window.open("about:blank")),
 }))();
 
 channel.onmessage = async event => {

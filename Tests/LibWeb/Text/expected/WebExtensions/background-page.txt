@@ -4,3 +4,4 @@ timer: fired
 fetch: not web-accessible
 indexedDB: stored
 visibilityState: hidden
+windowOpen: null
