@@ -924,17 +924,10 @@ pub(crate) fn stack_has_room_for_render_job(tree_depth: u32) -> bool {
     const STACK_PER_TREE_LEVEL: usize = 16 * 1024;
     /// The stack a job on a render state takes beside its recursion through the tree, with room to spare.
     const STACK_BESIDE_RECURSION: usize = 1024 * 1024;
-    unsafe extern "C" {
-        safe fn web_current_thread_stack_base() -> usize;
-    }
-    thread_local! {
-        static STACK_BASE: Cell<usize> = const { Cell::new(0) };
-    }
-    let mut base = STACK_BASE.get();
-    if base == 0 {
-        base = web_current_thread_stack_base();
-        STACK_BASE.set(base);
-    }
+    // NB: Where the lowest address of the stack cannot be told, the job goes to the Render thread.
+    let Some(base) = ak::stack::lowest_address_of_this_thread() else {
+        return false;
+    };
     let here = 0u8;
     let free = std::ptr::from_ref(&here).addr().saturating_sub(base);
     usize::try_from(tree_depth)
