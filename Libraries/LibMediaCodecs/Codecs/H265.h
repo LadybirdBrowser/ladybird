@@ -177,11 +177,6 @@ public:
     public:
         // Empty if no video parameter set needs restricting.
         ErrorOr<Optional<ByteBuffer>> restricted_configuration(ReadonlyBytes configuration_record);
-        // Empty if no video parameter set in the frame's data or the configuration it brings needs restricting.
-        ErrorOr<Optional<CodedFrame>> restricted_frame(CodedFrame const&);
-
-    private:
-        u8 m_nal_unit_length_size { 4 };
     };
 
     static MEDIACODECS_API Optional<Gfx::AlphaType> alpha_type_of_nal_unit(ReadonlyBytes nal_unit);
