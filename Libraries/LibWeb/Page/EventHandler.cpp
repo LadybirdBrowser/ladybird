@@ -2984,14 +2984,38 @@ static Utf16FlyString const& key_event_name(DOM::RustFFI::KeyEventName name)
     VERIFY_NOT_REACHED();
 }
 
-bool EventHandler::fire_key_event(DOM::Node* target, DOM::RustFFI::KeyEventDescription const* description, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
+// NB: The content navigable of a navigable container that is a focused area takes the events of keys in its place.
+static bool has_content_navigable(DOM::Node const& focused_area)
 {
-    auto event = UIEvents::create_keyboard_event_from_platform_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(target->document())), key_event_name(description->name), static_cast<UIEvents::KeyCode>(description->key), description->modifiers, description->code_point, description->repeat, static_cast<UIEvents::KeyCode>(description->physical_key));
-    if (description->has_key_code)
-        set_input_method_key_code(*event, description->key_code);
-    auto not_cancelled = target->dispatch_event(event);
-    state_handler->fill_key_input_state(*state);
-    return not_cancelled;
+    auto const* navigable_container = as_if<HTML::NavigableContainer>(focused_area);
+    return navigable_container && navigable_container->content_navigable();
+}
+
+DOM::RustFFI::KeyEventOutcome EventHandler::fire_key_event(DOM::Node* target, DOM::RustFFI::KeyEventDescription const* description, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
+{
+    using Outcome = DOM::RustFFI::KeyEventOutcome;
+    auto fire = [&](DOM::Node& target, Utf16FlyString const& event_name) {
+        auto event = UIEvents::create_keyboard_event_from_platform_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(target.document())), event_name, static_cast<UIEvents::KeyCode>(description->key), description->modifiers, description->code_point, description->repeat, static_cast<UIEvents::KeyCode>(description->physical_key));
+        if (description->has_key_code)
+            set_input_method_key_code(*event, description->key_code);
+        auto not_cancelled = target.dispatch_event(event);
+        state_handler->fill_key_input_state(*state);
+        return not_cancelled;
+    };
+
+    auto focused_navigable_before = state->focused_navigable;
+    if (!fire(*target, key_event_name(description->name)))
+        return Outcome::Canceled;
+    if (!description->then_keypress || state->focused_navigable != focused_navigable_before || !state->active_document || !state->fully_active)
+        return Outcome::NotCanceled;
+
+    auto& document = as<DOM::Document>(*state->active_document);
+    GC::Ptr<DOM::Node> keypress_target = state->focused_area.ptr();
+    if (keypress_target && has_content_navigable(*keypress_target))
+        return Outcome::NotCanceled;
+    if (!keypress_target)
+        keypress_target = document.body() ?: &document.root();
+    return fire(*keypress_target, UIEvents::EventNames::keypress) ? Outcome::KeypressNotCanceled : Outcome::KeypressCanceled;
 }
 
 static Optional<Utf16String> input_data_string(DOM::RustFFI::InputData const& data)
@@ -3084,6 +3108,26 @@ static InputEventsTarget& input_events_target_of(DOM::Node& node, DOM::RustFFI::
     return as<HTML::FormAssociatedTextControlElement>(node);
 }
 
+DOM::RustFFI::InputEventSequenceOutcome EventHandler::fire_input_event_sequence(DOM::Node* target, DOM::RustFFI::InputEventSequence const* sequence, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
+{
+    using Outcome = DOM::RustFFI::InputEventSequenceOutcome;
+    if (!fire_beforeinput_event(target, &sequence->beforeinput, state_handler, state))
+        return Outcome::BeforeInputCanceled;
+
+    // NB: A document that is gone or not fully active fires no textInput event, which leaves the edit to be made.
+    if (state->active_document && state->fully_active) {
+        if (GC::Ptr<DOM::Node> focused_area = state->focused_area.ptr()) {
+            if (has_content_navigable(*focused_area))
+                return Outcome::TextInputLeftToTheSteps;
+            if (!fire_text_input_event(focused_area.ptr(), &sequence->text_input_data, state_handler, state))
+                return Outcome::TextInputCanceled;
+        }
+    }
+
+    input_events_target_edit(sequence->edit_target.ptr(), sequence->edit_target_kind, sequence->edit, sequence->beforeinput.input_type, &sequence->edit_data, sequence->typed_code_point, nullptr);
+    return Outcome::Edited;
+}
+
 bool EventHandler::input_events_target_edit(DOM::Node* node, DOM::RustFFI::InputEventsTargetKind kind, DOM::RustFFI::InputEventsTargetEdit edit, DOM::RustFFI::InputType input_type, DOM::RustFFI::InputData const* data, u32 typed_code_point, DOM::RustFFI::TargetRange* range)
 {
     using Edit = DOM::RustFFI::InputEventsTargetEdit;
@@ -3096,12 +3140,12 @@ bool EventHandler::input_events_target_edit(DOM::Node* node, DOM::RustFFI::Input
             Editing::replace_word_after_typing(node->document(), target, typed_code_point);
         return true;
     case Edit::ReturnKey:
-        return target.handle_return_key(input_type_string) == EventResult::Handled;
+        if (target.handle_return_key(input_type_string) != EventResult::Handled)
+            target.handle_insert(input_type_string, input_data_string(*data).value_or({}));
+        Editing::replace_word_after_typing(node->document(), target, typed_code_point);
+        return true;
     case Edit::Delete:
         target.handle_delete(input_type_string);
-        return true;
-    case Edit::ReplaceWordAfterTyping:
-        Editing::replace_word_after_typing(node->document(), target, typed_code_point);
         return true;
     case Edit::DeletionTargetRange: {
         auto deletion_range = target.deletion_target_range(input_type_string);

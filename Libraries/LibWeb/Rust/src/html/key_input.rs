@@ -214,9 +214,14 @@ impl KeyInputState {
 
 /// A key event that a hook fires at a node.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KeyEventDescription {
     name: KeyEventName,
     repeat: bool,
+    /// Whether a keypress event follows a keydown event that is not canceled, without anything else in between: where
+    /// the focused navigable stays the same, and the keypress goes to a focused area of the active document that is
+    /// no navigable container, or to its body or root. Only a key that neither activates nor opens anything sets it.
+    then_keypress: bool,
     /// Whether the event gets `key_code` as its keyCode, which an input method's keydown has.
     has_key_code: bool,
     key: u32,
@@ -224,6 +229,20 @@ pub struct KeyEventDescription {
     code_point: u32,
     key_code: u32,
     physical_key: u32,
+}
+
+/// What a hook that fires a key event answers.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeyEventOutcome {
+    /// The event was not canceled, and no keypress followed it.
+    NotCanceled,
+    /// The event was canceled.
+    Canceled,
+    /// The keydown event was not canceled, and the keypress event that followed it was not either.
+    KeypressNotCanceled,
+    /// The keydown event was not canceled, and the keypress event that followed it was.
+    KeypressCanceled,
 }
 
 /// The data of an input event, a textInput event or an edit: the string whose raw word is `string`, if that is not
@@ -303,18 +322,47 @@ pub struct BeforeInputEventDescription {
     target_range: TargetRange,
 }
 
+/// The events of text that the user types or a line break, and the edit that follows them, as a hook fires and makes
+/// them: a beforeinput event, then, unless it is canceled, a textInput event at the focused area of the active
+/// document, if any, and then, unless that is canceled, the edit.
+#[repr(C)]
+pub struct InputEventSequence {
+    beforeinput: BeforeInputEventDescription,
+    text_input_data: InputData,
+    edit_target: NodeRef,
+    edit_target_kind: InputEventsTargetKind,
+    /// Insert, or ReturnKey.
+    edit: InputEventsTargetEdit,
+    edit_data: InputData,
+    typed_code_point: u32,
+}
+
+/// What the hook of an InputEventSequence answers.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputEventSequenceOutcome {
+    /// The beforeinput event was canceled.
+    BeforeInputCanceled,
+    /// The textInput event was canceled.
+    TextInputCanceled,
+    /// The focused area is a navigable container with a content navigable, at whose document the steps fire the
+    /// textInput event themselves, and make the edit after it.
+    TextInputLeftToTheSteps,
+    /// The edit was made.
+    Edited,
+}
+
 /// An edit that the InputEventsTarget of a document makes.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InputEventsTargetEdit {
     /// Inserts the data, and then runs Editing::replace_word_after_typing() for the typed code point if it is not zero.
     Insert,
-    /// Runs handle_return_key(), and answers whether it handled the key.
+    /// Runs handle_return_key(), inserts the data where that did not handle the key, and then runs
+    /// Editing::replace_word_after_typing() for the typed code point.
     ReturnKey,
     /// Runs handle_delete().
     Delete,
-    /// Runs Editing::replace_word_after_typing() for the typed code point.
-    ReplaceWordAfterTyping,
     /// Answers whether the target has a deletion target range for the input type, and gives it.
     DeletionTargetRange,
     /// Gives the target's mouse selection scope as the start of the range, if it has one.
@@ -767,28 +815,62 @@ impl KeyInput<'_, '_> {
     }
 
     fn fire_keyboard_event(&mut self, handler: EventHandlerRef, event: &KeyEventDescription) -> EventResult {
+        self.fire_keyboard_events(handler, event).0
+    }
+
+    /// Fires the key event, and where it asks for one, the keypress event that follows it. Answers what each of them
+    /// answers, of which the keypress event gives none where the hook left it to the steps.
+    fn fire_keyboard_events(
+        &mut self,
+        handler: EventHandlerRef,
+        event: &KeyEventDescription,
+    ) -> (EventResult, Option<EventResult>) {
         let state = key_input_state_of(self, handler);
         let Some(document) = state.active_document() else {
-            return EventResult::Dropped;
+            return (EventResult::Dropped, None);
         };
         if !state.fully_active {
-            return EventResult::Dropped;
+            return (EventResult::Dropped, None);
         }
 
         let target = match state.focused_area() {
             Some(focused_area) => {
                 match self.content_navigable_of(focused_area) {
                     // FIXME: Route keyboard input to a navigable hosted by another process.
-                    Some(Err(())) => return EventResult::Dropped,
-                    Some(Ok(content_handler)) => return self.fire_keyboard_event(content_handler, event),
+                    Some(Err(())) => return (EventResult::Dropped, None),
+                    Some(Ok(content_handler)) => {
+                        // NB: The keypress event of a key in another navigable goes there on its own.
+                        let event = KeyEventDescription {
+                            then_keypress: false,
+                            ..*event
+                        };
+                        return (self.fire_keyboard_event(content_handler, &event), None);
+                    }
                     None => focused_area,
                 }
             }
             None => body_or_root(document),
         };
 
-        let not_cancelled = hooks::fire_key_event(self.main_thread, target, event, self.handler, &mut self.state);
-        self.handle_keyboard_activation(handler, event, target, !not_cancelled)
+        // NB: The hook fires the keypress event for the event handler of the steps alone, whose state it has.
+        let event = KeyEventDescription {
+            then_keypress: event.then_keypress && handler == self.handler,
+            ..*event
+        };
+        let outcome = hooks::fire_key_event(self.main_thread, target, &event, self.handler, &mut self.state);
+        let result = self.handle_keyboard_activation(handler, &event, target, outcome == KeyEventOutcome::Canceled);
+        let keypress_result = match outcome {
+            KeyEventOutcome::NotCanceled | KeyEventOutcome::Canceled => None,
+            KeyEventOutcome::KeypressNotCanceled | KeyEventOutcome::KeypressCanceled => {
+                // NB: The keypress event of a key that sets then_keypress activates nothing.
+                Some(if outcome == KeyEventOutcome::KeypressCanceled {
+                    EventResult::Cancelled
+                } else {
+                    EventResult::Accepted
+                })
+            }
+        };
+        (result, keypress_result)
     }
 
     // https://w3c.github.io/uievents/#event-type-textInput
@@ -868,6 +950,95 @@ impl KeyInput<'_, '_> {
         TargetRange::new(start, end)
     }
 
+    fn beforeinput_event(
+        &mut self,
+        document: NodeRef,
+        state: &KeyInputState,
+        input_type: InputType,
+        data: InputData,
+        deletion_range: Option<TargetRange>,
+    ) -> BeforeInputEventDescription {
+        let mut target_range = self.target_range_for_input_event(document, input_type);
+        if let Some(deletion_range) = deletion_range {
+            target_range = TargetRange::none();
+            if !state.focused_area().is_some_and(is_text_control) {
+                target_range = deletion_range;
+            }
+        }
+
+        let data = if data.has_code_point && is_unicode_control(data.code_point) {
+            InputData::none()
+        } else {
+            data
+        };
+
+        BeforeInputEventDescription {
+            input_type,
+            data,
+            target_range,
+        }
+    }
+
+    /// Fires a beforeinput event of the input type with the data, then a textInput event with its own data, and then
+    /// makes the edit with the target, as long as neither event is canceled.
+    /// NB: Where the events go to the active document of the steps' own event handler, one hook fires them both and
+    ///     makes the edit.
+    fn fire_input_events_and_edit(
+        &mut self,
+        target: InputEventsTarget,
+        input_type: InputType,
+        data: InputData,
+        text_input_data: InputData,
+        edit: InputEventsTargetEdit,
+        typed_code_point: u32,
+    ) -> EventResult {
+        let state = self.state;
+        let beforeinput_target = match state.active_document() {
+            Some(document) if state.fully_active => match state.focused_area() {
+                Some(focused_area) => match self.content_navigable_of(focused_area) {
+                    None => Some((document, focused_area)),
+                    Some(_) => None,
+                },
+                None => Some((document, body_or_root(document))),
+            },
+            _ => None,
+        };
+
+        let Some((document, beforeinput_target)) = beforeinput_target else {
+            fire!(self.fire_beforeinput_event(self.handler, input_type, data, None));
+            fire!(self.fire_text_input_event(self.handler, text_input_data));
+            target.edit(self.main_thread, edit, input_type, data, typed_code_point);
+            return EventResult::Handled;
+        };
+
+        let sequence = InputEventSequence {
+            beforeinput: self.beforeinput_event(document, &state, input_type, data, None),
+            text_input_data,
+            edit_target: target.node,
+            edit_target_kind: target.kind,
+            edit,
+            edit_data: data,
+            typed_code_point,
+        };
+        match hooks::fire_input_event_sequence(
+            self.main_thread,
+            beforeinput_target,
+            &sequence,
+            self.handler,
+            &mut self.state,
+        ) {
+            InputEventSequenceOutcome::BeforeInputCanceled | InputEventSequenceOutcome::TextInputCanceled => {
+                EventResult::Cancelled
+            }
+            InputEventSequenceOutcome::TextInputLeftToTheSteps => {
+                fire!(self.fire_text_input_event(self.handler, text_input_data));
+                target.edit(self.main_thread, edit, input_type, data, typed_code_point);
+                EventResult::Handled
+            }
+            InputEventSequenceOutcome::Edited => EventResult::Handled,
+        }
+    }
+
     fn fire_beforeinput_event(
         &mut self,
         handler: EventHandlerRef,
@@ -883,19 +1054,8 @@ impl KeyInput<'_, '_> {
             return EventResult::Dropped;
         }
 
-        let mut target_range = self.target_range_for_input_event(document, input_type);
-        if let Some(deletion_range) = deletion_range {
-            target_range = TargetRange::none();
-            if !state.focused_area().is_some_and(is_text_control) {
-                target_range = deletion_range;
-            }
-        }
-
-        let data = if data.has_code_point && is_unicode_control(data.code_point) {
-            InputData::none()
-        } else {
-            data
-        };
+        let event = self.beforeinput_event(document, &state, input_type, data, deletion_range);
+        let data = event.data;
 
         let target = match state.focused_area() {
             Some(focused_area) => match self.content_navigable_of(focused_area) {
@@ -909,11 +1069,6 @@ impl KeyInput<'_, '_> {
             None => body_or_root(document),
         };
 
-        let event = BeforeInputEventDescription {
-            input_type,
-            data,
-            target_range,
-        };
         if hooks::fire_beforeinput_event(self.main_thread, target, &event, self.handler, &mut self.state) {
             EventResult::Accepted
         } else {
@@ -1045,6 +1200,7 @@ impl KeyInput<'_, '_> {
         KeyEventDescription {
             name,
             repeat: input.repeat,
+            then_keypress: false,
             has_key_code: key_code.is_some(),
             key: input.key,
             modifiers: input.modifiers,
@@ -1052,6 +1208,52 @@ impl KeyInput<'_, '_> {
             key_code: key_code.unwrap_or(0),
             physical_key: input.physical_key,
         }
+    }
+
+    /// The steps between a keydown event that is not canceled and its keypress event, where the hook that fired the
+    /// keydown event did not fire the keypress event: answers what the key gives where they end it.
+    fn handle_keydown_before_keypress(
+        &mut self,
+        input: &KeyDown,
+        document_before_keydown: NodeRef,
+        focused_navigable_before_keydown: usize,
+    ) -> Option<EventResult> {
+        // INTEROP: When keydown moves focus to another navigable, the key fires no keypress and has no default action.
+        if self.state.focused_navigable != focused_navigable_before_keydown {
+            return Some(EventResult::Handled);
+        }
+
+        if is_key(input.key, KeyCode::Key_Menu) {
+            if !input.repeat && self.state.is_active_and_fully_active(document_before_keydown) {
+                event_handler_step(
+                    self.main_thread,
+                    self.handler,
+                    EventHandlerStep::ShowKeyboardContextMenu,
+                    Some(document_before_keydown),
+                    0,
+                    input.modifiers,
+                );
+            }
+            return Some(EventResult::Handled);
+        }
+
+        // INTEROP: Space opens the picker of a date or time input on keydown, so it fires no keypress.
+        // NB: The C++ code this replaces read the focused area of the active document without checking for one.
+        if is_key(input.key, KeyCode::Key_Space)
+            && input.modifiers & (MOD_CTRL | MOD_ALT | MOD_SUPER) == 0
+            && let Some(input_element) = is_input(self.state.focused_area())
+            && has_date_picker(input_element)
+            && input_state::is_mutable(
+                self.main_thread,
+                input_element,
+                input_state::facts(input_state::type_state(input_element)),
+            )
+        {
+            hooks::show_the_picker_if_applicable(self.main_thread, input_element);
+            return Some(EventResult::Handled);
+        }
+
+        None
     }
 
     fn handle_keydown(&mut self, input: &KeyDown, editing_commands: &[TextEditingCommand]) -> EventResult {
@@ -1153,8 +1355,26 @@ impl KeyInput<'_, '_> {
         let document_before_keydown = document;
         let focused_area_before_keydown = self.state.focused_area();
         let focused_navigable_before_keydown = self.state.focused_navigable;
-        let event = self.key_event(KeyEventName::Keydown, input, None);
-        let mut dispatch_result = self.fire_keyboard_event(self.handler, &event);
+        // https://w3c.github.io/uievents/#event-type-keypress
+        // If supported by a user agent, this event MUST be dispatched when a key is pressed down, if and only if that key
+        // normally produces a character value.
+        // AD-HOC: The spec's character values cover only letters, numbers, punctuation and symbols. We fire keypress for
+        //         any key that produces a non-control character in the BMP, matching other engines.
+        // AD-HOC: For web compat and for interop with other engines, we make an exception here for the Enter key. See:
+        //         https://github.com/w3c/uievents/issues/183#issuecomment-448091687 and
+        //         https://github.com/w3c/uievents/issues/266#issuecomment-1887917756
+        let fires_keypress = (produces_keypress(code_point)
+            && !should_ignore_keydown_event(code_point, modifiers, input.should_insert_text))
+            || is_enter_key_or_interoperable_enter_key_combo(key, modifiers);
+
+        let mut event = self.key_event(KeyEventName::Keydown, input, None);
+        // NB: The hook that fires the keydown event fires the keypress event right after it where nothing below stands
+        //     between them, which leaves out the keys that activate or open something.
+        event.then_keypress = fires_keypress
+            && !is_key(key, KeyCode::Key_Return)
+            && !is_key(key, KeyCode::Key_Space)
+            && !is_key(key, KeyCode::Key_Menu);
+        let (mut dispatch_result, keypress_result) = self.fire_keyboard_events(self.handler, &event);
         if dispatch_result != EventResult::Accepted {
             // A page that handles Tab or Escape itself gets the key, and the writing suggestion is dropped.
             if (is_key(key, KeyCode::Key_Tab) || is_key(key, KeyCode::Key_Escape))
@@ -1166,53 +1386,15 @@ impl KeyInput<'_, '_> {
             return dispatch_result;
         }
 
-        // INTEROP: When keydown moves focus to another navigable, the key fires no keypress and has no default action.
-        if self.state.focused_navigable != focused_navigable_before_keydown {
-            return EventResult::Handled;
-        }
-
-        if is_key(key, KeyCode::Key_Menu) {
-            if !input.repeat && self.state.is_active_and_fully_active(document_before_keydown) {
-                event_handler_step(
-                    self.main_thread,
-                    self.handler,
-                    EventHandlerStep::ShowKeyboardContextMenu,
-                    Some(document_before_keydown),
-                    0,
-                    modifiers,
-                );
+        if let Some(keypress_result) = keypress_result {
+            if keypress_result != EventResult::Accepted {
+                return keypress_result;
             }
-            return EventResult::Handled;
-        }
-
-        // INTEROP: Space opens the picker of a date or time input on keydown, so it fires no keypress.
-        // NB: The C++ code this replaces read the focused area of the active document without checking for one.
-        if is_key(key, KeyCode::Key_Space)
-            && modifiers & (MOD_CTRL | MOD_ALT | MOD_SUPER) == 0
-            && let Some(input_element) = is_input(self.state.focused_area())
-            && has_date_picker(input_element)
-            && input_state::is_mutable(
-                self.main_thread,
-                input_element,
-                input_state::facts(input_state::type_state(input_element)),
-            )
+        } else if let Some(result) =
+            self.handle_keydown_before_keypress(input, document_before_keydown, focused_navigable_before_keydown)
         {
-            hooks::show_the_picker_if_applicable(self.main_thread, input_element);
-            return EventResult::Handled;
-        }
-
-        // https://w3c.github.io/uievents/#event-type-keypress
-        // If supported by a user agent, this event MUST be dispatched when a key is pressed down, if and only if that key
-        // normally produces a character value.
-        // AD-HOC: The spec's character values cover only letters, numbers, punctuation and symbols. We fire keypress for
-        //         any key that produces a non-control character in the BMP, matching other engines.
-        // AD-HOC: For web compat and for interop with other engines, we make an exception here for the Enter key. See:
-        //         https://github.com/w3c/uievents/issues/183#issuecomment-448091687 and
-        //         https://github.com/w3c/uievents/issues/266#issuecomment-1887917756
-        if (produces_keypress(code_point)
-            && !should_ignore_keydown_event(code_point, modifiers, input.should_insert_text))
-            || is_enter_key_or_interoperable_enter_key_combo(key, modifiers)
-        {
+            return result;
+        } else if fires_keypress {
             let event = self.key_event(KeyEventName::Keypress, input, None);
             dispatch_result = self.fire_keyboard_event(self.handler, &event);
             if dispatch_result != EventResult::Accepted {
@@ -1647,50 +1829,26 @@ impl KeyInput<'_, '_> {
                 input_type = InputType::InsertLineBreak;
             }
 
-            fire!(self.fire_beforeinput_event(self.handler, input_type, InputData::code_point(code_point), None));
-            fire!(self.fire_text_input_event(self.handler, InputData::code_point(u32::from(b'\n'))));
-            if !target.edit(
-                self.main_thread,
-                InputEventsTargetEdit::ReturnKey,
+            return self.fire_input_events_and_edit(
+                target,
                 input_type,
-                InputData::none(),
-                0,
-            ) {
-                target.insert(
-                    self.main_thread,
-                    input_type,
-                    InputData::code_point(code_point),
-                    u32::from(b'\n'),
-                );
-            } else {
-                target.edit(
-                    self.main_thread,
-                    InputEventsTargetEdit::ReplaceWordAfterTyping,
-                    input_type,
-                    InputData::none(),
-                    u32::from(b'\n'),
-                );
-            }
-
-            return EventResult::Handled;
+                InputData::code_point(code_point),
+                InputData::code_point(u32::from(b'\n')),
+                InputEventsTargetEdit::ReturnKey,
+                u32::from(b'\n'),
+            );
         }
 
         // FIXME: Text editing shortcut keys (copy/paste etc.) should be handled here.
         if !should_ignore_keydown_event(code_point, modifiers, input.should_insert_text) {
-            fire!(self.fire_beforeinput_event(
-                self.handler,
+            return self.fire_input_events_and_edit(
+                target,
                 InputType::InsertText,
                 InputData::code_point(code_point),
-                None
-            ));
-            fire!(self.fire_text_input_event(self.handler, InputData::code_point(code_point)));
-            target.insert(
-                self.main_thread,
-                InputType::InsertText,
                 InputData::code_point(code_point),
+                InputEventsTargetEdit::Insert,
                 code_point,
             );
-            return EventResult::Handled;
         }
 
         self.scroll_for_key(document, key, modifiers)
@@ -1833,6 +1991,7 @@ pub unsafe extern "C" fn rust_html_handle_keyup(
     let event = KeyEventDescription {
         name: KeyEventName::Keyup,
         repeat: false,
+        then_keypress: false,
         has_key_code: false,
         key,
         modifiers,
