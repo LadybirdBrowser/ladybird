@@ -400,8 +400,34 @@ void request_did_finish(RefPtr<BrowsingSession> const& session, ExtensionWebRequ
     notify(request.redirect_url.has_value() ? "onBeforeRedirect"sv : "onCompleted"sv, request);
 }
 
+// NB: The listeners of a document that went away are also forgotten as an event finds its recipients, but the events
+//     that RequestServer asks about, and the URLs that no memory cache serves, are those of listeners that still exist.
+void documents_may_have_gone_away()
+{
+    // NB: With no listeners there is nothing to forget.
+    if (s_listened_events == ObservedEvents {})
+        return;
+    static bool s_is_scheduled = false;
+    if (exchange(s_is_scheduled, true))
+        return;
+    Core::deferred_invoke([] {
+        s_is_scheduled = false;
+        for (auto const& extension : Application::extension_registry().extensions()) {
+            if (!extension->uses_web_requests())
+                continue;
+            Vector<Web::HTML::CrossProcessId> documents;
+            // NB: A document adds its listeners as its scripts run, which they may before the Hub commits it.
+            WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId document_id) { documents.append(document_id); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+            extension->retain_web_request_documents(documents);
+        }
+        listeners_may_have_changed();
+    });
+}
+
 void page_did_close(WebContentPage& page)
 {
+    documents_may_have_gone_away();
+
     Vector<u64> decided_tokens;
     for (auto& [token, pending] : pending_events()) {
         pending->awaited_documents.remove_all_matching([&](auto const&, auto const& awaited) { return awaited.page == &page; });
