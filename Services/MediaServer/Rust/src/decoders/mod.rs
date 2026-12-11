@@ -5,6 +5,7 @@
  */
 
 pub mod alpha_video_decoders;
+pub mod audio_discard_intervals;
 pub mod decoder_registrations;
 pub mod ffi;
 pub mod ffmpeg;

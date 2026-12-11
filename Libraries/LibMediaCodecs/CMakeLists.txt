@@ -57,7 +57,6 @@ set(SOURCES
 if (LINUX)
     list(APPEND SOURCES
         FFmpeg/SystemFFmpeg.cpp
-        FFmpeg/SystemFFmpegDecoders.cpp
     )
 endif()
 

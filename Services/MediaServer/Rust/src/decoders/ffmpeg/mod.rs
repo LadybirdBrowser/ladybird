@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+pub mod ffmpeg_audio_decoder;
 pub mod ffmpeg_decoder_shim;
 pub mod ffmpeg_helpers;
 pub mod ffmpeg_video_decoder;
