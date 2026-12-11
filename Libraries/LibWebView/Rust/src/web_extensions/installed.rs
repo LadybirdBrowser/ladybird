@@ -75,15 +75,34 @@ impl InstalledExtension {
         let Some(uuid) = uuid else {
             return Err(format!("the extension {id} has no valid UUID"));
         };
+        // NB: A field that is missing has its default, but one of the wrong type means the entry was changed by
+        //     something else, so the entry is skipped rather than read as something it does not say.
+        fn field<T>(
+            object: &Map<String, Value>,
+            id: &str,
+            key: &str,
+            convert: impl Fn(&Value) -> Option<T>,
+            default: T,
+        ) -> Result<T, String> {
+            match object.get(key) {
+                None => Ok(default),
+                Some(value) => {
+                    convert(value).ok_or_else(|| format!("the extension {id} has a {key} that is not valid"))
+                }
+            }
+        }
+        let text = |value: &Value| value.as_str().map(str::to_owned);
+        let name = field(object, &id, "name", text, id.clone())?;
+        let version = field(object, &id, "version", text, String::new())?;
         Ok(Self {
-            name: sanitize_ui_text(&string("name").unwrap_or_else(|| id.clone()), MAX_NAME_LENGTH),
-            version: sanitize_ui_text(&string("version").unwrap_or_default(), MAX_NAME_LENGTH),
+            name: sanitize_ui_text(&name, MAX_NAME_LENGTH),
+            version: sanitize_ui_text(&version, MAX_NAME_LENGTH),
+            enabled: field(object, &id, "enabled", Value::as_bool, true)?,
+            install_time: field(object, &id, "installTime", Value::as_u64, 0)?,
+            update_time: field(object, &id, "updateTime", Value::as_u64, 0)?,
+            removed: field(object, &id, "removed", Value::as_bool, false)?,
             id,
             uuid,
-            enabled: object.get("enabled").and_then(Value::as_bool).unwrap_or(true),
-            install_time: object.get("installTime").and_then(Value::as_u64).unwrap_or(0),
-            update_time: object.get("updateTime").and_then(Value::as_u64).unwrap_or(0),
-            removed: object.get("removed").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -244,7 +263,7 @@ impl InstalledExtensions {
     pub fn open(directory: Option<&Path>) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
         let entries = match directory {
-            Some(directory) => Self::read(directory, &mut warnings),
+            Some(directory) => Self::read(directory, &mut warnings, &mut Vec::new()),
             None => Ok(Vec::new()),
         };
         if let Err(error) = &entries {
@@ -284,7 +303,13 @@ impl InstalledExtensions {
         directory.join(LIST_FILE_NAME)
     }
 
-    fn read(directory: &Path, warnings: &mut Vec<String>) -> Result<Vec<InstalledExtension>, String> {
+    // Reads the list, and gives what it skips as it is in the file, for update() to write back unchanged, as the package,
+    // the UUID and the storage of an entry that is skipped are kept for it.
+    fn read(
+        directory: &Path,
+        warnings: &mut Vec<String>,
+        skipped: &mut Vec<Value>,
+    ) -> Result<Vec<InstalledExtension>, String> {
         let path = Self::list_path(directory);
         let text = match std::fs::read_to_string(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -309,9 +334,13 @@ impl InstalledExtensions {
                         "Skipped the installed extension {}, which is listed twice",
                         entry.id
                     ));
+                    skipped.push(value.clone());
                 }
                 Ok(entry) => entries.push(entry),
-                Err(error) => warnings.push(format!("Skipped an installed extension: {error}")),
+                Err(error) => {
+                    warnings.push(format!("Skipped an installed extension: {error}"));
+                    skipped.push(value.clone());
+                }
             }
         }
         Ok(entries)
@@ -362,12 +391,14 @@ impl InstalledExtensions {
         // NB: The lock is released when it is dropped, as when this returns.
         let _lock = profile_files::lock(&path.with_extension("json.lock"), MissingDirectory::Create)?;
         let mut warnings = Vec::new();
-        let entries = Self::read(&directory, &mut warnings)?;
+        let mut skipped = Vec::new();
+        let entries = Self::read(&directory, &mut warnings, &mut skipped)?;
         let mut changed_entries = entries.clone();
         let result = change(&mut changed_entries).and_then(|value| {
+            let values = changed_entries.iter().map(InstalledExtension::to_json).chain(skipped);
             let list = Value::Object(Map::from_iter([(
                 "extensions".to_owned(),
-                Value::Array(changed_entries.iter().map(InstalledExtension::to_json).collect()),
+                Value::Array(values.collect()),
             )]));
             let written = serde_json::to_string_pretty(&list)
                 .map_err(|error| error.to_string())
@@ -820,13 +851,19 @@ pub(crate) mod tests {
                     {{ "id": "../escape", "uuid": "{other}" }},
                     {{ "id": "no-uuid@example.com", "uuid": "../../file" }},
                     {{ "id": "good@example.com", "uuid": "{other}" }},
+                    {{ "id": "string@example.com", "uuid": "{third}", "enabled": "false" }},
+                    {{ "id": "removed@example.com", "uuid": "{fourth}", "removed": 1 }},
+                    {{ "id": "time@example.com", "uuid": "{fifth}", "installTime": -1 }},
                     7
                 ] }}"#,
-                other = generate_uuid()
+                other = generate_uuid(),
+                third = generate_uuid(),
+                fourth = generate_uuid(),
+                fifth = generate_uuid()
             ),
         );
         let (installed, warnings) = InstalledExtensions::open(Some(&profile.path));
-        assert_eq!(warnings.len(), 4);
+        assert_eq!(warnings.len(), 7);
         assert_eq!(installed.entries().len(), 1);
         let entry = &installed.entries()[0];
         assert_eq!(
@@ -838,6 +875,34 @@ pub(crate) mod tests {
             installed.package_path(entry).unwrap(),
             profile.path.join(PACKAGES_DIRECTORY_NAME).join(format!("{uuid}.xpi"))
         );
+    }
+
+    #[test]
+    fn entries_that_are_skipped_are_written_back_unchanged() {
+        let profile = TemporaryDirectory::new("installed");
+        let skipped = format!(
+            r#"{{ "id": "string@example.com", "uuid": "{}", "enabled": "false", "unknown": [1] }}"#,
+            generate_uuid()
+        );
+        profile.write(
+            LIST_FILE_NAME,
+            &format!(
+                r#"{{ "extensions": [ {skipped}, {{ "id": "good@example.com", "uuid": "{}" }} ] }}"#,
+                generate_uuid()
+            ),
+        );
+        let (mut installed, warnings) = InstalledExtensions::open(Some(&profile.path));
+        assert_eq!(warnings.len(), 1);
+        installed.set_enabled("good@example.com", false).unwrap();
+
+        let (reopened, warnings) = InstalledExtensions::open(Some(&profile.path));
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(reopened.entries().len(), 1);
+        assert!(!reopened.entries()[0].enabled);
+        let list: Value =
+            serde_json::from_str(&std::fs::read_to_string(profile.path.join(LIST_FILE_NAME)).unwrap()).unwrap();
+        let skipped: Value = serde_json::from_str(&skipped).unwrap();
+        assert!(list["extensions"].as_array().unwrap().contains(&skipped));
     }
 
     #[test]
