@@ -186,6 +186,9 @@ if (WIN32)
     else()
         message(FATAL_ERROR "Skia must be built with Direct3D support, which GPU painting and hardware video decoding on Windows need")
     endif()
+
+    # The Compositor loads the shader compiler of Direct3D 12 at runtime, so no binary links it.
+    find_package(directx-dxc CONFIG REQUIRED)
 else()
     set(HAS_DIRECTX OFF CACHE BOOL "" FORCE)
 endif()

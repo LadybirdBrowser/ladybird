@@ -35,6 +35,10 @@
       "platform": "linux | freebsd"
     },
     {
+      "name": "directx-dxc",
+      "platform": "windows"
+    },
+    {
       "name": "dirent",
       "platform": "windows"
     },
@@ -335,6 +339,10 @@
     {
       "name": "dbus",
       "version": "1.16.4#0"
+    },
+    {
+      "name": "directx-dxc",
+      "version": "2026-09-29#0"
     },
     {
       "name": "dirent",
