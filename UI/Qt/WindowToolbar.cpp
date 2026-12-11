@@ -1979,6 +1979,11 @@ void WindowToolbar::set_leading_room(int room)
     m_toolbar->layout()->activate();
 }
 
+void WindowToolbar::activate_layout()
+{
+    m_toolbar->layout()->activate();
+}
+
 void WindowToolbar::update_window_control_icons()
 {
     if (!m_minimize_window_button || !m_maximize_window_button || !m_close_window_button)

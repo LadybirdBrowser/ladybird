@@ -5190,6 +5190,9 @@ void TabWidget::place_toolbar_sidebar_buttons()
     auto is_vertical = m_tab_bar->tab_layout() != TabLayout::Horizontal;
     auto on_right = is_vertical && vertical_tabs_are_on_right();
 
+    // The toolbar's contents make room for the slot at once, or they keep its old room for a frame.
+    ScopeGuard activate_toolbar_layout = [&] { m_toolbar->activate_layout(); };
+
     auto& slot = m_toolbar->sidebar_slot();
     auto& trailing_slot = m_toolbar->trailing_sidebar_slot();
     if (!on_right || !m_vertical_tabs_expanded)
