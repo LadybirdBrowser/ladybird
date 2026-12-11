@@ -729,7 +729,8 @@ pub(crate) enum OwedImageResources {
     /// owns, and the box's style resources.
     GeneratedImage {
         generator: StyleNodeID,
-        pseudo_element: super::tree_builder::FfiPseudoElement,
+        /// The pseudo-element, as the row's generated_for numbers it: its CSS::PseudoElement plus one.
+        generated_for: u8,
         image: super::tree_builder::FfiGeneratedImage,
     },
 }

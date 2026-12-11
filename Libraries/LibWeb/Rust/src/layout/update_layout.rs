@@ -15,7 +15,7 @@ use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_lay
 use super::node_data::{NodeFlag, NodeSlotId};
 use super::node_facts;
 use super::partial_relayout::FfiPartialRelayoutHostFacts;
-use super::tree_builder::{FfiGeneratedImage, FfiPseudoElement, TreeBuildAnswer, TreeBuildJob};
+use super::tree_builder::{FfiGeneratedImage, TreeBuildAnswer, TreeBuildJob};
 use super::tree_mutation::{HostWorkDue, OwedHostWork};
 use super::{ArenaHandle, LayoutNodeArena};
 use crate::abort_on_panic;
@@ -214,16 +214,10 @@ pub struct FfiLayoutUpdateHostCallbacks {
     attach_style_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, bool, FfiStyleImageFacts),
     /// Gives a generated image box the provider of the image it shows, which the box owns, and
     /// attaches the box's style resources. The image is the `<image>` at the given index of the
-    /// pseudo-element's `content`, or the given marker's `list-style-image`.
-    attach_generated_image: extern "C" fn(
-        *mut c_void,
-        &BegunRead,
-        NodeSlotId,
-        u32,
-        FfiPseudoElement,
-        FfiGeneratedImage,
-        FfiStyleImageFacts,
-    ),
+    /// pseudo-element's `content`, or the given marker's `list-style-image`. The pseudo-element is numbered as a row's
+    /// generated_for numbers it.
+    attach_generated_image:
+        extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, u32, u8, FfiGeneratedImage, FfiStyleImageFacts),
     /// The node the StyleNodeID names where it is an image element with a usemap attribute, whose box takes the areas
     /// of the map it is associated with as it attaches its style resources, or null.
     image_with_usemap: extern "C" fn(*mut c_void, &BegunRead, u32) -> Option<&NodeCell>,
@@ -403,7 +397,7 @@ impl FfiLayoutUpdateHostCallbacks {
                 }
                 OwedImageResources::GeneratedImage {
                     generator,
-                    pseudo_element,
+                    generated_for,
                     image,
                 } => {
                     (self.attach_generated_image)(
@@ -411,7 +405,7 @@ impl FfiLayoutUpdateHostCallbacks {
                         read,
                         row,
                         generator.raw(),
-                        pseudo_element,
+                        generated_for,
                         image,
                         images,
                     );

@@ -16,6 +16,6 @@ namespace Web::Layout {
 // of its element's contents or of a pseudo-element's generated content. Each answers whether the box was handed a
 // provider whose image is already there, which the update laid the box out without.
 bool attach_owed_style_resources(Layout::BegunRead const&, DOM::Document&, Compositing::RustFFI::NodeSlotId, bool owns_content_replacement_image, RustFFI::FfiStyleImageFacts);
-bool attach_owed_generated_image(Layout::BegunRead const&, DOM::Document&, Compositing::RustFFI::NodeSlotId, u32 element_style_node, RustFFI::FfiPseudoElement, RustFFI::FfiGeneratedImage, RustFFI::FfiStyleImageFacts);
+bool attach_owed_generated_image(Layout::BegunRead const&, DOM::Document&, Compositing::RustFFI::NodeSlotId, u32 element_style_node, u8 generated_for, RustFFI::FfiGeneratedImage, RustFFI::FfiStyleImageFacts);
 
 }

@@ -1067,7 +1067,7 @@ fn create_generated_image(
         slot,
         OwedImageResources::GeneratedImage {
             generator,
-            pseudo_element,
+            generated_for: generated_for_of(pseudo_element),
             image,
         },
     );
