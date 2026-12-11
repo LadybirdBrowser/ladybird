@@ -12,6 +12,7 @@
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/Extension.h>
 
 namespace TestWeb {
 
@@ -44,6 +45,8 @@ public:
     ErrorOr<void> launch_test_fixtures();
     // Loads the WebExtensions in Tests/LibWeb/Extensions, with the UUIDs that the tests name in their URLs.
     ErrorOr<void> load_test_extensions();
+    // Waits until the background pages of the test extensions have loaded.
+    ErrorOr<void> wait_for_test_extensions();
     ErrorOr<void> create_service_worker_store();
 
     static constexpr u8 VERBOSITY_LEVEL_LOG_TEST_OUTPUT = 1;
@@ -72,6 +75,9 @@ public:
 
     u8 verbosity { 0 };
     bool quiet { false };
+
+private:
+    Vector<NonnullRefPtr<WebView::Extension>> m_test_extensions;
 };
 
 }

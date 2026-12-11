@@ -10,13 +10,17 @@
 #include <AK/LexicalPath.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/Environment.h>
+#include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
+#include <LibCore/Timer.h>
 #include <LibDatabase/Database.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGamepad/SDLGamepadSource.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/NotificationManager.h>
@@ -196,11 +200,37 @@ ErrorOr<void> Application::load_test_extensions()
             warnln("Unable to pin the UUID of the test extension {}: {}", test_extension.id, result.error());
             return Error::from_string_literal("Unable to pin the UUID of a test extension");
         }
-        if (auto result = load_extension(path); result.is_error()) {
-            warnln("Unable to load the test extension in {}: {}", path, result.error());
+        auto extension = load_extension(path);
+        if (extension.is_error()) {
+            warnln("Unable to load the test extension in {}: {}", path, extension.error());
             return Error::from_string_literal("Unable to load a test extension");
         }
+        m_test_extensions.append(extension.release_value());
     }
+
+    return {};
+}
+
+ErrorOr<void> Application::wait_for_test_extensions()
+{
+    // NB: The tests start once the background pages of the test extensions have loaded and added their listeners, so
+    //     that no test sends them a message before they can answer it. Nothing else bounds this wait, so it gets the
+    //     per-test timeout.
+    auto background_pages_loaded = [&] {
+        return all_of(m_test_extensions, [](auto const& extension) {
+            auto const* background_page = extension->background_page();
+            return !background_page || background_page->has_finished_loading();
+        });
+    };
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(per_test_timeout_in_seconds), [&] {
+        timed_out = true;
+    });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return background_pages_loaded() || timed_out; });
+    timer->stop();
+    if (!background_pages_loaded())
+        return Error::from_string_literal("Timed out waiting for the background pages of the test extensions to load");
     return {};
 }
 
