@@ -10,4 +10,6 @@ conditional request headers added: 200 written-to-cache, 304 not-cached
 canceled PUT: 200 written-to-cache, 200 read-from-cache, TypeError, 200 written-to-cache
 redirected: web-accessible from moz-extension: exposed.txt
 redirected to a private file: not redirected from http: headers-to-private
+redirected with too much: not redirected from http: headers-redirected-with-too-much
+first valid response headers: null
 redirected with credentials: target from http: target
