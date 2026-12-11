@@ -4,6 +4,7 @@ completed: 200
     onSendHeaders headers
     onResponseStarted 200 false
     onCompleted 200 text/plain
+    document of each event: true
 redirect: 200
     onSendHeaders headers
     onBeforeRedirect 302 to target
@@ -21,3 +22,22 @@ blocked: TypeError
 refused: TypeError
     onSendHeaders headers
     onErrorOccurred net::ERR_CONNECTION_FAILED
+aborted: AbortError
+    onSendHeaders headers
+    onErrorOccurred net::ERR_ABORTED
+held: AbortError
+    onErrorOccurred net::ERR_ABORTED
+manual: 0
+    onSendHeaders headers
+    onBeforeRedirect 302 to manualTarget
+    later request for the target: onSendHeaders headers
+    later request for the target: onResponseStarted 200 false
+    later request for the target: onCompleted 200 text/plain
+    another requestId for it: true
+frame:
+    onSendHeaders headers
+    onBeforeRedirect 302 to frameTarget
+    target: onSendHeaders headers
+    target: onResponseStarted 200 false
+    target: onCompleted 200 text/html
+    one requestId for both: true

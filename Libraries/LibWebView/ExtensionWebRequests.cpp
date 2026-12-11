@@ -7,17 +7,22 @@
 #include <AK/Array.h>
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Queue.h>
 #include <AK/QuickSort.h>
 #include <LibCore/Timer.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
+#include <LibWebView/WebWorkerClient.h>
+#include <LibWebView/WorkerAgentManager.h>
 
 namespace WebView::ExtensionWebRequests {
 
@@ -147,38 +152,87 @@ void listeners_may_have_changed()
         for (auto event_name : { "onBeforeRedirect"sv, "onCompleted"sv, "onErrorOccurred"sv })
             listened_events.finished |= extension->has_web_request_listeners(event_name);
     }
-    // NB: The Hub names a request as RequestServer first asks about it, and RequestServer gives the name to the request
-    //     that follows a redirect. So RequestServer asks about the start of a request for the listeners of its finish
-    //     too, so that a redirect and the finish of the request that follows it name the same request.
-    listened_events.before_request |= listened_events.finished;
+    // NB: The Hub names a request, and the requests that follow its redirects, as RequestServer asks about their start.
+    //     So RequestServer asks about the start of each request for the listeners of any event.
+    listened_events.before_request |= listened_events.before_send_headers || listened_events.headers_received || listened_events.finished;
     if (exchange(s_listened_events, listened_events) == listened_events)
         return;
     RequestServerManager::the().web_request_interception_changed();
 }
 
-// NB: The process of a page names the document that a request is for, and a compromised one could name a document of
-//     an extension, whose requests the other extensions do not see. Only a process that hosts the pages of the
-//     extension, or the Hub itself, names its documents.
-// FIXME: Check that the document of a web page is one that the process hosts. Until then a compromised process can say
-//        that its request is for another web page, which can hide the request from extensions that may not see that
-//        page. Site isolation keeps such requests to the sites of the process.
-// FIXME: Take the documents of extensions that the workers of their pages name.
-Optional<URL::URL> document_url_of_request(int client_id, Optional<URL::URL> document_url)
+static RefPtr<CanonicalDocument> hosted_document(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id)
 {
-    if (!document_url.has_value() || !URL::is_extension_scheme(document_url->scheme()))
-        return document_url;
-    if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id))
-        return document_url;
-    bool hosts_extension = false;
+    if (!page_id.has_value() || !document_namespace_id.has_value() || !document_local_id.has_value())
+        return {};
+    Web::HTML::CrossProcessId document_id { *document_namespace_id, *document_local_id };
+    RefPtr<CanonicalDocument> document;
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (!client.request_server_site_bindings().has_client(client_id))
             return IterationDecision::Continue;
-        auto extension = client.hosted_extension();
-        // NB: The URL comes from the process of the page, and may have no host.
-        hosts_extension = extension && document_url->host().has_value() && document_url->serialized_host() == extension->uuid();
+        if (auto* page = client.page(Web::PageId { *page_id }); page && page->is_open())
+            document = page->hosted_document_with_id(document_id);
         return IterationDecision::Break;
     });
-    if (!hosts_extension)
+    return document;
+}
+
+// The extension whose pages or workers the process of the RequestServer client runs, as the Hub placed them.
+static RefPtr<Extension> extension_of_process_of_client(int client_id)
+{
+    RefPtr<Extension> extension;
+    bool found = false;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.request_server_site_bindings().has_client(client_id))
+            return IterationDecision::Continue;
+        extension = client.hosted_extension();
+        found = true;
+        return IterationDecision::Break;
+    });
+    if (found)
+        return extension;
+    WorkerAgentManager::the().for_each_client([&](WebWorkerClient& client) {
+        if (!client.request_server_site_bindings().has_client(client_id))
+            return IterationDecision::Continue;
+        // NB: A worker of an extension's origin is the extension's, wherever it runs, and so is any other worker that
+        //     a process of the extension's pages runs, such as one of a data: URL.
+        if (auto const* inside_settings = client.inside_settings()) {
+            for (auto const& candidate : Application::extension_registry().extensions()) {
+                if (candidate->base_url().origin().is_same_origin(inside_settings->origin())) {
+                    extension = candidate;
+                    return IterationDecision::Break;
+                }
+            }
+        }
+        if (auto* host = client.host())
+            extension = host->hosted_extension();
+        return IterationDecision::Break;
+    });
+    return extension;
+}
+
+// NB: The Hub's own clients name the document that a request is for. A process of pages names it by the ID of a
+//     document that its page hosts, and by a URL, which the Hub takes only if it has the origin of that document: the
+//     URL may have changed since the document was created, but its origin did not.
+Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<URL::URL> document_url)
+{
+    if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id))
+        return document_url;
+    if (auto document = hosted_document(client_id, page_id, document_namespace_id, document_local_id)) {
+        if (document_url.has_value() && document_url->origin().is_same_origin(document->origin()))
+            return document_url;
+        return document->creation_url();
+    }
+    // NB: A request of a worker has no document that the Hub knows, nor has one of a document that went away. The
+    //     requests of a process of an extension are always its own business, whatever URL the process names, so they
+    //     are of a page of that extension.
+    if (auto extension = extension_of_process_of_client(client_id)) {
+        if (document_url.has_value() && document_url->origin().is_same_origin(extension->base_url().origin()))
+            return document_url;
+        return extension->base_url();
+    }
+    // NB: The URL that any other process names may only hide the request from extensions that may not see that URL, so
+    //     the Hub takes no URL of an extension from it.
+    if (!document_url.has_value() || URL::is_extension_scheme(document_url->scheme()))
         return {};
     return document_url;
 }
@@ -318,39 +372,84 @@ static Optional<URL::URL> redirect_url_of(ExtensionWebRequest const& request)
 // extensions name the request with in each of its events. The Hub gives the request that ID when it first sees it.
 // The events that listeners only see follow once the decision is known: a request that a listener cancels fails here, as
 // RequestServer does not report it, and the callback sends the others.
-static void dispatch_for_request_server(StringView event_name, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request, Function<void(ExtensionWebRequest&, Decision const&)> notify_after_decision = {})
+// The requests that RequestServer waits for the decision of the listeners on, by the ID of the decision, with the ID that
+// the Hub gave each, which RequestServer learns only with the decision, and whether each finished meanwhile.
+struct RequestAwaitingDecision {
+    u64 id { 0 };
+    bool has_finished { false };
+};
+static HashMap<u64, RequestAwaitingDecision>& requests_awaiting_decision()
+{
+    static NeverDestroyed<HashMap<u64, RequestAwaitingDecision>> requests;
+    return *requests;
+}
+
+static void dispatch_for_request_server(StringView event_name, u64 web_request_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request, Function<void(ExtensionWebRequest&, Decision const&)> notify_after_decision = {})
 {
     if (request.id == 0)
         request.id = Extension::allocate_event_token();
-    dispatch(event_name, request, [request, decide_request = move(decide_request), notify_after_decision = move(notify_after_decision)](Decision decision) mutable {
+    requests_awaiting_decision().set(web_request_id, { request.id, false });
+    dispatch(event_name, request, [web_request_id, request, decide_request = move(decide_request), notify_after_decision = move(notify_after_decision)](Decision decision) mutable {
         decision.extension_request_id = request.id;
-        if (decision.cancel)
-            did_cancel(request);
-        else if (notify_after_decision)
-            notify_after_decision(request, decision);
+        // NB: A request that failed or was stopped while the listeners decided had its last event already, so what they
+        //     decided leads to no other event.
+        auto awaiting = requests_awaiting_decision().take(web_request_id);
+        if (!awaiting.has_value() || !awaiting->has_finished) {
+            if (decision.cancel)
+                did_cancel(request);
+            else if (notify_after_decision)
+                notify_after_decision(request, decision);
+        }
         decide_request(move(decision));
     });
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRequest
-void will_start_request(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+// The ID that the Hub gave each request that may still redirect, by the random ID that its client gave it, which the
+// requests that follow its redirects have too, oldest first.
+static constexpr size_t max_request_chains = 4096;
+struct RequestChains {
+    HashMap<u64, u64> request_ids;
+    Queue<u64> chain_ids;
+};
+static RequestChains& request_chains()
+{
+    static NeverDestroyed<RequestChains> chains;
+    return *chains;
+}
+
+void will_start_request(RefPtr<BrowsingSession> const& session, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
 {
     if (!session || !observed_events(session->is_private()).before_request) {
         decide_request({});
         return;
     }
-    dispatch_for_request_server("onBeforeRequest"sv, move(request), move(decide_request));
+    // NB: A request that follows a redirect has the name of the request that redirected. The random ID comes from the
+    //     process that makes the request, so it only names its own requests to the Hub.
+    if (web_request_chain_id != 0) {
+        auto& chains = request_chains();
+        if (auto id = chains.request_ids.get(web_request_chain_id); id.has_value()) {
+            request.id = *id;
+        } else {
+            request.id = Extension::allocate_event_token();
+            if (chains.chain_ids.size() >= max_request_chains)
+                chains.request_ids.remove(chains.chain_ids.dequeue());
+            chains.request_ids.set(web_request_chain_id, request.id);
+            chains.chain_ids.enqueue(web_request_chain_id);
+        }
+    }
+    dispatch_for_request_server("onBeforeRequest"sv, web_request_id, move(request), move(decide_request));
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeSendHeaders
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onSendHeaders
-void will_send_headers(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+void will_send_headers(RefPtr<BrowsingSession> const& session, u64 web_request_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
 {
     if (!session || !observed_events(session->is_private()).before_send_headers) {
         decide_request({});
         return;
     }
-    dispatch_for_request_server("onBeforeSendHeaders"sv, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
+    dispatch_for_request_server("onBeforeSendHeaders"sv, web_request_id, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
         if (decision.headers.has_value())
             request.request_headers = *decision.headers;
         notify("onSendHeaders"sv, request);
@@ -360,13 +459,13 @@ void will_send_headers(RefPtr<BrowsingSession> const& session, ExtensionWebReque
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onHeadersReceived
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onAuthRequired
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onResponseStarted
-void headers_received(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+void headers_received(RefPtr<BrowsingSession> const& session, u64 web_request_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
 {
     if (!session || !observed_events(session->is_private()).headers_received) {
         decide_request({});
         return;
     }
-    dispatch_for_request_server("onHeadersReceived"sv, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
+    dispatch_for_request_server("onHeadersReceived"sv, web_request_id, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
         if (decision.redirect_url.has_value())
             return;
         if (decision.headers.has_value())
@@ -384,12 +483,22 @@ void headers_received(RefPtr<BrowsingSession> const& session, ExtensionWebReques
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRedirect
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onCompleted
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onErrorOccurred
-void request_did_finish(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Optional<Requests::NetworkError> network_error)
+void request_did_finish(RefPtr<BrowsingSession> const& session, ExtensionWebRequest request, Optional<Requests::NetworkError> network_error, WasStopped was_stopped, u64 awaited_web_request_id)
 {
+    if (auto awaiting = requests_awaiting_decision().get(awaited_web_request_id); awaited_web_request_id != 0 && awaiting.has_value()) {
+        awaiting->has_finished = true;
+        if (request.id == 0)
+            request.id = awaiting->id;
+    }
     if (!session || !observed_events(session->is_private()).finished)
         return;
     if (request.id == 0)
         request.id = Extension::allocate_event_token();
+    if (was_stopped == WasStopped::Yes) {
+        request.error = "net::ERR_ABORTED"sv;
+        notify("onErrorOccurred"sv, request);
+        return;
+    }
     if (network_error.has_value()) {
         request.error = error_name(*network_error);
         notify("onErrorOccurred"sv, request);

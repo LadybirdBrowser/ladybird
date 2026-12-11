@@ -851,6 +851,10 @@ impl Server {
             }
             Message::StopRequest(request) => {
                 let request = client.requests.borrow_mut().remove(&request.request_id);
+                // NB: A request that another client adopted goes on.
+                if let Some(request) = request.as_ref().filter(|request| Rc::strong_count(request) == 1) {
+                    request.borrow_mut().report_web_request_stopped();
+                }
                 if let Some(transfer_lease) = request.as_ref().and_then(|request| request.borrow().transfer_lease()) {
                     self.transfer_leases.borrow_mut().remove(&transfer_lease);
                 }
@@ -1257,6 +1261,10 @@ impl Server {
                 web_request: (!request.web_request_type.0.is_empty()).then_some(WebRequestHints {
                     resource_type: request.web_request_type.0,
                     document_url: request.web_request_document_url,
+                    document_id: request
+                        .web_request_document_namespace_id
+                        .zip(request.web_request_document_local_id),
+                    chain_id: request.web_request_chain_id,
                 }),
             },
         );
@@ -1372,6 +1380,12 @@ impl Server {
 
         // NB: Requests that other clients adopted still run in this client's multi handle, and keep the client alive.
         let requests = std::mem::take(&mut *client.requests.borrow_mut());
+        for request in requests.values() {
+            // NB: A request that another client adopted goes on.
+            if Rc::strong_count(request) == 1 {
+                request.borrow_mut().report_web_request_stopped();
+            }
+        }
         drop(requests);
         let revalidation_requests = std::mem::take(&mut *client.revalidation_requests.borrow_mut());
         drop(revalidation_requests);

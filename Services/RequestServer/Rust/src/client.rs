@@ -9,7 +9,7 @@
 use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -23,11 +23,11 @@ use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
 use crate::ipc_types::{
     HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_NetworkIsolationKey, RequestServer_SiteBinding,
-    URL_URL, request_client, request_server_control_client,
+    request_client, request_server_control_client,
 };
 use crate::request::{
-    FetchParameters, RedirectedWebRequest, Request, RequestRef, RequestType, WebRequestHints, addresses_to_connect_to,
-    build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default,
+    FetchParameters, Request, RequestRef, RequestType, addresses_to_connect_to, build_curl_resolve_list,
+    can_pin_host_in_curl_resolve_list, port_or_default,
 };
 use crate::server::{Server, Transfer};
 use crate::tls;
@@ -114,8 +114,6 @@ pub struct Client {
     pub requests: RefCell<HashMap<u64, RequestRef>>,
     /// Background revalidations of stored responses, which the client does not know about.
     pub revalidation_requests: RefCell<HashMap<u64, RequestRef>>,
-    /// The last requests that redirected, as the webRequest listeners of extensions saw them, oldest first.
-    redirected_web_requests: RefCell<VecDeque<RedirectedWebRequest>>,
     next_revalidation_request_id: Cell<u64>,
     pub pending_known_hsts_host_lookups: RefCell<HashSet<u64>>,
     /// Counts the requests that the client starts in one go, for the wire-activity logging.
@@ -149,36 +147,7 @@ impl Drop for Client {
     }
 }
 
-/// How many requests that redirected a client remembers, for the requests that follow the redirects.
-const MAX_REDIRECTED_WEB_REQUESTS: usize = 64;
-
 impl Client {
-    pub fn remember_redirected_web_request(&self, redirected: RedirectedWebRequest) {
-        let mut redirected_web_requests = self.redirected_web_requests.borrow_mut();
-        if redirected_web_requests.len() >= MAX_REDIRECTED_WEB_REQUESTS {
-            redirected_web_requests.pop_front();
-        }
-        redirected_web_requests.push_back(redirected);
-    }
-
-    /// The ID that the webRequest listeners of extensions named the request that redirected to the request with, or 0
-    /// if no such request redirected to it.
-    pub fn take_redirected_web_request_id(&self, url: &URL_URL, hints: &WebRequestHints) -> u64 {
-        let url = &url.serialized.0;
-        let url = url.split(|byte| *byte == b'#').next().unwrap_or(url);
-        let mut redirected_web_requests = self.redirected_web_requests.borrow_mut();
-        let Some(index) = redirected_web_requests.iter().position(|redirected| {
-            redirected.url.as_bytes() == url
-                && redirected.resource_type == hints.resource_type
-                && redirected.document_url == hints.document_url
-        }) else {
-            return 0;
-        };
-        redirected_web_requests
-            .remove(index)
-            .map_or(0, |redirected| redirected.extension_request_id)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: i32,
@@ -203,7 +172,6 @@ impl Client {
             this: this.clone(),
             requests: RefCell::default(),
             revalidation_requests: RefCell::default(),
-            redirected_web_requests: RefCell::default(),
             next_revalidation_request_id: Cell::new(0),
             pending_known_hsts_host_lookups: RefCell::default(),
             request_bursts: BurstCounter::default(),

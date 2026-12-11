@@ -80,6 +80,8 @@ public:
     // not see, and the URL of the document that the request is for, if any.
     StringView web_request_type() const { return m_web_request_type; }
     void set_web_request_type(StringView type) { m_web_request_type = type; }
+    u64 web_request_chain_id() const { return m_web_request_chain_id; }
+    void set_web_request_chain_id(u64 id) { m_web_request_chain_id = id; }
     Optional<URL::URL> const& web_request_document_url() const { return m_web_request_document_url; }
     void set_web_request_document_url(Optional<URL::URL> url) { m_web_request_document_url = move(url); }
 
@@ -121,6 +123,7 @@ private:
     Optional<URL::URL> m_source_url;
     StringView m_web_request_type;
     Optional<URL::URL> m_web_request_document_url;
+    u64 m_web_request_chain_id { 0 };
     Optional<URL::URL> m_top_level_creation_url;
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;

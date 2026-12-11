@@ -20,17 +20,17 @@ endpoint RequestServerControlClient
     retrieve_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context) =|
     look_up_known_hsts_host(int client_id, u64 lookup_id, String host) =|
     // A request that the webRequest listeners of extensions may see is about to start, and waits for decided_web_request().
-    // extension_request_id: what the UI process named the request that redirected to this one with, or 0.
-    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url) =|
+    // web_request_chain_id: the random ID that the client gave the request, which it keeps across its redirects, or 0.
+    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id) =|
     // A request that the webRequest listeners of extensions may see is about to go out with the headers, and waits for
     // decided_web_request(). extension_request_id: what the UI process named the request with, or 0 if it did not yet.
-    web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Vector<HTTP::Header> request_headers) =|
+    web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) =|
     // The headers of the response to a request that the webRequest listeners of extensions may see arrived, and the
     // response waits for decided_web_request(). extension_request_id: what the UI process named the request with, or 0.
-    web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, u32 status_code, Vector<HTTP::Header> response_headers) =|
+    web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers) =|
     // A request that the webRequest listeners of extensions may see finished, with the error that it failed with, if it
     // did. status_code: that of the response, or 0 if there was none. extension_request_id: as for the other events.
-    web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, u32 status_code, Vector<HTTP::Header> response_headers, Optional<Requests::NetworkError> network_error) =|
+    web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, Optional<Requests::NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id) =|
     store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy) =|
 
     // Details describe unnamed errors.
