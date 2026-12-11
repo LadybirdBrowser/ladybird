@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/NumericLimits.h>
 #include <AK/OwnPtr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Layout/Node.h>
