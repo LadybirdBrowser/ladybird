@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Draws a WebGL canvas, whose drawing buffer holds transparent white around translucent red, over a 2D canvas
+    // filled with rgb(26, 60, 90), and reads back the corner and the center of the 2D canvas.
+    function pixelsAfterDrawingWebGLCanvas(premultipliedAlpha) {
+        const source = document.createElement("canvas");
+        source.width = 16;
+        source.height = 16;
+        const gl = source.getContext("webgl", { alpha: true, premultipliedAlpha });
+        gl.clearColor(1, 1, 1, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(4, 4, 8, 8);
+        gl.clearColor(1, 0, 0, 0.5);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        const target = document.createElement("canvas");
+        target.width = 16;
+        target.height = 16;
+        const context = target.getContext("2d");
+        context.fillStyle = "rgb(26, 60, 90)";
+        context.fillRect(0, 0, 16, 16);
+        context.drawImage(source, 0, 0);
+
+        const corner = Array.from(context.getImageData(1, 1, 1, 1).data);
+        const center = Array.from(context.getImageData(8, 8, 1, 1).data);
+        return { corner, center };
+    }
+
+    function isNear(pixel, expected) {
+        return pixel.every((component, index) => Math.abs(component - expected[index]) <= 2);
+    }
+
+    test(() => {
+        const unpremultiplied = pixelsAfterDrawingWebGLCanvas(false);
+        println(`premultipliedAlpha false: corner ${unpremultiplied.corner.join(",")}`);
+        println(`premultipliedAlpha false: center is near 141,30,45,255: ${isNear(unpremultiplied.center, [141, 30, 45, 255])}`);
+
+        const premultiplied = pixelsAfterDrawingWebGLCanvas(true);
+        println(`premultipliedAlpha true: corner ${premultiplied.corner.join(",")}`);
+        println(`premultipliedAlpha true: center is near 255,30,45,255: ${isNear(premultiplied.center, [255, 30, 45, 255])}`);
+    });
+</script>
