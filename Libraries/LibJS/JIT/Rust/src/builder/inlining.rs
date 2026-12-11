@@ -1958,30 +1958,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(false);
         }
         let object = self.read(result)?;
-        let allocation = self.graph.unrefined(object);
-        let Op::AllocateObject {
-            shape: allocated_shape,
-            property_count,
-            reserve,
-        } = self.graph.node(allocation).op
-        else {
-            return Ok(false);
-        };
         let added_count = added_fields.iter().map(|(offset, _, _)| offset + 1).max().unwrap_or(0);
-        let reserve = reserve.max(added_count);
-        if self
-            .runtime
-            .object_allocation
-            .size_class_for(snapshot, reserve)
-            .is_none()
-        {
+        if !self.try_reserve_properties(object, added_count) {
             return Ok(false);
         }
-        self.graph.nodes[allocation.index()].op = Op::AllocateObject {
-            shape: allocated_shape,
-            property_count,
-            reserve,
-        };
 
         // NB: The shape check exits before `this` is bound, to the BindThisFromSuperCall in the interpreter.
         let object = self.check_shapes(

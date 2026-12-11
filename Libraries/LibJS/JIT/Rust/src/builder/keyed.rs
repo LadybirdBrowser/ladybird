@@ -402,6 +402,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if let Some((block, key)) = paths.named {
             self.block = block;
             let executable = self.function.index;
+            self.reserve_for_keyed_store(object, cache);
             let stored = self.emit(
                 Op::ProbeKeyedStore { executable, cache },
                 &[object, key, value],
