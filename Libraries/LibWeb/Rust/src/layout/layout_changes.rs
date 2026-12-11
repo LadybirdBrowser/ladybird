@@ -586,6 +586,21 @@ pub extern "C" fn render_state_record_partial_relayout_escape(host: &DocumentHos
     queue(host, LayoutChange::RecordPartialRelayoutEscape);
 }
 
+/// Marks the boxes laid out with position options for relayout where the host scrolled a box since the last layout
+/// update. A scroll leaves layout up to date until then, or until a geometry read, as hit testing and painting clamp
+/// scroll offsets after the layout they read.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_relayout_position_options_after_scroll(host: &DocumentHost) {
+    if !host.take_scrolled_since_layout_update()
+        || host
+            .known_arena_facts()
+            .is_some_and(|facts| !facts.may_have_position_options)
+    {
+        return;
+    }
+    queue(host, LayoutChange::RelayoutBoxesWithPositionOptions);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_record_last_successful_position_options(host: &DocumentHost) {
     // NB: A document that laid out no box with position options records nothing, which the host knows right after the
@@ -658,6 +673,7 @@ pub extern "C" fn render_state_set_element_scroll_offset(host: &DocumentHost, el
         return;
     };
     let offset = offset.into();
+    host.note_scrolled_since_layout_update();
     queue(host, LayoutChange::SetElementScrollOffset { element, offset });
 }
 
@@ -693,6 +709,7 @@ pub extern "C" fn render_state_set_pseudo_element_scroll_offset(
         generated_for,
         offset: offset.into(),
     };
+    host.note_scrolled_since_layout_update();
     queue(host, change);
 }
 

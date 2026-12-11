@@ -2780,6 +2780,13 @@ enum class LayoutForGeometryRead : u8 {
     NeedsUpdateAfterStyleUpdate,
 };
 
+// A geometry read that follows a scroll finds the position options that fit where the scroll put their anchors.
+void Document::relayout_position_options_after_scroll()
+{
+    if (auto* arena = layout_node_arena_if_created())
+        Layout::RustFFI::render_state_relayout_position_options_after_scroll(arena->host());
+}
+
 LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, Layout::BegunRead const& read)
 {
     // NB: The first steps are those of Document::update_layout_if_needed_for_node(), which a read that stops here
@@ -2787,6 +2794,7 @@ LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, La
     if (!element.is_connected())
         return LayoutForGeometryRead::UpToDate;
     flush_throttled_animation_style_update_for_node(element);
+    relayout_position_options_after_scroll();
     auto concerns = geometry_read_concerns(read);
     if (!concerns_stop_read(concerns, GeometryReadPath::TakeUpToDateLayout) || settle_geometry_read_by_deferring_pending_style(read, concerns))
         return LayoutForGeometryRead::UpToDate;
@@ -2961,6 +2969,8 @@ void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutRe
         flush_throttled_animation_style_update_for_node(node);
 
     auto const reads_layout_geometry = reason_reads_layout_geometry(reason);
+    if (reads_layout_geometry)
+        relayout_position_options_after_scroll();
 
     // Nothing is waiting anywhere, so committed layout already answers the read and the pipeline
     // would find no work to do. A geometry read also seals the before-change style that a later CSS

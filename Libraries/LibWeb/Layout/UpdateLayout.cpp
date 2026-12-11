@@ -181,6 +181,7 @@ bool Document::let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker)
         return false;
     Layout::ForcedReadScope read { *this };
     update_highlight_states_if_needed(read);
+    Layout::RustFFI::render_state_relayout_position_options_after_scroll(m_layout_node_arena->host());
     auto inputs = first_layout_round_inputs();
     if (!Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker))
         return false;
@@ -266,6 +267,7 @@ void Document::update_style_and_layout_once(Layout::BegunRead const& read, Updat
         style_computer().end_style_record_view_epoch();
     };
 
+    Layout::RustFFI::render_state_relayout_position_options_after_scroll(arena.host());
     Layout::RustFFI::FfiLayoutUpdateInputs inputs {
         .reason_is_inspect_devtools_layout_data = reason == UpdateLayoutReason::InspectDevToolsLayoutData,
         .is_template_contents_document = m_created_for_appropriate_template_contents,

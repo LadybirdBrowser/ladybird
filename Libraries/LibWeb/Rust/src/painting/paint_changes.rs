@@ -258,6 +258,7 @@ pub(crate) fn queue(host: &DocumentHost, change: PaintChange) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_set_viewport_scroll_offset(host: &DocumentHost, offset: FfiCssPixelPoint) {
+    host.note_scrolled_since_layout_update();
     queue(host, PaintChange::SetViewportScrollOffset(offset.into()));
 }
 
