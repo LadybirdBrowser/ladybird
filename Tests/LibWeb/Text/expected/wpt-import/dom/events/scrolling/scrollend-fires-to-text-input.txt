@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	scrolled input field should receive scrollend when setting scrollLeft.
+Pass	scrolled input field should receive scrollend with scrollBy({ behavior: 'smooth' }).
+Pass	scrolled input field should receive scrollend with scrollBy({ behavior: 'instant' }).
+Pass	scrolled input field should receive scrollend with scrollTo({ behavior: 'smooth' }).
+Pass	scrolled input field should receive scrollend with scrollTo({ behavior: 'instant' }).

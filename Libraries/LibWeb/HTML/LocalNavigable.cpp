@@ -3170,6 +3170,17 @@ static DOM::Element* element_for_async_scroll_node_stable_id(DOM::Document& docu
     return element;
 }
 
+// INTEROP: The text of a text field scrolls in a box inside the field's shadow tree, which authors cannot listen on and
+//          whose scroll events do not leave it. Other engines fire those events at the field instead.
+static DOM::Element& scroll_event_target_for_element(DOM::Element& element)
+{
+    auto* shadow_root = as_if<DOM::ShadowRoot>(element.root());
+    auto* input = shadow_root ? as_if<HTMLInputElement>(shadow_root->host()) : nullptr;
+    if (input && input->text_control_scroll_container().ptr() == &element)
+        return *input;
+    return element;
+}
+
 bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_node_id, CSSPixelPoint scroll_offset, Painting::CompositorScrollRequest compositor_scroll_request)
 {
     auto document = active_document();
@@ -3241,7 +3252,7 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
 
         // 3. If (element, "scroll") is already in doc’s pending scroll events, abort these steps.
         // 4. Append (element, "scroll") to doc’s pending scroll events.
-        document->append_pending_scroll_event({ *element, EventNames::scroll });
+        document->append_pending_scroll_event({ scroll_event_target_for_element(*element), EventNames::scroll });
         document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
         break;
     }
@@ -3573,7 +3584,10 @@ static GC::Ptr<DOM::EventTarget> scroll_event_target_for_async_scroll_node(DOM::
             return {};
         return document.visual_viewport()->event_target();
     }
-    return element_for_async_scroll_node_stable_id(document, stable_node_id);
+    auto* element = element_for_async_scroll_node_stable_id(document, stable_node_id);
+    if (!element)
+        return {};
+    return scroll_event_target_for_element(*element);
 }
 
 LocalNavigable::ScrollSequence* LocalNavigable::scroll_sequence_for(Web::AsyncScrollNodeStableID stable_node_id)
