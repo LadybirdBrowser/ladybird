@@ -5,7 +5,9 @@
 
 endpoint VideoDecoderClient
 {
-    decoder_created(u64 decoder_id, u32 hosted_decoder_index, String name) =|
+    // A decoder that restricts H.265 streams to their base layer is given frames whose video parameter sets declare that
+    // layer alone.
+    decoder_created(u64 decoder_id, u32 hosted_decoder_index, String name, bool restricts_to_base_layer) =|
     // Sent before the frames decoded under the new name, such as when a new format moves decoding to software.
     decoder_renamed(u64 decoder_id, String name) =|
     frame_decoded(u64 decoder_id, u32 generation, u64 frame_id, Media::VideoFrameMetadata metadata, Media::VideoFramePixels pixels) =|

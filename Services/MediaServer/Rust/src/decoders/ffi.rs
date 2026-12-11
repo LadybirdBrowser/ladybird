@@ -5,6 +5,7 @@
  */
 
 use crate::audio::audio_converter::AudioConverter;
+use crate::decoders::video_bitstream_analysis::VideoBitstreamAnalysis;
 use crate::rust_panic::abort_on_panic;
 use ak::error::{Error, ErrorOr};
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
@@ -24,6 +25,7 @@ use libmedia_rust::decoder_capabilities::{CodecQuery, DecoderCapabilities};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::gfx::{AlphaType, Size};
 use libmedia_rust::subsampling::Subsampling;
+use libmedia_rust::video_bitstream_metadata::{FfiBitstreamMetadata, VideoBitstreamMetadata};
 use libmedia_rust::video_decoder::{
     DecodeCompletedCallback, DecodeCompletion, DecodeIntent, StorageFreedCallback, VideoDecoder,
 };
@@ -66,6 +68,7 @@ pub struct FfiCodedFrame<'a> {
     codec_id: CodecID,
     flags: u8,
     has_new_codec_configuration: bool,
+    bitstream_metadata: FfiBitstreamMetadata,
 }
 
 #[repr(C)]
@@ -111,10 +114,11 @@ struct FfiVideoFramePoolSlot {
 const _: () = assert!(size_of::<ak::Span<'_, u8>>() == 16);
 const _: () = assert!(size_of::<DurationRepresentation>() == 16);
 const _: () = assert!(size_of::<FfiError>() == 24);
-const _: () = assert!(size_of::<FfiCodedFrame>() == 136);
+const _: () = assert!(size_of::<FfiCodedFrame>() == 192);
 const _: () = assert!(offset_of!(FfiCodedFrame, data) == 80);
 const _: () = assert!(offset_of!(FfiCodedFrame, maximum_scene_luminance) == 128);
 const _: () = assert!(offset_of!(FfiCodedFrame, has_new_codec_configuration) == 134);
+const _: () = assert!(offset_of!(FfiCodedFrame, bitstream_metadata) == 136);
 const _: () = assert!(size_of::<FfiVideoFrame>() == 136);
 const _: () = assert!(offset_of!(FfiVideoFrame, color_metadata) == 40);
 const _: () = assert!(offset_of!(FfiVideoFrame, bit_depth) == 96);
@@ -188,6 +192,7 @@ unsafe extern "C" {
     ) -> *mut CppDecoderError;
 
     fn ladybird_media_video_decoder_destroy(decoder: *mut CppVideoDecoder);
+    fn ladybird_media_video_decoder_restricts_to_base_layer(decoder: *const CppVideoDecoder) -> bool;
     fn ladybird_media_video_decoder_set_storage_freed_callback(
         decoder: *mut CppVideoDecoder,
         callback: FfiStorageFreedCallback,
@@ -400,6 +405,13 @@ pub fn coded_frame_to_ffi(coded_frame: &CodedFrame) -> FfiCodedFrame<'_> {
         codec_id: coded_frame.codec_id(),
         flags: coded_frame.flags().to_underlying(),
         has_new_codec_configuration: coded_frame.new_codec_configuration().is_some(),
+        bitstream_metadata: FfiBitstreamMetadata::from_bitstream_metadata(&VideoBitstreamMetadata::default()),
+    }
+}
+
+impl FfiCodedFrame<'_> {
+    pub fn set_bitstream_metadata(&mut self, metadata: &VideoBitstreamMetadata) {
+        self.bitstream_metadata = FfiBitstreamMetadata::from_bitstream_metadata(metadata);
     }
 }
 
@@ -528,6 +540,7 @@ fn name_from_ffi(give_name: impl FnOnce(*mut c_void, ReceiveBytes)) -> String {
 
 struct CppVideoDecoderHandle {
     decoder: NonNull<CppVideoDecoder>,
+    bitstream_analysis: VideoBitstreamAnalysis,
 }
 
 // SAFETY: A C++ decoder is not bound to a thread, and only its thread-safe methods are called without &mut self.
@@ -574,7 +587,10 @@ impl VideoDecoder for CppVideoDecoderHandle {
     }
 
     fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()> {
-        let ffi_frame = coded_frame_to_ffi(coded_frame);
+        let analyzed_frame = self.bitstream_analysis.analyze(coded_frame)?;
+        let frame_to_send = analyzed_frame.restricted_frame.as_ref().unwrap_or(coded_frame);
+        let mut ffi_frame = coded_frame_to_ffi(frame_to_send);
+        ffi_frame.set_bitstream_metadata(&analyzed_frame.bitstream_metadata);
         // SAFETY: The decoder is alive, and the coded frame outlives the call.
         decoder_result_from_ffi(unsafe {
             ladybird_media_video_decoder_receive_coded_data(self.decoder.as_ptr(), &raw const ffi_frame, intent)
@@ -608,6 +624,7 @@ impl VideoDecoder for CppVideoDecoderHandle {
     }
 
     fn flush(&mut self) {
+        self.bitstream_analysis.forget_stream();
         // SAFETY: The decoder is alive.
         unsafe { ladybird_media_video_decoder_flush(self.decoder.as_ptr()) };
     }
@@ -694,8 +711,21 @@ impl VideoDecoderRegistrationObject for CppVideoDecoderRegistration {
                 &raw mut decoder,
             )
         })?;
+        let decoder = NonNull::new(decoder).unwrap();
+        // SAFETY: The decoder is alive.
+        let restricts_to_base_layer = unsafe { ladybird_media_video_decoder_restricts_to_base_layer(decoder.as_ptr()) };
+        let bitstream_analysis =
+            match VideoBitstreamAnalysis::new(codec_id, codec_initialization_data, restricts_to_base_layer) {
+                Ok(bitstream_analysis) => bitstream_analysis,
+                Err(error) => {
+                    // SAFETY: Nothing else holds the decoder.
+                    unsafe { ladybird_media_video_decoder_destroy(decoder.as_ptr()) };
+                    return Err(error);
+                }
+            };
         Ok(Box::new(CppVideoDecoderHandle {
-            decoder: NonNull::new(decoder).unwrap(),
+            decoder,
+            bitstream_analysis,
         }))
     }
 }
