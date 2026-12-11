@@ -685,25 +685,41 @@ pub struct InstalledExtensionState {
     pub is_loaded: bool,
 }
 
-// The canonical path of a file, which is the path that its UUID is bound to, even if the file itself is missing.
+// The canonical path of a file, which is the path that its UUID is bound to, even if the file itself is missing, or
+// the directories it is in, below one that is there.
 fn canonical_path_of_file(path: &Path) -> Result<PathBuf, String> {
-    let error = || format!("Could not find {}", path.display());
-    let (Some(directory), Some(file_name)) = (path.parent(), path.file_name()) else {
-        return Err(error());
-    };
-    Ok(std::fs::canonicalize(directory).map_err(|_| error())?.join(file_name))
+    let mut missing_names = Vec::new();
+    let mut ancestor = path;
+    while let (Some(directory), Some(name)) = (ancestor.parent(), ancestor.file_name()) {
+        missing_names.push(name);
+        if let Ok(canonical_directory) = std::fs::canonicalize(directory) {
+            return Ok(missing_names
+                .into_iter()
+                .rev()
+                .fold(canonical_directory, |path, name| path.join(name)));
+        }
+        ancestor = directory;
+    }
+    Err(format!("Could not find {}", path.display()))
 }
 
+// Forgets the UUID of the ID and deletes the storage it had, but only for an ID that is bound to the directory, if one
+// is given.
 fn forget_with(
     uuids: &mut Result<ExtensionUuids, String>,
     storage_root: Option<&PathBuf>,
     id: &str,
+    bound_to: Option<&Path>,
 ) -> Result<bool, String> {
     let uuids = uuids.as_mut().map_err(|error| error.clone())?;
-    let forgotten = uuids.forget(id, |uuid| match storage_root {
+    let delete_storage = |uuid: &str| match storage_root {
         Some(root) => storage::delete_directory(&root.join(uuid)),
         None => Ok(()),
-    })?;
+    };
+    let forgotten = match bound_to {
+        Some(directory) => uuids.forget_if_bound_to(id, directory, delete_storage)?,
+        None => uuids.forget(id, delete_storage)?,
+    };
     Ok(forgotten.is_some())
 }
 
@@ -760,7 +776,7 @@ impl ExtensionRegistry {
         if self.loaded_ids.contains(id) {
             return Err(format!("The extension with the ID {id} is loaded"));
         }
-        forget_with(&mut self.uuids, self.storage_root.as_ref(), id)
+        forget_with(&mut self.uuids, self.storage_root.as_ref(), id, None)
     }
 
     /// The warnings about the list of installed extensions, which are given once.
@@ -984,16 +1000,22 @@ impl ExtensionRegistry {
     }
 
     // NB: The UUID and the storage of an ID that is loaded, as by an extension that is loaded for development with the
-    //     same ID, belong to that extension, so they are kept.
+    //     same ID, belong to that extension, so they are kept. So are those of an ID that is bound to another path than
+    //     the installed package, as when an extension that is developed took the ID after --forget-extension.
     fn remove_installed_now(&mut self, id: &str, marked_uuid: Option<&str>) -> Result<(), String> {
+        let package = self
+            .installed
+            .find(id)
+            .and_then(|extension| self.installed.package_path(extension))
+            .map(|path| canonical_path_of_file(&path));
         let uuids = &mut self.uuids;
         let storage_root = self.storage_root.as_ref();
         let is_loaded = self.loaded_ids.contains(id);
-        self.installed.remove(id, marked_uuid, || {
-            if is_loaded {
-                return Ok(());
-            }
-            forget_with(uuids, storage_root, id).map(|_| ())
+        // NB: A path that cannot be told fails the removal, which is tried again at the next start, rather than keep
+        //     the UUID and the storage for the next install of the ID.
+        self.installed.remove(id, marked_uuid, || match package {
+            Some(package) if !is_loaded => forget_with(uuids, storage_root, id, Some(&package?)).map(|_| ()),
+            _ => Ok(()),
         })
     }
 }
@@ -1987,6 +2009,60 @@ mod tests {
         assert!(!storage.exists());
         assert!(restarted.installed().is_empty());
         assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn removing_an_installed_extension_keeps_what_an_extension_developed_with_its_id_has() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        registry.load_installed(&id).unwrap();
+        registry.set_installed_enabled(&id, false).unwrap();
+
+        // The ID is forgotten and taken by an extension that is developed, which then stops.
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        restarted.forget(&id).unwrap();
+        let development = extension_directory(INSTALLED_V1);
+        let developed = restarted.load(&development.path).unwrap();
+        let storage = restarted.storage_directory(&developed.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        restarted.did_unload(&id);
+
+        assert_eq!(restarted.remove_installed(&id).unwrap(), InstalledChange::Done);
+        assert!(restarted.installed().is_empty());
+        assert!(storage.exists());
+        let uuids = restarted.uuids.as_ref().unwrap();
+        assert_eq!(uuids.lookup(&id, &developed.root).unwrap(), developed.uuid);
+    }
+
+    #[test]
+    fn removing_an_installed_extension_whose_packages_are_gone_forgets_its_data() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        let uuid = registry.load_installed(&id).unwrap().uuid;
+        registry.did_unload(&id);
+        let storage = registry.storage_directory(&uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        std::fs::remove_dir_all(profile.path.join("Extensions").join(installed::PACKAGES_DIRECTORY_NAME)).unwrap();
+
+        assert_eq!(registry.remove_installed(&id).unwrap(), InstalledChange::Done);
+        assert!(registry.installed().is_empty());
+        assert!(!storage.exists());
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        registry.answer_install(request, true, 2).unwrap();
+        assert_ne!(registry.load_installed(&id).unwrap().uuid, uuid);
     }
 
     #[test]
