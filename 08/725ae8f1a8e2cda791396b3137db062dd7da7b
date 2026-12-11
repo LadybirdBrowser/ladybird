@@ -1,0 +1,16 @@
+When a WebGL canvas is resized, Ladybird keeps the page’s framebuffer
+and renderbuffer bindings, and moves a binding of the old default
+framebuffer or renderbuffer to the new one. Chrome 158, Firefox 151, and
+WebKit 26.5 all do the same: A page renderbuffer that stays bound across
+a resize keeps its own size, and a clear right after the resize goes to
+the page’s own framebuffer.
+
+Blink’s DrawingBuffer::ResizeFramebufferInternal() runs under a
+ScopedStateRestorer, which calls the client’s DrawingBufferClient-
+RestoreFramebufferBinding() and DrawingBufferClientRestoreRenderbuffer-
+Binding(). WebKit’s GraphicsContextGLANGLE::reshape() binds its own
+framebuffer only while the page’s isn’t bound, and then binds
+m_state.boundDrawFBO and m_state.boundReadFBO again. And Gecko’s
+MozFramebuffer::Create(), which WebGLContext::EnsureDefaultFB() calls,
+binds the objects it makes under ScopedBindFramebuffer and ScopedBind-
+Renderbuffer, which put the page’s bindings back.
