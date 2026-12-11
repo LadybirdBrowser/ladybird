@@ -19,7 +19,6 @@ set(TEST_SOURCES
 
 if (APPLE)
     list(APPEND TEST_SOURCES
-        TestAudioToolboxDecode.cpp
         TestVideoToolboxDecode.cpp
     )
 endif()

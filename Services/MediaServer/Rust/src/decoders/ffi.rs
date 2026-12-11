@@ -42,7 +42,7 @@ use std::sync::{Arc, OnceLock};
 type ReceiveBytes = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);
 
 #[repr(C)]
-struct FfiError {
+pub(crate) struct FfiError {
     code: i32,
     string_literal: ak::Span<'static, u8>,
 }
@@ -328,7 +328,7 @@ fn decoder_result_from_ffi(error: *mut CppDecoderError) -> DecoderErrorOr<()> {
     ))
 }
 
-fn result_from_ffi(error: &FfiError) -> ErrorOr<()> {
+pub(crate) fn result_from_ffi(error: &FfiError) -> ErrorOr<()> {
     if error.code != 0 {
         return Err(Error::from_errno(error.code));
     }
