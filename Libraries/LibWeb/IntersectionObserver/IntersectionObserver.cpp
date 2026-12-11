@@ -14,8 +14,8 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
-#include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
+#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -339,7 +339,7 @@ CSSPixelRect apply_observer_scroll_margin(void const* context, CSSPixelRect clip
 }
 
 // https://www.w3.org/TR/intersection-observer/#compute-the-intersection
-static Optional<CSSPixelRect> compute_intersection(Layout::BegunRead const& read, DOM::Element& target, CSSPixelRect target_rect, ObserverView const& observer, Layout::Box const* root_layout_box, CSSPixelRect const& root_bounds, MonotonicTime visual_animation_sample_time)
+static Optional<CSSPixelRect> compute_intersection(Layout::BegunRead const& read, DOM::Element& target, CSSPixelRect target_rect, ObserverView const& observer, Layout::NodeWithStyle const* root_layout_box, CSSPixelRect const& root_bounds, MonotonicTime visual_animation_sample_time)
 {
     auto& document = target.document();
     CSSPixelRect rect;
@@ -379,11 +379,11 @@ bool web_intersection_observer_compute_geometry(ObserverView const* observer, Mo
     *root_bounds_out = to_observer_rect(root_bounds);
 
     // Pre-compute per-observer values to avoid repeated work in the per-target loop.
-    // An inline element root has a committed box but no Layout::Box. No containing block chain passes
+    // An inline element root has a committed box but no layout box. No containing block chain passes
     // through it, so it stops no walk.
-    Layout::Box const* root_layout_box = nullptr;
+    Layout::NodeWithStyle const* root_layout_box = nullptr;
     if (auto const* root_layout_node = root_node->layout_node(root_read); root_layout_node && Painting::has_committed_box(*root_layout_node))
-        root_layout_box = as_if<Layout::Box>(root_layout_node);
+        root_layout_box = root_layout_node->is_box() ? static_cast<Layout::NodeWithStyle const*>(root_layout_node) : nullptr;
     bool is_implicit_root = !observer->root;
     bool root_is_element = root_node->is_element();
 

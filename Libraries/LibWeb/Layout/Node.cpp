@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -91,14 +90,14 @@ RustFFI::DocumentHost* Node::document_host() const
     return m_arena->host();
 }
 
-Box const* Node::containing_block() const
+NodeWithStyle const* Node::containing_block() const
 {
-    return static_cast<Box const*>(containing_block_node_if_live());
+    return static_cast<NodeWithStyle const*>(containing_block_node_if_live());
 }
 
-Box* Node::containing_block()
+NodeWithStyle* Node::containing_block()
 {
-    return static_cast<Box*>(containing_block_node_if_live());
+    return static_cast<NodeWithStyle*>(containing_block_node_if_live());
 }
 
 bool NodeWithStyle::is_positioned() const

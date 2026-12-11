@@ -696,11 +696,11 @@ public:
 
     virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const override;
 
-    Layout::Box const* layout_node(Layout::BegunRead const& read) const;
-    Layout::Box* layout_node(Layout::BegunRead const& read);
+    Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;
+    Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
 
-    Layout::Box const* unsafe_layout_node(Layout::BegunRead const& read) const;
-    Layout::Box* unsafe_layout_node(Layout::BegunRead const& read);
+    Layout::NodeWithStyle const* unsafe_layout_node(Layout::BegunRead const& read) const;
+    Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
     bool has_committed_viewport_box() const;
 
     bool has_paint_state() const { return !!m_paint_state; }
