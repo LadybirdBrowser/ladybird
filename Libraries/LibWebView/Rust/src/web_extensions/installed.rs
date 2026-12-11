@@ -523,6 +523,11 @@ impl InstalledExtensions {
                 }
                 return Err(format!("Could not install the extension: {error}"));
             }
+            // NB: The list may only name the package once its new name is on the disk.
+            if let Err(error) = profile_files::sync_directory(&packages) {
+                put_back(&path, staged_package, previous_package.as_deref());
+                return Err(format!("Could not install the extension: {error}"));
+            }
             Ok((entry.clone(), path, previous_package))
         };
         // NB: This is done under the lock of the list too, so that no other process changes the packages meanwhile.
