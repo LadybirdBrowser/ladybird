@@ -165,17 +165,18 @@ static bool rust_painting_timing_enabled()
     return enabled;
 }
 
-static Layout::NodeWithStyle::ImageObserver const* layer_image_observer(Layout::NodeWithStyle const& layout_node, Layout::RustFFI::FfiLayerImageList list, u32 computed_index)
+static GC::Ptr<HTML::DecodedImageData> layer_image_data(Layout::NodeWithStyle const& layout_node, Layout::RustFFI::FfiLayerImageList list, u32 computed_index)
 {
+    using StyleImageList = Layout::NodeWithStyle::StyleImageList;
     switch (list) {
     case Layout::RustFFI::FfiLayerImageList::Background:
-        return layout_node.background_image_observer(computed_index);
+        return layout_node.style_image_data(StyleImageList::Background, computed_index);
     case Layout::RustFFI::FfiLayerImageList::Mask:
-        return layout_node.mask_image_observer(computed_index);
+        return layout_node.style_image_data(StyleImageList::Mask, computed_index);
     case Layout::RustFFI::FfiLayerImageList::BorderImageSource:
-        return layout_node.border_image_source_observer();
+        return layout_node.style_image_data(StyleImageList::BorderImageSource);
     case Layout::RustFFI::FfiLayerImageList::MaskBorderSource:
-        return layout_node.mask_border_source_observer();
+        return layout_node.style_image_data(StyleImageList::MaskBorderSource);
     }
     VERIFY_NOT_REACHED();
 }
@@ -392,8 +393,8 @@ static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks
                 } else if (auto const* image = as_if<SVG::SVGImageElement>(layout_node->dom_node())) {
                     decoded_image_data = image->decoded_image_data();
                 }
-            } else if (auto const* observer = layer_image_observer(*layout_node, request->list, request->computed_index)) {
-                decoded_image_data = observer->decoded_image_data();
+            } else {
+                decoded_image_data = layer_image_data(*layout_node, request->list, request->computed_index);
             }
             if (!decoded_image_data || !decoded_image_data->is_vector())
                 return nullptr;

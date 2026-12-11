@@ -259,28 +259,16 @@ public:
 
     virtual ~NodeWithStyle() override;
 
-    class ImageObserver final : public CSS::ImageStyleValue::Client {
-    public:
-        AK_ALLOC_WITH_KMALLOC;
-
-        ImageObserver(NodeWithStyle&, NonnullRefPtr<CSS::ImageStyleValue const> image);
-        virtual ~ImageObserver() override;
-
-        virtual void image_style_value_did_update(CSS::ImageStyleValue&) override;
-
-        // https://w3c.github.io/paint-timing/#associated-background-image-requests
-        // NB: The element whose associated background image requests have the image request this observes, and
-        //     whether paint timing was told that it became completely available.
-        void set_observes_background_image_of(DOM::Element&, bool reported_to_paint_timing);
-        bool reported_to_paint_timing() const { return m_reported_to_paint_timing; }
-
-    private:
-        void report_to_paint_timing_if_available();
-
-        WeakPtr<NodeWithStyle> m_owner;
-        // NB: The image may finish decoding beside a frame in flight, which the owner's box can't be read from.
-        GC::Weak<DOM::Element> m_background_image_element;
-        bool m_reported_to_paint_timing { false };
+    // The lists of the images a node's style asks for. The images are the entries of one client set of the document's
+    // CSS image resources, see Bindings/Rust/src/css/image_resources.rs, list by list in this order, with an entry for
+    // each item of a list whether or not it names an image resource.
+    enum class StyleImageList : u8 {
+        Background,
+        Mask,
+        Cursor,
+        BorderImageSource,
+        MaskBorderSource,
+        ListStyleImage,
     };
 
     // The image resources a node's style asks for, which the layout arena's host tables hold by the
@@ -288,27 +276,35 @@ public:
     struct ImageObserverSlots {
         AK_ALLOC_WITH_KMALLOC;
 
+        explicit ImageObserverSlots(NodeWithStyle&);
+        ~ImageObserverSlots();
+
+        // The image data of the image the list `list` has at `index`, or null where it has none.
+        GC::Ptr<HTML::DecodedImageData> image_data_of(StyleImageList list, size_t index = 0) const;
+
         Vector<RefPtr<CSS::CursorStyleValue const>> cursor_style_values;
-        // NB: The images these observers paint with, which a decode beside a frame in flight reads, as the frame may
-        //     have swept the style the node last read.
+        // NB: The images the node paints with, which a decode beside a frame in flight reads, as the frame may have
+        //     swept the style the node last read.
         Vector<RefPtr<CSS::AbstractImageStyleValue const>> background_images;
         Vector<RefPtr<CSS::AbstractImageStyleValue const>> mask_images;
         RefPtr<CSS::AbstractImageStyleValue const> border_image_source_value;
         RefPtr<CSS::AbstractImageStyleValue const> mask_border_source_value;
-        Vector<OwnPtr<ImageObserver>> background_layers;
-        Vector<OwnPtr<ImageObserver>> mask_layers;
-        Vector<OwnPtr<ImageObserver>> cursors;
-        OwnPtr<ImageObserver> border_image_source;
-        OwnPtr<ImageObserver> mask_border_source;
-        OwnPtr<ImageObserver> list_style_image;
+        // NB: The image data of each entry of the client set, which the requests of the resources keep alive while the
+        //     set is registered.
+        Vector<GC::Weak<HTML::DecodedImageData>> image_data;
+
+        WeakPtr<NodeWithStyle> owner;
+        // https://w3c.github.io/paint-timing/#associated-background-image-requests
+        // NB: The element whose associated background image requests have the background images, which the images
+        //     may become available beside a frame in flight to report to, when the owner's box can't be read.
+        GC::Weak<DOM::Element> background_image_element;
+        GC::Weak<GC::ForeignCell> css_image_resources;
+        u64 client_set { 0 };
     };
 
     ImageObserverSlots const* image_observers() const;
-    ImageObserver const* background_image_observer(size_t layer_index) const;
-    ImageObserver const* mask_image_observer(size_t layer_index) const;
-    ImageObserver const* cursor_image_observer(size_t cursor_index) const;
-    ImageObserver const* border_image_source_observer() const;
-    ImageObserver const* mask_border_source_observer() const;
+    // The image data of the image the list `list` of the node's style has at `index`, or null where it has none.
+    GC::Ptr<HTML::DecodedImageData> style_image_data(StyleImageList list, size_t index = 0) const;
 
     CSS::StyleRecordID style_record_identity() const { return m_style_record_identity; }
 

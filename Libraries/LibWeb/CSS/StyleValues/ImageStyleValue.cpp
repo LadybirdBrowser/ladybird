@@ -47,20 +47,6 @@ void* web_rust_css_image_resources_create(DOM::Document&);
 u64 web_rust_css_image_resources_resource_for_new_user(GC::ForeignCell&, u64 id);
 u64 web_rust_css_image_resources_resource_for_new_user_with_key(GC::ForeignCell&, u8 const* url, size_t url_length, u8 cross_origin, bool has_integrity, u16 const* integrity, size_t integrity_length, u8 referrer_policy);
 u64 web_rust_css_image_resources_add(GC::ForeignCell&, u8 const* url, size_t url_length, u8 cross_origin, bool has_integrity, u16 const* integrity, size_t integrity_length, u8 referrer_policy, HTML::SharedResourceRequest*);
-struct CssImageRegistration {
-    u32 resource_index;
-    u32 client_index;
-    HTML::DecodedImageData* image_data;
-};
-CssImageRegistration web_rust_css_image_resources_register_client(GC::ForeignCell&, u64 id, ImageStyleValue::Client*);
-void web_rust_css_image_resources_unregister_client(GC::ForeignCell&, u32 resource_index, u32 client_index);
-u8 const* web_rust_css_image_resources_url(GC::ForeignCell&, u32 resource_index, size_t* length);
-void web_css_image_style_value_client_did_update(ImageStyleValue::Client*, HTML::DecodedImageData*);
-}
-
-void web_css_image_style_value_client_did_update(ImageStyleValue::Client* client, HTML::DecodedImageData* image_data)
-{
-    client->resource_did_update(image_data);
 }
 
 static HashMap<StyleValueFFI::StyleValueData const*, ImageStyleValue const*>& facades_by_rust_style_value_data()
@@ -149,7 +135,7 @@ GC::Ptr<HTML::SharedResourceRequest> ImageStyleValue::fetch_image(DOM::Document&
 void ImageStyleValue::load_any_resources(DOM::Document& document)
 {
     // NB: Prefetching for inactive documents would load images merely from parsing or cloning declarations. If these
-    //     declarations are later rendered in an active document, register_client() will fetch their images then.
+    //     declarations are later rendered in an active document, resource_for_client() will fetch their images then.
     if (!document.is_fully_active())
         return;
 
@@ -237,50 +223,25 @@ void ImageStyleValue::update_style_sheet_resource_context(StyleSheetState const&
     m_should_absolutize_url_for_computed_value = true;
 }
 
-void ImageStyleValue::register_client(Client& client) const
+u64 ImageStyleValue::resource_for_client(DOM::Document& document) const
 {
-    auto document = client.document();
-    if (!document)
-        return;
+    if (auto id = resource_for_new_user(document))
+        return id;
+    auto& resources = document.css_image_resources();
+    auto id = with_resource_key(document, [&](ReadonlyBytes url, u8 cross_origin, Optional<Vector<u16>> const& integrity, u8 referrer_policy) -> u64 {
+        auto resource_request = fetch_image(document);
 
-    auto id = resource_for_new_user(*document);
-    if (!id) {
-        auto& resources = document->css_image_resources();
-        id = with_resource_key(*document, [&](ReadonlyBytes url, u8 cross_origin, Optional<Vector<u16>> const& integrity, u8 referrer_policy) -> u64 {
-            auto resource_request = fetch_image(*document);
+        // NB: This can only fail if the URL is invalid or ResourceLoader is not initialized, neither of which should be
+        //     the case here.
+        VERIFY(resource_request);
 
-            // NB: This can only fail if the URL is invalid or ResourceLoader is not initialized, neither of which should be
-            //     the case here.
-            VERIFY(resource_request);
-
-            return web_rust_css_image_resources_add(resources, url.data(), url.size(), cross_origin, integrity.has_value(), integrity.has_value() ? integrity->data() : nullptr, integrity.has_value() ? integrity->size() : 0, referrer_policy, resource_request.ptr());
-        });
-        if (!id)
-            return;
-        m_resource_document = *document;
+        return web_rust_css_image_resources_add(resources, url.data(), url.size(), cross_origin, integrity.has_value(), integrity.has_value() ? integrity->data() : nullptr, integrity.has_value() ? integrity->size() : 0, referrer_policy, resource_request.ptr());
+    });
+    if (id) {
+        m_resource_document = document;
         m_resource_id = id;
     }
-
-    auto registration = web_rust_css_image_resources_register_client(document->css_image_resources(), id, &client);
-    client.m_resource_index = registration.resource_index;
-    client.m_client_index = registration.client_index;
-    client.m_image_data = registration.image_data;
-}
-
-void ImageStyleValue::unregister_client(Client& client) const
-{
-    client.m_image_data = nullptr;
-    auto resource_index = exchange(client.m_resource_index, Client::no_resource);
-    if (resource_index == Client::no_resource)
-        return;
-
-    // The document holds the resources. A client only loses its document when the document is collected, which
-    // collects the resources along with any registrations that are left.
-    auto document = client.document();
-    if (!document)
-        return;
-
-    web_rust_css_image_resources_unregister_client(document->css_image_resources(), resource_index, client.m_client_index);
+    return id;
 }
 
 Optional<::URL::URL> ImageStyleValue::resolved_url(DOM::Document const& document) const
@@ -308,38 +269,6 @@ Optional<::URL::URL> ImageStyleValue::resolved_url(DOM::Document const& document
     return m_style_resource_base_url.value_or_lazy_evaluated([&] {
         return document.relevant_settings_object().api_base_url();
     });
-}
-
-ImageStyleValue::Client::Client(DOM::Document& document, ImageStyleValue const& image_style_value)
-    : m_image_style_value(image_style_value)
-    , m_document(document)
-{
-    m_image_style_value->register_client(*this);
-}
-
-ImageStyleValue::Client::~Client()
-{
-}
-
-void ImageStyleValue::Client::image_style_value_finalize()
-{
-    m_image_style_value->unregister_client(*this);
-}
-
-void ImageStyleValue::Client::resource_did_update(HTML::DecodedImageData* image_data)
-{
-    m_image_data = image_data;
-    image_style_value_did_update(const_cast<ImageStyleValue&>(*m_image_style_value));
-}
-
-String ImageStyleValue::Client::resource_url() const
-{
-    VERIFY(is_registered_with_resource());
-    if (!m_document)
-        return {};
-    size_t length = 0;
-    auto const* url = web_rust_css_image_resources_url(m_document->css_image_resources(), m_resource_index, &length);
-    return MUST(String::from_utf8({ url, length }));
 }
 
 }

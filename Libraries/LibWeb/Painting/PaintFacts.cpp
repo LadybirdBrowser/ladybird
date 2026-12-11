@@ -187,13 +187,6 @@ static Layout::RustFFI::FfiLayerImagePaintFacts layer_image_paint_facts_for(CSS:
     return facts;
 }
 
-static GC::Ptr<HTML::DecodedImageData> decoded_image_data_of(Layout::NodeWithStyle::ImageObserver const* observer)
-{
-    if (!observer)
-        return nullptr;
-    return observer->decoded_image_data();
-}
-
 // NB: This reads the images the node's observers hold rather than its style: it also runs as an image decodes beside a
 //     frame in flight, which may have swept the record the node's style points to.
 static void push_layer_image_paint_facts_onto(Layout::NodeWithStyle const& layout_node)
@@ -204,22 +197,23 @@ static void push_layer_image_paint_facts_onto(Layout::NodeWithStyle const& layou
     Vector<Layout::RustFFI::FfiLayerImagePaintFactsEntry> entries;
     Vector<Optional<Gfx::DecodedImageFrame>> current_frames;
     current_frames.ensure_capacity(observers->background_images.size() + observers->mask_images.size() + 2);
-    auto append_entry = [&](Layout::RustFFI::FfiLayerImageList list, size_t computed_index, CSS::AbstractImageStyleValue const* image, Layout::NodeWithStyle::ImageObserver const* observer) {
+    using StyleImageList = Layout::NodeWithStyle::StyleImageList;
+    auto append_entry = [&](Layout::RustFFI::FfiLayerImageList list, size_t computed_index, CSS::AbstractImageStyleValue const* image, StyleImageList style_image_list) {
         if (!image)
             return;
         current_frames.append({});
         entries.append({
             .list = list,
             .computed_index = static_cast<u32>(computed_index),
-            .facts = layer_image_paint_facts_for(*image, decoded_image_data_of(observer), current_frames.last()),
+            .facts = layer_image_paint_facts_for(*image, observers->image_data_of(style_image_list, computed_index), current_frames.last()),
         });
     };
     for (size_t layer_index = 0; layer_index < observers->background_images.size(); ++layer_index)
-        append_entry(Layout::RustFFI::FfiLayerImageList::Background, layer_index, observers->background_images[layer_index].ptr(), observers->background_layers[layer_index].ptr());
+        append_entry(Layout::RustFFI::FfiLayerImageList::Background, layer_index, observers->background_images[layer_index].ptr(), StyleImageList::Background);
     for (size_t layer_index = 0; layer_index < observers->mask_images.size(); ++layer_index)
-        append_entry(Layout::RustFFI::FfiLayerImageList::Mask, layer_index, observers->mask_images[layer_index].ptr(), observers->mask_layers[layer_index].ptr());
-    append_entry(Layout::RustFFI::FfiLayerImageList::BorderImageSource, 0, observers->border_image_source_value.ptr(), observers->border_image_source.ptr());
-    append_entry(Layout::RustFFI::FfiLayerImageList::MaskBorderSource, 0, observers->mask_border_source_value.ptr(), observers->mask_border_source.ptr());
+        append_entry(Layout::RustFFI::FfiLayerImageList::Mask, layer_index, observers->mask_images[layer_index].ptr(), StyleImageList::Mask);
+    append_entry(Layout::RustFFI::FfiLayerImageList::BorderImageSource, 0, observers->border_image_source_value.ptr(), StyleImageList::BorderImageSource);
+    append_entry(Layout::RustFFI::FfiLayerImageList::MaskBorderSource, 0, observers->mask_border_source_value.ptr(), StyleImageList::MaskBorderSource);
     Layout::RustFFI::render_state_set_layer_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), entries.data(), entries.size());
 }
 
