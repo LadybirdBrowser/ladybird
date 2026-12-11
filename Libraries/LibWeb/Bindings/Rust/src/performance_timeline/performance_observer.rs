@@ -16,8 +16,9 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ToJs, frozen_array_to_js, sequence_to_js};
 use crate::bindings::interface::{Ref, Wrappable, allocate, create_dictionary_object, realm_is_window};
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::performance_timeline::entry_types::supported_entry_types;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_observer_entry_list::PerformanceObserverEntryList;
@@ -334,24 +335,25 @@ impl PerformanceObserver {
         observer_entry_list: Ref<PerformanceObserverEntryList>,
         dropped_entries_count: Option<u64>,
     ) -> ThrowCompletionOr<()> {
-        let cx = &CallContext::new(vm, this.realm);
-        let callback_options = create_dictionary_object(cx);
-        if let Some(dropped_entries_count) = dropped_entries_count {
-            callback_options.create_data_property(
-                vm,
-                &PropertyKey::from_utf8("droppedEntriesCount"),
-                cx.with_brand(|cx| dropped_entries_count.to_js(cx))?,
-                None,
-                None,
-            )?;
-        }
-        this.callback
-            .invoke_detached(
-                vm,
-                this,
-                (observer_entry_list, this, Value::from_object(callback_options)),
-            )
-            .map_err(|exception| exception.throw(cx))?;
-        Ok(())
+        with_call_context(vm, this.realm, |cx| {
+            let callback_options = create_dictionary_object(cx);
+            if let Some(dropped_entries_count) = dropped_entries_count {
+                callback_options.create_data_property(
+                    vm,
+                    &PropertyKey::from_utf8("droppedEntriesCount"),
+                    cx.with_brand(|cx| dropped_entries_count.to_js(cx))?,
+                    None,
+                    None,
+                )?;
+            }
+            this.callback
+                .invoke_detached(
+                    vm,
+                    this,
+                    (observer_entry_list, this, Value::from_object(callback_options)),
+                )
+                .map_err(|exception| exception.throw(cx))?;
+            Ok(())
+        })
     }
 }

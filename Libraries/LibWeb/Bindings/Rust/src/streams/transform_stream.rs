@@ -16,7 +16,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of, wr
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::streams::algorithms::{
     AbortAlgorithm, CancelAlgorithm, CloseAlgorithm, FlushAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm,
     TransformAlgorithm, WriteAlgorithm,
@@ -79,9 +79,9 @@ impl TransformStream {
         self.realm.get()
     }
 
-    /// The context of the realm of the stream.
-    pub(crate) fn context<'vm>(&self, vm: &'vm Vm) -> CallContext<'vm> {
-        CallContext::new(vm, self.realm())
+    /// Runs the steps with a context of the realm of the stream.
+    pub(crate) fn with_context<R>(&self, vm: &Vm, steps: impl for<'w> FnOnce(&BrandedCallContext<'w>) -> R) -> R {
+        with_call_context(vm, self.realm(), steps)
     }
 
     /// The stream's [[readable]], which it has once it is initialized.
@@ -621,7 +621,7 @@ pub(crate) fn transform_stream_default_sink_abort_algorithm(
     //         get here after that, by aborting the writable side or canceling the readable side. There is nothing left
     //         to run then.
     let cancel_promise = match controller.cancel_algorithm() {
-        Some(cancel_algorithm) => stream.context(vm).with_brand(|cx| cancel_algorithm.run(cx, reason)),
+        Some(cancel_algorithm) => stream.with_context(vm, |cx| cancel_algorithm.run(cx, reason)),
         None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
     };
 
@@ -646,7 +646,7 @@ pub(crate) fn transform_stream_default_sink_abort_algorithm(
             // 2. Otherwise:
             else {
                 // 1. Perform ! ReadableStreamDefaultControllerError(readable.[[controller]], reason).
-                readable.context(vm).with_brand(|cx| {
+                readable.with_context(vm, |cx| {
                     readable_stream_default_controller_error(cx, readable_default_controller(readable), reason);
                 });
 
@@ -661,7 +661,7 @@ pub(crate) fn transform_stream_default_sink_abort_algorithm(
             let vm = cx.vm();
 
             // 1. Perform ! ReadableStreamDefaultControllerError(readable.[[controller]], r).
-            readable.context(vm).with_brand(|cx| {
+            readable.with_context(vm, |cx| {
                 readable_stream_default_controller_error(cx, readable_default_controller(readable), reason.raw());
             });
 
@@ -708,7 +708,7 @@ pub(crate) fn transform_stream_default_sink_close_algorithm(
     // 5. Let flushPromise be the result of performing controller.[[flushAlgorithm]].
     // AD-HOC: As with the abort algorithm, there is nothing left to run once the algorithms are cleared.
     let flush_promise = match controller.flush_algorithm() {
-        Some(flush_algorithm) => stream.context(vm).with_brand(|cx| flush_algorithm.run(cx)),
+        Some(flush_algorithm) => stream.with_context(vm, |cx| flush_algorithm.run(cx)),
         None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
     };
 
@@ -733,7 +733,7 @@ pub(crate) fn transform_stream_default_sink_close_algorithm(
             // 2. Otherwise:
             else {
                 // 1. Perform ! ReadableStreamDefaultControllerClose(readable.[[controller]]).
-                readable.context(vm).with_brand(|cx| {
+                readable.with_context(vm, |cx| {
                     readable_stream_default_controller_close(cx, readable_default_controller(readable));
                 });
 
@@ -748,7 +748,7 @@ pub(crate) fn transform_stream_default_sink_close_algorithm(
             let vm = cx.vm();
 
             // 1. Perform ! ReadableStreamDefaultControllerError(readable.[[controller]], r).
-            readable.context(vm).with_brand(|cx| {
+            readable.with_context(vm, |cx| {
                 readable_stream_default_controller_error(cx, readable_default_controller(readable), reason.raw());
             });
 
@@ -798,7 +798,7 @@ pub(crate) fn transform_stream_default_source_cancel_algorithm(
     //         get here after that, by aborting the writable side or canceling the readable side. There is nothing left
     //         to run then.
     let cancel_promise = match controller.cancel_algorithm() {
-        Some(cancel_algorithm) => stream.context(vm).with_brand(|cx| cancel_algorithm.run(cx, reason)),
+        Some(cancel_algorithm) => stream.with_context(vm, |cx| cancel_algorithm.run(cx, reason)),
         None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
     };
 
@@ -824,7 +824,7 @@ pub(crate) fn transform_stream_default_source_cancel_algorithm(
             else {
                 // 1. Perform ! WritableStreamDefaultControllerErrorIfNeeded(writable.[[controller]], reason).
                 let writable_controller = writable.controller().expect("a writable stream has a controller");
-                writable.context(vm).with_brand(|cx| {
+                writable.with_context(vm, |cx| {
                     writable_stream_default_controller_error_if_needed(cx, writable_controller, reason);
                 });
 
@@ -843,7 +843,7 @@ pub(crate) fn transform_stream_default_source_cancel_algorithm(
 
             // 1. Perform ! WritableStreamDefaultControllerErrorIfNeeded(writable.[[controller]], r).
             let writable_controller = writable.controller().expect("a writable stream has a controller");
-            writable.context(vm).with_brand(|cx| {
+            writable.with_context(vm, |cx| {
                 writable_stream_default_controller_error_if_needed(cx, writable_controller, reason.raw());
             });
 

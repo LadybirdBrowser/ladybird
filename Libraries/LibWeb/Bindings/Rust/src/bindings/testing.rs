@@ -185,11 +185,8 @@ pub unsafe extern "C" fn web_bindings_structured_deserialize_with_transfer_for_t
     let cx = CallContext::new(vm, realm);
     // SAFETY: Guaranteed by the caller.
     let record = TransferRecord::from_cpp(vm, unsafe { SerializedTransferRecord::from_raw(record) });
-    let result = structured_deserialize_with_transfer(&cx, record);
-    TransferRecord::discard(record);
-    completed_normally(
-        &cx,
-        result.map(|deserialize_record| {
+    let result = cx.with_brand(|cx| {
+        structured_deserialize_with_transfer(cx, record).map(|deserialize_record| {
             let values = MarkedVec::with_capacity(vm, deserialize_record.transferred_values.len());
             for value in deserialize_record.transferred_values.values().iter() {
                 values.push(Value::from_object(*value));
@@ -197,8 +194,10 @@ pub unsafe extern "C" fn web_bindings_structured_deserialize_with_transfer_for_t
             *out_count = values.len();
             let array = Array::create_from_list(vm, realm, &values);
             define_global(vm, realm, &name, array.upcast::<Object>());
-        }),
-    )
+        })
+    });
+    TransferRecord::discard(record);
+    completed_normally(&cx, result)
 }
 
 /// StructuredSerialize, or StructuredSerializeForStorage if `record_is_for_storage`, in the realm of the settings

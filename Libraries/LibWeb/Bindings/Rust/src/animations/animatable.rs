@@ -27,7 +27,8 @@ use super::keyframe_effect::{
 };
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_animation_for_each_associated_animation(
@@ -105,54 +106,56 @@ pub(crate) fn animate(
     //    keyframes and options arguments as supplied.
     //
     //    If the above procedure causes an exception to be thrown, propagate the exception and abort this procedure.
-    let effect_cx = CallContext::new(vm, realm);
-    let effect = effect_cx.with_brand(|cx| {
-        KeyframeEffect::construct_for_target(
-            cx,
-            target.as_ptr(),
-            KeyframesArgument::Processed(keyframes),
-            effect_options,
-        )
-    })?;
-
-    // 3. If options is a KeyframeAnimationOptions object, let timeline be the timeline member of options or, if
-    //    timeline member of options is missing, the default document timeline of the node document of the element on
-    //    which this method was called.
-    let timeline = match timeline_option {
-        Some(timeline) => timeline.map(|timeline| timeline.record().clone()),
-        None => Some(libweb_rust::web_animations::TimelineRecordRef::default_of_document(
-            document,
-        )),
-    };
-
-    // 4. Construct a new Animation object, animation, in the relevant Realm of target by using the same procedure as
-    //    the Animation() constructor, passing effect and timeline as arguments of the same name.
-    let animation = super::animation::Animation::create(vm, realm, Some(effect.effect().record()), timeline.as_ref());
-
-    // 5. If options is a KeyframeAnimationOptions object, assign the value of the id member of options to animation’s
-    //    id attribute.
-    if let Some(id) = id {
-        animation.record().set_dom_id(&id);
-    }
-
-    // 6. Run the procedure to play an animation for animation with the auto-rewind flag set to true.
-    animation
-        .record()
-        .play_an_animation(perform_host_effect)
-        .map_err(|exception| match exception {
-            libweb_rust::web_animations::AnimationException::InvalidState(message) => {
-                Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))
-            }
-            libweb_rust::web_animations::AnimationException::TypeError(message) => Exception::type_error(message),
+    with_call_context(vm, realm, |effect_cx| {
+        let effect = effect_cx.with_brand(|cx| {
+            KeyframeEffect::construct_for_target(
+                cx,
+                target.as_ptr(),
+                KeyframesArgument::Processed(keyframes),
+                effect_options,
+            )
         })?;
 
-    if let Some((start, end)) = range {
-        animation.record().set_range_edge(false, start, perform_host_effect);
-        animation.record().set_range_edge(true, end, perform_host_effect);
-    }
+        // 3. If options is a KeyframeAnimationOptions object, let timeline be the timeline member of options or, if
+        //    timeline member of options is missing, the default document timeline of the node document of the element on
+        //    which this method was called.
+        let timeline = match timeline_option {
+            Some(timeline) => timeline.map(|timeline| timeline.record().clone()),
+            None => Some(libweb_rust::web_animations::TimelineRecordRef::default_of_document(
+                document,
+            )),
+        };
 
-    // 7. Return animation.
-    Ok(AnyAnimation::Animation(animation))
+        // 4. Construct a new Animation object, animation, in the relevant Realm of target by using the same procedure as
+        //    the Animation() constructor, passing effect and timeline as arguments of the same name.
+        let animation =
+            super::animation::Animation::create(vm, realm, Some(effect.effect().record()), timeline.as_ref());
+
+        // 5. If options is a KeyframeAnimationOptions object, assign the value of the id member of options to animation’s
+        //    id attribute.
+        if let Some(id) = id {
+            animation.record().set_dom_id(&id);
+        }
+
+        // 6. Run the procedure to play an animation for animation with the auto-rewind flag set to true.
+        animation
+            .record()
+            .play_an_animation(perform_host_effect)
+            .map_err(|exception| match exception {
+                libweb_rust::web_animations::AnimationException::InvalidState(message) => {
+                    Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))
+                }
+                libweb_rust::web_animations::AnimationException::TypeError(message) => Exception::type_error(message),
+            })?;
+
+        if let Some((start, end)) = range {
+            animation.record().set_range_edge(false, start, perform_host_effect);
+            animation.record().set_range_edge(true, end, perform_host_effect);
+        }
+
+        // 7. Return animation.
+        Ok(AnyAnimation::Animation(animation))
+    })
 }
 
 // https://drafts.csswg.org/web-animations-1/#dictdef-getanimationsoptions

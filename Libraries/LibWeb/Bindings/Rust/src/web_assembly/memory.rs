@@ -31,7 +31,8 @@ use libwasm_engine::types::{AddressType, Limits, MemoryType};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_if_abi};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::web_assembly::{Agent, EntityRef, PAGE_SIZE, host_object, set_host_object};
 
 /// https://webassembly.github.io/spec/js-api/#dictdef-memorydescriptor
@@ -505,7 +506,7 @@ fn grow_memory_of_buffer(vm: &Vm, buffer: Gc<ArrayBuffer>, new_length: usize) ->
     // 4. Let delta be lengthDelta ÷ 65536.
     let delta = (new_length - byte_length) as u64 / PAGE_SIZE;
 
-    let cx = CallContext::new(vm, buffer.shape().realm());
+    let realm = buffer.shape().realm();
 
     // AD-HOC: Another agent can grow a shared memory after the byte length was read above, and delta pages more would
     //         then give more than newLength. So a shared memory grows to newLength. If it has more than that by now,
@@ -513,16 +514,17 @@ fn grow_memory_of_buffer(vm: &Vm, buffer: Gc<ArrayBuffer>, new_length: usize) ->
     let shared = Agent::the(vm).store().memory(memory.address()).shared().cloned();
     if let Some(shared) = shared {
         if !shared.grow_to(new_length as u64 / PAGE_SIZE) {
-            return Err(
-                Exception::range_error("Cannot grow the buffer of the WebAssembly.Memory to this length").throw(&cx),
-            );
+            return Err(with_call_context(vm, realm, |cx| {
+                Exception::range_error("Cannot grow the buffer of the WebAssembly.Memory to this length").throw(cx)
+            }));
         }
         refresh_the_memory_buffer(vm, memory);
         return Ok(true);
     }
 
     // 5. Grow the memory buffer associated with memaddr by delta.
-    Memory::grow_the_memory_buffer(memory, vm, delta).map_err(|exception| exception.throw(&cx))?;
+    Memory::grow_the_memory_buffer(memory, vm, delta)
+        .map_err(|exception| with_call_context(vm, realm, |cx| exception.throw(cx)))?;
     Ok(true)
 }
 

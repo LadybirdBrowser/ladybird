@@ -285,8 +285,9 @@ fn extract_into_stream(
                     unreachable!("a stream set up with byte reading support has a ReadableByteStreamController");
                 };
                 stream
-                    .context(vm)
-                    .with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes))
+                    .with_context(vm, |cx| {
+                        readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes)
+                    })
                     .must();
             }
 

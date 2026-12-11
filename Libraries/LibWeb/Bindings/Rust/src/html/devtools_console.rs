@@ -21,12 +21,12 @@ use libjs_rust::api::{
 };
 use libweb_rust::dom::node_class::NodeClassId;
 
-use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::with_temporary_execution_context;
+use crate::bindings::world::with_call_context;
 use crate::dom::document::CppDocument;
 use crate::html::devtools_object_table::{
     DebuggerObjectProperties, DebuggerValue, LoggedObjects, OwnedObjectTable, PropertiesError, compact_text,
@@ -524,8 +524,9 @@ fn query_selector(vm: &Vm, console: &DevToolsConsole, all: bool) -> ThrowComplet
     };
     if !completed {
         let realm = console.binding_object.shape().realm();
-        let cx = CallContext::new(vm, realm);
-        return Err(hook_exception(vm, &mut exception).throw(&cx));
+        return Err(with_call_context(vm, realm, |cx| {
+            hook_exception(vm, &mut exception).throw(cx)
+        }));
     }
     Ok(result)
 }
