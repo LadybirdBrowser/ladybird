@@ -94,7 +94,7 @@ pub use audio_decoding::*;
 #[cfg(cpp_media_libraries)]
 mod audio_decoding {
     use super::load_test_file;
-    use crate::decoders::ffi::audio_decoders;
+    use crate::decoders::decoder_registrations::audio_decoders;
     use crate::decoders::ffi::load_bundled_ffmpeg;
     use crate::decoders::registry::install_audio_decoders;
     use crate::decoders::registry::tests::lock_installed_decoders_for_test;

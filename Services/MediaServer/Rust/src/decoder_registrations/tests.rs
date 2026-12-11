@@ -5,7 +5,8 @@
  */
 
 use super::*;
-use crate::decoders::ffi::{audio_decoders, ffmpeg_video_decoders, load_bundled_ffmpeg};
+use crate::decoders::decoder_registrations::{audio_decoders, ffmpeg_video_decoders};
+use crate::decoders::ffi::load_bundled_ffmpeg;
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::decoder_capabilities::CodecQuery;

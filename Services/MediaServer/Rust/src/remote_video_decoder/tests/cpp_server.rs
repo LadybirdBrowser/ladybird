@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use crate::decoders::ffi::ffmpeg_video_decoders;
+use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
 use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::ffi::tests::read_vp9_frames;
 use crate::producers::decoded_video_producer::DecodedVideoProducer;

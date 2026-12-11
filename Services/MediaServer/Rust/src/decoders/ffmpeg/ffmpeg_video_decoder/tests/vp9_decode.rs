@@ -5,9 +5,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::demux_preferred_track;
 use crate::decoders::alpha_video_decoders::alpha_video_decoders;
-use crate::decoders::ffi::ffmpeg_video_decoders;
+use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
 use crate::decoders::ffi::load_bundled_ffmpeg;
+use crate::decoders::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::decoders::registry::{create_video_decoder, install_video_decoders};
 use crate::tests::streams::decode_video;
@@ -18,6 +20,7 @@ use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::parsed_codec_for_coded_frame;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::coding_independent_code_points::MatrixCoefficients;
+use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::containers::matroska::document::TrackEntry;
 use libmedia_rust::decoder_error::DecoderErrorCategory;
 use libmedia_rust::decoder_selection::VideoDecoderSelection;
@@ -48,6 +51,27 @@ fn webm_in_vp9() {
 #[test]
 fn vp9_oob_blocks() {
     decode_video("./vp9_oob_blocks.webm", 240, make_decoder);
+}
+
+#[test]
+fn input_after_the_end_of_stream_is_rejected_until_flushed() {
+    let mut demuxed = demux_preferred_track("./vp9_in_webm.webm", TrackType::Video);
+
+    let first_frame = demuxed.next_sample();
+    let second_frame = demuxed.next_sample();
+    load_bundled_ffmpeg().unwrap();
+    let mut decoder =
+        FFmpegVideoDecoder::try_create(first_frame.codec_id(), first_frame.new_codec_configuration().unwrap()).unwrap();
+
+    decoder.receive_coded_data(&first_frame, DecodeIntent::Output).unwrap();
+    decoder.signal_end_of_stream();
+
+    let result = decoder.receive_coded_data(&second_frame, DecodeIntent::Output);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().category(), DecoderErrorCategory::EndOfStream);
+
+    decoder.flush();
+    decoder.receive_coded_data(&first_frame, DecodeIntent::Output).unwrap();
 }
 
 fn decode_scene_peaks(
@@ -221,4 +245,53 @@ fn a_stream_not_said_to_have_alpha_beside_its_pictures_is_decoded_opaque() {
 
     let frame = decode_first_frame_through_registry("./vp9_alpha_ramp.webm", Some(VideoStreamTraits::default()));
     assert!(frame.alpha_type().is_none());
+}
+
+struct OutputDelay {
+    frames_in_before_first_out: usize,
+    every_later_frame_came_out_at_once: bool,
+}
+
+fn measure_output_delay(path: &str) -> OutputDelay {
+    let mut demuxed = demux_preferred_track(path, TrackType::Video);
+
+    let mut delay = OutputDelay {
+        frames_in_before_first_out: 0,
+        every_later_frame_came_out_at_once: true,
+    };
+    let mut decoder: Option<Box<dyn VideoDecoder>> = None;
+    let mut frames_in = 0;
+    let mut frames_out = 0;
+    for _ in 0..20 {
+        let Ok(frame) = demuxed.reader.get_next_sample_for_track() else {
+            break;
+        };
+        if decoder.is_none() {
+            load_bundled_ffmpeg().unwrap();
+            decoder = Some(
+                FFmpegVideoDecoder::try_create(frame.codec_id(), frame.new_codec_configuration().unwrap()).unwrap(),
+            );
+        }
+        let decoder = decoder.as_mut().unwrap();
+        decoder.receive_coded_data(&frame, DecodeIntent::Output).unwrap();
+        frames_in += 1;
+        let mut came_out = 0;
+        while decoder.take_next_output(&ColorMetadata::default(), None).is_ok() {
+            came_out += 1;
+        }
+        if frames_out == 0 && came_out > 0 {
+            delay.frames_in_before_first_out = frames_in;
+        } else if frames_out > 0 && came_out == 0 {
+            delay.every_later_frame_came_out_at_once = false;
+        }
+        frames_out += came_out;
+    }
+    delay
+}
+
+#[test]
+fn the_decoder_gives_each_frame_before_it_takes_the_next() {
+    let delay = measure_output_delay("./vp9_in_webm.webm");
+    assert_eq!(delay.frames_in_before_first_out, 1);
+    assert!(delay.every_later_frame_came_out_at_once);
 }
