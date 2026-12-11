@@ -45,6 +45,7 @@ struct InstalledExtension {
     String version;
     bool enabled { false };
     bool is_loaded { false };
+    bool is_update_pending { false };
     // Removed while it was loaded, and deleted at the next start.
     bool removed { false };
 };

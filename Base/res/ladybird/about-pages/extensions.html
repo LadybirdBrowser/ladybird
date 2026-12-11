@@ -82,6 +82,8 @@
                 if (extension.removed && extension.loaded) return "Removed once Ladybird starts again.";
                 if (extension.removed) return "Could not be removed completely. Remove it again to retry.";
                 if (!extension.enabled && extension.loaded) return "Disabled once Ladybird starts again.";
+                if (extension.loaded && extension.updatePending)
+                    return "The new version runs once Ladybird starts again.";
                 if (extension.enabled && !extension.loaded) return "Not running.";
                 return "";
             }

@@ -640,6 +640,9 @@ pub struct ExtensionRegistry {
     // NB: If the file of UUIDs cannot be read, no extension loads, so that nothing is written over what it holds.
     uuids: Result<ExtensionUuids, String>,
     loaded_ids: HashSet<String>,
+    /// The installed extensions that are loaded from their package in the profile, as opposed to an extension that is
+    /// developed with the same ID, by ID, with the update time of the package that runs.
+    loaded_installed: HashMap<String, u64>,
     ui_locale: String,
     /// The directory with the storage of each extension, by UUID, next to the file of UUIDs.
     storage_root: Option<PathBuf>,
@@ -682,7 +685,11 @@ pub enum InstalledChange {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InstalledExtensionState {
     pub extension: InstalledExtension,
+    /// Whether the extension is loaded from its package, rather than not at all, or only as an extension that is
+    /// developed with the same ID.
     pub is_loaded: bool,
+    /// Whether the package that is loaded is older than the one that is installed, which loads at the next start.
+    pub is_update_pending: bool,
 }
 
 // The canonical path of a file, which is the path that its UUID is bound to, even if the file itself is missing, or
@@ -730,6 +737,7 @@ impl ExtensionRegistry {
         Self {
             uuids: ExtensionUuids::load(uuids_path),
             loaded_ids: HashSet::new(),
+            loaded_installed: HashMap::new(),
             ui_locale: ui_locale.to_owned(),
             storage_root: extensions_directory.map(|parent| parent.join("Storage")),
             installed,
@@ -767,6 +775,7 @@ impl ExtensionRegistry {
 
     pub fn did_unload(&mut self, id: &str) {
         self.loaded_ids.remove(id);
+        self.loaded_installed.remove(id);
     }
 
     /// Forgets the UUID of the extension with the ID and the directory it is bound to, which the user asked for. The
@@ -789,9 +798,13 @@ impl ExtensionRegistry {
         self.installed
             .entries()
             .iter()
-            .map(|extension| InstalledExtensionState {
-                extension: extension.clone(),
-                is_loaded: self.loaded_ids.contains(&extension.id),
+            .map(|extension| {
+                let loaded_update_time = self.loaded_installed.get(&extension.id);
+                InstalledExtensionState {
+                    extension: extension.clone(),
+                    is_loaded: loaded_update_time.is_some(),
+                    is_update_pending: loaded_update_time.is_some_and(|time| *time != extension.update_time),
+                }
             })
             .collect()
     }
@@ -851,9 +864,13 @@ impl ExtensionRegistry {
             .installed
             .package_path(extension)
             .ok_or_else(|| "This browser keeps no installed extensions".to_owned())?;
+        let update_time = extension.update_time;
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
-        self.load_with(&path, UndeclaredId::Installed(id))
-            .map_err(|error| error.to_string())
+        let loaded = self
+            .load_with(&path, UndeclaredId::Installed(id))
+            .map_err(|error| error.to_string())?;
+        self.loaded_installed.insert(id.to_owned(), update_time);
+        Ok(loaded)
     }
 
     /// Copies the package at the path, which the user picked, into the profile, and checks it as it would load. Returns
@@ -977,7 +994,9 @@ impl ExtensionRegistry {
 
     pub fn set_installed_enabled(&mut self, id: &str, enabled: bool) -> Result<InstalledChange, String> {
         self.installed.set_enabled(id, enabled)?;
-        Ok(match (enabled, self.loaded_ids.contains(id)) {
+        // NB: An extension that is developed with the same ID keeps the installed one from loading until the next start.
+        Ok(match (enabled, self.loaded_installed.contains_key(id)) {
+            (true, false) if self.loaded_ids.contains(id) => InstalledChange::AtNextStart,
             (true, false) => InstalledChange::LoadNow,
             (false, true) => InstalledChange::AtNextStart,
             _ => InstalledChange::Done,
@@ -991,7 +1010,7 @@ impl ExtensionRegistry {
         if self.installed.find(id).is_none() {
             return Err(format!("No extension with the ID {id} is installed"));
         }
-        if self.loaded_ids.contains(id) || self.ownership != ProfileOwnership::Owner {
+        if self.loaded_installed.contains_key(id) || self.ownership != ProfileOwnership::Owner {
             self.installed.mark_removed(id)?;
             return Ok(InstalledChange::AtNextStart);
         }
@@ -2063,6 +2082,41 @@ mod tests {
             .unwrap();
         registry.answer_install(request, true, 2).unwrap();
         assert_ne!(registry.load_installed(&id).unwrap().uuid, uuid);
+    }
+
+    #[test]
+    fn the_installed_list_tells_what_runs_from_the_installed_package() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        registry.load_installed(&id).unwrap();
+        assert!(registry.installed()[0].is_loaded && !registry.installed()[0].is_update_pending);
+
+        // An update of a loaded extension runs at the next start, which the list tells.
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        registry.answer_install(request, true, 2).unwrap();
+        let state = &registry.installed()[0];
+        assert_eq!(state.extension.version, "2");
+        assert!(state.is_loaded && state.is_update_pending);
+        registry.set_installed_enabled(&id, false).unwrap();
+
+        // An extension that is developed with the same ID is not the installed one.
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        restarted.forget(&id).unwrap();
+        let development = extension_directory(INSTALLED_V1);
+        restarted.load(&development.path).unwrap();
+        assert!(!restarted.installed()[0].is_loaded);
+        assert_eq!(
+            restarted.set_installed_enabled(&id, true).unwrap(),
+            InstalledChange::AtNextStart
+        );
     }
 
     #[test]
