@@ -9,4 +9,7 @@ endpoint CompositorControlClient
     // render node through which other processes reach it, where the system has them.
     gpu_device_reported(Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) =|
     did_take_screenshot(Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) =|
+
+    // Sent once at startup. The strings are empty for Skia.
+    painter_reported(Compositing::Painter painter, String adapter_name, String backend, Compositing::AdapterType adapter_type, String driver, String driver_info) =|
 }

@@ -36,4 +36,10 @@ void CompositorClient::did_take_screenshot(Compositing::ScreenshotRequestId requ
         on_screenshot_taken(request_id, move(screenshot));
 }
 
+void CompositorClient::painter_reported(Compositing::Painter painter, String adapter_name, String backend, Compositing::AdapterType adapter_type, String driver, String driver_info)
+{
+    if (on_painter_reported)
+        on_painter_reported(painter, move(adapter_name), move(backend), adapter_type, move(driver), move(driver_info));
+}
+
 }
