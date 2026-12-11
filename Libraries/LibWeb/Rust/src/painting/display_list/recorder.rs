@@ -880,12 +880,9 @@ impl DisplayListRecorder {
         self.append_command(&command, payload.inline_data());
     }
 
-    pub fn draw_rect(&mut self, rect: IntRect, color: Color, rough: bool, force_dark_role: ForceDarkRole) {
-        if rect.is_empty() || color.alpha() == 0 {
-            return;
-        }
-        let color = self.resolve_color(color, force_dark_role);
-        self.append_command(&DrawRect { rect, color, rough }, &[]);
+    /// Fills a ring of one pixel inside the rect.
+    pub fn draw_rect(&mut self, rect: IntRect, color: Color, force_dark_role: ForceDarkRole) {
+        self.fill_rounded_rect_ring(rect, CornerRadii::default(), [1; 4], color, force_dark_role);
     }
 
     pub fn draw_composited_context(

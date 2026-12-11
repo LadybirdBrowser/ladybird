@@ -1364,18 +1364,6 @@ void DisplayListPlayerSkia::play_command(BackdropFilterRegion const&)
 {
 }
 
-void DisplayListPlayerSkia::play_command(DrawRect const& command)
-{
-    auto const& rect = command.rect;
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setStyle(SkPaint::kStroke_Style);
-    paint.setStrokeWidth(1);
-    paint.setColor(to_skia_color(command.color));
-    canvas.drawRect(to_skia_rect(rect), paint);
-}
-
 void DisplayListPlayerSkia::play_command(PaintRadialGradient const& command)
 {
     auto color_stop_colors = gradient_colors(command.color_stops);

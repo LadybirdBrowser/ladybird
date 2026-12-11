@@ -546,7 +546,6 @@ fn validate_command_fields(
             validate_path_shape(p, offset_of!(StrokePath, shape), offset_of!(StrokePath, path_data))?;
         }
         T::DrawLine => p.enum_at::<LineStyle>(offset_of!(DrawLine, style))?,
-        T::DrawRect => p.bool_at(offset_of!(DrawRect, rough))?,
         T::DrawIsolatedGroup => {
             nested.add(offset_of!(DrawIsolatedGroup, content))?;
             nested.add(offset_of!(DrawIsolatedGroup, mask))?;

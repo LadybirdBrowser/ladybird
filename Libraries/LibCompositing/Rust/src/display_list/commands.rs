@@ -42,7 +42,6 @@ pub enum DisplayListCommandType {
     DrawEllipse,
     DrawLine,
     BackdropFilterRegion,
-    DrawRect,
     PaintVectorImage,
     DrawIsolatedGroup,
     DeclareMaskContent,
@@ -525,7 +524,6 @@ pub fn visit_command_struct<V: CommandStructVisitor>(command_type: DisplayListCo
         T::DrawEllipse => visitor.visit::<DrawEllipse>(),
         T::DrawLine => visitor.visit::<DrawLine>(),
         T::BackdropFilterRegion => visitor.visit::<BackdropFilterRegion>(),
-        T::DrawRect => visitor.visit::<DrawRect>(),
         T::PaintVectorImage => visitor.visit::<PaintVectorImage>(),
         T::DrawIsolatedGroup => visitor.visit::<DrawIsolatedGroup>(),
         T::DeclareMaskContent => visitor.visit::<DeclareMaskContent>(),
@@ -1266,22 +1264,6 @@ display_list_record_fields!(BackdropFilterRegion { rect });
 
 impl DisplayListCommand for BackdropFilterRegion {
     const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::BackdropFilterRegion;
-    fn bounding_rect(&self) -> Option<IntRect> {
-        Some(self.rect)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C)]
-pub struct DrawRect {
-    pub rect: IntRect,
-    pub color: Color,
-    pub rough: bool,
-}
-display_list_record_fields!(DrawRect { rect, color, rough });
-
-impl DisplayListCommand for DrawRect {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::DrawRect;
     fn bounding_rect(&self) -> Option<IntRect> {
         Some(self.rect)
     }
