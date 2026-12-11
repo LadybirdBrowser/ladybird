@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<style>
+    body { background: cyan; }
+    .tiles { width: 200px; height: 200px; margin-bottom: 10px; background: white; }
+    iframe { display: block; width: 200px; height: 200px; margin-bottom: 10px; }
+    .row { display: flex; }
+</style>
+<iframe data-columns="4" data-rows="4"></iframe>
+<iframe data-columns="4" data-rows="1"></iframe>
+<iframe data-columns="1" data-rows="1"></iframe>
+<iframe data-columns="1" data-rows="4"></iframe>
+
+<div class="tiles" data-columns="4" data-rows="4"></div>
+<div class="tiles" data-columns="4" data-rows="1"></div>
+<div class="tiles" data-columns="1" data-rows="1"></div>
+<div class="tiles" data-columns="1" data-rows="4"></div>
+<div class="tiles" data-columns="4" data-rows="4"></div>
+<div class="tiles" data-columns="4" data-rows="1"></div>
+<div class="tiles" data-columns="1" data-rows="1"></div>
+<div class="tiles" data-columns="1" data-rows="4"></div>
+<script>
+    function imageRows(columns, rows) {
+        const image = '<img src="../data/smiley.png" width="50" height="50">';
+        const row = `<div class="row">${image.repeat(columns)}</div>`;
+        return row.repeat(rows);
+    }
+
+    for (const box of document.querySelectorAll("iframe, .tiles")) {
+        const rows = imageRows(box.dataset.columns, box.dataset.rows);
+        if (box.localName === "iframe") {
+            box.srcdoc = `<!DOCTYPE html><style>body { margin: 0; background: white; } .row { display: flex; }</style>${rows}`;
+        } else {
+            box.innerHTML = rows;
+        }
+    }
+</script>

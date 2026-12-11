@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<style>
+    .example {
+        position: relative;
+        width: 100px;
+        height: 100px;
+        border: 1px solid black;
+        margin-bottom: 10px;
+    }
+    img { position: absolute; }
+</style>
+<body>
+<script>
+    const positions = [
+        [0, 25], [0, 50], [25, 0], [50, 0], [25, 25], [25, 50], [50, 25],
+        [0, 0], [0, 0], [50, 25], [50, 25], [25, 0], [25, 0], [0, 0],
+        [0, 10], [0, 10], [0, 12.5], [0, 12.5],
+        [10, 0], [10, 0], [12.5, 0], [12.5, 0],
+        [10, 10], [10, 10], [10, 10], [10, 10],
+        [10, 0], [10, 0], [10, 0], [12.5, 0], [12.5, 0], [12.5, 0], [12.5, 25], [12.5, 25],
+        [0, 10], [0, 10], [0, 10], [0, 12.5], [0, 12.5], [0, 12.5], [25, 10], [25, 12.5],
+        [10, 12.5], [10, 12.5], [10, 12.5], [40, 37.5], [40, 37.5], [40, 37.5],
+        // Invalid declarations use the bottom-right position.
+        ...Array(18).fill([50, 50]),
+    ];
+    for (const [x, y] of positions) {
+        const box = document.createElement("div");
+        box.className = "example";
+        const image = new Image(50, 50);
+        image.src = "../data/smiley.png";
+        image.style.left = `${x}px`;
+        image.style.top = `${y}px`;
+        box.append(image);
+        document.body.append(box);
+    }
+</script>

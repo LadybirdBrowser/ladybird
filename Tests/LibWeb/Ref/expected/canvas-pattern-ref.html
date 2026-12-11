@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; background: white; }
+    .frame { display: inline-block; border: 2px solid black; margin: 5px; padding: 5px; }
+    .tiles { position: relative; overflow: hidden; width: 250px; height: 250px; }
+    img { position: absolute; }
+</style>
+<div class="frame"><div class="tiles" data-columns="2" data-rows="2"></div></div>
+<div class="frame"><div class="tiles" data-columns="2" data-rows="1"></div></div>
+<div class="frame"><div class="tiles" data-columns="1" data-rows="2"></div></div>
+<div class="frame"><div class="tiles" data-columns="1" data-rows="1"></div></div>
+<script>
+    for (const tiles of document.querySelectorAll(".tiles")) {
+        for (let row = 0; row < tiles.dataset.rows; ++row) {
+            for (let column = 0; column < tiles.dataset.columns; ++column) {
+                const image = new Image();
+                image.src = "../../Screenshot/data/car.png";
+                image.style.left = `${column * 200}px`;
+                image.style.top = `${row * 167}px`;
+                tiles.append(image);
+            }
+        }
+    }
+</script>

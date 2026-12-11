@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/css-background-repeat-x-and-zoomed-ref.html">
+<style>
+#a {
+    background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAABkCAIAAADITs03AAAAEklEQVQY02P4z8DAxDCKBwsGACnPAcZhKteIAAAAAElFTkSuQmCC) repeat-x;
+    height: 100px;
+    width: 100px;
+}
+</style>
+<div id="a"></div>
+<script>
+internals.setBrowserZoom(1.2);
+</script>
