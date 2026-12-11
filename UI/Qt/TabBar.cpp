@@ -138,6 +138,10 @@ static constexpr int VERTICAL_TABS_EXPANDED_SIDE_MARGIN = 3;
 // A collapsed sidebar's tab is a card as far from the sidebar's edge as an open sidebar's tab, and its favicon sits where
 // the open sidebar's tab has it, so the tabs only grow as the sidebar opens.
 static constexpr int COLLAPSED_VERTICAL_TAB_CARD_INSET = 2;
+// In the collapsed sidebar, the line below the pinned tabs is as long as the toolbar's separator beside it. In the open
+// sidebar, it is inset as far from the tabs' cards.
+static constexpr int COLLAPSED_VERTICAL_TAB_CARD_WIDTH = VERTICAL_TABS_COLLAPSED_WIDTH - (2 * VERTICAL_TABS_COLLAPSED_SIDE_MARGIN) - (2 * COLLAPSED_VERTICAL_TAB_CARD_INSET);
+static constexpr int PINNED_TABS_SEPARATOR_INSET = (COLLAPSED_VERTICAL_TAB_CARD_WIDTH - ChromeStyle::SEPARATOR_LENGTH) / 2;
 static constexpr int VERTICAL_TAB_CONTENT_LEADING_INSET = 10;
 static constexpr int VERTICAL_TABS_TOP_MARGIN = 8;
 static constexpr int VERTICAL_TABS_TOGGLE_BUTTON_SIZE = 32;
@@ -1586,9 +1590,11 @@ void TabBar::paintEvent(QPaintEvent*)
             paint_fade(width() - HORIZONTAL_TAB_STRIP_FADE_WIDTH, true);
     }
     if (is_vertical && (region.count > 0 || pinned_region_growth > 0)) {
-        painter.setPen(Theme::chrome(*this).separator);
+        painter.setPen(ChromeStyle::chrome_separator(Theme::chrome_palette(*this)));
         auto separator_y = VERTICAL_TAB_BAR_END_ROOM + region.height + pinned_region_growth - (PINNED_TABS_SEPARATOR_HEIGHT / 2) - (region.scrolls ? m_scroll_offset : 0);
-        painter.drawLine(QPoint(10, separator_y), QPoint(width() - 10, separator_y));
+        QRect tabs_rect { vertical_tabs_left(), 0, vertical_bar_width(), VERTICAL_TAB_HEIGHT };
+        auto cards_rect = is_collapsed_vertical ? collapsed_vertical_tab_shape_rect(tabs_rect) : tab_card_shape_rect(tabs_rect);
+        painter.drawLine(QPoint(cards_rect.left() + PINNED_TABS_SEPARATOR_INSET, separator_y), QPoint(cards_rect.right() - PINNED_TABS_SEPARATOR_INSET, separator_y));
     }
 }
 

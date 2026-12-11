@@ -1370,7 +1370,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
     sidebar_slot_layout->addSpacing(SIDEBAR_SLOT_SEPARATOR_MARGIN - 1);
     auto* sidebar_slot_separator = new QWidget(m_sidebar_slot);
     sidebar_slot_separator->setObjectName("LadybirdToolbarWindowControlsSeparator");
-    sidebar_slot_separator->setFixedSize(1, 16);
+    sidebar_slot_separator->setFixedSize(1, ChromeStyle::SEPARATOR_LENGTH);
     sidebar_slot_separator->setAttribute(Qt::WA_TransparentForMouseEvents);
     sidebar_slot_layout->addWidget(sidebar_slot_separator, 0, Qt::AlignVCenter);
     sidebar_slot_layout->addSpacing(SIDEBAR_SLOT_SEPARATOR_MARGIN);

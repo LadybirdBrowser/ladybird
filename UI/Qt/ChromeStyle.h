@@ -28,6 +28,7 @@ namespace Ladybird::ChromeStyle {
 
 constexpr inline int LOCATION_EDIT_CORNER_RADIUS = 7;
 constexpr inline int UPDATE_BUTTON_HEIGHT = 28;
+constexpr inline int SEPARATOR_LENGTH = 16;
 // One turn of the loading ring.
 constexpr inline int LOADING_RING_PERIOD_MS = 900;
 // Before the site responds, the ring turns more slowly, at half opacity.
