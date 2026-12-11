@@ -589,6 +589,13 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
     arguments.append(ByteString::formatted("--platform-features={}", platform_features));
     if (web_content_options.force_fontconfig == WebView::ForceFontconfig::Yes)
         arguments.append("--force-fontconfig"sv);
+    auto const& browser_options = WebView::Application::browser_options();
+    if (browser_options.wgpu_adapter == WebView::WgpuAdapter::Software)
+        arguments.append("--wgpu-software-adapter"sv);
+    else if (browser_options.wgpu_adapter == WebView::WgpuAdapter::Hardware)
+        arguments.append("--wgpu-hardware-adapter"sv);
+    if (browser_options.wgpu_self_check == WebView::WgpuSelfCheck::Yes)
+        arguments.append("--wgpu-self-check"sv);
     if (auto gpu_device = WebView::Application::the().platform_presentation_gpu_device(); gpu_device.has_value()) {
         arguments.append("--gpu-device"sv);
         arguments.append(gpu_device->to_byte_string());

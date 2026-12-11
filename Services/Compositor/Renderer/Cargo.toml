@@ -1,0 +1,25 @@
+[package]
+name = "compositor_renderer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# After changing dependencies, regenerate the Flatpak sources:
+#   python3 Meta/CMake/flatpak/generate-cargo-sources.py
+[dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["vulkan"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["metal"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["dx12"] }
+
+[dev-dependencies]
+pollster = "0.4"
+
+[lints]
+workspace = true

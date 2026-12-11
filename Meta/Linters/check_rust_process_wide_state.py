@@ -60,6 +60,7 @@ ALLOWED = {
     "Libraries/LibWeb/HTML/Parser/Rust/src/parser/test_host.rs:FAKE_DOM": "the fake DOM of tree builder unit tests, in the cargo test binary that has no C++ side",
     "Libraries/LibWeb/HTML/Parser/Rust/src/token.rs:SPARE_ATTRIBUTE_LISTS": "per-thread allocation pool; a second copy costs memory, never an answer",
     "Libraries/LibWeb/HTML/Parser/Rust/src/token.rs:SPARE_ATTRIBUTE_VALUES": "per-thread allocation pool; a second copy costs memory, never an answer",
+    "Services/Compositor/Renderer/src/device.rs:LOG_FXC": "logs once that Direct3D 12 compiles with FXC; a second copy of the crate only logs it once more",
 }
 
 # The crates that another crate depends on by path but that are in one library of a process all the same: the crates

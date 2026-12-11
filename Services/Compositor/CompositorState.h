@@ -45,7 +45,7 @@ AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, PresentationId);
 
 class CompositorState final : public RefCounted<CompositorState> {
 public:
-    static NonnullRefPtr<CompositorState> create(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown = false);
+    static NonnullRefPtr<CompositorState> create(RefPtr<Gfx::SkiaBackendContext>, RustFFI::RendererGpuDevice const*, bool scrollbars_always_shown = false);
     ~CompositorState();
 
     using ContextOwnerCheckResult = RustFFI::ContextOwnerCheckResult;
@@ -122,7 +122,7 @@ public:
     PlaceholderCanvasPixels read_placeholder_canvas_pixels(ConnectionFromWebContent&, Compositing::CanvasId, Gfx::IntRect);
 
 private:
-    CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown);
+    CompositorState(RefPtr<Gfx::SkiaBackendContext>, RustFFI::RendererGpuDevice const*, bool scrollbars_always_shown);
 
     ConnectionFromWebContent* web_content_client_if_present(WebContentClientId) const;
 

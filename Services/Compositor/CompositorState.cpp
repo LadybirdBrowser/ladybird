@@ -111,15 +111,15 @@ private:
     NonnullRefPtr<Core::WeakEventLoopReference> const m_event_loop { Core::EventLoop::current_weak() };
 };
 
-NonnullRefPtr<CompositorState> CompositorState::create(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
+NonnullRefPtr<CompositorState> CompositorState::create(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, RustFFI::RendererGpuDevice const* renderer_gpu_device, bool scrollbars_always_shown)
 {
-    return adopt_ref(*new CompositorState(move(skia_backend_context), scrollbars_always_shown));
+    return adopt_ref(*new CompositorState(move(skia_backend_context), renderer_gpu_device, scrollbars_always_shown));
 }
 
-CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
+CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, RustFFI::RendererGpuDevice const* renderer_gpu_device, bool scrollbars_always_shown)
     : m_skia_backend_context(move(skia_backend_context))
     , m_client_work_queue_wake(make_ref_counted<ClientWorkQueueWake>(*this))
-    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), m_client_work_queue_wake->to_ffi_with_one_reference(), scrollbars_always_shown, gpu_backend(m_skia_backend_context)))
+    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), m_client_work_queue_wake->to_ffi_with_one_reference(), scrollbars_always_shown, gpu_backend(m_skia_backend_context), renderer_gpu_device))
 {
 #ifdef USE_DIRECTX
     if (m_skia_backend_context) {

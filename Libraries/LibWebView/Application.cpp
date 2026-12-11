@@ -384,12 +384,16 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     bool disable_content_blocker = false;
     bool disable_sandbox = false;
     bool force_video_decoder_server = false;
+    bool use_software_wgpu_adapter = false;
+    bool use_hardware_wgpu_adapter = false;
+    bool wgpu_self_check = false;
     Vector<ByteString> content_blocker_list_paths;
     Optional<StringView> resource_substitution_map_path;
     bool enable_autoplay = false;
     bool expose_experimental_interfaces = false;
     bool expose_internals_object = false;
     bool force_cpu_painting = false;
+    HashTable<PlatformFeatures::Feature> enabled_features;
     HashTable<PlatformFeatures::Feature> disabled_features;
     HashTable<PlatformFeatures::Feature> force_enabled_features;
     auto parse_feature_list = [](StringView list, HashTable<PlatformFeatures::Feature>& features) {
@@ -547,6 +551,15 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     args_parser.add_option(force_cpu_painting, "Force CPU painting, the same as --disable-features=gpu_painting", "force-cpu-painting");
     args_parser.add_option(Core::ArgsParser::Option {
         .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
+        .help_string = "Turn on platform features that are off by default",
+        .long_name = "enable-features",
+        .value_name = "feature,...",
+        .accept_value = [&](StringView value) -> ErrorOr<bool> {
+            return parse_feature_list(value, enabled_features);
+        },
+    });
+    args_parser.add_option(Core::ArgsParser::Option {
+        .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
         .help_string = "Turn off platform features, and the features that depend on them",
         .long_name = "disable-features",
         .value_name = "feature,...",
@@ -563,6 +576,9 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
             return parse_feature_list(value, force_enabled_features);
         },
     });
+    args_parser.add_option(use_software_wgpu_adapter, "With wgpu_painting, paint on the software adapter, such as llvmpipe or WARP", "wgpu-software-adapter");
+    args_parser.add_option(use_hardware_wgpu_adapter, "With wgpu_painting, paint on a GPU adapter also where GPU painting is off, as in tests", "wgpu-hardware-adapter");
+    args_parser.add_option(wgpu_self_check, "With wgpu_painting, check that wgpu still draws once the sandbox is in place", "wgpu-self-check");
     args_parser.add_option(force_fontconfig, "Force using fontconfig for font loading", "force-fontconfig");
     args_parser.add_option(collect_garbage_on_every_allocation, "Collect garbage after every JS heap allocation", "collect-garbage-on-every-allocation", 'g');
     args_parser.add_option(disable_scrollbar_painting, "Don't paint horizontal or vertical scrollbars on the main viewport", "disable-scrollbar-painting");
@@ -602,6 +618,8 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     args_parser.parse(m_arguments);
     if (private_window && !new_window)
         return Error::from_string_literal("--private requires --new-window");
+    if (use_software_wgpu_adapter && use_hardware_wgpu_adapter)
+        return Error::from_string_literal("--wgpu-software-adapter and --wgpu-hardware-adapter are mutually exclusive");
 
     m_stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird"sv));
 
@@ -642,6 +660,12 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 
     m_explicit_content_blocker_list_paths = move(content_blocker_list_paths);
 
+    auto wgpu_adapter = WgpuAdapter::Default;
+    if (use_software_wgpu_adapter)
+        wgpu_adapter = WgpuAdapter::Software;
+    else if (use_hardware_wgpu_adapter)
+        wgpu_adapter = WgpuAdapter::Hardware;
+
     m_browser_options = {
         .urls = {},
         .raw_urls = move(raw_urls),
@@ -663,6 +687,8 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         .enable_content_blocker = disable_content_blocker ? EnableContentBlocker::No : EnableContentBlocker::Yes,
         .disable_sandbox = disable_sandbox ? DisableSandbox::Yes : DisableSandbox::No,
         .force_video_decoder_server = force_video_decoder_server ? ForceVideoDecoderServer::Yes : ForceVideoDecoderServer::No,
+        .wgpu_adapter = wgpu_adapter,
+        .wgpu_self_check = wgpu_self_check ? WgpuSelfCheck::Yes : WgpuSelfCheck::No,
     };
 
     if (web_content_memory_limit_in_mebibytes.has_value()) {
@@ -794,6 +820,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         m_web_content_options.force_cpu_painting = ForceCPUPainting::Yes;
     }
 
+    m_feature_overrides.enabled = move(enabled_features);
     m_feature_overrides.disabled = move(disabled_features);
     m_feature_overrides.force_enabled = move(force_enabled_features);
     if (m_web_content_options.force_cpu_painting == ForceCPUPainting::Yes)
@@ -2348,7 +2375,7 @@ static ErrorOr<void> write_cached_system_facts(ByteString const& path, SystemFac
 
 Application::CompositorLaunch Application::prepare_platform_features()
 {
-    // Test results must not depend on the machine's GPU, and test mode paints on the CPU regardless of what it has.
+    // Test mode starts the Compositor without waiting for the system probe.
     if (m_web_content_options.is_test_mode == IsTestMode::Yes) {
         reevaluate_platform_features();
         return CompositorLaunch::Now;
@@ -2674,12 +2701,18 @@ void Application::relaunch_compositor_process(bool counts_as_crash)
     if (counts_as_crash) {
         constexpr size_t max_compositor_restart_count = 3;
         if (m_compositor_restart_count >= max_compositor_restart_count) {
-            if (!m_platform_feature_decisions->is_enabled(PlatformFeatures::Feature::GpuPainting)) {
+            // Each step paints with less of what crashed: first on the CPU instead of the GPU, then without wgpu, which
+            // on the CPU runs the same renderer as on the GPU.
+            if (m_platform_feature_decisions->is_enabled(PlatformFeatures::Feature::GpuPainting)) {
+                warnln("Compositor process crashed repeatedly while painting on the GPU, painting on the CPU instead");
+                m_feature_runtime_failures.set(PlatformFeatures::Feature::GpuPainting, "The Compositor crashed repeatedly while painting on the GPU"_string);
+            } else if (m_platform_feature_decisions->is_enabled(PlatformFeatures::Feature::WgpuPainting)) {
+                warnln("Compositor process crashed repeatedly while painting through wgpu, painting without it instead");
+                m_feature_runtime_failures.set(PlatformFeatures::Feature::WgpuPainting, "The Compositor crashed repeatedly while painting through wgpu"_string);
+            } else {
                 warnln("Compositor process crashed repeatedly, crashing Browser");
                 VERIFY_NOT_REACHED();
             }
-            warnln("Compositor process crashed repeatedly while painting on the GPU, painting on the CPU instead");
-            m_feature_runtime_failures.set(PlatformFeatures::Feature::GpuPainting, "The Compositor crashed repeatedly while painting on the GPU"_string);
             reevaluate_platform_features();
             m_compositor_restart_count = 0;
         }

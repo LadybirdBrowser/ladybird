@@ -84,6 +84,17 @@ enum class ForceVideoDecoderServer {
     Yes,
 };
 
+enum class WgpuAdapter {
+    Default,
+    Software,
+    Hardware,
+};
+
+enum class WgpuSelfCheck {
+    No,
+    Yes,
+};
+
 enum class ProfileTool {
     Callgrind,
     CPU,
@@ -113,6 +124,8 @@ struct BrowserOptions {
     EnableContentBlocker enable_content_blocker { EnableContentBlocker::Yes };
     DisableSandbox disable_sandbox { DisableSandbox::No };
     ForceVideoDecoderServer force_video_decoder_server { ForceVideoDecoderServer::No };
+    WgpuAdapter wgpu_adapter { WgpuAdapter::Default };
+    WgpuSelfCheck wgpu_self_check { WgpuSelfCheck::No };
     Vector<ByteString> content_blocker_list_paths {};
     // How much memory a WebContent process may use before it is ended. Zero means that there is no limit, and no value
     // means the default limit for this machine.

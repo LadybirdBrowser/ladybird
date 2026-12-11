@@ -15,7 +15,9 @@ use crate::host::{
 };
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::raster_host::{FfiRasterHost, RasterHost};
+use crate::renderer_device;
 use crate::surfaces::painting_surface::PaintingSurface;
+use compositor_renderer::device::GpuDevice;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId};
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
@@ -41,6 +43,7 @@ pub unsafe extern "C" fn compositor_core_create(
     work_queue_host: FfiClientWorkQueueHost,
     scrollbars_always_shown: bool,
     gpu: GpuBackend,
+    renderer_gpu_device: Option<&RendererGpuDevice>,
 ) -> *mut CompositorCore {
     // SAFETY: The caller keeps the hosts alive for as long as the core, and their entry points out of the core.
     let (host, raster_host) = unsafe { (Rc::new(Host::new(host)), RasterHost::new(raster_host)) };
@@ -52,7 +55,45 @@ pub unsafe extern "C" fn compositor_core_create(
         raster_host,
         scrollbars_always_shown,
         gpu,
+        renderer_gpu_device.map(|device| device.device.clone()),
     )))
+}
+
+/// C++ holds one handle, and the core keeps another handle on the same device.
+pub struct RendererGpuDevice {
+    device: GpuDevice,
+}
+
+/// An empty identity prefers no GPU. Shared stores require device support.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_create(
+    preferred_device_identity: ak::Span<'_, u8>,
+    use_software_adapter: bool,
+    shares_textures: bool,
+) -> *mut RendererGpuDevice {
+    match renderer_device::create(
+        preferred_device_identity.as_slice(),
+        use_software_adapter,
+        shares_textures,
+    ) {
+        Some(device) => Box::into_raw(Box::new(RendererGpuDevice { device })),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// Logs whether the device draws in the sandbox. Before the sandbox, `compositor_renderer_gpu_device_create` checks it.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_self_check_in_sandbox(device: &RendererGpuDevice) {
+    renderer_device::log_self_check_in_sandbox(&device.device);
+}
+
+/// # Safety
+///
+/// `device` must be a device from `compositor_renderer_gpu_device_create` that nothing uses afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn compositor_renderer_gpu_device_destroy(device: *mut RendererGpuDevice) {
+    // SAFETY: The caller hands over the device `compositor_renderer_gpu_device_create` made.
+    drop(unsafe { Box::from_raw(device) });
 }
 
 /// # Safety

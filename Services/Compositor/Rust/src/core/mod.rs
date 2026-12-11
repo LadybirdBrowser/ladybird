@@ -29,6 +29,7 @@ use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
+use compositor_renderer::device::GpuDevice;
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::summary::DisplayListSummary;
 use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisibility;
@@ -165,6 +166,7 @@ impl CompositorCore {
         raster: RasterHost,
         scrollbars_always_shown: bool,
         gpu: GpuBackend,
+        _renderer_gpu_device: Option<GpuDevice>,
     ) -> Self {
         let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
         let client_work_queue_host = Arc::new(work_queue_host);

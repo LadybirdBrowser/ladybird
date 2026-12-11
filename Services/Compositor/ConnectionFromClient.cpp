@@ -16,9 +16,9 @@ namespace Compositor {
 
 static IDAllocator s_web_content_connection_ids;
 
-ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transport, RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
+ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transport, RefPtr<Gfx::SkiaBackendContext> skia_backend_context, RustFFI::RendererGpuDevice const* renderer_gpu_device, bool scrollbars_always_shown)
     : IPC::ConnectionFromClient<CompositorControlClientEndpoint, CompositorControlServerEndpoint>(*this, move(transport), 1)
-    , m_compositor_state(CompositorState::create(move(skia_backend_context), scrollbars_always_shown))
+    , m_compositor_state(CompositorState::create(move(skia_backend_context), renderer_gpu_device, scrollbars_always_shown))
 {
     // The process ends with this connection, so the state never outlives it.
     m_compositor_state->on_screenshot_taken = [this](Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) {

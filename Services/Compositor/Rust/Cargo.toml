@@ -15,11 +15,28 @@ allocator = ["dep:ladybird_allocator"]
 #   python3 Meta/CMake/flatpak/generate-cargo-sources.py
 [dependencies]
 ak = { path = "../../../AK/Rust" }
+compositor_renderer = { path = "../Renderer" }
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
 libcompositing_rust = { path = "../../../Libraries/LibCompositing/Rust" }
 libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false }
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 rustc-demangle = "0.1"
+
+# Reads the UUIDs of a Vulkan device, which wgpu does not report.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))'.dependencies]
+ash = { version = "0.38", default-features = false }
+
+# Names the Metal device of an adapter, which wgpu does not report, and hands Metal textures to wgpu, which takes them
+# as objects of these crates. wgpu depends on both already.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = [
+    "std",
+    "MTLDevice",
+    "MTLPixelFormat",
+    "MTLResource",
+    "MTLTexture",
+] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
