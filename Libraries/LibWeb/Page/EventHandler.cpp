@@ -968,39 +968,6 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
     return result_of_move(EventResult::Handled);
 }
 
-static GC::Ptr<DOM::Node> target_for_click_event(DOM::Node* mouse_down_target, DOM::Node& mouse_up_target, GC::Ptr<DOM::Node> pointer_capture_target)
-{
-    // INTEROP: Blink and Gecko fire no click once the mousedown target has been removed, not even at the pointer
-    //          capture target.
-    if (!mouse_down_target || !mouse_down_target->is_connected())
-        return nullptr;
-
-    // https://w3c.github.io/pointerevents/#the-click-auxclick-and-contextmenu-events
-    // The target of click and auxclick events is the pointer capture target override of the pointerup event, if the
-    // pointer was captured as it fired, even though lostpointercapture has fired by now.
-    if (pointer_capture_target)
-        return pointer_capture_target;
-
-    if (&mouse_down_target->document() != &mouse_up_target.document())
-        return nullptr;
-
-    if (mouse_down_target == &mouse_up_target)
-        return mouse_down_target;
-
-    // https://www.w3.org/TR/pointerevents3/#event-dispatch
-    // INTEROP: Blink, WebKit, and Gecko find the nearest common inclusive ancestor in the flat tree.
-    GC::RootHashTable<DOM::Node*> ancestors;
-    for (auto* ancestor = mouse_down_target; ancestor; ancestor = ancestor->flat_tree_parent())
-        ancestors.set(ancestor);
-
-    for (auto* ancestor = &mouse_up_target; ancestor; ancestor = ancestor->flat_tree_parent()) {
-        if (ancestors.contains(ancestor))
-            return ancestor;
-    }
-
-    return nullptr;
-}
-
 EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target)
 {
     auto middle_button_autoscrolled = m_middle_button_scroll_handler && m_middle_button_scroll_handler->mouse_has_moved_beyond_dead_zone();
@@ -1128,7 +1095,7 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
 #endif
 
     // NB: If the middle button was used to scroll, suppress click and activation behavior.
-    auto click_target = target_for_click_event(m_mousedown_target, *node, dispatched_pointer_up.pointer_capture_target);
+    GC::Ptr<DOM::Node> click_target = DOM::RustFFI::rust_html_target_for_click_event(m_mousedown_target.ptr().ptr(), node.ptr(), dispatched_pointer_up.pointer_capture_target.ptr());
     if (click_target && !middle_button_autoscrolled) {
         // NB: Mouseup listeners may have invalidated layout. Click offsets are relative to the click target,
         //     which may differ from the mouseup target.
@@ -4378,21 +4345,6 @@ bool EventHandler::select_word_at_position(Layout::BegunRead const& read, DOM::D
     return false;
 }
 
-static size_t find_line_start(Utf16View const& view, size_t offset)
-{
-    while (offset != 0 && view.code_unit_at(offset - 1) != '\n')
-        --offset;
-    return offset;
-}
-
-static size_t find_line_end(Utf16View const& view, size_t offset)
-{
-    auto length = view.length_in_code_units();
-    while (offset < length && view.code_unit_at(offset) != '\n')
-        ++offset;
-    return offset;
-}
-
 bool EventHandler::initiate_paragraph_selection(DOM::Document& document, Painting::CaretPosition const& caret_position, CSS::UserSelect user_select)
 {
     auto* boundary_node = as_if<DOM::Text>(caret_position.boundary_node().ptr());
@@ -4404,9 +4356,9 @@ bool EventHandler::initiate_paragraph_selection(DOM::Document& document, Paintin
 
     // For input/textarea elements, select the current line (delimited by newlines).
     if (auto* target = document.active_input_events_target(&hit_node)) {
-        auto text = hit_node.data().utf16_view();
-        auto line_start = find_line_start(text, hit_index);
-        auto line_end = find_line_end(text, hit_index);
+        size_t line_start = 0;
+        size_t line_end = 0;
+        DOM::RustFFI::rust_selection_line_bounds(&hit_node, hit_index, &line_start, &line_end);
 
         m_selection_mode = SelectionMode::Paragraph;
         m_selection_origin = DOM::Range::create(hit_node, line_start, hit_node, line_end);
@@ -4582,70 +4534,27 @@ void EventHandler::apply_mouse_selection(Layout::BegunRead const& read, CSSPixel
     GC::Ref<DOM::Node> focus_node = focus_boundary_point->node;
     size_t focus_index = focus_boundary_point->offset;
 
-    // In word selection mode, extend selection by whole words.
-    if (m_selection_mode == SelectionMode::Word && m_selection_origin && is<DOM::Text>(*focus_node)) {
-        auto const* text_layout_node = as_if<Layout::TextNode>(focus_boundary.node.bound_layout_node(read, *caret_position->arena));
-        if (!text_layout_node)
-            return;
-        auto word = word_boundaries_at(document, as<DOM::Text>(*focus_node), *text_layout_node, focus_index);
-
-        // Determine cursor position relative to anchor.
-        auto position = m_selection_origin->compare_point(*focus_node, focus_index);
-        if (!position.is_error()) {
-            if (position.value() < 0) {
-                // Cursor is before anchor: select from anchor end to current word start.
-                anchor_node = m_selection_origin->end_container();
-                anchor_offset = m_selection_origin->end_offset();
-                focus_node = word.start_node;
-                focus_index = word.start_offset;
-            } else if (position.value() > 0) {
-                // Cursor is after anchor: select from anchor start to current word end.
-                anchor_node = m_selection_origin->start_container();
-                anchor_offset = m_selection_origin->start_offset();
-                focus_node = word.end_node;
-                focus_index = word.end_offset;
-            } else {
-                // Cursor is within anchor: keep original word selected.
-                anchor_node = m_selection_origin->start_container();
-                anchor_offset = m_selection_origin->start_offset();
-                focus_index = m_selection_origin->end_offset();
-            }
+    // In word and paragraph selection modes, extend selection by whole words and lines/paragraphs.
+    if (m_selection_mode != SelectionMode::Character && m_selection_origin && is<DOM::Text>(*focus_node)) {
+        DOM::RustFFI::GranularSelectionPoints points {};
+        bool extended = false;
+        if (m_selection_mode == SelectionMode::Word) {
+            auto const* text_layout_node = as_if<Layout::TextNode>(focus_boundary.node.bound_layout_node(read, *caret_position->arena));
+            if (!text_layout_node)
+                return;
+            auto word = word_boundaries_at(document, as<DOM::Text>(*focus_node), *text_layout_node, focus_index);
+            extended = DOM::RustFFI::rust_selection_extend_by_granularity(m_selection_origin.ptr(), DOM::RustFFI::MouseSelectionGranularity::Word, focus_node.ptr(), focus_index, word.start_node.ptr(), word.start_offset, word.end_node.ptr(), word.end_offset, &points);
+        } else {
+            // For input/textarea, find line boundaries using newline characters.
+            // For regular content, find paragraph boundaries using block elements.
+            auto granularity = m_mouse_selection_target ? DOM::RustFFI::MouseSelectionGranularity::Line : DOM::RustFFI::MouseSelectionGranularity::Paragraph;
+            extended = DOM::RustFFI::rust_selection_extend_by_granularity(m_selection_origin.ptr(), granularity, focus_node.ptr(), focus_index, nullptr, 0, nullptr, 0, &points);
         }
-    }
-
-    // In paragraph selection mode, extend selection by whole lines/paragraphs.
-    if (m_selection_mode == SelectionMode::Paragraph && m_selection_origin && is<DOM::Text>(*focus_node)) {
-        auto& focus_text_node = as<DOM::Text>(*focus_node);
-
-        // For input/textarea, find line boundaries using newline characters.
-        // For regular content, find paragraph boundaries using block elements.
-        GC::Ref<DOM::Range> paragraph_range = m_mouse_selection_target
-            ? DOM::Range::create(focus_text_node, find_line_start(focus_text_node.data().utf16_view(), focus_index),
-                  focus_text_node, find_line_end(focus_text_node.data().utf16_view(), focus_index))
-            : GC::Ref { as<DOM::Range>(*DOM::RustFFI::rust_editing_paragraph_range_containing(&focus_text_node, focus_index)) };
-
-        // Determine cursor position relative to origin.
-        auto position = m_selection_origin->compare_point(*focus_node, focus_index);
-        if (!position.is_error()) {
-            if (position.value() < 0) {
-                // Cursor is before origin: select from origin end to current paragraph start.
-                anchor_node = m_selection_origin->end_container();
-                anchor_offset = m_selection_origin->end_offset();
-                focus_node = *paragraph_range->start_container();
-                focus_index = paragraph_range->start_offset();
-            } else if (position.value() > 0) {
-                // Cursor is after origin: select from origin start to current paragraph end.
-                anchor_node = m_selection_origin->start_container();
-                anchor_offset = m_selection_origin->start_offset();
-                focus_node = *paragraph_range->end_container();
-                focus_index = paragraph_range->end_offset();
-            } else {
-                // Cursor is within origin: keep original paragraph selected.
-                anchor_node = m_selection_origin->start_container();
-                anchor_offset = m_selection_origin->start_offset();
-                focus_node = *m_selection_origin->end_container();
-                focus_index = m_selection_origin->end_offset();
-            }
+        if (extended) {
+            anchor_node = points.anchor;
+            anchor_offset = points.anchor_offset;
+            focus_node = *points.focus;
+            focus_index = points.focus_offset;
         }
     }
 
@@ -5356,7 +5265,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
         if (m_navigable->active_document() != document)
             return EventResult::Handled;
         if (name == UIEvents::EventNames::pointerup && input.button == UIEvents::MouseButton::Primary && !pointer.suppress_click) {
-            auto click_target = target_for_click_event(pointer.down_target.ptr().ptr(), *target, capture_target);
+            GC::Ptr<DOM::Node> click_target = DOM::RustFFI::rust_html_target_for_click_event(pointer.down_target.ptr().ptr(), target.ptr(), capture_target.ptr());
             if (click_target) {
                 document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseUp);
                 auto click_coordinates = coordinates;

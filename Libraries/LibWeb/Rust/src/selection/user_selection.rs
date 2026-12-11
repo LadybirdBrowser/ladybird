@@ -6,10 +6,15 @@
 
 //! The selection that the user makes with the pointer, as the used value of `user-select` constrains it.
 
+use ak::Utf16StringUnits;
+
 use crate::css::css_enums::user_select;
 use crate::dom::node::NodeCell;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::queries::is_before;
+use crate::dom::range::{RangeCell, RangeException, compare_point, range_boundary_points};
+use crate::editing::algorithms::paragraph_bounds_containing;
 use crate::editing::clipboard::used_user_select_of_node;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
@@ -225,4 +230,177 @@ pub unsafe extern "C" fn rust_selection_set_user_selection(
         (focus_node, focus_offset),
         user_select,
     );
+}
+
+/// The bounds of the line around `offset` in `units`, which newlines delimit.
+fn line_bounds(units: &Utf16StringUnits<'_>, offset: usize) -> (usize, usize) {
+    let (length, is_newline): (usize, &dyn Fn(usize) -> bool) = match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            (units.len(), &|index| units[index] == b'\n')
+        }
+        Utf16StringUnits::Utf16(units) => (units.len(), &|index| units[index] == u16::from(b'\n')),
+    };
+    // NB: An offset past the end of the text is at its end.
+    let offset = offset.min(length);
+    let mut start = offset;
+    while start != 0 && !is_newline(start - 1) {
+        start -= 1;
+    }
+    let mut end = offset;
+    while end < length && !is_newline(end) {
+        end += 1;
+    }
+    (start, end)
+}
+
+/// The bounds of the line around (`text`, `offset`), which newlines in its data delimit.
+fn line_bounds_in_text(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> (usize, usize) {
+    line_bounds(&text.read(main_thread).data().units(), offset)
+}
+
+/// The unit by which the selection that the user makes with the pointer grows.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum MouseSelectionGranularity {
+    /// The word that the caller gives.
+    Word,
+    /// The line of the text, which newlines delimit, as in a text control.
+    Line,
+    /// The paragraph, which block nodes and <br> elements delimit.
+    Paragraph,
+}
+
+/// The anchor and focus of a selection that grows by a granularity.
+#[repr(C)]
+pub struct GranularSelectionPoints {
+    anchor: NullableNodeRef,
+    anchor_offset: u32,
+    focus: NullableNodeRef,
+    focus_offset: u32,
+}
+
+/// The anchor and focus of the selection that the user makes from the `origin` range, the word, line or paragraph
+/// where the selection started, to (`focus`, `focus_offset`) in a text node, by whole units of the granularity,
+/// where `word` is the word at the focus. None where the focus can't be compared with the origin.
+fn extend_by_granularity(
+    main_thread: &mut MainThread<'_>,
+    origin: &RangeCell,
+    granularity: MouseSelectionGranularity,
+    focus: (NodeRef, u32),
+    word: ((NodeRef, u32), (NodeRef, u32)),
+) -> Option<((NodeRef, u32), (NodeRef, u32))> {
+    let (focus_node, focus_offset) = focus;
+    let (granule_start, granule_end) = match granularity {
+        MouseSelectionGranularity::Word => word,
+        MouseSelectionGranularity::Line => {
+            // For input/textarea, find line boundaries using newline characters.
+            let (start, end) = line_bounds_in_text(main_thread, focus_node, focus_offset as usize);
+            ((focus_node, start as u32), (focus_node, end as u32))
+        }
+        // For regular content, find paragraph boundaries using block elements.
+        MouseSelectionGranularity::Paragraph => paragraph_bounds_containing(main_thread, focus_node, focus_offset),
+    };
+
+    let ((origin_start, origin_start_offset), (origin_end, origin_end_offset)) =
+        range_boundary_points(main_thread, origin);
+    let (origin_start, origin_end) = (NodeRef::from(origin_start), NodeRef::from(origin_end));
+
+    // Determine cursor position relative to origin.
+    let position = compare_point(main_thread, origin.core(), focus_node.read(main_thread), focus_offset);
+    if position.exception != RangeException::None {
+        return None;
+    }
+    Some(match position.value {
+        // Cursor is before origin: select from origin end to current granule start.
+        ..0 => ((origin_end, origin_end_offset), granule_start),
+        // Cursor is after origin: select from origin start to current granule end.
+        1.. => ((origin_start, origin_start_offset), granule_end),
+        // Cursor is within origin: keep original granule selected.
+        // NB: A word keeps the focus node, which the end of a word that runs on into other text nodes is not in.
+        0 if granularity == MouseSelectionGranularity::Word => {
+            ((origin_start, origin_start_offset), (focus_node, origin_end_offset))
+        }
+        0 => ((origin_start, origin_start_offset), (origin_end, origin_end_offset)),
+    })
+}
+
+/// See [`extend_by_granularity`], for C++, which gives the word for the word granularity alone. Answers whether it
+/// filled `points`.
+///
+/// # Safety
+///
+/// The range and nodes must be live, the focus must be a text node, and the call must be made on the main thread.
+/// Runs no script.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments, reason = "the points of a selection")]
+pub unsafe extern "C" fn rust_selection_extend_by_granularity(
+    origin: &RangeCell,
+    granularity: MouseSelectionGranularity,
+    focus: &NodeCell,
+    focus_offset: u32,
+    word_start: Option<&NodeCell>,
+    word_start_offset: u32,
+    word_end: Option<&NodeCell>,
+    word_end_offset: u32,
+    points: &mut GranularSelectionPoints,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let focus = node(focus);
+    debug_assert!(focus.class_id().is_a(NodeClassId::Text));
+    let word = match (word_start, word_end) {
+        (Some(start), Some(end)) => ((node(start), word_start_offset), (node(end), word_end_offset)),
+        _ => ((focus, focus_offset), (focus, focus_offset)),
+    };
+    let Some(((anchor, anchor_offset), (focus, focus_offset))) =
+        extend_by_granularity(&mut main_thread, origin, granularity, (focus, focus_offset), word)
+    else {
+        return false;
+    };
+    *points = GranularSelectionPoints {
+        anchor: Some(anchor).into(),
+        anchor_offset,
+        focus: Some(focus).into(),
+        focus_offset,
+    };
+    true
+}
+
+/// The bounds of the line around (`text`, `offset`), which newlines in its data delimit, for C++.
+///
+/// # Safety
+///
+/// The node must be a live text node, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_line_bounds(
+    text: &NodeCell,
+    offset: usize,
+    start: &mut usize,
+    end: &mut usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
+    (*start, *end) = line_bounds_in_text(&main_thread, text, offset);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_bounds_stop_at_newlines() {
+        let text = Utf16StringUnits::Ascii(b"one\ntwo\nthree");
+        assert_eq!(line_bounds(&text, 5), (4, 7));
+        assert_eq!(line_bounds(&text, 4), (4, 7));
+        assert_eq!(line_bounds(&text, 3), (0, 3));
+        assert_eq!(line_bounds(&text, 13), (8, 13));
+        assert_eq!(line_bounds(&text, 99), (8, 13));
+        let text: Vec<u16> = "a\u{e9}\nb".encode_utf16().collect();
+        assert_eq!(line_bounds(&Utf16StringUnits::Utf16(&text), 1), (0, 2));
+    }
 }

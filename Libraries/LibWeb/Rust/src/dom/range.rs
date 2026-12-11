@@ -867,7 +867,12 @@ fn is_point_in_range(
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-comparepoint
-fn compare_point(main_thread: &MainThread<'_>, this: &RangeCore, node: Node<'_>, node_offset: u32) -> RangeComparison {
+pub(crate) fn compare_point(
+    main_thread: &MainThread<'_>,
+    this: &RangeCore,
+    node: Node<'_>,
+    node_offset: u32,
+) -> RangeComparison {
     // The comparePoint(node, offset) method steps are:
 
     // 1. If node’s root is not this’s root, then throw a "WrongDocumentError" DOMException.
