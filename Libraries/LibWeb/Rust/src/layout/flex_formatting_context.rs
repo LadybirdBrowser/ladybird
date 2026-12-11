@@ -723,6 +723,27 @@ impl<'pass> FlexFormattingContext<'pass> {
                     .unwrap()
                     .cross
                     .is_intrinsic_sizing_constraint())
+            || self.cross_size_fills_html_element()
+    }
+
+    /// Whether the container is a quirks-mode body whose cross size is the block size with which it fills the html
+    /// element, which its parent resolved ahead of its layout.
+    // INTEROP: Like Chrome and WebKit, a row body stretches and aligns its items in that size, though like Firefox and
+    //          WebKit, it is no definite size for percentages inside them.
+    fn cross_size_fills_html_element(&self) -> bool {
+        !self.cross_axis_is_horizontal()
+            && !self
+                .layout_input
+                .as_ref()
+                .unwrap()
+                .sizing
+                .root_is_measured_for_its_content_block_size
+            && !self
+                .available_space_for_items
+                .unwrap()
+                .cross
+                .is_intrinsic_sizing_constraint()
+            && self.sizing().fills_html_element(self.run.box_)
     }
 
     fn has_definite_main_size(&self, index: usize) -> bool {

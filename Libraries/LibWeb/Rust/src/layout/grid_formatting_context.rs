@@ -5354,7 +5354,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 return positions[index].clamp(CssPixels::default(), content_size.max(CssPixels::default()));
             }
             let tracks = self.interleaved_tracks(axis);
-            let mut offset = self.content_start_offset(axis, self.axis_available(axis).to_px_or_zero());
+            let mut offset = self.content_start_offset(axis, self.grid_container_alignment_size(axis));
             for track in tracks.iter().take(entries.max(0) as usize) {
                 offset += track.base_size;
             }
@@ -6237,7 +6237,19 @@ impl<'pass> GridFormattingContext<'pass> {
             if !self.is_grid_lanes_stacking_axis(Axis::Row) {
                 self.rerun_rows_with_container_block_size(resolved_block_size);
             }
-            self.row_alignment_container_size = resolved_block_size;
+            // INTEROP: Like Chrome and WebKit, a quirks-mode body aligns its rows in the block size with which it fills
+            //          the html element, though like Firefox and WebKit, it sizes them without it. A block size its
+            //          parent assigned it stays as it is.
+            self.row_alignment_container_size = if self.own_block_size_is_being_measured() {
+                resolved_block_size
+            } else {
+                self.sizing().block_size_grown_to_fill_html_element(
+                    sizing_context::SizedBox::of_own_metrics(self.run.box_, &self.container_cells, self.run.pass.frame),
+                    self.container_available_space(),
+                    self.layout_input.as_ref().unwrap().containing_block_constraints,
+                    resolved_block_size,
+                )
+            };
             self.use_row_alignment_container_size = true;
             self.automatic_content_block_size = intrinsic_block_size;
         } else if let AvailableSize::Definite(block_size) = available.block_size
