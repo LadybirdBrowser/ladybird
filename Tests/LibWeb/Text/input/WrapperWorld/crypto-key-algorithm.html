@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The algorithm of a CryptoKey is an object of the world that reads it, the same object on each read in that world,
+    // and another object in each other world.
+    asyncTest(async done => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            document.addEventListener("key", event => {
+                const key = event.detail;
+                lines.push("algorithm of its own world: " + (key.algorithm instanceof Object) + ", same object: " + (key.algorithm === key.algorithm));
+                key.algorithm.mark = "extension";
+                lines.push("mark of its own world: " + key.algorithm.mark);
+            });
+        `);
+        const key = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, true, ["sign"]);
+        println("same object: " + (key.algorithm === key.algorithm));
+        document.dispatchEvent(new CustomEvent("key", { detail: key }));
+        println("mark of the main world: " + key.algorithm.mark);
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        done();
+    });
+</script>
