@@ -3003,7 +3003,8 @@ void WebContentView::update_cursor(Gfx::Cursor cursor)
                 return;
             }
             auto const& bitmap = *image_cursor.bitmap.bitmap();
-            auto qimage = QImage { bitmap.scanline_u8(0), bitmap.width(), bitmap.height(), QImage::Format_ARGB32 };
+            auto format = bitmap.alpha_type() == Gfx::AlphaType::Premultiplied ? QImage::Format_ARGB32_Premultiplied : QImage::Format_ARGB32;
+            auto qimage = QImage { bitmap.scanline_u8(0), bitmap.width(), bitmap.height(), static_cast<qsizetype>(bitmap.pitch()), format };
             if (qimage.isNull()) {
                 dbgln("Failed to set cursor: Null QImage.");
                 return;
