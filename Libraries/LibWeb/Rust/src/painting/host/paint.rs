@@ -65,12 +65,9 @@ pub struct FfiRecordingInputs {
     pub drag_image_rect: used_values::FfiCssPixelRect,
     // Per-document facts the host resolves once per recording.
     pub caret: FfiCaretPaint,
-    pub focused_text_control: FfiFocusedTextControlSelection,
     pub focused_area_outline: FfiFocusedAreaOutline,
     pub inspector_highlight_label: FfiInspectorHighlightLabel,
     pub grid_label_fonts: FfiOverlayLabelFonts,
-    pub text_fragment_indications: *const FfiTextFragmentIndicationRange,
-    pub text_fragment_indication_count: usize,
     pub dims_page_for_find_in_page: bool,
     pub find_in_page_dim_opacity: f32,
     pub find_in_page_current_match_scale: f32,
@@ -131,19 +128,21 @@ impl FfiRecordingInputs {
     ///
     /// Nonempty arrays and byte buffers must be aligned, valid and immutable for this call. Fonts
     /// for enabled overlays must point to live `Gfx::Font`s.
-    pub(crate) unsafe fn recording_inputs(&self) -> crate::painting::record::inputs::UnframedRecordingInputs {
+    pub(crate) unsafe fn recording_inputs(
+        &self,
+        document_facts: crate::dom::highlight_states::DocumentRecordingFacts,
+    ) -> crate::painting::record::inputs::UnframedRecordingInputs {
         use crate::painting::force_dark::ForceDarkSettings;
         use crate::painting::record::inputs::{
-            CaretPaint, CaretTarget, DragImageOverlay, FocusedAreaOutline, FocusedTextControlSelection, GridOverlays,
-            InspectorHighlight, RecordingInputs, UnframedRecordingInputs,
+            CaretPaint, CaretTarget, DragImageOverlay, FocusedAreaOutline, GridOverlays, InspectorHighlight,
+            RecordingInputs, UnframedRecordingInputs,
         };
 
         // SAFETY: The caller lends these arrays and buffers for this call.
-        let (grid_overlays, flex_overlays, text_fragment_indications) = unsafe {
+        let (grid_overlays, flex_overlays) = unsafe {
             (
                 ak::slice_from_raw_parts(self.grid_overlays, self.grid_overlay_count),
                 ak::slice_from_raw_parts(self.flex_overlays, self.flex_overlay_count),
-                ak::slice_from_raw_parts(self.text_fragment_indications, self.text_fragment_indication_count),
             )
         };
         let caret = self.caret;
@@ -155,7 +154,6 @@ impl FfiRecordingInputs {
             }),
             FfiCaretPaintKind::EmptyInline => Some(CaretTarget::EmptyInline(caret.block)),
         };
-        let control = self.focused_text_control;
         UnframedRecordingInputs(RecordingInputs {
             device_pixels_per_css_pixel: 0.0,
             uncaptured: crate::painting::record::inputs::UncapturedContentInputs {
@@ -252,16 +250,12 @@ impl FfiRecordingInputs {
                 blink_cycle_start_time_ns: caret.blink_cycle_start_time_ns,
                 should_blink: caret.should_blink,
             }),
-            focused_text_control: (control.start != control.end).then_some(FocusedTextControlSelection {
-                text_node: control.text_node,
-                start: control.start,
-                end: control.end,
-            }),
+            focused_text_control: document_facts.focused_text_control,
             focused_area_outline: (self.focused_area_outline.area != 0).then_some(FocusedAreaOutline {
                 image: self.focused_area_outline.image,
                 area: self.focused_area_outline.area,
             }),
-            text_fragment_indications: text_fragment_indications.to_vec().into(),
+            text_fragment_indications: document_facts.text_fragment_indications,
             dims_page_for_find_in_page: self.dims_page_for_find_in_page,
             find_in_page_dim_opacity: self.find_in_page_dim_opacity,
             find_in_page_current_match_scale: self.find_in_page_current_match_scale,
@@ -293,16 +287,6 @@ pub struct FfiCaretPaint {
     pub color: Color,
     pub blink_cycle_start_time_ns: i64,
     pub should_blink: bool,
-}
-
-/// The focused text control's selection, keyed by its primary layout text node. Equal start
-/// and end offsets mean no selection.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiFocusedTextControlSelection {
-    pub text_node: crate::layout::node_data::NodeSlotId,
-    pub start: usize,
-    pub end: usize,
 }
 
 /// The focus ring of a focused image-map area, painted by the image whose rendering makes the

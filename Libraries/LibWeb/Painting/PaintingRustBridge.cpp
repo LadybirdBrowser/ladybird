@@ -455,7 +455,6 @@ void commit_unrecorded_frame(Layout::BegunRead const& read, DOM::Document& docum
 
 struct RecordingInputsStorage {
     Layout::RustFFI::FfiRecordingInputs inputs {};
-    Vector<Layout::RustFFI::FfiTextFragmentIndicationRange> text_fragment_indications;
     Vector<Layout::RustFFI::FfiGridOverlayInput> grid_overlays;
     OverlayLabelFonts grid_label_fonts;
     Vector<Layout::RustFFI::FfiFlexOverlayInput> flex_overlays;
@@ -470,34 +469,6 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     auto device_viewport_rect = navigable_of_document ? navigable_of_document->present_viewport_rect() : Gfx::IntRect {};
     auto wheel_event_region_state = document.paint_state().collect_root_blocking_wheel_event_regions(document);
     auto& inputs = storage.inputs;
-    auto& text_fragment_indications = storage.text_fragment_indications;
-    if (!document.text_fragment_ranges().is_empty()) {
-        document.for_each_shadow_including_inclusive_descendant([&](DOM::Node& node) {
-            auto* text = as_if<DOM::Text>(&node);
-            if (!text)
-                return TraversalDecision::Continue;
-            auto* layout_text = text->unsafe_layout_node(read);
-            if (!layout_text || !layout_text->is_text_node())
-                return TraversalDecision::Continue;
-
-            for (auto const& range : document.text_fragment_ranges()) {
-                if (!range->intersects_node(*text))
-                    continue;
-                auto start = range->start_container().ptr() == text ? static_cast<size_t>(range->start_offset()) : 0;
-                auto end = range->end_container().ptr() == text ? static_cast<size_t>(range->end_offset()) : text->length();
-                if (start < end) {
-                    text_fragment_indications.append({
-                        .text_node = committed_row_slot(*layout_text),
-                        .start = start,
-                        .end = end,
-                    });
-                }
-            }
-            return TraversalDecision::Continue;
-        });
-    }
-    inputs.text_fragment_indications = text_fragment_indications.data();
-    inputs.text_fragment_indication_count = text_fragment_indications.size();
     inputs.find_in_page_dim_opacity = document.page().find_in_page_dim_opacity(document);
     // The page counts as dimmed until the fade timer has ended the fade, because that is when the matches of an ended
     // find are cleared. Before then they would be painted as ordinary highlights.
@@ -610,7 +581,6 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         inputs.accessibility_focus_target = Layout::Node::slot_id(accessibility_focus_target ? accessibility_focus_target->layout_node(read) : nullptr);
     }
     inputs.caret = resolve_document_caret_paint(read, document);
-    inputs.focused_text_control = resolve_focused_text_control_selection(read, document);
     inputs.focused_area_outline = resolve_focused_area_outline(read, document);
     {
         auto color_scheme = document.canvas_color_scheme(read);
@@ -677,11 +647,11 @@ Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRe
     if (committed.has_value()) {
         recording.in_flight = true;
         committed->presenter->lend_seal(committed->sealed, [&](Layout::RustFFI::FfiSeal const& seal) {
-            Layout::RustFFI::render_state_commit_recorded_frame(host, &read, viewport, inputs, rendering_update_timestamp(document), &seal);
+            Layout::RustFFI::render_state_commit_recorded_frame(&document, host, &read, viewport, inputs, document.text_fragment_ranges(), rendering_update_timestamp(document), &seal);
         });
         return recording;
     }
-    if (Layout::RustFFI::render_state_record_display_list(host, &read, viewport, inputs) == Layout::RustFFI::FfiRecordingStart::NothingToRecord)
+    if (Layout::RustFFI::render_state_record_display_list(&document, host, &read, viewport, inputs, document.text_fragment_ranges()) == Layout::RustFFI::FfiRecordingStart::NothingToRecord)
         return {};
     return recording;
 }
@@ -709,7 +679,7 @@ Optional<ElementRaster> rasterize_element(Layout::BegunRead const& read, DOM::Do
     };
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    if (!document.page().compositor_host().rasterize_element(*host, read, viewport_row_slot(read, document), storage.inputs, committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, target, size, point_in_raster))
+    if (!document.page().compositor_host().rasterize_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, document.text_fragment_ranges(), committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, target, size, point_in_raster))
         return {};
 
     auto frame = Gfx::DecodedImageFrame::create(*bitmap);

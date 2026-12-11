@@ -220,12 +220,12 @@ bool CompositorHost::rasterize_last_recording(Layout::RustFFI::DocumentHost cons
     return connection->rasterize_last_recording(document_host, read, move(target));
 }
 
-bool CompositorHost::rasterize_element(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const& target, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
+bool CompositorHost::rasterize_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, ReadonlySpan<GC::Ref<DOM::Range>> text_fragment_ranges, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const& target, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
 {
     auto* connection = compositor_connection();
     if (!connection)
         return false;
-    return connection->rasterize_element(document_host, read, viewport, inputs, element, publish, maximum_size, point_in_viewport, target, size, point_in_raster);
+    return connection->rasterize_element(document, document_host, read, viewport, inputs, text_fragment_ranges, element, publish, maximum_size, point_in_viewport, target, size, point_in_raster);
 }
 
 void CompositorHost::destroy_context(Web::CompositorContextId context_id)

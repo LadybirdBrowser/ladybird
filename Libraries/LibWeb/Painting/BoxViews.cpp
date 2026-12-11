@@ -311,28 +311,6 @@ Layout::RustFFI::FfiCaretPaint resolve_document_caret_paint(Layout::BegunRead co
     return caret_paint;
 }
 
-Layout::RustFFI::FfiFocusedTextControlSelection resolve_focused_text_control_selection(Layout::BegunRead const& read, DOM::Document const& document)
-{
-    Layout::RustFFI::FfiFocusedTextControlSelection selection {};
-    auto const* text_control = as_if<HTML::FormAssociatedTextControlElement>(document.focused_area().ptr());
-    if (!text_control)
-        return selection;
-    auto text_node = text_control->form_associated_element_to_text_node();
-    if (!text_node)
-        return selection;
-    auto selection_start = text_control->selection_start();
-    auto selection_end = text_control->selection_end();
-    if (selection_start == selection_end)
-        return selection;
-    auto const* text_layout_node = text_node->unsafe_layout_node(read);
-    if (!text_layout_node)
-        return selection;
-    selection.text_node = Layout::Node::slot_id(text_layout_node);
-    selection.start = selection_start;
-    selection.end = selection_end;
-    return selection;
-}
-
 Layout::RustFFI::FfiFocusedAreaOutline resolve_focused_area_outline(Layout::BegunRead const& read, DOM::Document const& document)
 {
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
