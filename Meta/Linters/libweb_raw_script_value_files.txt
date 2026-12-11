@@ -10,6 +10,7 @@
 Libraries/LibWeb/Bindings/Rust/src/bindings/async_iterable.rs # the async iterator machinery of the bindings
 Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs # the callback types and their conversions
 Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs # the conversions of IDL values
+Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs # weak prototypes of each realm, given only to it
 Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs # the wrapper mechanism
 Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs # the intrinsics of each realm
 Libraries/LibWeb/Bindings/Rust/src/bindings/location.rs # the wrapper mechanism of Location
@@ -47,8 +48,6 @@ Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs # the conversions of IDL va
 Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs # the promise infrastructure
 
 # To convert: needs a design decision.
-Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs # the world of the prototype of a definition
-Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs # constructors and when-defined promises of worlds
 Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs # byte stream buffers across worlds
 Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream_byob_request.rs # byte stream views across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/exported_function.rs # WebAssembly objects across worlds
