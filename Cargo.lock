@@ -2187,7 +2187,7 @@ dependencies = [
  "ladybird_allocator",
  "libaudio_rust",
  "libmedia_rust",
- "mediaserver_service",
+ "libmediadecoders_rust",
  "rustc-demangle",
 ]
 
@@ -2207,6 +2207,19 @@ dependencies = [
  "cbindgen",
  "ladybird_build_support",
  "libaudio_rust",
+ "libcore_rust",
+ "libipc_rust",
+ "libmedia_rust",
+]
+
+[[package]]
+name = "libmediadecoders_rust"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_build_support",
+ "libaudio_rust",
+ "libc",
  "libcore_rust",
  "libipc_rust",
  "libmedia_rust",
@@ -2501,10 +2514,10 @@ dependencies = [
  "ladybird_allocator",
  "ladybird_build_support",
  "libaudio_rust",
- "libc",
  "libcore_rust",
  "libipc_rust",
  "libmedia_rust",
+ "libmediadecoders_rust",
  "rustc-demangle",
 ]
 

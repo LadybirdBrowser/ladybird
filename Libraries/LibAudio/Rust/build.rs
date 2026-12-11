@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ladybird_build_support::{has_lagom_library, non_empty_environment_path};
+use ladybird_build_support::{has_lagom_library, link_lagom_libraries, non_empty_environment_path};
 use std::env;
 use std::error::Error;
 use std::path::PathBuf;
@@ -18,6 +18,9 @@ const ENDPOINTS: [(&str, &str); 2] = [
 // The libraries that the tests play through the C++ AudioServer with, by what follows "liblagom-" in their names: the
 // server that Tests/AudioServer hosts, the event loop it runs on, and AK, which the ak crate calls into.
 const CPP_TEST_SUPPORT_LIBRARIES: [&str; 3] = ["audiotestsupport", "core", "ak"];
+
+// The libraries with the C++ that the crates this one depends on call into, by what follows "liblagom-" in their names.
+const CPP_DEPENDENCY_LIBRARIES: [&str; 2] = ["core", "ipc"];
 
 // The unit tests link the C++ libraries from LADYBIRD_LIBRARY_DIRECTORY, or else from LADYBIRD_BUILD_DIRECTORY's lib
 // directory. Without them, the tests that play through the C++ AudioServer are left out here and in dependent crates.
@@ -38,18 +41,19 @@ fn link_cpp_test_support() {
              the C++ AudioServer",
             library_directory.display()
         );
+        // On Windows, the unit tests also link the libraries that the crates this one depends on call into.
+        if env::var("CARGO_CFG_WINDOWS").is_ok()
+            && CPP_DEPENDENCY_LIBRARIES
+                .iter()
+                .all(|library| has_lagom_library(&library_directory, library))
+        {
+            link_lagom_libraries(&library_directory, &CPP_DEPENDENCY_LIBRARIES);
+        }
         return;
     }
 
     println!("cargo::rustc-cfg=cpp_audio_test_support");
-    println!("cargo::rustc-link-arg=-L{}", library_directory.display());
-    println!("cargo::rustc-link-arg=-Wl,-rpath,{}", library_directory.display());
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo::rustc-link-arg=-Wl,--no-as-needed");
-    }
-    for library in CPP_TEST_SUPPORT_LIBRARIES {
-        println!("cargo::rustc-link-arg=-llagom-{library}");
-    }
+    link_lagom_libraries(&library_directory, &CPP_TEST_SUPPORT_LIBRARIES);
 }
 
 fn main() -> Result<(), Box<dyn Error>> {

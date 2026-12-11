@@ -5,8 +5,6 @@
  */
 
 use super::*;
-use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
-use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::registry::install_video_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::playback_manager::{PlaybackManager, PlaybackManagerVideoEdgeRegistry};
@@ -14,6 +12,8 @@ use crate::sinks::audio_output_factory::AudioOutputFactory;
 use crate::tests::streams::{create_demuxer, load_test_file};
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::video_decoder_registry::VideoDecoderSet;
+use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::MutexGuard;

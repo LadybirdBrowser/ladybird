@@ -5,11 +5,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::audio_discard_intervals::AudioDiscardIntervals;
-use crate::decoders::ffmpeg::ffmpeg_decoder_shim::{
+use crate::audio_discard_intervals::AudioDiscardIntervals;
+use crate::ffmpeg::ffmpeg_decoder_shim::{
     FFmpegDecoderOptions, FFmpegDecoderSession, FFmpegLibrary, FFmpegPacket, FFmpegSampleFormat, FFmpegStatus,
 };
-use crate::decoders::ffmpeg::ffmpeg_helpers::{ffmpeg_decoder_name, hardware_concurrency, hexadecimal_with_sign};
+use crate::ffmpeg::ffmpeg_helpers::{ffmpeg_decoder_name, hardware_concurrency, hexadecimal_with_sign};
 use ak::math::clamp_to;
 use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;

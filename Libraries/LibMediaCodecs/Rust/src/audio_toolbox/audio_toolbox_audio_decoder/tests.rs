@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use crate::decoders::ffmpeg::ffmpeg_video_decoder::tests::demux_preferred_track;
+use crate::ffmpeg::ffmpeg_video_decoder::tests::demux_preferred_track;
 use libaudio_rust::channel_map::Channel;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::track::Track;

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::video_bitstream_analysis::VideoBitstreamAnalysis;
 use crate::ipc_types::video_decoder_client;
 use crate::ipc_types::video_decoder_server;
 use ak::error::{Error, ErrorOr};
@@ -29,6 +28,7 @@ use libmedia_rust::video_decoder::{
 use libmedia_rust::video_decoder_registry::{DecoderSearch, VideoDecoderInSet};
 use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_frame_pool::create_received_video_frame;
+use libmediadecoders_rust::video_bitstream_analysis::VideoBitstreamAnalysis;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};

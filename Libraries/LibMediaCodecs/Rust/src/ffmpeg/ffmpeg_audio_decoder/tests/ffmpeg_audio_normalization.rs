@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::ffi::load_bundled_ffmpeg;
-use crate::decoders::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
+use crate::ffi::load_bundled_ffmpeg;
+use crate::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::audio_decoder::AudioDecoder;
 use libmedia_rust::decoder_error::DecoderErrorCategory;

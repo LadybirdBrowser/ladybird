@@ -11,7 +11,7 @@
 #include <LibMediaCodecs/DecoderFFI.h>
 #include <LibMediaCodecs/Export.h>
 
-// Services/MediaServer/Rust/src/decoders/audio_toolbox/frameworks.rs declares the same function.
+// Libraries/LibMediaCodecs/Rust/src/audio_toolbox/frameworks.rs declares the same function.
 
 extern "C" {
 

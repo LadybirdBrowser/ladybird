@@ -5,9 +5,6 @@
  */
 
 use super::*;
-use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
-use crate::decoders::ffi::load_bundled_ffmpeg;
-use crate::decoders::ffi::tests::read_vp9_frames;
 use crate::producers::decoded_video_producer::DecodedVideoProducer;
 use crate::tests::read_test_file;
 use libipc_rust::TransportHandle;
@@ -18,6 +15,9 @@ use libmedia_rust::invalidate_held_data::InvalidateHeldData;
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::pipeline_status::PipelineStatus;
 use libmedia_rust::producers::video_producer::VideoProducer;
+use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
+use libmediadecoders_rust::test_support::read_vp9_frames;
 
 // The functions of Tests/LibMedia/VideoDecoderServerTestHook.cpp, which hosts the C++ VideoDecoderServerConnection
 // with FFmpeg's decoders.

@@ -25,6 +25,7 @@ members = [
     "Libraries/LibMedia/Rust",
     "Libraries/LibMedia/Rust/vocabulary_headers",
     "Libraries/LibMediaClient/Rust",
+    "Libraries/LibMediaCodecs/Rust",
     "Libraries/LibRegex/Compiler/Rust",
     "Libraries/LibRegex/Rust",
     "Libraries/LibTest/Rust",

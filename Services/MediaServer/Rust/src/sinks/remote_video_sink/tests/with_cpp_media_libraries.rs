@@ -5,8 +5,6 @@
  */
 
 use super::*;
-use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
-use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::registry::install_video_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::producers::decoded_video_producer::DecodedVideoProducer;
@@ -18,6 +16,8 @@ use libmedia_rust::producers::remote_video_producer::{self, RemoteVideoProducer}
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_decoder_registry::VideoDecoderSet;
 use libmedia_rust::video_frame_pool::create_received_video_frame;
+use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, AtomicUsize};
 

@@ -7,7 +7,7 @@
 // The C functions and constants of AudioToolbox that the decoder calls, and the conversion of CoreAudio channel layouts
 // in LibMediaCodecs/AudioToolbox/CoreAudioChannelLayoutFFI.h. Only what is called is declared.
 
-use crate::decoders::ffi::FfiError;
+use crate::ffi::FfiError;
 use libaudio_rust::channel_map::ChannelMap;
 use std::ffi::c_void;
 use std::mem::offset_of;

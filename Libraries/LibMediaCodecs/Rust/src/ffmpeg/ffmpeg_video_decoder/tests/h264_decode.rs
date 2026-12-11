@@ -6,11 +6,11 @@
  */
 
 use super::demux_preferred_track;
-use crate::decoders::ffi::load_bundled_ffmpeg;
-use crate::decoders::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
+use crate::ffi::load_bundled_ffmpeg;
+use crate::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
 #[cfg(target_os = "linux")]
-use crate::decoders::ffmpeg::ffmpeg_decoder_shim::load_system_library;
-use crate::decoders::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
+use crate::ffmpeg::ffmpeg_decoder_shim::load_system_library;
+use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 use crate::tests::streams::decode_video;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
