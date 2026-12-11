@@ -1662,6 +1662,23 @@ handler Jump(
     target: BytecodeOffset
 ) @terminator = jump(target);
 
+# Branches on the truthiness of a value that is neither a boolean nor an int32.
+inline fn truthiness_of_other_values(value: Value, if_true: Label, if_false: Label) {
+    let not_object = || {
+        guard value is not Value<Nullish> else if_false;
+        guard let Value<PrimitiveString>(string) = value else runtime;
+        guard string.length_in_utf16_code_units != 0 else if_false;
+        goto if_true;
+    };
+    let runtime = || @cold {
+        guard runtime_truthiness(value) == 0 else if_true;
+        goto if_false;
+    };
+    guard let Value<Object>(object) = value else not_object;
+    guard object.flags lacks OBJECT_FLAG_IS_HTMLDDA else if_false;
+    goto if_true;
+}
+
 inline fn jump_if(
     condition: in Operand,
     true_target: BytecodeOffset,
@@ -1687,13 +1704,7 @@ inline fn jump_if(
         },
 
         _ => {
-            let runtime = || {
-                guard runtime_truthiness(value) == 0 else take_true;
-                goto take_false;
-            };
-            guard let Value<Object>(object) = value else runtime;
-            guard object.flags lacks OBJECT_FLAG_IS_HTMLDDA else take_false;
-            goto take_true;
+            truthiness_of_other_values(value, take_true, take_false);
         },
     }
 }
@@ -1712,6 +1723,9 @@ inline fn jump_true(
     let take = || {
         jump(target);
     };
+    let next = || {
+        dispatch_next;
+    };
 
     match value {
         Value<bool> => {
@@ -1725,13 +1739,7 @@ inline fn jump_true(
         },
 
         _ => {
-            let runtime = || {
-                guard runtime_truthiness(value) == 0 else take;
-                dispatch_next;
-            };
-            guard let Value<Object>(object) = value else runtime;
-            guard object.flags has OBJECT_FLAG_IS_HTMLDDA else take;
-            dispatch_next;
+            truthiness_of_other_values(value, take, next);
         },
     }
 }
@@ -1749,6 +1757,9 @@ inline fn jump_false(
     let take = || {
         jump(target);
     };
+    let next = || {
+        dispatch_next;
+    };
 
     match value {
         Value<bool> => {
@@ -1762,13 +1773,7 @@ inline fn jump_false(
         },
 
         _ => {
-            let runtime = || {
-                guard runtime_truthiness(value) != 0 else take;
-                dispatch_next;
-            };
-            guard let Value<Object>(object) = value else runtime;
-            guard object.flags lacks OBJECT_FLAG_IS_HTMLDDA else take;
-            dispatch_next;
+            truthiness_of_other_values(value, next, take);
         },
     }
 }
@@ -2166,14 +2171,7 @@ handler Not(
         },
 
         _ => {
-            let runtime = || {
-                guard runtime_truthiness(value) != 0 else store_true;
-                goto store_false;
-            };
-            guard value is not Value<Nullish> else store_true;
-            guard let Value<Object>(object) = value else runtime;
-            guard object.flags lacks OBJECT_FLAG_IS_HTMLDDA else store_true;
-            goto store_false;
+            truthiness_of_other_values(value, store_false, store_true);
         },
     }
 }
