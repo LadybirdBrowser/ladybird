@@ -19,8 +19,6 @@ class ImageSetStyleValue final : public AbstractImageStyleValue {
 public:
     struct Option {
         NonnullRefPtr<AbstractImageStyleValue const> image;
-        NonnullRefPtr<StyleValue const> resolution;
-        Optional<Utf16String> type;
     };
 
     virtual ~ImageSetStyleValue() override = default;
@@ -41,8 +39,6 @@ private:
     friend class StyleValue;
     void set_style_sheet(StyleSheetState*);
 
-    Optional<size_t> select_option_index(double device_pixels_per_css_pixel) const;
-
     Vector<Option> const& options() const
     {
         if (m_options.has_value())
@@ -52,16 +48,10 @@ private:
         options.ensure_capacity(list.length);
         for (size_t i = 0; i < list.length; ++i) {
             auto const& option = list.pointer[i];
-            Optional<Utf16String> type;
-            if (option.has_type)
-                type = css_string_from_rust(&option.type_string).to_utf16_string();
             options.unchecked_append(Option {
                 .image = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(
                                                                      static_cast<StyleValueFFI::StyleValueData const*>(option.image.pointer)))
                     ->as_abstract_image(),
-                .resolution = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(
-                    static_cast<StyleValueFFI::StyleValueData const*>(option.resolution.pointer))),
-                .type = move(type),
             });
         }
         m_options = move(options);

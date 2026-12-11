@@ -391,7 +391,6 @@ set(SOURCES
     HTML/StructuredSerialize.cpp
     HTML/StructuredSerializeRustIntegration.cpp
     HTML/SubmitEvent.cpp
-    HTML/SupportedImageTypes.cpp
     HTML/SyntaxHighlighter/SyntaxHighlighter.cpp
     HTML/TagNames.cpp
     HTML/TextTrack.cpp

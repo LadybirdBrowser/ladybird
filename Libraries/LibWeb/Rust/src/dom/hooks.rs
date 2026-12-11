@@ -2911,8 +2911,6 @@ pub enum ImageStep {
     SourceSizeInPixels,
     /// Whether the string, a media query list, matches the environment of the node document of the node, as 1 or 0.
     MediaMatchesTheEnvironment,
-    /// Whether the string is a supported image MIME type, or the empty string, as 1 or 0.
-    IsSupportedImageType,
     /// Sets the dimension attribute source of the node, an img element, to `other`, a source element, or to the node
     /// itself where `other` is null.
     /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source

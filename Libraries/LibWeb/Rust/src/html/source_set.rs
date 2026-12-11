@@ -28,6 +28,7 @@ use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -633,7 +634,7 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
         // 8. If child has a type attribute, and its value is an unknown or unsupported MIME type, continue to the next
         //    child.
         if let Some(mime_type) = attribute_value(main_thread, current, "type")
-            && !is_supported_image_type(main_thread, element, &mime_type)
+            && !is_supported_image_type(mime_type.as_units())
         {
             continue;
         }
@@ -674,14 +675,67 @@ fn media_matches_the_environment(main_thread: &mut MainThread<'_>, node: NodeRef
     ) != 0.0
 }
 
-fn is_supported_image_type(main_thread: &mut MainThread<'_>, node: NodeRef, mime_type: &ak::Utf16String) -> bool {
-    hooks::image_step(
-        main_thread,
-        node,
-        ImageStep::IsSupportedImageType,
-        mime_type.raw_identity(),
-        None,
-    ) != 0.0
+/// Whether the user agent supports the image MIME type `type_`, which counts as supported when it is empty.
+pub(crate) fn is_supported_image_type(type_: Utf16StringUnits<'_>) -> bool {
+    let code_points: Vec<char> = match type_ {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.iter().map(|&unit| char::from(unit)).collect()
+        }
+        Utf16StringUnits::Utf16(units) => char::decode_utf16(units.iter().copied())
+            .map(|code_point| code_point.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect(),
+    };
+    let is_whitespace = |code_point: &char| matches!(code_point, ' ' | '\t' | '\n' | '\r' | '\u{c}');
+    let start = code_points
+        .iter()
+        .position(|code_point| !is_whitespace(code_point))
+        .unwrap_or(code_points.len());
+    let end = code_points
+        .iter()
+        .rposition(|code_point| !is_whitespace(code_point))
+        .map_or(start, |end| end + 1);
+    let trimmed = &code_points[start..end];
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Some(mime_type) = MimeType::parse(trimmed) else {
+        return false;
+    };
+    let essence = mime_type.essence();
+    essence.type_ == "image"
+        && matches!(
+            essence.subtype,
+            "avif"
+                | "bmp"
+                | "gif"
+                | "vnd.microsoft.icon"
+                | "x-icon"
+                | "jpeg"
+                | "jpg"
+                | "pjpeg"
+                | "jxl"
+                | "png"
+                | "apng"
+                | "x-png"
+                | "webp"
+                | "svg+xml"
+        )
+}
+
+/// Whether the user agent supports the image MIME type whose `length` code units are Latin-1 at `latin1`, where it is
+/// not null, or UTF-16 at `utf16`, which counts as supported when it is empty.
+///
+/// # Safety
+///
+/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_supported_image_type(
+    latin1: *const u8,
+    utf16: *const u16,
+    length: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    is_supported_image_type(unsafe { crate::dom::character_data::units_of_view(latin1, utf16, length) })
 }
 
 /// The source element that the dimension attribute source of `img`, an img element, is to be, or null where it is to
@@ -715,7 +769,7 @@ pub(crate) fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: 
             continue;
         }
         if let Some(mime_type) = attribute_value(main_thread, current, "type")
-            && !is_supported_image_type(main_thread, img, &mime_type)
+            && !is_supported_image_type(mime_type.as_units())
         {
             continue;
         }
