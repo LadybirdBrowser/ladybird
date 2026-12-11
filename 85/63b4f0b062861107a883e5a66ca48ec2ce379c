@@ -1,0 +1,8 @@
+When a page uploads a 2D canvas into a WebGL texture, Ladybird copies
+the canvas’s surface into the texture on the GPU, with no readback. For
+an accelerated canvas, Blink does the same: WebGLRenderingContextBase::
+TexImageStaticBitmapImage() copies it on the GPU. And Gecko blits the
+canvas surface in TexUnpackSurface::TexOrSubImage() where AllowBlitSd()
+allows it. WebKit reads the canvas back instead (copyNativeImage() or
+getImageData()), and uploads its pixels. Chrome 158.0.8127.108, Firefox
+151.0, and WebKit 26.5 each give the new test’s output line for line.
