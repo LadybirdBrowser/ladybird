@@ -896,6 +896,38 @@ pub unsafe extern "C" fn web_extensions_extension_tab_json(
     });
 }
 
+/// Calls `on_arguments` with the JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension
+/// sees any of them, see tabs::TabAccess::updated_event_arguments().
+///
+/// # Safety
+/// `extension` must be live, the tab must lend its bytes for the call, and `on_arguments` must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
+    extension: &FfiExtension,
+    tab: &FfiTab,
+    status: bool,
+    url: bool,
+    title: bool,
+    fav_icon_url: bool,
+    ctx: *mut c_void,
+    on_arguments: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let strings = unsafe { tab.strings() };
+        let changes = tabs::Changes {
+            status,
+            url,
+            title,
+            fav_icon_url,
+        };
+        if let Some(arguments) = extension.tabs.updated_event_arguments(&tab.tab(&strings), changes) {
+            report(ctx, on_arguments, &arguments);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]

@@ -60,6 +60,7 @@
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/FontService.h>
@@ -882,6 +883,7 @@ void Application::initialize_extensions()
 ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension(StringView directory)
 {
     auto extension = TRY(m_extension_registry->load(directory));
+    ExtensionTabs::extension_did_load();
     if (extension->background_page_url().has_value()) {
         extension->set_background_page(ExtensionBackgroundPage::create(extension));
         // NB: The browser may still be starting, so the page opens once the event loop runs.

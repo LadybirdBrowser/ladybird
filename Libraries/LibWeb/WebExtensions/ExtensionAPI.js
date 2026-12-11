@@ -119,6 +119,45 @@
     const onMessage = makeEvent();
     const onStorageChanged = makeEvent();
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
+    // The Hub sends the events of tabs only to the documents that listen to them.
+    const tabsEventNames = ["onCreated", "onUpdated", "onRemoved", "onActivated"];
+    const tabsEvents = new MapConstructor();
+    for (let i = 0; i < tabsEventNames.length; ++i) {
+        const eventName = tabsEventNames[i];
+        const tabsEvent = makeEvent();
+        const event = tabsEvent.event;
+        const tellHub = functionName =>
+            call(PromisePrototypeThen, request("tabs", functionName, [eventName]), undefined, error =>
+                call(consoleError, console, `tabs.${eventName}.${functionName}(): ${errorMessage(error)}`)
+            );
+        const addListener = event.addListener;
+        const removeListener = event.removeListener;
+        const hasListeners = event.hasListeners;
+        event.addListener = listener => {
+            const hadListeners = call(hasListeners, event);
+            call(addListener, event, listener);
+            if (!hadListeners && call(hasListeners, event)) tellHub("addListener");
+        };
+        event.removeListener = listener => {
+            const hadListeners = call(hasListeners, event);
+            call(removeListener, event, listener);
+            if (hadListeners && !call(hasListeners, event)) tellHub("removeListener");
+        };
+        call(MapPrototypeSet, tabsEvents, eventName, tabsEvent);
+    }
+
+    // Calls each listener of the event, made by makeEvent(), with the arguments, a list.
+    function dispatchEvent(event, args) {
+        call(MapPrototypeForEach, event.snapshot(), (value, listener) => {
+            try {
+                ReflectApply(listener, undefined, args);
+            } catch (exception) {
+                report(exception);
+            }
+        });
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest
     // The Hub keeps the filter of each listener, and sends the event of a request with the IDs of the listeners that
     // see it.
@@ -370,6 +409,11 @@
             dispatchStorageChange(changesAndAreaName[0], changesAndAreaName[1]);
             return;
         }
+        if (call(StringPrototypeStartsWith, text, "tabs.")) {
+            const tabsEvent = call(MapPrototypeGet, tabsEvents, call(StringPrototypeSlice, text, 5));
+            if (tabsEvent !== undefined) dispatchEvent(tabsEvent, JSONParse(json));
+            return;
+        }
         if (text !== "runtime.onMessage") {
             reply(id, false, false, null, null);
             return;
@@ -590,6 +634,8 @@
             remove: asyncFunction("tabs", "remove", takesCallbacks, args => [args[0] ?? null]),
             reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
         };
+        for (let i = 0; i < tabsEventNames.length; ++i)
+            tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;
         const api = { runtime, i18n, tabs };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);

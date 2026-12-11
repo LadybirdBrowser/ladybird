@@ -4,11 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashMap.h>
+#include <AK/HashTable.h>
+#include <AK/JsonValue.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
+#include <AK/TemporaryChange.h>
+#include <LibCore/EventLoop.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
@@ -19,10 +26,71 @@ namespace WebView::ExtensionTabs {
 // FIXME: Know which window each tab is in, which only the UI does. Until the Hub does too, every tab is in this one.
 static constexpr u64 window_id = 1;
 
+// The events of tabs, as the bits of the events that a document listens to.
+enum class Event : u8 {
+    Created = 1 << 0,
+    Updated = 1 << 1,
+    Removed = 1 << 2,
+    Activated = 1 << 3,
+};
+
+static Optional<Event> event_named(StringView name)
+{
+    if (name == "onCreated"sv)
+        return Event::Created;
+    if (name == "onUpdated"sv)
+        return Event::Updated;
+    if (name == "onRemoved"sv)
+        return Event::Removed;
+    if (name == "onActivated"sv)
+        return Event::Activated;
+    return {};
+}
+
+// NB: Extensions stay loaded until the browser exits.
+static bool s_an_extension_is_loaded = false;
+
+// What a tab that extensions know of showed when they last heard of it, from which the Hub tells what changed.
+struct TabState {
+    ByteString url;
+    ByteString title;
+    ByteString favicon_url;
+    bool loading { false };
+};
+
+static HashMap<u64, TabState>& tab_states()
+{
+    static NeverDestroyed<HashMap<u64, TabState>> states;
+    return *states;
+}
+
+// The events that each document of an extension listens to.
+static HashMap<Web::HTML::CrossProcessId, u8>& listening_documents()
+{
+    static NeverDestroyed<HashMap<Web::HTML::CrossProcessId, u8>> documents;
+    return *documents;
+}
+
 bool is_tab(ViewImplementation const& view)
 {
     // FIXME: Let extensions see the tabs of private sessions once the user can allow them to.
     return view.is_exposed_to_webdriver() && view.is_private() == IsPrivate::No;
+}
+
+void extension_did_load()
+{
+    s_an_extension_is_loaded = true;
+}
+
+static TabState state_of(ViewImplementation const& view)
+{
+    auto const& favicon_url = view.favicon_url();
+    return {
+        .url = view.url().serialize().to_byte_string(),
+        .title = view.title().to_utf8().to_byte_string(),
+        .favicon_url = favicon_url.has_value() ? favicon_url->serialize().to_byte_string() : ByteString {},
+        .loading = view.is_loading(),
+    };
 }
 
 // The tabs, in the order of their IDs.
@@ -41,8 +109,8 @@ static Vector<ViewImplementation*> tab_views()
 
 static ExtensionTab tab_of(ViewImplementation const& view, u32 index)
 {
+    auto state = state_of(view);
     auto focused_view = Application::the().active_web_view();
-    auto const& favicon_url = view.favicon_url();
     return {
         .id = view.view_id(),
         .index = index,
@@ -51,10 +119,10 @@ static ExtensionTab tab_of(ViewImplementation const& view, u32 index)
         .focused = focused_view.has_value() && &focused_view.value() == &view,
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
-        .loading = view.is_loading(),
-        .url = view.url().serialize().to_byte_string(),
-        .title = view.title().to_utf8().to_byte_string(),
-        .favicon_url = favicon_url.has_value() ? favicon_url->serialize().to_byte_string() : ByteString {},
+        .loading = state.loading,
+        .url = move(state.url),
+        .title = move(state.title),
+        .favicon_url = move(state.favicon_url),
     };
 }
 
@@ -69,6 +137,143 @@ static ExtensionTab tab_of(ViewImplementation const& view)
     return tab_of(view, index);
 }
 
+// Sends the event to each document of an extension that listens to it, with the arguments that the extension sees, if
+// it sees any.
+static void fire(Event event, String const& event_name, Function<Optional<String>(Extension const&)> const& arguments_of)
+{
+    auto const& documents = listening_documents();
+    if (documents.is_empty())
+        return;
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        Optional<Optional<String>> arguments;
+        WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+            auto events = documents.get(document_id);
+            if (!events.has_value() || !(*events & to_underlying(event)))
+                return;
+            if (!arguments.has_value())
+                arguments = arguments_of(*extension);
+            if (arguments->has_value())
+                page.async_deliver_extension_event(document_id, 0, event_name, arguments->value());
+        });
+    }
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onCreated
+void view_did_open(ViewImplementation& view)
+{
+    if (!s_an_extension_is_loaded)
+        return;
+    // NB: The view is not done being made yet, so it tells whether it is a tab once the event loop runs.
+    Core::deferred_invoke([weak_view = view.make_weak_ptr()] {
+        if (!weak_view || !is_tab(*weak_view))
+            return;
+        auto const& view = *weak_view;
+        tab_states().set(view.view_id(), state_of(view));
+        if (listening_documents().is_empty())
+            return;
+        auto tab = tab_of(view);
+        fire(Event::Created, "tabs.onCreated"_string, [&](Extension const& extension) -> Optional<String> {
+            return MUST(String::formatted("[{}]", extension.tab_json(tab)));
+        });
+    });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated
+// The view whose changes extensions hear of once they are all made.
+static Optional<u64> s_view_being_changed;
+
+void change_view(ViewImplementation const& view, Function<void()> const& callback)
+{
+    {
+        TemporaryChange being_changed { s_view_being_changed, Optional<u64> { view.view_id() } };
+        callback();
+    }
+    view_did_change(view);
+}
+
+void view_did_change(ViewImplementation const& view)
+{
+    if (!s_an_extension_is_loaded || s_view_being_changed == view.view_id())
+        return;
+    // NB: A view that is not done being made yet changes nothing that extensions know of.
+    auto previous = tab_states().get(view.view_id());
+    if (!previous.has_value() || !is_tab(view))
+        return;
+    auto state = state_of(view);
+    ExtensionTabChanges changes {
+        .status = state.loading != previous->loading,
+        .url = state.url != previous->url,
+        .title = state.title != previous->title,
+        .favicon_url = state.favicon_url != previous->favicon_url,
+    };
+    if (changes.is_empty())
+        return;
+    tab_states().set(view.view_id(), move(state));
+    if (listening_documents().is_empty())
+        return;
+    auto tab = tab_of(view);
+    fire(Event::Updated, "tabs.onUpdated"_string, [&](Extension const& extension) {
+        return extension.tab_updated_event_arguments(tab, changes);
+    });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onActivated
+void view_did_become_active(ViewImplementation const& view)
+{
+    if (!s_an_extension_is_loaded || !tab_states().contains(view.view_id()))
+        return;
+    auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"windowId\":{}}}]", view.view_id(), window_id));
+    fire(Event::Activated, "tabs.onActivated"_string, [&](Extension const&) -> Optional<String> {
+        return arguments;
+    });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onRemoved
+void view_will_close(ViewImplementation const& view)
+{
+    if (!s_an_extension_is_loaded || !tab_states().remove(view.view_id()))
+        return;
+    // NB: The view is on its way out, and the browser may be too, so the event goes out once the event loop runs.
+    Core::deferred_invoke([tab_id = view.view_id()] {
+        auto arguments = MUST(String::formatted("[{},{{\"windowId\":{},\"isWindowClosing\":false}}]", tab_id, window_id));
+        fire(Event::Removed, "tabs.onRemoved"_string, [&](Extension const&) -> Optional<String> {
+            return arguments;
+        });
+    });
+}
+
+// tabs.onCreated.addListener() and the others tell the Hub which events the document listens to, with the name of the
+// event as their argument.
+static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, bool listens, StringView arguments_json)
+{
+    auto arguments = JsonValue::from_string(arguments_json);
+    if (arguments.is_error() || !arguments.value().is_array() || arguments.value().as_array().size() != 1 || !arguments.value().as_array().at(0).is_string())
+        return "The arguments are not the name of an event"_string;
+    auto event = event_named(arguments.value().as_array().at(0).as_string());
+    if (!event.has_value())
+        return "There is no such event"_string;
+
+    auto& documents = listening_documents();
+    if (listens) {
+        // NB: The documents that are gone listen to nothing.
+        HashTable<Web::HTML::CrossProcessId> live_documents;
+        for (auto const& extension : Application::extension_registry().extensions()) {
+            WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId id) {
+                live_documents.set(id);
+            });
+        }
+        documents.remove_all_matching([&](auto const& id, auto const&) { return !live_documents.contains(id); });
+        documents.ensure(document_id, [] { return 0; }) |= to_underlying(*event);
+    } else if (auto events = documents.get(document_id); events.has_value()) {
+        auto remaining = *events & ~to_underlying(*event);
+        if (remaining == 0)
+            documents.remove(document_id);
+        else
+            documents.set(document_id, remaining);
+    }
+    return {};
+}
+
 void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String error) {
@@ -77,6 +282,14 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
     auto resolve = [&](Optional<String> json) {
         page.async_deliver_extension_api_response(document_id, request_id, {}, move(json));
     };
+
+    if (function_name.is_one_of("addListener"sv, "removeListener"sv)) {
+        if (auto result = listen(document_id, function_name == "addListener"sv, arguments_json); result.is_error())
+            reject(result.release_error());
+        else
+            resolve({});
+        return;
+    }
 
     // NB: A document in a tab acts from that tab, and a background page from no tab.
     auto sender_view = sender.top_level_traversable().view();
