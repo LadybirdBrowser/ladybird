@@ -13,7 +13,6 @@
 #include <AK/Utf16String.h>
 #include <LibAudio/Forward.h>
 #include <LibMedia/Forward.h>
-#include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
@@ -22,6 +21,7 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
+#include <LibWeb/MediaClient/StreamFormatTracker.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
 
@@ -314,7 +314,7 @@ private:
         bool has_warned_about_codec { false };
         u64 pipeline { 0 };
         // Follows the track's key frames for the size of their pictures, which black frames are sent at.
-        OwnPtr<Media::Codecs::StreamFormatTracker> key_frame_format_tracker;
+        OwnPtr<MediaClient::StreamFormatTracker> key_frame_format_tracker;
         // While the track's output is disabled, or the track has ended, black frames are sent instead of its own. The
         // encoder starts once there is a size to send them at.
         bool sends_black { false };

@@ -1696,8 +1696,8 @@ void RTCPeerConnection::route_outgoing_video_frame(u64 sender_id, MediaCapture::
     // The parameter sets that give a size come with key frames, so the frames between them are left unread.
     if (frame.is_key_frame) {
         if (!video->key_frame_format_tracker)
-            video->key_frame_format_tracker = MUST(Media::Codecs::StreamFormatTracker::create(Media::ParsedCodec { frame.codec_id }, {}, Media::Codecs::NALUnitFraming::AnnexB));
-        (void)video->key_frame_format_tracker->apply_frame_data(frame.data);
+            video->key_frame_format_tracker = MediaClient::StreamFormatTracker::create(frame.codec_id);
+        video->key_frame_format_tracker->apply_frame_data(frame.data);
     }
     if (video->sends_black) {
         // The black frames start once a key frame has given their size.
