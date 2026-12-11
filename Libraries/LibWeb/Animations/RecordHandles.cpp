@@ -129,7 +129,7 @@ static Layout::Node const* transparent_ancestor_hiding_target(DOM::Element const
 
     Layout::Node const* transparent_ancestor = nullptr;
     for (auto const* ancestor = layout_node->parent(); ancestor; ancestor = ancestor->parent()) {
-        if (ancestor->opacity() != 0.0f || ancestor->retains_compositor_animated_content())
+        if (ancestor->opacity() != 0.0f || (Layout::RustFFI::layout_row_flags(ancestor->document_host(), Layout::Node::slot_id(ancestor)) & static_cast<u32>(Layout::RustFFI::NodeFlag::HasAnimatedOpacityOrTransform)))
             continue;
         auto const* element = as_if<DOM::Element>(ancestor->dom_node());
         if (element && element->has_associated_animations())

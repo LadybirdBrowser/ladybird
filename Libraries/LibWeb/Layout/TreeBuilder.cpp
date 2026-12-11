@@ -89,7 +89,7 @@ private:
                 return;
             m_owner.publish_natural_size();
             Painting::push_replaced_image_paint_facts(*m_owner.m_layout_node);
-            m_owner.m_layout_node->set_needs_layout_update(DOM::SetNeedsLayoutReason::GeneratedContentImageFinishedLoading);
+            RustFFI::render_state_set_needs_layout_update(m_owner.m_layout_node->document_host(), Node::slot_id(m_owner.m_layout_node.ptr()));
         }
 
     private:
@@ -201,7 +201,7 @@ bool attach_owed_style_resources(Layout::BegunRead const& read, DOM::Document& d
         attach_content_replacement_image(image_box);
         image_was_available = image_box.image_provider().is_image_available();
         if (image_was_available)
-            image_box.set_needs_layout_update(DOM::SetNeedsLayoutReason::GeneratedContentImageFinishedLoading);
+            RustFFI::render_state_set_needs_layout_update(image_box.document_host(), Node::slot_id(&image_box));
     }
     attach_owed_style_images(as<NodeWithStyle>(*layout_node), images);
     return image_was_available;
@@ -229,7 +229,7 @@ bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& d
     attach_owned_image_provider(image_box, const_cast<CSS::AbstractImageStyleValue&>(*image));
     bool image_was_available = image_box.image_provider().is_image_available();
     if (image_was_available)
-        image_box.set_needs_layout_update(DOM::SetNeedsLayoutReason::GeneratedContentImageFinishedLoading);
+        RustFFI::render_state_set_needs_layout_update(image_box.document_host(), Node::slot_id(&image_box));
     attach_owed_style_images(image_box, images);
     return image_was_available;
 }

@@ -1774,7 +1774,7 @@ void Element::clear_computed_style_below_display_none(Layout::BegunRead const& r
     // The layout tree is torn down after the style update. Keep its style alive until then without
     // retaining the record as the descendant's current computed style.
     if (auto* layout_node = unsafe_layout_node(read))
-        layout_node->pin_style_record_for_detachment();
+        layout_node->pin_style_record_for_cxx_consumers();
     auto const had_css_box_clip_path = !is<SVG::SVGElement>(*this) && Layout::clip_path_is_url(m_installed_style);
     m_installed_style = {};
     if (had_css_box_clip_path)
@@ -3448,7 +3448,10 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
     //          anchor moves with that scroll, so it is not fixed to the viewport.
     auto is_fixed_to_the_viewport = [&](Node const& node) {
         auto const* layout_node = as_if<Layout::NodeWithStyle>(node.layout_node(read));
-        if (!layout_node || !layout_node->is_fixed_position() || layout_node->compensates_for_default_anchor_scroll())
+        if (!layout_node || !layout_node->is_fixed_position())
+            return false;
+        auto compensates_for_default_anchor_scroll = static_cast<u32>(Layout::RustFFI::NodeFlag::CompensatesForHorizontalScroll) | static_cast<u32>(Layout::RustFFI::NodeFlag::CompensatesForVerticalScroll);
+        if (Layout::RustFFI::layout_row_flags(layout_node->document_host(), Layout::Node::slot_id(layout_node)) & compensates_for_default_anchor_scroll)
             return false;
         auto const* containing_block = layout_node->containing_block();
         return containing_block && containing_block->is_viewport();

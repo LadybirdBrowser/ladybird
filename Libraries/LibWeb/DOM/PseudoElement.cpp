@@ -141,7 +141,7 @@ void SyntheticPseudoElement::clear_computed_style(RefPtr<CSS::ComputedValues con
             if (style_to_preserve_for_detachment)
                 layout_node->set_computed_values(read, style_to_preserve_for_detachment.release_nonnull());
             else
-                layout_node->pin_style_record_for_detachment();
+                layout_node->pin_style_record_for_cxx_consumers();
         }
         if (auto style_node_id = m_originating_element->style_node_id(); style_node_id != 0 && !!m_installed_style.record())
             CSS::StyleEngineFFI::style_engine_set_held_pseudo_style_record(m_originating_element->document().style_computer().style_engine().host(), style_node_id, to_underlying(type()), {}, 0, m_installed_style.record_pointer());

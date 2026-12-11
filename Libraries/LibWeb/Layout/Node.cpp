@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/Node.h>
@@ -99,12 +98,6 @@ Box const* Node::containing_block() const
 Box* Node::containing_block()
 {
     return static_cast<Box*>(containing_block_node_if_live());
-}
-
-void Node::pin_style_record_for_detachment()
-{
-    if (auto* node_with_style = as_if<NodeWithStyle>(*this))
-        node_with_style->pin_style_record_for_cxx_consumers();
 }
 
 bool NodeWithStyle::is_positioned() const
@@ -731,19 +724,6 @@ CSS::UserSelect Node::user_select_used_value() const
         return parent_node->user_select_used_value();
 
     return CSS::UserSelect::Text;
-}
-
-void Node::set_needs_layout_update(DOM::SetNeedsLayoutReason reason)
-{
-    if constexpr (UPDATE_LAYOUT_DEBUG) {
-        // NOTE: We check some conditions here to avoid debug spam in documents that don't do layout.
-        if (!needs_layout_update()) {
-            auto navigable = document().navigable();
-            if (navigable && navigable->active_document() == GC::Ptr { &document() })
-                dbgln_if(UPDATE_LAYOUT_DEBUG, "NEED LAYOUT {}", DOM::to_string(reason));
-        }
-    }
-    RustFFI::render_state_set_needs_layout_update(document_host(), slot_id(this));
 }
 
 }
