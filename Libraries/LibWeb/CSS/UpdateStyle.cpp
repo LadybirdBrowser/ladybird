@@ -307,11 +307,11 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
                     element->swap_in_custom_highlight_style_record(StyleAtomID { swap.highlight_name }, swap.record);
                     continue;
                 }
-                // A pseudo-element's transitions may start in a later pass too.
+                // A pseudo-element's transitions may start in a later pass too, from its starting style where it held no
+                // style.
                 if (pseudo_element.has_value()) {
                     DOM::AbstractElement abstract_element { *element, pseudo_element };
-                    if (auto const held = abstract_element.installed_style())
-                        style_computer.record_transition_baseline_for_later_passes(abstract_element, held);
+                    style_computer.record_transition_baseline_for_later_passes(abstract_element, abstract_element.installed_style());
                 }
                 element->swap_in_style_record(read, pseudo_element, swap.record);
             }
