@@ -183,6 +183,30 @@ pub fn judge_package(_package: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+// Puts a copy of the package at the other path, but leaves it where it is, so that it can be replaced in one step.
+fn keep_aside(package: &Path, aside: &Path) -> std::io::Result<()> {
+    // NB: A file left at the other path may be a link to the package itself, which a copy would empty.
+    match std::fs::remove_file(aside) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    // NB: A link to the same file needs no copy, but not every file system has them.
+    std::fs::hard_link(package, aside).or_else(|_| std::fs::copy(package, aside).map(|_| ()))
+}
+
+// Puts the new package back where it was staged, and the installed one, if any, back in its place, in one step.
+fn put_back(package: &Path, staged_package: &Path, previous_package: Option<&Path>) {
+    match previous_package {
+        Some(previous_package) => {
+            keep_aside(package, staged_package).ok();
+            std::fs::rename(previous_package, package).ok();
+        }
+        None => {
+            std::fs::rename(package, staged_package).ok();
+        }
+    }
+}
+
 /// The installed extensions of a profile.
 #[derive(Debug)]
 pub struct InstalledExtensions {
@@ -190,6 +214,9 @@ pub struct InstalledExtensions {
     directory: Option<PathBuf>,
     // NB: If the list cannot be read, no installed extension loads, and nothing is written over what the list holds.
     entries: Result<Vec<InstalledExtension>, String>,
+    // NB: Tests make the list fail to be written this way, as no file permission stops every user from writing it.
+    #[cfg(test)]
+    fail_list_writes: bool,
 }
 
 impl InstalledExtensions {
@@ -221,6 +248,8 @@ impl InstalledExtensions {
         let installed = Self {
             directory: directory.map(Path::to_path_buf),
             entries,
+            #[cfg(test)]
+            fail_list_writes: false,
         };
         (installed, warnings)
     }
@@ -289,6 +318,16 @@ impl InstalledExtensions {
         &mut self,
         change: impl FnOnce(&mut Vec<InstalledExtension>) -> Result<T, String>,
     ) -> Result<T, String> {
+        self.update_and_finish(change, |_, _| {})
+    }
+
+    // Changes the list as update() does, then gives what the change gave and whether the list was written to finish,
+    // which runs still under the lock.
+    fn update_and_finish<T>(
+        &mut self,
+        change: impl FnOnce(&mut Vec<InstalledExtension>) -> Result<T, String>,
+        finish: impl FnOnce(&T, bool),
+    ) -> Result<T, String> {
         if let Err(error) = &self.entries {
             return Err(error.clone());
         }
@@ -304,10 +343,18 @@ impl InstalledExtensions {
                 "extensions".to_owned(),
                 Value::Array(changed_entries.iter().map(InstalledExtension::to_json).collect()),
             )]));
-            let text = serde_json::to_string_pretty(&list).map_err(|error| error.to_string())?;
-            profile_files::replace(&path, text.as_bytes(), MissingDirectory::Create)
-                .map_err(|error| format!("Could not write {}: {error}", path.display()))?;
-            Ok(value)
+            let written = serde_json::to_string_pretty(&list)
+                .map_err(|error| error.to_string())
+                .and_then(|text| {
+                    #[cfg(test)]
+                    if self.fail_list_writes {
+                        return Err(format!("Could not write {}", path.display()));
+                    }
+                    profile_files::replace(&path, text.as_bytes(), MissingDirectory::Create)
+                        .map_err(|error| format!("Could not write {}: {error}", path.display()))
+                });
+            finish(&value, written.is_ok());
+            written.map(|()| value)
         });
         self.entries = Ok(if result.is_ok() { changed_entries } else { entries });
         result
@@ -329,6 +376,7 @@ impl InstalledExtensions {
 
     /// Installs the staged package of the extension that the prompt is about, which the user accepted, in place of the
     /// installed extension with the same ID, if any, which keeps its UUID. Returns the path of the installed package.
+    /// If the install fails, the staged package and the installed one are where they were.
     pub fn install(
         &mut self,
         staged_package: &Path,
@@ -336,7 +384,10 @@ impl InstalledExtensions {
         now: u64,
     ) -> Result<(InstalledExtension, PathBuf), String> {
         let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
-        let installed = self.update(|entries| {
+        // NB: A copy of the package that is installed already is kept aside until the list names the new one, so that a
+        //     list that fails to be written still names the package that is in place. The new package replaces the
+        //     installed one in one step, so a package is at its path wherever the browser stops.
+        let change = |entries: &mut Vec<InstalledExtension>| {
             let entry = match entries.iter_mut().find(|entry| entry.id == prompt.id) {
                 Some(entry) => entry,
                 None => {
@@ -365,12 +416,31 @@ impl InstalledExtensions {
             // NB: The user installed the extension, so it is wanted, even if it was removed or disabled before.
             entry.enabled = true;
             entry.removed = false;
-            // NB: The package takes its place before the list is written, so the list never names a missing package.
-            std::fs::rename(staged_package, packages.join(entry.package_file_name()))
-                .map_err(|error| format!("Could not install the extension: {error}"))?;
-            Ok(entry.clone())
-        })?;
-        let path = packages.join(installed.package_file_name());
+            let path = packages.join(entry.package_file_name());
+            let aside = packages.join(format!("{PENDING_PACKAGE_PREFIX}{}.previous.xpi", entry.uuid));
+            let previous_package = match keep_aside(&path, &aside) {
+                Ok(()) => Some(aside),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(format!("Could not install the extension: {error}")),
+            };
+            if let Err(error) = std::fs::rename(staged_package, &path) {
+                if let Some(previous_package) = previous_package {
+                    std::fs::remove_file(previous_package).ok();
+                }
+                return Err(format!("Could not install the extension: {error}"));
+            }
+            Ok((entry.clone(), path, previous_package))
+        };
+        // NB: This is done under the lock of the list too, so that no other process changes the packages meanwhile.
+        let finish = |(_, path, previous_package): &(InstalledExtension, PathBuf, Option<PathBuf>),
+                      is_written: bool| {
+            if !is_written {
+                put_back(path, staged_package, previous_package.as_deref());
+            } else if let Some(previous_package) = previous_package {
+                std::fs::remove_file(previous_package).ok();
+            }
+        };
+        let (installed, path, _) = self.update_and_finish(change, finish)?;
         Ok((installed, path))
     }
 
@@ -553,6 +623,58 @@ pub(crate) mod tests {
         assert!(!staged.exists());
         assert!(reopened.entries().is_empty());
         assert!(!profile.path.join(LIST_FILE_NAME).exists());
+    }
+
+    #[test]
+    fn an_update_whose_list_is_not_written_keeps_the_installed_package() {
+        let profile = TemporaryDirectory::new("profile");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let staged = installed.stage_package(b"version 1").unwrap();
+        let (_, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+
+        let staged = installed.stage_package(b"version 2").unwrap();
+        let fresh_staged = installed.stage_package(b"fresh").unwrap();
+        installed.fail_list_writes = true;
+        let update = installed.install(&staged, &prompt("t@example.com", "2"), 2);
+        let fresh = installed.install(&fresh_staged, &prompt("fresh@example.com", "1"), 2);
+        installed.fail_list_writes = false;
+        assert!(update.unwrap_err().starts_with("Could not write"));
+        assert!(fresh.unwrap_err().starts_with("Could not write"));
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
+        assert_eq!(std::fs::read(&staged).unwrap(), b"version 2");
+        assert_eq!(std::fs::read(&fresh_staged).unwrap(), b"fresh");
+        let packages = profile.path.join(PACKAGES_DIRECTORY_NAME);
+        assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 3);
+        assert_eq!(installed.entries().len(), 1);
+        assert_eq!(installed.entries()[0].version, "1");
+    }
+
+    #[test]
+    fn an_update_that_stops_midway_leaves_the_installed_package_in_place() {
+        let profile = TemporaryDirectory::new("profile");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let staged = installed.stage_package(b"version 1").unwrap();
+        let (entry, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+        let aside = profile
+            .path
+            .join(PACKAGES_DIRECTORY_NAME)
+            .join(format!("{PENDING_PACKAGE_PREFIX}{}.previous.xpi", entry.uuid));
+
+        // The browser stops right after an update keeps the installed package aside, twice, and starts again.
+        for _ in 0..2 {
+            keep_aside(&path, &aside).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
+        }
+        let (mut reopened, _) = InstalledExtensions::open(Some(&profile.path));
+        reopened.delete_pending_packages();
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
+        assert!(!aside.exists());
+
+        let staged = reopened.stage_package(b"version 2").unwrap();
+        reopened.install(&staged, &prompt("t@example.com", "2"), 2).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
+        assert!(!aside.exists());
     }
 
     #[test]
