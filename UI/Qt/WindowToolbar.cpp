@@ -857,7 +857,7 @@ static constexpr int toolbar_right_margin(bool has_custom_window_controls)
     return has_custom_window_controls ? 0 : TOOLBAR_HORIZONTAL_MARGIN - TOOLBAR_LOCATION_FOCUS_RING_ROOM;
 }
 static constexpr int DOWNLOADS_POPOVER_WIDTH = 380;
-static constexpr int DOWNLOADS_POPOVER_MAX_HEIGHT = 360;
+static constexpr size_t DOWNLOADS_POPOVER_FULLY_VISIBLE_ROWS = 3;
 
 // A small page with the file's extension on it.
 class DownloadFileIcon final : public QWidget {
@@ -1153,6 +1153,23 @@ public:
         }
 
         return geometry_changed;
+    }
+
+    // The list grows with its downloads up to three of them. Past that, it scrolls with half of the next one in view.
+    void fit_rows_in_view(int max_card_height)
+    {
+        m_rows_widget->ensurePolished();
+        auto height = 0;
+        for (size_t i = 0; i < min(m_download_rows.size(), DOWNLOADS_POPOVER_FULLY_VISIBLE_ROWS); ++i)
+            height += m_download_rows[i]->sizeHint().height();
+        if (m_download_rows.size() > DOWNLOADS_POPOVER_FULLY_VISIBLE_ROWS)
+            height += m_download_rows[DOWNLOADS_POPOVER_FULLY_VISIBLE_ROWS]->sizeHint().height() / 2;
+        m_scroll_area->setFixedHeight(height);
+
+        // On a short screen, the rows give way so that the whole card stays on it.
+        auto overflow = card().sizeHint().height() - max_card_height;
+        if (overflow > 0)
+            m_scroll_area->setFixedHeight(max(height - overflow, 0));
     }
 
     Function<void(u64)> on_cancel_download;
@@ -2263,13 +2280,10 @@ void WindowToolbar::position_downloads_popover()
     if (!m_downloads_popover)
         return;
 
+    m_downloads_popover->fit_rows_in_view(room_for_popover_at_button(*m_downloads_popover, *m_downloads_button));
     m_downloads_popover->adjustSize();
     auto& card = m_downloads_popover->card();
-    auto size = card.sizeHint();
-    size.setWidth(DOWNLOADS_POPOVER_WIDTH);
-    if (size.height() > DOWNLOADS_POPOVER_MAX_HEIGHT)
-        size.setHeight(DOWNLOADS_POPOVER_MAX_HEIGHT);
-    card.setFixedSize(size);
+    card.setFixedSize(DOWNLOADS_POPOVER_WIDTH, card.sizeHint().height());
     m_downloads_popover->adjustSize();
 
     move_popover_to_button(*m_downloads_popover, *m_downloads_button);
@@ -2367,6 +2381,14 @@ void WindowToolbar::move_popover_to_button(Popover& popover, QWidget& button, Op
         move_popover_above(popover, button, PopoverAlignment::Leading, button_rect);
     else
         move_popover_below(popover, button, PopoverAlignment::Trailing, button_rect);
+}
+
+int WindowToolbar::room_for_popover_at_button(Popover const& popover, QWidget const& button) const
+{
+    if (m_arrangement == ToolbarArrangement::Sidebar)
+        return room_for_popover_above(popover, button);
+    // A popover that does not fit below its button goes above it.
+    return max(room_for_popover_below(popover, button), room_for_popover_above(popover, button));
 }
 
 void WindowToolbar::download_added(WebView::FileDownloader::Download const& download)
