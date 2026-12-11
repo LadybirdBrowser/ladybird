@@ -8,18 +8,19 @@
 
 //! MediaCapabilities, https://w3c.github.io/media-capabilities/#media-capabilities-interface
 //!
-//! What the user agent can decode is a question for the media process, which the media client asks. C++ checks
-//! whether content types are valid (MediaCapabilitiesAPI/MediaCapabilities.cpp).
+//! What the user agent can decode is a question for the media process, which the media client asks.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
+use ak::character_types::is_ascii_space;
 use libjs_rust::api::{GcRefCell, GcWeak, ThrowCompletionOr, Trace, Value, Vm};
 use libmedia_rust::codec_id::track_type_from_codec_id;
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
-use libmedia_rust::media_support::MediaSupport;
+use libmedia_rust::container_id::container_mime_type_from_mime_type;
+use libmedia_rust::media_support::{MediaSupport, codec_implied_by_file_container};
 use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::promise::Promise;
@@ -37,15 +38,7 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::string_to_code_points;
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
-
-unsafe extern "C" {
-    /// Whether the content type is a valid audio MIME type, or a valid video MIME type if `is_video` is set. The
-    /// content type is the raw word of a string that the call borrows.
-    fn web_media_capabilities_is_valid_mime_type(content_type: usize, is_video: bool) -> bool;
-    /// Whether MediaSource.isTypeSupported() accepts the type before it asks whether the codecs can be decoded. The
-    /// type is the raw word of a string that the call borrows.
-    fn web_media_source_mime_type_is_supported_in_a_byte_stream(r#type: usize) -> bool;
-}
+use crate::media_source_extensions::media_source::{codecs_parameter_of, mime_type_is_supported_in_a_byte_stream};
 
 type DecoderCapabilitiesPromise = Promise<Option<DecoderCapabilities>, ak::error::Error>;
 
@@ -55,13 +48,6 @@ fn unsupported() -> Rc<DecoderCapabilitiesPromise> {
 
 fn parse_a_mime_type(content_type: &Utf16String) -> Option<MimeType> {
     MimeType::parse(&string_to_code_points(content_type))
-}
-
-fn codecs_parameter_of(mime_type: &MimeType) -> Option<&str> {
-    mime_type
-        .parameters()
-        .find(|(name, _)| *name == "codecs")
-        .map(|(_, value)| value)
 }
 
 fn decoder_capabilities_of(
@@ -88,12 +74,8 @@ fn request_file_decoding_capabilities(mime_type: &MimeType) -> Rc<DecoderCapabil
         })
 }
 
-fn request_media_source_decoding_capabilities(
-    content_type: &Utf16String,
-    mime_type: &MimeType,
-) -> Rc<DecoderCapabilitiesPromise> {
-    // SAFETY: The call borrows the string.
-    if !unsafe { web_media_source_mime_type_is_supported_in_a_byte_stream(content_type.raw_identity()) } {
+fn request_media_source_decoding_capabilities(mime_type: &MimeType) -> Rc<DecoderCapabilitiesPromise> {
+    if !mime_type_is_supported_in_a_byte_stream(mime_type) {
         return unsupported();
     }
 
@@ -144,7 +126,7 @@ fn check_mime_type_support(
     }
 
     if decoding_type == MediaDecodingType::MediaSource {
-        return request_media_source_decoding_capabilities(content_type, &mime_type);
+        return request_media_source_decoding_capabilities(&mime_type);
     }
     request_file_decoding_capabilities(&mime_type)
 }
@@ -407,10 +389,86 @@ pub(crate) struct MediaCapabilities {
 
 impl Wrappable for MediaCapabilities {}
 
-/// Whether the content type is a valid audio MIME type or a valid video MIME type.
-fn is_valid_mime_type(content_type: &Utf16String, is_video: bool) -> bool {
-    // SAFETY: The content type outlives the call.
-    unsafe { web_media_capabilities_is_valid_mime_type(content_type.raw_identity(), is_video) }
+// https://w3c.github.io/media-capabilities/#check-mime-type-validity
+fn check_mime_type_validity(mime_type: &MimeType, media: TrackType) -> bool {
+    // 1. If the type of mimeType per [RFC9110] is neither media nor application, return false.
+    let mut media_name = "video";
+    if media == TrackType::Audio {
+        media_name = "audio";
+    }
+    if mime_type.type_() != media_name && mime_type.type_() != "application" {
+        return false;
+    }
+
+    let Some(container) = container_mime_type_from_mime_type(mime_type.type_(), mime_type.subtype()) else {
+        return true;
+    };
+
+    let container_implies_its_codec = codec_implied_by_file_container(container).is_some();
+
+    // 2. If the combined type and subtype members of mimeType allow a single media codec and the parameters
+    //    member of mimeType is not empty, return false.
+    if container_implies_its_codec && mime_type.parameters().next().is_some() {
+        return false;
+    }
+
+    // 3. If the combined type and subtype members of mimeType allow multiple media codecs, run the following
+    //    steps:
+    if !container_implies_its_codec {
+        //     1. If the parameters member of mimeType does not contain a single key named "codecs", return false.
+        if mime_type.parameters().count() != 1 {
+            return false;
+        }
+        let Some(codecs) = codecs_parameter_of(mime_type) else {
+            return false;
+        };
+
+        //     2. If the value of mimeType.parameters["codecs"] does not describe a single media codec, return
+        //        false.
+        let codec_string = codecs.trim_matches(|character: char| is_ascii_space(character));
+        if codec_string.is_empty() {
+            return false;
+        }
+        let codec_string_separators = codec_string.matches(',').count();
+        if codec_string_separators > 0 {
+            return false;
+        }
+        let codec = parse_codec_parameters_string(codec_string);
+        if codec.is_some_and(|codec| track_type_from_codec_id(codec.codec_id()) != media) {
+            return false;
+        }
+    }
+
+    // 4. Return true.
+    true
+}
+
+// https://w3c.github.io/media-capabilities/#valid-audio-mime-type
+fn is_valid_audio_mime_type(string: &Utf16String) -> bool {
+    // 1. Let mimeType be the result of running parse a MIME type with configuration's contentType.
+    let mime_type = parse_a_mime_type(string);
+
+    // 2. If mimeType is failure, return false.
+    let Some(mime_type) = mime_type else {
+        return false;
+    };
+
+    // 3. Return the result of running check MIME type validity with mimeType and audio.
+    check_mime_type_validity(&mime_type, TrackType::Audio)
+}
+
+// https://w3c.github.io/media-capabilities/#valid-video-mime-type
+fn is_valid_video_mime_type(string: &Utf16String) -> bool {
+    // 1. Let mimeType be the result of running parse a MIME type with configuration's contentType.
+    let mime_type = parse_a_mime_type(string);
+
+    // 2. If mimeType is failure, return false.
+    let Some(mime_type) = mime_type else {
+        return false;
+    };
+
+    // 3. Return the result of running check MIME type validity with mimeType and video.
+    check_mime_type_validity(&mime_type, TrackType::Video)
 }
 
 // https://w3c.github.io/media-capabilities/#valid-video-configuration
@@ -419,7 +477,7 @@ fn is_valid_video_configuration(configuration: &VideoConfiguration) -> bool {
     // run:
 
     // 1. If configuration’s contentType is not a valid video MIME type, return false and abort these steps.
-    if !is_valid_mime_type(&configuration.content_type, true) {
+    if !is_valid_video_mime_type(&configuration.content_type) {
         return false;
     }
 
@@ -442,7 +500,7 @@ fn is_valid_audio_configuration(configuration: &AudioConfiguration) -> bool {
     // run:
 
     // 1. If configuration’s contentType is not a valid audio MIME type, return false and abort these steps.
-    if !is_valid_mime_type(&configuration.content_type, false) {
+    if !is_valid_audio_mime_type(&configuration.content_type) {
         return false;
     }
 
