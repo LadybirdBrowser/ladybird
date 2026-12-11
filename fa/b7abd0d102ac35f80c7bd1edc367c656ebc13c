@@ -1,0 +1,22 @@
+When a caret needs bringing into view, Ladybird maps the caret’s rect
+through every transform, scroll offset, and sticky offset between the
+box it’s painted in and the scroll container’s content, so it scrolls to
+where the caret shows. Chrome 158 and Firefox 151 do the same: Typing in
+a box that’s in view under a translateY() or scale() ancestor scrolls
+nothing, and typing in a translated box below the view, or below an
+inner scroller’s view, scrolls it just into view (to scrollY 719, and an
+inner scrollTop of 219, where Ladybird scrolls to 717 and 217). WebKit
+26.5 scrolls a box that’s out of view further in (to 1110 and 260). All
+were measured with Playwright on a page of those cases, and on the
+SingleFile save of the x.com thread from the issue.
+
+The engines get that from the caret bounds their reveal code scrolls to.
+Blink’s FrameSelection::AbsoluteCaretBounds() maps the local caret rect
+through LocalToAbsoluteQuadOf(), by way of AbsoluteCaretBoundsOf(), and
+scroll_into_view_util::ScrollRectToVisible() maps that rect into each
+box it scrolls. WebKit’s FrameSelection::revealSelection() takes the
+rect from VisiblePosition::absoluteCaretBounds(), mapped through
+localToAbsoluteQuad(), and RenderLayerScrollableArea maps it back with
+absoluteToLocalQuad(). And Gecko’s PresShell::ScrollFrameIntoView() maps
+the rect up through each transformed container with nsLayoutUtils::
+TransformFrameRectToAncestor().
