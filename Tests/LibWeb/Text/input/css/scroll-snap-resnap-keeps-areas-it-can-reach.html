@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<style>
+.scroller { width: 200px; height: 200px; overflow: scroll; position: relative; scroll-snap-type: both mandatory; }
+.area { width: 100px; height: 100px; position: absolute; scroll-snap-align: start; }
+.space { width: 1000px; height: 1000px; position: absolute; }
+</style>
+<div class="scroller" id="xOnly" style="scroll-snap-type: x mandatory">
+    <div class="area" id="xOnlyArea" style="left: 0; top: 0"></div>
+    <div class="space"></div>
+</div>
+<div class="scroller" id="inlineOnly">
+    <div class="area" id="inlineOnlyArea" style="left: 0; top: 0; scroll-snap-align: none start"></div>
+    <div class="space"></div>
+</div>
+<div class="scroller" id="unrelated">
+    <div class="area" id="focused" tabindex="0" style="left: 0; top: 100px"></div>
+    <div class="area" style="left: 0; top: 0; scroll-snap-align: none start"></div>
+    <div class="area" style="left: 0; top: 0; scroll-snap-align: start none"></div>
+    <div class="area" style="left: 300px; top: 0"></div>
+    <div class="space"></div>
+</div>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await settle();
+    document.getElementById("focused").focus({ preventScroll: true });
+    await settle();
+    for (const [scroller, area] of [["xOnly", "xOnlyArea"], ["inlineOnly", "inlineOnlyArea"], ["unrelated", "focused"]]) {
+        const element = document.getElementById(scroller);
+        element.scrollTo(0, 0);
+        await settle();
+        const before = `${element.scrollLeft},${element.scrollTop}`;
+        const moved = document.getElementById(area);
+        moved.style.left = "300px";
+        moved.style.top = "300px";
+        await settle();
+        println(`${scroller}: ${before} -> ${element.scrollLeft},${element.scrollTop}`);
+    }
+    done();
+});
+</script>
