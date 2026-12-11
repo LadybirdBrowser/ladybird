@@ -15,8 +15,9 @@ use libjs_rust::api::{Array, Gc, Must, Object, PrimitiveString, PropertyKey, Rea
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::indexed_db::idb_open_db_request::IDBOpenDBRequest;
 use crate::indexed_db::idb_request::AnyIDBRequest;
 use crate::indexed_db::internal::algorithms::{
@@ -158,32 +159,32 @@ impl IDBFactory {
     ) -> WebIdlResult<i16> {
         // NB: The keys are converted from the values, and no value is kept.
         let (first, second) = (first.raw(), second.raw());
-        let cx = CallContext::new(cx.vm(), self.realm);
+        with_call_context(cx.vm(), self.realm, |cx| {
+            // 1. Let a be the result of converting a value to a key with first. Rethrow any exceptions.
+            let a = convert_a_value_to_a_key(cx, first, None)?;
 
-        // 1. Let a be the result of converting a value to a key with first. Rethrow any exceptions.
-        let a = convert_a_value_to_a_key(&cx, first, None)?;
+            // 2. If a is "invalid value" or "invalid type", throw a "DataError" DOMException.
+            if a.is_invalid() {
+                return Err(Exception::Dom(
+                    "DataError",
+                    Utf16String::from_utf8("Failed to convert a value to a key"),
+                ));
+            }
 
-        // 2. If a is "invalid value" or "invalid type", throw a "DataError" DOMException.
-        if a.is_invalid() {
-            return Err(Exception::Dom(
-                "DataError",
-                Utf16String::from_utf8("Failed to convert a value to a key"),
-            ));
-        }
+            // 3. Let b be the result of converting a value to a key with second. Rethrow any exceptions.
+            let b = convert_a_value_to_a_key(cx, second, None)?;
 
-        // 3. Let b be the result of converting a value to a key with second. Rethrow any exceptions.
-        let b = convert_a_value_to_a_key(&cx, second, None)?;
+            // 4. If b is "invalid value" or "invalid type", throw a "DataError" DOMException.
+            if b.is_invalid() {
+                return Err(Exception::Dom(
+                    "DataError",
+                    Utf16String::from_utf8("Failed to convert a value to a key"),
+                ));
+            }
 
-        // 4. If b is "invalid value" or "invalid type", throw a "DataError" DOMException.
-        if b.is_invalid() {
-            return Err(Exception::Dom(
-                "DataError",
-                Utf16String::from_utf8("Failed to convert a value to a key"),
-            ));
-        }
-
-        // 5. Return the results of comparing two keys with a and b.
-        Ok(i16::from(Key::compare_two_keys(&a, &b)))
+            // 5. Return the results of comparing two keys with a and b.
+            Ok(i16::from(Key::compare_two_keys(&a, &b)))
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbfactory-deletedatabase
@@ -319,10 +320,11 @@ impl IDBFactory {
                                             resolve_database_info_list_promise(vm, realm, promise, databases);
                                         }
                                         Err(error) => {
-                                            let cx = CallContext::new(vm, realm);
-                                            let message = Utf16String::from_utf8(&error.message);
-                                            let error = Exception::Dom("UnknownError", message).throw(&cx);
-                                            promise.reject(vm, error.value());
+                                            with_call_context(vm, realm, |cx| {
+                                                let message = Utf16String::from_utf8(&error.message);
+                                                let error = Exception::Dom("UnknownError", message).throw(cx);
+                                                promise.reject(vm, error.value());
+                                            });
                                         }
                                     },
                                 );

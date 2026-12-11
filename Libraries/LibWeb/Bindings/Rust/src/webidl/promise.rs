@@ -27,6 +27,7 @@ use crate::bindings::promise::{
     get_promise_for_wait_for_all, mark_promise_as_handled, promise_from_abi, promise_object, promise_realm,
     react_to_promise, reject_promise, resolve_promise, upon_fulfillment, wait_for_all_with_cpp_steps,
 };
+use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, WebIdlResult};
 
@@ -96,7 +97,7 @@ pub extern "C" fn web_webidl_create_promise_rejected_with_dom_exception(
     let vm = Vm::of_this_thread();
     let realm = realm_of_settings(settings);
     // SAFETY: C++ lends the start of the cell of a live DOMException.
-    let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), exception) };
+    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, exception)) };
     promise_into_abi(create_rejected_promise(vm, realm, Value::from_object(wrapper)))
 }
 
@@ -186,7 +187,7 @@ pub extern "C" fn web_webidl_resolve_promise_with_wrappable(promise: *mut c_void
     let promise = unsafe { promise_from_abi(promise) };
     let realm = promise_realm(promise);
     // SAFETY: C++ lends the start of the cell of a live Bindings::GCAllocatedWrappable.
-    let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), wrappable) };
+    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, wrappable)) };
     resolve_promise(vm, promise, Value::from_object(wrapper));
 }
 
@@ -253,7 +254,7 @@ pub extern "C" fn web_webidl_create_promise_resolved_with_wrappable(
     let vm = Vm::of_this_thread();
     let realm = realm_of_settings(settings);
     // SAFETY: C++ lends the start of the cell of a live Bindings::GCAllocatedWrappable.
-    let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), wrappable) };
+    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, wrappable)) };
     promise_into_abi(create_resolved_promise(vm, realm, Value::from_object(wrapper)))
 }
 
@@ -271,7 +272,7 @@ pub extern "C" fn web_webidl_reject_promise_with_dom_exception(
     let promise = unsafe { promise_from_abi(promise) };
     let realm = settings.map_or_else(|| promise_realm(promise), realm_of_settings);
     // SAFETY: C++ lends the start of the cell of a live DOMException.
-    let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), exception) };
+    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, exception)) };
     reject_promise(vm, promise, Value::from_object(wrapper));
 }
 

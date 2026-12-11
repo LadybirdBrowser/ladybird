@@ -29,8 +29,9 @@ use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::domurl::url_input;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
 use crate::notifications_api::notification_permission::get_the_notifications_permission_state;
@@ -903,23 +904,24 @@ impl Notification {
                     _ => PermissionState::Prompt,
                 };
                 with_temporary_execution_context_and_callbacks(request.realm, || {
-                    let cx = CallContext::new(vm, request.realm);
-                    let permission = enumeration_value_to_js(
-                        &cx,
-                        match notification_permission_from(permission_state) {
-                            NotificationPermission::Default => const { EnumerationValue::new("default") },
-                            NotificationPermission::Denied => const { EnumerationValue::new("denied") },
-                            NotificationPermission::Granted => const { EnumerationValue::new("granted") },
-                        },
-                    );
+                    with_call_context(vm, request.realm, |cx| {
+                        let permission = enumeration_value_to_js(
+                            cx,
+                            match notification_permission_from(permission_state) {
+                                NotificationPermission::Default => const { EnumerationValue::new("default") },
+                                NotificationPermission::Denied => const { EnumerationValue::new("denied") },
+                                NotificationPermission::Granted => const { EnumerationValue::new("granted") },
+                            },
+                        );
 
-                    // 1. If deprecatedCallback is given, then invoke deprecatedCallback with « permissionState » and "report".
-                    if let Some(deprecated_callback) = &request.deprecated_callback {
-                        deprecated_callback.invoke_and_report(vm, (), (permission,));
-                    }
+                        // 1. If deprecatedCallback is given, then invoke deprecatedCallback with « permissionState » and "report".
+                        if let Some(deprecated_callback) = &request.deprecated_callback {
+                            deprecated_callback.invoke_and_report(vm, (), (permission,));
+                        }
 
-                    // 2. Resolve promise with permissionState.
-                    request.promise.resolve(vm, permission);
+                        // 2. Resolve promise with permissionState.
+                        request.promise.resolve(vm, permission);
+                    });
                 });
             },
         );

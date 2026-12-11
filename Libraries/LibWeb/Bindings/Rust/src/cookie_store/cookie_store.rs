@@ -24,6 +24,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::cookie_store::cookie_change_event::{CookieChangeEvent, CookieChangeEventInit};
@@ -194,12 +195,12 @@ fn resolve_cookie_list_item_or_null_promise(vm: &Vm, promise: StoredPromise, coo
         return;
     };
 
-    let value = cookie_list_item_to_js(&CallContext::new(vm, promise.realm()), first_item);
+    let value = with_call_context(vm, promise.realm(), |cx| cookie_list_item_to_js(cx, first_item));
     promise.resolve(vm, value);
 }
 
 fn resolve_cookie_list_promise(vm: &Vm, promise: StoredPromise, cookie_list: Vec<CookieListItem>) {
-    let result = cookie_list_to_js(&CallContext::new(vm, promise.realm()), cookie_list);
+    let result = with_call_context(vm, promise.realm(), |cx| cookie_list_to_js(cx, cookie_list));
     promise.resolve(vm, result);
 }
 

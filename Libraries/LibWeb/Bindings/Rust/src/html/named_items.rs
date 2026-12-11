@@ -13,8 +13,8 @@ use core::ptr::NonNull;
 use ak::Utf16FlyString;
 use libjs_rust::api::{Gc, Realm, Value, Vm};
 
-use crate::bindings::CallContext;
 use crate::bindings::conversions::window_proxy_in_realm;
+use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 
 /// The kind of a named item that C++ writes, HTML::NamedItemKind.
@@ -43,10 +43,11 @@ fn named_item_value(realm: Gc<Realm>, kind: NamedItemKind, item: *mut c_void, no
     match kind {
         NamedItemKind::None => none,
         NamedItemKind::WindowProxy => {
-            let cx = CallContext::new(vm, realm);
-            // SAFETY: C++ writes a live WindowProxy.
-            unsafe { window_proxy_in_realm(&cx, item) }
-                .map_or(none, |window_proxy| Value::from_object(window_proxy.wrapper()))
+            with_call_context(vm, realm, |cx| {
+                // SAFETY: C++ writes a live WindowProxy.
+                unsafe { window_proxy_in_realm(cx, item) }
+                    .map_or(none, |window_proxy| Value::from_object(window_proxy.wrapper()))
+            })
         }
         NamedItemKind::Wrappable => {
             let wrappable = NonNull::new(item).expect("C++ writes the wrappable of a named item");

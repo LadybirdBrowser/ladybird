@@ -20,6 +20,7 @@ use crate::bindings::interface::{SecurityCheckType, Wrappable, allocate, this_im
 use crate::bindings::maplike::Maplike;
 use crate::bindings::promise::{promise_from_abi, promise_realm, resolve_promise};
 use crate::bindings::world::StoredValue;
+use crate::bindings::world::with_call_context;
 
 // https://w3c.github.io/webrtc-stats/#dom-rtcstats
 #[cfg_attr(
@@ -124,7 +125,7 @@ pub unsafe extern "C" fn web_rust_rtc_stats_report_resolve_promise(
     let report = allocate(vm, |_| RTCStatsReport {
         entries: entries.to_vec(),
     });
-    let wrapper = wrap(&CallContext::new(vm, realm), report);
+    let wrapper = with_call_context(vm, realm, |cx| wrap(cx, report));
     resolve_promise(vm, promise, Value::from_object(wrapper));
     true
 }

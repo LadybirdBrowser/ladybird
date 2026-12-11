@@ -28,7 +28,8 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::CppRequest;
@@ -172,7 +173,7 @@ impl ConsumeBodySteps {
                     |mime_type| Utf16String::from_utf8(&mime_type.serialize()),
                 );
                 let blob = allocate(vm, |_| Blob::new(bytes, mime_type));
-                Ok(Value::from_object(wrap(&CallContext::new(vm, realm), blob)))
+                Ok(Value::from_object(with_call_context(vm, realm, |cx| wrap(cx, blob))))
             }
             // https://fetch.spec.whatwg.org/#dom-body-bytes
             ConsumeBodyType::Bytes => {
@@ -193,7 +194,9 @@ impl ConsumeBodySteps {
                 // NB: form_data_from_bytes() runs these steps.
                 let form_data = form_data_from_bytes(vm, self.mime_type(), &bytes)
                     .map_err(|message| Exception::type_error(&message))?;
-                Ok(Value::from_object(wrap(&CallContext::new(vm, realm), form_data)))
+                Ok(Value::from_object(with_call_context(vm, realm, |cx| {
+                    wrap(cx, form_data)
+                })))
             }
             // https://fetch.spec.whatwg.org/#dom-body-json
             ConsumeBodyType::Json => {

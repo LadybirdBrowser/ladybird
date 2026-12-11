@@ -26,6 +26,7 @@ pub(crate) type XPathNSResolver = crate::bindings::callback::TypedCallbackInterf
 
 #[cfg(not(test))]
 mod evaluation {
+    use crate::bindings::world::with_call_context;
     use ak::{Utf16FlyString, Utf16String};
     use libjs_rust::api::{Vm, utf16_formatted};
     use libweb_rust::dom::node::NodeCell;
@@ -35,7 +36,7 @@ mod evaluation {
     use super::x_path_result::XPathResult;
     use crate::bindings::interface::{Ref, report_an_exception_to_global_object};
     use crate::bindings::world::BrandedCallContext;
-    use crate::bindings::{CallContext, Exception, WebIdlResult};
+    use crate::bindings::{Exception, WebIdlResult};
 
     /// The namespace the resolver gives the prefix, or none where it gives none, or there is no resolver.
     fn resolve_prefix(vm: &Vm, resolver: Option<&XPathNSResolver>, prefix: Utf16String) -> Result<Utf16FlyString, ()> {
@@ -50,7 +51,7 @@ mod evaluation {
             Ok(Some(namespace)) => Ok(Utf16FlyString::from_utf16_string(&namespace)),
             Ok(None) => Err(()),
             Err(exception) => {
-                let throw = exception.throw(&CallContext::new(vm, realm));
+                let throw = with_call_context(vm, realm, |cx| exception.throw(cx));
                 report_an_exception_to_global_object(realm, throw.value());
                 Err(())
             }

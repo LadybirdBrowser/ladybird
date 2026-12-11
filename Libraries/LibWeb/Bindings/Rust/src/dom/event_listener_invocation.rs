@@ -22,6 +22,7 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{InterfaceCell, report_an_exception_to_global_object};
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception};
 use crate::html::error_event::ErrorEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
@@ -54,10 +55,9 @@ pub extern "C" fn web_dom_current_target_global(
     let callback = CallbackInterface::from_lent(callback);
     // SAFETY: An event target is a live Bindings::GCAllocatedWrappable.
     let wrapper = unsafe {
-        wrap_wrappable(
-            &CallContext::new(vm, callback.associated_realm()),
-            current_target.cast(),
-        )
+        with_call_context(vm, callback.associated_realm(), |cx| {
+            wrap_wrappable(cx, current_target.cast())
+        })
     };
     window_from_global_object(wrapper.shape().realm().global_object())
         .map_or(core::ptr::null_mut(), |window| window.as_event_target().as_ptr())
@@ -100,10 +100,10 @@ pub extern "C" fn web_dom_invoke_event_listener(
     let callback = CallbackInterface::from_lent(callback);
     let event = NonNull::from(event).cast::<c_void>();
     let callback_realm = callback.associated_realm();
-    let this_value = current_target_wrapper(&CallContext::new(vm, callback_realm), event);
+    let this_value = with_call_context(vm, callback_realm, |cx| current_target_wrapper(cx, event));
     let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
     // SAFETY: An event is a live Bindings::GCAllocatedWrappable.
-    let wrapped_event = unsafe { wrap_wrappable(&CallContext::new(vm, event_realm), event) };
+    let wrapped_event = unsafe { with_call_context(vm, event_realm, |cx| wrap_wrappable(cx, event)) };
 
     // 13. Call a user object’s operation with listener’s callback, "handleEvent", « event », and event’s currentTarget
     //     attribute value.
@@ -134,22 +134,24 @@ pub(crate) fn invoke_event_handler(
     error_arguments: Option<[Value; 5]>,
 ) -> ThrowCompletionOr<Value> {
     let callback_realm = callback.associated_realm();
-    let cx = CallContext::new(vm, callback_realm);
-    let this_value = current_target_wrapper(&cx, event);
-    let this_argument = this_value.map_or(Value::UNDEFINED, Value::from_object);
+    with_call_context(vm, callback_realm, |cx| {
+        let this_value = current_target_wrapper(cx, event);
+        let this_argument = this_value.map_or(Value::UNDEFINED, Value::from_object);
 
-    cx.with_brand(|cx| {
-        let result = match error_arguments {
-            Some([message, filename, lineno, colno, error]) => {
-                callback.invoke(cx, this_argument, (message, filename, lineno, colno, error))
-            }
-            None => {
-                let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
-                // SAFETY: An event is a live Bindings::GCAllocatedWrappable.
-                let wrapped_event = unsafe { wrap_wrappable(&CallContext::new(vm, event_realm), event) };
-                callback.invoke(cx, this_argument, (Value::from_object(wrapped_event),))
-            }
-        };
-        result.map(world::Value::raw).map_err(|exception| exception.throw(cx))
+        cx.with_brand(|cx| {
+            let result = match error_arguments {
+                Some([message, filename, lineno, colno, error]) => {
+                    callback.invoke(cx, this_argument, (message, filename, lineno, colno, error))
+                }
+                None => {
+                    let event_realm: Gc<Realm> =
+                        this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
+                    // SAFETY: An event is a live Bindings::GCAllocatedWrappable.
+                    let wrapped_event = unsafe { with_call_context(vm, event_realm, |cx| wrap_wrappable(cx, event)) };
+                    callback.invoke(cx, this_argument, (Value::from_object(wrapped_event),))
+                }
+            };
+            result.map(world::Value::raw).map_err(|exception| exception.throw(cx))
+        })
     })
 }

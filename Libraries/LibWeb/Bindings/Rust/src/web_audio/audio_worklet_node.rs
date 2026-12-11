@@ -45,6 +45,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::message_port::MessagePort;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
@@ -597,7 +598,7 @@ impl AudioWorkletNode {
         // Keep one execution context for the batch so its microtask checkpoint runs after all available quanta.
         with_temporary_execution_context_and_callbacks(realm, || {
             // 4.4.4.2. Let O be the ECMAScript object corresponding to processor.
-            let processor_object = wrap(&CallContext::new(vm, realm), processor);
+            let processor_object = with_call_context(vm, realm, |cx| wrap(cx, processor));
             let config = &pipe.config;
             loop {
                 if pipe.output_occupancy() == config.ring_capacity {

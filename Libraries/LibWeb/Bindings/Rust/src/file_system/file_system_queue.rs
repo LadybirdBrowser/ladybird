@@ -18,6 +18,7 @@ use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{
     WebIdlPromise, in_parallel, promise_realm, reject_promise_with_exception, resolve_promise,
 };
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_system::entry::FileSystemError;
 use crate::storage_api::storage_manager::queue_a_storage_task;
@@ -145,12 +146,13 @@ pub(crate) fn enqueue_steps<I: 'static, O: 'static>(
         queue_a_storage_task(vm, enqueued.global, task, |vm, task| {
             let realm = promise_realm(task.promise);
             with_temporary_execution_context_and_callbacks(realm, || {
-                let cx = CallContext::new(vm, realm);
-                let output = task.output.take().expect("a task runs once");
-                match (task.steps)(&cx, output) {
-                    Ok(value) => resolve_promise(vm, task.promise, value),
-                    Err(exception) => reject_promise_with_exception(vm, task.promise, exception),
-                }
+                with_call_context(vm, realm, |cx| {
+                    let output = task.output.take().expect("a task runs once");
+                    match (task.steps)(cx, output) {
+                        Ok(value) => resolve_promise(vm, task.promise, value),
+                        Err(exception) => reject_promise_with_exception(vm, task.promise, exception),
+                    }
+                });
             });
         });
     });

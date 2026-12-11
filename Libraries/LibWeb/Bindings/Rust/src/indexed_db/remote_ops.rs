@@ -19,6 +19,7 @@ use crate::bindings::CallContext;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
+use crate::bindings::world::with_call_context;
 use crate::indexed_db::idb_cursor::{AnyIDBCursor, IDBCursorDirection, IteratedRecord};
 use crate::indexed_db::idb_key_range::IDBKeyRange;
 use crate::indexed_db::idb_object_store::idb_cursor_result;
@@ -222,7 +223,7 @@ pub(crate) fn inject_a_generated_key(cx: &CallContext, value: Value, key_path: &
 }
 
 fn in_realm<R>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce(&CallContext) -> R) -> R {
-    with_temporary_execution_context_and_callbacks(realm, || steps(&CallContext::new(vm, realm)))
+    with_temporary_execution_context_and_callbacks(realm, || with_call_context(vm, realm, |cx| steps(cx)))
 }
 
 // https://w3c.github.io/IndexedDB/#delete-records-from-an-object-store

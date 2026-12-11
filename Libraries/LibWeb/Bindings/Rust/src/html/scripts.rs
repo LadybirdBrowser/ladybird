@@ -36,12 +36,12 @@ use libjs_rust::api::{
     parse_json_module,
 };
 
-use crate::bindings::CallContext;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, cell_from_abi, with_temporary_execution_context};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{promise_from_abi, reject_promise};
+use crate::bindings::world::with_call_context;
 use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::html::script_compilation::{ScriptCompilation, take_compilation_from_abi};
 use crate::html::script_registry::{ScriptSources, register_javascript_source as register_javascript_source_with};
@@ -566,9 +566,7 @@ pub unsafe extern "C" fn web_html_create_css_module_script_record(
     };
 
     // 7. Set script's record to the result of CreateDefaultExportSyntheticModule(sheet).
-    let sheet = sheet
-        .to_js(&CallContext::new(vm, realm))
-        .expect("wrapping a CSSStyleSheet does not throw");
+    let sheet = with_call_context(vm, realm, |cx| sheet.to_js(cx)).expect("wrapping a CSSStyleSheet does not throw");
     let record = libjs_rust::api::SyntheticModule::create_default_export_synthetic_module(
         vm,
         realm,

@@ -32,6 +32,7 @@ use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::world::with_call_context;
 use crate::dom::event_handler_processing::{
     create_event_handler_listener_function, create_other_world_event_handler_listener_function,
 };
@@ -261,54 +262,54 @@ pub(crate) fn compile_event_handler(vm: &Vm, uncompiled_handler: &UncompiledEven
     //    scope
     //        1. Let realm be settings object's realm.
     let realm = settings_object.realm();
-    let cx = CallContext::new(vm, realm);
+    with_call_context(vm, realm, |cx| {
+        //        2. Let scope be realm.[[GlobalEnv]].
+        let mut scope: Gc<Environment> = realm.global_environment().upcast();
 
-    //        2. Let scope be realm.[[GlobalEnv]].
-    let mut scope: Gc<Environment> = realm.global_environment().upcast();
+        //        3. If eventHandler is an element's event handler, then set scope to NewObjectEnvironment(document, true,
+        //           scope).
+        //           (Otherwise, eventHandler is a Window object's event handler.)
+        if element.is_some() {
+            scope = new_object_environment_of(cx, document, scope);
+        }
 
-    //        3. If eventHandler is an element's event handler, then set scope to NewObjectEnvironment(document, true,
-    //           scope).
-    //           (Otherwise, eventHandler is a Window object's event handler.)
-    if element.is_some() {
-        scope = new_object_environment_of(&cx, document, scope);
-    }
+        //        4. If form owner is not null, then set scope to NewObjectEnvironment(form owner, true, scope).
+        if let Some(form_owner) = form_owner {
+            scope = new_object_environment_of(cx, form_owner, scope);
+        }
 
-    //        4. If form owner is not null, then set scope to NewObjectEnvironment(form owner, true, scope).
-    if let Some(form_owner) = form_owner {
-        scope = new_object_environment_of(&cx, form_owner, scope);
-    }
+        //        5. If element is not null, then set scope to NewObjectEnvironment(element, true, scope).
+        if let Some(element) = element {
+            scope = new_object_environment_of(cx, element, scope);
+        }
 
-    //        5. If element is not null, then set scope to NewObjectEnvironment(element, true, scope).
-    if let Some(element) = element {
-        scope = new_object_environment_of(&cx, element, scope);
-    }
+        //        6. Return scope.
 
-    //        6. Return scope.
+        //    PrivateEnvironment
+        //        null
+        let function = EcmascriptFunctionObject::create_from_function_data(vm, realm, function_data, Some(scope), None);
 
-    //    PrivateEnvironment
-    //        null
-    let function = EcmascriptFunctionObject::create_from_function_data(vm, realm, function_data, Some(scope), None);
+        // 10. Remove settings object's realm execution context from the JavaScript execution context stack.
+        assert_eq!(
+            vm.running_execution_context(),
+            Some(realm_execution_context),
+            "the realm execution context of the settings object is running"
+        );
+        vm.pop_execution_context();
 
-    // 10. Remove settings object's realm execution context from the JavaScript execution context stack.
-    assert_eq!(
-        vm.running_execution_context(),
-        Some(realm_execution_context),
-        "the realm execution context of the settings object is running"
-    );
-    vm.pop_execution_context();
+        // 11. Set function.[[ScriptOrModule]] to null.
+        function.set_script_or_module(ScriptOrModule::Empty);
 
-    // 11. Set function.[[ScriptOrModule]] to null.
-    function.set_script_or_module(ScriptOrModule::Empty);
+        // 12. Set eventHandler's value to the result of creating a Web IDL EventHandler callback function object whose
+        //     object reference is function and whose callback context is settings object.
+        // FIXME: Update this comment once the ShadowRealm proposal is merged to pass realm.
+        let callback = CallbackFunction::create(vm, function.upcast(), &settings_object);
+        // SAFETY: The event handler and the callback are live.
+        unsafe { web_dom_set_event_handler_value(event_handler, callback.as_ptr()) };
 
-    // 12. Set eventHandler's value to the result of creating a Web IDL EventHandler callback function object whose
-    //     object reference is function and whose callback context is settings object.
-    // FIXME: Update this comment once the ShadowRealm proposal is merged to pass realm.
-    let callback = CallbackFunction::create(vm, function.upcast(), &settings_object);
-    // SAFETY: The event handler and the callback are live.
-    unsafe { web_dom_set_event_handler_value(event_handler, callback.as_ptr()) };
-
-    // 4. Return eventHandler's value.
-    Some(callback)
+        // 4. Return eventHandler's value.
+        Some(callback)
+    })
 }
 
 /// NewObjectEnvironment(object, true, scope), where object is the wrapper of the event target in the realm of the call

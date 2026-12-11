@@ -35,6 +35,7 @@ use crate::bindings::interface::{cell_from_abi, report_an_exception};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css::ScrollToOptions;
@@ -257,59 +258,60 @@ fn posted_message_task_steps(vm: &Vm, posted_message: Gc<EmbedderCell<PostedMess
     // 4. Let deserializeRecord be StructuredDeserializeWithTransfer(serializeWithTransferResult, targetRealm).
     // NB: The execution context must not stay on the stack while the event is dispatched, so that a microtask
     //     checkpoint can be performed after each listener.
-    let cx = CallContext::new(vm, target_realm);
-    let deserialize_record = with_temporary_execution_context_and_callbacks(target_realm, || {
-        structured_deserialize_with_transfer(&cx, serialize_with_transfer_result)
-    });
-    TransferRecord::discard(serialize_with_transfer_result);
+    with_call_context(vm, target_realm, |cx| {
+        let deserialize_record = with_temporary_execution_context_and_callbacks(target_realm, || {
+            structured_deserialize_with_transfer(cx, serialize_with_transfer_result)
+        });
+        TransferRecord::discard(serialize_with_transfer_result);
 
-    // SAFETY: The target is a live Window, which is an EventTarget.
-    let target_window = unsafe { CppEventTarget::from_raw(posted_message.target_window.as_ptr()) };
+        // SAFETY: The target is a live Window, which is an EventTarget.
+        let target_window = unsafe { CppEventTarget::from_raw(posted_message.target_window.as_ptr()) };
 
-    //    If this throws an exception, catch it, fire an event named messageerror at targetWindow, using MessageEvent,
-    //    with its origin initialized to origin and the source attribute initialized to source, and then return.
-    let Ok(deserialize_record) = deserialize_record else {
+        //    If this throws an exception, catch it, fire an event named messageerror at targetWindow, using MessageEvent,
+        //    with its origin initialized to origin and the source attribute initialized to source, and then return.
+        let Ok(deserialize_record) = deserialize_record else {
+            let mut event_init = MessageEventInit::new(vm);
+            event_init.source = source;
+            let event = MessageEvent::create(
+                vm,
+                target_realm,
+                &Utf16String::from_utf8("messageerror"),
+                event_init,
+                Some(origin.clone()),
+            );
+            target_window.dispatch_event(event.event());
+            return;
+        };
+
+        // 5. Let messageClone be deserializeRecord.[[Deserialized]].
+        let message_clone = deserialize_record.deserialized;
+
+        // 6. Let newPorts be a new frozen array consisting of all MessagePort objects in deserializeRecord.[[TransferredValues]],
+        //    if any, maintaining their relative order.
+        // FIXME: Use a FrozenArray
+        let new_ports = MarkedVec::new(vm);
+        for &value in deserialize_record.transferred_values.values().iter() {
+            if is_host_instance_of(&value, MessagePort::wrapper_class()) {
+                new_ports.push(implementation_of::<MessagePort>(value));
+            }
+        }
+
+        // 7. Fire an event named message at targetWindow, using MessageEvent, with its origin initialized to origin,
+        //    the source attribute initialized to source, the data attribute initialized to messageClone, and the ports
+        //    attribute initialized to newPorts.
         let mut event_init = MessageEventInit::new(vm);
+        event_init.data = message_clone.into();
         event_init.source = source;
+        event_init.ports = new_ports;
         let event = MessageEvent::create(
             vm,
             target_realm,
-            &Utf16String::from_utf8("messageerror"),
+            &Utf16String::from_utf8("message"),
             event_init,
             Some(origin.clone()),
         );
         target_window.dispatch_event(event.event());
-        return;
-    };
-
-    // 5. Let messageClone be deserializeRecord.[[Deserialized]].
-    let message_clone = deserialize_record.deserialized;
-
-    // 6. Let newPorts be a new frozen array consisting of all MessagePort objects in deserializeRecord.[[TransferredValues]],
-    //    if any, maintaining their relative order.
-    // FIXME: Use a FrozenArray
-    let new_ports = MarkedVec::new(vm);
-    for &value in deserialize_record.transferred_values.values().iter() {
-        if is_host_instance_of(&value, MessagePort::wrapper_class()) {
-            new_ports.push(implementation_of::<MessagePort>(value));
-        }
-    }
-
-    // 7. Fire an event named message at targetWindow, using MessageEvent, with its origin initialized to origin,
-    //    the source attribute initialized to source, the data attribute initialized to messageClone, and the ports
-    //    attribute initialized to newPorts.
-    let mut event_init = MessageEventInit::new(vm);
-    event_init.data = message_clone.into();
-    event_init.source = source;
-    event_init.ports = new_ports;
-    let event = MessageEvent::create(
-        vm,
-        target_realm,
-        &Utf16String::from_utf8("message"),
-        event_init,
-        Some(origin.clone()),
-    );
-    target_window.dispatch_event(event.event());
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-plugin-names

@@ -30,6 +30,7 @@ use super::animation_effect::{
 use super::animation_timeline::element_wrapper;
 use crate::bindings::conversions::{CppInterface, iterator_method};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
@@ -969,7 +970,9 @@ impl KeyframeEffect {
     ) -> WebIdlResult<Ref<Self>> {
         let target = target.map_or(null_mut(), |target| target.cell_ptr().as_ptr());
         let keyframes = KeyframesArgument::Unprocessed(keyframes);
-        Self::construct_for_target(&CallContext::new(cx.vm(), cx.realm()), target, keyframes, options)
+        with_call_context(cx.vm(), cx.realm(), |cx| {
+            Self::construct_for_target(cx, target, keyframes, options)
+        })
     }
 
     /// The procedure of the KeyframeEffect(target, keyframes, options) constructor, of the host's `DOM::Element`

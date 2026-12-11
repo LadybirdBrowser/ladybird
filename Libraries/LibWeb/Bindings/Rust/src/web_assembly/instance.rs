@@ -19,11 +19,12 @@ use libwasm_engine::module::ImportDescription;
 use libwasm_engine::runtime::{ExternValue, Instance as CoreInstance, InstanceAddress};
 use libwasm_engine::types::{FuncType, GlobalType, HeapType, RefType, ValType};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, wrap};
 use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_assembly::builtins::{instantiate_a_builtin_set, instantiate_imported_strings, refers_to_a_builtin_set};
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 use crate::web_assembly::exported_function::{
@@ -417,35 +418,36 @@ pub(crate) fn instantiate_the_core_of_a_webassembly_module(
 
 // https://webassembly.github.io/spec/js-api/#create-an-exports-object
 fn create_an_exports_object(vm: &Vm, realm: Gc<Realm>, instance: InstanceAddress) -> Gc<Object> {
-    let cx = CallContext::new(vm, realm);
-    let exports_object = Object::create(vm, realm, None);
-    let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE);
+    with_call_context(vm, realm, |cx| {
+        let exports_object = Object::create(vm, realm, None);
+        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE);
 
-    // NB: Creating the object of an export may reach the store, so nothing of it stays borrowed across the loop.
-    let module = Agent::the(vm).store().instance(instance).module.clone();
-    for export in &module.exports {
-        let Some(value) = Agent::the(vm).store().instance(instance).export(&export.name) else {
-            continue;
-        };
-        let value = match value {
-            ExternValue::Function(function) => {
-                Value::from_object(create_exported_function(vm, realm, function).upcast::<Object>())
-            }
-            ExternValue::Global(global) => Value::from_object(wrap(&cx, Global::from_address(vm, global))),
-            ExternValue::Memory(memory) => Value::from_object(wrap(&cx, Memory::from_address(vm, memory))),
-            ExternValue::Table(table) => Value::from_object(wrap(&cx, Table::from_address(vm, table))),
-            ExternValue::Tag(tag) => Value::from_object(wrap(&cx, Tag::from_address(vm, realm, tag))),
-        };
-        exports_object.define_direct_property(
-            vm,
-            &PropertyKey::from(Utf16FlyString::from_utf8(&export.name)),
-            value,
-            attributes,
-        );
-    }
+        // NB: Creating the object of an export may reach the store, so nothing of it stays borrowed across the loop.
+        let module = Agent::the(vm).store().instance(instance).module.clone();
+        for export in &module.exports {
+            let Some(value) = Agent::the(vm).store().instance(instance).export(&export.name) else {
+                continue;
+            };
+            let value = match value {
+                ExternValue::Function(function) => {
+                    Value::from_object(create_exported_function(vm, realm, function).upcast::<Object>())
+                }
+                ExternValue::Global(global) => Value::from_object(wrap(cx, Global::from_address(vm, global))),
+                ExternValue::Memory(memory) => Value::from_object(wrap(cx, Memory::from_address(vm, memory))),
+                ExternValue::Table(table) => Value::from_object(wrap(cx, Table::from_address(vm, table))),
+                ExternValue::Tag(tag) => Value::from_object(wrap(cx, Tag::from_address(vm, realm, tag))),
+            };
+            exports_object.define_direct_property(
+                vm,
+                &PropertyKey::from(Utf16FlyString::from_utf8(&export.name)),
+                value,
+                attributes,
+            );
+        }
 
-    exports_object.set_integrity_level(vm, IntegrityLevel::Frozen).must();
-    exports_object
+        exports_object.set_integrity_level(vm, IntegrityLevel::Frozen).must();
+        exports_object
+    })
 }
 
 impl Instance {

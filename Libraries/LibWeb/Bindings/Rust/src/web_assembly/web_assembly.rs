@@ -27,6 +27,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, in_parallel, promise_realm, queue_a_task, react_to_promise,
     reject_promise, resolve_promise,
 };
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::fetch::body::ConsumeBodyType;
@@ -175,8 +176,9 @@ fn asynchronously_compile_a_webassembly_module(
                         });
 
                         // 2. Resolve promise with moduleObject.
-                        let cx = CallContext::new(vm, realm);
-                        resolve_promise(vm, promise, Value::from_object(wrap(&cx, module_object)));
+                        with_call_context(vm, realm, |cx| {
+                            resolve_promise(vm, promise, Value::from_object(wrap(cx, module_object)));
+                        });
                     }
                 });
             });
@@ -243,8 +245,9 @@ fn asynchronously_instantiate_a_webassembly_module(
                 let instance_object = allocate(vm, |_| Instance::initialize(vm, realm, instance));
 
                 // 4. Resolve promise with instanceObject.
-                let cx = CallContext::new(vm, realm);
-                resolve_promise(vm, promise, Value::from_object(wrap(&cx, instance_object)));
+                with_call_context(vm, realm, |cx| {
+                    resolve_promise(vm, promise, Value::from_object(wrap(cx, instance_object)));
+                });
             });
         },
     );
@@ -288,14 +291,13 @@ fn instantiate_a_promise_of_a_module(
                         .expect("the promise is fulfilled with an Instance");
 
                     // 1. Let result be the WebAssemblyInstantiatedSource value «[ "module" → module, "instance" → instance ]».
-                    let result = WebAssemblyInstantiatedSource {
-                        module: module_object,
-                        instance,
-                    }
-                    .into_js(&CallContext::new(
-                        cx.vm(),
-                        crate::bindings::promise::promise_realm(promise),
-                    ))?;
+                    let result = with_call_context(cx.vm(), crate::bindings::promise::promise_realm(promise), |cx| {
+                        WebAssemblyInstantiatedSource {
+                            module: module_object,
+                            instance,
+                        }
+                        .into_js(cx)
+                    })?;
 
                     // 2. Resolve promise with result.
                     resolve_promise(cx.vm(), promise, result);

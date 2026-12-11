@@ -17,6 +17,7 @@ use libjs_rust::api::{
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::service_worker::client::{AnyClient, Client, ServiceWorkerClientSnapshot};
@@ -294,47 +295,48 @@ pub(crate) fn service_worker_clients_matched(vm: &Vm, request_id: u64, clients: 
         |vm, matched: Gc<EmbedderCell<MatchedClients>>| {
             let realm = matched.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || {
-                let cx = CallContext::new(vm, realm);
-                if matched.is_get {
-                    // https://w3c.github.io/ServiceWorker/#clients-get
-                    let Some(client) = matched.clients.first() else {
-                        // 2.2. Queue a task on promise's relevant settings object's responsible event loop, using the
-                        //      DOM manipulation task source, to resolve promise with undefined.
-                        matched.promise.resolve(vm, world::Value::UNDEFINED);
+                with_call_context(vm, realm, |cx| {
+                    if matched.is_get {
+                        // https://w3c.github.io/ServiceWorker/#clients-get
+                        let Some(client) = matched.clients.first() else {
+                            // 2.2. Queue a task on promise's relevant settings object's responsible event loop, using the
+                            //      DOM manipulation task source, to resolve promise with undefined.
+                            matched.promise.resolve(vm, world::Value::UNDEFINED);
+                            return;
+                        };
+                        let client_object = create_client_object(vm, realm, client);
+                        matched
+                            .promise
+                            .resolve(vm, Value::from_object(wrap_client(cx, client_object)));
                         return;
-                    };
-                    let client_object = create_client_object(vm, realm, client);
+                    }
+
+                    // https://w3c.github.io/ServiceWorker/#clients-matchall
+                    // 2.6.1. Let clientObjects be a new list.
+                    // 2.6.2. For each windowData in matchedWindowData:
+                    //        1. Let windowClient be the result of running Create Window Client algorithm with
+                    //           windowData["client"], windowData["frameType"], windowData["visibilityState"],
+                    //           windowData["focusState"], and windowData["ancestorOriginsList"] as the arguments.
+                    //        2. Append windowClient to clientObjects.
+                    // 2.6.3. For each client in matchedClients:
+                    //        1. Let clientObject be the result of running Create Client algorithm with client as the
+                    //           argument.
+                    //        2. Append clientObject to clientObjects.
+                    // 2.6.4. Sort clientObjects such that:
+                    // NB: The Hub sorts the clients.
+                    let client_objects = MarkedVec::new(vm);
+                    for client in &matched.clients {
+                        let client_object = create_client_object(vm, realm, client);
+                        client_objects.push(Value::from_object(wrap_client(cx, client_object)));
+                    }
+
+                    // 2.6.5. Resolve promise with a new frozen array of clientObjects in promise's relevant Realm.
+                    let array = Array::create_from_list(vm, realm, &client_objects);
+                    array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
                     matched
                         .promise
-                        .resolve(vm, Value::from_object(wrap_client(&cx, client_object)));
-                    return;
-                }
-
-                // https://w3c.github.io/ServiceWorker/#clients-matchall
-                // 2.6.1. Let clientObjects be a new list.
-                // 2.6.2. For each windowData in matchedWindowData:
-                //        1. Let windowClient be the result of running Create Window Client algorithm with
-                //           windowData["client"], windowData["frameType"], windowData["visibilityState"],
-                //           windowData["focusState"], and windowData["ancestorOriginsList"] as the arguments.
-                //        2. Append windowClient to clientObjects.
-                // 2.6.3. For each client in matchedClients:
-                //        1. Let clientObject be the result of running Create Client algorithm with client as the
-                //           argument.
-                //        2. Append clientObject to clientObjects.
-                // 2.6.4. Sort clientObjects such that:
-                // NB: The Hub sorts the clients.
-                let client_objects = MarkedVec::new(vm);
-                for client in &matched.clients {
-                    let client_object = create_client_object(vm, realm, client);
-                    client_objects.push(Value::from_object(wrap_client(&cx, client_object)));
-                }
-
-                // 2.6.5. Resolve promise with a new frozen array of clientObjects in promise's relevant Realm.
-                let array = Array::create_from_list(vm, realm, &client_objects);
-                array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
-                matched
-                    .promise
-                    .resolve(vm, Value::from_object(array.upcast::<Object>()));
+                        .resolve(vm, Value::from_object(array.upcast::<Object>()));
+                });
             });
         },
     );

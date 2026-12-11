@@ -18,6 +18,7 @@ use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{
     Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper, wrap,
 };
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::structured_serialize::cpp::SerializedTransferRecord;
@@ -190,7 +191,7 @@ impl RTCRtpScriptTransformer {
     /// Enqueues a frame from [[frameSource]], whose wrapper is created in the realm of the transformer, into
     /// [[readable]], returning whether that did not throw.
     pub(crate) fn enqueue_encoded_frame<T: Interface>(&self, vm: &Vm, frame: Ref<T>) -> bool {
-        let wrapper = wrap(&CallContext::new(vm, self.realm), frame);
+        let wrapper = with_call_context(vm, self.realm, |cx| wrap(cx, frame));
         self.enqueue_frame(vm, Value::from_object(wrapper)).is_ok()
     }
 
@@ -241,15 +242,16 @@ pub unsafe extern "C" fn web_rust_rtc_rtp_script_transformer_create(
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let cx = CallContext::new(vm, realm);
-    // SAFETY: The caller lends the record.
-    let record = TransferRecord::from_cpp(vm, unsafe { SerializedTransferRecord::from_raw(serialized_options) });
-    let deserialized = structured_deserialize_with_transfer(&cx, record).map(|record| record.deserialized);
-    TransferRecord::discard(record);
-    match deserialized {
-        Ok(options) => cell_into_abi(RTCRtpScriptTransformer::create(&cx, options)),
-        Err(_) => core::ptr::null_mut(),
-    }
+    with_call_context(vm, realm, |cx| {
+        // SAFETY: The caller lends the record.
+        let record = TransferRecord::from_cpp(vm, unsafe { SerializedTransferRecord::from_raw(serialized_options) });
+        let deserialized = structured_deserialize_with_transfer(cx, record).map(|record| record.deserialized);
+        TransferRecord::discard(record);
+        match deserialized {
+            Ok(options) => cell_into_abi(RTCRtpScriptTransformer::create(cx, options)),
+            Err(_) => core::ptr::null_mut(),
+        }
+    })
 }
 
 /// Sets [[frameSource]] to the WriteEncodedDataAlgorithm, or to nothing if it is null.

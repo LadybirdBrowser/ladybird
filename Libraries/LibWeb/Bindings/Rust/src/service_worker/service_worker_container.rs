@@ -31,8 +31,9 @@ use crate::bindings::interface::{
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task, queue_a_task};
 use crate::bindings::realm_data::{RealmData, realm_data};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::domurl::url_input;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::MessagePort;
@@ -746,10 +747,11 @@ pub(crate) fn service_worker_job_settled(vm: &Vm, request_id: u64, result: Servi
                 let converted_value = get_the_service_worker_registration_object(vm, realm, registration);
 
                 // 4. Resolve job's job promise with convertedValue.
-                let cx = CallContext::new(vm, realm);
-                settlement
-                    .promise
-                    .resolve(vm, Value::from_object(wrap(&cx, converted_value)));
+                with_call_context(vm, realm, |cx| {
+                    settlement
+                        .promise
+                        .resolve(vm, Value::from_object(wrap(cx, converted_value)));
+                });
             }
             ServiceWorkerJobResult::Boolean(value) => {
                 // 3. Else, set convertedValue to value, in job's client's Realm.
@@ -803,43 +805,43 @@ pub(crate) fn service_worker_registration_lookup_finished(
 }
 
 fn resolve_registration_lookup(vm: &Vm, realm: Gc<Realm>, lookup: &RegistrationLookup) {
-    let cx = CallContext::new(vm, realm);
+    with_call_context(vm, realm, |cx| {
+        // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-getregistration
+        if lookup.kind == ServiceWorkerRequestKind::GetRegistration {
+            // 1. If registration is null, resolve promise with undefined and abort these steps.
+            let Some(registration) = lookup.registrations.first() else {
+                lookup.promise.resolve(vm, world::Value::UNDEFINED);
+                return;
+            };
 
-    // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-getregistration
-    if lookup.kind == ServiceWorkerRequestKind::GetRegistration {
-        // 1. If registration is null, resolve promise with undefined and abort these steps.
-        let Some(registration) = lookup.registrations.first() else {
-            lookup.promise.resolve(vm, world::Value::UNDEFINED);
+            // 2. Resolve promise with the result of getting the service worker registration object that represents
+            //    registration in promise's relevant settings object.
+            let registration_object = get_the_service_worker_registration_object(vm, realm, registration);
+            lookup
+                .promise
+                .resolve(vm, Value::from_object(wrap(cx, registration_object)));
             return;
-        };
+        }
 
-        // 2. Resolve promise with the result of getting the service worker registration object that represents
-        //    registration in promise's relevant settings object.
-        let registration_object = get_the_service_worker_registration_object(vm, realm, registration);
-        lookup
-            .promise
-            .resolve(vm, Value::from_object(wrap(&cx, registration_object)));
-        return;
-    }
+        // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-getregistrations
+        // 1. Let registrationObjects be a new list.
+        let registration_objects = MarkedVec::new(vm);
 
-    // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-getregistrations
-    // 1. Let registrationObjects be a new list.
-    let registration_objects = MarkedVec::new(vm);
+        // 2. For each registration of registrations:
+        for registration in &lookup.registrations {
+            // 1. Let registrationObj be the result of getting the service worker registration object that
+            //    represents registration in promise's relevant settings object.
+            let registration_object = get_the_service_worker_registration_object(vm, realm, registration);
 
-    // 2. For each registration of registrations:
-    for registration in &lookup.registrations {
-        // 1. Let registrationObj be the result of getting the service worker registration object that
-        //    represents registration in promise's relevant settings object.
-        let registration_object = get_the_service_worker_registration_object(vm, realm, registration);
+            // 2. Append registrationObj to registrationObjects.
+            registration_objects.push(Value::from_object(wrap(cx, registration_object)));
+        }
 
-        // 2. Append registrationObj to registrationObjects.
-        registration_objects.push(Value::from_object(wrap(&cx, registration_object)));
-    }
-
-    // 3. Resolve promise with a new frozen array of registrationObjects in promise's relevant Realm.
-    let array = Array::create_from_list(vm, realm, &registration_objects);
-    array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
-    lookup.promise.resolve(vm, Value::from_object(array.upcast::<Object>()));
+        // 3. Resolve promise with a new frozen array of registrationObjects in promise's relevant Realm.
+        let array = Array::create_from_list(vm, realm, &registration_objects);
+        array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
+        lookup.promise.resolve(vm, Value::from_object(array.upcast::<Object>()));
+    });
 }
 
 // https://w3c.github.io/ServiceWorker/#activation-algorithm
@@ -868,12 +870,13 @@ pub(crate) fn service_worker_ready(vm: &Vm, request_id: u64, registration: Servi
                 // 2. If readyPromise is null, then continue.
                 // 3. If readyPromise is pending, resolve readyPromise with the result of getting the service worker
                 //    registration object that represents registration in readyPromise's relevant settings object.
-                let cx = CallContext::new(vm, realm);
-                let registration_object =
-                    get_the_service_worker_registration_object(vm, realm, &lookup.registrations[0]);
-                lookup
-                    .promise
-                    .resolve(vm, Value::from_object(wrap(&cx, registration_object)));
+                with_call_context(vm, realm, |cx| {
+                    let registration_object =
+                        get_the_service_worker_registration_object(vm, realm, &lookup.registrations[0]);
+                    lookup
+                        .promise
+                        .resolve(vm, Value::from_object(wrap(cx, registration_object)));
+                });
             });
         },
     );
@@ -961,42 +964,44 @@ fn dispatch_client_message(vm: &Vm, realm: Gc<Realm>, message: ClientMessage) {
     //        relevant Realm). If this throws an exception, catch it, fire an event named messageerror at destination,
     //        using MessageEvent, with its origin initialized to origin and the source attribute initialized to source,
     //        and then abort these steps.
-    let cx = CallContext::new(vm, realm);
-    // NB: The execution context must not stay on the stack while the event is dispatched, so that a microtask
-    //     checkpoint can be performed after each listener.
-    let serialize_with_transfer_result = TransferRecord::from_cpp(vm, message.serialize_with_transfer_result.record());
-    let deserialize_record = with_temporary_execution_context(realm, || {
-        structured_deserialize_with_transfer(&cx, serialize_with_transfer_result)
-    });
-    TransferRecord::discard(serialize_with_transfer_result);
-    let mut event_init = MessageEventInit::new(vm);
-    event_init.origin = UsvString::from_utf8(&message.origin);
-    event_init.source = Some(MessageEventSource::ServiceWorker(source));
-    let Ok(deserialize_record) = deserialize_record else {
-        let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("messageerror"), event_init, None);
+    with_call_context(vm, realm, |cx| {
+        // NB: The execution context must not stay on the stack while the event is dispatched, so that a microtask
+        //     checkpoint can be performed after each listener.
+        let serialize_with_transfer_result =
+            TransferRecord::from_cpp(vm, message.serialize_with_transfer_result.record());
+        let deserialize_record = with_temporary_execution_context(realm, || {
+            structured_deserialize_with_transfer(cx, serialize_with_transfer_result)
+        });
+        TransferRecord::discard(serialize_with_transfer_result);
+        let mut event_init = MessageEventInit::new(vm);
+        event_init.origin = UsvString::from_utf8(&message.origin);
+        event_init.source = Some(MessageEventSource::ServiceWorker(source));
+        let Ok(deserialize_record) = deserialize_record else {
+            let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("messageerror"), event_init, None);
+            event.event().set_is_trusted(true);
+            destination.event_target.dispatch_event(event.event());
+            return;
+        };
+
+        // 4.5.4. Let messageClone be deserializeRecord.[[Deserialized]].
+        // 4.5.5. Let newPorts be a new frozen array consisting of all MessagePort objects in
+        //        deserializeRecord.[[TransferredValues]], if any.
+        let new_ports = MarkedVec::new(vm);
+        for value in deserialize_record.transferred_values.values().iter() {
+            if libjs_rust::api::is_host_instance_of(value, MessagePort::wrapper_class()) {
+                new_ports.push(implementation_of::<MessagePort>(*value));
+            }
+        }
+
+        // 4.5.6. Dispatch an event named message at destination, using MessageEvent, with its origin initialized to
+        //        origin, the source attribute initialized to source, the data attribute initialized to messageClone, and
+        //        the ports attribute initialized to newPorts.
+        event_init.data = deserialize_record.deserialized.into();
+        event_init.ports = new_ports;
+        let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, None);
         event.event().set_is_trusted(true);
         destination.event_target.dispatch_event(event.event());
-        return;
-    };
-
-    // 4.5.4. Let messageClone be deserializeRecord.[[Deserialized]].
-    // 4.5.5. Let newPorts be a new frozen array consisting of all MessagePort objects in
-    //        deserializeRecord.[[TransferredValues]], if any.
-    let new_ports = MarkedVec::new(vm);
-    for value in deserialize_record.transferred_values.values().iter() {
-        if libjs_rust::api::is_host_instance_of(value, MessagePort::wrapper_class()) {
-            new_ports.push(implementation_of::<MessagePort>(*value));
-        }
-    }
-
-    // 4.5.6. Dispatch an event named message at destination, using MessageEvent, with its origin initialized to
-    //        origin, the source attribute initialized to source, the data attribute initialized to messageClone, and
-    //        the ports attribute initialized to newPorts.
-    event_init.data = deserialize_record.deserialized.into();
-    event_init.ports = new_ports;
-    let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, None);
-    event.event().set_is_trusted(true);
-    destination.event_target.dispatch_event(event.event());
+    });
 }
 
 // https://w3c.github.io/ServiceWorker/#notify-controller-change-algorithm

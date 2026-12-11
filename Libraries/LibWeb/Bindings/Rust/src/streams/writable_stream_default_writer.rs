@@ -13,6 +13,7 @@ use libjs_rust::api::{Gc, Promise, PromiseState, Realm, Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::streams::writable_stream::{
@@ -218,7 +219,9 @@ pub(crate) fn writable_stream_default_writer_abort(
     let stream = writer.stream().expect("a writer that aborts its stream has a stream");
 
     // 3. Return ! WritableStreamAbort(stream, reason).
-    writable_stream_abort(&CallContext::new(vm, writer.closed_promise_realm()), stream, reason)
+    with_call_context(vm, writer.closed_promise_realm(), |cx| {
+        writable_stream_abort(cx, stream, reason)
+    })
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-default-writer-close
@@ -228,7 +231,9 @@ pub(crate) fn writable_stream_default_writer_close(vm: &Vm, writer: Ref<Writable
     let stream = writer.stream().expect("a writer that closes its stream has a stream");
 
     // 3. Return ! WritableStreamClose(stream).
-    writable_stream_close(&CallContext::new(vm, writer.closed_promise_realm()), stream)
+    with_call_context(vm, writer.closed_promise_realm(), |cx| {
+        writable_stream_close(cx, stream)
+    })
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-default-writer-close-with-error-propagation

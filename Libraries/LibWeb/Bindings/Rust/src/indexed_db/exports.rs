@@ -16,12 +16,12 @@ use libwebcommon_rust::indexed_db::backend::inspection::{
     InspectedRecord, Inspection, InspectionResult, InspectionStatus,
 };
 
-use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::cell_into_abi;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::lent_string::LentUtf16String;
+use crate::bindings::world::with_call_context;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
 use crate::indexed_db::client;
 use crate::indexed_db::cpp::DomException;
@@ -279,11 +279,12 @@ pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
         }
         let value = match &generated_key_path {
             Some(key_path) => with_temporary_execution_context_and_callbacks(realm, || {
-                let cx = CallContext::new(vm, realm);
-                let serialized: StorageSerializationRecord = Rc::from(record.value.as_slice());
-                deserialize_a_stored_record(&cx, &serialized).ok().and_then(|value| {
-                    inject_a_generated_key(&cx, value, key_path, &record.key);
-                    structured_serialize_for_storage(&cx, value).ok()
+                with_call_context(vm, realm, |cx| {
+                    let serialized: StorageSerializationRecord = Rc::from(record.value.as_slice());
+                    deserialize_a_stored_record(cx, &serialized).ok().and_then(|value| {
+                        inject_a_generated_key(cx, value, key_path, &record.key);
+                        structured_serialize_for_storage(cx, value).ok()
+                    })
                 })
             })
             .unwrap_or_else(|| record.value.clone()),
@@ -298,10 +299,11 @@ pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
 /// The JSON serialization of the value of a record that the bytes of a storage record hold, or "<unserializable>".
 fn serialize_record_value(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> String {
     with_temporary_execution_context_and_callbacks(realm, || {
-        let cx = CallContext::new(vm, realm);
-        structured_deserialize_for_storage(&cx, bytes)
-            .ok()
-            .and_then(|value| serialize_a_javascript_value_to_a_json_string(vm, realm, value).ok())
+        with_call_context(vm, realm, |cx| {
+            structured_deserialize_for_storage(cx, bytes)
+                .ok()
+                .and_then(|value| serialize_a_javascript_value_to_a_json_string(vm, realm, value).ok())
+        })
     })
     .unwrap_or_else(|| "<unserializable>".to_string())
 }

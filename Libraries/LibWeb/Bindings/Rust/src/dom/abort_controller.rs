@@ -12,6 +12,7 @@ use libjs_rust::api::{Trace, Value, Vm};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
@@ -97,5 +98,5 @@ pub unsafe extern "C" fn web_rust_abort_controller_abort_with_serialized_reason(
     // SAFETY: Guaranteed by the caller.
     let reason = unsafe { deserialize_a_serialized_abort_reason(vm, realm, abort_reason) };
     let controller = controller.object::<AbortController>();
-    controller.signal_abort(&CallContext::new(vm, realm), Some(reason));
+    with_call_context(vm, realm, |cx| controller.signal_abort(cx, Some(reason)));
 }

@@ -41,6 +41,7 @@ use crate::bindings::structured_data::{
     SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
 };
 use crate::bindings::world::StoredValue;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::message_port::MessagePort;
@@ -260,9 +261,10 @@ fn transferable_interface_name(transfer_type: TransferType) -> Option<u16> {
 
 /// The wrapper of a new object of `T` in the realm of the data holder, after the transfer-receiving steps of `T`.
 fn receive_transferred<T: Transferable>(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Value> {
-    let cx = CallContext::new(cx.vm(), data_holder.realm());
-    let object = T::transfer_receiving_steps(&cx, data_holder)?;
-    Ok(Value::from_object(wrap(&cx, object)))
+    with_call_context(cx.vm(), data_holder.realm(), |cx| {
+        let object = T::transfer_receiving_steps(cx, data_holder)?;
+        Ok(Value::from_object(wrap(cx, object)))
+    })
 }
 
 /// Error, followed by the native errors of LibJS, in the order of JS_ENUMERATE_NATIVE_ERRORS, which IPC records hold.
@@ -1049,13 +1051,15 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                     }
                     SerializableSteps::Rust => {
                         let realm = self.realm.expect("an object is serialized in a realm");
-                        serializable::serialization_steps(
-                            interface_name,
-                            &CallContext::new(vm, realm),
-                            object,
-                            &mut SerializationWriter::new(self),
-                            self.for_storage,
-                        )?;
+                        with_call_context(vm, realm, |cx| {
+                            serializable::serialization_steps(
+                                interface_name,
+                                cx,
+                                object,
+                                &mut SerializationWriter::new(self),
+                                self.for_storage,
+                            )
+                        })?;
                     }
                 }
             }

@@ -27,6 +27,7 @@ use crate::bindings::interface::{
     Interface, Ref, implementation_if, implementation_of, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::file_api::blob::{AnyBlob, Blob};
@@ -1613,20 +1614,21 @@ pub(crate) fn queue_the_creation_of_an_index(vm: &Vm, handle: Ref<IDBObjectStore
                 let entries = match result {
                     Ok(OperationResult::Records(records)) => {
                         with_temporary_execution_context_and_callbacks(realm, || {
-                            let cx = CallContext::new(vm, realm);
-                            records
-                                .iter()
-                                .map(|record| {
-                                    let value = remote_ops::read_record_value(&cx, index.object_store(), record)?;
-                                    Ok(remote_ops::IndexKeyEntryOf::entry(
-                                        &cx,
-                                        index,
-                                        value,
-                                        &record.primary_key,
-                                    ))
-                                })
-                                .collect::<WebIdlResult<Vec<_>>>()
-                                .map_err(DomException::from_exception)
+                            with_call_context(vm, realm, |cx| {
+                                records
+                                    .iter()
+                                    .map(|record| {
+                                        let value = remote_ops::read_record_value(cx, index.object_store(), record)?;
+                                        Ok(remote_ops::IndexKeyEntryOf::entry(
+                                            cx,
+                                            index,
+                                            value,
+                                            &record.primary_key,
+                                        ))
+                                    })
+                                    .collect::<WebIdlResult<Vec<_>>>()
+                                    .map_err(DomException::from_exception)
+                            })
                         })
                     }
                     Ok(_) => Ok(Vec::new()),
@@ -2040,8 +2042,9 @@ pub(crate) fn convert_a_key_path_to_a_value(cx: &BrandedCallContext<'_>, key_pat
 }
 
 pub(crate) fn set_idb_request_result(vm: &Vm, realm: Gc<Realm>, request: AnyIDBRequest, database: Ref<IDBDatabase>) {
-    let cx = CallContext::new(vm, realm);
-    request.set_result(database.to_js(&cx).must());
+    with_call_context(vm, realm, |cx| {
+        request.set_result(database.to_js(cx).must());
+    });
 }
 
 /// The value of a special key path property of a Blob or a File, https://w3c.github.io/IndexedDB/#key-path-construct
