@@ -662,7 +662,7 @@ impl Serializable for Memory {
     //          SharedArrayBuffer does. A memory that is not shared cannot be serialized.
     fn serialization_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -688,7 +688,10 @@ impl Serializable for Memory {
     }
 
     // INTEROP: See the serialization steps. Each deserialization creates a new Memory object for the memory.
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Ref<Self>> {
+    fn deserialization_steps(
+        cx: &BrandedCallContext<'_>,
+        serialized: &mut SerializationReader,
+    ) -> WebIdlResult<Ref<Self>> {
         let id = serialized.read_shared_web_assembly_memory_id()?;
         let has_fixed_length_buffer = serialized.read_bool()?;
         // NB: The memory of another process is out of reach, as its bytes do not leave that process.

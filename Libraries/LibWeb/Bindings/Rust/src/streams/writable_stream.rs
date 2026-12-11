@@ -328,7 +328,11 @@ impl Transferable for WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-steps①
-    fn transfer_steps(this: &Ref<Self>, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataWriter,
+    ) -> WebIdlResult<()> {
         let this = *this;
         let cx: &CallContext = cx;
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
@@ -364,7 +368,10 @@ impl Transferable for WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-receiving-steps①
-    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataReader,
+    ) -> WebIdlResult<Ref<Self>> {
         let cx: &CallContext = cx;
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             let value = Self::allocate(cx.vm(), cx.realm());

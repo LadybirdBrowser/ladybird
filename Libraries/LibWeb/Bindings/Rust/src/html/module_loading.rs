@@ -19,12 +19,13 @@ use libjs_rust::api::{
     ThrowCompletionOr, Trace, Value, Vm, finish_loading_imported_module,
 };
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{ReactionSteps, react_to_promise};
 use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::environments::{
     clean_up_after_running_a_callback, prepare_to_run_a_callback, realm_execution_context,
 };
@@ -563,7 +564,7 @@ fn run_on_complete(on_complete: &CppCell, module_script: Option<&CppCell>) {
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
 fn on_loading_fulfilled(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     load: Gc<EmbedderCell<ModuleScriptGraphLoad>>,
     _: Value,
 ) -> WebIdlResult<Value> {
@@ -582,7 +583,7 @@ fn on_loading_fulfilled(
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
 fn on_loading_rejected(
-    _: &CallContext,
+    _: &BrandedCallContext<'_>,
     load: Gc<EmbedderCell<ModuleScriptGraphLoad>>,
     _: Value,
 ) -> WebIdlResult<Value> {

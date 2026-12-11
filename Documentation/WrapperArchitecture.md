@@ -164,7 +164,8 @@ compiler check this with the types of
   lifetime, so each call gets a fresh brand. It derefs to `CallContext`, so code
   that does not know the brand yet takes it as it is. The bindings call every
   implementation with one, and an implementation that takes no script values
-  takes it as `&BrandedCallContext<'_>`.
+  takes it as `&BrandedCallContext<'_>`. So do the methods of the traits of the
+  bindings, such as `ToJs` and `Maplike`.
 - `Value<'w>` is a script value of the world of that call, and `Promise<'w>` a
   Promise object of it. Both are `Copy` and as large as the raw value they wrap.
   They cannot outlive the call or pass to another call, as no other code can name

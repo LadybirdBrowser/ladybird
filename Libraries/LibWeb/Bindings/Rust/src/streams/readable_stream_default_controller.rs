@@ -149,7 +149,10 @@ impl ReadableStreamDefaultController {
         let cancel_algorithm = this
             .cancel_algorithm()
             .expect("a controller that cancels has a cancel algorithm");
-        let result = cancel_algorithm.run(&this.stream().context(cx.vm()), reason);
+        let result = this
+            .stream()
+            .context(cx.vm())
+            .with_brand(|cx| cancel_algorithm.run(cx, reason));
 
         // 3. Perform ! ReadableStreamDefaultControllerClearAlgorithms(this).
         readable_stream_default_controller_clear_algorithms(this);
@@ -235,7 +238,7 @@ pub(crate) fn readable_stream_default_controller_call_pull_if_needed(
     let pull_algorithm = controller
         .pull_algorithm()
         .expect("a controller that pulls has a pull algorithm");
-    let pull_promise = pull_algorithm.run(&controller.stream().context(vm));
+    let pull_promise = controller.stream().context(vm).with_brand(|cx| pull_algorithm.run(cx));
 
     pull_promise.react(
         vm,
@@ -367,7 +370,9 @@ pub(crate) fn readable_stream_default_controller_enqueue(
         let strategy_size_algorithm = controller
             .strategy_size_algorithm()
             .expect("a controller that enqueues has a strategy size algorithm");
-        let result = strategy_size_algorithm.run(&stream.context(vm), chunk);
+        let result = stream
+            .context(vm)
+            .with_brand(|cx| strategy_size_algorithm.run(cx, chunk));
 
         // 2. If result is an abrupt completion,
         let chunk_size = match result {

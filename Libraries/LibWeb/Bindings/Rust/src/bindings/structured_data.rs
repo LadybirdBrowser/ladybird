@@ -26,6 +26,7 @@ use libjs_rust::api::{ArrayBuffer, Gc, MarkedVec, Object, Realm, Value, Vm};
 use libwebcommon_rust::html::serialization_records::SerializationType;
 
 use crate::bindings::interface::{ConstructedObject, Interface, Ref, implementation_of, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::SharedBytes;
 use crate::html::message_port::{TransferredTransport, TransportHandle};
@@ -136,7 +137,7 @@ impl<'a, 'memory> SerializationWriter<'a, 'memory> {
         for_storage: bool,
     ) -> WebIdlResult<()> {
         encode_serializable_object_header(self.serialized(), T::INTERFACE_NAME)?;
-        object.serialization_steps(cx, self, for_storage)
+        cx.with_brand(|cx| object.serialization_steps(cx, self, for_storage))
     }
 }
 
@@ -200,7 +201,7 @@ impl<'a, 'memory> SerializationReader<'a, 'memory> {
     /// Reads what SerializationWriter::write_object_in_place() writes, and returns the new object.
     pub(crate) fn read_object_in_place<T: Serializable>(&mut self, cx: &CallContext) -> WebIdlResult<Ref<T>> {
         decode_serializable_object_header(self.serialized(), T::INTERFACE_NAME)?;
-        let object = T::deserialization_steps(cx, self)?;
+        let object = cx.with_brand(|cx| T::deserialization_steps(cx, self))?;
         Ok(object.into_object(cx.vm()))
     }
 
@@ -258,14 +259,14 @@ pub(crate) trait Serializable: Interface {
     /// https://html.spec.whatwg.org/multipage/structured-data.html#serialization-steps
     fn serialization_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()>;
 
     /// https://html.spec.whatwg.org/multipage/structured-data.html#deserialization-steps, which create the object.
     fn deserialization_steps(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationReader,
     ) -> WebIdlResult<impl ConstructedObject<Self> + use<Self>>;
 }
@@ -454,29 +455,35 @@ pub(crate) trait Transferable: Interface {
     fn detached(&self) -> &Cell<bool>;
 
     /// https://html.spec.whatwg.org/multipage/structured-data.html#transfer-steps
-    fn transfer_steps(this: &Ref<Self>, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()>;
+    fn transfer_steps(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataWriter,
+    ) -> WebIdlResult<()>;
 
     /// https://html.spec.whatwg.org/multipage/structured-data.html#transfer-receiving-steps, which create the object.
-    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>>;
+    fn transfer_receiving_steps(
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataReader,
+    ) -> WebIdlResult<Ref<Self>>;
 }
 
 pub(crate) fn serialization_steps<T: Serializable>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     object: Gc<Object>,
     serialized: &mut SerializationWriter,
     for_storage: bool,
 ) -> WebIdlResult<()> {
     let cx = CallContext::new(cx.vm(), cx.realm());
-    implementation_of::<T>(object)
-        .serialization_steps(&cx, serialized, for_storage)
+    cx.with_brand(|cx| implementation_of::<T>(object).serialization_steps(cx, serialized, for_storage))
         .map_err(|exception| Exception::Thrown(exception.throw(&cx)))
 }
 
 pub(crate) fn deserialization_steps<T: Serializable>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     serialized: &mut SerializationReader,
 ) -> WebIdlResult<Value> {
     let cx = CallContext::new(cx.vm(), cx.realm());
-    let object = T::deserialization_steps(&cx, serialized)?;
+    let object = cx.with_brand(|cx| T::deserialization_steps(cx, serialized))?;
     Ok(Value::from_object(wrap(&cx, object.into_object(cx.vm()))))
 }

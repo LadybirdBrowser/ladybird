@@ -1448,9 +1448,9 @@ def rust_cpp_steps_result(
     if kind == "boolean":
         return f"Ok(Value::from_bool({result} != 0))"
     if kind == "integer":
-        return f"({result} as {INTEGER_TYPES[idl_type.name]}).to_js(&cx)"
+        return f"cx.with_brand(|cx| ({result} as {INTEGER_TYPES[idl_type.name]}).to_js(cx))"
     if kind == "floating point":
-        return f"f64::from_bits({result}).to_js(&cx)"
+        return f"cx.with_brand(|cx| f64::from_bits({result}).to_js(cx))"
     if kind == "enumeration":
         enumeration = context.enumeration(idl_type)
         assert enumeration is not None
@@ -1476,7 +1476,7 @@ def rust_cpp_steps_result(
         return f"Ok(Value::from_object(cx.with_brand(|cx| cx.operation_promise(crate::bindings::promise::promise_object({promise})).raw())))"
     if kind == "string":
         # SAFETY: The C++ steps hand over a reference to the string.
-        string = "unsafe { ak::Utf16String::from_raw_owned(raw as usize) }.to_js(&cx)"
+        string = "cx.with_brand(|cx| unsafe { ak::Utf16String::from_raw_owned(raw as usize) }.to_js(cx))"
         null_arm = "0 => Ok(Value::NULL), " if idl_type.nullable else ""
         return f"match {result} {{ {null_arm}raw => {string} }}"
     if kind == "cpp object":

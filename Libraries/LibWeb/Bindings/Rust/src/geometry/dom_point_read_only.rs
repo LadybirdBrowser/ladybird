@@ -14,10 +14,10 @@ pub(crate) use super::dictionaries::DOMPointInit;
 use super::dom_matrix::DOMMatrix;
 use super::dom_matrix_read_only::DOMMatrixInit;
 use super::dom_point::DOMPoint;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct DOMPointReadOnly {
@@ -129,7 +129,7 @@ impl Serializable for DOMPointReadOnly {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -138,7 +138,7 @@ impl Serializable for DOMPointReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         deserialize_point(serialized)
     }
 }

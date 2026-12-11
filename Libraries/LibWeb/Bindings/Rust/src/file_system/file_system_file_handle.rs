@@ -15,7 +15,7 @@ use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::promise::create_promise;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::{BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
 use crate::file_system::entry::{
@@ -137,7 +137,7 @@ impl FileSystemFileHandle {
                 let f = File::create(snapshot.binary_data, Utf16String::from_utf8(locator.name()), &options);
 
                 // 10. Resolve result with f.
-                Ok(allocate(cx.vm(), |_| f).to_js(cx)?)
+                Ok(cx.with_brand(|cx| allocate(cx.vm(), |_| f).to_js(cx))?)
             },
         );
 
@@ -207,7 +207,7 @@ impl FileSystemFileHandle {
                 let stream = FileSystemWritableFileStream::create(cx, buffer, mode);
 
                 // 4. Resolve result with stream.
-                Ok(stream.to_js(cx)?)
+                Ok(cx.with_brand(|cx| stream.to_js(cx))?)
             },
         );
 
@@ -293,7 +293,7 @@ impl FileSystemFileHandle {
                 let handle = allocate(cx.vm(), |_| FileSystemSyncAccessHandle::new(cx.realm(), entry, mode));
 
                 // 3. Resolve result with handle.
-                Ok(handle.to_js(cx)?)
+                Ok(cx.with_brand(|cx| handle.to_js(cx))?)
             },
         );
 
@@ -308,7 +308,7 @@ impl FileSystemFileHandle {
 impl Serializable for FileSystemFileHandle {
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -316,7 +316,7 @@ impl Serializable for FileSystemFileHandle {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         Ok(Self {
             handle: FileSystemHandle::deserialize(cx, serialized, Some(FileSystemHandleKind::File))?,
         })

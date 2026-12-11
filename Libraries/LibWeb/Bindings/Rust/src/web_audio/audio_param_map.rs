@@ -8,10 +8,10 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Map, Trace, Value, Vm};
 
 use super::audio_param::AudioParam;
-use crate::bindings::CallContext;
 use crate::bindings::conversions::{ToJs, to_dom_string};
 use crate::bindings::interface::{Ref, SecurityCheckType, Wrappable, allocate, this_implementation, wrap};
 use crate::bindings::maplike::Maplike;
+use crate::bindings::world::BrandedCallContext;
 
 // https://webaudio.github.io/web-audio-api/#AudioParamMap
 #[derive(Trace)]
@@ -64,7 +64,7 @@ impl Maplike for AudioParamMap {
         Ok(Value::from_bool(map.borrow().iter().any(|entry| entry.0 == key)))
     }
 
-    fn map_entries(&self, cx: &CallContext) -> Gc<Map> {
+    fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         let map_entries = Map::create(cx.vm(), cx.realm());
         for (key, value) in &*self.entries.borrow() {
             let key = key.clone().to_js(cx).expect("a string converts to a JS value");
@@ -74,7 +74,7 @@ impl Maplike for AudioParamMap {
         map_entries
     }
 
-    fn map_value(&self, cx: &CallContext, key: &Utf16String) -> Option<Value> {
+    fn map_value(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> Option<Value> {
         let entries = self.entries.borrow();
         let entry = entries.iter().find(|entry| &entry.0 == key)?;
         Some(Value::from_object(wrap(cx, entry.1)))

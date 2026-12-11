@@ -23,7 +23,7 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_i
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas as Canvas2D;
 use crate::canvas_2d::exports::create_offscreen_context;
 use crate::file_api::blob::Blob;
@@ -751,7 +751,11 @@ impl Transferable for OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-steps
-    fn transfer_steps(this: &Ref<Self>, _: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(
+        this: &Ref<Self>,
+        _: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataWriter,
+    ) -> WebIdlResult<()> {
         // 1. If value's context mode is not equal to none, then throw an "InvalidStateError" DOMException.
         if this.context.get().is_some() {
             return Err(invalid_state_error(
@@ -790,7 +794,10 @@ impl Transferable for OffscreenCanvas {
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-receiving-steps
-    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataReader,
+    ) -> WebIdlResult<Ref<Self>> {
         // 1. Initialize value's bitmap to a rectangular array of transparent black pixels with width given by
         //    dataHolder.[[Width]] and height given by dataHolder.[[Height]].
         let width = data_holder.read()?;

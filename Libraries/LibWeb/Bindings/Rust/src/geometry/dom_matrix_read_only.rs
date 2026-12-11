@@ -31,7 +31,7 @@ use super::matrix::{ColumnMajor, Matrix4, to_radians};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, realm_is_window};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     // Defined in Libraries/LibWeb/Geometry/DOMMatrixReadOnly.cpp, which parses the string with LibWeb's CSS parser.
@@ -1052,7 +1052,7 @@ impl Serializable for DOMMatrixReadOnly {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -1061,7 +1061,7 @@ impl Serializable for DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         deserialize_matrix(serialized)
     }
 }

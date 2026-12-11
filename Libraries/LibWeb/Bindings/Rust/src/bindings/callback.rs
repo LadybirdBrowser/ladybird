@@ -630,7 +630,7 @@ impl CallbackFunction {
 /// NB: Script of a wrapper world other than that of the callback gets null, as it must never get an object of another
 ///     world, which would give it the global of that world.
 impl ToJs for CallbackFunction {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         // The result of converting an IDL callback function type value to a JS value is the callback function object.
         let object = self.callback_object();
         if is_of_another_world(cx.vm(), cx.realm(), object.shape().realm()) {

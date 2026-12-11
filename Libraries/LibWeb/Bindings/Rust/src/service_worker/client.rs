@@ -111,7 +111,7 @@ impl Deref for AnyClient {
 }
 
 impl ToJs for AnyClient {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::Client(client) => client.to_js(cx),
             Self::WindowClient(window_client) => window_client.to_js(cx),

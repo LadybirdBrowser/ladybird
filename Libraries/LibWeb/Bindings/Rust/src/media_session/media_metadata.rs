@@ -36,7 +36,7 @@ pub(crate) struct MediaImage {
 }
 
 impl MediaImage {
-    fn into_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn into_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         // NB: The generated bindings convert the dictionary, which a build of the crate on its own leaves out.
         #[cfg(web_idl_bindings)]
         return ToJs::to_js(self, cx);
@@ -106,7 +106,11 @@ pub(crate) fn convert_artwork(vm: &Vm, input: &[MediaImage]) -> WebIdlResult<Vec
 }
 
 /// A frozen array of the images, converted to JavaScript objects, which are frozen too if `freeze_images`.
-pub(crate) fn frozen_array_of_images(cx: &CallContext, images: &[MediaImage], freeze_images: bool) -> Gc<Object> {
+pub(crate) fn frozen_array_of_images(
+    cx: &BrandedCallContext<'_>,
+    images: &[MediaImage],
+    freeze_images: bool,
+) -> Gc<Object> {
     let vm = cx.vm();
     let values = MarkedVec::with_capacity(vm, images.len());
     for image in images {
@@ -278,9 +282,9 @@ impl MediaMetadata {
         //    3. Perform SetIntegrityLevel(frozenArtwork, "frozen").
         //    4. Set the MediaMetadata's converted artwork images to frozenArtwork.
         // 2. Return the MediaMetadata's converted artwork images.
-        let array = self
-            .converted_artwork_images
-            .get_or_create(cx, |cx| frozen_array_of_images(cx, &self.artwork_images.borrow(), true));
+        let array = self.converted_artwork_images.get_or_create(cx, |cx| {
+            cx.with_brand(|cx| frozen_array_of_images(cx, &self.artwork_images.borrow(), true))
+        });
         Ok(Value::from_object(array).to_world_value(cx))
     }
 

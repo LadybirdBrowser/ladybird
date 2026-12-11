@@ -29,7 +29,7 @@ use crate::bindings::promise::{
 };
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::fetch::body::ConsumeBodyType;
 use crate::fetch::response::{Response, is_ok_status};
 use crate::web_assembly::builtins::validate_builtins_and_imported_strings;
@@ -48,7 +48,7 @@ pub(crate) struct WebAssemblyInstantiatedSource {
 }
 
 impl WebAssemblyInstantiatedSource {
-    fn into_js(self, cx: &CallContext) -> libjs_rust::api::ThrowCompletionOr<Value> {
+    fn into_js(self, cx: &BrandedCallContext<'_>) -> libjs_rust::api::ThrowCompletionOr<Value> {
         // NB: The generated bindings convert the dictionary, which a build of the crate on its own leaves out.
         #[cfg(web_idl_bindings)]
         return ToJs::to_js(self, cx);
@@ -273,47 +273,52 @@ fn instantiate_a_promise_of_a_module(
         promise_of_module,
         (promise, import_object),
         // 2. Upon fulfillment of promiseOfModule with value module:
-        Some(|cx: &CallContext, (promise, import_object), module_value: Value| {
-            let module_object = Module::from_value(module_value).expect("the promise is fulfilled with a Module");
+        Some(
+            |cx: &BrandedCallContext<'_>, (promise, import_object), module_value: Value| {
+                let module_object = Module::from_value(module_value).expect("the promise is fulfilled with a Module");
 
-            // 1. Instantiate the WebAssembly module module importing importObject, and let innerPromise be the result.
-            let realm = crate::bindings::promise::promise_realm(promise);
-            let inner_promise =
-                asynchronously_instantiate_a_webassembly_module(cx.vm(), realm, module_object, import_object);
+                // 1. Instantiate the WebAssembly module module importing importObject, and let innerPromise be the result.
+                let realm = crate::bindings::promise::promise_realm(promise);
+                let inner_promise =
+                    asynchronously_instantiate_a_webassembly_module(cx.vm(), realm, module_object, import_object);
 
-            react_to_promise(
-                cx.vm(),
-                inner_promise,
-                (promise, module_object),
-                // 2. Upon fulfillment of innerPromise with value instance.
-                Some(|cx: &CallContext, (promise, module_object), instance_value: Value| {
-                    let instance = crate::web_assembly::implementation_of_value::<Instance>(instance_value)
-                        .expect("the promise is fulfilled with an Instance");
+                react_to_promise(
+                    cx.vm(),
+                    inner_promise,
+                    (promise, module_object),
+                    // 2. Upon fulfillment of innerPromise with value instance.
+                    Some(
+                        |cx: &BrandedCallContext<'_>, (promise, module_object), instance_value: Value| {
+                            let instance = crate::web_assembly::implementation_of_value::<Instance>(instance_value)
+                                .expect("the promise is fulfilled with an Instance");
 
-                    // 1. Let result be the WebAssemblyInstantiatedSource value «[ "module" → module, "instance" → instance ]».
-                    let result = with_call_context(cx.vm(), crate::bindings::promise::promise_realm(promise), |cx| {
-                        WebAssemblyInstantiatedSource {
-                            module: module_object,
-                            instance,
-                        }
-                        .into_js(cx)
-                    })?;
+                            // 1. Let result be the WebAssemblyInstantiatedSource value «[ "module" → module, "instance" → instance ]».
+                            let result =
+                                with_call_context(cx.vm(), crate::bindings::promise::promise_realm(promise), |cx| {
+                                    WebAssemblyInstantiatedSource {
+                                        module: module_object,
+                                        instance,
+                                    }
+                                    .into_js(cx)
+                                })?;
 
-                    // 2. Resolve promise with result.
-                    resolve_promise(cx.vm(), promise, result);
-                    Ok(Value::UNDEFINED)
-                }),
-                // 3. Upon rejection of innerPromise with reason reason.
-                Some(|cx: &CallContext, (promise, _), reason: Value| {
-                    // 1. Reject promise with reason.
-                    reject_promise(cx.vm(), promise, reason);
-                    Ok(Value::UNDEFINED)
-                }),
-            );
-            Ok(Value::UNDEFINED)
-        }),
+                            // 2. Resolve promise with result.
+                            resolve_promise(cx.vm(), promise, result);
+                            Ok(Value::UNDEFINED)
+                        },
+                    ),
+                    // 3. Upon rejection of innerPromise with reason reason.
+                    Some(|cx: &BrandedCallContext<'_>, (promise, _), reason: Value| {
+                        // 1. Reject promise with reason.
+                        reject_promise(cx.vm(), promise, reason);
+                        Ok(Value::UNDEFINED)
+                    }),
+                );
+                Ok(Value::UNDEFINED)
+            },
+        ),
         // 3. Upon rejection of promiseOfModule with reason reason:
-        Some(|cx: &CallContext, (promise, _), reason: Value| {
+        Some(|cx: &BrandedCallContext<'_>, (promise, _), reason: Value| {
             // 1. Reject promise with reason.
             reject_promise(cx.vm(), promise, reason);
             Ok(Value::UNDEFINED)
@@ -397,50 +402,54 @@ fn compile_a_potential_webassembly_response(
         source,
         (return_value, options),
         // 2. Upon fulfillment of source with value unwrappedSource:
-        Some(|cx: &CallContext, (return_value, options), unwrapped_source: Value| {
-            let body_promise = match consume_webassembly_response(cx.vm(), return_value, unwrapped_source) {
-                Ok(body_promise) => body_promise,
-                Err(throw) => {
-                    reject_promise(cx.vm(), return_value, throw.value());
-                    return Ok(Value::UNDEFINED);
-                }
-            };
+        Some(
+            |cx: &BrandedCallContext<'_>, (return_value, options), unwrapped_source: Value| {
+                let body_promise = match consume_webassembly_response(cx.vm(), return_value, unwrapped_source) {
+                    Ok(body_promise) => body_promise,
+                    Err(throw) => {
+                        reject_promise(cx.vm(), return_value, throw.value());
+                        return Ok(Value::UNDEFINED);
+                    }
+                };
 
-            react_to_promise(
-                cx.vm(),
-                body_promise,
-                (return_value, options),
-                // 9. Upon fulfillment of bodyPromise with value bodyArrayBuffer:
-                Some(|cx: &CallContext, (return_value, options), body_array_buffer: Value| {
-                    // 1. Let stableBytes be a copy of the bytes held by the buffer bodyArrayBuffer.
-                    let bytes = crate::bindings::conversions::buffer_source_type_of(body_array_buffer)
-                        .expect("a body consumed as an ArrayBuffer is one");
-                    let stable_bytes = stable_bytes_of(bytes);
+                react_to_promise(
+                    cx.vm(),
+                    body_promise,
+                    (return_value, options),
+                    // 9. Upon fulfillment of bodyPromise with value bodyArrayBuffer:
+                    Some(
+                        |cx: &BrandedCallContext<'_>, (return_value, options), body_array_buffer: Value| {
+                            // 1. Let stableBytes be a copy of the bytes held by the buffer bodyArrayBuffer.
+                            let bytes = crate::bindings::conversions::buffer_source_type_of(body_array_buffer)
+                                .expect("a body consumed as an ArrayBuffer is one");
+                            let stable_bytes = stable_bytes_of(bytes);
 
-                    // 2. Asynchronously compile the WebAssembly module stableBytes using the networking task source and options
-                    //    and resolve returnValue with the result.
-                    let realm = crate::bindings::promise::promise_realm(return_value);
-                    let result = asynchronously_compile_a_webassembly_module(
-                        cx.vm(),
-                        realm,
-                        stable_bytes,
-                        (*options).clone(),
-                        TaskSource::Networking,
-                    );
-                    resolve_promise(cx.vm(), return_value, Value::from_object(result.promise()));
-                    Ok(Value::UNDEFINED)
-                }),
-                // 10. Upon rejection of bodyPromise with reason reason:
-                Some(|cx: &CallContext, (return_value, _), reason: Value| {
-                    // 1. Reject returnValue with reason.
-                    reject_promise(cx.vm(), return_value, reason);
-                    Ok(Value::UNDEFINED)
-                }),
-            );
-            Ok(Value::UNDEFINED)
-        }),
+                            // 2. Asynchronously compile the WebAssembly module stableBytes using the networking task source and options
+                            //    and resolve returnValue with the result.
+                            let realm = crate::bindings::promise::promise_realm(return_value);
+                            let result = asynchronously_compile_a_webassembly_module(
+                                cx.vm(),
+                                realm,
+                                stable_bytes,
+                                (*options).clone(),
+                                TaskSource::Networking,
+                            );
+                            resolve_promise(cx.vm(), return_value, Value::from_object(result.promise()));
+                            Ok(Value::UNDEFINED)
+                        },
+                    ),
+                    // 10. Upon rejection of bodyPromise with reason reason:
+                    Some(|cx: &BrandedCallContext<'_>, (return_value, _), reason: Value| {
+                        // 1. Reject returnValue with reason.
+                        reject_promise(cx.vm(), return_value, reason);
+                        Ok(Value::UNDEFINED)
+                    }),
+                );
+                Ok(Value::UNDEFINED)
+            },
+        ),
         // 3. Upon rejection of source with reason reason:
-        Some(|cx: &CallContext, (return_value, _), reason: Value| {
+        Some(|cx: &BrandedCallContext<'_>, (return_value, _), reason: Value| {
             // 1. Reject returnValue with reason.
             reject_promise(cx.vm(), return_value, reason);
             Ok(Value::UNDEFINED)

@@ -299,7 +299,7 @@ impl crate::bindings::iterable::PairIterable for FormData {
     type Target = Ref<FormData>;
 
     fn iteration_target(
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         wrapper: libjs_rust::api::Gc<libjs_rust::api::Object>,
         _: crate::bindings::iterable::IterationKind,
     ) -> Self::Target {

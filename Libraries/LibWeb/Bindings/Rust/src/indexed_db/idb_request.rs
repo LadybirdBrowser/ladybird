@@ -22,7 +22,7 @@ use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::idb_cursor::AnyIDBCursor;
 use crate::indexed_db::idb_index::IDBIndex;
@@ -273,7 +273,7 @@ impl Deref for AnyIDBRequest {
 }
 
 impl ToJs for AnyIDBRequest {
-    fn to_js(self, cx: &CallContext) -> libjs_rust::api::ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> libjs_rust::api::ThrowCompletionOr<Value> {
         match self {
             Self::IDBRequest(request) => request.to_js(cx),
             Self::IDBOpenDBRequest(request) => request.to_js(cx),

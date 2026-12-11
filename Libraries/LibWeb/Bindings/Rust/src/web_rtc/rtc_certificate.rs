@@ -11,7 +11,8 @@ use libjs_rust::api::Trace;
 
 use crate::bindings::interface::Wrappable;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://w3c.github.io/webrtc-pc/#rtccertificate-interface
 // NB: Nothing makes one yet.
@@ -22,7 +23,12 @@ impl Wrappable for RTCCertificate {}
 
 impl Serializable for RTCCertificate {
     // https://w3c.github.io/webrtc-pc/#rtccertificate-interface
-    fn serialization_steps(&self, _: &CallContext, _: &mut SerializationWriter, _: bool) -> WebIdlResult<()> {
+    fn serialization_steps(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &mut SerializationWriter,
+        _: bool,
+    ) -> WebIdlResult<()> {
         // FIXME: 1. Set serialized.[[Expires]] to the value of value.expires attribute.
         // FIXME: 2. Set serialized.[[Certificate]] to a copy of the unstructured binary data in value.[[Certificate]].
         // FIXME: 3. Set serialized.[[Origin]] to a copy of the unstructured binary data in value.[[Origin]].
@@ -37,7 +43,7 @@ impl Serializable for RTCCertificate {
     }
 
     // https://w3c.github.io/webrtc-pc/#rtccertificate-interface
-    fn deserialization_steps(_: &CallContext, _: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, _: &mut SerializationReader) -> WebIdlResult<Self> {
         // FIXME: 1. Initialize value.expires attribute to contain serialized.[[Expires]].
         // FIXME: 2. Set value.[[Certificate]] to a copy of serialized.[[Certificate]]
         // FIXME: 3. Set value.[[Origin]] to a copy of serialized.[[Origin]]

@@ -18,6 +18,7 @@ use crate::bindings::interface::{
     Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
 };
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::world::BrandedCallContext;
 
 /// The JS collection of an object in each wrapper world that asked for it, as the entries of a collection hold the
 /// wrappers of one world. Nothing keeps a collection alive here, so the next use creates it again if it is collected.
@@ -79,7 +80,7 @@ impl<T> WorldEntries<T> {
 /// What the implementation of an interface with a setlike declaration implements.
 pub(crate) trait Setlike: Interface {
     // https://webidl.spec.whatwg.org/#dfn-set-entries
-    fn set_entries(&self, cx: &CallContext) -> Gc<Set>;
+    fn set_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Set>;
 
     /// The size of the set entries, without creating them and the wrappers they hold.
     fn set_entries_size(&self) -> usize;
@@ -92,9 +93,9 @@ pub(crate) trait Setlike: Interface {
 /// What the implementation of an interface with a read-write setlike declaration implements, for the operations that
 /// the interface does not declare itself. The value is one that the bindings converted to the value type.
 pub(crate) trait WritableSetlike: Setlike {
-    fn set_add(&self, cx: &CallContext, value: Value);
-    fn set_remove(&self, cx: &CallContext, value: Value) -> bool;
-    fn set_clear(&self, cx: &CallContext);
+    fn set_add(&self, cx: &BrandedCallContext<'_>, value: Value);
+    fn set_remove(&self, cx: &BrandedCallContext<'_>, value: Value) -> bool;
+    fn set_clear(&self, cx: &BrandedCallContext<'_>);
 }
 
 /// What the generated bindings of an interface with a setlike declaration define.
@@ -148,7 +149,7 @@ pub(crate) fn set_size<T: Setlike>(vm: &Vm) -> ThrowCompletionOr<Value> {
 
 fn create_set_iterator<T: Setlike>(vm: &Vm, identifier: &str, kind: PropertyKind) -> ThrowCompletionOr<Value> {
     let (_, implementation, cx) = this_implementation::<T>(vm, identifier, SecurityCheckType::Method)?;
-    let set = implementation.set_entries(&cx);
+    let set = cx.with_brand(|cx| implementation.set_entries(cx));
     Ok(Value::from_object(
         SetIterator::create(vm, cx.realm(), set, kind).upcast::<Object>(),
     ))
@@ -176,7 +177,7 @@ pub(crate) fn set_for_each<T: Setlike>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let (wrapper, implementation, cx) = this_implementation::<T>(vm, "forEach", SecurityCheckType::Method)?;
 
     // 2. Let set be the set entries of the IDL value that represents a reference to O.
-    let set = implementation.set_entries(&cx);
+    let set = cx.with_brand(|cx| implementation.set_entries(cx));
 
     // 3. Let callbackFn be the first argument passed to the function, or undefined if not supplied.
     // 4. If IsCallable(callbackFn) is false, throw a TypeError.
@@ -230,7 +231,7 @@ pub(crate) fn set_add<T: SetlikeDeclaration + WritableSetlike>(vm: &Vm) -> Throw
     let value = T::convert_value(vm, vm.argument(0))?;
 
     // 7. If set does not contain value, then append value to set.
-    implementation.set_add(&cx, value);
+    cx.with_brand(|cx| implementation.set_add(cx, value));
 
     // 8. Return O.
     Ok(Value::from_object(wrapper))
@@ -249,7 +250,9 @@ pub(crate) fn set_delete<T: SetlikeDeclaration + WritableSetlike>(vm: &Vm) -> Th
     // 7. Let retVal be true if set contains value, or else false.
     // 8. Remove value from set.
     // 9. Return retVal.
-    Ok(Value::from_bool(implementation.set_remove(&cx, value)))
+    Ok(Value::from_bool(
+        cx.with_brand(|cx| implementation.set_remove(cx, value)),
+    ))
 }
 
 // https://webidl.spec.whatwg.org/#js-set-clear
@@ -258,7 +261,7 @@ pub(crate) fn set_clear<T: WritableSetlike>(vm: &Vm) -> ThrowCompletionOr<Value>
     let (_, implementation, cx) = this_implementation::<T>(vm, "clear", SecurityCheckType::Method)?;
 
     // 3. Empty set.
-    implementation.set_clear(&cx);
+    cx.with_brand(|cx| implementation.set_clear(cx));
 
     // 4. Return undefined.
     Ok(Value::UNDEFINED)

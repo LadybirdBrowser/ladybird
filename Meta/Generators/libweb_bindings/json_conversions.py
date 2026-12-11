@@ -44,7 +44,7 @@ def write_rust_dictionary_json_conversions(out: TextIO, context: GenerationConte
     if to_json:
         out.write(
             """        pub(crate) fn to_json(self, vm: &Vm) -> ThrowCompletionOr<Utf16String> {
-            serialize_to_json_in_a_new_global_object(vm, |realm| self.to_js(&CallContext::new(vm, realm)))
+            serialize_to_json_in_a_new_global_object(vm, |realm| CallContext::new(vm, realm).with_brand(|cx| self.to_js(cx)))
         }
 """
         )

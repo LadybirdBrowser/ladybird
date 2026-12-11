@@ -460,7 +460,10 @@ impl AsyncIterable for ReadableStream {
     type IteratorState = ReadableStreamAsyncIteratorState;
 
     // https://streams.spec.whatwg.org/#ref-for-dfn-get-the-next-iteration-result
-    fn get_the_next_iteration_result(cx: &CallContext, iterator: &ReadableStreamAsyncIteratorState) -> StoredPromise {
+    fn get_the_next_iteration_result(
+        cx: &BrandedCallContext<'_>,
+        iterator: &ReadableStreamAsyncIteratorState,
+    ) -> StoredPromise {
         // 1. Let reader be iterator’s reader.
         let reader = iterator.reader;
 
@@ -482,7 +485,7 @@ impl AsyncIterable for ReadableStream {
 
     // https://streams.spec.whatwg.org/#ref-for-asynchronous-iterator-return
     fn asynchronous_iterator_return(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         iterator: &ReadableStreamAsyncIteratorState,
         arg: Value,
     ) -> StoredPromise {
@@ -556,7 +559,11 @@ impl Transferable for ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-steps
-    fn transfer_steps(this: &Ref<Self>, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataWriter,
+    ) -> WebIdlResult<()> {
         let this = *this;
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             // 1. If ! IsReadableStreamLocked(value) is true, throw a "DataCloneError" DOMException.
@@ -591,7 +598,10 @@ impl Transferable for ReadableStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-receiving-steps
-    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataReader,
+    ) -> WebIdlResult<Ref<Self>> {
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             let value = allocate(cx.vm(), |_| Self::new(cx.realm()));
 

@@ -326,7 +326,7 @@ impl From<raw::Value> for StoredValue {
 
 /// A stored value converted for the world of the realm of the context.
 impl ToJs for StoredValue {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<raw::Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<raw::Value> {
         Ok(cx.with_brand(|cx| self.load(cx).raw()))
     }
 }
@@ -408,7 +408,7 @@ impl StoredPromise {
         on_rejected: Option<ReactionSteps<C>>,
     ) -> Self {
         fn upon_fulfillment<C: Copy>(
-            cx: &CallContext,
+            cx: &BrandedCallContext<'_>,
             reaction: Reaction<C>,
             value: raw::Value,
         ) -> WebIdlResult<raw::Value> {
@@ -418,7 +418,7 @@ impl StoredPromise {
             cx.with_brand(|cx| Ok(steps(cx, reaction.captures, value.to_world_value(cx))?.value))
         }
         fn upon_rejection<C: Copy>(
-            cx: &CallContext,
+            cx: &BrandedCallContext<'_>,
             reaction: Reaction<C>,
             reason: raw::Value,
         ) -> WebIdlResult<raw::Value> {
@@ -493,7 +493,7 @@ impl From<WebIdlPromise> for StoredPromise {
 }
 
 impl ToJs for StoredPromise {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<raw::Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<raw::Value> {
         Ok(cx.with_brand(|cx| raw::Value::from_object(self.load(cx).raw())))
     }
 }

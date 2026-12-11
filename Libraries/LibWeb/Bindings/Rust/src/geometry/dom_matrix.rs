@@ -14,10 +14,10 @@ use super::dom_matrix_read_only::{
     serialize_matrix,
 };
 use super::matrix::ColumnMajor;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct DOMMatrix {
@@ -418,7 +418,7 @@ impl Serializable for DOMMatrix {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -427,7 +427,7 @@ impl Serializable for DOMMatrix {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         Ok(Self::from_read_only(deserialize_matrix(serialized)?))
     }
 }

@@ -762,7 +762,7 @@ impl Serializable for ImageBitmap {
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#the-imagebitmap-interface:serialization-steps
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -781,7 +781,7 @@ impl Serializable for ImageBitmap {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#the-imagebitmap-interface:deserialization-steps
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Set value's bitmap data to serialized.[[BitmapData]].
         Ok(Self::new(deserialize_bitmap_data(cx, serialized)?))
     }
@@ -793,7 +793,11 @@ impl Transferable for ImageBitmap {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#the-imagebitmap-interface:transfer-steps
-    fn transfer_steps(this: &Ref<Self>, _: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(
+        this: &Ref<Self>,
+        _: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataWriter,
+    ) -> WebIdlResult<()> {
         // 1. If value's origin-clean flag is not set, then throw a "DataCloneError" DOMException.
         if !this.origin_clean.get() {
             return Err(Exception::Dom(
@@ -812,7 +816,10 @@ impl Transferable for ImageBitmap {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#the-imagebitmap-interface:transfer-receiving-steps
-    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataReader,
+    ) -> WebIdlResult<Ref<Self>> {
         // 1. Set value's bitmap data to dataHolder.[[BitmapData]].
         let bitmap_data = read_transferred_bitmap_data(data_holder)?;
         Ok(allocate(cx.vm(), |_| Self::new(bitmap_data)))

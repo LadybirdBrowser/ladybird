@@ -384,7 +384,7 @@ impl FileSystemHandle {
 impl Serializable for FileSystemHandle {
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -392,7 +392,7 @@ impl Serializable for FileSystemHandle {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         Self::deserialize(cx, serialized, None)
     }
 }

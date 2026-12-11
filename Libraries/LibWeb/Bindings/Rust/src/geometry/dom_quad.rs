@@ -14,10 +14,10 @@ use super::dictionaries::DOMRectInit;
 use super::dom_point::DOMPoint;
 use super::dom_rect::DOMRect;
 use super::{nan_safe_maximum, nan_safe_minimum};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct DOMQuad {
@@ -203,7 +203,7 @@ impl Serializable for DOMQuad {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -226,7 +226,7 @@ impl Serializable for DOMQuad {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Set value’s point 1 to the sub-deserialization of serialized.[[P1]].
         let p1 = serialized.read_object_in_place::<DOMPoint>(cx)?;
 

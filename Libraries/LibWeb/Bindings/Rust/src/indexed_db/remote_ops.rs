@@ -341,13 +341,15 @@ pub(crate) fn records_conversion(
                             // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-index
                             // 5.5 ("record"): Let recordSnapshot be a new record snapshot with its key set to index
                             //                 key, value set to value, and primary key set to key.
-                            IDBRecord::create(
-                                vm,
-                                Rc::new(record.key.clone()),
-                                value.into(),
-                                Rc::new(record.primary_key.clone()),
-                            )
-                            .to_js(cx)?
+                            cx.with_brand(|cx| {
+                                IDBRecord::create(
+                                    vm,
+                                    Rc::new(record.key.clone()),
+                                    value.into(),
+                                    Rc::new(record.primary_key.clone()),
+                                )
+                                .to_js(cx)
+                            })?
                         }
                     };
                     // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-object-store
@@ -388,7 +390,7 @@ pub(crate) fn cursor_conversion(vm: &Vm, realm: Gc<Realm>, cursor: AnyIDBCursor)
                 cursor.set_found(None, None);
 
                 // 9.2.4. Return null.
-                return Ok(idb_cursor_result(cx, None));
+                return Ok(cx.with_brand(|cx| idb_cursor_result(cx, None)));
             };
             // 13. If cursor’s key only flag is false, then:
             // 13.2. Set cursor’s value to ! StructuredDeserialize(serialized, targetRealm)
@@ -407,7 +409,7 @@ pub(crate) fn cursor_conversion(vm: &Vm, realm: Gc<Realm>, cursor: AnyIDBCursor)
             );
 
             // 15. Return cursor.
-            Ok(idb_cursor_result(cx, Some(cursor)))
+            Ok(cx.with_brand(|cx| idb_cursor_result(cx, Some(cursor))))
         })
     })
 }

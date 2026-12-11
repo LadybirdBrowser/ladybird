@@ -31,7 +31,7 @@ fn create_map_value(cx: &CallContext, values: &[u32]) -> Value {
     Value::from_object(Array::create_from(cx.vm(), cx.realm(), &list.values()).upcast::<Object>())
 }
 
-fn set_map_entry(cx: &CallContext, map: Gc<Map>, name: &Utf16String, values: &[u32]) {
+fn set_map_entry(cx: &BrandedCallContext<'_>, map: Gc<Map>, name: &Utf16String, values: &[u32]) {
     let key = name.clone().to_js(cx).expect("a string converts to a JS value");
     map.map_set(cx.vm(), key, create_map_value(cx, values));
 }
@@ -120,14 +120,14 @@ impl CSSFontFeatureValuesMap {
             .set_font_feature_value(self.kind, &feature_value_name, values.clone());
         self.parent_rule.clear_caches();
         self.map_entries.for_each_live(cx.vm(), |map| {
-            set_map_entry(&context_of_map(cx, map), map, &feature_value_name, &values);
+            context_of_map(cx, map).with_brand(|cx| set_map_entry(cx, map, &feature_value_name, &values));
         });
         Ok(())
     }
 }
 
 impl Maplike for CSSFontFeatureValuesMap {
-    fn map_entries(&self, cx: &CallContext) -> Gc<Map> {
+    fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         self.map_entries.get_or_create(cx, || {
             let map = Map::create(cx.vm(), cx.realm());
             for (name, values) in self.entries() {
@@ -138,7 +138,7 @@ impl Maplike for CSSFontFeatureValuesMap {
     }
 
     /// NB: Each get() converts the sequence of the entry to a new JS array.
-    fn map_value(&self, cx: &CallContext, key: &Utf16String) -> Option<Value> {
+    fn map_value(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> Option<Value> {
         self.entries()
             .into_iter()
             .find(|(name, _)| name == key)
@@ -147,11 +147,11 @@ impl Maplike for CSSFontFeatureValuesMap {
 }
 
 impl WritableMaplike for CSSFontFeatureValuesMap {
-    fn map_set(&self, _: &CallContext, _: Utf16String, _: Value) {
+    fn map_set(&self, _: &BrandedCallContext<'_>, _: Utf16String, _: Value) {
         unreachable!("the interface declares its own set operation");
     }
 
-    fn map_remove(&self, cx: &CallContext, key: &Utf16String) -> bool {
+    fn map_remove(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> bool {
         let removed = self
             .parent_rule
             .rule()
@@ -167,7 +167,7 @@ impl WritableMaplike for CSSFontFeatureValuesMap {
         removed
     }
 
-    fn map_clear(&self, cx: &CallContext) {
+    fn map_clear(&self, cx: &BrandedCallContext<'_>) {
         self.parent_rule
             .rule()
             .native_rule()

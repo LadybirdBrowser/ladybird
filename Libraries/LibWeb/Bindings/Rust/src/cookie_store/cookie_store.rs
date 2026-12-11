@@ -26,7 +26,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execut
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::cookie_store::cookie_change_event::{CookieChangeEvent, CookieChangeEventInit};
 use crate::dom::document::is_a_registrable_domain_suffix_of_or_is_equal_to;
 use crate::dom::event::EventInit;
@@ -167,7 +167,7 @@ struct CookieDeletion {
     failure_message: &'static str,
 }
 
-fn cookie_list_item_to_js(cx: &CallContext, item: CookieListItem) -> Value {
+fn cookie_list_item_to_js(cx: &BrandedCallContext<'_>, item: CookieListItem) -> Value {
     // NB: The generated bindings convert the dictionary, which a build of the crate on its own leaves out.
     #[cfg(web_idl_bindings)]
     return ToJs::to_js(item, cx).expect("a cookie list item converts to a JS value");
@@ -178,7 +178,7 @@ fn cookie_list_item_to_js(cx: &CallContext, item: CookieListItem) -> Value {
     }
 }
 
-fn cookie_list_to_js(cx: &CallContext, cookie_list: Vec<CookieListItem>) -> Value {
+fn cookie_list_to_js(cx: &BrandedCallContext<'_>, cookie_list: Vec<CookieListItem>) -> Value {
     #[cfg(web_idl_bindings)]
     return sequence_to_js(cx, cookie_list, |item| ToJs::to_js(item, cx))
         .expect("a cookie list converts to a JS value");

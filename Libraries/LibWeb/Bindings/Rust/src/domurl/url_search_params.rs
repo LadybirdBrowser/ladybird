@@ -20,7 +20,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 /// The union (sequence<sequence<USVString>> or record<USVString, USVString> or USVString) of
 /// DOMURL/URLSearchParams.idl, whose members the bindings convert.
@@ -286,7 +286,7 @@ impl PairIterable for URLSearchParams {
     type Value = UsvString;
     type Target = Ref<URLSearchParams>;
 
-    fn iteration_target(_: &CallContext, wrapper: Gc<Object>, _: IterationKind) -> Self::Target {
+    fn iteration_target(_: &BrandedCallContext<'_>, wrapper: Gc<Object>, _: IterationKind) -> Self::Target {
         implementation_of(wrapper)
     }
 

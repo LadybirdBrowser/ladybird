@@ -11,10 +11,10 @@
 use libjs_rust::api::{DeferGc, GcRefCell, MarkedVec, Trace, Vm};
 
 use super::file::File;
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct FileList {
@@ -56,7 +56,7 @@ impl FileList {
 impl Serializable for FileList {
     fn serialization_steps(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -74,7 +74,10 @@ impl Serializable for FileList {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Ref<Self>> {
+    fn deserialization_steps(
+        cx: &BrandedCallContext<'_>,
+        serialized: &mut SerializationReader,
+    ) -> WebIdlResult<Ref<Self>> {
         // 1. For each file of serialized.[[Files]], add the sub-deserialization of file to value.
         let count = serialized.read_u64()?;
         let files = MarkedVec::new(cx.vm());

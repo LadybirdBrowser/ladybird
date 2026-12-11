@@ -17,6 +17,7 @@ use crate::bindings::conversions::{ToJs, to_dom_string};
 use crate::bindings::interface::{
     Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 
 /// What the implementation of an interface with a maplike declaration, whose keys are strings, implements.
@@ -29,11 +30,11 @@ pub(crate) trait Maplike: Interface {
     ///
     /// NB: The map is one of the realm of the call, whose values are of the wrapper world of that realm, as the map
     ///     iterators that script of the realm creates hand them out as they are.
-    fn map_entries(&self, cx: &CallContext) -> Gc<Map>;
+    fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map>;
 
     /// The value of the entry of the key, converted to a JS value, if there is one. The bindings hand script of another
     /// world than that of the value what StoredValue::load() gives for it.
-    fn map_value(&self, cx: &CallContext, key: &Utf16String) -> Option<Value> {
+    fn map_value(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> Option<Value> {
         let key = key.clone().to_js(cx).expect("a string converts to a JS value");
         self.map_entries(cx).map_get(key)
     }
@@ -43,9 +44,9 @@ pub(crate) trait Maplike: Interface {
 /// the interface does not declare itself.
 pub(crate) trait WritableMaplike: Maplike {
     /// Sets the entry of the key to a value that the bindings converted to the value type.
-    fn map_set(&self, cx: &CallContext, key: Utf16String, value: Value);
-    fn map_remove(&self, cx: &CallContext, key: &Utf16String) -> bool;
-    fn map_clear(&self, cx: &CallContext);
+    fn map_set(&self, cx: &BrandedCallContext<'_>, key: Utf16String, value: Value);
+    fn map_remove(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> bool;
+    fn map_clear(&self, cx: &BrandedCallContext<'_>);
 }
 
 /// What the generated bindings of a maplike declaration with operations of the bindings define.
@@ -94,7 +95,7 @@ pub(crate) fn map_size<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let (_, implementation, cx) = this_implementation::<T>(vm, "size", SecurityCheckType::Getter)?;
 
     // 2. Let map be the map entries of the IDL value that represents a reference to O.
-    let map = implementation.map_entries(&cx);
+    let map = cx.with_brand(|cx| implementation.map_entries(cx));
 
     // 3. Return map's size, converted to a JavaScript value.
     Ok(Value::from_f64(map.map_size() as f64))
@@ -102,7 +103,7 @@ pub(crate) fn map_size<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
 
 fn create_map_iterator<T: Maplike>(vm: &Vm, identifier: &str, kind: PropertyKind) -> ThrowCompletionOr<Value> {
     let (_, implementation, cx) = this_implementation::<T>(vm, identifier, SecurityCheckType::Method)?;
-    let map = implementation.map_entries(&cx);
+    let map = cx.with_brand(|cx| implementation.map_entries(cx));
     Ok(Value::from_object(
         MapIterator::create(vm, cx.realm(), map, kind).upcast::<Object>(),
     ))
@@ -138,7 +139,7 @@ pub(crate) fn map_for_each<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let (wrapper, implementation, cx) = this_implementation::<T>(vm, "forEach", SecurityCheckType::Method)?;
 
     // 2. Let map be the map entries of the IDL value that represents a reference to O.
-    let map = implementation.map_entries(&cx);
+    let map = cx.with_brand(|cx| implementation.map_entries(cx));
 
     // 3. Let callbackFn be the first argument passed to the function, or undefined if not supplied.
     // 4. If IsCallable(callbackFn) is false, throw a TypeError.
@@ -171,9 +172,9 @@ pub(crate) fn map_for_each<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
 /// The map entries of the this value, and the key argument converted to the key type and back to a JS value.
 fn entries_and_key<T: Maplike>(vm: &Vm, identifier: &str) -> ThrowCompletionOr<(Gc<Map>, Value)> {
     let (_, implementation, cx) = this_implementation::<T>(vm, identifier, SecurityCheckType::Method)?;
-    let map = implementation.map_entries(&cx);
+    let map = cx.with_brand(|cx| implementation.map_entries(cx));
     let key = to_dom_string(vm, vm.argument(0))?;
-    Ok((map, key.to_js(&cx)?))
+    Ok((map, cx.with_brand(|cx| key.to_js(cx))?))
 }
 
 // https://webidl.spec.whatwg.org/#js-map-get
@@ -188,9 +189,11 @@ pub(crate) fn map_get<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
 
     // 7. If map[key] exists, then return map[key], converted to a JavaScript value.
     // 8. Return undefined.
-    Ok(implementation.map_value(&cx, &key).map_or(Value::UNDEFINED, |value| {
-        cx.with_brand(|cx| StoredValue::from(value).load(cx).raw())
-    }))
+    Ok(cx
+        .with_brand(|cx| implementation.map_value(cx, &key))
+        .map_or(Value::UNDEFINED, |value| {
+            cx.with_brand(|cx| StoredValue::from(value).load(cx).raw())
+        }))
 }
 
 // https://webidl.spec.whatwg.org/#js-map-has
@@ -222,7 +225,7 @@ pub(crate) fn map_set<T: MaplikeDeclaration + WritableMaplike>(vm: &Vm) -> Throw
     T::check_value(vm, value)?;
 
     // 9. Set map[key] to value.
-    implementation.map_set(&cx, key, value);
+    cx.with_brand(|cx| implementation.map_set(cx, key, value));
 
     // 10. Return O.
     Ok(Value::from_object(wrapper))
@@ -241,7 +244,9 @@ pub(crate) fn map_delete<T: WritableMaplike>(vm: &Vm) -> ThrowCompletionOr<Value
     // 7. Let retVal be true if map[key] exists, or else false.
     // 8. Remove map[key].
     // 9. Return retVal.
-    Ok(Value::from_bool(implementation.map_remove(&cx, &key)))
+    Ok(Value::from_bool(
+        cx.with_brand(|cx| implementation.map_remove(cx, &key)),
+    ))
 }
 
 // https://webidl.spec.whatwg.org/#js-map-clear
@@ -251,7 +256,7 @@ pub(crate) fn map_clear<T: WritableMaplike>(vm: &Vm) -> ThrowCompletionOr<Value>
 
     // 3. Clear map.
     // NOTE: The map is preserved because there may be existing iterators, currently suspended, iterating over it.
-    implementation.map_clear(&cx);
+    cx.with_brand(|cx| implementation.map_clear(cx));
 
     // 4. Return undefined.
     Ok(Value::UNDEFINED)

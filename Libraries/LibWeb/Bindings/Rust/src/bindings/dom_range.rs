@@ -17,7 +17,8 @@ use libweb_rust::dom::bindings::{self as dom_bindings, RangeCell, RangeException
 use crate::bindings::conversions::ToJs;
 use crate::bindings::dom_node::{validity_exception, wrap_wrappable};
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 /// A range that a binding runs on or receives, as the start of its cell.
 ///
@@ -57,7 +58,7 @@ impl DomRange {
 
 /// https://webidl.spec.whatwg.org/#js-interface
 impl ToJs for DomRange {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         // SAFETY: A range is a live Bindings::GCAllocatedWrappable.
         Ok(Value::from_object(unsafe { wrap_wrappable(cx, self.0.cast()) }))
     }

@@ -939,7 +939,7 @@ impl Deref for AnyIDBCursor {
 }
 
 impl ToJs for AnyIDBCursor {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::IDBCursor(cursor) => cursor.to_js(cx),
             Self::IDBCursorWithValue(cursor) => cursor.to_js(cx),
