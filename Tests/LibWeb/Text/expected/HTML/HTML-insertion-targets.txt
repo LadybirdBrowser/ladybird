@@ -1,0 +1,24 @@
+template setHTML: childNodes=0 content=<b>bold</b>
+template content: <u>b</u><b>bold</b><i>a</i>
+beforeHTML in template contents: ok
+template content after: <p>x</p><u>b</u><b>bold</b><i>a</i>
+beforeHTML with template parent: HierarchyRequestError
+afterHTMLUnsafe with template parent: HierarchyRequestError
+beforeHTML with document parent: HierarchyRequestError
+replaceWithHTML with hostless fragment parent: HierarchyRequestError
+afterHTML without parent: ok
+afterHTML with html parent: HierarchyRequestError
+replaceWithHTMLUnsafe with html parent: HierarchyRequestError
+appendHTML into html element: HierarchyRequestError
+setHTML on html element: ok
+html element: <html><head></head><body><p>x</p></body></html>
+text siblings: <div><b>1</b><u>3</u><i>2</i></div>
+script setHTML: childNodes=0
+script setHTMLUnsafe: alert(1)
+svg script appendHTML: childNodes=0
+shadow root: <u>0</u><b>1</b><i>2</i>
+shadow root child afterHTML: <u>0</u><s>mid</s><b>1</b><i>2</i>
+shadow root with div host: <b>ok</b>
+setHTML with invalid config: TypeError
+setHTMLUnsafe with invalid config: TypeError
+container after invalid config: <div><b>1</b><u>3</u><i>2</i></div>
