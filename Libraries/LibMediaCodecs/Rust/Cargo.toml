@@ -19,6 +19,13 @@ libcore_rust = { path = "../../LibCore/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
 libmedia_rust = { path = "../../LibMedia/Rust" }
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+] }
+
 [dev-dependencies]
 libmedia_rust = { path = "../../LibMedia/Rust", features = ["test-support"] }
 
