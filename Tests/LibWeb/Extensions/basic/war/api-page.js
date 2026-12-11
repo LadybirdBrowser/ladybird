@@ -60,5 +60,20 @@
     document.body.appendChild(webFrame);
     report(await webPage);
 
+    // NB: The API does not use the built-ins of the page, which the page can change.
+    delete Array.prototype[Symbol.iterator];
+    delete Array.prototype.pop;
+    delete RegExp.prototype[Symbol.replace];
+    RegExp.prototype.exec = () => {
+        throw new Error("exec");
+    };
+    report(`without built-ins: ${browser.i18n.getMessage("greeting", ["$1 $$"])} ${browser.i18n.getMessage("price")}`);
+    await new Promise(resolve =>
+        chrome.runtime.getPlatformInfo(info => {
+            report(`without built-ins: chrome callback: ${typeof info.os}`);
+            resolve();
+        })
+    );
+
     parent.postMessage(lines, "*");
 })();
