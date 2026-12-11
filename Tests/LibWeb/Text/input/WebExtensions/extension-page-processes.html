@@ -23,5 +23,27 @@
         println(internals.dumpSiteIsolationProcessTree().trimEnd());
         println("The extension page:");
         println(tree);
+
+        // An extension page in a tab of its own goes to the process of the extension's other pages too. The tab has no
+        // opener, so that it shares no agent with them, and reports through the test server.
+        const pageUrl = "ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/reports-process.html";
+        const embeddedProcessId = await new Promise(resolve => {
+            addEventListener("message", event => resolve(event.data.processId), { once: true });
+            const frame = document.createElement("iframe");
+            frame.src = pageUrl;
+            document.body.appendChild(frame);
+        });
+        const runId = crypto.randomUUID();
+        const reported = await httpServer.createEcho("GET", "/extension-tab-process-reported", {
+            status: 204,
+            headers: { "Access-Control-Allow-Origin": "*" },
+            wait_for_unblock: `extension-tab-process-${runId}`,
+        });
+        const fragment = encodeURIComponent(JSON.stringify({ baseURL: httpServer.baseURL, runId }));
+        window.open(`${pageUrl}#${fragment}`, "_blank", "noopener");
+        await fetch(reported);
+        const tabProcessId = Number(await (await fetch(`${httpServer.baseURL}/echo/extension-tab-process-${runId}`)).text());
+        println(`The extension page in a tab shares the process of the embedded one: ${tabProcessId === embeddedProcessId}`);
+        println(`That process is not this page's: ${tabProcessId !== internals.webContentProcessId()}`);
     });
 </script>
