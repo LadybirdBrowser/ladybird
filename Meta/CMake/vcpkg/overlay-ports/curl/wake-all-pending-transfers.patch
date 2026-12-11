@@ -1,5 +1,5 @@
 diff --git a/include/curl/curlver.h b/include/curl/curlver.h
-index ca371de..80812f5 100644
+index f233afb..06024dc 100644
 --- a/include/curl/curlver.h
 +++ b/include/curl/curlver.h
 @@ -57,6 +57,9 @@
@@ -9,19 +9,18 @@ index ca371de..80812f5 100644
 +/* Tells Ladybird that CURLOPT_PIPEWAIT cannot hold a transfer back forever. */
 +#define LIBCURL_WAKES_ALL_PENDING_TRANSFERS 1
 +
- #define LIBCURL_VERSION_NUM 0x081700
+ #define LIBCURL_VERSION_NUM 0x081800
  
  /*
 diff --git a/lib/multi.c b/lib/multi.c
-index 8e2d1fd..f38cd01 100644
+index aa6d6bb..d8fc4d6 100644
 --- a/lib/multi.c
 +++ b/lib/multi.c
-@@ -2519,9 +2519,9 @@ static CURLMcode multistate_connecting(struct Curl_easy *data,
+@@ -2574,8 +2574,9 @@ static CURLMcode multistate_connecting(struct Curl_easy *data,
    if(!Curl_xfer_recv_is_paused(data)) {
-     *result = Curl_conn_connect(data, FIRSTSOCKET, FALSE, &connected);
+     *result = Curl_conn_connect(data, FALSE, &connected);
      if(connected && !*result) {
--      if(!data->conn->bits.reuse &&
--         Curl_conn_is_multiplex(data->conn, FIRSTSOCKET)) {
+-      if(!data->conn->bits.reuse && Curl_conn_is_multiplex(data->conn)) {
 -        /* new connection, can multiplex, wake pending handles */
 +      if(!data->conn->bits.reuse) {
 +        /* new connection, wake pending handles: they can multiplex over it,
@@ -29,7 +28,7 @@ index 8e2d1fd..f38cd01 100644
          multi_schedule_pending(data->multi);
        }
        multistate(data, MSTATE_PROTOCONNECT);
-@@ -3858,51 +3858,26 @@ static void move_pending_to_connect(struct Curl_multi *multi,
+@@ -3965,51 +3966,26 @@ static void move_pending_to_connect(struct Curl_multi *multi,
    Curl_multi_mark_dirty(data); /* make it run */
  }
  
@@ -39,13 +38,13 @@ index 8e2d1fd..f38cd01 100644
 -   We do not move all transfers because that can be a significant amount.
 -   Since this is tried every now and then doing too many too often becomes a
 -   performance problem.
--
--   When there is a change for connection limits like max host connections etc,
--   this likely only allows one new transfer. When there is a pipewait change,
--   it can potentially allow hundreds of new transfers.
 +/* multi_schedule_pending() moves all handles from PENDING back into the
 +   process list and changes their state to CONNECT.
  
+-   When there is a change for connection limits like max host connections etc,
+-   this likely only allows one new transfer. When there is a pipewait change,
+-   it can potentially allow hundreds of new transfers.
+-
 -   We could consider an improvement where we store the queue reason and allow
 -   more pipewait rechecks than others. */
 +   Moving a single handle is not enough. The handles wait for different
