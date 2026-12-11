@@ -1,3 +1,3 @@
-/war/content-module.mjs: TypeError
-../war/content-module.mjs: TypeError
+/war/content-module.mjs: API object, content script value 1, URL true
+../war/content-module.mjs: API object, content script value 1, URL true
 /content/not-accessible.mjs: TypeError
