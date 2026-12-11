@@ -10,12 +10,6 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.kind === "to the popup") sendResponse("the popup answered");
 });
 
-// Asks the background page until it gives the answer, as no listener answers while the background page still loads.
-async function askTheBackgroundPage(message, answer) {
-    while ((await browser.runtime.sendMessage(message).catch(() => null)) !== answer);
-    return answer;
-}
-
 channel.onmessage = async event => {
     const command = event.data;
     if (command.token !== token) return;
@@ -24,8 +18,8 @@ channel.onmessage = async event => {
             post({
                 type: "report",
                 processId: internals.webContentProcessId(),
-                ping: await askTheBackgroundPage({ kind: "ping" }, "pong"),
-                fromBackground: await askTheBackgroundPage({ kind: "ask the popup" }, "the popup answered"),
+                ping: await browser.runtime.sendMessage({ kind: "ping" }),
+                fromBackground: await browser.runtime.sendMessage({ kind: "ask the popup" }),
             });
             return;
         case "resize":
@@ -35,7 +29,7 @@ channel.onmessage = async event => {
         case "leave":
             location.href = command.url;
             // NB: The answer of the background page comes after the browser heard of the navigation.
-            await askTheBackgroundPage({ kind: "ping" }, "pong");
+            await browser.runtime.sendMessage({ kind: "ping" });
             post({ type: "stayed", url: location.href.replace(location.hash, "") });
             return;
         case "navigate":

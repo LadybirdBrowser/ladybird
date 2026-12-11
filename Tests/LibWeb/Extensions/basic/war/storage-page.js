@@ -31,9 +31,6 @@
     };
     const storageChanges = () => browser.runtime.sendMessage({ kind: "storageChanges", page });
 
-    // NB: The background page may still be loading, and the other pages of the extension do not answer.
-    while (!Array.isArray(await storageChanges().catch(() => null)));
-
     browser.storage.onChanged.addListener((changes, areaName) => {
         if (Object.keys(own(changes)).length > 0) report(`onChanged in ${areaName}: ${JSON.stringify(own(changes))}`);
     });
