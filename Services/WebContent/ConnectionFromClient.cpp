@@ -3682,6 +3682,11 @@ void ConnectionFromClient::deliver_extension_event(Web::PageId page_id, Web::HTM
         async_did_reply_to_extension_event(page_id, document_id, token, false, false, {}, {});
 }
 
+void ConnectionFromClient::retire_extension_event(Web::PageId, Web::HTML::CrossProcessId document_id, u64 token)
+{
+    Web::WebExtensions::retire_event(document_id, token);
+}
+
 void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)
 {
     i32 const id = last_id++;

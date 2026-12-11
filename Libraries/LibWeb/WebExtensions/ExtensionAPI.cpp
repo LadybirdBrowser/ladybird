@@ -47,6 +47,7 @@ public:
     }
 
     void did_receive_event(u64 token) { m_unanswered_events.set(token); }
+    void did_retire_event(u64 token) { m_unanswered_events.remove(token); }
 
     void reply(u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
     {
@@ -219,6 +220,12 @@ bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_nam
     auto raw = [](String const& string) { return Utf16String::from_utf8(string).into_raw(); };
     web_extensions_call_handler(*context->handler(), "event"_utf16.into_raw(), static_cast<double>(token), raw(event_name), raw(arguments_json));
     return true;
+}
+
+void retire_event(HTML::CrossProcessId document_id, u64 token)
+{
+    if (auto context = find_context(document_id))
+        context->did_retire_event(token);
 }
 
 }

@@ -38,5 +38,7 @@ WEB_API void deliver_response(HTML::CrossProcessId document_id, u64 request_id, 
 // An event of the API for the document, which it answers with the token. Returns false if the document has no API to
 // give it to, which leaves the answer to the caller.
 WEB_API bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json);
+// The Hub needs no answer to the event with the token any more, as another document answered it.
+WEB_API void retire_event(HTML::CrossProcessId document_id, u64 token);
 
 }

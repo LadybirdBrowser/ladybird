@@ -11,10 +11,10 @@
     };
 
     // NB: The page that sends a message does not get it. The other pages of the extension that run tests at the same
-    //     time do, so the page answers only its own messages.
+    //     time do, so the page answers only its own messages. It leaves those to hold to the receiver below.
     const page = crypto.randomUUID();
     browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        if (message?.page === page) sendResponse("from the sender");
+        if (message?.page === page && message.kind !== "hold") sendResponse("from the sender");
     });
     const send = message => browser.runtime.sendMessage({ ...message, page });
 
@@ -60,6 +60,24 @@
     document.body.appendChild(receiver);
     await receiverReady;
     report(`receiver: ${await describe(send({ kind: "receiver" }))}`);
+
+    // NB: The messages of a document that went away do not count against the page any more.
+    const senderDone = new Promise(resolve =>
+        addEventListener("message", event => {
+            if (event.data === "sender done") resolve();
+        })
+    );
+    const sender = document.createElement("iframe");
+    sender.src = `messaging-sender.html#${page}`;
+    document.body.appendChild(sender);
+    await senderDone;
+    sender.remove();
+    // NB: The browser learns that the document of the frame went away some time after the frame is removed.
+    const tooMany = `error: Too many messages are waiting for an answer`;
+    let afterSender;
+    while ((afterSender = await describe(send({ kind: "receiver" }))) === tooMany)
+        await new Promise(resolve => setTimeout(resolve, 10));
+    report(`after a sender with held messages is gone: ${afterSender}`);
 
     // NB: A page has at most 1024 messages that wait for an answer.
     const held = [];
