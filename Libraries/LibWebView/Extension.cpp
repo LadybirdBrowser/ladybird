@@ -59,6 +59,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_has_browser_action = info.has_browser_action;
     m_uses_web_requests = info.uses_web_requests;
     m_uses_web_navigation = info.uses_web_navigation;
+    m_is_new_to_profile = info.is_new_to_profile;
     // NB: The path is one that the manifest parser made, so it parses as it is.
     if (m_background_page_url_path.has_value())
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, *m_background_page_url_path));
@@ -253,7 +254,7 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
     if (!m_extension)
         return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
-    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &answer, [](void* context, FFI::FfiAnswerKind kind, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &answer, [](void* context, FFI::FfiAnswerKind kind, u64 port_id, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         switch (kind) {
         case FFI::FfiAnswerKind::Result:
@@ -268,7 +269,20 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         case FFI::FfiAnswerKind::StorageChanged:
             answer.kind = ExtensionAPIAnswer::Kind::StorageChanged;
             break;
+        case FFI::FfiAnswerKind::Connect:
+            answer.kind = ExtensionAPIAnswer::Kind::Connect;
+            break;
+        case FFI::FfiAnswerKind::PostPortMessage:
+            answer.kind = ExtensionAPIAnswer::Kind::PostPortMessage;
+            break;
+        case FFI::FfiAnswerKind::DisconnectPort:
+            answer.kind = ExtensionAPIAnswer::Kind::DisconnectPort;
+            break;
+        case FFI::FfiAnswerKind::Reload:
+            answer.kind = ExtensionAPIAnswer::Kind::Reload;
+            break;
         }
+        answer.port_id = port_id;
         answer.value = string_of(string);
     });
     return answer;
@@ -448,6 +462,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             break;
         case FFI::FfiTabsActionKind::SendMessage:
             action.kind = ExtensionTabsAction::Kind::SendMessage;
+            break;
+        case FFI::FfiTabsActionKind::Connect:
+            action.kind = ExtensionTabsAction::Kind::Connect;
             break;
         case FFI::FfiTabsActionKind::ExecuteScript:
             action.kind = ExtensionTabsAction::Kind::ExecuteScript;

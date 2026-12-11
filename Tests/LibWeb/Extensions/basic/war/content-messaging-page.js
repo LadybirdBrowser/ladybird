@@ -19,5 +19,16 @@ addEventListener("message", async event => {
     const toOwnTab = ownTab ? await describe(browser.tabs.sendMessage(ownTab.id, "hello")) : "not in a tab";
     lines.push(`to a tab without content scripts: ${toOwnTab}`);
     lines.push(`to no tab: ${await describe(browser.tabs.sendMessage(2 ** 50, "hello"))}`);
+
+    const port = browser.tabs.connect(tabId, { name: "to the top frame", frameId: 0 });
+    const answer = new Promise(resolve => port.onMessage.addListener(resolve));
+    port.postMessage("hello");
+    lines.push(`port to the top frame: ${JSON.stringify(await answer)}`);
+    port.disconnect();
+    if (ownTab) {
+        const nowhere = browser.tabs.connect(ownTab.id);
+        await new Promise(resolve => nowhere.onDisconnect.addListener(resolve));
+        lines.push(`port to a tab without content scripts: ${nowhere.error?.message}`);
+    }
     event.source.postMessage(lines, "*");
 });

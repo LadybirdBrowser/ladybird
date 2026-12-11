@@ -29,6 +29,8 @@ public:
     ~ExtensionBackgroundPage();
 
     void start();
+    // Stops the page, and starts it again once its process let it go.
+    void restart();
     bool is_running() const { return m_view; }
     // Whether the page loaded and ran its scripts since it last started.
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }
@@ -42,6 +44,7 @@ private:
     explicit ExtensionBackgroundPage(Extension&);
 
     void did_crash();
+    void fire_installed_once();
 
     Extension& m_extension;
     OwnPtr<BackgroundPageView> m_view;
@@ -49,6 +52,8 @@ private:
     u32 m_restarts_in_total { 0 };
     // When the load of the page finished last, if it did since the page started.
     Optional<MonotonicTime> m_load_finished_at;
+    // Whether runtime.onInstalled fired in the page, which it does once for an extension that is new to the profile.
+    bool m_has_fired_installed { false };
 };
 
 }

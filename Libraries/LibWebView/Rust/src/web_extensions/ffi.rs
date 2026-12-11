@@ -225,6 +225,7 @@ pub struct FfiExtensionInfo {
     pub has_browser_action: bool,
     pub uses_web_requests: bool,
     pub uses_web_navigation: bool,
+    pub is_new_to_profile: bool,
 }
 
 /// # Safety
@@ -252,6 +253,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             has_browser_action: inner.manifest.browser_action.is_some(),
             uses_web_requests: extension.web_requests.is_some(),
             uses_web_navigation: extension.web_navigation.is_some(),
+            is_new_to_profile: inner.is_new_to_profile,
         }
     })
 }
@@ -513,13 +515,18 @@ pub enum FfiAnswerKind {
     Error,
     SendMessage,
     StorageChanged,
+    Connect,
+    PostPortMessage,
+    DisconnectPort,
+    Reload,
 }
 
 /// Runs a request of a page of the extension, see api::handle_request(), and calls `on_answer` with what to do.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
-/// `ctx`. A StorageChanged answer has no bytes if nothing changed.
+/// `ctx`. A StorageChanged answer has no bytes if nothing changed. The port ID is that of PostPortMessage and
+/// DisconnectPort, and 0 for any other answer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     extension: &mut FfiExtension,
@@ -529,7 +536,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     function: FfiBytes,
     arguments_json: FfiBytes,
     ctx: *mut c_void,
-    on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiAnswerKind, string: FfiBytes),
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiAnswerKind, port_id: u64, string: FfiBytes),
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
@@ -549,16 +556,22 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             web_navigation: extension.web_navigation.as_mut(),
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);
-        let (kind, string) = match answer {
-            api::Answer::Result(json) => (FfiAnswerKind::Result, json),
-            api::Answer::Error(message) => (FfiAnswerKind::Error, message),
-            api::Answer::SendMessage(json) => (FfiAnswerKind::SendMessage, json),
+        let (kind, port_id, string) = match answer {
+            api::Answer::Result(json) => (FfiAnswerKind::Result, 0, json),
+            api::Answer::Error(message) => (FfiAnswerKind::Error, 0, message),
+            api::Answer::SendMessage(json) => (FfiAnswerKind::SendMessage, 0, json),
             api::Answer::StorageChanged(event_arguments) => {
-                (FfiAnswerKind::StorageChanged, event_arguments.unwrap_or_default())
+                (FfiAnswerKind::StorageChanged, 0, event_arguments.unwrap_or_default())
             }
+            api::Answer::Connect(name_json) => (FfiAnswerKind::Connect, 0, name_json),
+            api::Answer::PostPortMessage { port_id, message_json } => {
+                (FfiAnswerKind::PostPortMessage, port_id, message_json)
+            }
+            api::Answer::DisconnectPort(port_id) => (FfiAnswerKind::DisconnectPort, port_id, String::new()),
+            api::Answer::Reload => (FfiAnswerKind::Reload, 0, String::new()),
         };
         // SAFETY: The caller passes a callback for `ctx`.
-        unsafe { on_answer(ctx, kind, FfiBytes::from_slice(string.as_bytes())) };
+        unsafe { on_answer(ctx, kind, port_id, FfiBytes::from_slice(string.as_bytes())) };
     });
 }
 
@@ -983,6 +996,7 @@ pub enum FfiTabsActionKind {
     ExecuteScript,
     InsertCss,
     RemoveCss,
+    Connect,
 }
 
 /// A request of the tabs API, as C++ does it.
@@ -1112,6 +1126,16 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.tab_id = *tab_id;
                 action.frame_id = frame_id.map_or(-1, |id| id as i64);
                 action.string = FfiBytes::from_slice(message_json.as_bytes());
+            }
+            Ok(tabs::Action::Connect {
+                tab_id,
+                frame_id,
+                name_json,
+            }) => {
+                action.kind = FfiTabsActionKind::Connect;
+                action.tab_id = *tab_id;
+                action.frame_id = frame_id.map_or(-1, |id| id as i64);
+                action.string = FfiBytes::from_slice(name_json.as_bytes());
             }
             Ok(tabs::Action::Inject { tab_id, injection }) => {
                 action.kind = match injection.kind {

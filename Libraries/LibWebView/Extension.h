@@ -66,9 +66,18 @@ struct ExtensionAPIAnswer {
         // The call resolves with nothing. If the value is not empty, items of the extension's storage changed, and
         // storage.onChanged fires in its pages with the value as the JSON of its arguments.
         StorageChanged,
+        // runtime.connect(): opens a port with the name in the value, as JSON, to the other pages of the extension.
+        Connect,
+        // Sends the message in the value, as JSON, to the other end of the port with the ID.
+        PostPortMessage,
+        // Closes the port with the ID.
+        DisconnectPort,
+        // runtime.reload()
+        Reload,
     };
     Kind kind;
     String value;
+    u64 port_id { 0 };
 };
 
 // A navigation, or a change of a frame's document, that the webNavigation listeners of extensions may see.
@@ -165,6 +174,9 @@ struct ExtensionTabsAction {
         // Sends the message in the string, as JSON, to the content scripts of the extension in the tab, or in its frame
         // with the ID, and resolves with the first answer.
         SendMessage,
+        // Opens a port with the name in the string, as JSON, to the content scripts of the extension in the tab, or in
+        // its frame with the ID, and resolves with the ID of the port.
+        Connect,
         // Put the script or the style sheet in the string into the frames of the tab, or take the style sheet out of
         // them, and resolve: with the result of the script in each frame for ExecuteScript.
         ExecuteScript,
@@ -257,6 +269,8 @@ public:
     ExtensionBlockingResponse parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const;
     // Whether the extension has the webNavigation permission.
     bool uses_web_navigation() const { return m_uses_web_navigation; }
+    // Whether the profile had no UUID for the extension before it loaded, so that runtime.onInstalled fires.
+    bool is_new_to_profile() const { return m_is_new_to_profile; }
     // Calls the callback for each of the documents whose webNavigation listeners see the event of the navigation, with
     // the JSON of the event's arguments. The documents are those of the extension that are active, and it forgets the
     // listeners of any other.
@@ -308,6 +322,7 @@ private:
     bool m_background_is_persistent { false };
     bool m_uses_web_requests { false };
     bool m_uses_web_navigation { false };
+    bool m_is_new_to_profile { false };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
     OwnPtr<ExtensionBackgroundPage> m_background_page;

@@ -90,6 +90,9 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 .then(() => browser.storage.local.set({ [message.key]: 1 }))
                 .then(() => browser.storage.session.remove(message.key))
                 .then(() => browser.storage.local.remove(message.key));
+        case "installed":
+            sendResponse(installed);
+            return;
         case "storageChanges":
             sendResponse(storageChanges.get(message.page) ?? []);
             storageChanges.delete(message.page);
@@ -120,6 +123,32 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.kind !== "ask the popup") return;
     browser.runtime.sendMessage({ kind: "to the popup" }).then(sendResponse, () => sendResponse(null));
     return true;
+});
+
+// The details of runtime.onInstalled, which fires once the background page loaded.
+let installed = null;
+browser.runtime.onInstalled.addListener(details => (installed = details));
+
+// The background page echoes what comes over the ports named "echo:", and closes such a port when it gets "bye". It
+// closes every other port at once, as it does not use them.
+browser.runtime.onConnect.addListener(port => {
+    if (!port.name.startsWith("echo:")) {
+        port.disconnect();
+        return;
+    }
+    port.onMessage.addListener((message, from) => {
+        if (message === "bye") {
+            port.disconnect();
+            return;
+        }
+        from.postMessage({
+            echo: message,
+            sameObject: from === port,
+            senderId: port.sender.id === browser.runtime.id,
+            senderUrl: port.sender.url.endsWith("/war/ports-page.html"),
+            senderTab: typeof port.sender.tab,
+        });
+    });
 });
 
 // A second listener, which answers only what the first does not.

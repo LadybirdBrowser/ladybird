@@ -168,6 +168,9 @@ pub struct Extension {
     pub content_scripts: Vec<ContentScript>,
     web_accessible_resources: WebAccessibleResources,
     display_name: String,
+    /// Whether the profile had no UUID for the extension before it loaded, as for an extension that was just installed,
+    /// or one whose UUID is pinned.
+    pub is_new_to_profile: bool,
 }
 
 // An ID for an extension whose manifest has none, which stays the same for as long as it is loaded from the same
@@ -429,6 +432,7 @@ impl Extension {
         }
 
         let web_accessible_resources = WebAccessibleResources::new(&manifest.web_accessible_resources);
+        let is_new_to_profile = !uuids.is_bound(&id);
         match uuids.bind(&id, &root, &uuid) {
             Ok(()) => {}
             // NB: Another process of the profile loaded the extension from this directory meanwhile, and the UUID it
@@ -456,6 +460,7 @@ impl Extension {
             content_scripts,
             web_accessible_resources,
             display_name,
+            is_new_to_profile,
         })
     }
 
@@ -775,6 +780,8 @@ mod tests {
         // The extension still loads from its own directory.
         let again = registry.load(&installed.path).unwrap();
         assert_eq!(again.uuid, first.uuid);
+        assert!(first.is_new_to_profile);
+        assert!(!again.is_new_to_profile);
 
         // Only once the user had the ID forgotten does the other directory get it, as a new extension.
         assert!(registry.forget("bound@example.com").is_err());
@@ -783,6 +790,7 @@ mod tests {
         let moved = registry.load(&impostor.path).unwrap();
         assert_eq!(moved.id, "bound@example.com");
         assert_ne!(moved.uuid, first.uuid);
+        assert!(moved.is_new_to_profile);
     }
 
     #[test]

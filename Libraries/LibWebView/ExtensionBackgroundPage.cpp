@@ -8,9 +8,12 @@
 #include <LibCore/EventLoop.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/WebContentPage.h>
 
 namespace WebView {
 
@@ -86,9 +89,38 @@ void ExtensionBackgroundPage::start()
             return;
         m_restarts_after_crashes = 0;
         m_load_finished_at = MonotonicTime::now();
+        fire_installed_once();
     };
     // NB: Placement gives the page the extension's process as it loads, since the page's origin is the extension's.
     m_view->load_from_browser_ui(*url);
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onInstalled
+// NB: The page added its listeners as its scripts ran, which they did before its load finished.
+// FIXME: Fire it with the reason "update" when the version of the extension changed since it last loaded.
+void ExtensionBackgroundPage::fire_installed_once()
+{
+    if (m_has_fired_installed || !m_extension.is_new_to_profile() || !m_view->has_traversable())
+        return;
+    auto const& document = m_view->traversable().active_document();
+    auto host = document.host();
+    if (!host || !host->is_open() || document.extension_uuid() != m_extension.uuid())
+        return;
+    m_has_fired_installed = true;
+    host->async_deliver_extension_event(document.id(), {}, 0, "runtime.onInstalled"_string, R"([{"reason":"install","temporary":false}])"_string);
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/reload
+// FIXME: Reload the whole extension, and close its other pages, rather than start its background page again.
+void ExtensionBackgroundPage::restart()
+{
+    // NB: The request to reload may come from the page itself, whose view stays while the request is handled.
+    Core::deferred_invoke([weak_this = make_weak_ptr()] {
+        if (!weak_this)
+            return;
+        weak_this->m_view = nullptr;
+        weak_this->start();
+    });
 }
 
 void ExtensionBackgroundPage::did_crash()

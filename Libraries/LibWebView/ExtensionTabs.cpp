@@ -16,6 +16,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/RequestServerManager.h>
@@ -314,7 +315,7 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, bool 
     return {};
 }
 
-void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
+void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String error) {
         page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
@@ -403,7 +404,17 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
             return;
         }
-        page.send_extension_message_to_content_scripts(extension, document_id, sender.active_document_url(), request_id, view->traversable(), action.frame_id, action.string);
+        page.send_extension_message_to_content_scripts(extension, document_id, sender_url, request_id, view->traversable(), action.frame_id, action.string);
+        return;
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
+    case ExtensionTabsAction::Kind::Connect: {
+        auto* view = view_of_tab(action.tab_id);
+        if (!view->has_traversable()) {
+            reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
+            return;
+        }
+        ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, sender_url, request_id, view->traversable(), action.frame_id, action.string);
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript

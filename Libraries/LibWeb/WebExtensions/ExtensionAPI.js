@@ -122,6 +122,8 @@
     }
 
     const onMessage = makeEvent();
+    const onConnect = makeEvent();
+    const onInstalled = makeEvent();
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
 
@@ -404,6 +406,136 @@
         call(MapPrototypeForEach, areaListeners, (value, listener) => run(listener, [changes]));
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/Port
+    // The open ports of the document, by the ID that the Hub gave each. The Hub passes on only what the documents at
+    // the ends of a port post on it.
+    const ports = new MapConstructor();
+    // NB: A port that runtime.connect() opens learns its ID from the Hub, and keeps what it posts until then, but only
+    //     so much.
+    const maxMessagesBeforePortOpens = 1024;
+
+    // Sends a request whose arguments are JSON already, and whose answer nothing waits for.
+    function requestWithoutAnswer(functionName, argumentsJSON) {
+        const promise = new PromiseConstructor((resolve, reject) => {
+            const requestId = send("runtime", functionName, argumentsJSON);
+            call(MapPrototypeSet, pendingRequests, requestId, { resolve, reject });
+        });
+        call(PromisePrototypeThen, promise, undefined, () => {});
+    }
+
+    function makePort(name, sender) {
+        const onPortMessage = makeEvent();
+        const onPortDisconnect = makeEvent();
+        const state = {
+            id: null,
+            isOpen: true,
+            queuedMessages: new MapConstructor(),
+            onMessage: onPortMessage,
+            onDisconnect: onPortDisconnect,
+        };
+        const port = {
+            name,
+            error: null,
+            onMessage: onPortMessage.event,
+            onDisconnect: onPortDisconnect.event,
+            postMessage(message) {
+                if (!state.isOpen) throw new ErrorConstructor("Attempt to postMessage on disconnected port");
+                const messageJSON = serialize(message);
+                if (state.id === null) {
+                    const count = call(MapPrototypeGetSize, state.queuedMessages);
+                    if (count >= maxMessagesBeforePortOpens)
+                        throw new ErrorConstructor("Too many messages wait for the port to open");
+                    call(MapPrototypeSet, state.queuedMessages, count, messageJSON);
+                    return;
+                }
+                requestWithoutAnswer("postPortMessage", `[${state.id},${messageJSON}]`);
+            },
+            disconnect() {
+                if (!state.isOpen) return;
+                state.isOpen = false;
+                if (state.id === null) return;
+                call(MapPrototypeDelete, ports, state.id);
+                requestWithoutAnswer("disconnectPort", `[${state.id}]`);
+            },
+        };
+        if (sender !== undefined) port.sender = sender;
+        state.port = port;
+        return state;
+    }
+
+    // The port learns its ID, and posts what it kept until then, then closes at once if it was closed meanwhile.
+    function didOpenPort(state, id) {
+        state.id = id;
+        call(MapPrototypeForEach, state.queuedMessages, messageJSON =>
+            requestWithoutAnswer("postPortMessage", `[${id},${messageJSON}]`)
+        );
+        state.queuedMessages = new MapConstructor();
+        if (!state.isOpen) {
+            requestWithoutAnswer("disconnectPort", `[${id}]`);
+            return;
+        }
+        call(MapPrototypeSet, ports, id, state);
+    }
+
+    function didClosePort(state, error) {
+        if (!state.isOpen) return;
+        state.isOpen = false;
+        if (error !== null) state.port.error = ObjectFreeze({ message: error });
+        dispatchEvent(state.onDisconnect, [state.port]);
+    }
+
+    // runtime.connect() and tabs.connect(), whose arguments the Hub checks.
+    function connect(namespaceName, args, name) {
+        if (name !== undefined && typeof name !== "string")
+            throw new TypeErrorConstructor("The name of the port is not a string");
+        const state = makePort(name === undefined ? "" : name, undefined);
+        const promise = request(namespaceName, "connect", args);
+        call(
+            PromisePrototypeThen,
+            promise,
+            id => didOpenPort(state, id),
+            error => didClosePort(state, errorMessage(error))
+        );
+        return state.port;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connect
+    // The arguments are ([extensionId,] [connectInfo]).
+    function connectToExtension(...args) {
+        let extensionId = null;
+        let connectInfo = null;
+        if (typeof args[0] === "string") {
+            extensionId = args[0];
+            connectInfo = args[1] ?? null;
+        } else {
+            connectInfo = args[0] ?? null;
+        }
+        const name = connectInfo === null ? undefined : connectInfo.name;
+        return connect("runtime", [extensionId, name === undefined ? null : { name }], name);
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
+    function connectToTab(tabId, connectInfo) {
+        const info = connectInfo ?? null;
+        const name = info === null ? undefined : info.name;
+        const frameId = info === null ? undefined : info.frameId;
+        return connect("tabs", [tabId, { name, frameId }], name);
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onConnect
+    // NB: The document tells the Hub whether it has listeners, as the opener learns that nothing listens.
+    function dispatchConnect(token, id, name, sender) {
+        if (call(MapPrototypeGetSize, onConnect.snapshot()) === 0) {
+            reply(token, false, false, null, null);
+            return;
+        }
+        const state = makePort(name, sender);
+        state.id = id;
+        call(MapPrototypeSet, ports, id, state);
+        reply(token, true, false, null, null);
+        dispatchEvent(onConnect, [state.port]);
+    }
+
     // NB: The error may come from the page, whose getters can throw.
     function errorMessage(error) {
         try {
@@ -481,6 +613,29 @@
         if (call(StringPrototypeStartsWith, text, "webNavigation.")) {
             const idsAndDetails = JSONParse(json);
             dispatchWebNavigationEvent(idsAndDetails[0], idsAndDetails[1]);
+            return;
+        }
+        if (text === "runtime.onConnect") {
+            const portAndSender = JSONParse(json);
+            dispatchConnect(id, portAndSender[0], portAndSender[1], portAndSender[2]);
+            return;
+        }
+        if (text === "runtime.onPortMessage") {
+            const portAndMessage = JSONParse(json);
+            const state = call(MapPrototypeGet, ports, portAndMessage[0]);
+            if (state !== undefined && state.isOpen) dispatchEvent(state.onMessage, [portAndMessage[1], state.port]);
+            return;
+        }
+        if (text === "runtime.onPortDisconnect") {
+            const portAndError = JSONParse(json);
+            const state = call(MapPrototypeGet, ports, portAndError[0]);
+            if (state === undefined) return;
+            call(MapPrototypeDelete, ports, portAndError[0]);
+            didClosePort(state, portAndError[1]);
+            return;
+        }
+        if (text === "runtime.onInstalled") {
+            dispatchEvent(onInstalled, JSONParse(json));
             return;
         }
         if (text === "alarms.onAlarm") {
@@ -960,9 +1115,16 @@
             sendMessage: asyncFunction("runtime", "sendMessage", takesCallbacks, normalizeSendMessageArguments),
             onMessage: onMessage.event,
             getManifest: () => JSONParse(manifestJSON),
+            connect: connectToExtension,
+            onConnect: onConnect.event,
         };
         if (!isContentScript) {
             runtime.getPlatformInfo = asyncFunction("runtime", "getPlatformInfo", takesCallbacks);
+            runtime.onInstalled = onInstalled.event;
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onUpdateAvailable
+            // NB: The browser does not update extensions, so this never fires.
+            runtime.onUpdateAvailable = makeEvent().event;
+            runtime.reload = () => requestWithoutAnswer("reload", "[]");
         }
         ObjectDefineProperty(runtime, "lastError", {
             get() {
@@ -998,6 +1160,7 @@
             remove: asyncFunction("tabs", "remove", takesCallbacks, args => [args[0] ?? null]),
             reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
+            connect: connectToTab,
             sendMessage: asyncFunction("tabs", "sendMessage", takesCallbacks, args => [
                 args[0] ?? null,
                 args[1],

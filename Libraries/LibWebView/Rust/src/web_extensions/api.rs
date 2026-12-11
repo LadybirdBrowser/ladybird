@@ -33,6 +33,9 @@ const MAX_TABS_REMOVE_ARGUMENTS_LENGTH: usize = 64 * 1024;
 /// The longest JSON of the arguments of the functions of the alarms API that take the name of an alarm.
 const MAX_ALARMS_ARGUMENTS_LENGTH: usize = 16 * 1024;
 
+/// The longest JSON of the arguments of runtime.connect() and tabs.connect(), whose port has a name.
+const MAX_CONNECT_ARGUMENTS_LENGTH: usize = 64 * 1024;
+
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
 
@@ -91,6 +94,15 @@ pub enum Answer {
     /// The call resolves with nothing. If items of the extension's storage changed, storage.onChanged fires in its
     /// pages with these arguments, as JSON.
     StorageChanged(Option<String>),
+    /// runtime.connect(): opens a port with the name, as JSON, to the other pages of the extension, and resolves with
+    /// the ID of the port.
+    Connect(String),
+    /// Sends the message, as JSON, to the other end of the port with the ID.
+    PostPortMessage { port_id: u64, message_json: String },
+    /// Closes the port with the ID.
+    DisconnectPort(u64),
+    /// runtime.reload()
+    Reload,
 }
 
 /// The error of a message that nothing receives.
@@ -149,6 +161,19 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             expect_no_arguments(&arguments).map(|()| Answer::Result(platform_info().to_string()))
         }
         ("runtime", "sendMessage") => send_message(context.extension_id, &arguments),
+        ("runtime", "connect") => connect(context.extension_id, &arguments),
+        ("runtime", "postPortMessage") => match &arguments[..] {
+            [port_id, message] => port_id_of(port_id).map(|port_id| Answer::PostPortMessage {
+                port_id,
+                message_json: message.to_string(),
+            }),
+            _ => Err("Wrong number of arguments".to_owned()),
+        },
+        ("runtime", "disconnectPort") => match &arguments[..] {
+            [port_id] => port_id_of(port_id).map(Answer::DisconnectPort),
+            _ => Err("Wrong number of arguments".to_owned()),
+        },
+        ("runtime", "reload") => expect_no_arguments(&arguments).map(|()| Answer::Reload),
         _ => Err(format!("{namespace}.{function}() is not supported")),
     };
     answer.unwrap_or_else(Answer::Error)
@@ -158,7 +183,9 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
 fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
     match (namespace, function) {
         ("runtime", "getPlatformInfo") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("runtime", "sendMessage") => Some(MAX_ARGUMENTS_LENGTH),
+        ("runtime", "sendMessage" | "postPortMessage") => Some(MAX_ARGUMENTS_LENGTH),
+        ("runtime" | "tabs", "connect") => Some(MAX_CONNECT_ARGUMENTS_LENGTH),
+        ("runtime", "disconnectPort" | "reload") => Some(SMALL_ARGUMENTS_LENGTH),
         (
             "storage.local" | "storage.sync" | "storage.session",
             "get" | "getBytesInUse" | "set" | "remove" | "clear",
@@ -236,6 +263,38 @@ fn send_message(extension_id: &str, arguments: &[Value]) -> Result<Answer, Strin
         return Err(NO_RECEIVER_ERROR.to_owned());
     }
     Ok(Answer::SendMessage(message.to_string()))
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connect
+fn connect(extension_id: &str, arguments: &[Value]) -> Result<Answer, String> {
+    let [target, connect_info] = arguments else {
+        return Err("Wrong number of arguments".to_owned());
+    };
+    // FIXME: Let extensions connect to other extensions.
+    if !target.is_null() && target.as_str() != Some(extension_id) {
+        return Err(NO_RECEIVER_ERROR.to_owned());
+    }
+    Ok(Answer::Connect(port_name_of(connect_info)?))
+}
+
+/// The name of a port, as JSON, from the connectInfo of runtime.connect() or tabs.connect(), which is "" if it has
+/// none.
+pub fn port_name_of(connect_info: &Value) -> Result<String, String> {
+    let name = match connect_info {
+        Value::Null => None,
+        Value::Object(object) => object.get("name"),
+        _ => return Err("The connectInfo is not an object".to_owned()),
+    };
+    match name {
+        None | Some(Value::Null) => Ok("\"\"".to_owned()),
+        Some(Value::String(name)) => Ok(Value::String(name.clone()).to_string()),
+        Some(_) => Err("The name of the port is not a string".to_owned()),
+    }
+}
+
+/// The ID of a port, which the Hub gave out, as a page sent it.
+fn port_id_of(value: &Value) -> Result<u64, String> {
+    value.as_u64().ok_or_else(|| "The port ID is not valid".to_owned())
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage
@@ -332,6 +391,37 @@ mod tests {
             "getPlatformInfo",
             "[1]"
         )));
+    }
+
+    #[test]
+    fn ports_have_names_and_ids_that_the_hub_gave_out() {
+        let request = |function: &str, arguments: &str| handle_request(context(None), "runtime", function, arguments);
+        assert_eq!(request("connect", "[null,null]"), Answer::Connect("\"\"".to_owned()));
+        assert_eq!(
+            request("connect", &format!(r#"["{ID}",{{"name":"a\"b"}}]"#)),
+            Answer::Connect(r#""a\"b""#.to_owned())
+        );
+        assert_eq!(
+            request("connect", r#"["other@example.org",null]"#),
+            Answer::Error(NO_RECEIVER_ERROR.to_owned())
+        );
+        assert!(is_error(&request("connect", r#"[null,{"name":1}]"#)));
+        assert!(is_error(&request("connect", "[null,1]")));
+        assert!(is_error(&request("connect", "[null]")));
+        assert_eq!(
+            request("postPortMessage", r#"[7,{"a":[1]}]"#),
+            Answer::PostPortMessage {
+                port_id: 7,
+                message_json: r#"{"a":[1]}"#.to_owned()
+            }
+        );
+        assert!(is_error(&request("postPortMessage", r#"[-1,1]"#)));
+        assert!(is_error(&request("postPortMessage", r#"["7",1]"#)));
+        assert_eq!(request("disconnectPort", "[7]"), Answer::DisconnectPort(7));
+        assert!(is_error(&request("disconnectPort", "[1.5]")));
+        assert_eq!(request("reload", "[]"), Answer::Reload);
+        let long_name = format!(r#"[null,{{"name":"{}"}}]"#, "a".repeat(MAX_CONNECT_ARGUMENTS_LENGTH));
+        assert!(is_error(&request("connect", &long_name)));
     }
 
     #[test]

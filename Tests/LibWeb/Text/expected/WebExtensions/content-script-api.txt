@@ -1,6 +1,6 @@
 page: browser undefined, chrome undefined
 browser: i18n, runtime, storage
-runtime: getManifest, getURL, id, lastError, onMessage, sendMessage
+runtime: connect, getManifest, getURL, id, lastError, onConnect, onMessage, sendMessage
 chrome: i18n, runtime, storage
 getURL: moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html
 i18n: Hello, content script!
@@ -11,9 +11,12 @@ storage: "stored"
 storage.session: undefined
 storage areas that changed: local, local
 getManifest: Basic test extension
+port: from a content script, sender tab object
 frame sender: url true, frameId true
 to the top frame: {"answer":"top","fromExtensionPage":true,"senderId":true}
 to the frame: {"answer":"frame","fromExtensionPage":true,"senderId":true}
 to the frame, only to frame 0: undefined
 to a tab without content scripts: error: Could not establish connection. Receiving end does not exist.
 to no tab: error: Invalid tab ID: 1125899906842624
+port to the top frame: {"answer":"top","message":"hello","name":"to the top frame","fromExtensionPage":true}
+port to a tab without content scripts: Could not establish connection. Receiving end does not exist.
