@@ -1,6 +1,8 @@
+rawId byte written by the extension world: 42
 PublicKeyCredential.rawId: true, true, same value: true
 AuthenticatorResponse.clientDataJSON: true, true
 AuthenticatorAttestationResponse.attestationObject: true, true
+rawId byte written by the main world: 42
 AuthenticatorAssertionResponse.authenticatorData: true, true
 AuthenticatorAssertionResponse.signature: true, true
 AuthenticatorAssertionResponse.userHandle: true, true
