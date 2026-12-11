@@ -34,6 +34,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
@@ -958,6 +959,40 @@ Messages::WebContentClient::DidRequestNotificationsStateForTestingResponse WebCo
     if (auto* recording_backend = NotificationManager::the().backend().as_recording_backend())
         return recording_backend->state_json(page_id, NotificationManager::the().ids_without_a_page_for_testing(page_id));
     return "{}"_string;
+}
+
+Messages::WebContentClient::DidRequestOpenExtensionPopupForTestingResponse WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id)
+{
+    // NB: Only the user opens the popup of an extension, with a click on its toolbar button.
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
+        did_misbehave("did_request_open_extension_popup_for_testing"sv, "not a test"sv);
+        return String {};
+    }
+    auto* page = this->page(page_id);
+    auto* view = page ? page->view_if_exists() : nullptr;
+    if (!view)
+        return "The page has no view"_string;
+    if (auto url = Application::the().extension_popup_url(*view, extension_id); url.is_error())
+        return url.release_error();
+    // NB: The popup's page may go to the process that waits for this answer, so it opens after the answer.
+    Core::deferred_invoke([view_id = view->view_id(), extension_id = move(extension_id)] {
+        auto view = ViewImplementation::find_view_by_id(view_id);
+        if (!view.has_value())
+            return;
+        if (auto result = Application::the().open_extension_popup(*view, extension_id); result.is_error())
+            warnln("Unable to open the popup of the extension {}: {}", extension_id, result.error());
+    });
+    return String {};
+}
+
+Messages::WebContentClient::DidRequestExtensionPopupStateForTestingResponse WebContentClient::did_request_extension_popup_state_for_testing(Web::PageId page_id)
+{
+    auto* page = this->page(page_id);
+    auto* view = page ? page->view_if_exists() : nullptr;
+    auto* popup = view ? Application::the().extension_popup_of_tab(view->view_id()) : nullptr;
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes || !popup)
+        return "null"_string;
+    return popup->state_for_testing(*view);
 }
 
 Messages::WebContentClient::DidRequestIsUserVerifyingPlatformAuthenticatorAvailableResponse WebContentClient::did_request_is_user_verifying_platform_authenticator_available(Web::PageId page_id)

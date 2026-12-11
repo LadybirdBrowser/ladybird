@@ -124,6 +124,8 @@ public:
     void navigate(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     Web::HTML::PreparedNavigationDescriptor prepare_navigation(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     // NB: A held source is the one the UI process found for the navigation before the browser's UI held on to it.
+    // The popup of a WebExtension shows pages of its extension only.
+    bool is_navigation_refused_by_extension_popup(URL::URL const&) const;
     void begin_navigation(Web::HTML::PreparedNavigationDescriptor, RefPtr<WebContentPage> source_page = {}, Optional<WebContentPage::SourceOfNavigation> held_source = {}, StartedInBrowserUI = StartedInBrowserUI::No);
     void admit_navigation(Web::HTML::NavigationStartRequest, Optional<WebContentPage::SourceOfNavigation>, WebContentPage& worker, StartedInBrowserUI);
 

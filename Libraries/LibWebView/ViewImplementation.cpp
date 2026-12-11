@@ -153,6 +153,7 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
 ViewImplementation::~ViewImplementation()
 {
     stop_counting_as_owned_view();
+    Application::the().view_will_be_destroyed(view_id());
     if (m_pending_screenshot_request_id.has_value())
         Application::the().cancel_screenshot(*m_pending_screenshot_request_id);
     Application::the().media_session_coordinator().remove_view(view_id());
@@ -1582,6 +1583,9 @@ static constexpr auto longest_user_activation_delivery = AK::Duration::from_seco
 
 void ViewImplementation::enqueue_input_event(Web::InputEvent event)
 {
+    if (!m_accepts_input)
+        return;
+
     // NB: A pinch event's scale delta must be finite to be sent over IPC. Drop a pinch event the platform gave us
     //     with a scale delta that is not finite.
     if (auto const* pinch_event = event.get_pointer<Web::PinchEvent>(); pinch_event && !isfinite(pinch_event->scale_delta))
@@ -4653,6 +4657,8 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
     page.async_set_window_handle(m_window_handle);
     if (m_is_extension_background_page)
         page.async_set_top_level_traversable_is_closable_by_script(false);
+    if (m_is_extension_popup)
+        page.async_set_is_extension_popup(true);
     Application::the().update_compositor_context_scales_frames_to_fit(page.compositor_context_id(), m_scales_frames_to_fit);
     page.async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
     Application::the().update_compositor_viewport(page.compositor_context_id(), viewport_size().to_type<int>(), m_device_pixel_ratio);

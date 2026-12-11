@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The popup of an extension's toolbar button shows a page of the extension in the extension's process, talks to the
+    // background page, takes the size of its content within the limits of a popup, and closes when its script asks.
+    const extensionId = "basic@extensions.tests.ladybird.org";
+
+    async function popupState(predicate) {
+        for (;;) {
+            const state = JSON.parse(internals.extensionPopupState());
+            if (predicate(state)) return state;
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+    }
+
+    promiseTest(async () => {
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        let token = null;
+        async function nextMessage(type) {
+            for (;;) {
+                const index = messages.findIndex(message => message.type === type && (type === "relay ready" || message.token === token));
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        }
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/popup-relay.html";
+        document.body.appendChild(iframe);
+        const relay = await nextMessage("relay ready");
+        const send = command => iframe.contentWindow.postMessage({ ...command, token }, "*");
+
+        println(`Refused for an unknown extension: ${internals.openExtensionPopup("nobody@example.org")}`);
+        println(`Refused for a popup outside of its extension: ${internals.openExtensionPopup("outside-popup@extensions.tests.ladybird.org")}`);
+        println(`Nothing open: ${internals.extensionPopupState()}`);
+
+        println(`Opened: "${internals.openExtensionPopup(extensionId)}"`);
+        // NB: The popup puts a fragment of its own in its URL once it runs.
+        const opened = await popupState(state => state !== null && state.url.includes("#"));
+        const url = new URL(opened.url);
+        token = url.hash.substring(1);
+        url.hash = "";
+        println(`URL: ${url}`);
+        println(`Size: ${opened.width}x${opened.height}`);
+        println(`Part of this tab: ${opened.ownedByThisTab}`);
+        println(`Takes input: ${opened.acceptsInput}`);
+
+        send({ type: "report" });
+        const report = await nextMessage("report");
+        println(`In the process of the extension's other pages: ${report.processId === relay.processId}`);
+        println(`Not in this page's process: ${report.processId !== internals.webContentProcessId()}`);
+        println(`The background page answered the popup: ${report.ping}`);
+        println(`The popup answered the background page: ${report.fromBackground}`);
+
+        send({ type: "resize", width: 300, height: 120 });
+        const fitted = await popupState(state => state.width !== opened.width);
+        println(`Fits its content: ${fitted.width}x${fitted.height}`);
+
+        send({ type: "resize", width: 2000, height: 1000 });
+        const clamped = await popupState(state => state.width !== fitted.width);
+        println(`At most the largest size of a popup: ${clamped.width}x${clamped.height}`);
+
+        // The popup shows pages of its extension only, and stays where it was when it tries to go elsewhere.
+        const httpServer = httpTestServer();
+        const webPageURL = await httpServer.createEcho("GET", "/extension-popup-web-page", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>web page",
+        });
+        send({ type: "leave", url: webPageURL });
+        println(`Stayed on: ${(await nextMessage("stayed")).url}`);
+        send({ type: "report" });
+        println(`Still answers: ${(await nextMessage("report")).ping}`);
+        const webPageRequests = await (await fetch(httpServer.recordedRequestCountURL(webPageURL))).json();
+        println(`Requests for the web page: ${webPageRequests}`);
+        const afterLeaving = JSON.parse(internals.extensionPopupState());
+        println(`Shows: ${new URL(afterLeaving.url).pathname}`);
+
+        // A popup that went to another page, and so has more than one entry in its session history, still closes.
+        send({ type: "navigate" });
+        println(`Entries in the session history of the popup: ${(await nextMessage("navigated")).historyLength}`);
+        send({ type: "close" });
+        println(`Closed by its script: ${JSON.stringify(await popupState(state => state === null))}`);
+    });
+</script>

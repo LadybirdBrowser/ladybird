@@ -1,0 +1,13 @@
+{
+    "manifest_version": 2,
+    "name": "Extension with a popup outside of it",
+    "version": "1.0",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "outside-popup@extensions.tests.ladybird.org"
+        }
+    },
+    "browser_action": {
+        "default_popup": "../basic/popup/popup.html"
+    }
+}

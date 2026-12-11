@@ -125,6 +125,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_certificate_warning(Web::PageId page_id, URL::URL url, Web::HTML::CrossProcessId document_state_id) =|
     did_request_cursor_change(Web::PageId page_id, Gfx::Cursor cursor) =|
     did_change_title(Web::PageId page_id, Utf16String title) =|
+    did_change_preferred_size(Web::PageId page_id, Gfx::IntSize size) =|
     did_update_editing_history_state(Web::PageId page_id, bool can_undo, bool can_redo) =|
     did_set_text_fragment_indication_visibility(Web::PageId page_id, bool visible) =|
     did_enter_tooltip_area(Web::PageId page_id, ByteString title) =|
@@ -287,6 +288,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_abandon_notification(Web::PageId page_id, u64 notification_id) =|
     did_handle_notification_click(Web::PageId page_id, u64 notification_id, bool into_focus) =|
     [NotRouted] did_request_notifications_state_for_testing(Web::PageId page_id) => (String json)
+    [NotRouted] did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id) => (String error)
+    [NotRouted] did_request_extension_popup_state_for_testing(Web::PageId page_id) => (String json)
     did_request_click_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
     did_request_click_notification_by_id_for_testing(Web::PageId page_id, u64 browser_notification_id) =|
     did_request_dismiss_notification_for_testing(Web::PageId page_id, u64 notification_id) =|

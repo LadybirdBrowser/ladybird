@@ -1,0 +1,20 @@
+Refused for an unknown extension: No extension has this ID
+Refused for a popup outside of its extension: The path of the extension's popup has a ".." segment
+Nothing open: null
+Opened: ""
+URL: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest
+Size: 25x25
+Part of this tab: true
+Takes input: true
+In the process of the extension's other pages: true
+Not in this page's process: true
+The background page answered the popup: pong
+The popup answered the background page: the popup answered
+Fits its content: 300x120
+At most the largest size of a popup: 800x600
+Stayed on: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest
+Still answers: pong
+Requests for the web page: 0
+Shows: /popup/popup.html
+Entries in the session history of the popup: 2
+Closed by its script: null

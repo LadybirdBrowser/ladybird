@@ -229,6 +229,7 @@ enum class InvalidateLayoutTreeReason {
     X(EventHandlerRunActivationBehavior, false)     \
     X(EventHandlerShowContextMenu, false)           \
     X(EventHandlerTargetNodeAtPosition, false)      \
+    X(ExtensionPopupPreferredSize, false)           \
     X(FontFaceSetReady, false)                      \
     X(HTMLEmbedElement, false)                      \
     X(HTMLElementGetTheTextSteps, false)            \

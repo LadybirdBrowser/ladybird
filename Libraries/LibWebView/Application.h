@@ -126,6 +126,19 @@ public:
     static ExtensionRegistry& extension_registry() { return *the().m_extension_registry; }
     // Loads the extension in the directory, which must be an absolute path, and starts its background page.
     ErrorOr<NonnullRefPtr<Extension>, String> load_extension(StringView directory);
+
+    // Opens the popup of the toolbar button of the extension with the ID, as part of the tab of the view, and closes the
+    // one that the tab had open. See ExtensionPopup.h.
+    ErrorOr<void, String> open_extension_popup(ViewImplementation& owner_view, StringView extension_id);
+    // The URL of the popup that open_extension_popup() would open, or why it would not.
+    ErrorOr<URL::URL, String> extension_popup_url(ViewImplementation const& owner_view, StringView extension_id) const;
+    void close_extension_popup(u64 owner_view_id);
+    void close_all_extension_popups();
+    ExtensionPopup* extension_popup_of_tab(u64 owner_view_id);
+    ExtensionPopup* extension_popup_with_view(u64 view_id);
+    // Whether the popup that the view shows may show the URL, which only a page of its extension is.
+    bool extension_popup_may_show(u64 view_id, URL::URL const&);
+    void view_will_be_destroyed(u64 view_id);
     JsonValue const& site_compatibility_data() const { return m_site_compatibility_data; }
     bool blocks_pop_ups() const { return m_blocks_pop_ups; }
     ErrorOr<void> reload_site_compatibility_data();
@@ -182,6 +195,9 @@ public:
     virtual Vector<u64> platform_presentation_drm_format_modifiers() const { return {}; }
 
     virtual OwnPtr<PictureInPictureWindow> create_picture_in_picture_window(WebContentPage& requesting_page, CanonicalTraversable&, Gfx::IntSize video_size);
+    virtual OwnPtr<ExtensionPopup> create_extension_popup(ViewImplementation& owner_view, String extension_id);
+    // An extension was loaded.
+    virtual void extensions_did_change() { }
 
     // The platform's notification support; the NotificationManager asks once, the first time a page shows one.
     virtual NonnullOwnPtr<NotificationBackend> create_notification_backend();
@@ -703,6 +719,8 @@ private:
     bool m_content_blocker_list_update_had_success { false };
 
     OwnPtr<ExtensionRegistry> m_extension_registry;
+    // The popup that each tab has open, by the ID of the tab's view.
+    HashMap<u64, NonnullOwnPtr<ExtensionPopup>> m_extension_popups;
     Vector<ByteString> m_extension_directories;
     Vector<ByteString> m_extension_ids_to_forget;
 

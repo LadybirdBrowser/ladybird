@@ -109,6 +109,13 @@ browser.storage.onChanged.addListener((changes, areaName) => {
     }
 });
 
+// The background page asks the extension's popup, and answers with what the popup answered.
+browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.kind !== "ask the popup") return;
+    browser.runtime.sendMessage({ kind: "to the popup" }).then(sendResponse, () => sendResponse(null));
+    return true;
+});
+
 // A second listener, which answers only what the first does not.
 browser.runtime.onMessage.addListener(message => {
     if (message.kind === "second") return Promise.resolve("answered by the second listener");
