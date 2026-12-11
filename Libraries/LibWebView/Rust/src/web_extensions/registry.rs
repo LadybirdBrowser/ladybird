@@ -114,7 +114,7 @@ fn id_for_directory(root: &Path) -> String {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("{hash:016x}@unpacked-extension")
+    format!("{hash:016x}{}", manifest::UNDECLARED_ID_SUFFIX)
 }
 
 // Makes a path that the manifest names into the path of an extension URL, as a URL relative to the extension's root

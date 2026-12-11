@@ -933,6 +933,9 @@ pub fn is_valid_extension_id(id: &str) -> bool {
     }
 }
 
+/// The end of the IDs that the browser makes for extensions that declare none, which no manifest may declare.
+pub const UNDECLARED_ID_SUFFIX: &str = "@unpacked-extension";
+
 /// The ID that the manifest's JSON object declares, if any, which needs none of its messages.
 pub fn declared_id(object: &Map<String, Value>) -> Result<Option<String>> {
     read_declared_id(&Reader::new(object, ""))
@@ -962,6 +965,12 @@ fn read_declared_id(reader: &Reader<'_>) -> Result<Option<String>> {
         return Err(ManifestError::new(
             gecko.key_path("id"),
             "Expected an ID such as \"name@example.com\" or a GUID in braces",
+        ));
+    }
+    if id.as_ref().is_some_and(|id| id.ends_with(UNDECLARED_ID_SUFFIX)) {
+        return Err(ManifestError::new(
+            gecko.key_path("id"),
+            format!("IDs that end with \"{UNDECLARED_ID_SUFFIX}\" are for extensions that declare none"),
         ));
     }
     Ok(id)
@@ -1487,6 +1496,11 @@ mod tests {
         assert!(!is_valid_extension_id("name@"));
         assert!(!is_valid_extension_id("a b@example.com"));
         assert!(!is_valid_extension_id(&format!("{}@example.com", "a".repeat(80))));
+        assert!(
+            error_of(r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": { "gecko": { "id": "0123456789abcdef@unpacked-extension" } } }"#)
+                .message
+                .contains("@unpacked-extension")
+        );
     }
 
     #[test]
