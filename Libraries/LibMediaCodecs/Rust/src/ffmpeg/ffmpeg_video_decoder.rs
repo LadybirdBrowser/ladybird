@@ -27,6 +27,7 @@ use libmedia_rust::gfx::{AlphaType, IntSize, Size};
 use libmedia_rust::limits::MAX_VIDEO_FRAME_AREA;
 use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::track_type::TrackType;
+use libmedia_rust::video_bitstream_metadata::VideoBitstreamMetadata;
 use libmedia_rust::video_decoder::{DecodeCompletedCallback, DecodeIntent, StorageFreedCallback, VideoDecoder};
 use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_frame_metadata::{FramePlaneLayout, frame_plane_layout};
@@ -273,13 +274,26 @@ impl VideoDecoder for FFmpegVideoDecoder {
         false
     }
 
+    fn restricts_to_base_layer(&self) -> bool {
+        self.bitstream_analysis.restricts_to_base_layer()
+    }
+
     fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()> {
         let analyzed_frame = self.bitstream_analysis.analyze(coded_frame)?;
         let frame_to_send = analyzed_frame.restricted_frame.as_ref().unwrap_or(coded_frame);
+        self.receive_analyzed_coded_data(frame_to_send, &analyzed_frame.bitstream_metadata, intent)
+    }
+
+    fn receive_analyzed_coded_data(
+        &mut self,
+        coded_frame: &CodedFrame,
+        bitstream_metadata: &VideoBitstreamMetadata,
+        intent: DecodeIntent,
+    ) -> DecoderErrorOr<()> {
         let key = self
             .frames_awaiting_output
-            .add(frame_to_send, &analyzed_frame.bitstream_metadata, intent)?;
-        send_coded_frame(&mut self.session, frame_to_send, key)
+            .add(coded_frame, bitstream_metadata, intent)?;
+        send_coded_frame(&mut self.session, coded_frame, key)
     }
 
     fn signal_end_of_stream(&mut self) {
