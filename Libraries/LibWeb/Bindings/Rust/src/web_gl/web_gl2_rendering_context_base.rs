@@ -186,7 +186,7 @@ impl RenderingContext<WebGL2> {
         };
         self.proxy
             .invalidate_framebuffer(target, attachment_count, bytes_of(&attachments));
-        self.did_update_canvas_content();
+        self.did_draw_into_framebuffer_bound_to(target);
         Ok(())
     }
 
@@ -206,7 +206,7 @@ impl RenderingContext<WebGL2> {
         };
         self.proxy
             .invalidate_sub_framebuffer(target, attachment_count, bytes_of(&attachments), x, y, width, height);
-        self.did_update_canvas_content();
+        self.did_draw_into_framebuffer_bound_to(target);
         Ok(())
     }
 
