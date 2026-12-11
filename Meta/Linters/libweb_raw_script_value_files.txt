@@ -58,5 +58,3 @@ Libraries/LibWeb/Bindings/Rust/src/web_assembly/promise_integration.rs # WebAsse
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/suspending.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/web_assembly.rs # WebAssembly objects across worlds
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs # the data ArrayBuffer across worlds
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs # the data ArrayBuffer across worlds

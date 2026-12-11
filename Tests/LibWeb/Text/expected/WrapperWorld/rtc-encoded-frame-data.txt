@@ -2,6 +2,7 @@ RTCEncodedAudioFrame data of its own world is the same buffer: true
 RTCEncodedAudioFrame detached data of its own world: true, 0
 RTCEncodedVideoFrame data of its own world is the same buffer: true
 RTCEncodedVideoFrame detached data of its own world: true, 0
+data that another world set: true, 4,5,6, same buffer: true
 RTCEncodedAudioFrame data of the main world: true, 1,2
 RTCEncodedAudioFrame data of the main world: true, 
 RTCEncodedAudioFrame data of the main world: true, 

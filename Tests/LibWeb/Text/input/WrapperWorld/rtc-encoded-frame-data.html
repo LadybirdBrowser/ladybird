@@ -29,6 +29,14 @@
             structuredClone(detached, { transfer: [detached] });
             document.dispatchEvent(new CustomEvent("frame", { detail: frame }));
         }
+
+        // Script of the main world gets a copy of a buffer that script of another world set.
+        const frame = frames[0];
+        internals.evaluateInWorld("extension", `
+            document.addEventListener("set", event => { event.detail.data = new Uint8Array([4, 5, 6]).buffer; });
+        `);
+        document.dispatchEvent(new CustomEvent("set", { detail: frame }));
+        println("data that another world set: " + (frame.data instanceof ArrayBuffer) + ", " + Array.from(new Uint8Array(frame.data)) + ", same buffer: " + (frame.data === frame.data));
         println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
     });
 </script>
