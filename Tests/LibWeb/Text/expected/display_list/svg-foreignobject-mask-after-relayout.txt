@@ -16,6 +16,6 @@ Layers (for a window server that shows tiles and filters what is below layers):
 
 DisplayList:
 L0 DeclareMaskContent@s3/c0/e1 rect=[-10,-10 120x120] effect=e1 owner=SVGForeignObjectBox<foreignObject>#fo phase=preamble
-     FillPath@s3/c0/e1 path_bounding_rect=[0,0 100x100] path_data=[curved path: 129 commands] color=rgb(255, 255, 255) owner=SVGGeometryBox<circle> phase=foreground
+     FillPath@s3/c0/e1 path_bounding_rect=[0,0 100x100] path_data=[curved path: 129 commands] color=rgb(255, 255, 255) shape={kind=Ellipse numbers=[50, 50, 50, 50, 0, 0]} owner=SVGGeometryBox<circle> phase=foreground
 L0 FillRect@s3/c1/e1 rect=[0,0 100x100] color=rgb(0, 0, 0) owner=BlockContainer<DIV> phase=background
 

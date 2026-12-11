@@ -14,6 +14,7 @@ use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
+use crate::painting::display_list::path_shape::ShapeOfPath;
 use crate::painting::display_list::recorder::{
     DisplayListRecorder, FillPathParams, PaintStyleOrColor, StrokePathParams,
 };
@@ -286,6 +287,7 @@ fn stroke_patterned_path(
         paint_style_or_color: PaintStyleOrColor::Color(color),
         thickness: width,
         should_anti_alias: ShouldAntiAlias::Yes,
+        shape: None,
     });
 }
 
@@ -801,6 +803,7 @@ pub(crate) fn paint_border(
             paint_style_or_color: PaintStyleOrColor::Color(color),
             winding_rule: WindingRule::EvenOdd,
             should_anti_alias: ShouldAntiAlias::Yes,
+            shape: None,
         });
     };
 
@@ -1555,6 +1558,7 @@ fn paint_border_shape(
         // the relevant side's computed border width.
         BorderShape::Stroke {
             path,
+            shape,
             width,
             color: Some(color),
             ..
@@ -1571,6 +1575,7 @@ fn paint_border_shape(
             paint_style_or_color: PaintStyleOrColor::Color(*color),
             thickness: *width,
             should_anti_alias: ShouldAntiAlias::Yes,
+            shape: shape.map(ShapeOfPath::new),
         }),
         // Two shapes: the border is rendered as the area between the two paths.
         BorderShape::Fill { color: Some(color), .. } => {
@@ -1584,6 +1589,7 @@ fn paint_border_shape(
                 paint_style_or_color: PaintStyleOrColor::Color(*color),
                 winding_rule: WindingRule::EvenOdd,
                 should_anti_alias: ShouldAntiAlias::Yes,
+                shape: None,
             });
         }
         _ => {}
@@ -1622,6 +1628,7 @@ fn paint_shaped_borders(
             paint_style_or_color: PaintStyleOrColor::Color(color),
             winding_rule: WindingRule::EvenOdd,
             should_anti_alias: ShouldAntiAlias::Yes,
+            shape: None,
         });
     };
 

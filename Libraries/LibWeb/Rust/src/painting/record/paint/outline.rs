@@ -183,6 +183,7 @@ fn paint_focused_area_outline<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
                 paint_style_or_color: PaintStyleOrColor::Color(color),
                 thickness: crate::painting::style_queries::auto_outline_width().to_double() as f32 * scale,
                 should_anti_alias: ShouldAntiAlias::Yes,
+                shape: None,
             });
         });
 }

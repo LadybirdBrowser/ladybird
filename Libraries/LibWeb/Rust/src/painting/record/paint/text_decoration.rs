@@ -1107,6 +1107,7 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
                 paint_style_or_color: PaintStyleOrColor::Color(line_color),
                 thickness: thickness as f32,
                 should_anti_alias: ShouldAntiAlias::Yes,
+                shape: None,
             });
         };
 
@@ -1166,6 +1167,7 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
                         paint_style_or_color: PaintStyleOrColor::Color(line_color),
                         thickness: device_line_thickness as f32,
                         should_anti_alias: ShouldAntiAlias::Yes,
+                        shape: None,
                     });
                 }
             }

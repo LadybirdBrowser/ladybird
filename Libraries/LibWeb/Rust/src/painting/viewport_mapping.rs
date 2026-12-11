@@ -227,7 +227,7 @@ impl<'a> ViewportMapping<'a> {
     ) -> Option<CssPixelRect> {
         let overflow_clip = node_values::overflow_clip_rect(arena, node);
         let clip_path_bounds = basic_shapes::compute_basic_shape_clip_path_data(arena, node, 1.0)
-            .map(|(_, bounds, _)| {
+            .map(|(_, bounds, _, _)| {
                 CssPixelRect::new(
                     CssPixels::from_integer(bounds.x.into()),
                     CssPixels::from_integer(bounds.y.into()),

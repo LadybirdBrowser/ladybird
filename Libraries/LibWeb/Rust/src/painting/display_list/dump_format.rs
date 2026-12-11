@@ -230,7 +230,7 @@ fn dumped_span(name: &str, span: DisplayListDataSpan, payload: &[u8]) -> DumpVal
         "path_data" | "shape_path_data" | "spread_shadow_shape_path_data" => {
             DumpValue::Path(path_description(&Path::from_serialized_bytes(bytes)))
         }
-        "dash_array" => DumpValue::List(
+        "dash_array" | "numbers" => DumpValue::List(
             bytes
                 .as_chunks::<{ size_of::<f32>() }>()
                 .0

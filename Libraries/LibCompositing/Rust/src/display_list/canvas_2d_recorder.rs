@@ -9,6 +9,7 @@
 
 use super::canvas_2d::{Compositing, Paint, Stroke, TapeWriter};
 use super::commands::*;
+use super::path_shape::ShapeOfPath;
 use crate::ipc_types::Web_Bindings_PredefinedColorSpace;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
@@ -155,12 +156,26 @@ impl<T: Transport> Recorder<T> {
         self.transport.append_command(self.tape.bytes());
     }
 
-    pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
-        self.record(|tape| tape.fill_path(path, paint, winding_rule, compositing));
+    pub fn fill_path(
+        &mut self,
+        path: &Path,
+        shape: Option<&ShapeOfPath>,
+        paint: &Paint,
+        winding_rule: WindingRule,
+        compositing: &Compositing,
+    ) {
+        self.record(|tape| tape.fill_path(path, shape, paint, winding_rule, compositing));
     }
 
-    pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
-        self.record(|tape| tape.stroke_path(path, paint, stroke, compositing));
+    pub fn stroke_path(
+        &mut self,
+        path: &Path,
+        shape: Option<&ShapeOfPath>,
+        paint: &Paint,
+        stroke: &Stroke,
+        compositing: &Compositing,
+    ) {
+        self.record(|tape| tape.stroke_path(path, shape, paint, stroke, compositing));
     }
 
     /// Draws the glyphs of a text as one draw. Each run is a font and how many of the next glyphs it draws.
@@ -277,8 +292,8 @@ impl<T: Transport> Recorder<T> {
         self.record(TapeWriter::restore);
     }
 
-    pub fn clip_path(&mut self, path: &Path, winding_rule: WindingRule) {
-        self.record(|tape| tape.clip_path(path, winding_rule));
+    pub fn clip_path(&mut self, path: &Path, shape: Option<&ShapeOfPath>, winding_rule: WindingRule) {
+        self.record(|tape| tape.clip_path(path, shape, winding_rule));
     }
 
     pub fn reset(&mut self) {

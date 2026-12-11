@@ -175,6 +175,8 @@ record_field_enum!(
     Canvas2DPaintKind,
     Canvas2DPatternRepetition,
     Canvas2DColorSpace,
+    PathShapeKind,
+    PathShapePathForm,
 );
 
 // The optional values hold their value or nothing, which is neutral.
@@ -232,6 +234,7 @@ record_field_with_fields!(
     Canvas2DPaint,
     Canvas2DShadow,
     Canvas2DCompositing,
+    PathShape,
 );
 
 display_list_record_fields!(GradientInterpolationMethod {

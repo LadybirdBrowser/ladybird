@@ -15,7 +15,7 @@ use crate::painting::display_list::commands::{
     DeclareMaskContent, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType, DisplayListDataSpan,
     DisplayListGradientColorStops, DisplayListGradientPaintStyle, DisplayListInlineClip, DisplayListPaintStyle,
     DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners,
-    INLINE_CLIP_ENTRY_SIZE, ImageFrameResourceId, PaintVectorImage, StrokePath,
+    INLINE_CLIP_ENTRY_SIZE, ImageFrameResourceId, PaintVectorImage, PathShape, StrokePath,
 };
 use crate::painting::display_list::ffi_bytes::FfiBytes;
 use crate::painting::display_list::ids::allocate_display_list_id;
@@ -202,10 +202,15 @@ fn span_field_offsets_of(command_type: DisplayListCommandType) -> SmallVec<[usiz
         DisplayListCommandType::PaintVectorImage => offsets.push(offset_of!(PaintVectorImage, records)),
         DisplayListCommandType::FillPath => {
             offsets.push(offset_of!(FillPath, path_data));
+            offsets.push(offset_of!(FillPath, shape) + offset_of!(PathShape, numbers));
             offsets.extend(paint_style_span_field_offsets(offset_of!(FillPath, paint_style)));
         }
         DisplayListCommandType::StrokePath => {
-            offsets.extend([offset_of!(StrokePath, dash_array), offset_of!(StrokePath, path_data)]);
+            offsets.extend([
+                offset_of!(StrokePath, dash_array),
+                offset_of!(StrokePath, path_data),
+                offset_of!(StrokePath, shape) + offset_of!(PathShape, numbers),
+            ]);
             offsets.extend(paint_style_span_field_offsets(offset_of!(StrokePath, paint_style)));
         }
         _ => {}
@@ -298,9 +303,19 @@ fn append_record_holding_vector_image_records(
         // The paths of the inline clips sit after everything else the payload holds but the entries that name them.
         let clip_entries_start =
             payload.len() + total_growth as usize - usize::from(header.inline_clip_count) * INLINE_CLIP_ENTRY_SIZE;
-        span_field_offsets.extend((0..usize::from(header.inline_clip_count)).map(|index| {
-            clip_entries_start + index * INLINE_CLIP_ENTRY_SIZE + offset_of!(DisplayListInlineClip, path_data)
-        }));
+        for entry in
+            (0..usize::from(header.inline_clip_count)).map(|index| clip_entries_start + index * INLINE_CLIP_ENTRY_SIZE)
+        {
+            span_field_offsets.push(entry + offset_of!(DisplayListInlineClip, path_data));
+            // The shape of a path sits after the path, so it moves as the path does, and its numbers with it.
+            let shape_field = entry + offset_of!(DisplayListInlineClip, path_shape);
+            let shape = read_command::<u32>(&grown_payload[shape_field..]);
+            if shape != 0 {
+                let shape = offset_after_growth(shape, &growths);
+                shape.write_ffi_bytes(&mut grown_payload[shape_field..shape_field + size_of::<u32>()]);
+                span_field_offsets.push(shape as usize + offset_of!(PathShape, numbers));
+            }
+        }
         for field_offset in span_field_offsets {
             let mut span = read_span(grown_payload, field_offset);
             if let Some(&(_, grown_size)) = grown_span_sizes.iter().find(|(offset, _)| *offset == span.offset)

@@ -7,6 +7,7 @@
 use super::builder::{DisplayListBuilder, HEADER_SIZE, OpenGroup, PendingInlineClip};
 use super::chunks::Chunk;
 use super::commands::*;
+use super::path_shape::ShapeOfPath;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::ffi_bytes::FfiBytes;
 use crate::painting::force_dark::{ForceDarkResolver, ForceDarkRole, ForceDarkSettings};
@@ -254,6 +255,7 @@ pub struct FillPathParams<'a> {
     pub paint_style_or_color: PaintStyleOrColor,
     pub winding_rule: WindingRule,
     pub should_anti_alias: ShouldAntiAlias,
+    pub shape: Option<ShapeOfPath>,
 }
 
 pub struct StrokePathParams<'a> {
@@ -268,6 +270,8 @@ pub struct StrokePathParams<'a> {
     pub paint_style_or_color: PaintStyleOrColor,
     pub thickness: f32,
     pub should_anti_alias: ShouldAntiAlias,
+    /// The simple shape that the path is, if it is one, in the coordinates of the path.
+    pub shape: Option<ShapeOfPath>,
 }
 
 pub struct GlyphRunForRecording<Glyphs: IntoIterator<Item = DisplayListGlyph>> {
@@ -701,6 +705,15 @@ impl DisplayListRecorder {
         }
     }
 
+    // NB: The numbers of the shape come last in the payload, after all that the player of paths reads.
+    fn append_shape(payload: &mut CommandPayloadBuilder, shape: Option<ShapeOfPath>) -> PathShape {
+        shape
+            .filter(ShapeOfPath::can_be_recorded)
+            .map_or_else(PathShape::default, |shape| {
+                shape.record_with(|numbers| payload.append_f32s(numbers))
+            })
+    }
+
     pub fn fill_path(&mut self, params: FillPathParams<'_>) {
         if let PaintStyleOrColor::Color(color) = &params.paint_style_or_color
             && color.alpha() == 0
@@ -716,6 +729,7 @@ impl DisplayListRecorder {
         let mut payload = CommandPayloadBuilder::new::<FillPath>(&self.builder);
         let path_data = payload.append_path(params.path);
         let (paint_kind, color, paint_style) = Self::resolve_paint(&mut payload, resolved_paint);
+        let shape = Self::append_shape(&mut payload, params.shape);
         let command = FillPath {
             path_bounding_rect,
             path_data,
@@ -725,6 +739,7 @@ impl DisplayListRecorder {
             paint_style,
             winding_rule: params.winding_rule,
             should_anti_alias: params.should_anti_alias,
+            shape,
         };
         self.append_command(&command, payload.inline_data());
     }
@@ -752,6 +767,7 @@ impl DisplayListRecorder {
         let path_data = payload.append_path(params.path);
         let dash_array = payload.append_f32s(&params.dash_array);
         let (paint_kind, color, paint_style) = Self::resolve_paint(&mut payload, resolved_paint);
+        let shape = Self::append_shape(&mut payload, params.shape);
         let command = StrokePath {
             cap_style: params.cap_style,
             join_style: params.join_style,
@@ -766,6 +782,7 @@ impl DisplayListRecorder {
             paint_style,
             thickness: params.thickness,
             should_anti_alias: params.should_anti_alias,
+            shape,
         };
         self.append_command(&command, payload.inline_data());
     }

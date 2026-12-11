@@ -50,6 +50,10 @@ pub struct DisplayListInlineClip {
     pub path_winding_rule: WindingRule,
     pub kind: InlineClipKind,
     pub mode: ClipMode,
+    /// Where in the payload the `PathShape` of the path is, or 0 where the path is not a simple shape.
+    pub path_shape: u32,
+    // The tail entries of a record stay aligned to the alignment of records.
+    pub padding: u32,
 }
 ffi_bytes_fields!(DisplayListInlineClip {
     clip_rect_or_path_device_bounds,
@@ -57,10 +61,12 @@ ffi_bytes_fields!(DisplayListInlineClip {
     path_data,
     path_winding_rule,
     kind,
-    mode
+    mode,
+    path_shape,
+    padding
 });
 pub const INLINE_CLIP_ENTRY_SIZE: usize = std::mem::size_of::<DisplayListInlineClip>();
-const _: () = assert!(INLINE_CLIP_ENTRY_SIZE == 64);
+const _: () = assert!(INLINE_CLIP_ENTRY_SIZE == 72);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]

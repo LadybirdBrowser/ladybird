@@ -166,6 +166,7 @@ fn paint_middle_button_scroll_indicator<O: Observer>(recorder: &mut PaintRecorde
             paint_style_or_color: PaintStyleOrColor::Color(ARROW_COLOR),
             winding_rule: WindingRule::EvenOdd,
             should_anti_alias: ShouldAntiAlias::Yes,
+            shape: None,
         });
     };
     let point = |x: f32, y: f32| FloatPoint { x, y };

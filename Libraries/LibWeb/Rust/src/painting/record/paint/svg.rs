@@ -13,6 +13,7 @@ use crate::css::svg_paint::svg_paint_color;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::DisplayListGradientSpreadMethod;
+use crate::painting::display_list::path_shape::ShapeOfPath;
 use crate::painting::display_list::recorder::{
     ColorStops, FillPathParams, PaintStyle, PaintStyleOrColor, StrokePathParams,
 };
@@ -594,6 +595,14 @@ fn paint_path_parts<O: Observer>(
     });
     // At unit scale the committed path already has device coordinates. Borrow it instead of
     // copying every contour through an identity transform.
+    let shape = if segments.is_none() {
+        computed_path
+            .shape
+            .and_then(|shape| shape.mapped(&affine(paint_transform)))
+            .map(ShapeOfPath::new)
+    } else {
+        None
+    };
     let whole_path = segments.is_none().then_some((&computed_path.path, &[][..]));
     let parts = whole_path
         .into_iter()
@@ -624,6 +633,7 @@ fn paint_path_parts<O: Observer>(
                 paint_style_or_color: PaintStyleOrColor::Color(Color::from_rgb(0, 0, 0)),
                 winding_rule: WindingRule::from_raw(facts.clip_rule_winding),
                 should_anti_alias: anti_alias,
+                shape,
             });
         }
         return;
@@ -665,6 +675,7 @@ fn paint_path_parts<O: Observer>(
                             paint_style_or_color: PaintStyleOrColor::PaintStyle(paint_style),
                             winding_rule: fill_winding,
                             should_anti_alias: anti_alias,
+                            shape,
                         });
                     } else if let Some(fill_color) = facts.fill_color {
                         recorder.recorder.fill_path(FillPathParams {
@@ -676,6 +687,7 @@ fn paint_path_parts<O: Observer>(
                             ),
                             winding_rule: fill_winding,
                             should_anti_alias: anti_alias,
+                            shape,
                         });
                     }
                 }
@@ -723,6 +735,7 @@ fn paint_path_parts<O: Observer>(
                             paint_style_or_color: PaintStyleOrColor::PaintStyle(paint_style),
                             thickness: stroke_thickness,
                             should_anti_alias: anti_alias,
+                            shape,
                         });
                     } else if let Some(stroke_color) = facts.stroke_color {
                         recorder.recorder.stroke_path(StrokePathParams {
@@ -739,6 +752,7 @@ fn paint_path_parts<O: Observer>(
                             ),
                             thickness: stroke_thickness,
                             should_anti_alias: anti_alias,
+                            shape,
                         });
                     }
                 }

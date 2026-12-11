@@ -448,6 +448,7 @@ pub(crate) fn record_find_in_page_overlay<O: Observer>(recorder: &mut PaintRecor
                     paint_style_or_color: PaintStyleOrColor::Color(Color::from_rgb(0, 0, 0)),
                     winding_rule: WindingRule::Nonzero,
                     should_anti_alias: ShouldAntiAlias::Yes,
+                    shape: None,
                 });
             });
         });

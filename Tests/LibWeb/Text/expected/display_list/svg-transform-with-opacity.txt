@@ -14,5 +14,5 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
 
 DisplayList:
-L0 FillPath@s3/c0/e1 path_bounding_rect=[0,0 100x100] path_data=[path: M0 0L100 0L100 100L0 100L0 0Z] color=rgb(255, 0, 0) owner=SVGGeometryBox<rect> phase=foreground
+L0 FillPath@s3/c0/e1 path_bounding_rect=[0,0 100x100] path_data=[path: M0 0L100 0L100 100L0 100L0 0Z] color=rgb(255, 0, 0) shape={kind=Rect numbers=[0, 0, 100, 100]} owner=SVGGeometryBox<rect> phase=foreground
 

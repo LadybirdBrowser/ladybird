@@ -2623,6 +2623,16 @@ bool Internals::canvas_has_unpresented_content(HTML::HTMLCanvasElement& canvas)
     return canvas.has_unpresented_content();
 }
 
+Utf16String Internals::dump_canvas_commands()
+{
+    auto& page = window().associated_document().page();
+    if (!page.has_compositor_host())
+        return {};
+    auto dump = page.compositor_host().dump_canvas_2d_stream();
+    page.compositor_host().flush_canvas_2d_stream();
+    return dump;
+}
+
 Utf16String Internals::dump_site_isolation_process_tree()
 {
     return dump_string_to_utf16(window().associated_document().page().client().dump_site_isolation_process_tree_for_testing());

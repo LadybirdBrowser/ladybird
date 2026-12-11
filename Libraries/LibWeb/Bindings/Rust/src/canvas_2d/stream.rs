@@ -138,6 +138,15 @@ impl Canvas2DStream {
     pub(crate) fn pending_command_count(&self) -> usize {
         self.pending.command_count
     }
+
+    fn dump(&self) -> String {
+        libweb_rust::dump_canvas_2d_tapes(
+            self.pending
+                .segments
+                .iter()
+                .map(|pending| pending.segment.tape.as_slice()),
+        )
+    }
 }
 
 /// Posts what `stream` holds to the Compositor through `connection`. While the Compositor cannot be reached through
@@ -237,6 +246,22 @@ pub unsafe extern "C" fn web_canvas_2d_stream_flush(stream: *mut c_void, connect
     let connection = NonNull::new(connection).expect("C++ passes a connection");
     // SAFETY: Guaranteed by the caller.
     unsafe { flush(stream_from_raw(stream), CompositorConnection::lent(connection)) };
+}
+
+/// Hands `take_text` the records one per line. The callback copies them before it returns.
+///
+/// # Safety
+///
+/// `stream` must be a stream that web_canvas_2d_stream_create() made.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_canvas_2d_stream_dump(
+    stream: *mut c_void,
+    context: *mut c_void,
+    take_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let text = unsafe { stream_from_raw(stream) }.borrow().dump();
+    take_text(context, text.as_ptr(), text.len());
 }
 
 /// # Safety

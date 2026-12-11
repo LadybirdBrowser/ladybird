@@ -19,6 +19,7 @@ use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::Repeat;
 use crate::painting::display_list::commands::VISUAL_VIEWPORT_NODE_INDEX;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
+use crate::painting::display_list::path_shape::Shape;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::node_painting;
 use crate::painting::paintable_data::FfiPixelBox;
@@ -58,11 +59,12 @@ impl BackgroundBox {
     }
 }
 
-fn path_clip(path: libgfx_rust::path::Path, fill_rule: WindingRule) -> ClipPathData {
+fn path_clip(path: libgfx_rust::path::Path, fill_rule: WindingRule, shape: Option<Shape>) -> ClipPathData {
     ClipPathData {
         bounding_rect: libgfx_rust::enclosing_int_rect(FloatRect::from_array(path.bounding_box())),
         path: std::sync::Arc::new(path),
         fill_rule,
+        shape,
     }
 }
 
@@ -87,8 +89,8 @@ pub(super) fn background_contour<Arena: PaintRead>(
         .then(|| crate::painting::border_shape::BorderShape::for_paintable(source, paintable, &converter))
         .flatten()
         .map(|border_shape| {
-            let (path, fill_rule) = border_shape.into_background_clip_path();
-            path_clip(path, fill_rule)
+            let (path, fill_rule, shape) = border_shape.into_background_clip_path();
+            path_clip(path, fill_rule, shape)
         });
     move |css_rect: CssPixelRect| {
         if let Some(clip) = &border_shape_clip {
@@ -103,7 +105,7 @@ pub(super) fn background_contour<Arena: PaintRead>(
                 left: f64::from(rect.x - border_box_device_rect.x),
             };
             let contour = border_contour_path(border_box_device_rect, border_box_corner_radii, shapes, insets);
-            path_clip(contour, WindingRule::Nonzero)
+            path_clip(contour, WindingRule::Nonzero, None)
         })
     }
 }

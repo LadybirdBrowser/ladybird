@@ -6,6 +6,7 @@
 
 use super::chunks::{Chunk, ChunkId, DisplayListChunk, chunk_id, chunks_of};
 use super::commands::*;
+use super::path_shape::ShapeOfPath;
 use crate::display_list::ffi_bytes::FfiBytes;
 use crate::display_list::placement::enclosing_int_rect_within_extent_limit;
 use libgfx_rust::path::Path;
@@ -24,6 +25,7 @@ pub struct PendingInlineClip {
     corner_radii: CornerRadii,
     path_winding_rule: WindingRule,
     serialized_path_bytes: Option<Rc<Vec<u8>>>,
+    path_shape: Option<ShapeOfPath>,
     narrows_clip_rect_to_the_command_bounding_rect: bool,
 }
 
@@ -43,6 +45,7 @@ impl PendingInlineClip {
             corner_radii: CornerRadii::default(),
             path_winding_rule: WindingRule::Nonzero,
             serialized_path_bytes: None,
+            path_shape: None,
             narrows_clip_rect_to_the_command_bounding_rect: false,
         }
     }
@@ -75,6 +78,13 @@ impl PendingInlineClip {
         Self {
             mode: ClipMode::Difference,
             ..Self::intersecting_path(path, path_winding_rule)
+        }
+    }
+
+    pub fn with_path_shape(self, path_shape: Option<ShapeOfPath>) -> Self {
+        Self {
+            path_shape: path_shape.filter(ShapeOfPath::can_be_recorded),
+            ..self
         }
     }
 
@@ -512,21 +522,27 @@ impl DisplayListBuilder {
         }
     }
 
+    /// Where the path of each clip goes in the payload, and where its shape goes, or 0, after `unpadded_payload_size`.
     fn place_inline_clip_paths(
         inline_clips: &[PendingInlineClip],
         mut unpadded_payload_size: usize,
-    ) -> (Vec<DisplayListDataSpan>, usize) {
-        let mut path_spans = vec![DisplayListDataSpan::default(); inline_clips.len()];
+    ) -> (Vec<(DisplayListDataSpan, usize)>, usize) {
+        let mut path_spans = vec![(DisplayListDataSpan::default(), 0); inline_clips.len()];
         for (index, clip) in inline_clips.iter().enumerate() {
             let Some(path_bytes) = &clip.serialized_path_bytes else {
                 continue;
             };
             let path_offset = unpadded_payload_size.next_multiple_of(PATH_DATA_ALIGNMENT);
-            path_spans[index] = DisplayListDataSpan {
+            path_spans[index].0 = DisplayListDataSpan {
                 offset: u32::try_from(path_offset).expect("display list payload exceeds u32"),
                 size: u32::try_from(path_bytes.len()).expect("display list payload exceeds u32"),
             };
             unpadded_payload_size = path_offset + path_bytes.len();
+            if let Some(shape) = &clip.path_shape {
+                path_spans[index].1 = unpadded_payload_size.next_multiple_of(PATH_DATA_ALIGNMENT);
+                unpadded_payload_size =
+                    path_spans[index].1 + size_of::<PathShape>() + size_of_val(shape.record().numbers());
+            }
         }
         (path_spans, unpadded_payload_size)
     }
@@ -558,7 +574,7 @@ impl DisplayListBuilder {
         &mut self,
         inline_clips: &[PendingInlineClip],
         inline_transform: Option<AffineTransform>,
-        path_spans: &[DisplayListDataSpan],
+        path_spans: &[(DisplayListDataSpan, usize)],
         payload_start: usize,
         entries_offset: usize,
         clip_rect_narrowed_to_the_command_bounding_rect: FloatRect,
@@ -574,18 +590,37 @@ impl DisplayListBuilder {
             entries_offset += INLINE_TRANSFORM_ENTRY_SIZE;
         }
         for (index, clip) in inline_clips.iter().enumerate() {
+            let (path_data, shape_offset) = path_spans[index];
             if let Some(path_bytes) = &clip.serialized_path_bytes {
-                let path_start = payload_start + path_spans[index].offset as usize;
+                let path_start = payload_start + path_data.offset as usize;
                 self.bytes[path_start..path_start + path_bytes.len()].copy_from_slice(path_bytes);
+            }
+            if let Some(shape) = &clip.path_shape {
+                let numbers_offset = shape_offset + size_of::<PathShape>();
+                let shape_start = payload_start + shape_offset;
+                let record = shape.record_with(|numbers| {
+                    let numbers_start = payload_start + numbers_offset;
+                    for (index, number) in numbers.iter().enumerate() {
+                        number
+                            .write_ffi_bytes(&mut self.bytes[numbers_start + 4 * index..numbers_start + 4 * index + 4]);
+                    }
+                    DisplayListDataSpan {
+                        offset: u32::try_from(numbers_offset).expect("display list payload exceeds u32"),
+                        size: u32::try_from(size_of_val(numbers)).expect("display list payload exceeds u32"),
+                    }
+                });
+                record.write_ffi_bytes(&mut self.bytes[shape_start..shape_start + size_of::<PathShape>()]);
             }
             let entry = DisplayListInlineClip {
                 clip_rect_or_path_device_bounds: clip
                     .recorded_clip_rect(clip_rect_narrowed_to_the_command_bounding_rect),
                 corner_radii: clip.corner_radii,
-                path_data: path_spans[index],
+                path_data,
                 path_winding_rule: clip.path_winding_rule,
                 kind: clip.kind,
                 mode: clip.mode,
+                path_shape: u32::try_from(shape_offset).expect("display list payload exceeds u32"),
+                padding: 0,
             };
             let entry_start = payload_start + entries_offset + index * INLINE_CLIP_ENTRY_SIZE;
             entry.write_ffi_bytes(&mut self.bytes[entry_start..entry_start + INLINE_CLIP_ENTRY_SIZE]);

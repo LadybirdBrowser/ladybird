@@ -10,6 +10,7 @@
 use super::builder::{append_record, append_record_with_inline_data, for_each_command};
 use super::commands::*;
 use super::ffi_bytes::FfiBytes;
+use super::path_shape::ShapeOfPath;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, FloatPoint, FloatRect, IntPoint, IntSize,
@@ -211,11 +212,27 @@ impl InlineData<'_> {
         }
     }
 
-    fn append_path(&mut self, path: &Path) -> DisplayListDataSpan {
+    /// The serialized path, or nothing where the shape stands for the path.
+    fn append_path(&mut self, path: &Path, shape: Option<&ShapeOfPath>) -> DisplayListDataSpan {
         let offset = self.align_to(std::mem::align_of::<u32>());
+        if let Some(shape) = shape.filter(|shape| shape.stands_for_its_path()) {
+            debug_assert!(
+                shape
+                    .rebuilt_path()
+                    .is_some_and(|rebuilt| rebuilt.serialize_to_bytes() == path.serialize_to_bytes()),
+                "the shape {shape:?} does not give its path back"
+            );
+            return Self::span(offset, 0);
+        }
         let start = self.bytes.len();
         path.serialize_into(self.bytes);
         Self::span(offset, self.bytes.len() - start)
+    }
+
+    fn append_shape(&mut self, shape: Option<&ShapeOfPath>) -> PathShape {
+        shape.map_or_else(PathShape::default, |shape| {
+            shape.record_with(|numbers| self.append_objects(numbers))
+        })
     }
 }
 
@@ -244,18 +261,34 @@ impl TapeWriter {
         append_record(&mut self.bytes, command, &[]);
     }
 
-    pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
+    pub fn fill_path(
+        &mut self,
+        path: &Path,
+        shape: Option<&ShapeOfPath>,
+        paint: &Paint,
+        winding_rule: WindingRule,
+        compositing: &Compositing,
+    ) {
         self.append_with_inline_data(|inline_data| Canvas2DFillPath {
-            path_data: inline_data.append_path(path),
+            path_data: inline_data.append_path(path, shape),
+            shape: inline_data.append_shape(shape),
             paint: inline_data.append_paint(paint),
             winding_rule,
             compositing: inline_data.append_compositing(compositing),
         });
     }
 
-    pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
+    pub fn stroke_path(
+        &mut self,
+        path: &Path,
+        shape: Option<&ShapeOfPath>,
+        paint: &Paint,
+        stroke: &Stroke,
+        compositing: &Compositing,
+    ) {
         self.append_with_inline_data(|inline_data| Canvas2DStrokePath {
-            path_data: inline_data.append_path(path),
+            path_data: inline_data.append_path(path, shape),
+            shape: inline_data.append_shape(shape),
             paint: inline_data.append_paint(paint),
             thickness: stroke.thickness,
             cap_style: stroke.cap_style,
@@ -355,9 +388,10 @@ impl TapeWriter {
         self.append_plain(&Canvas2DRestore::default());
     }
 
-    pub fn clip_path(&mut self, path: &Path, winding_rule: WindingRule) {
+    pub fn clip_path(&mut self, path: &Path, shape: Option<&ShapeOfPath>, winding_rule: WindingRule) {
         self.append_with_inline_data(|inline_data| Canvas2DClipPath {
-            path_data: inline_data.append_path(path),
+            path_data: inline_data.append_path(path, shape),
+            shape: inline_data.append_shape(shape),
             winding_rule,
         });
     }
@@ -438,6 +472,7 @@ mod tests {
         let mut writer = TapeWriter::default();
         writer.fill_path(
             &path,
+            None,
             &linear_gradient(&colors, &positions),
             WindingRule::EvenOdd,
             &Compositing {
@@ -485,7 +520,7 @@ mod tests {
         let path = triangle();
         let mut writer = TapeWriter::default();
         writer.save();
-        writer.clip_path(&path, WindingRule::EvenOdd);
+        writer.clip_path(&path, None, WindingRule::EvenOdd);
         let mut expected = Vec::new();
         append_record(&mut expected, &Canvas2DSave::default(), &[]);
         let path_bytes = path.serialize_to_bytes();
@@ -500,6 +535,7 @@ mod tests {
                     offset: u32::try_from(path_offset).unwrap(),
                     size: u32::try_from(path_bytes.len()).unwrap(),
                 },
+                shape: PathShape::default(),
                 winding_rule: WindingRule::EvenOdd,
             },
             &inline_data,
@@ -515,7 +551,7 @@ mod tests {
             values: [2.0, 0.0, 0.0, 2.0, 5.0, 6.0],
         });
         writer.clear_rect(FloatRect::new(0.0, 0.0, 10.0, 10.0), Color(0));
-        writer.clip_path(&triangle(), WindingRule::Nonzero);
+        writer.clip_path(&triangle(), None, WindingRule::Nonzero);
         writer.draw_glyph_runs(
             &[Canvas2DGlyphRun {
                 font_id: FontResourceId(7),
@@ -560,6 +596,7 @@ mod tests {
             let mut writer = TapeWriter::default();
             writer.fill_path(
                 &triangle(),
+                None,
                 &Paint::Color(Color(0xff00_0000)),
                 WindingRule::Nonzero,
                 &Compositing {
@@ -617,6 +654,7 @@ mod tests {
         let mut writer = TapeWriter::default();
         writer.stroke_path(
             &triangle(),
+            None,
             &Paint::Pattern {
                 image: None,
                 repetition: Canvas2DPatternRepetition::RepeatY,
@@ -691,6 +729,7 @@ mod tests {
             let mut writer = TapeWriter::default();
             writer.fill_path(
                 &triangle(),
+                None,
                 &Paint::Color(Color(0xff00_0000)),
                 WindingRule::Nonzero,
                 &Compositing {
@@ -753,7 +792,7 @@ mod tests {
     #[test]
     fn a_span_outside_its_payload_is_rejected() {
         let mut writer = TapeWriter::default();
-        writer.clip_path(&triangle(), WindingRule::Nonzero);
+        writer.clip_path(&triangle(), None, WindingRule::Nonzero);
         let mut tape = writer.bytes().to_vec();
         let size_offset = HEADER_SIZE
             + std::mem::offset_of!(Canvas2DClipPath, path_data)

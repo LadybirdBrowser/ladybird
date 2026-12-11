@@ -93,12 +93,14 @@ pub struct ClipPathData {
     pub path: std::sync::Arc<libgfx_rust::path::Path>,
     pub bounding_rect: IntRect,
     pub fill_rule: WindingRule,
+    pub shape: Option<crate::display_list::path_shape::Shape>,
 }
 
 impl PartialEq for ClipPathData {
     fn eq(&self, other: &Self) -> bool {
         self.bounding_rect == other.bounding_rect
             && self.fill_rule == other.fill_rule
+            && self.shape == other.shape
             && (std::sync::Arc::ptr_eq(&self.path, &other.path)
                 || self.path.serialize_to_bytes() == other.path.serialize_to_bytes())
     }

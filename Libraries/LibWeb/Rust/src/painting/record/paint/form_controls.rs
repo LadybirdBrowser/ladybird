@@ -199,6 +199,7 @@ pub(crate) fn paint_check_box_foreground<O: Observer>(recorder: &mut PaintRecord
             paint_style_or_color: PaintStyleOrColor::Color(tick_color),
             winding_rule: WindingRule::EvenOdd,
             should_anti_alias: ShouldAntiAlias::Yes,
+            shape: None,
         });
     } else {
         let background_color = input_colors.background_color(enabled);
