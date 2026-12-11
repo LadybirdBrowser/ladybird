@@ -99,14 +99,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    // https://www.w3.org/TR/SVG11/types.html#DataTypeNumber
-    pub(super) fn parse_coordinate_pair(&mut self) -> Result<[f32; 2], ()> {
-        let x = self.parse_number()?;
-        self.parse_optional_comma_whitespace();
-        let y = self.parse_number()?;
-        Ok([x, y])
-    }
-
     pub(super) fn parse_number(&mut self) -> Result<f32, ()> {
         let sign = match self.current_ascii() {
             Some(b'-') => {
@@ -206,28 +198,6 @@ impl<'a> Parser<'a> {
             .map_err(|_| ())?
             .parse::<i32>()
             .map_err(|_| ())
-    }
-
-    pub(super) fn matches_coordinate(&self) -> bool {
-        let Some(mut unit) = self.current_ascii() else {
-            return false;
-        };
-        let mut offset = 0;
-        if matches!(unit, b'+' | b'-') {
-            offset += 1;
-            let Some(next) = self.ascii_at(offset) else {
-                return false;
-            };
-            unit = next;
-        }
-        if unit == b'.' {
-            offset += 1;
-            let Some(next) = self.ascii_at(offset) else {
-                return false;
-            };
-            unit = next;
-        }
-        unit.is_ascii_digit()
     }
 
     pub(super) fn matches_comma_whitespace(&self) -> bool {

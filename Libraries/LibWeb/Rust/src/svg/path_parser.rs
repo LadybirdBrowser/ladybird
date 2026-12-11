@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::parser::{Input, Parser as Lexer};
+use super::parser::Input;
+use super::path_data::{self, PathInstruction};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
 use libgfx_rust::path::Path;
@@ -75,55 +76,6 @@ impl<const CAPACITY: usize> Write for StackBuffer<CAPACITY> {
         self.length = end;
         Ok(())
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum PathInstruction {
-    MoveTo {
-        absolute: bool,
-        point: [f32; 2],
-    },
-    ClosePath,
-    LineTo {
-        absolute: bool,
-        point: [f32; 2],
-    },
-    HorizontalLineTo {
-        absolute: bool,
-        x: f32,
-    },
-    VerticalLineTo {
-        absolute: bool,
-        y: f32,
-    },
-    CurveTo {
-        absolute: bool,
-        control_point_1: [f32; 2],
-        control_point_2: [f32; 2],
-        point: [f32; 2],
-    },
-    SmoothCurveTo {
-        absolute: bool,
-        control_point_2: [f32; 2],
-        point: [f32; 2],
-    },
-    QuadraticBezierCurveTo {
-        absolute: bool,
-        control_point: [f32; 2],
-        point: [f32; 2],
-    },
-    SmoothQuadraticBezierCurveTo {
-        absolute: bool,
-        point: [f32; 2],
-    },
-    EllipticalArc {
-        absolute: bool,
-        radius: [f32; 2],
-        x_axis_rotation: f32,
-        large_arc: bool,
-        sweep: bool,
-        point: [f32; 2],
-    },
 }
 
 impl PathInstruction {
@@ -1035,270 +987,17 @@ impl ParsedPath {
 
 #[cfg(test)]
 fn parse_ascii_path(input: &[u8], allow_error_recovery: bool) -> Option<ParsedPath> {
-    Parser::new(Input::Latin1(input))
-        .parse(allow_error_recovery)
-        .map(|instructions| ParsedPath { instructions })
+    parse_instructions(Input::Latin1(input), allow_error_recovery).map(|instructions| ParsedPath { instructions })
 }
 
 pub(crate) fn parse_utf16_path(input: &[u16], allow_error_recovery: bool) -> Option<ParsedPath> {
-    Parser::new(Input::Utf16(input))
-        .parse(allow_error_recovery)
-        .map(|instructions| ParsedPath { instructions })
+    parse_instructions(Input::Utf16(input), allow_error_recovery).map(|instructions| ParsedPath { instructions })
 }
 
-struct Parser<'a> {
-    lexer: Lexer<'a>,
-    instructions: Vec<PathInstruction>,
-}
-
-impl<'a> Parser<'a> {
-    fn new(input: Input<'a>) -> Self {
-        Self {
-            lexer: Lexer::new(input),
-            instructions: Vec::new(),
-        }
-    }
-
-    fn parse(mut self, allow_error_recovery: bool) -> Option<Vec<PathInstruction>> {
-        self.lexer.parse_whitespace();
-        while !self.lexer.done() {
-            if self.parse_draw_to().is_err() {
-                if !allow_error_recovery {
-                    return None;
-                }
-                break;
-            }
-        }
-
-        if !self.instructions.is_empty() && !matches!(self.instructions[0], PathInstruction::MoveTo { .. }) {
-            return None;
-        }
-        Some(self.instructions)
-    }
-
-    fn parse_draw_to(&mut self) -> Result<(), ()> {
-        match self.lexer.current_ascii() {
-            Some(b'M' | b'm') => self.parse_move_to(),
-            Some(b'Z' | b'z') => {
-                self.lexer.consume();
-                self.lexer.parse_whitespace();
-                self.instructions.push(PathInstruction::ClosePath);
-                Ok(())
-            }
-            Some(b'L' | b'l') => self.parse_line_to(),
-            Some(b'H' | b'h') => self.parse_horizontal_line_to(),
-            Some(b'V' | b'v') => self.parse_vertical_line_to(),
-            Some(b'C' | b'c') => self.parse_curve_to(),
-            Some(b'S' | b's') => self.parse_smooth_curve_to(),
-            Some(b'Q' | b'q') => self.parse_quadratic_bezier_curve_to(),
-            Some(b'T' | b't') => self.parse_smooth_quadratic_bezier_curve_to(),
-            Some(b'A' | b'a') => self.parse_elliptical_arc(),
-            _ => Err(()),
-        }
-    }
-
-    // https://www.w3.org/TR/SVG2/paths.html#PathDataMovetoCommands
-    fn parse_move_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'M');
-        self.lexer.parse_whitespace();
-
-        let mut first = true;
-        self.parse_coordinate_pair_sequence(|parser, point| {
-            if first {
-                parser.instructions.push(PathInstruction::MoveTo { absolute, point });
-            } else {
-                // NOTE: "M 1 2 3 4" is equivalent to "M 1 2 L 3 4".
-                parser.instructions.push(PathInstruction::LineTo { absolute, point });
-            }
-            first = false;
-        })
-    }
-
-    fn parse_line_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'L');
-        self.lexer.parse_whitespace();
-        self.parse_coordinate_pair_sequence(|parser, point| {
-            parser.instructions.push(PathInstruction::LineTo { absolute, point });
-        })
-    }
-
-    fn parse_horizontal_line_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'H');
-        self.lexer.parse_whitespace();
-        self.parse_coordinate_sequence(|parser, x| {
-            parser
-                .instructions
-                .push(PathInstruction::HorizontalLineTo { absolute, x });
-        })
-    }
-
-    fn parse_vertical_line_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'V');
-        self.lexer.parse_whitespace();
-        self.parse_coordinate_sequence(|parser, y| {
-            parser
-                .instructions
-                .push(PathInstruction::VerticalLineTo { absolute, y });
-        })
-    }
-
-    fn parse_curve_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'C');
-        self.lexer.parse_whitespace();
-        loop {
-            let control_point_1 = self.lexer.parse_coordinate_pair()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let control_point_2 = self.lexer.parse_coordinate_pair()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let point = self.lexer.parse_coordinate_pair()?;
-            self.instructions.push(PathInstruction::CurveTo {
-                absolute,
-                control_point_1,
-                control_point_2,
-                point,
-            });
-            self.lexer.parse_optional_comma_whitespace();
-            if !self.lexer.matches_coordinate() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_smooth_curve_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'S');
-        self.lexer.parse_whitespace();
-        loop {
-            let control_point_2 = self.lexer.parse_coordinate_pair()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let point = self.lexer.parse_coordinate_pair()?;
-            self.instructions.push(PathInstruction::SmoothCurveTo {
-                absolute,
-                control_point_2,
-                point,
-            });
-            self.lexer.parse_optional_comma_whitespace();
-            if !self.lexer.matches_coordinate() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_quadratic_bezier_curve_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'Q');
-        self.lexer.parse_whitespace();
-        loop {
-            let control_point = self.lexer.parse_coordinate_pair()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let point = self.lexer.parse_coordinate_pair()?;
-            self.instructions.push(PathInstruction::QuadraticBezierCurveTo {
-                absolute,
-                control_point,
-                point,
-            });
-            self.lexer.parse_optional_comma_whitespace();
-            if !self.lexer.matches_coordinate() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_smooth_quadratic_bezier_curve_to(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'T');
-        self.lexer.parse_whitespace();
-        loop {
-            let point = self.lexer.parse_coordinate_pair()?;
-            self.instructions
-                .push(PathInstruction::SmoothQuadraticBezierCurveTo { absolute, point });
-            self.lexer.parse_optional_comma_whitespace();
-            if !self.lexer.matches_coordinate() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_elliptical_arc(&mut self) -> Result<(), ()> {
-        let absolute = self.lexer.consume() == u16::from(b'A');
-        self.lexer.parse_whitespace();
-        loop {
-            let radius_x = self.lexer.parse_number()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let radius_y = self.lexer.parse_number()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let x_axis_rotation = self.lexer.parse_number()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let large_arc = self.parse_flag()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let sweep = self.parse_flag()?;
-            self.lexer.parse_optional_comma_whitespace();
-            let point = self.lexer.parse_coordinate_pair()?;
-            self.instructions.push(PathInstruction::EllipticalArc {
-                absolute,
-                radius: [radius_x, radius_y],
-                x_axis_rotation,
-                large_arc,
-                sweep,
-                point,
-            });
-            self.lexer.parse_optional_comma_whitespace();
-            if !self.lexer.matches_coordinate() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_coordinate_sequence(&mut self, mut visit: impl FnMut(&mut Self, f32)) -> Result<(), ()> {
-        let mut first = true;
-        loop {
-            let coordinate = match self.lexer.parse_number() {
-                Ok(coordinate) => coordinate,
-                Err(()) if first => return Err(()),
-                Err(()) => break,
-            };
-            first = false;
-            visit(self, coordinate);
-            self.lexer.parse_optional_comma_whitespace();
-            if !self.lexer.matches_comma_whitespace() && !self.lexer.matches_coordinate() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_coordinate_pair_sequence(&mut self, mut visit: impl FnMut(&mut Self, [f32; 2])) -> Result<(), ()> {
-        let mut first = true;
-        loop {
-            let pair = match self.lexer.parse_coordinate_pair() {
-                Ok(pair) => pair,
-                Err(()) if first => return Err(()),
-                Err(()) => break,
-            };
-            first = false;
-            visit(self, pair);
-            self.lexer.parse_optional_comma_whitespace();
-            if !self.lexer.matches_comma_whitespace() && !self.lexer.matches_coordinate() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn parse_flag(&mut self) -> Result<bool, ()> {
-        match self.lexer.current_ascii() {
-            Some(b'0') => {
-                self.lexer.consume();
-                Ok(false)
-            }
-            Some(b'1') => {
-                self.lexer.consume();
-                Ok(true)
-            }
-            _ => Err(()),
-        }
+fn parse_instructions(input: Input<'_>, allow_error_recovery: bool) -> Option<Vec<PathInstruction>> {
+    match input {
+        Input::Latin1(units) => path_data::parse::<_, true>(units, allow_error_recovery),
+        Input::Utf16(units) => path_data::parse::<_, true>(units, allow_error_recovery),
     }
 }
 
@@ -1317,7 +1016,7 @@ pub fn gfx_path_from_path_data(input: ak::Utf16StringUnits<'_>) -> Path {
         ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => Input::Latin1(units),
         ak::Utf16StringUnits::Utf16(units) => Input::Utf16(units),
     };
-    let instructions = Parser::new(input).parse(true).unwrap_or_default();
+    let instructions = parse_instructions(input, true).unwrap_or_default();
     ParsedPath { instructions }.to_gfx_path()
 }
 
@@ -1327,7 +1026,7 @@ pub extern "C" fn rust_parse_svg_path_data(input: FfiUtf16View<'_>) -> *mut Pars
     let Some(input) = svg_input(input) else {
         return std::ptr::null_mut();
     };
-    let Some(instructions) = Parser::new(input).parse(true) else {
+    let Some(instructions) = parse_instructions(input, true) else {
         return std::ptr::null_mut();
     };
     Box::into_raw(Box::new(ParsedPath { instructions }))
@@ -1363,7 +1062,7 @@ pub unsafe extern "C" fn rust_svg_path_serialize(
 
 #[cfg(test)]
 mod tests {
-    use super::{Input, ParsedPath, Parser, PathInstruction};
+    use super::{Input, ParsedPath, PathInstruction, parse_instructions};
 
     fn path_hash(input: &str) -> u64 {
         use std::hash::Hasher;
@@ -1386,7 +1085,7 @@ mod tests {
     }
 
     fn parse(input: &str, allow_error_recovery: bool) -> Option<Vec<PathInstruction>> {
-        Parser::new(Input::Latin1(input.as_bytes())).parse(allow_error_recovery)
+        parse_instructions(Input::Latin1(input.as_bytes()), allow_error_recovery)
     }
 
     #[test]
@@ -1434,7 +1133,7 @@ mod tests {
     #[test]
     fn parses_utf16_without_converting_the_input() {
         let input: Vec<u16> = "M.5-.25L1e2 2E-1".encode_utf16().collect();
-        let instructions = Parser::new(Input::Utf16(&input)).parse(false).unwrap();
+        let instructions = parse_instructions(Input::Utf16(&input), false).unwrap();
         assert_eq!(
             instructions[0],
             PathInstruction::MoveTo {
