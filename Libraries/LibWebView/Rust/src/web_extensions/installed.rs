@@ -468,6 +468,19 @@ impl InstalledExtensions {
         //     list that fails to be written still names the package that is in place. The new package replaces the
         //     installed one in one step, so a package is at its path wherever the browser stops.
         let change = |entries: &mut Vec<InstalledExtension>| {
+            // NB: Another prompt may have installed the extension since this one was made, so what the user accepted
+            //     must still be what is installed: nothing for an install, and the version it showed for an update.
+            let installed_version = entries
+                .iter()
+                .find(|entry| entry.id == prompt.id && !entry.removed)
+                .map(|entry| &entry.version);
+            if installed_version != prompt.installed_version.as_ref() {
+                return Err(format!(
+                    "{} was installed or updated meanwhile, so it was not changed. Install it again to see what it \
+                     asks for now",
+                    prompt.name
+                ));
+            }
             let entry = match entries.iter_mut().find(|entry| entry.id == prompt.id) {
                 Some(entry) => entry,
                 None => {
@@ -601,6 +614,13 @@ pub(crate) mod tests {
 
     fn manifest_of(text: &str) -> Manifest {
         Manifest::from_json(serde_json::from_str::<Value>(text).unwrap().as_object().unwrap()).unwrap()
+    }
+
+    fn update_prompt(id: &str, version: &str, installed_version: &str) -> InstallPrompt {
+        InstallPrompt {
+            installed_version: Some(installed_version.to_owned()),
+            ..prompt(id, version)
+        }
     }
 
     fn prompt(id: &str, version: &str) -> InstallPrompt {
@@ -759,7 +779,9 @@ pub(crate) mod tests {
         installed.set_enabled("t@example.com", false).unwrap();
 
         let staged = installed.stage_package(b"version 2").unwrap();
-        let (updated, updated_path) = installed.install(&staged, &prompt("t@example.com", "2"), 20).unwrap();
+        let (updated, updated_path) = installed
+            .install(&staged, &update_prompt("t@example.com", "2", "1"), 20)
+            .unwrap();
         assert_eq!(updated.uuid, entry.uuid);
         assert_eq!(updated_path, path);
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
@@ -795,7 +817,7 @@ pub(crate) mod tests {
         let staged = installed.stage_package(b"version 2").unwrap();
         let fresh_staged = installed.stage_package(b"fresh").unwrap();
         installed.fail_list_writes = true;
-        let update = installed.install(&staged, &prompt("t@example.com", "2"), 2);
+        let update = installed.install(&staged, &update_prompt("t@example.com", "2", "1"), 2);
         let fresh = installed.install(&fresh_staged, &prompt("fresh@example.com", "1"), 2);
         installed.fail_list_writes = false;
         assert!(update.unwrap_err().starts_with("Could not write"));
@@ -832,9 +854,37 @@ pub(crate) mod tests {
         assert!(!aside.exists());
 
         let staged = reopened.stage_package(b"version 2").unwrap();
-        reopened.install(&staged, &prompt("t@example.com", "2"), 2).unwrap();
+        reopened
+            .install(&staged, &update_prompt("t@example.com", "2", "1"), 2)
+            .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
         assert!(!aside.exists());
+    }
+
+    #[test]
+    fn an_answer_installs_only_what_its_prompt_showed() {
+        let profile = TemporaryDirectory::new("profile");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let first = installed.stage_package(b"version 1").unwrap();
+        let second = installed.stage_package(b"version 2").unwrap();
+        // Both prompts say "Add", and the second is accepted first.
+        let (_, path) = installed.install(&second, &prompt("t@example.com", "2"), 1).unwrap();
+        let error = installed.install(&first, &prompt("t@example.com", "1"), 2).unwrap_err();
+        assert!(error.contains("meanwhile"), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
+        assert_eq!(installed.entries()[0].version, "2");
+
+        // An update that showed another installed version than the one there now is refused too.
+        let third = installed.stage_package(b"version 3").unwrap();
+        assert!(
+            installed
+                .install(&third, &update_prompt("t@example.com", "3", "1"), 3)
+                .is_err()
+        );
+        installed
+            .install(&third, &update_prompt("t@example.com", "3", "2"), 3)
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 3");
     }
 
     #[test]
