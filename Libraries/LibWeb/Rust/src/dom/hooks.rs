@@ -51,8 +51,8 @@ use crate::html::image::ImageCore;
 use crate::html::key_input::{
     BeforeInputEventDescription, ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputData,
     InputEventSequence, InputEventSequenceOutcome, InputEventsTargetEdit, InputEventsTargetKind,
-    InputEventsTargetMovement, InputType, KeyEventDescription, KeyEventOutcome, KeyInputState, KeyboardActivationStep,
-    SelectedContentsCopy, TargetRange,
+    InputEventsTargetMovement, InputType, KeyEventDescription, KeyEventOutcome, KeyInputState, KeyScroll,
+    KeyboardActivationStep, SelectedContentsCopy, TargetRange,
 };
 use crate::html::media_data::MediaBufferedAhead;
 use crate::html::text_control::SelectionSource;
@@ -535,7 +535,6 @@ pub struct KeyInputHooks {
         handler: EventHandlerRef,
         step: EventHandlerStep,
         document: RawNullableNodeRef,
-        key: u32,
         modifiers: u32,
     ) -> EventResult,
     /// See [`content_navigable_event_handler`].
@@ -553,6 +552,9 @@ pub struct KeyInputHooks {
     pub fire_a_trusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef, modifiers: u32),
     /// See [`show_the_picker_if_applicable`].
     pub show_the_picker_if_applicable: unsafe extern "C" fn(input: RawNodeRef),
+    /// See [`scroll_for_key`].
+    pub scroll_for_key:
+        unsafe extern "C" fn(handler: EventHandlerRef, document: RawNodeRef, key: u32, scroll: KeyScroll),
     /// See [`script_may_access_clipboard`].
     pub script_may_access_clipboard: unsafe extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`fire_clipboard_event`].
@@ -5735,11 +5737,10 @@ pub(crate) fn event_handler_step(
     handler: EventHandlerRef,
     step: EventHandlerStep,
     document: Option<NodeRef>,
-    key: u32,
     modifiers: u32,
 ) -> EventResult {
     // SAFETY: The callback is called on the main thread with a live event handler and document.
-    unsafe { (hooks(main_thread).key_input.event_handler_step)(handler, step, document.into(), key, modifiers) }
+    unsafe { (hooks(main_thread).key_input.event_handler_step)(handler, step, document.into(), modifiers) }
 }
 
 /// Answers whether `container`, a navigable container, has a content navigable, and gives the event handler of that
@@ -5788,6 +5789,19 @@ pub(crate) fn fire_a_trusted_synthetic_click_event(main_thread: &mut MainThread<
 pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).key_input.show_the_picker_if_applicable)(input) }
+}
+
+/// Scrolls `document`, the active document of the navigable of the event handler `handler`, as the key does, which
+/// keeps the gesture of each box it scrolls in progress until it is released.
+pub(crate) fn scroll_for_key(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    document: NodeRef,
+    key: u32,
+    scroll: KeyScroll,
+) {
+    // SAFETY: The callback is called on the main thread with a live event handler and document.
+    unsafe { (hooks(main_thread).key_input.scroll_for_key)(handler, document, key, scroll) }
 }
 
 /// Whether script may write to the clipboard of `document`, which it may do while its window has transient activation.

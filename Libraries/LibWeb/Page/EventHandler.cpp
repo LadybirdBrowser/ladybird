@@ -2100,7 +2100,12 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
 }
 
 // The default action of a key that scrolls, where nothing else takes the key.
-EventResult EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key, u32 modifiers)
+void EventHandler::scroll_for_key(EventHandler* handler, DOM::Node* document_node, u32 key_code, DOM::RustFFI::KeyScroll scroll)
+{
+    handler->scroll_for_key(as<DOM::Document>(*document_node), static_cast<UIEvents::KeyCode>(key_code), scroll);
+}
+
+void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key, DOM::RustFFI::KeyScroll scroll)
 {
     auto page_scroll_distance = page_scroll_distance_for_key_input();
 
@@ -2194,55 +2199,23 @@ EventResult EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyC
             return;
         m_navigable->scroll_viewport_by_delta({ 0, CSSPixels::max() }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Absolute);
     };
-    auto const modifiers_without_keypad = modifiers & ~UIEvents::Mod_Keypad;
-    switch (key) {
-    case UIEvents::KeyCode::Key_Up:
-    case UIEvents::KeyCode::Key_Down:
-        if (modifiers_without_keypad && modifiers_without_keypad != UIEvents::KeyModifier::Mod_PlatformCtrl)
-            break;
-        if (modifiers_without_keypad) {
-            if (key == UIEvents::KeyCode::Key_Up) {
-                scroll_to_the_beginning_for_key_input();
-            } else {
-                scroll_to_the_end_for_key_input();
-            }
-        } else {
-            scroll_by_for_key_input(0, key == UIEvents::KeyCode::Key_Up ? -arrow_key_scroll_distance : arrow_key_scroll_distance, Compositing::SnapSelectionStrategy::Type::Direction);
-        }
-        return EventResult::Handled;
-    case UIEvents::KeyCode::Key_Left:
-    case UIEvents::KeyCode::Key_Right:
-        if (modifiers_without_keypad)
-            break;
-        scroll_by_for_key_input(key == UIEvents::KeyCode::Key_Left ? -arrow_key_scroll_distance : arrow_key_scroll_distance, 0, Compositing::SnapSelectionStrategy::Type::Direction);
-        return EventResult::Handled;
-    case UIEvents::KeyCode::Key_PageUp:
-    case UIEvents::KeyCode::Key_PageDown:
-        if (modifiers_without_keypad != UIEvents::KeyModifier::Mod_None)
-            break;
-        scroll_by_for_key_input(0, key == UIEvents::KeyCode::Key_PageUp ? -page_scroll_distance : page_scroll_distance, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
-        return EventResult::Handled;
-    case UIEvents::KeyCode::Key_Space: {
-        if ((modifiers_without_keypad & ~UIEvents::KeyModifier::Mod_Shift) != UIEvents::KeyModifier::Mod_None)
-            break;
-        // NB: Keyboard activation is handled after dispatching the key events.
-        if (focused_area_activates_on_space(document.focused_area().ptr()))
-            break;
-        bool scroll_backward = (modifiers_without_keypad & UIEvents::KeyModifier::Mod_Shift) != UIEvents::KeyModifier::Mod_None;
-        scroll_by_for_key_input(0, scroll_backward ? -page_scroll_distance : page_scroll_distance, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
-        return EventResult::Handled;
+    using KeyScroll = DOM::RustFFI::KeyScroll;
+    switch (scroll) {
+    case KeyScroll::Up:
+    case KeyScroll::Down:
+        return scroll_by_for_key_input(0, scroll == KeyScroll::Up ? -arrow_key_scroll_distance : arrow_key_scroll_distance, Compositing::SnapSelectionStrategy::Type::Direction);
+    case KeyScroll::Left:
+    case KeyScroll::Right:
+        return scroll_by_for_key_input(scroll == KeyScroll::Left ? -arrow_key_scroll_distance : arrow_key_scroll_distance, 0, Compositing::SnapSelectionStrategy::Type::Direction);
+    case KeyScroll::PageUp:
+    case KeyScroll::PageDown:
+        return scroll_by_for_key_input(0, scroll == KeyScroll::PageUp ? -page_scroll_distance : page_scroll_distance, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
+    case KeyScroll::ToTheBeginning:
+        return scroll_to_the_beginning_for_key_input();
+    case KeyScroll::ToTheEnd:
+        return scroll_to_the_end_for_key_input();
     }
-    case UIEvents::KeyCode::Key_Home:
-        scroll_to_the_beginning_for_key_input();
-        return EventResult::Handled;
-    case UIEvents::KeyCode::Key_End:
-        scroll_to_the_end_for_key_input();
-        return EventResult::Handled;
-    default:
-        break;
-    }
-
-    return EventResult::Accepted;
+    VERIFY_NOT_REACHED();
 }
 
 EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key)
@@ -2677,7 +2650,7 @@ EventResult EventHandler::perform_paste_action(NonnullRefPtr<HTML::DragDataStore
         }
 
         if (html.has_value() || !plain_text.is_empty())
-            result = insert_pasted_content(plain_text, html.map([](auto const& html) -> Utf16View { return html; }));
+            result = insert_pasted_content(plain_text, html);
     }
 
     // The trigger starting a paste can finish before the paste action does — so any input-method state pushed to the UI
@@ -2689,26 +2662,12 @@ EventResult EventHandler::perform_paste_action(NonnullRefPtr<HTML::DragDataStore
     return result;
 }
 
-EventResult EventHandler::insert_pasted_content(Utf16View plain_text, Optional<Utf16View> html)
+EventResult EventHandler::insert_pasted_content(Utf16View plain_text, Optional<Utf16String> const& html)
 {
-    auto active_document = m_navigable->active_document();
-    if (!active_document)
-        return EventResult::Dropped;
-    if (!active_document->is_fully_active())
-        return EventResult::Dropped;
-
-    auto* target = active_document->active_input_events_target();
-    if (!target)
-        return EventResult::Dropped;
-
     // Clipboard text can contain CRLF or lone CR line breaks (e.g. from the system clipboard); normalize them to
     // newlines like other browsers, so that no raw carriage returns end up in the document.
     auto normalized_text = Infra::normalize_newlines(plain_text);
-
-    FIRE(dispatch_beforeinput_event(DOM::RustFFI::InputType::InsertFromPaste, &normalized_text));
-    target->handle_insert_from_clipboard(UIEvents::InputTypes::insertFromPaste, normalized_text, html);
-
-    return EventResult::Handled;
+    return insert_text(DOM::RustFFI::InputType::InsertFromPaste, normalized_text, html.has_value() ? &*html : nullptr);
 }
 
 // https://w3c.github.io/input-events/#interface-InputEvent-Attributes
@@ -2716,19 +2675,24 @@ EventResult EventHandler::insert_pasted_content(Utf16View plain_text, Optional<U
 // suggestions or similar
 EventResult EventHandler::insert_replacement_text(Utf16String const& text)
 {
-    auto active_document = m_navigable->active_document();
-    if (!active_document || !active_document->is_fully_active())
-        return EventResult::Dropped;
-
-    auto* target = active_document->active_input_events_target();
-    if (!target)
-        return EventResult::Dropped;
-
     // FIXME: For an editing host, data should be null and dataTransfer should hold the text, but InputEvent has no
     //        dataTransfer yet.
-    FIRE(dispatch_beforeinput_event(DOM::RustFFI::InputType::InsertReplacementText, &text));
-    target->handle_insert(UIEvents::InputTypes::insertReplacementText, text);
-    return EventResult::Handled;
+    return insert_text(DOM::RustFFI::InputType::InsertReplacementText, text, nullptr);
+}
+
+EventResult EventHandler::insert_text(DOM::RustFFI::InputType input_type, Utf16String const& text, Utf16String const* html)
+{
+    DOM::RustFFI::KeyInputState state;
+    fill_key_input_state(state);
+    // NB: The strings outlive the call, which keeps their references.
+    DOM::RustFFI::InputData data {
+        .string = text.raw_identity(),
+        .code_point = 0,
+        .has_code_point = false,
+        .html = html ? html->raw_identity() : 0,
+        .has_html = html != nullptr,
+    };
+    return from_rust(DOM::RustFFI::rust_html_insert_text(this, &state, input_type, &data));
 }
 
 void EventHandler::handle_gamepad_connected(Gamepad::GamepadDescription const& description)
@@ -2907,19 +2871,6 @@ bool EventHandler::fire_beforeinput_event(DOM::Node* target, DOM::RustFFI::Befor
     return not_cancelled;
 }
 
-EventResult EventHandler::dispatch_beforeinput_event(DOM::RustFFI::InputType input_type, Utf16String const* data)
-{
-    DOM::RustFFI::KeyInputState state;
-    fill_key_input_state(state);
-    // NB: The string outlives the call, which keeps its reference.
-    DOM::RustFFI::InputData input_data {
-        .string = data ? data->raw_identity() : 0,
-        .code_point = 0,
-        .has_code_point = false,
-    };
-    return from_rust(DOM::RustFFI::rust_html_fire_beforeinput_event(this, &state, input_type, &input_data));
-}
-
 static InputEventsTarget& input_events_target_of(DOM::Node& node, DOM::RustFFI::InputEventsTargetKind kind)
 {
     if (kind == DOM::RustFFI::InputEventsTargetKind::EditingHost)
@@ -2966,6 +2917,13 @@ bool EventHandler::input_events_target_edit(DOM::Node* node, DOM::RustFFI::Input
     case Edit::Delete:
         target.handle_delete(input_type_string);
         return true;
+    case Edit::InsertFromClipboard: {
+        Optional<Utf16String> html;
+        if (data->has_html)
+            html = Utf16String::from_raw(data->html);
+        target.handle_insert_from_clipboard(input_type_string, input_data_string(*data).value_or({}), html.map([](auto const& html) -> Utf16View { return html; }));
+        return true;
+    }
     case Edit::DeletionTargetRange: {
         auto deletion_range = target.deletion_target_range(input_type_string);
         if (!deletion_range)
@@ -3031,7 +2989,7 @@ void EventHandler::input_events_target_move(DOM::Node* node, DOM::RustFFI::Input
     VERIFY_NOT_REACHED();
 }
 
-DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DOM::RustFFI::EventHandlerStep step, DOM::Node* document, u32 key, u32 modifiers)
+DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DOM::RustFFI::EventHandlerStep step, DOM::Node* document, u32 modifiers)
 {
     using Step = DOM::RustFFI::EventHandlerStep;
     switch (step) {
@@ -3046,8 +3004,6 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DO
     case Step::StopMiddleButtonScroll:
         handler->stop_middle_button_scroll();
         return DOM::RustFFI::EventResult::Handled;
-    case Step::ScrollForKey:
-        return to_rust(handler->scroll_for_key(as<DOM::Document>(*document), static_cast<UIEvents::KeyCode>(key), modifiers));
     case Step::SelectAll:
         handler->m_navigable->select_all();
         return DOM::RustFFI::EventResult::Handled;

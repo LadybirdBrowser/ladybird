@@ -38,7 +38,7 @@ use crate::html::close_watcher::process_close_watchers;
 use crate::html::date_time_fields::{self, DateTimeFieldKey};
 use crate::html::directionality::directionality;
 use crate::html::focus::{
-    FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, SequentialFocusDirection,
+    FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, SequentialFocusDirection, focused_area,
     keyboard_activation_target, navigate_focus_sequentially, radio_button_group_neighbor, run_focusing_steps,
 };
 use crate::html::input_interaction::{step_for_range_key, step_for_user_interaction};
@@ -259,6 +259,10 @@ pub struct InputData {
     string: usize,
     code_point: u32,
     has_code_point: bool,
+    /// The raw word of the HTML that comes with pasted text, which the caller keeps alive across the hook, where
+    /// `has_html`.
+    html: usize,
+    has_html: bool,
 }
 
 impl InputData {
@@ -267,6 +271,8 @@ impl InputData {
             string: 0,
             code_point,
             has_code_point: true,
+            html: 0,
+            has_html: false,
         }
     }
 
@@ -275,6 +281,8 @@ impl InputData {
             string: string.raw_identity(),
             code_point: 0,
             has_code_point: false,
+            html: 0,
+            has_html: false,
         }
     }
 
@@ -283,6 +291,8 @@ impl InputData {
             string: 0,
             code_point: 0,
             has_code_point: false,
+            html: 0,
+            has_html: false,
         }
     }
 }
@@ -368,6 +378,8 @@ pub enum InputEventsTargetEdit {
     ReturnKey,
     /// Runs handle_delete().
     Delete,
+    /// Runs handle_insert_from_clipboard() with the data as plain text, and its HTML, if any.
+    InsertFromClipboard,
     /// Answers whether the target has a deletion target range for the input type, and gives it.
     DeletionTargetRange,
     /// Gives the target's mouse selection scope as the start of the range, if it has one.
@@ -411,9 +423,6 @@ pub enum EventHandlerStep {
     IsMiddleButtonScrolling,
     /// Stops the middle button scroll in progress.
     StopMiddleButtonScroll,
-    /// Scrolls for the key with the modifiers, as its default action does where nothing else takes it, in the
-    /// document, and answers Handled where the key scrolls, or Accepted.
-    ScrollForKey,
     /// Selects everything in the navigable, and answers Handled.
     SelectAll,
     /// Runs the paste action for all MIME types, as the user does, and answers as it does.
@@ -586,15 +595,14 @@ fn event_handler_step(
     handler: EventHandlerRef,
     step: EventHandlerStep,
     document: Option<NodeRef>,
-    key: u32,
     modifiers: u32,
 ) -> EventResult {
-    hooks::event_handler_step(main_thread, handler, step, document, key, modifiers)
+    hooks::event_handler_step(main_thread, handler, step, document, modifiers)
 }
 
 /// Takes a step of the event handler that answers a question, which it does with Handled for yes.
 fn event_handler_answers(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, step: EventHandlerStep) -> bool {
-    hooks::event_handler_step(main_thread, handler, step, None, 0, 0) == EventResult::Handled
+    hooks::event_handler_step(main_thread, handler, step, None, 0) == EventResult::Handled
 }
 
 impl InputEventsTarget {
@@ -677,6 +685,101 @@ impl InputEventsTarget {
     fn is_text_control(self) -> bool {
         self.kind == InputEventsTargetKind::TextControl
     }
+}
+
+/// How a key scrolls the document, as its default action does where nothing else takes it.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeyScroll {
+    /// By the distance of an arrow key, up.
+    Up,
+    /// By the distance of an arrow key, down.
+    Down,
+    /// By the distance of an arrow key, left.
+    Left,
+    /// By the distance of an arrow key, right.
+    Right,
+    /// By the distance of a page, up.
+    PageUp,
+    /// By the distance of a page, down.
+    PageDown,
+    /// To the beginning.
+    ToTheBeginning,
+    /// To the end.
+    ToTheEnd,
+}
+
+fn focused_area_activates_on_space(focused_area: Option<NodeRef>) -> bool {
+    focused_area.is_some_and(|focused_area| {
+        let class_id = focused_area.class_id();
+        class_id.is_a(NodeClassId::HTMLButtonElement)
+            || class_id.is_a(NodeClassId::HTMLInputElement)
+            || class_id.is_a(NodeClassId::HTMLSelectElement)
+            || class_id.is_a(NodeClassId::HTMLSummaryElement)
+    })
+}
+
+/// How the key with the modifiers scrolls a document whose focused area is `focused_area`, if it does.
+fn key_scroll(key: u32, modifiers: u32, focused_area: Option<NodeRef>) -> Option<KeyScroll> {
+    let modifiers_without_keypad = modifiers & !MOD_KEYPAD;
+    if is_key(key, KeyCode::Key_Up) || is_key(key, KeyCode::Key_Down) {
+        if modifiers_without_keypad != 0 && modifiers_without_keypad != MOD_PLATFORM_CTRL {
+            return None;
+        }
+        if modifiers_without_keypad != 0 {
+            return Some(if is_key(key, KeyCode::Key_Up) {
+                KeyScroll::ToTheBeginning
+            } else {
+                KeyScroll::ToTheEnd
+            });
+        }
+        return Some(if is_key(key, KeyCode::Key_Up) {
+            KeyScroll::Up
+        } else {
+            KeyScroll::Down
+        });
+    }
+    if is_key(key, KeyCode::Key_Left) || is_key(key, KeyCode::Key_Right) {
+        if modifiers_without_keypad != 0 {
+            return None;
+        }
+        return Some(if is_key(key, KeyCode::Key_Left) {
+            KeyScroll::Left
+        } else {
+            KeyScroll::Right
+        });
+    }
+    if is_key(key, KeyCode::Key_PageUp) || is_key(key, KeyCode::Key_PageDown) {
+        if modifiers_without_keypad != 0 {
+            return None;
+        }
+        return Some(if is_key(key, KeyCode::Key_PageUp) {
+            KeyScroll::PageUp
+        } else {
+            KeyScroll::PageDown
+        });
+    }
+    if is_key(key, KeyCode::Key_Space) {
+        if modifiers_without_keypad & !MOD_SHIFT != 0 {
+            return None;
+        }
+        // NB: Keyboard activation is handled after dispatching the key events.
+        if focused_area_activates_on_space(focused_area) {
+            return None;
+        }
+        return Some(if modifiers_without_keypad & MOD_SHIFT != 0 {
+            KeyScroll::PageUp
+        } else {
+            KeyScroll::PageDown
+        });
+    }
+    if is_key(key, KeyCode::Key_Home) {
+        return Some(KeyScroll::ToTheBeginning);
+    }
+    if is_key(key, KeyCode::Key_End) {
+        return Some(KeyScroll::ToTheEnd);
+    }
+    None
 }
 
 /// What triggers a clipboard action, laid out as C++'s EventHandler::ClipboardActionTrigger.
@@ -1266,6 +1369,27 @@ impl KeyInput<'_, '_> {
         }
     }
 
+    /// Inserts the text of the data, which the user pastes or which replaces what is selected, with the input type
+    /// InsertFromPaste or InsertReplacementText, into the InputEventsTarget of the active document, after a
+    /// beforeinput event.
+    fn insert_text(&mut self, input_type: InputType, data: InputData) -> EventResult {
+        if self.state.active_document().is_none() || !self.state.fully_active {
+            return EventResult::Dropped;
+        }
+        let Some(target) = self.state.input_events_target(self.main_thread) else {
+            return EventResult::Dropped;
+        };
+
+        fire!(self.fire_beforeinput_event(self.handler, input_type, data, None));
+        let edit = if input_type == InputType::InsertFromPaste {
+            InputEventsTargetEdit::InsertFromClipboard
+        } else {
+            InputEventsTargetEdit::Insert
+        };
+        target.edit(self.main_thread, edit, input_type, data, 0);
+        EventResult::Handled
+    }
+
     // https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
     fn fire_clipboard_event(&mut self, document: NodeRef, action: ClipboardAction, may_access_clipboard: bool) -> bool {
         let Some(target) = clipboard_event_target(self.main_thread, document, self.state.focused_area()) else {
@@ -1452,7 +1576,6 @@ impl KeyInput<'_, '_> {
                     self.handler,
                     EventHandlerStep::ShowKeyboardContextMenu,
                     Some(document_before_keydown),
-                    0,
                     input.modifiers,
                 );
             }
@@ -1563,7 +1686,6 @@ impl KeyInput<'_, '_> {
                     self.handler,
                     EventHandlerStep::RequestFullyExitFullscreen,
                     None,
-                    0,
                     0,
                 );
                 // 2. Return.
@@ -1768,7 +1890,6 @@ impl KeyInput<'_, '_> {
                     EventHandlerStep::StopMiddleButtonScroll,
                     None,
                     0,
-                    0,
                 );
                 return EventResult::Handled;
             }
@@ -1803,7 +1924,6 @@ impl KeyInput<'_, '_> {
                 EventHandlerStep::DismissTextFragmentIndication,
                 Some(document),
                 0,
-                0,
             ) == EventResult::Handled
             {
                 return EventResult::Handled;
@@ -1833,7 +1953,7 @@ impl KeyInput<'_, '_> {
                 _ => None,
             };
             if let Some(step) = step {
-                return event_handler_step(self.main_thread, self.handler, step, None, 0, 0);
+                return event_handler_step(self.main_thread, self.handler, step, None, 0);
             }
             if is_key(key, KeyCode::Key_Z) {
                 perform_history_action(self.main_thread, document, HistoryAction::Undo);
@@ -1854,7 +1974,6 @@ impl KeyInput<'_, '_> {
                     self.handler,
                     EventHandlerStep::PastePlainText,
                     None,
-                    0,
                     0,
                 );
             }
@@ -2086,14 +2205,17 @@ impl KeyInput<'_, '_> {
     }
 
     fn scroll_for_key(&mut self, document: NodeRef, key: u32, modifiers: u32) -> EventResult {
-        event_handler_step(
-            self.main_thread,
-            self.handler,
-            EventHandlerStep::ScrollForKey,
-            Some(document),
-            key,
-            modifiers,
-        )
+        // NB: Only Space asks for the focused area of the document, which script may have made inactive by now.
+        let focused_area = if !is_key(key, KeyCode::Key_Space) || self.state.active_document() == Some(document) {
+            self.state.focused_area()
+        } else {
+            focused_area(self.main_thread, document)
+        };
+        let Some(scroll) = key_scroll(key, modifiers, focused_area) else {
+            return EventResult::Accepted;
+        };
+        hooks::scroll_for_key(self.main_thread, self.handler, document, key, scroll);
+        EventResult::Handled
     }
 
     fn handle_range_key(&mut self, input: NodeRef, key: u32, modifiers: u32) -> bool {
@@ -2254,14 +2376,15 @@ pub unsafe extern "C" fn rust_html_handle_text_editing_command(
     key_input.handle_text_editing_command(*command)
 }
 
-/// Fires beforeinput for the input type and data in the navigable of `handler`, for C++, which then edits.
+/// Inserts the text of `data` with the input type, InsertFromPaste or InsertReplacementText, in the navigable of
+/// `handler`, which sees `state`, for C++.
 ///
 /// # Safety
 ///
-/// The handler must be live, the data must name a live string or none, and the call must be made on the main thread.
-/// Runs script.
+/// The handler must be live, the data must name live strings, and the call must be made on the main thread. Runs
+/// script.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_fire_beforeinput_event(
+pub unsafe extern "C" fn rust_html_insert_text(
     handler: EventHandlerRef,
     state: &KeyInputState,
     input_type: InputType,
@@ -2274,7 +2397,7 @@ pub unsafe extern "C" fn rust_html_fire_beforeinput_event(
         handler,
         state: *state,
     };
-    key_input.fire_beforeinput_event(handler, input_type, *data, None)
+    key_input.insert_text(input_type, *data)
 }
 
 /// Performs the clipboard action, copy or cut, for the event handler `handler`, which sees `state`, as the trigger
