@@ -109,3 +109,66 @@ pub unsafe extern "C" fn rust_layout_row_describe(
     // SAFETY: Guaranteed by the caller.
     unsafe { append(sink, description.as_ptr(), description.len()) };
 }
+
+/// What names the scroll node of a box across layouts: the unique ID of the element or document it stands for, or of
+/// the element that generates its pseudo-element, the kind of scroll node as Web::AsyncScrollNodeKind numbers it, and
+/// the pseudo-element as CSS::PseudoElement numbers it, or 0.
+#[repr(C)]
+pub struct FfiAsyncScrollNodeStableId {
+    pub node_id: i64,
+    pub kind: u8,
+    pub pseudo_element_type: u8,
+}
+
+/// Writes what names the scroll node of the box of the row `id` of the layout of `document` to `out`, and answers
+/// whether it has one: a box of no element, document or generating element has none. Runs no script.
+///
+/// # Safety
+///
+/// `host` must be the host of the live document `document`, the row must be one a layout node the caller holds stands
+/// for, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_layout_row_async_scroll_node_stable_id(
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    id: NodeSlotId,
+    out: &mut FfiAsyncScrollNodeStableId,
+) -> bool {
+    use libcompositing_rust::scrolling::AsyncScrollNodeKind;
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let rows = host.fresh_rows(read);
+    let Some(row) = rows.node(id) else {
+        return false;
+    };
+    let generated_for = row.generated_for;
+    let (node, kind) = if row.kind == NodeKind::Viewport {
+        (document, AsyncScrollNodeKind::Viewport)
+    } else if generated_for != 0 {
+        // A stale row's StyleNodeID is gone once its generator disconnects, so it names nothing.
+        let generator = row
+            .style_node
+            .and_then(|style_node| hooks::node_for_style_node(&mut main_thread, document, style_node.raw()))
+            .filter(|generator| generator.is_element());
+        let Some(generator) = generator else {
+            return false;
+        };
+        (generator, AsyncScrollNodeKind::PseudoElement)
+    } else {
+        let element = dom_node_of_row(&mut main_thread, document, &rows, id)
+            .filter(|node| node.node_type() == NodeType::ELEMENT_NODE);
+        let Some(element) = element else {
+            return false;
+        };
+        (element, AsyncScrollNodeKind::Element)
+    };
+    *out = FfiAsyncScrollNodeStableId {
+        node_id: super::node_directory::unique_id(&mut main_thread, node),
+        kind: kind as u8,
+        pseudo_element_type: generated_for.saturating_sub(1),
+    };
+    true
+}

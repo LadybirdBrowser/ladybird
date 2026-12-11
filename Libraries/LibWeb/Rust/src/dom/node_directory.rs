@@ -79,7 +79,7 @@ fn unique_id_of_slot(directory: &Directory, index: u32) -> i64 {
 }
 
 /// The unique ID of `node`, which takes a slot of the directory the first time it is asked for.
-fn unique_id(main_thread: &mut MainThread<'_>, node: NodeRef) -> i64 {
+pub(crate) fn unique_id(main_thread: &mut MainThread<'_>, node: NodeRef) -> i64 {
     let directory = directory(main_thread);
     let node_slot = node.node_directory_slot();
     if node_slot.get() != 0 {

@@ -20,19 +20,6 @@
 
 namespace Web::Painting {
 
-static Web::AsyncScrollNodeKind async_scroll_node_kind_for(Compositing::CompositorScrollNodeKind kind)
-{
-    switch (kind) {
-    case Compositing::CompositorScrollNodeKind::Viewport:
-        return Web::AsyncScrollNodeKind::Viewport;
-    case Compositing::CompositorScrollNodeKind::Element:
-        return Web::AsyncScrollNodeKind::Element;
-    case Compositing::CompositorScrollNodeKind::PseudoElement:
-        return Web::AsyncScrollNodeKind::PseudoElement;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 CSSPixelPoint scroll_offset(Layout::Node const& node)
 {
     if (!has_committed_box(node))
@@ -117,47 +104,15 @@ ScrollHandled set_scroll_offset(Layout::Node& node, CSSPixelPoint offset, Compos
     return navigable->store_scroll_offset(*stable_node_id, offset, compositor_scroll_request) ? ScrollHandled::Yes : ScrollHandled::No;
 }
 
-static Optional<Compositing::CompositorScrollNodeKind> scroll_node_kind_for(Layout::Node const& node)
-{
-    if (node.is_viewport())
-        return Compositing::CompositorScrollNodeKind::Viewport;
-    if (node.generated_for_pseudo_element().has_value()) {
-        if (!node.pseudo_element_generator())
-            return {};
-        return Compositing::CompositorScrollNodeKind::PseudoElement;
-    }
-    if (node.dom_node() && is<DOM::Element>(*node.dom_node()))
-        return Compositing::CompositorScrollNodeKind::Element;
-    return {};
-}
-
-static UniqueNodeID scrollable_node_id_for(Layout::Node const& node)
-{
-    if (node.is_viewport())
-        return node.document().unique_id();
-    if (node.generated_for_pseudo_element().has_value())
-        return node.pseudo_element_generator()->unique_id();
-    return node.dom_node()->unique_id();
-}
-
-static u8 pseudo_element_type_for(Layout::Node const& node)
-{
-    auto pseudo_element = node.generated_for_pseudo_element();
-    if (!pseudo_element.has_value())
-        return 0;
-    return static_cast<u8>(to_underlying(*pseudo_element));
-}
-
 Optional<Web::AsyncScrollNodeStableID> async_scroll_node_stable_id(Layout::Node const& node)
 {
-    auto scroll_node_kind = scroll_node_kind_for(node);
-    if (!scroll_node_kind.has_value())
+    DOM::RustFFI::FfiAsyncScrollNodeStableId id {};
+    if (!DOM::RustFFI::rust_layout_row_async_scroll_node_stable_id(&node.document(), node.document_host(), &node.held_read(), Layout::Node::slot_id(&node), &id))
         return {};
-
     return Web::AsyncScrollNodeStableID {
-        .node_id = scrollable_node_id_for(node),
-        .kind = async_scroll_node_kind_for(*scroll_node_kind),
-        .pseudo_element_type = pseudo_element_type_for(node),
+        .node_id = UniqueNodeID { id.node_id },
+        .kind = static_cast<Web::AsyncScrollNodeKind>(id.kind),
+        .pseudo_element_type = id.pseudo_element_type,
     };
 }
 
