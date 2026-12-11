@@ -113,6 +113,24 @@ pub struct RendererImage {
 }
 
 impl RendererImage {
+    #[cfg(windows)]
+    pub fn from_swap_chain_buffer(buffer: windows::Win32::Graphics::Direct3D12::ID3D12Resource) -> Self {
+        use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
+        use windows::core::Interface;
+
+        unsafe extern "C" fn release(resource: *mut c_void) {
+            // SAFETY: The buffer handed over its reference with into_raw.
+            drop(unsafe { ID3D12Resource::from_raw(resource) });
+        }
+
+        let resource = buffer.into_raw();
+        Self {
+            image: resource as u64,
+            owner: NonNull::new(resource).expect("a buffer owns a resource"),
+            release,
+        }
+    }
+
     /// # Safety
     ///
     /// The image must be null, or live and handed over with the function that releases it.

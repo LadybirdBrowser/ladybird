@@ -196,6 +196,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
                 warnln("Compositor: The wgpu device cannot make images to share, so frames are presented from shared memory");
         }
 #    endif
+#    ifdef USE_DIRECTX
+        Compositor::RustFFI::FfiRendererDirect3DDevice renderer_direct3d_device {};
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_direct3d_device(renderer_gpu_device, &renderer_direct3d_device)) {
+            Compositor::make_shared_gpu_backing_stores_on_renderer_device(renderer_direct3d_device);
+            warnln("Compositor: Frames are presented from GPU memory of the wgpu device");
+        }
+#    endif
 #    ifdef AK_OS_MACOS
         Compositor::RustFFI::FfiRendererMetalDevice renderer_metal_device {};
         if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_metal_device(renderer_gpu_device, &renderer_metal_device)) {

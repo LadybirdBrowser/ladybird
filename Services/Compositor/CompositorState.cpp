@@ -126,8 +126,10 @@ CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_co
     , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), m_client_work_queue_wake->to_ffi_with_one_reference(), scrollbars_always_shown, m_skia_backend_context != nullptr || makes_shared_gpu_backing_stores_on_renderer_device(), renderer_gpu_device))
 {
 #ifdef USE_DIRECTX
-    if (m_skia_backend_context) {
-        auto fence = Direct3DCompletionFence::create(m_skia_backend_context->direct3d_context(), [this] {
+    // With wgpu painting, the fence is signaled on the queue of the renderer, which submits the work of the frames shown from its textures.
+    RefPtr<Gfx::Direct3DContext> direct3d_context = m_skia_backend_context ? &m_skia_backend_context->direct3d_context() : direct3d_context_of_renderer_device();
+    if (direct3d_context) {
+        auto fence = Direct3DCompletionFence::create(direct3d_context.release_nonnull(), [this] {
             check_gpu_completions();
         });
         if (fence.is_error())
@@ -1579,6 +1581,12 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
 bool CompositorState::window_server_gpu_device([[maybe_unused]] RustFFI::FfiWindowServerGpuDevice& device)
 {
 #ifdef USE_DIRECTX
+    if (auto* context = direct3d_context_of_renderer_device()) {
+        device.adapter = context->adapter();
+        device.queue = context->queue();
+        device.backend_context = nullptr;
+        return true;
+    }
     auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context();
     if (!skia_backend_context || !skia_backend_context->sk_context() || skia_backend_context->sk_context()->backend() != GrBackendApi::kDirect3D)
         return false;

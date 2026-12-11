@@ -18,6 +18,11 @@
 #    include <libdrm/drm_fourcc.h>
 #endif
 
+#ifdef USE_DIRECTX
+#    include <AK/NeverDestroyed.h>
+#    include <LibGfx/Direct3DContext.h>
+#endif
+
 #ifdef AK_OS_MACOS
 #    include <AK/NeverDestroyed.h>
 #endif
@@ -237,12 +242,34 @@ static ErrorOr<GpuBackingStore> create_shared_renderer_backing_store(Gfx::IntSiz
 }
 #endif
 
+#ifdef USE_DIRECTX
+// The renderer owns the device. Textures made on it refer to it until they are gone.
+static RefPtr<Gfx::Direct3DContext>& renderer_direct3d_context()
+{
+    static NeverDestroyed<RefPtr<Gfx::Direct3DContext>> context;
+    return *context;
+}
+
+void make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererDirect3DDevice const& device)
+{
+    VERIFY(!renderer_direct3d_context());
+    renderer_direct3d_context() = Gfx::create_direct3d_context_over(static_cast<IDXGIAdapter1*>(device.adapter), static_cast<ID3D12Device*>(device.device), static_cast<ID3D12CommandQueue*>(device.queue));
+}
+
+Gfx::Direct3DContext* direct3d_context_of_renderer_device()
+{
+    return renderer_direct3d_context().ptr();
+}
+#endif
+
 bool makes_shared_gpu_backing_stores_on_renderer_device()
 {
 #ifdef USE_VULKAN_DMABUF_IMAGES
     return renderer_vulkan_context().has_value();
 #elif defined(AK_OS_MACOS)
     return !renderer_metal_context().is_null();
+#elif defined(USE_DIRECTX)
+    return !renderer_direct3d_context().is_null();
 #else
     return false;
 #endif
@@ -273,10 +300,8 @@ static ErrorOr<NewBackingStore> create_shared_gpu_image_backing_store([[maybe_un
     if (!skia_backend_context && !makes_shared_gpu_backing_stores_on_renderer_device())
         return Error::from_string_literal("Shared GPU images need a GPU");
     auto backing_store = [&]() -> ErrorOr<GpuBackingStore> {
-#    ifdef USE_VULKAN_DMABUF_IMAGES
         if (!skia_backend_context)
             return create_shared_renderer_backing_store(size);
-#    endif
         return create_shared_gpu_backing_store(size, *skia_backend_context);
     }();
     if (backing_store.is_error()) {

@@ -8,16 +8,19 @@
 //! on, for a visual to show.
 
 use super::Shared;
+use crate::backing_stores::RendererImage;
 use crate::presenting::rect_of_size;
 use crate::raster_host::{RasterHost, SurfaceBlend, SurfaceSampling};
-use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use libgfx_rust::IntSize;
 use std::rc::Rc;
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_ALPHA_MODE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGISwapChain3,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, DXGI_USAGE_SHADER_INPUT, IDXGISwapChain3,
 };
 use windows::core::{IUnknown, Interface};
 
@@ -41,12 +44,21 @@ pub(super) struct CompositionSwapChain {
 
 impl CompositionSwapChain {
     pub(super) fn create(shared: &Shared, size: IntSize, alpha_mode: DXGI_ALPHA_MODE) -> windows::core::Result<Self> {
+        let uses_wgpu = shared.raster.composition().is_some();
         let description = DXGI_SWAP_CHAIN_DESC1 {
             Width: size.width.max(1) as u32,
             Height: size.height.max(1) as u32,
-            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            Format: if uses_wgpu {
+                DXGI_FORMAT_B8G8R8A8_UNORM
+            } else {
+                DXGI_FORMAT_R8G8B8A8_UNORM
+            },
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferUsage: if uses_wgpu {
+                DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT
+            } else {
+                DXGI_USAGE_RENDER_TARGET_OUTPUT
+            },
             BufferCount: BUFFER_COUNT as u32,
             Scaling: DXGI_SCALING_STRETCH,
             SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
@@ -97,7 +109,8 @@ impl CompositionSwapChain {
                 BUFFER_COUNT as u32,
                 buffer_size.width as u32,
                 buffer_size.height as u32,
-                DXGI_FORMAT_R8G8B8A8_UNORM,
+                // Keep the format the chain was created with.
+                windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_UNKNOWN,
                 DXGI_SWAP_CHAIN_FLAG(0),
             )
         }?;
@@ -112,10 +125,16 @@ impl CompositionSwapChain {
         }
         // SAFETY: The swap chain has a buffer of the index.
         let buffer: ID3D12Resource = unsafe { self.swap_chain.GetBuffer(index as u32) }?;
-        // SAFETY: The buffer is a live resource of the size of the buffers.
-        let surface = unsafe {
+        let surface = if let Some(composition) = self.raster.composition() {
             self.raster
-                .wrap_d3d12_resource_as_surface(buffer.as_raw(), self.buffer_size)
+                .create_surface(self.buffer_size, None, false, PixelRange::Standard)
+                .filter(|surface| composition.show_from_texture(surface, RendererImage::from_swap_chain_buffer(buffer)))
+        } else {
+            // SAFETY: The buffer is a live resource of the size of the buffers.
+            unsafe {
+                self.raster
+                    .wrap_d3d12_resource_as_surface(buffer.as_raw(), self.buffer_size)
+            }
         }
         .ok_or_else(|| {
             windows::core::Error::new(

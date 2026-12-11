@@ -3231,7 +3231,7 @@ impl GpuComposition {
 
     /// Submits the GPU work that waits, and waits until the GPU is done with all work, before C++ touches memory that
     /// is the texture of a surface.
-    fn wait_for_gpu_work(&self) {
+    pub fn wait_for_gpu_work(&self) {
         let start = Instant::now();
         self.renderer.borrow_mut().flush();
         if let Err(error) = self.device.poll(wgpu::PollType::wait_indefinitely()) {

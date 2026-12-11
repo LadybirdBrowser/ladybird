@@ -160,7 +160,7 @@ pub(super) struct DirectCompositionWindowServer {
 }
 
 impl DirectCompositionWindowServer {
-    /// None where the main thread's Skia context does not paint with Direct3D 12.
+    /// None where the compositor does not paint with Direct3D 12.
     pub(super) fn create(raster: &RasterHost) -> Option<Rc<dyn WindowServer>> {
         static NEXT_WINDOW_SERVER_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -183,7 +183,9 @@ impl DirectCompositionWindowServer {
         };
         let mut device = None;
         let mut device_showing_composition_textures = None;
-        if device::make_d3d11_device_for_composition_textures(&gpu.adapter) {
+        // The wgpu renderer draws into the swap chain on its own queue. Directly showing a tile
+        // would also require sharing the tile with the window server's Direct3D 11 device.
+        if raster.composition().is_none() && device::make_d3d11_device_for_composition_textures(&gpu.adapter) {
             // SAFETY: A device without a rendering device of its own is asked for.
             let created = unsafe { DCompositionCreateDevice3::<_, IDCompositionDesktopDevice>(None::<&IUnknown>) }
                 .and_then(|created| Ok((created.cast::<IDCompositionDevice4>()?, created)));

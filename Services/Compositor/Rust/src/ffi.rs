@@ -196,6 +196,32 @@ pub extern "C" fn compositor_renderer_gpu_device_metal_device(
     true
 }
 
+/// C++ takes a reference to each Direct3D object it retains.
+#[cfg(windows)]
+#[repr(C)]
+pub struct FfiRendererDirect3DDevice {
+    pub adapter: *mut c_void,
+    pub device: *mut c_void,
+    pub queue: *mut c_void,
+}
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_direct3d_device(
+    device: &RendererGpuDevice,
+    direct3d_device: &mut FfiRendererDirect3DDevice,
+) -> bool {
+    let Some(written) = device
+        .shared_textures
+        .as_ref()
+        .and_then(|shared_textures| shared_textures.direct3d_device(&device.device))
+    else {
+        return false;
+    };
+    *direct3d_device = written;
+    true
+}
+
 /// Calls `callback` from a later `compositor_renderer_gpu_device_poll()`, after submitted work finishes.
 /// # Safety
 /// `callback` must take `argument` on the main thread.

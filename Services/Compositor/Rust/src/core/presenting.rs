@@ -594,10 +594,12 @@ impl CompositorCore {
 
         // A frame without a store still waits for what was drawn into the surfaces that the window server shows above
         // the store, such as a canvas that presented.
-        let token = self
-            .raster
-            .submit_frame(context_id, prepared_frame.rendered_surface.as_ref());
         let shows_in_remote_layer = presenting.store_publication() == StorePublication::ShownInRemoteLayer;
+        let token = self.raster.submit_frame(
+            context_id,
+            prepared_frame.rendered_surface.as_ref(),
+            shows_in_remote_layer,
+        );
         self.async_presents.borrow_mut().push(PendingAsyncPresent {
             token,
             was_cancelled: false,

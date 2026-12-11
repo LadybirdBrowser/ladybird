@@ -1122,8 +1122,18 @@ impl RasterHost {
         }
     }
 
-    pub fn submit_frame(&self, context_id: CompositorContextId, surface: Option<&Rc<PaintingSurface>>) -> u64 {
+    pub fn submit_frame(
+        &self,
+        context_id: CompositorContextId,
+        surface: Option<&Rc<PaintingSurface>>,
+        shows_in_remote_layer: bool,
+    ) -> u64 {
         let (is_shown_from_texture, work_done) = match (&self.1, surface) {
+            // DirectComposition copies the frame into a swap chain on this queue. It needs no copy in host memory.
+            (Some(composition), _) if cfg!(windows) && shows_in_remote_layer => {
+                composition.submit_waiting_work();
+                (true, None)
+            }
             (Some(composition), Some(surface)) => composition.make_pixels_current_to_present(surface, true),
             (Some(composition), None) => {
                 composition.submit_waiting_work();
@@ -1850,11 +1860,19 @@ impl RasterHost {
     }
 
     pub fn flush_surface_for_presentation(&self, surface: &Rc<PaintingSurface>) {
+        if let Some(composition) = &self.1 {
+            composition.make_pixels_current_to_present(surface, true);
+            return;
+        }
         // SAFETY: The surface is live.
         unsafe { (self.0.flush_surface_for_presentation)(Rc::as_ptr(surface)) };
     }
 
     pub fn finish_gpu_work(&self) {
+        if let Some(composition) = &self.1 {
+            composition.wait_for_gpu_work();
+            return;
+        }
         // SAFETY: The host outlives this.
         unsafe { (self.0.finish_gpu_work)(self.host()) };
     }

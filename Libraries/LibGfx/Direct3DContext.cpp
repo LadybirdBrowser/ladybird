@@ -128,6 +128,12 @@ ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context(Optional<u64> ad
     return adopt_ref(*new Direct3DContext(make<Direct3DContext::Impl>(move(adapter), move(device), move(queue))));
 }
 
+NonnullRefPtr<Direct3DContext> create_direct3d_context_over(IDXGIAdapter1* adapter, ID3D12Device* device, ID3D12CommandQueue* queue)
+{
+    // NB: A ComPtr made from a pointer adds a reference, which it releases when the context is destroyed.
+    return adopt_ref(*new Direct3DContext(make<Direct3DContext::Impl>(ComPtr<IDXGIAdapter1> { adapter }, ComPtr<ID3D12Device> { device }, ComPtr<ID3D12CommandQueue> { queue })));
+}
+
 }
 
 #endif
