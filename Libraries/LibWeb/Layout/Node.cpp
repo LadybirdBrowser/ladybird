@@ -139,7 +139,6 @@ NodeWithStyle::NodeWithStyle(DOM::Document& document, BindToPreparedArenaSlot bi
 NodeWithStyle::ImageObserver::ImageObserver(NodeWithStyle& owner, NonnullRefPtr<CSS::ImageStyleValue const> image)
     : CSS::ImageStyleValue::Client(owner.document(), *image)
     , m_owner(owner)
-    , m_image(move(image))
 {
 }
 
@@ -168,13 +167,13 @@ void NodeWithStyle::ImageObserver::report_to_paint_timing_if_available()
     // Whenever an image request in an Element element's associated background image requests becomes completely
     // available, run the algorithm to process an image that finished loading with element and image request as
     // inputs.
-    if (!m_background_image_element || m_reported_to_paint_timing || !m_resource)
+    if (!m_background_image_element || m_reported_to_paint_timing || !is_registered_with_resource())
         return;
     auto image_data = decoded_image_data();
     if (!image_data)
         return;
     m_reported_to_paint_timing = true;
-    PaintTiming::process_an_image_that_finished_loading(*m_background_image_element, PaintTiming::image_request_info(Utf16String::from_utf8(m_resource->key().url.serialize()), image_data));
+    PaintTiming::process_an_image_that_finished_loading(*m_background_image_element, PaintTiming::image_request_info(Utf16String::from_utf8(resource_url()), image_data));
 }
 
 NodeWithStyle::~NodeWithStyle()
