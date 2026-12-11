@@ -15,7 +15,6 @@
 #    include <LibGfx/DrmRenderNode.h>
 #    include <LibGfx/LinuxDmaBufHandle.h>
 #    include <LibMediaCodecs/CodecID.h>
-#    include <LibMediaCodecs/CodecParameters.h>
 #    include <LibMediaCodecs/Export.h>
 
 extern "C" {
@@ -45,9 +44,6 @@ public:
 
     // Whether the driver decodes the codec's most common profile into 4:2:0 surfaces of the bit depth.
     bool decodes(CodecID, u8 bit_depth) const;
-    // Whether the driver decodes the stream into 4:2:0 surfaces of 8 or 10 bits, going by the profile and bit depth
-    // its parameters name.
-    bool decodes(ParsedCodec const&) const;
     // Whether the driver decodes the profile into 4:2:0 surfaces of the bit depth.
     bool decodes_profile(LadybirdMediaVAAPIProfile, u8 bit_depth) const;
 

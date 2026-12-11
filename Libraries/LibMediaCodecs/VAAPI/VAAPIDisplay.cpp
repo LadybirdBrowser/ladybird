@@ -37,78 +37,6 @@ constexpr Array profiles_that_export {
     VAProfileHEVCMain10,
 };
 
-struct ProfileAndBitDepth {
-    VAProfile profile { VAProfileNone };
-    u8 bit_depth { 8 };
-};
-
-// The profile FFmpeg asks the driver to decode the stream with, which follows from the profile its headers name.
-Optional<ProfileAndBitDepth> profile_for(ParsedCodec const& codec)
-{
-    switch (codec.codec_id()) {
-    case CodecID::VP9: {
-        auto parameters = codec.vp9_parameters();
-        if (!parameters.has_value())
-            return ProfileAndBitDepth { VAProfileVP9Profile0 };
-        auto bit_depth = max(parameters->bit_depth, static_cast<u8>(8));
-        if (parameters->profile == 0)
-            return ProfileAndBitDepth { VAProfileVP9Profile0, bit_depth };
-        if (parameters->profile == 2)
-            return ProfileAndBitDepth { VAProfileVP9Profile2, bit_depth };
-        return {};
-    }
-    case CodecID::AV1: {
-        auto parameters = codec.av1_parameters();
-        if (!parameters.has_value())
-            return ProfileAndBitDepth { VAProfileAV1Profile0 };
-        if (parameters->profile != 0)
-            return {};
-        return ProfileAndBitDepth { VAProfileAV1Profile0, max(parameters->bit_depth, static_cast<u8>(8)) };
-    }
-    case CodecID::H264: {
-        auto parameters = codec.h264_parameters();
-        if (!parameters.has_value())
-            return ProfileAndBitDepth { VAProfileH264High };
-        // ITU-T H.264 (08/2024), A.2.1.1: "Conformance of a bitstream to the Constrained Baseline profile is indicated by
-        // profile_idc being equal to 66 with constraint_set1_flag being equal to 1."
-        static constexpr u8 CONSTRAINT_SET1_FLAG = 0x40;
-        switch (parameters->profile_idc) {
-        case 66:
-            if ((parameters->constraint_set_flags & CONSTRAINT_SET1_FLAG) == 0)
-                return {};
-            return ProfileAndBitDepth { VAProfileH264ConstrainedBaseline };
-        case 77:
-            return ProfileAndBitDepth { VAProfileH264Main };
-        case 100:
-            return ProfileAndBitDepth { VAProfileH264High };
-        default:
-            return {};
-        }
-    }
-    case CodecID::H265: {
-        auto parameters = codec.h265_parameters();
-        if (!parameters.has_value())
-            return ProfileAndBitDepth { VAProfileHEVCMain };
-        auto profile_idc = parameters->profile_idc;
-        // FFmpeg takes the profile from the compatibility flags of a stream that names none.
-        if (profile_idc == 0) {
-            auto compatible_profile = parameters->profile();
-            if (compatible_profile == Codecs::H265::Profile::Main)
-                profile_idc = 1;
-            else if (compatible_profile == Codecs::H265::Profile::Main10)
-                profile_idc = 2;
-        }
-        if (profile_idc == 1)
-            return ProfileAndBitDepth { VAProfileHEVCMain };
-        if (profile_idc == 2)
-            return ProfileAndBitDepth { VAProfileHEVCMain10, 10 };
-        return {};
-    }
-    default:
-        return {};
-    }
-}
-
 Optional<u32> render_target_format_for(u8 bit_depth)
 {
     switch (bit_depth) {
@@ -318,12 +246,6 @@ bool VAAPIDisplay::decodes(CodecID codec_id, u8 bit_depth) const
     default:
         return false;
     }
-}
-
-bool VAAPIDisplay::decodes(ParsedCodec const& codec) const
-{
-    auto profile = profile_for(codec);
-    return profile.has_value() && decodes_profile(profile->profile, profile->bit_depth);
 }
 
 ErrorOr<Gfx::LinuxDmaBufHandle> VAAPIDisplay::export_surface(u32 surface) const
