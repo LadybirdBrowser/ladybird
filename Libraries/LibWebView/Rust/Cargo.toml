@@ -15,6 +15,7 @@ allocator = ["dep:ladybird_allocator"]
 ak = { path = "../../../AK/Rust" }
 getrandom = "0.4"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
+libcompress_rust = { path = "../../LibCompress/Rust" }
 libcrypto_rust = { path = "../../LibCrypto/Rust" }
 libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }
