@@ -55,14 +55,6 @@ void publish_is_in_focused_text_control(DOM::Node const&);
 // there.
 void publish_element_scroll_offset(DOM::Element const&);
 
-// Publishes the spans a table cell's or table column's attributes give it, under its identity, which table fixup reads
-// before the build that stamps the element's row is over. Every other element spans one of each and publishes nothing.
-void publish_table_spans(DOM::Element const&);
-
-// Publishes the writing suggestion showing after the caret, at offset in text, or that none shows when text is null.
-// The tree build splits the text's box around it.
-void publish_writing_suggestion(DOM::Document&, DOM::Text const* text, size_t offset, Utf16View remainder);
-
 }
 
 // The general category facts of a code point, for finding the first letter of a block.

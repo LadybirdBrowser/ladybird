@@ -9,15 +9,23 @@
 
 use core::ops::ControlFlow;
 
+use crate::css::style::boundary::StyleChange;
+use crate::css::style::tree::TableSpans;
 use crate::dom::hooks;
 use crate::dom::hooks::CreatedElementName;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::pre_insert;
 use crate::dom::remove::remove;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span, table_column_span};
+use crate::html::presentational_hints::attribute;
+use crate::render_state::ArenaChange;
 use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The exception that a member of a table, table section or tr element throws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -693,4 +701,48 @@ pub(crate) fn cell_index(cell: NodeRef) -> i32 {
         return -1;
     }
     index_among_children(cell, is_cell)
+}
+
+/// Publishes the spans the attributes of `element` give it, under its identity, which table fixup reads before the build
+/// that stamps the element's row is over: a td or th element's colspan and rowspan, and a col or colgroup element's
+/// span. Every other element spans one of each and publishes nothing.
+fn publish_spans(main_thread: &MainThread<'_>, element: NodeRef) {
+    let class = element.class_id();
+    let element = element.read(main_thread);
+    let Some(node) = element.core().style_node_id() else {
+        return;
+    };
+    let Some(host) = element.document_core().style_engine_host() else {
+        return;
+    };
+    let attributes = element.as_element().expect("only an element has attributes");
+    let value = |name| attribute(attributes, name).map(|value| value.units());
+    let (column_span, row_span) = match class {
+        NodeClassId::HTMLTableCellElement => (
+            table_cell_column_span(value("colspan")),
+            table_cell_row_span(value("rowspan")),
+        ),
+        NodeClassId::HTMLTableColElement => (table_column_span(value("span")), 1),
+        _ => return,
+    };
+    let spans = TableSpans {
+        column_span: u16::try_from(column_span).expect("a column span is clamped to 1000"),
+        row_span: u16::try_from(row_span).expect("a row span is clamped to 65534"),
+    };
+    host.queue_change(ArenaChange::Style(StyleChange::SetElementTableSpans { node, spans }));
+}
+
+/// Publishes the spans the attributes of `element` give it, see publish_spans(), as it arrives in the style engine or
+/// as one of the attributes changes.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_table_publish_spans(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    publish_spans(&main_thread, element);
 }

@@ -70,6 +70,11 @@ pub(crate) struct HostTables {
 }
 
 impl HostTables {
+    /// Whether the document made its layout arena, which registers the layout update host.
+    pub(crate) fn has_layout_arena(&self) -> bool {
+        self.layout_update_host.get().is_some()
+    }
+
     pub(super) fn clear_callbacks(&self) {
         self.layout_host.set(None);
         self.layout_update_host.set(None);

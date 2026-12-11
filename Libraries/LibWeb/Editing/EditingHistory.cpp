@@ -25,7 +25,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -236,16 +235,10 @@ void RustEditingHooks::request_writing_suggestion(DOM::Node* node, u64 request_i
     }));
 }
 
-void RustEditingHooks::writing_suggestion_changed(DOM::Node* node, DOM::Node* old_text, DOM::Node* new_text, size_t offset, size_t remainder)
+void RustEditingHooks::writing_suggestion_changed(DOM::Node* text)
 {
-    auto invalidate = [](DOM::Node* text) {
-        if (text && text->parent())
-            text->parent()->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::WritingSuggestionChange);
-    };
-    invalidate(old_text);
-    auto remainder_string = new_text ? Utf16String::from_raw(remainder) : Utf16String {};
-    Layout::publish_writing_suggestion(as<DOM::Document>(*node), as_if<DOM::Text>(new_text), offset, remainder_string.utf16_view());
-    invalidate(new_text);
+    if (text->parent())
+        text->parent()->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::WritingSuggestionChange);
 }
 
 // Whether layout draws a suggestion in the text. Text that a ::first-letter may split gets none, so a suggestion there

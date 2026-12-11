@@ -24,13 +24,9 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLTableCellElement.h>
-#include <LibWeb/HTML/HTMLTableColElement.h>
-#include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
@@ -306,56 +302,6 @@ void publish_element_scroll_offset(DOM::Element const& element)
     if (!document.layout_node_arena_if_created() && offset.is_zero())
         return;
     RustFFI::render_state_set_element_scroll_offset(document.layout_node_arena().host(), element.style_node_id().value(), offset);
-}
-
-void publish_writing_suggestion(DOM::Document& document, DOM::Text const* text, size_t offset, Utf16View remainder)
-{
-    // A text node without a style node identity has no box to show a suggestion in, so it publishes that none shows.
-    auto identity = text ? text->style_node_id().value() : 0;
-    // Nothing is published before a layout tree exists, so there's nothing to withdraw.
-    if (identity == 0 && !document.layout_node_arena_if_created())
-        return;
-    Vector<u16> code_units;
-    code_units.ensure_capacity(remainder.length_in_code_units());
-    for (size_t i = 0; i < remainder.length_in_code_units(); ++i)
-        code_units.unchecked_append(remainder.code_unit_at(i));
-    RustFFI::render_state_set_writing_suggestion(document.layout_node_arena().host(), identity, offset, code_units.span());
-}
-
-// https://html.spec.whatwg.org/multipage/tables.html#dom-colgroup-span
-// NB: The span of a column or column group element, which the table forming algorithm reads, is the value its span IDL
-//     attribute reflects.
-static WebIDL::UnsignedLong table_column_span(HTML::HTMLTableColElement const& column)
-{
-    // The span IDL attribute must reflect the content attribute of the same name. It is clamped to the range [1, 1000], and its default value is 1.
-    if (auto span_string = column.get_attribute(HTML::AttributeNames::span); span_string.has_value()) {
-        if (auto span_digits = HTML::parse_non_negative_integer_digits(*span_string); span_digits.has_value()) {
-            auto span = span_digits->to_number<i64>();
-            // NB: If span has no value at this point, its magnitude is larger than NumericLimits<i64>::max(). The digits
-            //     can have a minus sign in front of leading zeros, and a negative value is clamped to 1 like any other.
-            if (!span.has_value())
-                return span_digits->code_unit_at(0) == '-' ? 1 : 1000;
-            return clamp(*span, 1, 1000);
-        }
-    }
-    return 1;
-}
-
-void publish_table_spans(DOM::Element const& element)
-{
-    if (element.style_node_id().value() == 0)
-        return;
-    u16 column_span = 1;
-    u16 row_span = 1;
-    if (auto const* cell = as_if<HTML::HTMLTableCellElement>(element)) {
-        column_span = static_cast<u16>(HTML::table_cell_column_span(cell->get_attribute(HTML::AttributeNames::colspan)));
-        row_span = static_cast<u16>(HTML::table_cell_row_span(cell->get_attribute(HTML::AttributeNames::rowspan)));
-    } else if (auto const* column = as_if<HTML::HTMLTableColElement>(element)) {
-        column_span = static_cast<u16>(table_column_span(*column));
-    } else {
-        return;
-    }
-    CSS::StyleEngineFFI::style_engine_set_element_table_spans(const_cast<DOM::Document&>(element.document()).style_computer().style_engine().host(), element.style_node_id(), column_span, row_span);
 }
 
 // The publication is keyed by the element's style node rather than by a row, because an element that draws nothing

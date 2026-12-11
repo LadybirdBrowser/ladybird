@@ -349,13 +349,6 @@ style_boundary! {
             engine.set_top_layer_elements(&members);
         set_node_dom_paint_facts => SetNodeDomPaintFacts { node: StyleNodeID, facts: u8 };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
-        set_element_table_spans => SetElementTableSpans {
-            node: StyleNodeID, column_span: u32, row_span: u32
-        } =>
-            engine.set_element_table_spans(node, TableSpans {
-                column_span: u16::try_from(column_span).expect("a column span is clamped to 1000"),
-                row_span: u16::try_from(row_span).expect("a row span is clamped to 65534"),
-            });
         record_environment_change => RecordEnvironmentChange { changes: u8 };
         record_custom_property_registration_change => RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         flush => Flush => engine.flush_without_document_root();
@@ -423,6 +416,7 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        SetElementTableSpans { node: StyleNodeID, spans: TableSpans } => engine.set_element_table_spans(node, spans);
         SetElementFrameSetLayout {
             node: StyleNodeID,
             columns: Box<[FfiFrameSetDimension]>,
