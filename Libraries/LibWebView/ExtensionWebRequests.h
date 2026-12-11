@@ -34,6 +34,9 @@ struct ObservedEvents {
     bool operator==(ObservedEvents const&) const = default;
 };
 WEBVIEW_API ObservedEvents observed_events(IsPrivate);
+// The match patterns of the URLs whose requests a webRequest listener of an extension may see, whose responses the
+// processes of a session take from no memory cache. None in a private session.
+WEBVIEW_API ReadonlySpan<String> urls_that_extensions_observe(IsPrivate);
 // A page of an extension may have added or removed a webRequest listener, or gone away.
 void listeners_may_have_changed();
 

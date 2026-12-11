@@ -108,6 +108,8 @@ pub type DocumentKey = (u64, u64);
 struct Listener {
     event: String,
     urls: MatchPatternSet,
+    /// The patterns of `urls`, as the extension gave them.
+    url_patterns: Vec<String>,
     types: Option<Vec<String>>,
     blocking: bool,
     /// Whether the listener sees the headers of the request or the response that the event is for.
@@ -158,6 +160,8 @@ pub struct BlockingResponse {
 #[derive(Debug)]
 pub struct WebRequestListeners {
     host_permissions: MatchPatternSet,
+    /// The patterns of `host_permissions`, as the manifest gave them.
+    host_permission_patterns: Vec<String>,
     may_block: bool,
     own_origin: String,
     listeners: BTreeMap<DocumentKey, BTreeMap<u64, Listener>>,
@@ -186,6 +190,7 @@ impl WebRequestListeners {
         let host_permissions = MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).ok()?;
         Some(Self {
             host_permissions,
+            host_permission_patterns: manifest.permissions.hosts.clone(),
             may_block: has_permission("webRequestBlocking"),
             own_origin: format!("{}://{uuid}", flavor.scheme()),
             listeners: BTreeMap::new(),
@@ -236,6 +241,7 @@ impl WebRequestListeners {
             .iter()
             .map(|url| url.as_str().ok_or_else(|| "A URL pattern is not a string".to_owned()))
             .collect::<Result<Vec<_>, _>>()?;
+        let url_patterns = urls.iter().map(|pattern| (*pattern).to_owned()).collect();
         let urls = MatchPatternSet::parse(urls).map_err(|error| format!("A URL pattern is not valid: {error}"))?;
         let types = match filter.get("types") {
             None | Some(Value::Null) => None,
@@ -285,6 +291,7 @@ impl WebRequestListeners {
             Listener {
                 event: event.to_owned(),
                 urls,
+                url_patterns,
                 types,
                 blocking,
                 with_headers,
@@ -304,6 +311,25 @@ impl WebRequestListeners {
         self.listeners
             .values()
             .any(|listeners| listeners.values().any(|listener| listener.event == event))
+    }
+
+    /// The match patterns of the URLs whose requests a listener of a page of the extension may see, or of more URLs.
+    /// NB: A listener sees a request only if both its patterns and the host permissions match the URL, so either list
+    ///     covers them, and the patterns of the listeners name fewer URLs unless one matches every web URL.
+    pub fn observed_url_patterns(&self) -> Vec<String> {
+        let listeners = || self.listeners.values().flat_map(BTreeMap::values);
+        if listeners().next().is_none() {
+            return Vec::new();
+        }
+        if listeners().any(|listener| listener.urls.matches_all_web_urls()) {
+            return self.host_permission_patterns.clone();
+        }
+        let mut patterns: Vec<String> = listeners()
+            .flat_map(|listener| listener.url_patterns.iter().cloned())
+            .collect();
+        patterns.sort();
+        patterns.dedup();
+        patterns
     }
 
     /// The listeners that the event of the request goes to, by document.
@@ -904,6 +930,34 @@ mod tests {
         let without: Value = serde_json::from_str(&recipients[1].arguments_json).unwrap();
         assert_eq!(without[0], json!([2]));
         assert!(without[1].get("responseHeaders").is_none());
+    }
+
+    #[test]
+    fn urls_whose_requests_listeners_may_see() {
+        let mut narrow = listeners(&["webRequest", "<all_urls>"]);
+        assert!(narrow.observed_url_patterns().is_empty());
+        assert!(
+            add(
+                &mut narrow,
+                r#"["onBeforeRequest",1,{"urls":["*://b.example.com/*","*://a.example.com/*"]},null]"#
+            )
+            .is_ok()
+        );
+        assert!(
+            add(
+                &mut narrow,
+                r#"["onCompleted",2,{"urls":["*://a.example.com/*"]},null]"#
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            narrow.observed_url_patterns(),
+            ["*://a.example.com/*", "*://b.example.com/*"]
+        );
+        // A listener of every URL sees the requests of the URLs of the host permissions.
+        let mut wide = listeners(&["webRequest", "*://*.example.org/*"]);
+        assert!(add(&mut wide, r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},null]"#).is_ok());
+        assert_eq!(wide.observed_url_patterns(), ["*://*.example.org/*"]);
     }
 
     #[test]

@@ -11,6 +11,7 @@
 
 #include <AK/Base64.h>
 #include <AK/Debug.h>
+#include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
 #include <AK/kmalloc.h>
@@ -61,6 +62,7 @@
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
+#include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 
 namespace Web::Fetch::Fetching {
 
@@ -190,9 +192,53 @@ Optional<Utf16String> determine_the_http_cache_partition(Infrastructure::Request
     return key->disk_cache_partition();
 }
 
+// NB: Extensions see a request only once it reaches RequestServer. The memory cache serves and stores no response for a
+//     URL whose requests a webRequest listener of an extension may see, so that the listener sees each of them, and
+//     the cache keeps nothing that a listener changed.
+struct URLsThatExtensionsObserve {
+    AK_ALLOC_WITH_KMALLOC;
+
+    Mutex mutex;
+    Atomic<bool> has_patterns { false };
+    RefPtr<WebExtensions::MatchPatternSet> patterns;
+};
+
+static URLsThatExtensionsObserve& urls_that_extensions_observe()
+{
+    // NB: The agents of every thread ask.
+    static URLsThatExtensionsObserve& urls = *new URLsThatExtensionsObserve;
+    return urls;
+}
+
+static bool extensions_observe_requests_for(URL::URL const& url)
+{
+    auto& urls = urls_that_extensions_observe();
+    if (!urls.has_patterns.load(AK::MemoryOrder::memory_order_acquire))
+        return false;
+    RefPtr<WebExtensions::MatchPatternSet> patterns;
+    {
+        MutexLocker locker(urls.mutex);
+        patterns = urls.patterns;
+    }
+    return patterns && patterns->matches(url);
+}
+
+void set_urls_that_extensions_observe(ReadonlySpan<String> patterns)
+{
+    RefPtr<WebExtensions::MatchPatternSet> set;
+    if (!patterns.is_empty())
+        set = WebExtensions::MatchPatternSet::create(patterns);
+    auto& urls = urls_that_extensions_observe();
+    MutexLocker locker(urls.mutex);
+    urls.has_patterns.store(set, AK::MemoryOrder::memory_order_release);
+    urls.patterns = move(set);
+}
+
 static RefPtr<Infrastructure::Response> select_response_from_cache(Utf16String const& http_cache, Infrastructure::Request const& request)
 {
     if (!g_http_memory_cache_enabled)
+        return {};
+    if (extensions_observe_requests_for(request.current_url()))
         return {};
 
     // NB: A navigation's response comes from RequestServer, so that the UI process can take it from there. The UI
@@ -226,6 +272,8 @@ static RefPtr<HTTP::MemoryCache> store_response_in_cache(Utf16String const& http
     if (!g_http_memory_cache_enabled)
         return nullptr;
     if (request.cache_mode() == HTTP::CacheMode::NoStore)
+        return nullptr;
+    if (extensions_observe_requests_for(request.current_url()))
         return nullptr;
 
     return HTTPCache::the().create_entry(http_cache, request, response);

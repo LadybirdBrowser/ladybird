@@ -268,6 +268,9 @@ public:
     bool uses_web_requests() const { return m_uses_web_requests; }
     // Whether a page of the extension has a listener of the webRequest event.
     bool has_web_request_listeners(StringView event_name) const;
+    // The match patterns of the URLs whose requests a webRequest listener of a page of the extension may see, or of
+    // more URLs.
+    Vector<String> web_request_url_patterns() const;
     // Calls the callback for each of the documents whose webRequest listeners the event of the request goes to, with
     // whether they block the request and the JSON of the event's arguments. The documents are those of the extension
     // that are active, and it forgets the listeners of any other.

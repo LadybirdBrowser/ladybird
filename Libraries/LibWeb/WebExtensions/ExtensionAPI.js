@@ -1213,7 +1213,8 @@
             for (let i = 0; i < types.length; ++i) resourceTypes[call(StringPrototypeToUpperCase, types[i])] = types[i];
             const webRequest = {
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/handlerBehaviorChanged
-                // NB: Nothing caches what listeners decided, so there is nothing to flush.
+                // NB: No memory cache serves a response to a request that a listener may see, and no cache keeps what a
+                //     listener changed, so there is nothing to flush.
                 handlerBehaviorChanged: stubFunction(takesCallbacks, () => undefined),
                 MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
                 ResourceType: ObjectFreeze(resourceTypes),
