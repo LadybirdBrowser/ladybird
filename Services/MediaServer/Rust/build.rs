@@ -22,9 +22,6 @@ const ENDPOINTS: [(&str, &str); 6] = [
 // The libraries with the C++ that the service calls into, by what follows "liblagom-" in their names.
 const CPP_LIBRARIES: [&str; 4] = ["mediacodecs", "ipc", "core", "ak"];
 
-// The library of Tests/LibMedia with the C++ decoder server that the tests of the remote decoder decode through.
-const CPP_TEST_SUPPORT_LIBRARY: &str = "mediatestsupport";
-
 // The library of Tests/AudioServer with the C++ AudioServer that the tests of the audio outputs play through.
 const CPP_AUDIO_TEST_SUPPORT_LIBRARY: &str = "audiotestsupport";
 
@@ -32,7 +29,6 @@ const CPP_AUDIO_TEST_SUPPORT_LIBRARY: &str = "audiotestsupport";
 // directory. When LADYBIRD_BUILD_DIRECTORY is unset or empty, the tests that call into C++ are left out.
 fn link_cpp_libraries_for_unit_tests() -> Result<(), Box<dyn Error>> {
     println!("cargo::rustc-check-cfg=cfg(cpp_media_libraries)");
-    println!("cargo::rustc-check-cfg=cfg(cpp_media_test_support)");
     println!("cargo::rustc-check-cfg=cfg(cpp_audio_test_support)");
 
     let Some(build_directory) = non_empty_environment_path("LADYBIRD_BUILD_DIRECTORY") else {
@@ -58,17 +54,6 @@ fn link_cpp_libraries_for_unit_tests() -> Result<(), Box<dyn Error>> {
     }
 
     let mut libraries = CPP_LIBRARIES.to_vec();
-    if has_lagom_library(&library_directory, CPP_TEST_SUPPORT_LIBRARY) {
-        println!("cargo::rustc-cfg=cpp_media_test_support");
-        libraries.push(CPP_TEST_SUPPORT_LIBRARY);
-    } else {
-        println!(
-            "cargo::warning={} has no liblagom-{CPP_TEST_SUPPORT_LIBRARY}, so the unit tests leave out those that \
-             decode through the C++ decoder server",
-            library_directory.display()
-        );
-    }
-
     if has_lagom_library(&library_directory, CPP_AUDIO_TEST_SUPPORT_LIBRARY) {
         println!("cargo::rustc-cfg=cpp_audio_test_support");
         libraries.push(CPP_AUDIO_TEST_SUPPORT_LIBRARY);

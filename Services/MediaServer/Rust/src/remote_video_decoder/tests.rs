@@ -1162,9 +1162,9 @@ fn install_transport_requester_on_its_own_thread() {
                             return;
                         }
                         REMAINING_SERVER_LAUNCHES.fetch_sub(1, Ordering::SeqCst);
-                        #[cfg(cpp_media_test_support)]
-                        if THE_SERVERS_LAUNCHED_ARE_CPP.load(Ordering::SeqCst) {
-                            callback(cpp_server::launch_in_process_cpp_server());
+                        #[cfg(cpp_media_libraries)]
+                        if THE_SERVERS_LAUNCHED_ARE_REAL.load(Ordering::SeqCst) {
+                            callback(real_server::launch_in_process_real_server());
                             return;
                         }
                         callback(launch_in_process_server());
@@ -1186,13 +1186,13 @@ fn install_transport_requester_on_its_own_thread() {
     });
 }
 
-// Whether the broker launches the C++ server, which the tests of cpp_server decode through, or the server of this file.
-static THE_SERVERS_LAUNCHED_ARE_CPP: AtomicBool = AtomicBool::new(false);
+// Whether the broker launches the real server, which the tests of real_server decode through, or the server of this file.
+static THE_SERVERS_LAUNCHED_ARE_REAL: AtomicBool = AtomicBool::new(false);
 
 // Leaves the server that the decoders are connected to, if it is of the other kind, so that the next one launched is
 // of the kind asked for.
-fn launch_servers_of_kind(are_cpp: bool) {
-    if THE_SERVERS_LAUNCHED_ARE_CPP.swap(are_cpp, Ordering::SeqCst) == are_cpp {
+fn launch_servers_of_kind(are_real: bool) {
+    if THE_SERVERS_LAUNCHED_ARE_REAL.swap(are_real, Ordering::SeqCst) == are_real {
         return;
     }
     run_on_connection_thread(|| {
@@ -2216,5 +2216,5 @@ fn a_task_posted_to_a_connection_event_loop_whose_thread_is_gone_is_neither_run_
     assert_eq!(Arc::strong_count(&held_by_the_task), 2);
 }
 
-#[cfg(cpp_media_test_support)]
-mod cpp_server;
+#[cfg(cpp_media_libraries)]
+mod real_server;

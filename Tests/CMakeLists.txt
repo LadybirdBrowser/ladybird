@@ -147,7 +147,7 @@ if (NOT WIN32)
         add_dependencies(rust-tests AK LibUnicode LibURL)
     endif()
     if (rust_test_cpp_library_directory)
-        add_dependencies(rust-tests LibAudio LibAudioTestSupport LibCore LibMediaCodecs LibMediaTestSupport)
+        add_dependencies(rust-tests LibAudio LibAudioTestSupport LibCore LibMediaCodecs)
     endif()
 
     add_test(NAME RustWorkspace COMMAND ${rust_workspace_test_command})

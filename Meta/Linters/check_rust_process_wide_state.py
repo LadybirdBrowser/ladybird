@@ -88,6 +88,11 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_bindings_rust and of libweb_rust, which is one library with it, whose archive LibWeb's "
         "library links, and which WebContent's processes reach the media server through",
     ),
+    "videodecoderserver_service": (
+        {"mediaserver_service"},
+        "the crate of the VideoDecoderServer process alone, whose archive only that program links; the unit tests of "
+        "mediaserver_service link a copy into their own binary, to decode through the real server in-process",
+    ),
     "libwasm_engine": (
         {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_callback_test", "wasm_utility"},
         "a dev-dependency of libwasm_jit, whose tests run compiled code against it, a dependency of "

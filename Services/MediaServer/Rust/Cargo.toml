@@ -25,6 +25,7 @@ rustc-demangle = "0.1"
 libaudio_rust = { path = "../../../Libraries/LibAudio/Rust", features = ["test-support"] }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust", features = ["test-support"] }
 libmediadecoders_rust = { path = "../../../Libraries/LibMediaCodecs/Rust", features = ["test-support"] }
+videodecoderserver_service = { path = "../../VideoDecoderServer/Rust" }
 
 [features]
 default = []
