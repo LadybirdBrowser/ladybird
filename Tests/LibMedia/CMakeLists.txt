@@ -15,11 +15,6 @@ set(TEST_SOURCES
     TestVorbisDecode.cpp
 )
 
-if (APPLE)
-    list(APPEND TEST_SOURCES
-        TestVideoToolboxDecode.cpp
-    )
-endif()
 if (WIN32)
     list(APPEND TEST_SOURCES
         TestD3D12Decode.cpp

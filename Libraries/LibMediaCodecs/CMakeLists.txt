@@ -57,7 +57,6 @@ endif()
 if (APPLE)
     list(APPEND SOURCES
         AudioToolbox/CoreAudioChannelLayoutFFI.cpp
-        VideoToolbox/VideoToolboxVideoDecoder.mm
     )
 endif()
 
@@ -150,7 +149,7 @@ if (LINUX)
 endif()
 
 if (APPLE)
-    target_link_libraries(LibMediaCodecs PRIVATE "-framework AudioToolbox" "-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo")
+    target_link_libraries(LibMediaCodecs PRIVATE "-framework AudioToolbox")
 endif()
 
 if (WIN32)
