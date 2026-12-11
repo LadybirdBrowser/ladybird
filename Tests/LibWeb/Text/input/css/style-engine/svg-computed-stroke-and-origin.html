@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<svg width="200" height="100" style="font-size: 10px">
+    <rect width="100" height="50" stroke-width="2" stroke-dashoffset="-3" stroke-dasharray="4 1em 10%"/>
+</svg>
+<style>
+    .logical { transform-origin: 50vi 50vb; }
+</style>
+<svg width="10" height="10">
+    <rect class="logical" />
+    <g style="writing-mode: vertical-rl"><rect class="logical" /></g>
+</svg>
+<script>
+    test(() => {
+        const rect = document.querySelector("rect");
+        const style = getComputedStyle(rect);
+        function dump() {
+            println(style.transformOrigin);
+            println(style.strokeWidth);
+            println(style.strokeDashoffset);
+            println(style.strokeDasharray);
+        }
+        dump();
+        rect.style.transformOrigin = "right bottom 1em";
+        rect.setAttribute("stroke-width", "0.5em");
+        rect.setAttribute("stroke-dashoffset", "10%");
+        rect.setAttribute("stroke-dasharray", "none");
+        dump();
+        rect.parentNode.style.fontSize = "20px";
+        dump();
+
+        const [horizontal, vertical] = document.querySelectorAll(".logical");
+        println(getComputedStyle(horizontal).transformOrigin === `${innerWidth / 2}px ${innerHeight / 2}px`);
+        println(getComputedStyle(vertical).transformOrigin === `${innerHeight / 2}px ${innerWidth / 2}px`);
+    });
+</script>
