@@ -37,6 +37,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrimStart => jit_function_address!(string_trim_start),
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
+        Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::FunctionPrototypeApply
@@ -174,6 +175,18 @@ extern "C" fn string_trim_end(vm: &Vm, string_value: u64) -> u64 {
 extern "C" fn regexp_exec(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
     regexp_builtin_exec_running_no_code(vm, Value::from_bits(regexp), string(string_value).as_string())
         .map_or(Value::EMPTY.0, |result| result.0)
+}
+
+/// `array.shift()`, or the empty value where the call needs the ordinary path.
+#[jit_abi]
+extern "C" fn array_shift(_vm: &Vm, receiver: u64) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    crate::runtime::array_prototype::try_shift_array(receiver.as_object())
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// The Map a `this` value is, if it is one.

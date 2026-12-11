@@ -120,8 +120,9 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value
 }
 
-/// The native functions of Array.prototype.push, slice and splice, which JIT code knows.
+/// The native functions of Array.prototype.push, shift, slice and splice, which JIT code knows.
 pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::push);
+pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::slice);
 pub(crate) static SPLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::splice);
 
@@ -175,7 +176,7 @@ impl ArrayPrototype {
             intrinsics.reduce_right_array_prototype_function(vm),
         );
         define_native_function(&names.reverse, raw_native!(ArrayPrototype::reverse), 0);
-        define_native_function(&names.shift, raw_native!(ArrayPrototype::shift), 0);
+        define_native_function(&names.shift, SHIFT_FUNCTION, 0);
         define_native_function(&names.slice, SLICE_FUNCTION, 2);
         define_native_javascript_backed_function(&names.some, intrinsics.some_array_prototype_function(vm));
         define_native_function(&names.sort, raw_native!(ArrayPrototype::sort), 1);
@@ -957,25 +958,13 @@ impl ArrayPrototype {
     // 23.1.3.27 Array.prototype.shift ( ), https://tc39.es/ecma262/#sec-array.prototype.shift
     fn shift(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
+        if let Some(first) = try_shift_array(this_object) {
+            return Ok(first);
+        }
         let length = length_of_array_like(vm, &this_object)?;
         if length == 0 {
             this_object.set(vm, &vm.names.length, Value::from_i32(0), ShouldThrowExceptions::Yes)?;
             return Ok(Value::UNDEFINED);
-        }
-
-        // OPTIMIZATION: If this object is Array that:
-        // - is not a proxy target, which means get/set/has/delete will not trap.
-        // - has intact prototype chain, which means we don't have to worry about getters/setters potentially defined for holes.
-        // - has simple storage type, which means all values have default attributes (if some elements have configurable=false, we cannot use fast path, because delete operation will fail).
-        // then we could take a fast path by directly taking first element from indexed storage.
-        if let Some(array) = this_object.downcast::<Array>()
-            && (can_use_packed_shift_fast_path(&array) || can_use_holey_shift_fast_path(&array))
-        {
-            let first = array.indexed_take_first().value;
-            if first.is_empty() {
-                return Ok(Value::UNDEFINED);
-            }
-            return Ok(first);
         }
 
         let first = this_object.get(vm, &property_key(0))?;
@@ -1904,6 +1893,19 @@ fn can_use_packed_or_empty_array_fast_path(array: &Array) -> bool {
             && array.default_prototype_chain_intact();
     }
     can_use_packed_array_fast_path(array)
+}
+
+/// Shift an array without invoking user code, or decline before changing anything.
+pub(crate) fn try_shift_array(object: Gc<Object>) -> Option<Value> {
+    let array = object.downcast::<Array>()?;
+    if !can_use_packed_shift_fast_path(&array) && !can_use_holey_shift_fast_path(&array) {
+        return None;
+    }
+    if array.indexed_array_like_size() == 0 {
+        return Some(Value::UNDEFINED);
+    }
+    let first = array.indexed_take_first().value;
+    Some(if first.is_empty() { Value::UNDEFINED } else { first })
 }
 
 fn can_use_packed_shift_fast_path(array: &Array) -> bool {
