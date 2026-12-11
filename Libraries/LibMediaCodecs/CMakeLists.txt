@@ -8,7 +8,6 @@ generate_rust_ffi_headers(
 )
 
 set(SOURCES
-    AudioDiscardIntervals.cpp
     CodecParameters.cpp
     Codecs/AAC.cpp
     Codecs/AV1.cpp
@@ -29,7 +28,6 @@ set(SOURCES
     DecoderRegistrationsFFI.cpp
     FFmpeg/FFmpegAudioConverter.cpp
     FFmpeg/FFmpegAudioConverterFFI.cpp
-    FFmpeg/FFmpegAudioDecoder.cpp
     FFmpeg/FFmpegAudioEncoder.cpp
     FFmpeg/FFmpegChannelLayout.cpp
     FFmpeg/FFmpegDecoderShim.cpp

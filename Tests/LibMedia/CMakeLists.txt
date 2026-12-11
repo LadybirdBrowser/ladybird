@@ -2,17 +2,14 @@ ladybird_test_suite(LibMedia)
 
 set(TEST_SOURCES
     LoadBundledFFmpeg.cpp
-    TestAudioDiscardIntervals.cpp
     TestBitReader.cpp
     TestCICP.cpp
     TestCodecConfigurations.cpp
     TestCodecParameters.cpp
     TestCodedFrame.cpp
     TestFFmpegAudioConverter.cpp
-    TestFFmpegAudioNormalization.cpp
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
-    TestVorbisDecode.cpp
 )
 
 if (WIN32)
