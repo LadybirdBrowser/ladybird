@@ -8,14 +8,15 @@
 
 #include <AK/EnumBits.h>
 #include <AK/Types.h>
+#include <LibMediaCodecs/VocabularyRustFFI.h>
 
 namespace Media {
 
 enum class FrameFlags : u8 {
-    None = 0,
-    Keyframe = 1 << 0,
+    None = FrameFlagBits_None,
+    Keyframe = FrameFlagBits_Keyframe,
     // The frame's stream codes the alpha of its pictures beside them, which a frame carries as CodedFrame::alpha_data().
-    AlphaIsCodedBesidePictures = 1 << 1,
+    AlphaIsCodedBesidePictures = FrameFlagBits_AlphaIsCodedBesidePictures,
 };
 AK_ENUM_BITWISE_OPERATORS(FrameFlags);
 

@@ -10,15 +10,9 @@
 #include <AK/Optional.h>
 #include <LibIPC/Forward.h>
 #include <LibMediaCodecs/Export.h>
+#include <LibMediaCodecs/VocabularyRustFFI.h>
 
 namespace Media {
-
-struct DecoderCapabilities {
-    bool smooth { false };
-    bool power_efficient { false };
-
-    bool operator==(DecoderCapabilities const&) const = default;
-};
 
 class ParsedCodec;
 

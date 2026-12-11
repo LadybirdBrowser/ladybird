@@ -13,8 +13,8 @@ pub const fn video_frame_exceeds_limits(width: u64, height: u64) -> bool {
         || width.wrapping_mul(height) > MAX_VIDEO_FRAME_AREA
 }
 
-const KIB: usize = 1024;
-const MIB: usize = 1024 * KIB;
+pub const KIB: usize = 1024;
+pub const MIB: usize = 1024 * KIB;
 
 pub const MAX_DECODED_AUDIO_BYTE_COUNT: usize = 512 * MIB;
 

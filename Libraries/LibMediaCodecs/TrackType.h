@@ -6,15 +6,4 @@
 
 #pragma once
 
-#include <AK/Types.h>
-
-namespace Media {
-
-enum class TrackType : u8 {
-    Video,
-    Audio,
-    Subtitles,
-    Unknown,
-};
-
-}
+#include <LibMediaCodecs/VocabularyRustFFI.h>
