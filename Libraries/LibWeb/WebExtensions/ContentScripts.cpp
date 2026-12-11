@@ -7,6 +7,7 @@
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Weak.h>
+#include <LibURL/Parser.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Document.h>
@@ -88,7 +89,11 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
     // NB: The scripts of the extension get their API before the first of them runs.
     create_content_script_context(document, extension_uuid, api_bootstrap_json, *world_realm);
     auto& settings = document.relevant_settings_object();
-    return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
+    // INTEROP: The base URL of a content script is the URL of its own file, or the extension's for code, so that what
+    //          it imports resolves against the extension's URL. The URLs that it parses, as for fetch(), still resolve
+    //          against the document's.
+    auto base_url = URL::Parser::basic_parse(file.url).value_or(settings.api_base_url());
+    return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
 }
 
 static void run_scripts(DOM::Document& document, ContentScriptsOfExtension const& scripts, Vector<ContentScriptFile> const& files)
