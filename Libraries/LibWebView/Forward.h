@@ -42,6 +42,7 @@ class DefaultBrowser;
 class DownloadStore;
 class Extension;
 class ExtensionBackgroundPage;
+class ExtensionPopup;
 class ExtensionRegistry;
 class ExternalURLHandler;
 class FaviconStore;

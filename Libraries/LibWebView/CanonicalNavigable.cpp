@@ -208,12 +208,28 @@ Web::HTML::PreparedNavigationDescriptor CanonicalNavigable::prepare_navigation(U
 }
 
 // Continue the navigate algorithm at step 9 with the values prepared by steps 1-7.
+// AD-HOC: The browser shows the popup of a WebExtension as the extension's, so the popup only shows pages of the extension.
+//         Its navigations to other pages fail, and the popup stays where it was. Frames in the popup may go anywhere.
+bool CanonicalNavigable::is_navigation_refused_by_extension_popup(URL::URL const& url) const
+{
+    if (!is_top_level_traversable())
+        return false;
+    auto view = top_level_traversable().view();
+    return view.has_value() && view->is_extension_popup() && !Application::the().extension_popup_may_show(view->view_id(), url);
+}
+
 void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page, Optional<WebContentPage::SourceOfNavigation> held_source, StartedInBrowserUI started_in_browser_ui)
 {
     auto& traversable = top_level_traversable();
     auto const& url = navigation.url;
     auto user_involvement = navigation.user_involvement;
     auto const& navigation_id = navigation.navigation_id;
+
+    if (is_navigation_refused_by_extension_popup(url)) {
+        if (auto* webdriver_bidi = WebDriverBiDi::the())
+            webdriver_bidi->navigation_failed(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
+        return;
+    }
 
     // AD-HOC: Step 8 continues these steps given navigable's active window, which no page holds while the navigable is
     //         handed to another page. They continue against the document activated next.
@@ -1700,6 +1716,9 @@ bool CanonicalNavigable::is_script_closable() const
     auto const& traversable = top_level_traversable();
     if (auto view = traversable.view(); view.has_value() && view->is_extension_background_page())
         return false;
+    // AD-HOC: Script of an extension's popup can close it, however far the popup navigated.
+    if (auto view = traversable.view(); view.has_value() && view->is_extension_popup())
+        return true;
     return traversable.is_created_by_web_content()
         || traversable.session_history().size() == 1;
 }

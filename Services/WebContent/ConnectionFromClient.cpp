@@ -3590,6 +3590,12 @@ void ConnectionFromClient::set_top_level_traversable_is_closable_by_script(Web::
         page->page().set_top_level_traversable_is_closable_by_script(closable);
 }
 
+void ConnectionFromClient::set_is_extension_popup(Web::PageId page_id, bool is_extension_popup)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().set_is_extension_popup(is_extension_popup);
+}
+
 void ConnectionFromClient::set_zoom_level(Web::PageId page_id, double zoom_level)
 {
     if (auto page = this->page(page_id); page.has_value())

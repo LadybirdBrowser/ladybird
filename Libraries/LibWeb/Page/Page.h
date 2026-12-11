@@ -288,6 +288,11 @@ public:
     bool top_level_traversable_is_closable_by_script() const { return m_top_level_traversable_is_closable_by_script; }
     void set_top_level_traversable_is_closable_by_script(bool closable) { m_top_level_traversable_is_closable_by_script = closable; }
 
+    // The popup of a WebExtension's toolbar button is browser UI, which script of the popup can always close, and
+    // which the browser sizes to fit its content, as the page tells it.
+    bool is_extension_popup() const { return m_is_extension_popup; }
+    void set_is_extension_popup(bool is_extension_popup) { m_is_extension_popup = is_extension_popup; }
+
     bool should_block_pop_ups() const { return m_should_block_pop_ups; }
     void set_should_block_pop_ups(bool b) { m_should_block_pop_ups = b; }
 
@@ -724,6 +729,7 @@ private:
 
     bool m_is_scripting_enabled { true };
     bool m_top_level_traversable_is_closable_by_script { true };
+    bool m_is_extension_popup { false };
     bool m_should_block_pop_ups { true };
     bool m_enable_autoscroll { true };
     bool m_enable_primary_paste { true };
@@ -1154,6 +1160,8 @@ public:
     virtual void page_did_set_system_camera_authorization_for_testing([[maybe_unused]] String const& authorization, [[maybe_unused]] String const& answer, [[maybe_unused]] bool held) { }
     virtual void page_did_release_system_camera_answer_for_testing() { }
     virtual String page_did_request_camera_state_for_testing() { return "{}"_string; }
+    virtual String page_did_request_open_extension_popup_for_testing([[maybe_unused]] String const& extension_id) { return "Not supported"_string; }
+    virtual String page_did_request_extension_popup_state_for_testing() { return "null"_string; }
     virtual void page_did_release_held_permission_prompt_for_testing([[maybe_unused]] u32 waiters) { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing([[maybe_unused]] u64 milliseconds) { return {}; }
     virtual void page_did_request_show_notification([[maybe_unused]] u64 notification_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] NotificationsAPI::NotificationData const&, [[maybe_unused]] RefPtr<Gfx::Bitmap const> icon) { }

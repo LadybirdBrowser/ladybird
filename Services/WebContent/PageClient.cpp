@@ -1002,6 +1002,35 @@ void PageClient::will_begin_rendering_update()
     m_granted_rendering_opportunity_cadence.clear();
 }
 
+// The popup of an extension is as big as its content, which the browser keeps within its limits.
+// FIXME: The content is laid out in the popup's viewport, and fills it at least, so the popup can only grow. Lay it out
+//        at the largest size of a popup to find what it needs.
+void PageClient::report_preferred_size_if_changed()
+{
+    if (!page().is_extension_popup() || !page().has_local_traversable())
+        return;
+    auto document = page().local_traversable()->active_document();
+    if (!document)
+        return;
+
+    Web::Layout::ForcedReadScope read { *document };
+    document->update_layout(Web::DOM::UpdateLayoutReason::ExtensionPopupPreferredSize);
+    auto const* layout_node = document->layout_node(read);
+    if (!layout_node || !Web::Painting::has_committed_box(*layout_node))
+        return;
+    auto scrolling_area = Web::Painting::scrollable_overflow_rect(*layout_node);
+    if (!scrolling_area.has_value())
+        return;
+    // NB: The browser keeps a popup within 800x600 CSS pixels, so nothing larger is worth asking for. Clamping first also
+    //     keeps rounding up from overflowing on a huge scrolling area.
+    auto clamped = [](Web::CSSPixels length, int maximum) { return ceil(clamp(length, Web::CSSPixels(0), Web::CSSPixels(maximum))).to_int(); };
+    Gfx::IntSize size { clamped(scrolling_area->width(), 800), clamped(scrolling_area->height(), 600) };
+    if (m_last_reported_preferred_size == size)
+        return;
+    m_last_reported_preferred_size = size;
+    client().async_did_change_preferred_size(m_id, size);
+}
+
 bool PageClient::has_rendering_opportunity() const
 {
     return m_rendering_opportunity_granted || m_rendering_opportunity_for_current_update;
@@ -1010,6 +1039,7 @@ bool PageClient::has_rendering_opportunity() const
 void PageClient::did_finish_rendering_update()
 {
     m_rendering_opportunity_for_current_update = false;
+    report_preferred_size_if_changed();
     if (m_rendering_opportunity_granted) {
         deliver_granted_rendering_opportunity();
         return;
@@ -1193,6 +1223,8 @@ void PageClient::page_did_finish_loading(Web::HTML::CrossProcessId navigable_id,
         publish_accessibility_tree(false);
     }
     client().async_did_finish_loading(m_id, navigable_id, document_id);
+    // NB: A popup that is not shown yet has no rendering updates, and the browser needs its size to show it.
+    report_preferred_size_if_changed();
 }
 
 void PageClient::page_did_request_hyperlink_download(Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client, URL::URL const& url, Optional<ByteString> const& proposed_filename, Web::ReferrerPolicy::ReferrerPolicy referrer_policy)
@@ -1501,6 +1533,16 @@ String PageClient::page_did_request_virtual_authenticator_command_for_testing(St
 String PageClient::page_did_request_notifications_state_for_testing()
 {
     return client().did_request_notifications_state_for_testing(m_id);
+}
+
+String PageClient::page_did_request_open_extension_popup_for_testing(String const& extension_id)
+{
+    return client().did_request_open_extension_popup_for_testing(m_id, extension_id);
+}
+
+String PageClient::page_did_request_extension_popup_state_for_testing()
+{
+    return client().did_request_extension_popup_state_for_testing(m_id);
 }
 
 void PageClient::page_did_request_click_notification_for_testing(u64 notification_id)

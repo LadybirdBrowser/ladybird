@@ -3610,6 +3610,13 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         async_navigation_ended(navigable_id, navigation_id);
         return;
     }
+    if (target_navigable->is_navigation_refused_by_extension_popup(url)) {
+        // NB: The page's process has already reported the start of the navigation to WebDriver BiDi.
+        if (auto* webdriver_bidi = WebDriverBiDi::the())
+            webdriver_bidi->navigation_failed(*target_navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
+        async_navigation_ended(navigable_id, navigation_id);
+        return;
+    }
     if (start_request.has_value())
         start_request->initiator_origin = initiator_origin.release_value();
 
@@ -4322,6 +4329,19 @@ void WebContentPage::did_finish_loading(Web::HTML::CrossProcessId navigable_id, 
                 listener.on_load_finish(committed_url);
         }
     }
+}
+
+void WebContentPage::did_change_preferred_size(Gfx::IntSize size)
+{
+    // NB: Only the page that shows the popup of an extension has a size to ask for, while it shows a page of the
+    //     extension.
+    auto* view = view_if_exists();
+    if (!view || !view->is_extension_popup() || &view->page() != this)
+        return;
+    if (!Application::the().extension_popup_may_show(view->view_id(), view->traversable().active_document_url()))
+        return;
+    if (view->on_preferred_size_change)
+        view->on_preferred_size_change(size);
 }
 
 void WebContentPage::did_change_title(Utf16String title)

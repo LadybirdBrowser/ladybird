@@ -343,6 +343,10 @@ bool LocalNavigable::is_script_closable()
     if (!page().top_level_traversable_is_closable_by_script())
         return false;
 
+    // AD-HOC: Script of an extension's popup can close it, however far the popup navigated.
+    if (page().is_extension_popup())
+        return true;
+
     return as<LocalTraversableNavigable>(this)->is_created_by_web_content()
         || as<LocalTraversableNavigable>(this)->session_history_entry_count() == 1;
 }

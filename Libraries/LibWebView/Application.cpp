@@ -58,6 +58,7 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/FontService.h>
@@ -244,6 +245,8 @@ OwnPtr<MediaSessionPlatformBackend> Application::create_media_session_platform_b
 
 Application::~Application()
 {
+    close_all_extension_popups();
+
 #if !defined(AK_OS_WINDOWS)
     // No event loop runs the handlers during teardown, so a signal from here on takes its default action again.
     for (auto handler : m_session_signal_handlers)
@@ -886,6 +889,7 @@ ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension(StringView
                 background_page->start();
         });
     }
+    extensions_did_change();
     return extension;
 }
 

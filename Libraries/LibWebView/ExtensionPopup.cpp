@@ -1,0 +1,238 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/JsonObject.h>
+#include <AK/LexicalPath.h>
+#include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
+#include <LibGfx/SystemTheme.h>
+#include <LibURL/URL.h>
+#include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionPopup.h>
+#include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/HeadlessWebView.h>
+
+namespace WebView {
+
+Gfx::IntSize ExtensionPopup::clamped_size(Gfx::IntSize size)
+{
+    return {
+        clamp(size.width(), minimum_size.width(), maximum_size.width()),
+        clamp(size.height(), minimum_size.height(), maximum_size.height()),
+    };
+}
+
+ExtensionPopup::ExtensionPopup(u64 owner_view_id, String extension_id)
+    : m_owner_view_id(owner_view_id)
+    , m_extension_id(move(extension_id))
+{
+}
+
+ExtensionPopup::~ExtensionPopup()
+{
+    if (m_resize_timer)
+        m_resize_timer->stop();
+}
+
+void ExtensionPopup::attach_to_view()
+{
+    auto& view = this->view();
+    auto close_later = [weak_this = make_weak_ptr()] {
+        // NB: The view is not destroyed while it calls back.
+        Core::deferred_invoke([weak_this] {
+            if (weak_this)
+                Application::the().close_extension_popup(weak_this->owner_view_id());
+        });
+    };
+    view.on_close = [close_later] { close_later(); };
+    view.on_web_content_crashed = [close_later](auto) { close_later(); };
+    // NB: The view belongs to the popup, so it calls back only while the popup is there.
+    view.on_preferred_size_change = [this](Gfx::IntSize size) { did_change_preferred_size(size); };
+
+    // NB: A popup has nowhere to show a dialog, so they close at once.
+    view.on_request_alert = [&view](auto const&) { view.alert_closed(); };
+    view.on_request_confirm = [&view](auto const&) { view.confirm_closed(false); };
+    view.on_request_prompt = [&view](auto const&, auto const&) { view.prompt_closed({}); };
+    view.on_request_before_unload = [](auto const&, auto on_complete) { on_complete(true); };
+}
+
+void ExtensionPopup::load(URL::URL const& url)
+{
+    m_origin = url.origin();
+    view().load_from_browser_ui(url);
+}
+
+bool ExtensionPopup::may_show(URL::URL const& url) const
+{
+    return m_origin.has_value() && url.origin().is_same_origin(*m_origin);
+}
+
+// The size that the page asks for comes from the extension's process, so it is only kept within the limits of a popup.
+void ExtensionPopup::did_change_preferred_size(Gfx::IntSize size)
+{
+    m_pending_size = clamped_size(size);
+    if (!m_resize_timer) {
+        m_resize_timer = Core::Timer::create_single_shot(resize_delay, [this] {
+            if (m_pending_size == m_size)
+                return;
+            m_size = m_pending_size;
+            did_resize(m_size);
+        });
+    }
+    // NB: A page whose size changes all the time still resizes the popup once in a while.
+    if (!m_resize_timer->is_active())
+        m_resize_timer->start();
+}
+
+String ExtensionPopup::state_for_testing(ViewImplementation const& view)
+{
+    JsonObject state;
+    state.set("url"sv, this->view().url().serialize());
+    state.set("width"sv, m_size.width());
+    state.set("height"sv, m_size.height());
+    state.set("acceptsInput"sv, this->view().accepts_input());
+    state.set("ownedByThisTab"sv, m_owner_view_id == view.view_id());
+    return state.serialized();
+}
+
+// The view of a popup in a browser that shows no windows, which is always shown, and so takes input.
+class HeadlessExtensionPopupView final : public HeadlessWebView {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static ErrorOr<NonnullOwnPtr<HeadlessExtensionPopupView>> create(ViewImplementation& owner_view)
+    {
+        auto theme_path = LexicalPath::join(s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+        auto theme = TRY(Gfx::load_system_theme(theme_path.string()));
+        auto view = adopt_own(*new HeadlessExtensionPopupView(move(theme), owner_view));
+        TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+        return view;
+    }
+
+private:
+    HeadlessExtensionPopupView(Core::AnonymousBuffer theme, ViewImplementation& owner_view)
+        : HeadlessWebView(move(theme), ExtensionPopup::minimum_size.to_type<Web::DevicePixels>())
+    {
+        m_is_extension_popup = true;
+        set_owner_view(owner_view);
+    }
+};
+
+class HeadlessExtensionPopup final : public ExtensionPopup {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    HeadlessExtensionPopup(u64 owner_view_id, String extension_id, NonnullOwnPtr<HeadlessExtensionPopupView> view)
+        : ExtensionPopup(owner_view_id, move(extension_id))
+        , m_view(move(view))
+    {
+        attach_to_view();
+    }
+
+    virtual ViewImplementation& view() override { return *m_view; }
+
+private:
+    virtual void did_resize(Gfx::IntSize size) override
+    {
+        m_view->reset_viewport_size(size.to_type<Web::DevicePixels>());
+    }
+
+    NonnullOwnPtr<HeadlessExtensionPopupView> m_view;
+};
+
+OwnPtr<ExtensionPopup> Application::create_extension_popup(ViewImplementation& owner_view, String extension_id)
+{
+    auto view = HeadlessExtensionPopupView::create(owner_view);
+    if (view.is_error()) {
+        warnln("Unable to open the popup of the extension {}: {}", extension_id, view.error());
+        return {};
+    }
+    return make<HeadlessExtensionPopup>(owner_view.view_id(), move(extension_id), view.release_value());
+}
+
+ErrorOr<URL::URL, String> Application::extension_popup_url(ViewImplementation const& owner_view, StringView extension_id) const
+{
+    RefPtr<Extension> extension;
+    if (m_extension_registry) {
+        for (auto const& candidate : m_extension_registry->extensions()) {
+            if (candidate->id() == extension_id && candidate->is_loaded())
+                extension = candidate;
+        }
+    }
+    if (!extension)
+        return "No extension has this ID"_string;
+
+    // Only the user's click on the toolbar of a tab opens a popup, which is part of that tab.
+    if (owner_view.owner_view_id().has_value() || owner_view.is_extension_background_page() || owner_view.is_extension_popup())
+        return "Only a tab has the toolbar buttons of extensions"_string;
+    // NB: Extensions do not run in private browsing yet, so neither do their popups.
+    if (owner_view.is_private() == IsPrivate::Yes)
+        return "The extension does not run in private browsing"_string;
+
+    return extension->popup_url();
+}
+
+ErrorOr<void, String> Application::open_extension_popup(ViewImplementation& owner_view, StringView extension_id)
+{
+    auto url = TRY(extension_popup_url(owner_view, extension_id));
+
+    // A tab has one popup at most, so another one closes the one that is open.
+    close_extension_popup(owner_view.view_id());
+    auto popup = create_extension_popup(owner_view, MUST(String::from_utf8(extension_id)));
+    if (!popup)
+        return "Unable to open the popup"_string;
+    auto& opened_popup = *popup;
+    m_extension_popups.set(owner_view.view_id(), popup.release_nonnull());
+    opened_popup.load(url);
+    return {};
+}
+
+// NB: A popup's view may call back as it goes away, so the popup is no longer one that is open by then.
+void Application::close_extension_popup(u64 owner_view_id)
+{
+    auto popup = m_extension_popups.take(owner_view_id);
+}
+
+void Application::close_all_extension_popups()
+{
+    auto popups = move(m_extension_popups);
+}
+
+ExtensionPopup* Application::extension_popup_of_tab(u64 owner_view_id)
+{
+    return m_extension_popups.get(owner_view_id).value_or(nullptr);
+}
+
+ExtensionPopup* Application::extension_popup_with_view(u64 view_id)
+{
+    for (auto& [owner_view_id, popup] : m_extension_popups) {
+        if (popup->view().view_id() == view_id)
+            return popup.ptr();
+    }
+    return nullptr;
+}
+
+bool Application::extension_popup_may_show(u64 view_id, URL::URL const& url)
+{
+    auto* popup = extension_popup_with_view(view_id);
+    return popup && popup->may_show(url);
+}
+
+void Application::view_will_be_destroyed(u64 view_id)
+{
+    // The popup goes away with the tab that it is part of, once that tab is gone.
+    auto* popup = extension_popup_of_tab(view_id);
+    if (!popup)
+        return;
+    Core::deferred_invoke([weak_popup = popup->make_weak_ptr(), view_id] {
+        if (weak_popup)
+            Application::the().close_extension_popup(view_id);
+    });
+}
+
+}

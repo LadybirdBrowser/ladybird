@@ -188,6 +188,7 @@ ErrorOr<void> Application::load_test_extensions()
     static constexpr Array test_extensions {
         TestExtension { "basic"sv, "basic@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000001"sv },
         TestExtension { "packed.xpi"sv, "packed@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000002"sv },
+        TestExtension { "outside-popup"sv, "outside-popup@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000003"sv },
     };
 
     for (auto const& test_extension : test_extensions) {

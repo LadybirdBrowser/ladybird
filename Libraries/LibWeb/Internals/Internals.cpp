@@ -2896,6 +2896,16 @@ String Internals::notifications_state_for_testing()
     return page().client().page_did_request_notifications_state_for_testing();
 }
 
+String Internals::open_extension_popup(Utf16String const& extension_id)
+{
+    return page().client().page_did_request_open_extension_popup_for_testing(extension_id.to_utf8());
+}
+
+String Internals::extension_popup_state()
+{
+    return page().client().page_did_request_extension_popup_state_for_testing();
+}
+
 void Internals::click_notification_for_testing(NotificationsAPI::Notification& notification)
 {
     page().client().page_did_request_click_notification_for_testing(notification.id_for_testing());

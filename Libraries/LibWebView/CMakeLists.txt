@@ -36,6 +36,7 @@ set(SOURCES
     DownloadStore.cpp
     Extension.cpp
     ExtensionBackgroundPage.cpp
+    ExtensionPopup.cpp
     ExtensionRegistry.cpp
     ExternalURLHandler.cpp
     FaviconStore.cpp

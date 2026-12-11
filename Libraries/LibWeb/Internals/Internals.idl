@@ -409,6 +409,13 @@ interface Internals {
     // notification whose page was gone. "{}" outside test-web.
     DOMString notificationsStateForTesting();
 
+    // Opens the popup of the toolbar button of the extension with the ID, as a click on the button would in the tab of
+    // this page. Returns why the browser refused to, or the empty string.
+    DOMString openExtensionPopup(DOMString extensionId);
+    // The popup of an extension that the tab of this page has open, as JSON: its URL, its size, whether it takes input,
+    // and whether it is part of the tab. "null" with none open.
+    DOMString extensionPopupState();
+
     // Runs a command of the WebAuthn WebDriver extension, https://w3c.github.io/webauthn/#sctn-automation, with its
     // parameters as JSON, and returns {"value": ...} or {"error": a WebDriver error code} as JSON.
     DOMString virtualAuthenticatorCommandForTesting(DOMString command, DOMString parameters);
