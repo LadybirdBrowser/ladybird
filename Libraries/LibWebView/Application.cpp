@@ -3553,6 +3553,12 @@ static void use_cookies_as_extension_with_host_permission(int client_id, URL::UR
     same_site_context.status = HTTP::Cookie::SameSiteStatus::CrossSite;
 }
 
+// Authentication entries are for a top-level site, like the cookies of a partition.
+static Optional<Utf16String> authentication_partition(Optional<HTTP::Cookie::PartitionContext> const& partition_context)
+{
+    return partition_context.map([](auto const& context) { return context.top_level_site; });
+}
+
 void Application::configure_request_server_control_client(Requests::RequestControlClient& control_client)
 {
     // NB: Each RequestServer counts the IDs of its webRequest decisions from its own start.
@@ -3601,6 +3607,41 @@ void Application::configure_request_server_control_client(Requests::RequestContr
                 url, elapsed_ms, cookie.bytes().size());
         }
         return cookie;
+    };
+
+    control_client.on_retrieve_authorization = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, Optional<ByteString> const& realm) -> Optional<Requests::RequestControlClient::Authorization> {
+        auto session = the().session_for_request_server_client(client_id);
+        auto top_level_site = authentication_partition(partition_context);
+        if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
+            return {};
+        auto authorization = realm.has_value()
+            ? session->authentication_store.authorization_for_realm(*top_level_site, url, *realm)
+            : session->authentication_store.authorization_for_url(*top_level_site, url);
+        return authorization.map([](auto& authorization) { return Requests::RequestControlClient::Authorization { move(authorization.value), authorization.entry }; });
+    };
+
+    control_client.on_reject_authentication_entry = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm, u64 entry_id) {
+        auto session = the().session_for_request_server_client(client_id);
+        auto top_level_site = authentication_partition(partition_context);
+        if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
+            return;
+        session->authentication_store.remove_rejected_entry(*top_level_site, url, realm, entry_id);
+    };
+
+    control_client.on_look_up_authentication_entry = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm) -> Optional<u64> {
+        auto session = the().session_for_request_server_client(client_id);
+        auto top_level_site = authentication_partition(partition_context);
+        if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
+            return {};
+        return session->authentication_store.entry_for_realm(*top_level_site, url, realm);
+    };
+
+    control_client.on_store_url_credentials = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm) {
+        auto session = the().session_for_request_server_client(client_id);
+        auto top_level_site = authentication_partition(partition_context);
+        if (!session || !top_level_site.has_value() || !url.includes_credentials() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
+            return;
+        session->authentication_store.set_credentials(*top_level_site, url, realm, AuthenticationStore::credentials_of(url));
     };
 
     control_client.on_web_request_will_start = [request_server_id](int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error, Requests::RequestControlClient::DecideWebRequest decide) {

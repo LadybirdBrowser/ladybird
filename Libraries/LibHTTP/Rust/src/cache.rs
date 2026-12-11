@@ -271,6 +271,13 @@ mod keys {
             //
             // NB: Offset present-field counts to distinguish absent and empty fields.
             let values = normalize_request_vary_header_values(field_name, request_headers);
+
+            // AD-HOC: RequestServer adds stored credentials after cache lookup, so a request without an `Authorization`
+            //         header cannot be matched against a response that varies on it.
+            if values.is_none() && field_name == b"authorization" {
+                return None;
+            }
+
             hasher.update_with_count(values.as_ref().map_or(0, |values| values.len() + 1));
 
             for value in values.iter().flatten() {

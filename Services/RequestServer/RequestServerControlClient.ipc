@@ -17,8 +17,12 @@ endpoint RequestServerControlClient
     client_disconnected(int client_id) =|
 
     // The partition context comes from the request's network isolation key, and is nothing for a request without one.
-    retrieve_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context) =|
+    // wants_authorization: whether the request also sends stored HTTP authentication credentials, which are those for
+    // the authentication realm if there is one, and those that cover the URL otherwise.
+    retrieve_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<ByteString> authentication_realm) =|
     look_up_known_hsts_host(int client_id, u64 lookup_id, String host) =|
+    look_up_authentication_entry(int client_id, u64 lookup_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
+    store_url_credentials(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
     // A request that the webRequest listeners of extensions may see is about to start, and waits for decided_web_request().
     // web_request_chain_id: the random ID that the client gave the request, which it keeps across its redirects, or 0.
     // The body of a request whose URL the request body URL patterns match, as listeners read it, is one of:
@@ -46,7 +50,12 @@ endpoint RequestServerControlClient
     // is too large to filter, whose rest goes to the client unfiltered, and 3 if the filter wrote more than the client
     // may be made to wait for, so the request failed.
     response_body_filter_failed(u64 filter_id, u8 reason) =|
-    store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy) =|
+    // rejected_authentication_entry_id: the authentication entry whose credentials the request sent, if the response
+    // still has a challenge that takes credentials. rejected_authentication_realm: the realm of that challenge.
+    store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy, Optional<u64> rejected_authentication_entry_id, Optional<ByteString> rejected_authentication_realm) =|
+    // The authentication entry whose credentials a request sent, for a response that still has a challenge that takes
+    // credentials, and that a webRequest listener dropped. realm is that of the challenge.
+    reject_authentication_entry(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, u64 entry_id) =|
 
     // Details describe unnamed errors.
     rejected_certificate(ByteString host, u16 port, ByteString fingerprint, Requests::CertificateError errors, ByteString details) =|

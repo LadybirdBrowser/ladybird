@@ -178,6 +178,7 @@ pub struct Client {
     pub revalidation_requests: RefCell<HashMap<u64, RequestRef>>,
     next_revalidation_request_id: Cell<u64>,
     pub pending_known_hsts_host_lookups: RefCell<HashSet<u64>>,
+    pub pending_authentication_entry_lookups: RefCell<HashSet<u64>>,
     /// Counts the requests that the client starts in one go, for the wire-activity logging.
     pub request_bursts: BurstCounter,
 
@@ -248,6 +249,7 @@ impl Client {
             revalidation_requests: RefCell::default(),
             next_revalidation_request_id: Cell::new(0),
             pending_known_hsts_host_lookups: RefCell::default(),
+            pending_authentication_entry_lookups: RefCell::default(),
             request_bursts: BurstCounter::default(),
             websockets: RefCell::default(),
             pending_websockets: RefCell::default(),
@@ -512,6 +514,8 @@ impl Client {
             url: cookie_context.url.clone(),
             partition_context: cookie_context.partition_context.clone(),
             same_site_context: cookie_context.same_site_context,
+            wants_authorization: false,
+            authentication_realm: None,
         };
         if !server.post_to_control(message) {
             return self.fail_pending_websocket(
