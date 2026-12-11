@@ -10,6 +10,7 @@
 //! The legacy-pre-activation and legacy-canceled-activation behaviors are in radio_button_group.rs. Firing events and
 //! showing pickers stay in C++, which the steps here reach through hooks::input_step().
 
+use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
@@ -114,10 +115,10 @@ fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRe
             }
 
             // 2. Fire an event named input at the element with the bubbles and composed attributes initialized to true.
-            hooks::input_step(main_thread, input, InputStep::FireInputEvent, false);
+            fire_an_event(main_thread, input, INPUT, EVENT_INIT_BUBBLES | EVENT_INIT_COMPOSED);
 
             // 3. Fire an event named change at the element with the bubbles attribute initialized to true.
-            hooks::input_step(main_thread, input, InputStep::FireChangeEvent, false);
+            fire_an_event(main_thread, input, CHANGE, EVENT_INIT_BUBBLES);
         }
         // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit)
         INPUT_TYPE_STATE_SUBMIT_BUTTON => {

@@ -1250,13 +1250,8 @@ pub enum InputStep {
     ValueParsesAsAURL,
     /// Updates the shadow tree of the target for its value.
     UpdateShadowTree,
-    /// Fires an event named change at the target, with the bubbles attribute initialized to true. Runs script.
-    FireChangeEvent,
     /// Whether parsing the relevant value of the target as a CSS color value succeeds.
     RelevantValueParsesAsACSSColor,
-    /// Fires an event named input at the target, with the bubbles and composed attributes initialized to true. Runs
-    /// script.
-    FireInputEvent,
     /// Shows the picker of the target, if applicable.
     /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
     ShowThePickerIfApplicable,
@@ -1373,8 +1368,6 @@ pub enum TextAreaStep {
     ShowResetValue,
     /// Has the target, whose value the clear algorithm just set, show it in its text node and its placeholder.
     ShowClearedValue,
-    /// Fires a change event at the target, which bubbles.
-    FireChangeEvent,
     /// Fires the input event of the clear algorithm at the target.
     FireClearInputEvent,
     /// Forgets the undo history of the target, a text control whose value a script sets.
@@ -1486,12 +1479,6 @@ pub enum FormStep {
     /// to the other node, the bubbles attribute initialized to true, and the cancelable attribute initialized to true,
     /// and answers whether the event was not canceled.
     FireSubmitEvent,
-    /// Fires an event named reset at the target, a form, with the bubbles and cancelable attributes initialized to
-    /// true, and answers whether the event was not canceled.
-    FireResetEvent,
-    /// Fires an event named invalid at the target, with the cancelable attribute initialized to true, and answers
-    /// whether the event was not canceled.
-    FireInvalidEvent,
     /// Reports the problems with the constraints of the target to the user, and answers whether it did.
     ShowValidationMessage,
     /// Sets the user validity of the target, a submittable element, to the flag, where it has one.
@@ -2693,10 +2680,6 @@ pub enum ScriptStep {
     UnblockRendering,
     /// Whether the result of the element is null.
     ResultIsNull,
-    /// Fires an event named error at the element. Runs script.
-    FireErrorEvent,
-    /// Fires an event named load at the element. Runs script.
-    FireLoadEvent,
     /// Increments the ignore-destructive-writes counter of the node, a document.
     IncrementIgnoreDestructiveWritesCounter,
     /// Decrements the ignore-destructive-writes counter of the node, a document.
@@ -2793,9 +2776,6 @@ pub(crate) fn option_step(main_thread: &mut MainThread<'_>, option: NodeRef, ste
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectStep {
-    /// Fires an event named input at the element, with the bubbles and composed attributes initialized to true, and
-    /// then an event named change at the element, with the bubbles attribute initialized to true.
-    FireInputAndChangeEvents,
     /// Queues an element task on the DOM manipulation task source given the element, which builds the rows of its
     /// list box again, see rust_html_select_update_list_box().
     QueueListBoxUpdate,
@@ -3130,10 +3110,8 @@ pub enum ImageRequestStep {
     /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
     SharedResourceRequestIsTheDocumentsForItsKey,
     /// Tells paint timing that the request whose current URL is the string and whose image data is the cell became
-    /// completely available, and fires an event named load at the img element.
-    FireLoadEvent,
-    /// Fires an event named error at the img element.
-    FireErrorEvent,
+    /// completely available.
+    ProcessAnImageThatFinishedLoading,
 }
 
 // The states of an image request.

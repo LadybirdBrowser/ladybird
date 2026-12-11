@@ -11,6 +11,7 @@
 //! resetting in its class state. The steps here run form submission up to working out the action, and
 //! form_submission.rs constructs the entry list and takes the remaining steps.
 
+use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, INVALID, RESET, fire_an_event};
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -714,7 +715,7 @@ fn optional_value(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<
 pub(crate) fn reset_form(main_thread: &mut MainThread<'_>, form: NodeRef) {
     // 1. Let reset be the result of firing an event named reset at form, with the bubbles and cancelable attributes
     //    initialized to true.
-    let reset = hooks::form_step(main_thread, form, FormStep::FireResetEvent, None, false);
+    let reset = fire_an_event(main_thread, form, RESET, EVENT_INIT_BUBBLES | EVENT_INIT_CANCELABLE);
 
     // 2. If reset is true, then invoke the reset algorithm of each resettable element whose form owner is form.
     if reset {
@@ -825,7 +826,7 @@ fn statically_validate_constraints(
                     let field = invalid_controls.get(index);
                     // 1. Let notCanceled be the result of firing an event named invalid at field, with the cancelable
                     //    attribute initialized to true.
-                    let not_canceled = hooks::form_step(main_thread, field, FormStep::FireInvalidEvent, None, false);
+                    let not_canceled = fire_an_event(main_thread, field, INVALID, EVENT_INIT_CANCELABLE);
                     // 2. If notCanceled is true, then add field to unhandled invalid controls.
                     if not_canceled {
                         unhandled_invalid_controls.push(field);

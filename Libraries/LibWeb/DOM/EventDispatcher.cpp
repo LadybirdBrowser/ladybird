@@ -237,6 +237,18 @@ struct RustEventHooks {
             window->set_has_dispatched_scroll_event();
     }
 
+    // https://dom.spec.whatwg.org/#concept-event-create
+    static Event* create_event(Node* target, size_t type, u8 init)
+    {
+        return Event::create(HTML::relevant_settings_object(*target), Utf16FlyString::from_raw(type),
+            EventInit {
+                .bubbles = (init & RustFFI::EVENT_INIT_BUBBLES) != 0,
+                .cancelable = (init & RustFFI::EVENT_INIT_CANCELABLE) != 0,
+                .composed = (init & RustFFI::EVENT_INIT_COMPOSED) != 0,
+            })
+            .ptr();
+    }
+
     static double event_timing_clock(EventTarget* target, EventTarget* clock_window, EventTarget** relevant_window)
     {
         auto* window = EventTiming::relevant_window_of_event_target(*target);
@@ -268,6 +280,7 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .create_keyboard_event = web_dom_create_keyboard_event,
     .create_text_input_event = web_dom_create_text_input_event,
     .create_beforeinput_event = web_dom_create_beforeinput_event,
+    .create_event = RustEventHooks::create_event,
 };
 
 static struct RustEventHooksRegistration {

@@ -14,6 +14,7 @@
 //! document and the preparation-time document of the element, its script text, its result, and the fetching and
 //! creating of scripts, which the steps here reach through hooks::script_step().
 
+use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use core::cell::Cell;
 
 use ak::Utf16StringUnits;
@@ -597,7 +598,7 @@ fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef, core: &Scr
 
     // 3. If el's result is null, then fire an event named error at el, and return.
     if step(main_thread, element, ScriptStep::ResultIsNull) {
-        step(main_thread, element, ScriptStep::FireErrorEvent);
+        fire_an_event(main_thread, element, ERROR, 0);
         return;
     }
 
@@ -628,7 +629,7 @@ fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef, core: &Scr
 
     // 8. If el's from an external file is true, then fire an event named load at el.
     if core.has(SCRIPT_FROM_AN_EXTERNAL_FILE) {
-        step(main_thread, element, ScriptStep::FireLoadEvent);
+        fire_an_event(main_thread, element, LOAD, 0);
     }
 }
 

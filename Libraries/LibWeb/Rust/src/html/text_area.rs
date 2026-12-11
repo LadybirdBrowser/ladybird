@@ -10,6 +10,7 @@
 //! that differs from the raw value, in its TextAreaCore, along with the value before the first user edit that no change
 //! event has committed yet. C++ shows the value in the shadow tree of the element.
 
+use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use core::ptr::NonNull;
 
 use libwebcommon_rust::infra::strings::normalize_newlines;
@@ -147,7 +148,7 @@ fn commit_user_edit(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
 
     // The change event fires when the value is committed, if that makes sense for the control,
     // or else when the control loses focus
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::FireChangeEvent);
+    fire_an_event(main_thread, text_area, CHANGE, EVENT_INIT_BUBBLES);
 }
 
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm

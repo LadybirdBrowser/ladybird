@@ -11,6 +11,7 @@
 //! Firing the events and working out where on a slider the pointer is stay in C++, which the steps here reach through
 //! hooks::input_step().
 
+use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
@@ -86,7 +87,7 @@ pub(crate) fn commit_pending_changes(main_thread: &mut MainThread<'_>, input: No
 
     set_has_uncommitted_changes(input, false);
 
-    hooks::input_step(main_thread, input, InputStep::FireChangeEvent, false);
+    fire_an_event(main_thread, input, CHANGE, EVENT_INIT_BUBBLES);
 }
 
 /// Clears the value of `input`, an input element, for a click on the cancel button of a search field.
@@ -100,7 +101,7 @@ fn clear_search_value(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let set = input_state::set_value(main_thread, input, ak::Utf16String::default());
     assert!(set.is_ok(), "only setting the value of a file input can throw");
     set_has_uncommitted_changes(input, true);
-    hooks::input_step(main_thread, input, InputStep::FireInputEvent, false);
+    fire_an_event(main_thread, input, INPUT, EVENT_INIT_BUBBLES | EVENT_INIT_COMPOSED);
 }
 
 /// Clears the search field whose shadow tree holds `button`, where `button` is the cancel button of a search field,
@@ -399,7 +400,7 @@ fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value
     hooks::invalidate_style_after_validity_change(main_thread, input);
 
     // and fire an event named change at the input element, with the bubbles attribute initialized to true.
-    hooks::input_step(main_thread, input, InputStep::FireChangeEvent, false);
+    fire_an_event(main_thread, input, CHANGE, EVENT_INIT_BUBBLES);
 }
 
 /// What the user dismissing the color picker of `input`, a color input element whose value was `value_before_picker`

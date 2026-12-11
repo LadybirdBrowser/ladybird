@@ -104,11 +104,6 @@ void HTMLImageElement::record_box_kind()
         set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLImageElementUpdateTheImageData);
 }
 
-static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name)
-{
-    return DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
-}
-
 HTMLImageElement::HTMLImageElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
@@ -803,15 +798,11 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         auto request_for_key = as<DOM::Document>(*document).shared_resource_requests().get(shared_resource_request->key());
         return shared_resource_request->can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == shared_resource_request;
     }
-    case FireLoadEvent:
+    case ProcessAnImageThatFinishedLoading:
         // https://w3c.github.io/paint-timing/#sec-modifications-dom
         // When an Element element's associated image request has become completely available, run the algorithm to
         // process an image that finished loading passing in element and its associated image request as inputs.
         PaintTiming::process_an_image_that_finished_loading(image, PaintTiming::image_request_info(url(), static_cast<DecodedImageData*>(cell)));
-        image.dispatch_event(create_event_for_element(image, HTML::EventNames::load));
-        return 0;
-    case FireErrorEvent:
-        image.dispatch_event(create_event_for_element(image, HTML::EventNames::error));
         return 0;
     }
     VERIFY_NOT_REACHED();

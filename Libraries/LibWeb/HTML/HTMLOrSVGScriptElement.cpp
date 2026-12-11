@@ -253,12 +253,6 @@ bool HTMLOrSVGScriptElement::rust_script_step(DOM::Node* node, DOM::RustFFI::Scr
         return false;
     case Step::ResultIsNull:
         return self.m_result.has<ResultState::Null>();
-    case Step::FireErrorEvent:
-        element.dispatch_event(create_event_for_element(element, HTML::EventNames::error));
-        return false;
-    case Step::FireLoadEvent:
-        element.dispatch_event(create_event_for_element(element, HTML::EventNames::load));
-        return false;
     case Step::IncrementIgnoreDestructiveWritesCounter:
         as<DOM::Document>(*other).increment_ignore_destructive_writes_counter();
         return false;
