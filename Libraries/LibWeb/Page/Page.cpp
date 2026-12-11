@@ -358,7 +358,9 @@ void Page::process_screenshot_requests()
                 cancel_screenshot(task.request_id);
                 continue;
             }
-            auto rect = enclosing_device_rect(Painting::border_box_rect_of_fragments(*layout_node));
+            CSSPixelRect border_box_rect_of_fragments;
+            Layout::RustFFI::layout_script_paintable_border_box_rect_of_fragments(layout_node->document_host(), Layout::Node::slot_id(layout_node), &border_box_rect_of_fragments);
+            auto rect = enclosing_device_rect(border_box_rect_of_fragments);
             // The box's client rect is where it shows in the viewport, past every scroll that moves it (or none, for a
             // fixed box).
             auto client_rect = Painting::bounding_client_rect(*layout_node, Painting::viewport_mapping(layout_node->document()));
