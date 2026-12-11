@@ -8,12 +8,11 @@ use crate::audio::audio_converter::AudioConverter;
 use ak::error::ErrorOr;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libmedia_rust::audio_block::AudioBlock;
-use libmedia_rust::audio_decoder_registry::AudioDecoderRegistration;
 use libmedia_rust::decoder_error::DecoderErrorOr;
 use libmedia_rust::video_decoder_registry::VideoDecoderRegistration;
 use libmediadecoders_rust::ffi::{
-    CppAudioDecoderRegistration, CppDecoderError, CppVideoDecoderRegistration, FfiError, decoder_result_from_ffi,
-    result_from_ffi, video_decoder_registrations,
+    CppDecoderError, CppVideoDecoderRegistration, FfiError, decoder_result_from_ffi, result_from_ffi,
+    video_decoder_registrations,
 };
 use std::ptr::NonNull;
 use std::sync::OnceLock;
@@ -28,7 +27,6 @@ struct CppFFmpegAudioConverter {
 
 unsafe extern "C" {
     fn ladybird_media_platform_software_video_decoders() -> ak::Span<'static, CppVideoDecoderRegistration>;
-    fn ladybird_media_audio_decoders() -> ak::Span<'static, CppAudioDecoderRegistration>;
 
     fn ladybird_media_ffmpeg_audio_converter_create(converter: *mut *mut CppFFmpegAudioConverter) -> FfiError;
     fn ladybird_media_ffmpeg_audio_converter_destroy(converter: *mut CppFFmpegAudioConverter);
@@ -53,18 +51,6 @@ pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration]
     // SAFETY: The function takes nothing, and the set that it returns lives as long as the process.
     REGISTRATIONS
         .get_or_init(|| video_decoder_registrations(unsafe { ladybird_media_platform_software_video_decoders() }))
-}
-
-pub fn audio_decoders() -> &'static [AudioDecoderRegistration] {
-    static REGISTRATIONS: OnceLock<Vec<AudioDecoderRegistration>> = OnceLock::new();
-    REGISTRATIONS.get_or_init(|| {
-        let mut registrations = Vec::new();
-        // SAFETY: The function takes nothing, and the set that it returns lives as long as the process.
-        for registration in unsafe { ladybird_media_audio_decoders() }.as_slice() {
-            registrations.push(AudioDecoderRegistration::Object(registration));
-        }
-        registrations
-    })
 }
 
 pub struct FFmpegAudioConverter {
