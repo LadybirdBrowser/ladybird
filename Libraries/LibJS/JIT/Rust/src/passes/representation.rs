@@ -199,6 +199,8 @@ fn checkable_inputs<'w>(
                         let checkable = !gated
                             && checked.contains(phi.index())
                             && graph.node(*input).repr == Some(Repr::Tagged)
+                            // unboxed_input handles constants we can convert. Checking any other constant always exits.
+                            && !matches!(graph.node(*input).op, Op::Constant(_))
                             && graph.control(*predecessor).op == (Op::Jump { target: block_id });
                         checkable
                             .then(|| {
