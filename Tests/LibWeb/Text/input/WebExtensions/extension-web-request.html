@@ -58,6 +58,22 @@
             println(`preflighted: ${error.name}`);
         }
 
+        // A listener sees each request for a response that the memory cache could hold, so the second one is canceled.
+        const cacheable = new URL(
+            await server.createEcho("GET", "/cancel-when-again", {
+                status: 200,
+                headers: {
+                    "Access-Control-Allow-Origin": "*",
+                    "Cache-Control": "max-age=500",
+                    "Content-Type": "text/plain",
+                },
+                body: "cacheable",
+            })
+        );
+        cacheable.hostname = "a.webrequest.localhost";
+        println(`cacheable: ${await describe(cacheable.href)}`);
+        println(`cacheable again: ${await describe(cacheable.href)}`);
+
         // A listener whose filter names only images blocks only images.
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`;
         const load = async url => {
