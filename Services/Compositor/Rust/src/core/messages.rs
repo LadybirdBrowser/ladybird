@@ -544,6 +544,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         let options = ContextOptions {
             webgl2: message.webgl_version == Compositing_WebGL_WebGLVersion::WebGL2,
             alpha: message.alpha,
+            premultiplied_alpha: message.premultiplied_alpha,
             depth: message.depth,
             stencil: message.stencil,
             antialias: message.antialias,

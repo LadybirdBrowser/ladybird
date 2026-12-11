@@ -426,7 +426,9 @@ void OpenGLContext::allocate_iosurface_color_buffer(ColorBuffer& color_buffer, G
 {
     color_buffer.shared_image_buffer = make<Gfx::SharedImageBuffer>(Gfx::SharedImageBuffer::create(size));
     color_buffer.painting_surface = MUST(Gfx::PaintingSurface::create_from_shared_image_buffer(*color_buffer.shared_image_buffer, *m_skia_backend_context, origin));
-    color_buffer.presentable_surface = PresentableSurface::create_over_iosurface(*color_buffer.painting_surface, origin, *color_buffer.shared_image_buffer);
+    // NB: The window server shows the pixels of a surface as premultiplied ones.
+    if (m_drawing_buffer_options.premultiplied_alpha)
+        color_buffer.presentable_surface = PresentableSurface::create_over_iosurface(*color_buffer.painting_surface, origin, *color_buffer.shared_image_buffer);
 
     EGLint const surface_attributes[] = {
         EGL_WIDTH,
@@ -622,7 +624,9 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
     auto& painting_surface = m_impl->color_buffers[m_impl->drawing_color_buffer_index].painting_surface;
     VERIFY(painting_surface);
 
-    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Premultiplied, m_size));
+    // NB: Skia multiplies the colors of unpremultiplied pixels by their alpha as it writes them into the surface.
+    auto alpha_type = m_drawing_buffer_options.premultiplied_alpha ? Gfx::AlphaType::Premultiplied : Gfx::AlphaType::Unpremultiplied;
+    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::RGBA8888, alpha_type, m_size));
 
     GLenum framebuffer_target = GL_FRAMEBUFFER;
     GLenum framebuffer_binding = GL_FRAMEBUFFER_BINDING;
@@ -904,7 +908,11 @@ size_t OpenGLContext::next_color_buffer_index_after(size_t presented_index) cons
 
 bool OpenGLContext::allocate_color_buffer(ColorBuffer& color_buffer)
 {
-    return allocate_shared_color_buffer(color_buffer, m_size, Gfx::PaintingSurface::Origin::BottomLeft);
+    if (!allocate_shared_color_buffer(color_buffer, m_size, Gfx::PaintingSurface::Origin::BottomLeft))
+        return false;
+    if (!m_drawing_buffer_options.premultiplied_alpha)
+        color_buffer.painting_surface->set_holds_unpremultiplied_pixels();
+    return true;
 }
 
 bool OpenGLContext::allocate_shared_color_buffer([[maybe_unused]] ColorBuffer& color_buffer, [[maybe_unused]] Gfx::IntSize size, [[maybe_unused]] Gfx::PaintingSurface::Origin origin)

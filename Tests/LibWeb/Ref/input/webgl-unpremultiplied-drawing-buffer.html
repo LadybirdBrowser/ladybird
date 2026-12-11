@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/webgl-unpremultiplied-drawing-buffer-ref.html">
+<style>
+    body { margin: 0; }
+    #backdrop { width: 100px; height: 100px; background: rgb(26, 60, 90); }
+    canvas { display: block; }
+</style>
+<div id="backdrop"><canvas id="canvas" width="100" height="100"></canvas></div>
+<script>
+    // The drawing buffer holds transparent white around an opaque green square.
+    const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false });
+    gl.clearColor(1, 1, 1, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(25, 25, 50, 50);
+    gl.clearColor(0, 1, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

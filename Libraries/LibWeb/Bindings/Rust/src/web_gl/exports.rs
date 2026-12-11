@@ -37,6 +37,7 @@ pub(super) fn create_remote_context(
             height: drawing_buffer_dimension(height),
         },
         alpha: context_attributes.alpha,
+        premultiplied_alpha: context_attributes.premultiplied_alpha,
         depth: context_attributes.depth,
         stencil: context_attributes.stencil,
         antialias: context_attributes.antialias,
