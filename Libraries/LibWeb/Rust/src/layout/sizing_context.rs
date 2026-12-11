@@ -2494,7 +2494,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         }
 
         if body_quirk == BodyFillsHtmlElementQuirk::Apply {
-            block_size = self.block_size_grown_to_fill_html_element(sized, constraints, block_size);
+            block_size = self.block_size_grown_to_fill_html_element(sized, available_space, constraints, block_size);
         }
         Some(ResolvedBlockSize {
             content_block_size: block_size,
@@ -2527,6 +2527,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     fn block_size_grown_to_fill_html_element(
         &self,
         sized: SizedBox<'_>,
+        available_space: AvailableSpace,
         constraints: ContainingBlockConstraints,
         block_size: CssPixels,
     ) -> CssPixels {
@@ -2544,7 +2545,14 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // 3. Return the bigger value of size and the normal border box size the element would have
         //    according to the CSS specification.
         // NB: Block sizes here are content box sizes, so this takes the border and padding off size.
-        block_size.max(size - metrics.border_box_top(false) - metrics.border_box_bottom(false))
+        // INTEROP: Like Chrome and Firefox, a max-height still limits the block size the body fills.
+        let filling_block_size = self.clamp_block_size_to_min_max(
+            sized,
+            size - metrics.border_box_top(false) - metrics.border_box_bottom(false),
+            available_space,
+            constraints,
+        );
+        block_size.max(filling_block_size)
     }
 
     pub(crate) fn resolve_box_model_metrics_against_inline_basis(
