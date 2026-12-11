@@ -34,6 +34,7 @@ set(SOURCES
     FFmpeg/FFmpegAudioDecoder.cpp
     FFmpeg/FFmpegAudioEncoder.cpp
     FFmpeg/FFmpegChannelLayout.cpp
+    FFmpeg/FFmpegDecoderShim.cpp
     FFmpeg/FFmpegFunctions.cpp
     FFmpeg/FFmpegHelpers.cpp
     FFmpeg/FFmpegVideoDecoder.cpp
