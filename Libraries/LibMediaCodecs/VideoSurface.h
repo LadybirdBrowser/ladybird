@@ -13,7 +13,6 @@
 #include <LibGfx/Color.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Size.h>
-#include <LibIPC/Forward.h>
 #include <LibMediaCodecs/Color/CodingIndependentCodePoints.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/Subsampling.h>
@@ -119,15 +118,5 @@ private:
 
     u64 m_id { 0 };
 };
-
-}
-
-namespace IPC {
-
-template<>
-MEDIACODECS_API ErrorOr<void> encode(Encoder&, NonnullRefPtr<Media::VideoSurface> const&);
-
-template<>
-MEDIACODECS_API ErrorOr<NonnullRefPtr<Media::VideoSurface>> decode(Decoder&);
 
 }
