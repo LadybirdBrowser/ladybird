@@ -11,6 +11,7 @@
 //! extension, its storage and its permissions are bound to that path (see extension_uuids.rs), so they stay the same
 //! across updates. A list of what is installed is kept next to the packages.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -20,7 +21,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
 use super::extension_uuids::{generate_uuid, is_valid_uuid};
 use super::manifest::{Manifest, is_valid_extension_id};
 use super::profile_files::{self, MissingDirectory};
-use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
+use super::ui_text::{MAX_NAME_LENGTH, escape_ui_text, sanitize_ui_text};
 
 /// The file that lists the installed extensions, in the directory of the profile's extensions.
 pub const LIST_FILE_NAME: &str = "InstalledExtensions.json";
@@ -166,23 +167,33 @@ fn breadth_of_pattern(pattern: &str) -> (u8, usize) {
     }
 }
 
+/// The most permissions and match patterns that an install prompt shows, together.
+pub const MAX_PROMPT_ENTRIES: usize = 4096;
+/// The most bytes of text of the permissions and match patterns that an install prompt shows, together.
+pub const MAX_PROMPT_TEXT_LENGTH: usize = 256 * 1024;
+
 /// The prompt for the install of the extension with the manifest, given the extension of the same ID that is installed,
 /// if any. The hosts are those of the host permissions and those that content scripts run on, since a content script
-/// can read and change the pages it runs in.
+/// can read and change the pages it runs in. An extension that asks for more than a prompt shows is refused, as the
+/// user would not see all that they accept.
 pub fn install_prompt(
     id: &str,
     display_name: &str,
     manifest: &Manifest,
     installed: Option<&InstalledExtension>,
-) -> InstallPrompt {
-    let mut api_permissions = Vec::new();
-    for permission in &manifest.permissions.api {
-        let permission = sanitize_ui_text(permission, MAX_NAME_LENGTH);
-        if !permission.is_empty() && !api_permissions.contains(&permission) {
-            api_permissions.push(permission);
-        }
-    }
+) -> Result<InstallPrompt, String> {
+    // NB: What the extension asks for is told apart as the manifest has it, and each is shown in full, so that no two
+    //     look like one.
+    let mut seen_permissions = HashSet::new();
+    let api_permissions: Vec<String> = manifest
+        .permissions
+        .api
+        .iter()
+        .filter(|permission| seen_permissions.insert(permission.as_str()))
+        .map(|permission| escape_ui_text(permission))
+        .collect();
     let mut all_websites = false;
+    let mut seen_hosts = HashSet::new();
     let mut hosts = Vec::new();
     let host_permissions = manifest
         .permissions
@@ -196,13 +207,20 @@ pub fn install_prompt(
         .map(|pattern| (pattern, PatternUse::ContentScript));
     for (pattern, pattern_use) in host_permissions.chain(content_script_patterns) {
         all_websites |= covers_all_websites(pattern, pattern_use);
-        let pattern = sanitize_ui_text(pattern, MAX_TEXT_LENGTH);
-        if !pattern.is_empty() && !hosts.contains(&pattern) {
-            hosts.push(pattern);
+        if seen_hosts.insert(pattern.as_str()) {
+            hosts.push(pattern.as_str());
         }
     }
     hosts.sort_by(|a, b| breadth_of_pattern(a).cmp(&breadth_of_pattern(b)).then_with(|| a.cmp(b)));
-    InstallPrompt {
+    let hosts: Vec<String> = hosts.into_iter().map(escape_ui_text).collect();
+    let text_length: usize = api_permissions.iter().chain(&hosts).map(String::len).sum();
+    if api_permissions.len() + hosts.len() > MAX_PROMPT_ENTRIES || text_length > MAX_PROMPT_TEXT_LENGTH {
+        return Err(format!(
+            "{display_name} asks for more permissions and sites than can be shown before it is installed, so it was \
+             not installed"
+        ));
+    }
+    Ok(InstallPrompt {
         id: id.to_owned(),
         name: display_name.to_owned(),
         version: sanitize_ui_text(&manifest.version, MAX_NAME_LENGTH),
@@ -210,7 +228,7 @@ pub fn install_prompt(
         hosts,
         all_websites,
         installed_version: installed.map(|installed| installed.version.clone()),
-    }
+    })
 }
 
 /// Judges the package of an extension before the user is asked to install it. Only a package that this accepts is
@@ -588,7 +606,7 @@ pub(crate) mod tests {
                  "permissions": ["storage", "tabs", "storage", "https://a.example/*", "*://*/*"],
                  "content_scripts": [{ "matches": ["https://b.example/*", "https://a.example/*"], "js": ["a.js"] }] }"#,
         );
-        let prompt = install_prompt("t@example.com", "T", &manifest, None);
+        let prompt = install_prompt("t@example.com", "T", &manifest, None).unwrap();
         assert_eq!(prompt.version, "1.2");
         assert_eq!(prompt.api_permissions, ["storage", "tabs"]);
         assert_eq!(prompt.hosts, ["*://*/*", "https://a.example/*", "https://b.example/*"]);
@@ -609,7 +627,7 @@ pub(crate) mod tests {
             update_time: 1,
             removed: false,
         };
-        let prompt = install_prompt("t@example.com", "T", &manifest, Some(&installed));
+        let prompt = install_prompt("t@example.com", "T", &manifest, Some(&installed)).unwrap();
         assert_eq!(prompt.hosts, ["https://c.example/*"]);
         assert!(!prompt.all_websites);
         assert_eq!(prompt.installed_version.as_deref(), Some("1"));
@@ -639,9 +657,47 @@ pub(crate) mod tests {
             r#"{ "manifest_version": 3, "name": "T", "version": "1",
                  "content_scripts": [{ "matches": ["https://*/docs/*"], "js": ["a.js"] }] }"#,
         );
-        let prompt = install_prompt("t@example.com", "T", &manifest, None);
+        let prompt = install_prompt("t@example.com", "T", &manifest, None).unwrap();
         assert!(!prompt.all_websites);
         assert_eq!(prompt.hosts, ["https://*/docs/*"]);
+    }
+
+    #[test]
+    fn the_prompt_tells_apart_what_differs_only_where_it_would_be_cut_short() {
+        let long_path = "a".repeat(1100);
+        let first = format!("https://example.com/{long_path}1");
+        let second = format!("https://example.com/{long_path}2");
+        let permissions: Vec<String> = (0..50_000).map(|index| format!("permission{}", index % 3)).collect();
+        let manifest = manifest_of(&format!(
+            r#"{{ "manifest_version": 3, "name": "T", "version": "1", "permissions": {},
+                 "host_permissions": ["{first}", "{second}", "{first}"] }}"#,
+            serde_json::to_string(&permissions).unwrap()
+        ));
+        let prompt = install_prompt("t@example.com", "T", &manifest, None).unwrap();
+        assert_eq!(prompt.hosts, [first, second]);
+        assert_eq!(
+            prompt.api_permissions.len(),
+            manifest.permissions.api.iter().collect::<HashSet<_>>().len()
+        );
+    }
+
+    #[test]
+    fn an_extension_that_asks_for_more_than_the_prompt_shows_is_refused() {
+        let prompt_of = |permissions: Vec<String>| {
+            let manifest = manifest_of(&format!(
+                r#"{{ "manifest_version": 3, "name": "T", "version": "1", "permissions": {} }}"#,
+                serde_json::to_string(&permissions).unwrap()
+            ));
+            install_prompt("t@example.com", "T", &manifest, None)
+        };
+        let many = |count: usize| (0..count).map(|index| format!("permission{index}")).collect();
+        assert!(prompt_of(many(MAX_PROMPT_ENTRIES)).is_ok());
+        assert!(prompt_of(many(MAX_PROMPT_ENTRIES + 1)).is_err());
+
+        // Escapes make the text longer than the manifest has it.
+        let invisible = "\u{200B}".repeat(MAX_PROMPT_TEXT_LENGTH / 8);
+        assert!(prompt_of(vec![invisible.clone()]).is_ok());
+        assert!(prompt_of(vec![invisible.clone() + "\u{200B}"]).is_err());
     }
 
     #[test]
@@ -657,7 +713,7 @@ pub(crate) mod tests {
             r#"{{ "manifest_version": 3, "name": "T", "version": "1", "host_permissions": {} }}"#,
             serde_json::to_string(&hosts).unwrap()
         ));
-        let prompt = install_prompt("t@example.com", "T", &manifest, None);
+        let prompt = install_prompt("t@example.com", "T", &manifest, None).unwrap();
         assert!(prompt.all_websites);
         assert_eq!(prompt.hosts.len(), hosts.len());
         assert_eq!(
