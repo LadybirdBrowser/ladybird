@@ -268,8 +268,33 @@ impl ExtensionUuids {
         id: &str,
         delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Option<String>, String> {
+        self.forget_if(id, |_| true, delete_what_was_kept)
+    }
+
+    /// Forgets the UUID of the extension with the ID as forget() does, but only if the ID is bound to the directory, a
+    /// canonical path, so that what another extension with the ID uses is kept.
+    pub fn forget_if_bound_to(
+        &mut self,
+        id: &str,
+        directory: &Path,
+        delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Option<String>, String> {
+        let directory = directory.as_os_str().as_encoded_bytes();
+        self.forget_if(
+            id,
+            |entry| entry.directory.as_deref() == Some(directory),
+            delete_what_was_kept,
+        )
+    }
+
+    fn forget_if(
+        &mut self,
+        id: &str,
+        condition: impl Fn(&Entry) -> bool,
+        delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Option<String>, String> {
         let Some(path) = self.path.clone() else {
-            let Some(entry) = self.entries.get(id) else {
+            let Some(entry) = self.entries.get(id).filter(|entry| condition(entry)) else {
                 return Ok(None);
             };
             let uuid = entry.uuid.clone();
@@ -279,7 +304,7 @@ impl ExtensionUuids {
         };
         // NB: A file that holds nothing to forget is not locked, so that forgetting writes nothing to a new profile.
         self.entries = Self::read_entries(&path)?;
-        if !self.entries.contains_key(id) {
+        if !self.entries.get(id).is_some_and(&condition) {
             return Ok(None);
         }
 
@@ -287,6 +312,9 @@ impl ExtensionUuids {
         let _lock = profile_files::lock(&path.with_extension("json.lock"), MissingDirectory::Create)?;
         self.entries = Self::read_entries(&path)?;
         let mut entries = self.entries.clone();
+        if !entries.get(id).is_some_and(&condition) {
+            return Ok(None);
+        }
         let Some(entry) = entries.remove(id) else {
             return Ok(None);
         };
