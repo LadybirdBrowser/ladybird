@@ -126,13 +126,13 @@ fn is_ascii_path_state_copyable_byte(byte: u8) -> bool {
 }
 
 // https://url.spec.whatwg.org/#single-dot-path-segment
-pub(super) fn is_single_dot_path_segment(input: &[u8]) -> bool {
+pub fn is_single_dot_path_segment(input: &[u8]) -> bool {
     // A single-dot URL path segment is a URL path segment that is "." or an ASCII case-insensitive match for "%2e".
     input == b"." || input.eq_ignore_ascii_case(b"%2e")
 }
 
 // https://url.spec.whatwg.org/#double-dot-path-segment
-pub(super) fn is_double_dot_path_segment(input: &[u8]) -> bool {
+pub fn is_double_dot_path_segment(input: &[u8]) -> bool {
     // A double-dot URL path segment is a URL path segment that is ".." or an ASCII case-insensitive match for
     // ".%2e", "%2e.", or "%2e%2e".
     input == b".."

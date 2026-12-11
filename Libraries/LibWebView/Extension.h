@@ -90,6 +90,12 @@ public:
     ExtensionBackgroundPage* background_page() { return m_background_page.ptr(); }
     void set_background_page(OwnPtr<ExtensionBackgroundPage>);
 
+    // Whether the extension has a button in the toolbar, as browser_action in its manifest asks for.
+    bool has_browser_action() const { return m_has_browser_action; }
+    // The URL of the page that the extension's toolbar button opens in a popup, if the manifest names a file of the
+    // extension for it, or why it has none.
+    ErrorOr<URL::URL, String> popup_url() const;
+
     // The longest file of an extension that the browser reads.
     static constexpr size_t maximum_resource_size = 64 * MiB;
 
@@ -125,6 +131,7 @@ private:
     Optional<String> m_background_page_url_path;
     bool m_background_is_persistent { false };
     Optional<URL::URL> m_background_page_url;
+    bool m_has_browser_action { false };
     OwnPtr<ExtensionBackgroundPage> m_background_page;
     String m_api_bootstrap_json;
 };

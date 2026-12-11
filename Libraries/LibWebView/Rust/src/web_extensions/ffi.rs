@@ -14,6 +14,7 @@ use crate::rust_panic::abort_on_panic;
 
 use super::api;
 use super::extension_files::FileReader;
+use super::popup;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
 use super::storage::ExtensionStorage;
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
@@ -194,6 +195,7 @@ pub struct FfiExtensionInfo {
     pub has_background: bool,
     pub background_page_url_path: FfiBytes,
     pub background_is_persistent: bool,
+    pub has_browser_action: bool,
 }
 
 /// # Safety
@@ -218,6 +220,31 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
                 .background
                 .as_ref()
                 .is_some_and(|background| background.is_persistent()),
+            has_browser_action: inner.manifest.browser_action.is_some(),
+        }
+    })
+}
+
+/// Calls `on_path` with the path of the extension URL of the extension's popup, with its query and fragment, if the
+/// extension has one that names a file of the extension, or else `on_error` with why it has none. See popup.rs.
+///
+/// # Safety
+/// `extension` must be live, and the callbacks must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_popup_url_path(
+    extension: &FfiExtension,
+    ctx: *mut c_void,
+    on_path: OnString,
+    on_error: OnString,
+) -> bool {
+    abort_on_panic(|| match popup::popup_url_path(&extension.extension) {
+        Ok(path) => {
+            report(ctx, on_path, &path);
+            true
+        }
+        Err(error) => {
+            report(ctx, on_error, &error.to_string());
+            false
         }
     })
 }

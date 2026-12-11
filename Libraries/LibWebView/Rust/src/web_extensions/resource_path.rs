@@ -15,6 +15,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+use liburl_rust::url::percent_decode_bytes;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResourcePathError {
     /// The path does not start with "/".
@@ -36,35 +38,6 @@ pub enum ResourcePathError {
 /// The longest file of an extension that the browser reads.
 pub const MAX_RESOURCE_LENGTH: u64 = 64 * 1024 * 1024;
 
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-// https://url.spec.whatwg.org/#percent-decode
-fn percent_decode(input: &str) -> Vec<u8> {
-    let bytes = input.as_bytes();
-    let mut output = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let (Some(high), Some(low)) = (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
-        {
-            output.push(high << 4 | low);
-            index += 3;
-            continue;
-        }
-        output.push(bytes[index]);
-        index += 1;
-    }
-    output
-}
-
 /// The decoded segments of the path of an extension URL, such as ["js", "main.js"] for "/js/main.js".
 pub fn decode_url_path(url_path: &str) -> Result<Vec<String>, ResourcePathError> {
     let Some(relative_path) = url_path.strip_prefix('/') else {
@@ -73,7 +46,7 @@ pub fn decode_url_path(url_path: &str) -> Result<Vec<String>, ResourcePathError>
     relative_path
         .split('/')
         .map(|segment| {
-            let decoded = percent_decode(segment);
+            let decoded = percent_decode_bytes(segment.as_bytes());
             if decoded.iter().any(|byte| matches!(byte, b'/' | b'\\' | 0)) {
                 return Err(ResourcePathError::InvalidCharacter);
             }

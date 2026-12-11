@@ -52,6 +52,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     if (info.has_background)
         m_background_page_url_path = string_of(info.background_page_url_path);
     m_background_is_persistent = info.background_is_persistent;
+    m_has_browser_action = info.has_browser_action;
     // NB: The path is one that the manifest parser made, so it parses as it is.
     if (m_background_page_url_path.has_value())
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, *m_background_page_url_path));
@@ -187,6 +188,25 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
             on_complete(resource_with_contents(move(response_headers), contents.release_value()));
         });
     });
+}
+
+ErrorOr<URL::URL, String> Extension::popup_url() const
+{
+    if (!m_extension)
+        return "The extension is not loaded"_string;
+    struct Context {
+        Optional<String> path;
+        Optional<String> error;
+    } context;
+    auto on_path = [](void* context, FFI::FfiBytes path) { static_cast<Context*>(context)->path = string_of(path); };
+    auto on_error = [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); };
+    if (!FFI::web_extensions_extension_popup_url_path(m_extension, &context, on_path, on_error))
+        return context.error.value_or("The extension has no popup"_string);
+    // NB: The path starts with "/" and names a file of the extension, which this checks again on the URL it makes.
+    auto url = URL::Parser::basic_parse(*context.path, m_base_url);
+    if (!url.has_value() || !url->origin().is_same_origin(m_base_url.origin()))
+        return "The path of the extension's popup is not a path inside the extension"_string;
+    return url.release_value();
 }
 
 void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_page)

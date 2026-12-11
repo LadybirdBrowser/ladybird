@@ -80,6 +80,15 @@ pub fn is_extension_scheme(scheme: &str) -> bool {
     ExtensionFlavor::of_scheme(scheme).is_some()
 }
 
+// https://url.spec.whatwg.org/#url-scheme-string
+pub fn is_url_scheme_string(input: &str) -> bool {
+    // A URL-scheme string must be one ASCII alpha, followed by zero or more of ASCII alphanumeric, U+002B (+),
+    // U+002D (-), and U+002E (.).
+    let mut bytes = input.bytes();
+    bytes.next().is_some_and(|first| first.is_ascii_alphabetic())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+}
+
 // https://url.spec.whatwg.org/#special-scheme
 pub(crate) fn special_schemes() -> &'static [&'static str] {
     &["ftp", "file", "http", "https", "ws", "wss"]

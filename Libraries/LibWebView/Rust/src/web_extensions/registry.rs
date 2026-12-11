@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use liburl_rust::url::ExtensionFlavor;
+use liburl_rust::url::{ExtensionFlavor, is_double_dot_path_segment, is_single_dot_path_segment};
 use serde_json::{Map, Value};
 
 use super::extension_files::{ExtensionFiles, FileReader, OpenError, ResolvedFile};
@@ -187,12 +187,13 @@ fn id_for_directory(root: &Path) -> String {
 fn url_path_of(manifest_path: &str) -> Option<String> {
     let mut segments = Vec::new();
     for segment in manifest_path.split('/') {
-        match segment.to_ascii_lowercase().as_str() {
-            "" | "." | "%2e" => {}
-            ".." | ".%2e" | "%2e." | "%2e%2e" => {
-                segments.pop()?;
-            }
-            _ => segments.push(segment.replace('#', "%23").replace('?', "%3F")),
+        if segment.is_empty() || is_single_dot_path_segment(segment.as_bytes()) {
+            continue;
+        }
+        if is_double_dot_path_segment(segment.as_bytes()) {
+            segments.pop()?;
+        } else {
+            segments.push(segment.replace('#', "%23").replace('?', "%3F"));
         }
     }
     Some(format!("/{}", segments.join("/")))
