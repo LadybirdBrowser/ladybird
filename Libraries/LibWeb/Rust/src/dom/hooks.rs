@@ -49,9 +49,10 @@ use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
-    BeforeInputEventDescription, EventHandlerRef, EventHandlerStep, EventResult, InputData, InputEventSequence,
-    InputEventSequenceOutcome, InputEventsTargetEdit, InputEventsTargetKind, InputEventsTargetMovement, InputType,
-    KeyEventDescription, KeyEventOutcome, KeyInputState, KeyboardActivationStep, TargetRange,
+    BeforeInputEventDescription, ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputData,
+    InputEventSequence, InputEventSequenceOutcome, InputEventsTargetEdit, InputEventsTargetKind,
+    InputEventsTargetMovement, InputType, KeyEventDescription, KeyEventOutcome, KeyInputState, KeyboardActivationStep,
+    SelectedContentsCopy, TargetRange,
 };
 use crate::html::media_data::MediaBufferedAhead;
 use crate::html::text_control::SelectionSource;
@@ -552,6 +553,23 @@ pub struct KeyInputHooks {
     pub fire_a_trusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef, modifiers: u32),
     /// See [`show_the_picker_if_applicable`].
     pub show_the_picker_if_applicable: unsafe extern "C" fn(input: RawNodeRef),
+    /// See [`script_may_access_clipboard`].
+    pub script_may_access_clipboard: unsafe extern "C" fn(document: RawNodeRef) -> bool,
+    /// See [`fire_clipboard_event`].
+    pub fire_clipboard_event: unsafe extern "C" fn(
+        target: RawNodeRef,
+        document: RawNodeRef,
+        action: ClipboardAction,
+        may_access_clipboard: bool,
+        state_handler: EventHandlerRef,
+        state: &mut KeyInputState,
+    ) -> bool,
+    /// See [`copy_selected_contents`].
+    pub copy_selected_contents: unsafe extern "C" fn(
+        handler: EventHandlerRef,
+        document: RawNodeRef,
+        leave_selected_contents: bool,
+    ) -> SelectedContentsCopy,
 }
 
 /// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document, the
@@ -5770,4 +5788,49 @@ pub(crate) fn fire_a_trusted_synthetic_click_event(main_thread: &mut MainThread<
 pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).key_input.show_the_picker_if_applicable)(input) }
+}
+
+/// Whether script may write to the clipboard of `document`, which it may do while its window has transient activation.
+pub(crate) fn script_may_access_clipboard(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).key_input.script_may_access_clipboard)(document) }
+}
+
+/// Fires the clipboard event of the action at `target`, with a data store of its own, and fills `state` with what the
+/// event handler `state_handler` sees after it. Where the event is canceled, the script may access the clipboard, and
+/// `document` is still fully active, writes the content of the data store to the clipboard. Answers whether the event
+/// was not canceled. Runs script.
+/// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
+pub(crate) fn fire_clipboard_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    document: NodeRef,
+    action: ClipboardAction,
+    may_access_clipboard: bool,
+    state_handler: EventHandlerRef,
+    state: &mut KeyInputState,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with live nodes and event handler.
+    unsafe {
+        (hooks(main_thread).key_input.fire_clipboard_event)(
+            target,
+            document,
+            action,
+            may_access_clipboard,
+            state_handler,
+            state,
+        )
+    }
+}
+
+/// Finds whether anything is selected in the navigable of the event handler `handler`, and copies it to the clipboard
+/// of `document` unless `leave_selected_contents` asks to leave it.
+pub(crate) fn copy_selected_contents(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    document: NodeRef,
+    leave_selected_contents: bool,
+) -> SelectedContentsCopy {
+    // SAFETY: The callback is called on the main thread with a live event handler and document.
+    unsafe { (hooks(main_thread).key_input.copy_selected_contents)(handler, document, leave_selected_contents) }
 }

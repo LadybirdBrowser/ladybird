@@ -2480,26 +2480,9 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
     return EventResult::Handled;
 }
 
-// https://w3c.github.io/clipboard-apis/#clipboard-event-target
-static GC::Ptr<DOM::EventTarget> clipboard_event_target(DOM::Document& document)
-{
-    // If the context is editable, the clipboard event target is the element that contains the start of the selection
-    // in document order; otherwise it is the focused node, falling back to the body or document element.
-    if (auto selection = document.get_selection()) {
-        if (auto range = selection->range(); range && range->start_container()->is_editable_or_editing_host())
-            return range->start_container();
-    }
-    if (auto focused_area = document.focused_area())
-        return focused_area;
-    if (auto* body = document.body())
-        return body;
-    return document.document_element();
-}
-
 // https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
-static bool fire_clipboard_event(DOM::Document& document, Utf16FlyString const& event_name, HTML::DragDataStore const& store)
+static bool dispatch_clipboard_event(DOM::Document& document, Utf16FlyString const& event_name, HTML::DragDataStore const& store, GC::Ptr<DOM::Node> target)
 {
-    auto target = clipboard_event_target(document);
     if (!target)
         return true;
 
@@ -2529,192 +2512,61 @@ static void write_data_transfer_to_clipboard(DOM::Document& document, HTML::Drag
         document.page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, document.id());
 }
 
-EventResult EventHandler::perform_copy_action()
+bool EventHandler::perform_copy_action(ClipboardActionTrigger trigger)
 {
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return EventResult::Dropped;
-    perform_copy_action(ClipboardActionTrigger::User);
-    return EventResult::Handled;
+    DOM::RustFFI::KeyInputState state;
+    fill_key_input_state(state);
+    return DOM::RustFFI::rust_html_perform_clipboard_action(this, &state, DOM::RustFFI::ClipboardAction::Copy, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
+}
+
+bool EventHandler::perform_cut_action(ClipboardActionTrigger trigger)
+{
+    DOM::RustFFI::KeyInputState state;
+    fill_key_input_state(state);
+    return DOM::RustFFI::rust_html_perform_clipboard_action(this, &state, DOM::RustFFI::ClipboardAction::Cut, static_cast<DOM::RustFFI::ClipboardActionTrigger>(trigger));
 }
 
 // Whether script may write to the clipboard, which it may do while its window has transient activation.
-static bool script_may_access_clipboard(DOM::Document& document)
+bool EventHandler::script_may_access_clipboard(DOM::Node* document)
 {
-    auto window = document.window();
+    auto window = as<DOM::Document>(*document).window();
     return window && window->has_transient_activation();
 }
 
-static bool has_selected_password_input(DOM::Document& document)
+// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
+bool EventHandler::fire_clipboard_event(DOM::Node* target, DOM::Node* document_node, DOM::RustFFI::ClipboardAction action, bool may_access_clipboard, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
 {
-    auto focused_area = document.focused_area();
-    auto const* input = focused_area ? as_if<HTML::HTMLInputElement>(*focused_area) : nullptr;
-    return input && input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Password
-        && input->selection_start() != input->selection_end();
-}
-
-// https://w3c.github.io/clipboard-apis/#the-copy-action
-bool EventHandler::perform_copy_action(ClipboardActionTrigger trigger)
-{
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return false;
-
-    // 1. If the script-triggered flag is set, then
-    //    1. If the script-may-access-clipboard flag is unset, then
-    //       1. Return false from the copy action, terminate this algorithm
-    // INTEROP: Browsers fire the copy event before they check whether script may access the clipboard, so that web
-    //          apps can implement their own editor. They do not change the clipboard in that case.
-    auto may_access_clipboard = trigger == ClipboardActionTrigger::User || script_may_access_clipboard(*document);
-
-    // INTEROP: With clipboard access, a script clipboard command on a selected password input is a successful no-op.
-    if (trigger == ClipboardActionTrigger::Script && may_access_clipboard && has_selected_password_input(*document))
-        return true;
-
+    auto& document = as<DOM::Document>(*document_node);
     auto data_store = HTML::DragDataStore::create();
     data_store->set_mode(HTML::DragDataStore::Mode::ReadWrite);
-
-    // 2. Fire a clipboard event named copy.
-    bool event_was_not_canceled = fire_clipboard_event(*document, HTML::EventNames::copy, *data_store);
+    auto const& event_name = action == DOM::RustFFI::ClipboardAction::Copy ? HTML::EventNames::copy : HTML::EventNames::cut;
+    bool event_was_not_canceled = dispatch_clipboard_event(document, event_name, *data_store, target);
     data_store->set_mode(HTML::DragDataStore::Mode::Protected);
+    state_handler->fill_key_input_state(*state);
 
-    // NB: The event listeners can make the document inactive, for example by removing its iframe.
-    if (!may_access_clipboard || !document->is_fully_active())
-        return false;
-
-    // 3. If the event was not canceled, then:
-    if (event_was_not_canceled) {
-        // 1. Copy the selected contents, if any, to the clipboard. Implementations should create alternate text/html
-        //    and text/plain clipboard formats when content in a web page is selected.
-        auto text = m_navigable->selected_text();
-        auto html = m_navigable->selected_html_for_clipboard();
-
-        // INTEROP: Browsers return false from a script-triggered copy if nothing is selected.
-        if (trigger == ClipboardActionTrigger::Script && text.is_empty() && html.is_empty())
-            return false;
-
-        Vector<Clipboard::SystemClipboardRepresentation> representations;
-        if (!html.is_empty())
-            representations.empend("text/html"_string, html.to_byte_string());
-        if (!text.is_empty())
-            representations.empend("text/plain"_string, text.to_byte_string());
-        if (!representations.is_empty())
-            document->page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, document->id());
-
-        // FIXME: 2. Fire a clipboard event named clipboardchange.
-    }
-    // 4. Else, if the event was canceled, then:
-    else {
-        // 1. Call the write content to the clipboard algorithm, passing on the DataTransferItemList list items, a
-        //    clear-was-called flag and a types-to-clear list.
-        write_data_transfer_to_clipboard(*document, data_store);
-    }
-
-    // 5. Return true from the copy action.
-    return true;
+    // NB: The content of a canceled event goes to the clipboard where the script may access it and the listeners left
+    //     the document fully active, as the steps of the action check right after this.
+    if (!event_was_not_canceled && may_access_clipboard && document.is_fully_active())
+        write_data_transfer_to_clipboard(document, data_store);
+    return event_was_not_canceled;
 }
 
-EventResult EventHandler::perform_cut_action()
+DOM::RustFFI::SelectedContentsCopy EventHandler::copy_selected_contents(EventHandler* handler, DOM::Node* document, bool leave_selected_contents)
 {
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return EventResult::Dropped;
-    perform_cut_action(ClipboardActionTrigger::User);
-    return EventResult::Handled;
-}
+    auto text = handler->m_navigable->selected_text();
+    auto html = handler->m_navigable->selected_html_for_clipboard();
+    if (text.is_empty() && html.is_empty())
+        return DOM::RustFFI::SelectedContentsCopy::NothingSelected;
+    if (leave_selected_contents)
+        return DOM::RustFFI::SelectedContentsCopy::Left;
 
-// https://w3c.github.io/clipboard-apis/#the-cut-action
-bool EventHandler::perform_cut_action(ClipboardActionTrigger trigger)
-{
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return false;
-
-    // 1. If the script-triggered flag is set, then
-    //    1. If the script-may-access-clipboard flag is unset, then
-    //       1. Return false from the cut action, terminate this algorithm
-    // INTEROP: Browsers fire the cut event before they check whether script may access the clipboard, so that web
-    //          apps can implement their own editor. They do not change the clipboard or the document in that case.
-    auto may_access_clipboard = trigger == ClipboardActionTrigger::User || script_may_access_clipboard(*document);
-
-    // INTEROP: With clipboard access, a script clipboard command on a selected password input is a successful no-op.
-    if (trigger == ClipboardActionTrigger::Script && may_access_clipboard && has_selected_password_input(*document))
-        return true;
-
-    auto data_store = HTML::DragDataStore::create();
-    data_store->set_mode(HTML::DragDataStore::Mode::ReadWrite);
-
-    // 2. Fire a clipboard event named cut.
-    bool event_was_not_canceled = fire_clipboard_event(*document, HTML::EventNames::cut, *data_store);
-    data_store->set_mode(HTML::DragDataStore::Mode::Protected);
-
-    // NB: The event listeners can make the document inactive, for example by removing its iframe.
-    if (!may_access_clipboard || !document->is_fully_active())
-        return false;
-
-    // 3. If the event was not canceled, then:
-    if (event_was_not_canceled) {
-        // 1. If there is a selection in an editable context where cutting is enabled, then:
-        auto* target = document->active_input_events_target();
-        if (!target)
-            return false;
-        auto text = m_navigable->selected_text();
-        auto html = m_navigable->selected_html_for_clipboard();
-        if (!text.is_empty() || !html.is_empty()) {
-            if (auto focused_area = document->focused_area()) {
-                if (auto* control = as_if<HTML::FormAssociatedTextControlElement>(*focused_area);
-                    control && !as<HTML::FormAssociatedElement>(control->text_control_to_html_element()).is_mutable())
-                    return true;
-            }
-            auto target_cell = target->as_cell();
-            auto scope = target->mouse_selection_scope();
-            if (trigger == ClipboardActionTrigger::User && (!scope || !scope->is_connected()))
-                return false;
-            // 1. Copy the selected contents, if any, to the clipboard. Implementations should create alternate
-            //    text/html and text/plain clipboard formats when content in a web page is selected.
-            Vector<Clipboard::SystemClipboardRepresentation> representations;
-            if (!html.is_empty())
-                representations.empend("text/html"_string, html.to_byte_string());
-            if (!text.is_empty())
-                representations.empend("text/plain"_string, text.to_byte_string());
-            if (!representations.is_empty())
-                document->page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, document->id());
-
-            // 2. Remove the contents of the selection from the document and collapse the selection.
-            // 4. Queue tasks to fire any events that should fire due to the modification.
-            // INTEROP: Browsers do not fire a beforeinput event for a script-triggered cut.
-            if (trigger == ClipboardActionTrigger::User) {
-                if (dispatch_beforeinput_event(DOM::RustFFI::InputType::DeleteByCut, nullptr) == EventResult::Cancelled)
-                    return true;
-                if (m_navigable->active_document() != document || !document->is_fully_active())
-                    return false;
-                auto* current_target = document->active_input_events_target();
-                if (!current_target || current_target->as_cell() != target_cell || !scope->is_connected()
-                    || current_target->mouse_selection_scope() != scope)
-                    return false;
-                target = current_target;
-            }
-            target->handle_delete(UIEvents::InputTypes::deleteByCut);
-
-            // FIXME: 3. Fire a clipboard event named clipboardchange.
-        }
-        // 2. Else, if there is no selection or the context is not editable, then:
-        else {
-            // 1. Return false
-            return false;
-        }
-    }
-    // 4. Else, if the event was canceled, then:
-    else {
-        // 1. Call the write content to the clipboard algorithm, passing on the DataTransferItemList list items, a
-        //    clear-was-called flag and a types-to-clear list.
-        write_data_transfer_to_clipboard(*document, data_store);
-
-        // FIXME: 2. Fire a clipboard event named clipboardchange.
-    }
-
-    // 5. Return true from the cut action.
-    return true;
+    Vector<Clipboard::SystemClipboardRepresentation> representations;
+    if (!html.is_empty())
+        representations.empend("text/html"_string, html.to_byte_string());
+    if (!text.is_empty())
+        representations.empend("text/plain"_string, text.to_byte_string());
+    document->document().page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, document->document().id());
+    return DOM::RustFFI::SelectedContentsCopy::Copied;
 }
 
 // https://w3c.github.io/clipboard-apis/#paste-action
@@ -2801,7 +2653,7 @@ EventResult EventHandler::perform_paste_action(NonnullRefPtr<HTML::DragDataStore
     window->set_system_clipboard_data_being_pasted(system_clipboard_data);
 
     // 2. Fire a clipboard event named paste.
-    bool event_was_not_canceled = fire_clipboard_event(*document, HTML::EventNames::paste, *data_store);
+    bool event_was_not_canceled = dispatch_clipboard_event(*document, HTML::EventNames::paste, *data_store, DOM::RustFFI::rust_html_clipboard_event_target(document.ptr(), document->focused_area().ptr()));
     window->set_system_clipboard_data_being_pasted(data_being_pasted);
     data_store->set_mode(HTML::DragDataStore::Mode::Protected);
 
@@ -3199,10 +3051,6 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DO
     case Step::SelectAll:
         handler->m_navigable->select_all();
         return DOM::RustFFI::EventResult::Handled;
-    case Step::Copy:
-        return to_rust(handler->perform_copy_action());
-    case Step::Cut:
-        return to_rust(handler->perform_cut_action());
     case Step::Paste:
         return to_rust(handler->perform_paste_action(Clipboard::PasteMode::AllMimeTypes));
     case Step::PastePlainText:

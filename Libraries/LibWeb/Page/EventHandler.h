@@ -44,6 +44,7 @@ struct InputEventSequence;
 struct KeyEventDescription;
 struct KeyInputState;
 struct TargetRange;
+enum class ClipboardAction : uint8_t;
 enum class EventHandlerStep : uint8_t;
 enum class EventResult : uint8_t;
 enum class InputEventSequenceOutcome : uint8_t;
@@ -52,6 +53,7 @@ enum class InputEventsTargetKind : uint8_t;
 enum class InputEventsTargetMovement : uint8_t;
 enum class InputType : uint8_t;
 enum class KeyEventOutcome : uint8_t;
+enum class SelectedContentsCopy : uint8_t;
 enum class KeyboardActivationStep : uint8_t;
 
 }
@@ -166,6 +168,9 @@ public:
     static DOM::Node* keyboard_activation_target(EventHandler*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
     static void fire_a_trusted_synthetic_click_event(DOM::Node* element, u32 modifiers);
     static void show_the_picker_if_applicable(DOM::Node* input);
+    static bool script_may_access_clipboard(DOM::Node* document);
+    static bool fire_clipboard_event(DOM::Node* target, DOM::Node* document, DOM::RustFFI::ClipboardAction, bool may_access_clipboard, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
+    static DOM::RustFFI::SelectedContentsCopy copy_selected_contents(EventHandler*, DOM::Node* document, bool leave_selected_contents);
 
     EventResult handle_drag_and_drop_event(DragEvent::Type, CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Vector<HTML::SelectedFile> files);
     EventResult handle_pinch_event(CSSPixelPoint, PinchEvent const&, Optional<RemoteInputEventTarget>* remote_target);
@@ -239,8 +244,6 @@ private:
     [[nodiscard]] EventResult dispatch_beforeinput_event(DOM::RustFFI::InputType, Utf16String const* data);
     EventResult scroll_for_key(DOM::Document&, UIEvents::KeyCode, u32 modifiers);
 
-    [[nodiscard]] EventResult perform_copy_action();
-    [[nodiscard]] EventResult perform_cut_action();
     EventResult insert_pasted_content(Utf16View plain_text, Optional<Utf16View> html);
 
     struct MouseEventCoordinates {
