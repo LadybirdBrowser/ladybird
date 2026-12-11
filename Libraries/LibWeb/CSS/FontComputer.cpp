@@ -326,7 +326,7 @@ static void append_font_feature_values(StyleScope const& style_scope, Utf16FlySt
             //     applies to no font.
             if (rule.type() == RustRule::Type::FontPaletteValues) {
                 auto declared = font_palette_values_declared_by(rule);
-                if (declared.families.contains_slow(family_name))
+                if (any_of(declared.families, [&](auto const& family) { return family.equals_ignoring_ascii_case(family_name); }))
                     font_feature_values.palettes.set(move(declared.name), move(declared.values));
                 return;
             }
@@ -335,7 +335,7 @@ static void append_font_feature_values(StyleScope const& style_scope, Utf16FlySt
             auto values = rule.font_feature_values();
             bool matches_family = false;
             for (size_t index = 0; index < values.family_count(); ++index) {
-                if (values.family_at(index) == family_name.view()) {
+                if (values.family_at(index).equals_ignoring_ascii_case(family_name.view())) {
                     matches_family = true;
                     break;
                 }
@@ -392,8 +392,8 @@ NonnullRefPtr<FontFeatureValuesByScope const> FontComputer::font_feature_values_
             for_each_nested_font_rule(sheet.native_rules().handle(), [&](RustRuleView const& rule) {
                 if (rule.type() == RustRule::Type::FontPaletteValues) {
                     declares = true;
-                    for (auto& family : font_palette_values_declared_by(rule).families)
-                        families.set(move(family));
+                    for (auto const& family : font_palette_values_declared_by(rule).families)
+                        families.set(family.to_ascii_lowercase());
                     return;
                 }
                 if (rule.type() != RustRule::Type::FontFeatureValues)
@@ -401,7 +401,7 @@ NonnullRefPtr<FontFeatureValuesByScope const> FontComputer::font_feature_values_
                 declares = true;
                 auto values = rule.font_feature_values();
                 for (size_t index = 0; index < values.family_count(); ++index)
-                    families.set(Utf16FlyString::from_utf16(values.family_at(index)));
+                    families.set(Utf16FlyString::from_utf16(values.family_at(index)).to_ascii_lowercase());
             });
         });
         return declares;
@@ -653,7 +653,7 @@ NonnullRefPtr<FontFaceSnapshot const> FontComputer::font_face_snapshot() const
 
 void FontComputer::clear_font_feature_values_cache(Utf16FlyString const& family_name)
 {
-    m_font_feature_values_cache.remove_all_matching([&](auto const& key, auto const&) { return key.family_name == family_name; });
+    m_font_feature_values_cache.remove_all_matching([&](auto const& key, auto const&) { return key.family_name.equals_ignoring_ascii_case(family_name); });
     m_font_feature_values_by_scope = nullptr;
 }
 
