@@ -43,6 +43,7 @@
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
@@ -61,7 +62,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/SupportedImageTypes.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Infra/SerializedURL.h>
@@ -423,8 +423,11 @@ static bool is_supported_by_the_user_agent(MimeSniff::MimeType const& mime_type)
 {
     if (mime_type.is_html() || mime_type.essence().is_one_of("text/css"sv, "text/plain"sv, "text/vtt"sv))
         return true;
-    if (mime_type.is_image())
-        return HTML::is_supported_image_type(Utf16String::from_utf8(mime_type.essence()));
+    if (mime_type.is_image()) {
+        // NB: The essence of a MIME type is ASCII, so its bytes are its Latin-1 code units.
+        auto essence = mime_type.essence().bytes();
+        return DOM::RustFFI::rust_html_is_supported_image_type(essence.data(), nullptr, essence.size());
+    }
     if (mime_type.is_audio_or_video()) {
         auto container = Media::container_mime_type_from_mime_type(mime_type.type(), mime_type.subtype());
         return container.has_value() && Media::is_supported_file_container(*container);

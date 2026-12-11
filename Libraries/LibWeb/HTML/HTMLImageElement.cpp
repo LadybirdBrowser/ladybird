@@ -39,7 +39,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/HTML/SupportedImageTypes.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -824,8 +823,6 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
     }
     case DOM::RustFFI::ImageStep::MediaMatchesTheEnvironment:
         return CSS::RustMediaList::parse(Utf16String::from_raw(string)).evaluate(node->document());
-    case DOM::RustFFI::ImageStep::IsSupportedImageType:
-        return is_supported_image_type(Utf16String::from_raw(string));
     case DOM::RustFFI::ImageStep::SetDimensionAttributeSource:
         as<HTMLImageElement>(*node).set_dimension_attribute_source(as_if<DOM::Element>(other));
         return 0;

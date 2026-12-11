@@ -4383,6 +4383,103 @@ pub(crate) unsafe fn retain_style_value(value: *const StyleValueData) -> *const 
     value
 }
 
+/// The option of an image-set() that a device shows, and its resolution in dots per CSS pixel.
+#[repr(C)]
+pub struct FfiImageSetSelection {
+    pub has_option: bool,
+    pub option_index: u32,
+    pub resolution: f64,
+}
+
+impl RetainedImageSetOption {
+    /// Whether the option has no type() or one of a supported image MIME type.
+    fn has_supported_type(&self) -> bool {
+        self.type_string().is_none_or(|type_string| {
+            crate::html::source_set::is_supported_image_type(ak::Utf16StringUnits::Utf16(type_string.units()))
+        })
+    }
+}
+
+/// Whether the option at `option_index` of the image-set() `image_set` has no type() or one of a supported image MIME
+/// type.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_image_set_option_has_supported_type(
+    image_set: &StyleValueData,
+    option_index: usize,
+) -> bool {
+    let StyleValueData::ImageSet(payload) = image_set else {
+        return false;
+    };
+    payload
+        .options
+        .as_slice()
+        .get(option_index)
+        .is_some_and(RetainedImageSetOption::has_supported_type)
+}
+
+/// The resolution of an image-set() option, in dots per CSS pixel.
+fn image_set_option_resolution(resolution: &StyleValueData) -> Option<f64> {
+    match resolution {
+        StyleValueData::Resolution { value, unit } => {
+            Some(value * crate::css::calc::RESOLUTION_UNIT_CANONICAL_RATIOS[*unit as usize])
+        }
+        StyleValueData::Calculated { .. } => match crate::css::calc::collapse_calculated_without_context(resolution)? {
+            StyleValueData::Resolution { value, .. } => Some(value),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The option of the image-set() `image_set` that a device with `device_pixels_per_css_pixel` device pixels per CSS
+/// pixel shows: of the options of a supported type, the one of the lowest resolution at least the device's, or else the
+/// one of the highest resolution.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_image_set_select_option(
+    image_set: &StyleValueData,
+    device_pixels_per_css_pixel: f64,
+) -> FfiImageSetSelection {
+    let mut selection = FfiImageSetSelection {
+        has_option: false,
+        option_index: 0,
+        resolution: 1.0,
+    };
+    let StyleValueData::ImageSet(payload) = image_set else {
+        return selection;
+    };
+    let mut best_below: Option<(u32, f64)> = None;
+    let mut best_above: Option<(u32, f64)> = None;
+    for (option_index, option) in payload.options.as_slice().iter().enumerate() {
+        if !option.has_supported_type() {
+            continue;
+        }
+        let Some(resolution) = image_set_option_resolution(option.resolution.data()) else {
+            continue;
+        };
+        // INTEROP: An option with a resolution of 0 would have an infinite natural size. Other engines never choose it,
+        //          so an image-set() of such options alone is an invalid image.
+        if resolution.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater) {
+            continue;
+        }
+        let option_index = u32::try_from(option_index).expect("an image-set() has fewer than 2^32 options");
+        if resolution >= device_pixels_per_css_pixel {
+            if best_above.is_none_or(|(_, best)| resolution < best) {
+                best_above = Some((option_index, resolution));
+            }
+        } else if best_below.is_none_or(|(_, best)| resolution > best) {
+            best_below = Some((option_index, resolution));
+        }
+    }
+    if let Some((option_index, resolution)) = best_above.or(best_below) {
+        selection = FfiImageSetSelection {
+            has_option: true,
+            option_index,
+            resolution,
+        };
+    }
+    selection
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_value_retain(value: *const StyleValueData) -> *const StyleValueData {
     unsafe { retain_style_value(value) }
