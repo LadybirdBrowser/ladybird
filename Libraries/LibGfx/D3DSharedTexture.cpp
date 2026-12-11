@@ -30,7 +30,7 @@ D3DSharedTexture::~D3DSharedTexture()
     m_resource->Release();
 }
 
-ErrorOr<NonnullRefPtr<D3DSharedTexture>> D3DSharedTexture::create(Direct3DContext& context, IntSize size)
+ErrorOr<NonnullRefPtr<D3DSharedTexture>> D3DSharedTexture::create(Direct3DContext& context, IntSize size, Format format)
 {
     VERIFY(!size.is_empty());
 
@@ -43,7 +43,7 @@ ErrorOr<NonnullRefPtr<D3DSharedTexture>> D3DSharedTexture::create(Direct3DContex
     resource_description.Height = size.height();
     resource_description.DepthOrArraySize = 1;
     resource_description.MipLevels = 1;
-    resource_description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    resource_description.Format = format == Format::B8G8R8A8 ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
     resource_description.SampleDesc.Count = 1;
     resource_description.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     // ALLOW_SIMULTANEOUS_ACCESS is required for the UI process to open this resource on a D3D11 device.

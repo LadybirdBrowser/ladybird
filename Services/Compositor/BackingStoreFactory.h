@@ -27,6 +27,11 @@
 #    include <LibGfx/MetalContext.h>
 #endif
 
+#ifdef USE_DIRECTX
+#    include <LibGfx/D3DSharedTexture.h>
+#    include <LibGfx/Direct3DContext.h>
+#endif
+
 namespace Compositor {
 
 // A store of the kind that the backing stores of a context in the Rust core asked for: the surface frames are rendered
@@ -46,6 +51,11 @@ struct NewBackingStore {
     // the renderer, which the renderer draws into.
     OwnPtr<Gfx::MetalTexture> renderer_texture {};
 #endif
+#ifdef USE_DIRECTX
+    // For a store of the renderer that draws through wgpu: the texture that the surface is shown from, which the
+    // renderer draws into.
+    RefPtr<Gfx::D3DSharedTexture> renderer_texture {};
+#endif
 };
 
 // The layouts that the presentation can import shared GPU backing stores in. Any layout the GPU renders to goes while
@@ -55,6 +65,10 @@ void set_presentation_drm_format_modifiers(Vector<u64>);
 #ifdef USE_VULKAN_DMABUF_IMAGES
 // Shares backing stores on the renderer's device while the host painter paints on the CPU. Fails where the device cannot share images.
 bool make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererVulkanDevice const&);
+#endif
+#ifdef USE_DIRECTX
+void make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererDirect3DDevice const&);
+Gfx::Direct3DContext* direct3d_context_of_renderer_device();
 #endif
 // Whether shared GPU backing stores are made on the device of the renderer: images that the presentation imports, or on
 // macOS, IOSurfaces with a texture over them.

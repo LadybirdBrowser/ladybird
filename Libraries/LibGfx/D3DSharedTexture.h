@@ -20,12 +20,17 @@ namespace Gfx {
 
 class Direct3DContext;
 
-// A DXGI_FORMAT_R8G8B8A8_UNORM render-target texture allocated on a shared heap so its NT handle
+// A UNORM render-target texture of 8-bit RGBA or BGRA allocated on a shared heap so its NT handle
 // can be duplicated into another process and opened there (e.g. by the UI process via
 // ID3D11Device1::OpenSharedResource1).
 class D3DSharedTexture final : public AtomicRefCounted<D3DSharedTexture> {
 public:
-    static ErrorOr<NonnullRefPtr<D3DSharedTexture>> create(Direct3DContext&, IntSize);
+    enum class Format {
+        R8G8B8A8,
+        B8G8R8A8,
+    };
+
+    static ErrorOr<NonnullRefPtr<D3DSharedTexture>> create(Direct3DContext&, IntSize, Format = Format::R8G8B8A8);
     ~D3DSharedTexture();
 
     ID3D12Resource* resource() const { return m_resource; }

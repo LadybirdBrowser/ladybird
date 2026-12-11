@@ -76,8 +76,8 @@ if (HAS_DIRECTX)
     target_sources(compositorservice PRIVATE Direct3DCompletionFence.cpp)
 endif()
 
-# The same mask code builds on macOS for the fonts of fontconfig.
-if ((LINUX AND HAS_FONTCONFIG) OR APPLE)
+# The same mask code builds on macOS and Windows for the fonts of fontconfig.
+if ((LINUX AND HAS_FONTCONFIG) OR APPLE OR WIN32)
     find_package(Freetype REQUIRED)
     target_sources(compositorservice PRIVATE GlyphMasksColr.cpp GlyphMasksFreeType.cpp)
     target_link_libraries(compositorservice PRIVATE Freetype::Freetype)
@@ -102,6 +102,8 @@ if (APPLE)
 endif()
 
 if (WIN32)
+    target_sources(compositorservice PRIVATE GlyphMasksDirectWrite.cpp)
+    target_link_libraries(compositorservice PRIVATE dwrite)
     target_link_libraries(compositorservice PRIVATE LibThreading dxgi)
     ladybird_windows_bin(Compositor CONSOLE)
 endif()

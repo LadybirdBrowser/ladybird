@@ -114,7 +114,7 @@ impl SharedTexture {
             match unsafe { composition_texture.texture.SetSourceRect(&raw const rect) } {
                 Ok(()) => composition_texture.source_rect = Some(source_rect),
                 Err(error) => {
-                    ak::warnln!("Compositor: Unable to set the source rect of a composition texture: {error}")
+                    ak::warnln!("Compositor: Unable to set the source rect of a composition texture: {error}");
                 }
             }
         }

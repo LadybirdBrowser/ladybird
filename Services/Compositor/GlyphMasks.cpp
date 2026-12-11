@@ -21,6 +21,10 @@
 #    include <Compositor/GlyphMasksCoreText.h>
 #    include <Compositor/GlyphMasksFreeType.h>
 #    include <LibGfx/Font/FontTable.h>
+#elif defined(AK_OS_WINDOWS)
+#    include <Compositor/GlyphMasksDirectWrite.h>
+#    include <Compositor/GlyphMasksFreeType.h>
+#    include <LibGfx/Font/FontTable.h>
 #endif
 
 namespace Compositor {
@@ -28,7 +32,7 @@ namespace Compositor {
 // The painter draws the glyphs of larger text as paths.
 static constexpr float largest_text_size_drawn_from_masks = 255;
 
-#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS)
+#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
 static FreeTypeMaskSettings freetype_settings_of_run(Gfx::Font const&, RustFFI::FfiGlyphRun const&);
 #endif
 
@@ -123,8 +127,8 @@ RustFFI::FfiGlyphRunFont describe_glyph_run_font(Gfx::Font const& font, RustFFI:
 
 static Gfx::IntRect const unavailable_mask { 0, 0, -1, -1 };
 
-#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS)
-#    if defined(AK_OS_MACOS)
+#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
+#    if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
 struct RequestSubset {
     ReadonlySpan<size_t> indices;
     void* receiver;
@@ -145,7 +149,7 @@ static void receive_left_over_masks([[maybe_unused]] Gfx::Font const& font, [[ma
 {
     if (left_over.is_empty())
         return;
-#    if defined(AK_OS_MACOS)
+#    if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
     if constexpr (IsSame<LeftOver, FreeTypeLeftOver>) {
         Vector<RustFFI::FfiGlyphMaskRequest> subset;
         Vector<size_t> indices;
@@ -154,9 +158,15 @@ static void receive_left_over_masks([[maybe_unused]] Gfx::Font const& font, [[ma
             indices.append(left.request_index);
         }
         RequestSubset remap { indices.span(), receiver, receive };
+#        if defined(AK_OS_MACOS)
         Vector<CoreTextLeftOver> remaining;
         auto make_with_core_text = in_color ? make_color_glyph_masks_with_core_text : make_glyph_masks_with_core_text;
         make_with_core_text(font, run, color, subset.span(), &remap, receive_for_subset, remaining);
+#        else
+        Vector<DirectWriteLeftOver> remaining;
+        auto make_with_direct_write = in_color ? make_color_glyph_masks_with_direct_write : make_glyph_masks_with_direct_write;
+        make_with_direct_write(font, run, color, subset.span(), &remap, receive_for_subset, remaining);
+#        endif
         for (auto const& left : remaining)
             receive(receiver, indices[left.request_index], unavailable_mask, {});
         return;
@@ -167,7 +177,7 @@ static void receive_left_over_masks([[maybe_unused]] Gfx::Font const& font, [[ma
 }
 #endif
 
-#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS)
+#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
 static FreeTypeMaskSettings freetype_settings_of_run([[maybe_unused]] Gfx::Font const& font, RustFFI::FfiGlyphRun const& run)
 {
 #    if defined(AK_OS_LINUX)
@@ -191,7 +201,7 @@ static FreeTypeMaskSettings freetype_settings_of_run([[maybe_unused]] Gfx::Font 
 
 static bool make_glyph_masks_from_freetype(Gfx::Font const& font, RustFFI::FfiGlyphRun const& run, Gfx::Color color, ReadonlySpan<RustFFI::FfiGlyphMaskRequest> requests, bool in_color, void* receiver, GlyphMaskReceiver receive)
 {
-#    if defined(AK_OS_MACOS)
+#    if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
     if (font_rasterizer() != FontRasterizer::FreeType)
         return false;
 #    endif
@@ -223,6 +233,17 @@ static bool make_glyph_masks_from_core_text(Gfx::Font const& font, RustFFI::FfiG
     auto* make_with_core_text = in_color ? make_color_glyph_masks_with_core_text : make_glyph_masks_with_core_text;
     Vector<CoreTextLeftOver> left_over;
     make_with_core_text(font, run, color, requests, receiver, receive, left_over);
+    receive_left_over_masks(font, run, color, requests, left_over, receiver, receive, in_color);
+    return true;
+}
+#elif defined(AK_OS_WINDOWS)
+static bool make_glyph_masks_from_direct_write(Gfx::Font const& font, RustFFI::FfiGlyphRun const& run, Gfx::Color color, ReadonlySpan<RustFFI::FfiGlyphMaskRequest> requests, bool in_color, void* receiver, GlyphMaskReceiver receive)
+{
+    if (font_rasterizer() != FontRasterizer::Platform)
+        return false;
+    auto* make_with_direct_write = in_color ? make_color_glyph_masks_with_direct_write : make_glyph_masks_with_direct_write;
+    Vector<DirectWriteLeftOver> left_over;
+    make_with_direct_write(font, run, color, requests, receiver, receive, left_over);
     receive_left_over_masks(font, run, color, requests, left_over, receiver, receive, in_color);
     return true;
 }
@@ -267,8 +288,11 @@ void make_glyph_masks(Gfx::Font const& font, [[maybe_unused]] RustFFI::FfiGlyphR
 #if defined(AK_OS_MACOS)
     if (make_glyph_masks_from_core_text(font, run, color, requests, in_color, receiver, receive))
         return;
+#elif defined(AK_OS_WINDOWS)
+    if (make_glyph_masks_from_direct_write(font, run, color, requests, in_color, receiver, receive))
+        return;
 #endif
-#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS)
+#if (defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)) || defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
     if (make_glyph_masks_from_freetype(font, run, color, requests, in_color, receiver, receive))
         return;
 #endif

@@ -14,11 +14,15 @@ pub use vulkan::{FrameSignal, SharedTexture, SharedTextures};
 #[cfg(target_os = "macos")]
 pub use metal::{FrameSignal, SharedTexture, SharedTextures};
 
+#[cfg(windows)]
+pub use dx12::{FrameSignal, SharedTexture, SharedTextures};
+
 #[cfg(not(any(
     target_os = "linux",
     target_os = "freebsd",
     target_os = "android",
-    target_os = "macos"
+    target_os = "macos",
+    windows
 )))]
 pub use unsupported::{FrameSignal, SharedTexture, SharedTextures};
 
@@ -608,11 +612,203 @@ mod metal {
     }
 }
 
+#[cfg(windows)]
+mod dx12 {
+    use crate::backing_stores::RendererImage;
+    use crate::ffi::{FfiRendererDirect3DDevice, FfiRendererVulkanDevice};
+    use compositor_renderer::device::GpuDevice;
+    use compositor_renderer::{Renderer, TEXTURE_FORMAT, Texture, wgpu};
+    use libgfx_rust::IntSize;
+    use std::ffi::c_void;
+    use std::task::{Context, Poll, Waker};
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, ID3D12Resource,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+    use windows::core::Interface;
+
+    // C++ makes the textures of the stores in B8G8R8A8_UNORM, see BackingStoreFactory.cpp.
+    const _: () = assert!(matches!(TEXTURE_FORMAT, wgpu::TextureFormat::Bgra8Unorm));
+
+    #[derive(Clone)]
+    pub struct SharedTextures;
+
+    pub struct SharedTexture {
+        is_handed_off: bool,
+    }
+
+    impl SharedTexture {
+        pub fn is_handed_off(&self) -> bool {
+            self.is_handed_off
+        }
+
+        /// The pixels in memory of the surface are a copy of the texture, see rule 6 in gpu_composition.rs.
+        pub fn memory_is_texture(&self) -> bool {
+            false
+        }
+    }
+
+    impl SharedTextures {
+        /// Where the device is a Direct3D 12 device. The presentation can open the textures only where it is on the
+        /// same adapter, which the core checks against the adapter that the presentation names.
+        pub fn new(device: &GpuDevice, _: bool) -> Option<Self> {
+            // SAFETY: Asking for the device leaves it as it was.
+            unsafe { device.device.as_hal::<wgpu::hal::api::Dx12>() }?;
+            Some(Self)
+        }
+
+        pub fn makes_gpu_images(&self) -> bool {
+            true
+        }
+
+        pub fn vulkan_device(&self, _: &GpuDevice) -> Option<FfiRendererVulkanDevice> {
+            None
+        }
+
+        pub fn direct3d_device(&self, device: &GpuDevice) -> Option<FfiRendererDirect3DDevice> {
+            // SAFETY: Reading the handles leaves the adapter, the device and the queue as they were. C++ takes a
+            //         reference of its own to each.
+            let (adapter, hal_device, queue) = unsafe {
+                (
+                    device.adapter.as_hal::<wgpu::hal::api::Dx12>()?,
+                    device.device.as_hal::<wgpu::hal::api::Dx12>()?,
+                    device.queue.as_hal::<wgpu::hal::api::Dx12>()?,
+                )
+            };
+            Some(FfiRendererDirect3DDevice {
+                adapter: adapter.raw_adapter().as_raw(),
+                device: hal_device.raw_device().as_raw(),
+                queue: queue.as_raw().as_raw(),
+            })
+        }
+
+        pub fn wrap(
+            &self,
+            device: &wgpu::Device,
+            renderer: &Renderer,
+            image: RendererImage,
+            size: IntSize,
+        ) -> Result<(Texture, SharedTexture), String> {
+            let (Ok(width), Ok(height)) = (u32::try_from(size.width), u32::try_from(size.height)) else {
+                return Err("The size of the image is negative".to_string());
+            };
+            let raw_resource = image.image as usize as *mut c_void;
+            // SAFETY: C++ made the image as an `ID3D12Resource` that it keeps alive while the image lives. The clone
+            //         takes a reference of its own, so the image can go once this has it.
+            let resource = unsafe { ID3D12Resource::from_raw_borrowed(&raw_resource) }
+                .ok_or("The image has no Direct3D 12 texture")?
+                .clone();
+            drop(image);
+            // SAFETY: Reading the description of the texture leaves it as it was.
+            let description = unsafe { resource.GetDesc() };
+            if description.Format != DXGI_FORMAT_B8G8R8A8_UNORM
+                || description.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
+                || description.Width != u64::from(width)
+                || description.Height != height
+                || description.DepthOrArraySize != 1
+                || description.MipLevels != 1
+                || description.SampleDesc.Count != 1
+                || !description.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
+            {
+                return Err(
+                    "The Direct3D 12 texture of the store is not a 2D BGRA render target of the size of the store"
+                        .to_string(),
+                );
+            }
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            // SAFETY: C++ made the texture on the device of the renderer, see BackingStoreFactory.cpp. As checked
+            //         above, it is 2D B8G8R8A8_UNORM of the size, with one level, one layer and one sample, and can be a
+            //         render target. It can also be sampled and be the source and the destination of copies. The
+            //         texture holds its memory, and wgpu holds a reference to it.
+            let hal_texture = unsafe {
+                wgpu::hal::dx12::Device::texture_from_raw(
+                    resource,
+                    TEXTURE_FORMAT,
+                    wgpu::TextureDimension::D2,
+                    size,
+                    1,
+                    1,
+                )
+            };
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            // SAFETY: The texture is of this device and fits the descriptor. C++ made it in the common state, which is
+            //         the state of an uninitialized texture on Direct3D 12, and nothing used it yet, so wgpu can take its
+            //         contents to be undefined.
+            let texture = unsafe {
+                device.create_texture_from_hal::<wgpu::hal::api::Dx12>(
+                    hal_texture,
+                    &wgpu::TextureDescriptor {
+                        label: Some("Shared store"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: TEXTURE_FORMAT,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC
+                            | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                    },
+                    wgpu::TextureUses::UNINITIALIZED,
+                )
+            };
+            match std::pin::pin!(scope.pop()).poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(None) => {}
+                Poll::Ready(Some(error)) => return Err(error.to_string()),
+                Poll::Pending => return Err("wgpu did not answer at once".to_string()),
+            }
+            let texture = renderer.wrap_texture(texture).ok_or("too many live textures")?;
+            Ok((texture, SharedTexture { is_handed_off: false }))
+        }
+
+        /// Another device reads a shared texture only in the common state.
+        pub fn hand_off(
+            &self,
+            _: &wgpu::Device,
+            renderer: &mut Renderer,
+            texture: &Texture,
+            shared: &mut SharedTexture,
+        ) -> Vec<wgpu::CommandBuffer> {
+            if !shared.is_handed_off {
+                renderer.transition(texture, wgpu::TextureUses::PRESENT);
+                shared.is_handed_off = true;
+            }
+            Vec::new()
+        }
+
+        /// Takes the texture back from the presentation. wgpu knows that it is in the common state, and moves it out of
+        /// that state before the next GPU work on it, so this needs no command.
+        pub fn take_back(&self, _: &wgpu::Device, shared: &mut SharedTexture) -> Option<wgpu::CommandBuffer> {
+            shared.is_handed_off = false;
+            None
+        }
+
+        /// The C++ completion fence in Direct3DCompletionFence.cpp signals on the queue after each frame's submission.
+        pub fn frame_signal(&self, _: &wgpu::Device) -> Option<FrameSignal> {
+            None
+        }
+    }
+
+    pub enum FrameSignal {}
+
+    impl FrameSignal {
+        pub fn submit_with_signal(&self, _: &wgpu::Queue, _: impl FnOnce()) -> Option<super::WorkDoneFile> {
+            match *self {}
+        }
+    }
+}
+
 #[cfg(not(any(
     target_os = "linux",
     target_os = "freebsd",
     target_os = "android",
-    target_os = "macos"
+    target_os = "macos",
+    windows
 )))]
 mod unsupported {
     use crate::backing_stores::RendererImage;

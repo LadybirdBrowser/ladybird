@@ -19,7 +19,9 @@
 #endif
 
 #ifdef USE_DIRECTX
+#    include <AK/NeverDestroyed.h>
 #    include <LibGfx/D3DSharedTexture.h>
+#    include <LibGfx/Direct3DContext.h>
 #endif
 
 #ifdef AK_OS_MACOS
@@ -110,6 +112,9 @@ struct GpuBackingStore {
     Gfx::SharedImage shared_image;
 #    ifdef USE_VULKAN_DMABUF_IMAGES
     RefPtr<Gfx::VulkanImage> renderer_image {};
+#    endif
+#    ifdef USE_DIRECTX
+    RefPtr<Gfx::D3DSharedTexture> renderer_texture {};
 #    endif
 };
 #endif
@@ -241,12 +246,48 @@ static ErrorOr<GpuBackingStore> create_shared_renderer_backing_store(Gfx::IntSiz
 }
 #endif
 
+#ifdef USE_DIRECTX
+// The renderer owns the device. Textures made on it refer to it until they are gone.
+static RefPtr<Gfx::Direct3DContext>& renderer_direct3d_context()
+{
+    static NeverDestroyed<RefPtr<Gfx::Direct3DContext>> context;
+    return *context;
+}
+
+void make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererDirect3DDevice const& device)
+{
+    VERIFY(!renderer_direct3d_context());
+    renderer_direct3d_context() = Gfx::create_direct3d_context_over(static_cast<IDXGIAdapter1*>(device.adapter), static_cast<ID3D12Device*>(device.device), static_cast<ID3D12CommandQueue*>(device.queue));
+}
+
+Gfx::Direct3DContext* direct3d_context_of_renderer_device()
+{
+    return renderer_direct3d_context().ptr();
+}
+
+// The surface holds pixels in memory where C++ needs to read or write a copy of the texture. FIXME: Give back that
+// memory once the texture alone is current.
+static ErrorOr<GpuBackingStore> create_shared_renderer_backing_store(Gfx::IntSize size)
+{
+    auto texture = TRY(Gfx::D3DSharedTexture::create(*renderer_direct3d_context(), size, Gfx::D3DSharedTexture::Format::B8G8R8A8));
+    auto shared_image = Gfx::duplicate_shared_image(*texture);
+
+    return GpuBackingStore {
+        .surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, {}, {}, Gfx::PaintingSurface::TextAntialiasing::LCD)),
+        .shared_image = move(shared_image),
+        .renderer_texture = move(texture),
+    };
+}
+#endif
+
 bool makes_shared_gpu_backing_stores_on_renderer_device()
 {
 #ifdef USE_VULKAN_DMABUF_IMAGES
     return renderer_vulkan_context().has_value();
 #elif defined(AK_OS_MACOS)
     return !renderer_metal_context().is_null();
+#elif defined(USE_DIRECTX)
+    return !renderer_direct3d_context().is_null();
 #else
     return false;
 #endif
@@ -290,10 +331,8 @@ static ErrorOr<NewBackingStore> create_shared_gpu_image_backing_store([[maybe_un
     if (!skia_backend_context && !makes_shared_gpu_backing_stores_on_renderer_device())
         return Error::from_string_literal("Shared GPU images need a GPU");
     auto backing_store = [&]() -> ErrorOr<GpuBackingStore> {
-#    ifdef USE_VULKAN_DMABUF_IMAGES
         if (!skia_backend_context)
             return create_shared_renderer_backing_store(size);
-#    endif
         return create_shared_gpu_backing_store(size, *skia_backend_context);
     }();
     if (backing_store.is_error()) {
@@ -311,6 +350,9 @@ static ErrorOr<NewBackingStore> create_shared_gpu_image_backing_store([[maybe_un
         .shared_image = move(store.shared_image),
 #    ifdef USE_VULKAN_DMABUF_IMAGES
         .renderer_image = move(store.renderer_image),
+#    endif
+#    ifdef USE_DIRECTX
+        .renderer_texture = move(store.renderer_texture),
 #    endif
     };
 #else

@@ -23,6 +23,7 @@
 #include <LibCore/ResourceImplementationFile.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
+#include <LibGfx/Direct3DContext.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibIPC/SingleServer.h>
@@ -164,6 +165,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (features.is_enabled(PlatformFeatures::Feature::WgpuPainting)) {
 #if defined(USE_VULKAN) || defined(AK_OS_MACOS) || defined(USE_DIRECTX)
         auto preferred_renderer_device = preferred_gpu_device;
+#    ifdef USE_DIRECTX
+        // The UI shows the frames through Direct3D on the adapter that it takes, so the renderer prefers that adapter.
+        if (!preferred_renderer_device.has_value()) {
+            if (auto adapter_luid = Gfx::default_dxgi_adapter_luid(); adapter_luid.has_value())
+                preferred_renderer_device = Gfx::GpuDeviceIdentity::from_direct3d_adapter_luid(*adapter_luid);
+        }
+#    endif
         auto preferred_device_identity = preferred_renderer_device.has_value() ? preferred_renderer_device->bytes.bytes() : ReadonlyBytes {};
         auto paints_on_software_adapter = use_software_wgpu_adapter || (!use_hardware_wgpu_adapter && !features.is_enabled(PlatformFeatures::Feature::GpuPainting));
 #    ifdef AK_OS_MACOS
@@ -184,6 +192,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
                 warnln("Compositor: Frames are presented from GPU memory of the wgpu device");
             else
                 warnln("Compositor: The wgpu device cannot make images to share, so frames are presented from shared memory");
+        }
+#    endif
+#    ifdef USE_DIRECTX
+        Compositor::RustFFI::FfiRendererDirect3DDevice renderer_direct3d_device {};
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_direct3d_device(renderer_gpu_device, &renderer_direct3d_device)) {
+            Compositor::make_shared_gpu_backing_stores_on_renderer_device(renderer_direct3d_device);
+            warnln("Compositor: Frames are presented from GPU memory of the wgpu device");
         }
 #    endif
 #    ifdef AK_OS_MACOS
