@@ -3845,7 +3845,10 @@ impl Request {
             return;
         }
 
-        self.invalidate_disk_cache_after_unsafe_request();
+        // NB: The redirect that a webRequest listener asks for is no response of the server.
+        if self.state != State::ServeWebRequestRedirect {
+            self.invalidate_disk_cache_after_unsafe_request();
+        }
         let status_code = self.status_code.unwrap_or(0);
 
         // Cached responses could outlive a certificate exception and be served without the server presenting a
