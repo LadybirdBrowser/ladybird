@@ -21,6 +21,7 @@ class QFrame;
 class QKeyEvent;
 class QLabel;
 class QPushButton;
+class QScreen;
 class QTimer;
 class QCloseEvent;
 class QHideEvent;
@@ -185,6 +186,9 @@ void move_popover_below(Popover&, QWidget& anchor, PopoverAlignment = PopoverAli
 void move_popover_above(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Leading, Optional<QRect> anchor_rect = {});
 int room_for_popover_below(Popover const&, QWidget const& anchor);
 int room_for_popover_above(Popover const&, QWidget const& anchor);
+// The screen that a popover below or above the anchor is kept on, if any.
+QScreen* screen_for_popover_below(QWidget const& anchor, Optional<QRect> anchor_rect = {});
+QScreen* screen_for_popover_above(QWidget const& anchor, Optional<QRect> anchor_rect = {});
 void cast_popover_shadow(QWidget&);
 
 // A surface that is a native view of its own, floating over the page, cannot draw a shadow outside itself. This gives it

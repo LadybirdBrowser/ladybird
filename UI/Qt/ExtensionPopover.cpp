@@ -123,7 +123,10 @@ void ExtensionPopover::set_page_size(Gfx::IntSize size)
 {
     auto clamped = WebView::ExtensionPopup::clamped_size(size);
     auto room = room_for_card ? room_for_card() : QSize { NumericLimits<int>::max(), NumericLimits<int>::max() };
-    auto margins = card().layout()->contentsMargins();
+    // NB: The room is for the whole card, so its frame, as its style sheet draws it, and the margins of its layout come
+    //     off it.
+    card().ensurePolished();
+    auto margins = card().contentsMargins() + card().layout()->contentsMargins();
     auto room_width = max(room.width() - margins.left() - margins.right(), 1);
 
     auto title_width = min(max(clamped.width(), MINIMUM_TITLE_WIDTH), room_width);
