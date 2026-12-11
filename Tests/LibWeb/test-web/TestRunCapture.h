@@ -33,6 +33,8 @@ public:
     void rebind_test_output_capture(TestWebView&);
     void write_test_output(TestWebView const&);
     bool write_helper_process_output();
+    void restore_stderr();
+    void write_to_original_stderr(StringView message) { tee(TeeStream::StandardError, message); }
 
     // A worker's thread goes away when no test is looking at it any more, so the run as a whole fails if one crashes.
     size_t crashed_worker_count() const { return m_crashed_worker_count; }
@@ -78,7 +80,6 @@ private:
     ViewOutputCapture* output_capture_for_view(TestWebView const&);
     void tee(TeeStream, StringView);
     void log_helper_message(HelperOutputSource, TeeStream, StringView);
-    void restore_stderr();
     void setup_output_capture_for_helper_process(WebView::Process&);
     void setup_output_capture_for_view(TestWebView&, ViewOutputCapture&);
     void consume_helper_capture(WebView::Process&);

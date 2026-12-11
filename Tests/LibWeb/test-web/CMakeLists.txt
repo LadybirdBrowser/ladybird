@@ -28,9 +28,15 @@ elseif (WIN32)
 endif()
 
 if (BUILD_TESTING)
+    ladybird_python_test(test-fuzzy-stats.py
+        PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web> TIMEOUT 240)
     ladybird_python_test(test-history-rate-limit-reset.py
         PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web>)
     ladybird_python_test(test-manual-rendering-reset.py
+        PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web> TIMEOUT 240)
+    ladybird_python_test(test-painter-budgets.py
+        PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web> TIMEOUT 240)
+    ladybird_python_test(test-painter-check.py
         PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web> TIMEOUT 240)
     ladybird_python_test(test-pointer-input-reset.py
         PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web> TIMEOUT 240)
