@@ -62,7 +62,7 @@ endif()
 
 if (APPLE)
     list(APPEND SOURCES
-        AudioToolbox/AudioToolboxAudioDecoder.cpp
+        AudioToolbox/CoreAudioChannelLayoutFFI.cpp
         VideoToolbox/VideoToolboxVideoDecoder.mm
     )
 endif()

@@ -339,5 +339,88 @@ pub fn create_configuration_record(
     try_copy_bytes(&buffer[..size])
 }
 
+pub fn elementary_stream_descriptor_for_configuration_record(
+    audio_specific_config: &[u8],
+) -> DecoderErrorOr<Box<[u8]>> {
+    const ELEMENTARY_STREAM_DESCRIPTOR_TAG: u8 = 0x03;
+    const DECODER_CONFIGURATION_DESCRIPTOR_TAG: u8 = 0x04;
+    const DECODER_SPECIFIC_INFO_TAG: u8 = 0x05;
+    const SYNC_LAYER_CONFIGURATION_DESCRIPTOR_TAG: u8 = 0x06;
+
+    const ELEMENTARY_STREAM_ID: u16 = 0;
+    const ELEMENTARY_STREAM_FLAGS: u8 = 0;
+    // https://mp4ra.org/registered-types/object-types#stream-types
+    const AUDIO_STREAM_TYPE: u8 = 0x05;
+    const STREAM_TYPE_RESERVED_BIT: u8 = 1;
+    const MP4_SYNC_LAYER_CONFIGURATION: u8 = 0x02;
+
+    const DESCRIPTOR_HEADER_SIZE: usize = 5;
+    const MAXIMUM_DESCRIPTOR_SIZE: usize = (1 << 28) - 1;
+    const ELEMENTARY_STREAM_FIELDS_SIZE: usize = 3;
+    const DECODER_CONFIGURATION_FIELDS_SIZE: usize = 13;
+    const SYNC_LAYER_CONFIGURATION_SIZE: usize = 1;
+
+    let mut decoder_specific_info_size: usize = 0;
+    if !audio_specific_config.is_empty() {
+        decoder_specific_info_size = DESCRIPTOR_HEADER_SIZE.wrapping_add(audio_specific_config.len());
+    }
+    let decoder_configuration_size = DECODER_CONFIGURATION_FIELDS_SIZE.wrapping_add(decoder_specific_info_size);
+    let elementary_stream_size = ELEMENTARY_STREAM_FIELDS_SIZE
+        .wrapping_add(DESCRIPTOR_HEADER_SIZE)
+        .wrapping_add(decoder_configuration_size)
+        .wrapping_add(DESCRIPTOR_HEADER_SIZE)
+        .wrapping_add(SYNC_LAYER_CONFIGURATION_SIZE);
+    if elementary_stream_size > MAXIMUM_DESCRIPTOR_SIZE {
+        return Err(DecoderError::corrupted(
+            "Audio Specific Config is too large for an ES_Descriptor",
+        ));
+    }
+
+    let descriptor_size = DESCRIPTOR_HEADER_SIZE.wrapping_add(elementary_stream_size);
+    let mut descriptor = Vec::new();
+    crate::decoder_try_alloc!(descriptor.try_reserve_exact(descriptor_size));
+
+    let write_descriptor_header = |descriptor: &mut Vec<u8>, tag: u8, size: usize| {
+        descriptor.push(tag);
+        descriptor.push(0x80 | ((size >> 21) & 0x7F) as u8);
+        descriptor.push(0x80 | ((size >> 14) & 0x7F) as u8);
+        descriptor.push(0x80 | ((size >> 7) & 0x7F) as u8);
+        descriptor.push((size & 0x7F) as u8);
+    };
+
+    write_descriptor_header(
+        &mut descriptor,
+        ELEMENTARY_STREAM_DESCRIPTOR_TAG,
+        elementary_stream_size,
+    );
+    descriptor.extend_from_slice(&ELEMENTARY_STREAM_ID.to_be_bytes());
+    descriptor.push(ELEMENTARY_STREAM_FLAGS);
+
+    write_descriptor_header(
+        &mut descriptor,
+        DECODER_CONFIGURATION_DESCRIPTOR_TAG,
+        decoder_configuration_size,
+    );
+    descriptor.push(MPEG4_AUDIO_OBJECT_TYPE_INDICATION);
+    descriptor.push((AUDIO_STREAM_TYPE << 2) | STREAM_TYPE_RESERVED_BIT);
+    let unknown_buffer_size_and_bit_rates = [0u8; 11];
+    descriptor.extend_from_slice(&unknown_buffer_size_and_bit_rates);
+
+    if !audio_specific_config.is_empty() {
+        write_descriptor_header(&mut descriptor, DECODER_SPECIFIC_INFO_TAG, audio_specific_config.len());
+        descriptor.extend_from_slice(audio_specific_config);
+    }
+
+    write_descriptor_header(
+        &mut descriptor,
+        SYNC_LAYER_CONFIGURATION_DESCRIPTOR_TAG,
+        SYNC_LAYER_CONFIGURATION_SIZE,
+    );
+    descriptor.push(MP4_SYNC_LAYER_CONFIGURATION);
+    assert!(descriptor.len() == descriptor_size);
+
+    Ok(descriptor.into_boxed_slice())
+}
+
 #[cfg(test)]
 mod tests;

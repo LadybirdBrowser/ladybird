@@ -6,6 +6,8 @@
 
 pub mod alpha_video_decoders;
 pub mod audio_discard_intervals;
+#[cfg(target_os = "macos")]
+pub mod audio_toolbox;
 pub mod decoder_registrations;
 pub mod ffi;
 pub mod ffmpeg;
