@@ -1,0 +1,20 @@
+Ladybird builds the accessibility tree from the flat tree, leaving out
+user agent shadow roots. Chrome 158 gives the same membership for the
+shadow-dom.html test page (run, through CDP’s getFullAXTree): shadow
+content in place of a host’s children, slotted content under the
+shadow-tree elements around its slot, fallback content for an empty
+slot, no unslotted light children, and no internals of an input.
+Blink builds an object’s children with LayoutTreeBuilderTraversal in
+AXNodeObject::AddNodeChildren(). Gecko’s accessibility TreeWalker walks
+a dom::AllChildrenIterator, and WebKit’s AccessibilityNodeObject::
+addChildren() walks composedTreeChildren(). Firefox 151 and WebKit 26.5
+weren’t run for this: Playwright has no native accessibility snapshot
+for them, so for those two engines, this rests on their source.
+
+Ladybird also takes the context of a role (a header’s, a list item’s)
+from flat-tree ancestors. Chrome 158 does the same for an element
+ancestor (run): A header in the shadow root of a section host, or one
+slotted into a shadow section, is a sectionheader. But it checks
+only element types there, so a header in a role=region element stays
+a banner, even outside any shadow tree, while Ladybird follows
+HTML-AAM’s explicit-role ancestors, and makes it a sectionheader.
