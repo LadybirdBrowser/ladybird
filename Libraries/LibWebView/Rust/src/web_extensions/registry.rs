@@ -155,10 +155,33 @@ fn load_messages(
         }));
     }
 
+    // NB: The names of locales do not tell case apart, so neither do the names of their directories, also on a file
+    //     system that does. The default locale's directory is spelled as the manifest spells it.
+    let directories: Vec<String> = std::fs::read_dir(root.join("_locales"))
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
     let mut catalogs = Vec::new();
     for locale in locale_fallback_chain(ui_locale, default_locale) {
         let is_default_locale = locale.eq_ignore_ascii_case(&default_locale.replace('_', "-"));
-        let directory = locale.replace('-', "_");
+        let wanted = if is_default_locale {
+            default_locale.to_owned()
+        } else {
+            locale.replace('-', "_")
+        };
+        let directory = directories
+            .iter()
+            .find(|name| **name == wanted)
+            .or_else(|| {
+                // NB: Nor do they tell "-" and "_" apart, as in a default_locale of "en-US" for _locales/en_US.
+                directories
+                    .iter()
+                    .find(|name| name.replace('-', "_").eq_ignore_ascii_case(&wanted.replace('-', "_")))
+            })
+            .unwrap_or(&wanted);
         let path = format!("_locales/{directory}/messages.json");
         let text = match resource_path::resolve(root, &format!("/{path}"))
             .and_then(|resource| resource_path::read(&resource))
@@ -577,6 +600,42 @@ mod tests {
             registry().load(&directory.path).unwrap_err(),
             LoadError::InvalidLocale { .. }
         ));
+    }
+
+    #[test]
+    fn locale_directories_are_found_without_regard_to_case() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "__MSG_extName__", "version": "1", "default_locale": "en",
+                 "browser_specific_settings": { "gecko": { "id": "test@example.com" } } }"#,
+        );
+        directory.write(
+            "_locales/en/messages.json",
+            r#"{ "extName": { "message": "English" } }"#,
+        );
+        directory.write(
+            "_locales/zh_cn/messages.json",
+            r#"{ "extName": { "message": "Chinese" } }"#,
+        );
+        let mut registry = ExtensionRegistry::new(None, "zh-CN");
+        assert_eq!(registry.load(&directory.path).unwrap().name(), "Chinese");
+
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "__MSG_extName__", "version": "1", "default_locale": "zh_cn" }"#,
+        );
+        directory.write(
+            "_locales/zh_cn/messages.json",
+            r#"{ "extName": { "message": "Chinese" } }"#,
+        );
+        assert_eq!(registry.load(&directory.path).unwrap().name(), "Chinese");
+
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "__MSG_extName__", "version": "1", "default_locale": "en-US" }"#,
+        );
+        directory.write(
+            "_locales/en_US/messages.json",
+            r#"{ "extName": { "message": "American" } }"#,
+        );
+        assert_eq!(registry.load(&directory.path).unwrap().name(), "American");
     }
 
     #[test]
