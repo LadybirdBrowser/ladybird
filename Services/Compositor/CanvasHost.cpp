@@ -402,7 +402,7 @@ Optional<RetainedVideoFrame> CanvasHost::held_video_frame(Media::VideoSinkHandle
     return m_video_frame_holds.held_frame(handle, generation);
 }
 
-RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(RustFFI::FfiImageSource source, Compositing::RegisteredImageFrames const& registered_image_frames, Gfx::ExportFormat format, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const
+RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(u64 client, RustFFI::FfiImageSource source, Compositing::RegisteredImageFrames const& registered_image_frames, Gfx::ExportFormat format, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const
 {
     Optional<BitmapInColorSpace> bitmap;
     if (source.is_canvas_2d) {
@@ -412,7 +412,8 @@ RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(Ru
         auto canvas_bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, surface->size());
         if (canvas_bitmap.is_error())
             return RustFFI::FfiImageConversionOutcome::Failed;
-        surface->read_pixels(*canvas_bitmap.value());
+        if (!surface->read_pixels(*canvas_bitmap.value()))
+            return RustFFI::FfiImageConversionOutcome::Failed;
         bitmap = BitmapInColorSpace { canvas_bitmap.release_value(), {} };
     } else if (!source.is_held_video_frame) {
         auto image_frame = registered_image_frames.image_frame(Compositing::ImageFrameResourceId { source.id });
@@ -420,7 +421,26 @@ RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(Ru
             return RustFFI::FfiImageConversionOutcome::UnknownImageFrame;
         bitmap = BitmapInColorSpace { image_frame->frame().bitmap_sharing_pixels(), image_frame->frame().color_space() };
     } else if (auto video_frame = held_video_frame(Media::VideoSinkHandle { source.id }, source.generation); video_frame.has_value()) {
-        auto video_bitmap = bitmap_from_video_frame(video_frame.value().view(), m_skia_backend_context);
+        auto const& frame = video_frame->view();
+        auto native_bitmap = [&]() -> ErrorOr<BitmapInColorSpace> {
+            auto const& cicp = cicp_of(frame);
+            auto const transfer = cicp.transfer_characteristics();
+            if (!pixels_are_in_surface(frame.pixels) && transfer != Media::TransferCharacteristics::SMPTE2084 && transfer != Media::TransferCharacteristics::HLG) {
+                if (auto pixels = bitmap_of(frame); !pixels.is_error()) {
+                    auto color = Gfx::ColorSpace::from_cicp(cicp);
+                    return BitmapInColorSpace { pixels.release_value(), color.is_error() ? Gfx::ColorSpace {} : color.release_value() };
+                }
+            }
+            auto size = size_of(frame);
+            auto pixels = TRY(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size));
+            if (!RustFFI::compositor_read_held_video_bitmap(client, source.id, source.generation, size,
+                    { reinterpret_cast<u8*>(pixels->begin()), pixels->size_in_bytes() }, pixels->pitch()))
+                return Error::from_string_literal("Video frame pixels are unavailable");
+            return BitmapInColorSpace { move(pixels), {} };
+        };
+        auto video_bitmap = RustFFI::compositor_native_pixel_operations_enabled()
+            ? native_bitmap()
+            : bitmap_from_video_frame(frame, m_skia_backend_context);
         if (video_bitmap.is_error())
             return RustFFI::FfiImageConversionOutcome::Failed;
         bitmap = video_bitmap.release_value();

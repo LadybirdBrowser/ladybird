@@ -7,6 +7,7 @@
 use crate::raster_host::ImageFramePixelFormat;
 use crate::surfaces::gpu_composition::{has_srgb_curve, invert3};
 use compositor_renderer::{ColorSpace, ParametricCurve, TransferFunction, srgb_to_xyz_d50};
+use libcompositing_rust::webgl::texture_upload::ExportFormat;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PixelAlpha {
@@ -354,4 +355,172 @@ fn encode(value: f64, curve: ParametricCurve) -> f64 {
     } else {
         (ak::math::pow((value - e).max(0.0), 1.0 / g) - b) / a
     }
+}
+
+fn export_byte_count(format: ExportFormat) -> usize {
+    match format {
+        ExportFormat::Luminance8 | ExportFormat::Alpha8 | ExportFormat::Red8 => 1,
+        ExportFormat::LuminanceAlpha88
+        | ExportFormat::RG88
+        | ExportFormat::RGB565
+        | ExportFormat::RGBA5551
+        | ExportFormat::RGBA4444
+        | ExportFormat::Luminance16F
+        | ExportFormat::Alpha16F
+        | ExportFormat::Red16F => 2,
+        ExportFormat::RGB888 => 3,
+        ExportFormat::RGBA8888
+        | ExportFormat::Luminance32F
+        | ExportFormat::Alpha32F
+        | ExportFormat::Red32F
+        | ExportFormat::LuminanceAlpha16F
+        | ExportFormat::RG16F => 4,
+        ExportFormat::RGB16F => 6,
+        ExportFormat::LuminanceAlpha32F | ExportFormat::RG32F | ExportFormat::RGBA16F => 8,
+        ExportFormat::RGB32F => 12,
+        ExportFormat::RGBA32F => 16,
+    }
+}
+
+fn float_channels(format: ExportFormat) -> Option<&'static [usize]> {
+    Some(match format {
+        ExportFormat::Luminance32F | ExportFormat::Red32F | ExportFormat::Luminance16F | ExportFormat::Red16F => &[0],
+        ExportFormat::Alpha32F | ExportFormat::Alpha16F => &[3],
+        ExportFormat::LuminanceAlpha32F | ExportFormat::LuminanceAlpha16F => &[0, 3],
+        ExportFormat::RG32F | ExportFormat::RG16F => &[0, 1],
+        ExportFormat::RGB32F | ExportFormat::RGB16F => &[0, 1, 2],
+        ExportFormat::RGBA32F | ExportFormat::RGBA16F => &[0, 1, 2, 3],
+        _ => return None,
+    })
+}
+
+fn pack_bytes(format: ExportFormat, [r, g, b, a]: [u8; 4], bytes: &mut [u8]) {
+    match format {
+        ExportFormat::Luminance8 | ExportFormat::Red8 => bytes[0] = r,
+        ExportFormat::Alpha8 => bytes[0] = a,
+        ExportFormat::LuminanceAlpha88 => bytes.copy_from_slice(&[r, a]),
+        ExportFormat::RG88 => bytes.copy_from_slice(&[r, g]),
+        ExportFormat::RGBA5551 => {
+            let pack = u16::from(r >> 3) << 11 | u16::from(g >> 3) << 6 | u16::from(b >> 3) << 1 | u16::from(a >> 7);
+            bytes.copy_from_slice(&pack.to_ne_bytes());
+        }
+        ExportFormat::RGB888 => bytes.copy_from_slice(&[r, g, b]),
+        ExportFormat::RGBA8888 => bytes.copy_from_slice(&[r, g, b, a]),
+        _ => unreachable!("this format quantizes the converted channels directly"),
+    }
+}
+
+fn pack_quantized([r, g, b, a]: [f64; 4], format: ExportFormat) -> u16 {
+    let quantize = |value: f64, highest: u16| (value * f64::from(highest)).round_ties_even() as u16;
+    if format == ExportFormat::RGB565 {
+        quantize(r, 31) << 11 | quantize(g, 63) << 5 | quantize(b, 31)
+    } else {
+        quantize(r, 15) << 12 | quantize(g, 15) << 8 | quantize(b, 15) << 4 | quantize(a, 15)
+    }
+}
+
+#[repr(C)]
+pub struct FfiPixelRows<'a> {
+    pub bytes: ak::Span<'a, u8>,
+    pub stride: usize,
+    pub size: libgfx_rust::IntSize,
+    pub layout: PixelLayout,
+    pub color_space: crate::raster_host::FfiColorSpace,
+}
+
+#[repr(C)]
+pub struct FfiPixelExport {
+    pub crop: libgfx_rust::IntRect,
+    pub size: libgfx_rust::IntSize,
+    pub format: ExportFormat,
+    pub flip_y: bool,
+    pub premultiply: bool,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_export_bitmap_pixels(
+    source: &FfiPixelRows<'_>,
+    request: &FfiPixelExport,
+    output: ak::SpanMut<'_, u8>,
+) -> bool {
+    export_bitmap_pixels(source, request, output.into_slice()).is_some()
+}
+
+fn export_bitmap_pixels(source: &FfiPixelRows<'_>, request: &FfiPixelExport, output: &mut [u8]) -> Option<()> {
+    let (width, height) = (
+        usize::try_from(request.size.width).ok()?,
+        usize::try_from(request.size.height).ok()?,
+    );
+    if width == 0 || height == 0 {
+        return output.is_empty().then_some(());
+    }
+    let source_bytes = source.bytes.as_slice();
+    let bounds = libgfx_rust::IntRect::new(0, 0, source.size.width, source.size.height);
+    let crop = request.crop.intersected(bounds);
+    let bytes_per_pixel = export_byte_count(request.format);
+    let pitch = width.checked_mul(bytes_per_pixel)?;
+    if crop.is_empty()
+        || crop != request.crop
+        || output.len() != pitch.checked_mul(height)?
+        || !rows_fit(
+            source_bytes.len(),
+            source.stride,
+            (bounds.width as usize).checked_mul(4)?,
+            bounds.height as usize,
+        )
+    {
+        return None;
+    }
+    let color_space = crate::color_spaces::resolve_color_space(&source.color_space, true)?;
+    let target_layout = PixelLayout {
+        rgba: true,
+        unpremultiplied: !request.premultiply && request.format != ExportFormat::RGB565,
+        opaque: false,
+    };
+    let converter = RowConverter::new(source.layout, &color_space, target_layout, &ColorSpace::Srgb)?;
+    // A sample on a texel boundary belongs to the lower index.
+    let nearest = |index: usize, from: i32, to: usize| {
+        let twice_center = (index as u64 * 2 + 1) * from as u64;
+        ((twice_center - 1) / (to as u64 * 2)) as usize
+    };
+    let copies_rows = matches!(request.format, ExportFormat::RGBA8888) && width == crop.width as usize;
+    let columns: Vec<usize> = if copies_rows {
+        Vec::new()
+    } else {
+        (0..width).map(|x| nearest(x, crop.width, width) * 4).collect()
+    };
+    let float_channels = float_channels(request.format);
+    for (row, output) in output.chunks_exact_mut(pitch).enumerate() {
+        let sample_row = if request.flip_y { height - row - 1 } else { row };
+        let y = crop.y as usize + nearest(sample_row, crop.height, height);
+        let x = crop.x as usize * 4;
+        let offset = y * source.stride + x;
+        let row = &source_bytes[offset..offset + crop.width as usize * 4];
+        if copies_rows {
+            converter.convert(row, output);
+            continue;
+        }
+        for (&start, pixel) in columns.iter().zip(output.chunks_exact_mut(bytes_per_pixel)) {
+            let source = row[start..start + 4].try_into().ok()?;
+            if let Some(channels) = float_channels {
+                let float = converter.float_pixel(source, false);
+                let bytes_per_channel = bytes_per_pixel / channels.len();
+                for (&channel, bytes) in channels.iter().zip(pixel.chunks_exact_mut(bytes_per_channel)) {
+                    let value = float[channel] as f32;
+                    if bytes_per_channel == 2 {
+                        bytes.copy_from_slice(&half::f16::from_f32(value).to_bits().to_ne_bytes());
+                    } else {
+                        bytes.copy_from_slice(&value.to_ne_bytes());
+                    }
+                }
+            } else if matches!(request.format, ExportFormat::RGB565 | ExportFormat::RGBA4444) {
+                pixel.copy_from_slice(
+                    &pack_quantized(converter.float_pixel(source, true), request.format).to_ne_bytes(),
+                );
+            } else {
+                pack_bytes(request.format, converter.byte_pixel(source), pixel);
+            }
+        }
+    }
+    Some(())
 }

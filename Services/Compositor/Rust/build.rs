@@ -55,6 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (rust_name, cpp_name) in [
         ("Span", "AK::ReadonlySpan"),
         ("SpanMut", "AK::Span"),
+        ("ExportFormat", "Gfx::ExportFormat"),
         ("Color", "Gfx::Color"),
         ("CornerRadii", "Gfx::CornerRadii"),
         ("FloatPoint", "Gfx::FloatPoint"),
@@ -90,6 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // The surfaces are the C++ classes that stand for them, and the C++ declares the rest, so they are only named.
     config.export.exclude.extend(
         [
+            "ExportFormat",
             "PaintingSurface",
             "PresentableSurface",
             "WeakPresentableSurface",
@@ -105,6 +107,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [
             "AK/Span.h",
             "Compositor/PaintingSurface.h",
+            "LibGfx/ExportFormat.h",
             "Compositor/PresentableSurface.h",
             "LibCompositing/DisplayList/ContextRef.h",
             "LibCompositing/DisplayList/DisplayListCommandsGenerated.h",

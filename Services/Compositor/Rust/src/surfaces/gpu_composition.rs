@@ -741,6 +741,7 @@ const CANVAS_IMAGES_KEY: u64 = 1 << 63;
 /// With `CANVAS_IMAGES_KEY`, the bit for the frames that canvases in another color space draw, converted to it.
 const CANVAS_IMAGES_CONVERTED_KEY: u64 = 1 << 62;
 const CANVAS_IMAGES_REDUCED_SAMPLER_KEY: u64 = 1 << 61;
+const VIDEO_EXPORT_KEY: u64 = 1 << 60;
 const CANVAS_VIDEO_KEEP_TIME: Duration = Duration::from_secs(2);
 
 fn canvas_image_key(client: u64, converted: bool) -> u64 {
@@ -795,6 +796,32 @@ pub extern "C" fn compositor_initialize_opaque_canvas(surface: &PaintingSurface)
                 row[..row_size].as_chunks_mut::<4>().0.fill([0, 0, 0, 255]);
             }
         })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_write_webgl_surface_pixels(
+    surface: &PaintingSurface,
+    pixels: ak::Span<'_, u8>,
+    stride: usize,
+    unpremultiplied: bool,
+) -> bool {
+    main_composition().is_some_and(|composition| {
+        composition.write_webgl_surface_pixels(surface, pixels.as_slice(), stride, unpremultiplied)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_read_held_video_bitmap(
+    client: u64,
+    sink: u64,
+    generation: u64,
+    size: IntSize,
+    pixels: ak::SpanMut<'_, u8>,
+    stride: usize,
+) -> bool {
+    main_composition().is_some_and(|composition| {
+        composition.read_held_video_bitmap(client, sink, generation, size, pixels.into_slice(), stride)
     })
 }
 
@@ -2269,6 +2296,80 @@ impl GpuComposition {
             .transpose()
     }
 
+    fn read_held_video_bitmap(
+        &self,
+        client: u64,
+        sink: u64,
+        generation: u64,
+        size: IntSize,
+        pixels: &mut [u8],
+        stride: usize,
+    ) -> bool {
+        let rect = rect_of_size(size);
+        let row_size = rect.width.max(0) as usize * 4;
+        if rect.is_empty() || !rows_fit(pixels.len(), stride, row_size, rect.height as usize) {
+            return false;
+        }
+        let key = CANVAS_IMAGES_KEY | VIDEO_EXPORT_KEY | client;
+        let layout = PixelLayout {
+            rgba: false,
+            unpremultiplied: false,
+            opaque: false,
+        };
+        match self.held_video_texture(client, sink, generation, key, VideoUse::Page) {
+            Ok(Some(texture)) if [texture.width(), texture.height()] == [rect.width as u32, rect.height as u32] => {
+                let color = self
+                    .videos
+                    .borrow()
+                    .sampling_of(&texture)
+                    .map_or(ColorSpace::Srgb, |(color, _)| color);
+                let destination = PixelDestination {
+                    bytes: pixels,
+                    stride,
+                    layout,
+                    color_space: &ColorSpace::Srgb,
+                };
+                self.read_texture_pixels(&texture, rect, layout, &color, destination)
+            }
+            Err(VideoFallback::TooLarge) => {
+                let parts = self.videos.borrow().parts(key, sink);
+                let color = self.videos.borrow().color_space_of_entry(key, sink).unwrap_or_default();
+                if parts.is_empty() {
+                    self.frame.borrow_mut().canvas.video_target_too_large += 1;
+                    return false;
+                }
+                parts.into_iter().all(|part| {
+                    if !rect.contains_rect(part.rect) {
+                        return false;
+                    }
+                    let source = IntRect {
+                        x: part.inset[0] as i32,
+                        y: part.inset[1] as i32,
+                        ..part.rect
+                    };
+                    let start = part.rect.y as usize * stride + part.rect.x as usize * 4;
+                    let destination = PixelDestination {
+                        bytes: &mut pixels[start..],
+                        stride,
+                        layout,
+                        color_space: &ColorSpace::Srgb,
+                    };
+                    self.read_texture_pixels(&part.texture, source, layout, &color, destination)
+                })
+            }
+            result => {
+                let counters = &mut self.frame.borrow_mut().canvas;
+                match result {
+                    Ok(None) => counters.video_missing_frame += 1,
+                    Err(VideoFallback::Surface) => counters.video_unavailable_planes += 1,
+                    Err(VideoFallback::TextureCreationFailed) => counters.video_allocation_failed += 1,
+                    _ => counters.video_invalid_data += 1,
+                }
+                false
+            }
+        }
+    }
+
     pub fn keep_only_video_sinks(&self, context_id: u64, page_sinks: Option<&[u64]>) {
         self.videos.borrow_mut().keep_only(context_id, page_sinks);
     }
@@ -2981,6 +3082,7 @@ impl GpuComposition {
         }
         let mut videos = self.videos.borrow_mut();
         videos.keep_only(CANVAS_IMAGES_KEY | client, None);
+        videos.keep_only(CANVAS_IMAGES_KEY | VIDEO_EXPORT_KEY | client, None);
     }
 
     fn log_stats_event(&self, name: &str, json: &str) {
@@ -3170,6 +3272,52 @@ impl GpuComposition {
             let start = y * destination.stride;
             converter.convert(row, &mut destination.bytes[start..start + row_size]);
         })
+    }
+
+    fn write_webgl_surface_pixels(
+        &self,
+        surface: &PaintingSurface,
+        source: &[u8],
+        stride: usize,
+        unpremultiplied: bool,
+    ) -> bool {
+        let size = surface.size();
+        let row_size = size.width.max(0) as usize * 4;
+        if size.is_empty() || !rows_fit(source.len(), stride, row_size, size.height as usize) {
+            return false;
+        }
+        self.render_canvas_draw_lists(Some(surface));
+        self.flush_painters();
+        let Some(memory) = self.surface_memory_with_access(surface, true, true) else {
+            return false;
+        };
+        let source_layout = PixelLayout {
+            rgba: true,
+            unpremultiplied,
+            opaque: false,
+        };
+        let layout = PixelLayout {
+            rgba: memory.layout.rgba,
+            unpremultiplied: memory.layout.unpremultiplied,
+            opaque: memory.kind.opaque,
+        };
+        let color = memory.kind.color_space();
+        let Some(converter) = RowConverter::new(source_layout, &ColorSpace::Srgb, layout, &color) else {
+            return false;
+        };
+        let height = size.height as usize;
+        for y in 0..height {
+            let from = (height - y - 1) * stride;
+            let to = y * memory.stride;
+            converter.convert(&source[from..from + row_size], &mut memory.bytes[to..to + row_size]);
+        }
+        if let GpuSide::Texture(side) = &mut *surface.gpu_side().borrow_mut() {
+            side.pending_read_back = None;
+            side.current = CurrentPixels::InMemory;
+            side.stale = rect_of_size(size);
+            note_memory_touch(surface, side);
+        }
+        true
     }
 
     /// Copies the pixels byte for byte, including to a target that no texture can hold.

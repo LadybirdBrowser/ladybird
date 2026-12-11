@@ -7,6 +7,8 @@
 #include <AK/Array.h>
 #include <AK/ByteReader.h>
 #include <Compositor/BitmapExport.h>
+#include <Compositor/CompositorCoreRustFFI.h>
+#include <Compositor/CompositorState.h>
 #include <Compositor/SkiaUtils.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
@@ -233,7 +235,28 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
     auto buffer = TRY(ByteBuffer::create_zeroed(buffer_pitch.value() * height));
 
     if (width > 0 && height > 0) {
-        if (auto components = float_components_to_pack(format); !components.is_empty()) {
+        if (Compositor::RustFFI::compositor_native_pixel_operations_enabled()) {
+            Compositor::RustFFI::FfiPixelRows source {
+                .bytes = { reinterpret_cast<u8 const*>(bitmap.begin()), bitmap.size_in_bytes() },
+                .stride = bitmap.pitch(),
+                .size = bitmap.size(),
+                .layout = {
+                    .rgba = bitmap.format() == BitmapFormat::RGBA8888 || bitmap.format() == BitmapFormat::RGBx8888,
+                    .unpremultiplied = bitmap.alpha_type() == AlphaType::Unpremultiplied,
+                    .opaque = bitmap.format() == BitmapFormat::RGBx8888 || bitmap.format() == BitmapFormat::BGRx8888,
+                },
+                .color_space = Compositor::ffi_color_space_of(color_space),
+            };
+            Compositor::RustFFI::FfiPixelExport request {
+                .crop = bitmap.rect(),
+                .size = { width, height },
+                .format = format,
+                .flip_y = (flags & ExportFlags::FlipY) != 0,
+                .premultiply = (flags & ExportFlags::PremultiplyAlpha) != 0,
+            };
+            if (!Compositor::RustFFI::compositor_export_bitmap_pixels(&source, &request, buffer.bytes()))
+                return Error::from_string_literal("Could not convert pixels for export");
+        } else if (auto components = float_components_to_pack(format); !components.is_empty()) {
             Checked<size_t> rgba_pitch = width;
             rgba_pitch *= 4 * sizeof(float);
             if (rgba_pitch.has_overflow() || Checked<size_t>::multiplication_would_overflow(rgba_pitch.value(), height))
