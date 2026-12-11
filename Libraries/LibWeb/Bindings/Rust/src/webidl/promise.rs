@@ -17,6 +17,7 @@ use libjs_rust::api::{
 };
 use libweb_rust::dom::hooks::HookException;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{hook_exception_in_realm, wrap_wrappable};
@@ -30,7 +31,6 @@ use crate::bindings::promise::{
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_rust_interface_object;
-use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
     /// Performs the WebIDL::ReactionSteps. Writes the promise that they return, or puts what the steps threw into the
@@ -549,7 +549,7 @@ impl EmbedderValue for CppReactionSteps {
 
 /// Performs the reaction steps, which take neither the value nor the reason, and returns the [[Promise]] of the promise
 /// that they return. A DOMException that they throw is thrown in the realm of the call.
-fn run_reaction_steps(cx: &CallContext, steps: &CppCell) -> WebIdlResult<Value> {
+fn run_reaction_steps(cx: &BrandedCallContext<'_>, steps: &CppCell) -> WebIdlResult<Value> {
     let mut result = core::ptr::null_mut();
     let mut exception = HookException::new();
     // SAFETY: The steps are live, and the out parameters outlive the call.

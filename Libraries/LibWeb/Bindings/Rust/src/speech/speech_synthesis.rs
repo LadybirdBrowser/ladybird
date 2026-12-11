@@ -13,10 +13,10 @@ use core::ptr::NonNull;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use super::speech_synthesis_voice::SpeechSynthesisVoice;
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct SpeechSynthesis {
@@ -80,7 +80,7 @@ impl SpeechSynthesis {
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-getvoices
     pub(crate) fn get_voices<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<SpeechSynthesisVoice>>> {
         // FIXME: Populate voices with available synthesis voices.
         let voices = MarkedVec::new(cx.vm());

@@ -37,7 +37,7 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css::ScrollToOptions;
 use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
@@ -574,8 +574,8 @@ macro_rules! object_attributes {
     ($($(#[$documentation:meta])* $name:ident => $object:ident,)*) => {
         $(
             $(#[$documentation])*
-            pub(crate) fn $name(this: &DomEventTarget, cx: &CallContext) -> WebIdlResult<Value> {
-                global_scope_object(this, cx, GlobalScopeObject::$object)
+            pub(crate) fn $name(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
+                cx.with_brand(|cx| global_scope_object(this, cx, GlobalScopeObject::$object))
             }
         )*
     };

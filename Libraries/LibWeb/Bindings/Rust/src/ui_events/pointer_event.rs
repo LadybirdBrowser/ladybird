@@ -18,12 +18,12 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use super::mouse_event::{MouseEvent, MouseEventData, MouseEventInit};
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
     /// The PointerEvent that owns the event, if it is the UIEvent of one.
@@ -389,7 +389,7 @@ impl PointerEvent {
 
     pub(crate) fn get_coalesced_events<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<PointerEvent>>> {
         let events = MarkedVec::with_capacity(cx.vm(), self.coalesced_events.len());
         events.extend_from_slice(&self.coalesced_events);
@@ -398,7 +398,7 @@ impl PointerEvent {
 
     pub(crate) fn get_predicted_events<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<PointerEvent>>> {
         let events = MarkedVec::with_capacity(cx.vm(), self.predicted_events.len());
         events.extend_from_slice(&self.predicted_events);

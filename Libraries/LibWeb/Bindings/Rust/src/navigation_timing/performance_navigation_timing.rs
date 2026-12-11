@@ -11,11 +11,11 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
@@ -155,13 +155,13 @@ impl PerformanceNavigationTiming {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<NavigationTimingType> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<NavigationTimingType> {
         // The type getter steps are to run the this's navigation type.
         Ok(self.navigation_type)
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigationtiming-redirectcount
-    pub(crate) fn redirect_count(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn redirect_count(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // The redirectCount getter steps are to return this's redirect count.
         Ok(self.redirect_count)
     }

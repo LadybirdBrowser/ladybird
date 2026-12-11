@@ -34,14 +34,14 @@ macro_rules! descriptors_interface {
             $(
                 pub(crate) fn $getter(
                     &self,
-                    _: &$crate::bindings::CallContext,
+                    _: &$crate::bindings::world::BrandedCallContext<'_>,
                 ) -> $crate::bindings::WebIdlResult<ak::Utf16String> {
                     Ok(self.declaration.get($name))
                 }
 
                 pub(crate) fn $setter(
                     &self,
-                    _: &$crate::bindings::CallContext,
+                    _: &$crate::bindings::world::BrandedCallContext<'_>,
                     value: ak::Utf16String,
                 ) -> $crate::bindings::WebIdlResult<()> {
                     self.declaration.set($name, value)

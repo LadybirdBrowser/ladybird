@@ -14,7 +14,7 @@ use libjs_rust::api::{DeferGc, GcRefCell, Trace, Value, Vm};
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
+use crate::bindings::{MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::streams::algorithms::{AbortAlgorithm, CloseAlgorithm, SizeAlgorithm, StartAlgorithm, WriteAlgorithm};
 use crate::streams::queue_with_sizes::QueueWithSizes;
@@ -142,7 +142,7 @@ impl WritableStreamDefaultController {
     }
 
     // https://streams.spec.whatwg.org/#ws-default-controller-private-abort
-    pub(crate) fn abort_steps(this: Ref<Self>, cx: &CallContext, reason: Value) -> StoredPromise {
+    pub(crate) fn abort_steps(this: Ref<Self>, cx: &BrandedCallContext<'_>, reason: Value) -> StoredPromise {
         // 1. Let result be the result of performing this.[[abortAlgorithm]], passing reason.
         let abort_algorithm = this
             .abort_algorithm()
@@ -169,7 +169,7 @@ impl WritableStreamDefaultController {
 // https://streams.spec.whatwg.org/#set-up-writable-stream-default-controller
 #[allow(clippy::too_many_arguments, reason = "the abstract operation takes these arguments")]
 pub(crate) fn set_up_writable_stream_default_controller(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<WritableStream>,
     controller: Ref<WritableStreamDefaultController>,
     start_algorithm: StartAlgorithm,
@@ -246,7 +246,7 @@ pub(crate) fn set_up_writable_stream_default_controller(
             controller.started.set(true);
 
             // 3. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
-            writable_stream_default_controller_advance_queue_if_needed(cx, controller);
+            cx.with_brand(|cx| writable_stream_default_controller_advance_queue_if_needed(cx, controller));
 
             Ok(world::Value::UNDEFINED)
         }),
@@ -264,7 +264,7 @@ pub(crate) fn set_up_writable_stream_default_controller(
             controller.started.set(true);
 
             // 3. Perform ! WritableStreamDealWithRejection(stream, r).
-            writable_stream_deal_with_rejection(cx, stream, reason.raw());
+            cx.with_brand(|cx| writable_stream_deal_with_rejection(cx, stream, reason.raw()));
 
             Ok(world::Value::UNDEFINED)
         }),
@@ -354,7 +354,7 @@ pub(crate) fn set_up_writable_stream_default_controller_from_underlying_sink(
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-advance-queue-if-needed
 pub(crate) fn writable_stream_default_controller_advance_queue_if_needed(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
 ) {
     // 1. Let stream be controller.[[stream]].
@@ -420,7 +420,7 @@ pub(crate) fn writable_stream_default_controller_clear_algorithms(controller: Re
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-close
 pub(crate) fn writable_stream_default_controller_close(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
 ) {
     // 1. Perform ! EnqueueValueWithSize(controller, close sentinel, 0).
@@ -435,7 +435,7 @@ pub(crate) fn writable_stream_default_controller_close(
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-error
 pub(crate) fn writable_stream_default_controller_error(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
     error: Value,
 ) {
@@ -454,7 +454,7 @@ pub(crate) fn writable_stream_default_controller_error(
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-error-if-needed
 pub(crate) fn writable_stream_default_controller_error_if_needed(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
     error: Value,
 ) {
@@ -478,7 +478,7 @@ pub(crate) fn writable_stream_default_controller_get_backpressure(
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-get-chunk-size
 pub(crate) fn writable_stream_default_controller_get_chunk_size(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
     chunk: Value,
 ) -> Value {
@@ -523,7 +523,7 @@ pub(crate) fn writable_stream_default_controller_get_desired_size(
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-process-close
 pub(crate) fn writable_stream_default_controller_process_close(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
 ) {
     // 1. Let stream be controller.[[stream]].
@@ -569,7 +569,7 @@ pub(crate) fn writable_stream_default_controller_process_close(
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-process-write
 pub(crate) fn writable_stream_default_controller_process_write(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
     chunk: Value,
 ) {
@@ -634,7 +634,7 @@ pub(crate) fn writable_stream_default_controller_process_write(
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-write
 pub(crate) fn writable_stream_default_controller_write(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<WritableStreamDefaultController>,
     chunk: Value,
     chunk_size: Value,

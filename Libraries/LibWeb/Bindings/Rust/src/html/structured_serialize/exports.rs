@@ -11,7 +11,8 @@ use core::ffi::c_void;
 use libjs_rust::api::{Value, Vm};
 use libwebcommon_rust::html::serialization_records::SerializationType;
 
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::WebIdlResult;
+use crate::bindings::world::BrandedCallContext;
 use crate::html::structured_serialize::cpp::ReceivedIPCSerializationRecord;
 use crate::html::structured_serialize::memory::{DeserializationMemory, SerializationMemory};
 use crate::html::structured_serialize::reader::StructuredSerializeReader;
@@ -47,7 +48,10 @@ pub(crate) fn structured_serialize_to_ipc_writer(vm: &Vm, value: Value) -> WebId
 /// # Safety
 ///
 /// `record` must be an HTML::IPCSerializationRecord that stays live for the call.
-pub(crate) unsafe fn structured_deserialize_ipc_record(cx: &CallContext, record: *const c_void) -> WebIdlResult<Value> {
+pub(crate) unsafe fn structured_deserialize_ipc_record(
+    cx: &BrandedCallContext<'_>,
+    record: *const c_void,
+) -> WebIdlResult<Value> {
     // SAFETY: Guaranteed by the caller.
     let record = unsafe { ReceivedIPCSerializationRecord::from_raw(record) };
     let serialized = StructuredSerializeReader::new_ipc(cx.realm(), record);
@@ -57,7 +61,7 @@ pub(crate) unsafe fn structured_deserialize_ipc_record(cx: &CallContext, record:
 
 /// StructuredDeserialize of the bytes of a storage record in the realm of the call context, which throws a
 /// "DataCloneError" DOMException for bytes after its value. The caller runs it in an execution context of the realm.
-pub(crate) fn structured_deserialize_storage_bytes(cx: &CallContext, data: &[u8]) -> WebIdlResult<Value> {
+pub(crate) fn structured_deserialize_storage_bytes(cx: &BrandedCallContext<'_>, data: &[u8]) -> WebIdlResult<Value> {
     let serialized = StructuredSerializeReader::new_storage(cx.realm(), data)?;
     let memory = DeserializationMemory::new(cx.vm());
     structured_deserialize_internal(cx, &serialized, &memory, true)

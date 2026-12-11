@@ -12,12 +12,12 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 // https://dom.spec.whatwg.org/#mutationrecord
 #[derive(Trace)]
@@ -74,7 +74,7 @@ impl MutationRecord {
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationrecord-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(Utf16String::from(&self.r#type))
     }
 

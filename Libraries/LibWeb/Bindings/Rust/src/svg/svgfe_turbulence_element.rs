@@ -7,10 +7,10 @@
 //! The members of SVGFETurbulenceElement that are implemented in Rust,
 //! https://drafts.fxtf.org/filter-effects/#InterfaceSVGFETurbulenceElement
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_integer::SVGAnimatedInteger;
 use crate::svg::svg_animated_number::{self, SVGAnimatedNumber};
@@ -64,6 +64,6 @@ pub(crate) fn stitch_tiles(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdl
 }
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfeturbulenceelement-type
-pub(crate) fn r#type(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(this, "type", &TYPE_KEYWORDS, 2))
 }

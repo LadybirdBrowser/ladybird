@@ -37,7 +37,8 @@ use super::css_unparsed_value::{CSSUnparsedSegment, CSSUnparsedValue};
 use super::css_variable_reference_value::CSSVariableReferenceValue;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 /// The string as a Rust string, for what is ASCII or only goes into a message.
 pub(crate) fn to_rust_string(string: &Utf16String) -> String {
@@ -169,7 +170,7 @@ pub(crate) fn parse_values(
 }
 
 pub(crate) fn parse_a_css_style_value<'vm>(
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     property: UsvString,
     css_text: UsvString,
 ) -> WebIdlResult<MarkedVec<'vm, AnyCSSStyleValue>> {

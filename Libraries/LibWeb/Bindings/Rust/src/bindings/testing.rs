@@ -159,7 +159,7 @@ pub extern "C" fn web_bindings_structured_serialize_with_transfer_for_testing(
         );
     }
     let cx = CallContext::new(vm, settings_object.realm());
-    let result = structured_serialize_with_transfer(&cx, value, &transfer_list.values());
+    let result = cx.with_brand(|cx| structured_serialize_with_transfer(cx, value, &transfer_list.values()));
     completed_normally(
         &cx,
         result.map(|record| *out_record = TransferRecord::into_cpp(record, vm).into_raw()),
@@ -276,8 +276,8 @@ pub unsafe extern "C" fn web_bindings_structured_deserialize_for_testing(
     // SAFETY: Guaranteed by the caller.
     let deserialized: WebIdlResult<Value> = unsafe {
         match storage_bytes.as_ref() {
-            Some(bytes) => structured_deserialize_storage_bytes(&cx, bytes.as_slice()),
-            None => structured_deserialize_ipc_record(&cx, record),
+            Some(bytes) => cx.with_brand(|cx| structured_deserialize_storage_bytes(cx, bytes.as_slice())),
+            None => cx.with_brand(|cx| structured_deserialize_ipc_record(cx, record)),
         }
     };
     clean_up_after_running_script(vm, &settings_object);

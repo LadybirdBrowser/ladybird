@@ -12,11 +12,11 @@ use ak::Utf16String;
 use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Trace, Value};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{create_uint8_array, to_dom_string};
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::{Wrappable, with_temporary_execution_context};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::streams::generic_transform_stream::{TransformSteps, create_and_set_up};
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::transform_stream::TransformStream;
@@ -138,7 +138,12 @@ fn scalar_value_from_surrogates(leading: u16, trailing: u16) -> char {
 
 impl TransformSteps for Encoder {
     // https://encoding.spec.whatwg.org/#encode-and-enqueue-a-chunk
-    fn transform(&self, cx: &CallContext, transform: Ref<TransformStream>, chunk: Value) -> WebIdlResult<()> {
+    fn transform(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        transform: Ref<TransformStream>,
+        chunk: Value,
+    ) -> WebIdlResult<()> {
         // 1. Let input be the result of converting chunk to a DOMString.
         let input = with_temporary_execution_context(cx.realm(), || to_dom_string(cx.vm(), chunk))?;
 
@@ -182,7 +187,7 @@ impl TransformSteps for Encoder {
     }
 
     // https://encoding.spec.whatwg.org/#encode-and-flush
-    fn flush(&self, cx: &CallContext, transform: Ref<TransformStream>) -> WebIdlResult<()> {
+    fn flush(&self, cx: &BrandedCallContext<'_>, transform: Ref<TransformStream>) -> WebIdlResult<()> {
         // 1. If encoder's leading surrogate is non-null:
         if self.leading_surrogate.get().is_some() {
             // 1. Let chunk be the result of creating a Uint8Array object given « 0xEF, 0xBF, 0xBD » and encoder's

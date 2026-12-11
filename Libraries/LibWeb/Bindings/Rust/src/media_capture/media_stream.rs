@@ -15,12 +15,12 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
 use super::media_stream_track_event::MediaStreamTrackEvent;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::crypto::crypto::generate_random_uuid;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
@@ -144,11 +144,11 @@ impl MediaStream {
             .any(|existing| existing.as_ptr() == track.as_ptr())
     }
 
-    fn wrap_tracks<'vm>(&self, cx: &CallContext<'vm>, kind: TrackKind) -> MarkedVec<'vm, CppInterface> {
+    fn wrap_tracks<'vm>(&self, cx: &BrandedCallContext<'vm>, kind: TrackKind) -> MarkedVec<'vm, CppInterface> {
         let tracks = self.tracks_of_kind(cx.vm(), kind);
         let result = MarkedVec::with_capacity(cx.vm(), tracks.len());
         for track in tracks.values().iter() {
-            result.push(wrap_cpp_cell(cx, track));
+            result.push(cx.with_brand(|cx| wrap_cpp_cell(cx, track)));
         }
         result
     }
@@ -159,19 +159,25 @@ impl MediaStream {
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-getaudiotracks
-    pub(crate) fn get_audio_tracks<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    pub(crate) fn get_audio_tracks<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
         // The getAudioTracks method MUST return a sequence that represents a snapshot of all the MediaStreamTrack objects in this stream's track set whose [[Kind]] is equal to "audio".
         Ok(self.wrap_tracks(cx, TrackKind::Audio))
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-getvideotracks
-    pub(crate) fn get_video_tracks<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    pub(crate) fn get_video_tracks<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
         // The getVideoTracks method MUST return a sequence that represents a snapshot of all the MediaStreamTrack objects in this stream's track set whose [[Kind]] is equal to "video".
         Ok(self.wrap_tracks(cx, TrackKind::Video))
     }
 
     // https://w3c.github.io/mediacapture-main/#dom-mediastream-gettracks
-    pub(crate) fn get_tracks<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    pub(crate) fn get_tracks<'vm>(&self, cx: &BrandedCallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
         // The getTracks method MUST return a sequence that represents a snapshot of all the MediaStreamTrack objects in this stream's track set, regardless of [[Kind]].
         Ok(self.wrap_tracks(cx, TrackKind::Any))
     }

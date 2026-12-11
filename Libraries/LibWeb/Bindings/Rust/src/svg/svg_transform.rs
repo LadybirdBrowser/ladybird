@@ -16,7 +16,7 @@ use libweb_rust::{
 
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dictionaries::{DOMMatrix2DInit, validate_and_fixup_2d};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
@@ -258,7 +258,7 @@ impl SVGTransform {
     }
 
     // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransform__type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // 1. If the SVGTransform's value is a matrix(…), translate(…), scale(…), rotate(…), skewX(…) or skewY(…)
         //    function, then return the corresponding constant value from the transform type table above.
         // 2. Otherwise, return SVG_TRANSFORM_UNKNOWN.

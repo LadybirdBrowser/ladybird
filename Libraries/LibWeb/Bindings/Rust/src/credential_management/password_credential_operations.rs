@@ -14,7 +14,7 @@ use super::password_credential::{PasswordCredential, PasswordCredentialData};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::html_form_element::CppHTMLFormElement;
 use crate::xhr::form_data::{FormData, FormDataEntryValue};
 
@@ -64,8 +64,8 @@ pub(crate) fn create_password_credential_from_form(
             continue;
         }
 
-        let string_value_of = |cx: &CallContext| -> WebIdlResult<Option<UsvString>> {
-            Ok(match form_data.get(cx, name.clone())? {
+        let string_value_of = |cx: &BrandedCallContext<'_>| -> WebIdlResult<Option<UsvString>> {
+            Ok(match cx.with_brand(|cx| form_data.get(cx, name.clone()))? {
                 Some(FormDataEntryValue::USVString(value)) => Some(value),
                 _ => None,
             })

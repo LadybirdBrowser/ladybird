@@ -299,7 +299,9 @@ impl ReadableStream {
         }
 
         // 2. Return ! ReadableStreamCancel(this, reason).
-        Ok(readable_stream_cancel(cx, *this, reason.map_or(Value::UNDEFINED, world::Value::raw)).load(call_cx))
+        Ok(cx
+            .with_brand(|cx| readable_stream_cancel(cx, *this, reason.map_or(Value::UNDEFINED, world::Value::raw)))
+            .load(call_cx))
     }
 
     // https://streams.spec.whatwg.org/#rs-get-reader
@@ -313,7 +315,7 @@ impl ReadableStream {
         // 1. If options["mode"] does not exist, return ? AcquireReadableStreamDefaultReader(this).
         let Some(mode) = options.mode else {
             return Ok(ReadableStreamReader::ReadableStreamDefaultReader(
-                acquire_readable_stream_default_reader(cx, *this)?,
+                cx.with_brand(|cx| acquire_readable_stream_default_reader(cx, *this))?,
             ));
         };
 
@@ -322,7 +324,7 @@ impl ReadableStream {
 
         // 3. Return ? AcquireReadableStreamBYOBReader(this).
         Ok(ReadableStreamReader::ReadableStreamBYOBReader(
-            acquire_readable_stream_byob_reader(cx, *this)?,
+            cx.with_brand(|cx| acquire_readable_stream_byob_reader(cx, *this))?,
         ))
     }
 
@@ -355,15 +357,17 @@ impl ReadableStream {
 
         // 4. Let promise be ! ReadableStreamPipeTo(this, transform["writable"], options["preventClose"],
         //    options["preventAbort"], options["preventCancel"], signal).
-        let promise = readable_stream_pipe_to(
-            cx,
-            *this,
-            writable,
-            options.prevent_close,
-            options.prevent_abort,
-            options.prevent_cancel,
-            signal,
-        );
+        let promise = cx.with_brand(|cx| {
+            readable_stream_pipe_to(
+                cx,
+                *this,
+                writable,
+                options.prevent_close,
+                options.prevent_abort,
+                options.prevent_cancel,
+                signal,
+            )
+        });
 
         // 5. Set promise.[[PromiseIsHandled]] to true.
         promise.mark_as_handled(cx.vm());
@@ -402,25 +406,28 @@ impl ReadableStream {
 
         // 4. Return ! ReadableStreamPipeTo(this, destination, options["preventClose"], options["preventAbort"],
         //    options["preventCancel"], signal).
-        Ok(readable_stream_pipe_to(
-            cx,
-            *this,
-            destination,
-            options.prevent_close,
-            options.prevent_abort,
-            options.prevent_cancel,
-            signal,
-        )
-        .load(call_cx))
+        Ok(cx
+            .with_brand(|cx| {
+                readable_stream_pipe_to(
+                    cx,
+                    *this,
+                    destination,
+                    options.prevent_close,
+                    options.prevent_abort,
+                    options.prevent_cancel,
+                    signal,
+                )
+            })
+            .load(call_cx))
     }
 
     // https://streams.spec.whatwg.org/#rs-tee
-    pub(crate) fn tee<'vm>(this: &Ref<Self>, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<Self>>> {
+    pub(crate) fn tee<'vm>(this: &Ref<Self>, cx: &BrandedCallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<Self>>> {
         let vm = cx.vm();
         let cx = &this.context(vm);
 
         // 1. Return ? ReadableStreamTee(this, false).
-        let (branch1, branch2) = readable_stream_tee(cx, *this, false)?;
+        let (branch1, branch2) = cx.with_brand(|cx| readable_stream_tee(cx, *this, false))?;
         let branches = MarkedVec::with_capacity(vm, 2);
         branches.push(branch1);
         branches.push(branch2);
@@ -437,7 +444,7 @@ impl ReadableStream {
 
         // 1. Let reader be ? AcquireReadableStreamDefaultReader(stream).
         // 2. Set iterator’s reader to reader.
-        let reader = acquire_readable_stream_default_reader(realm_cx, *this)?;
+        let reader = realm_cx.with_brand(|cx| acquire_readable_stream_default_reader(cx, *this))?;
 
         // 3. Let preventCancel be args[0]["preventCancel"].
         // 4. Set iterator’s prevent cancel to preventCancel.
@@ -621,7 +628,7 @@ impl ReadableStream {
     // https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support
     pub(crate) fn set_up_with_byte_reading_support(
         stream: Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         pull_algorithm_wrapper: PullAlgorithm,
         cancel_algorithm_wrapper: CancelAlgorithm,
         high_water_mark: f64,
@@ -664,19 +671,23 @@ impl ReadableStream {
                 // 1. Perform ! ReadableByteStreamControllerClose(stream.[[controller]]).
                 // AD-HOC: This throws, having errored the stream, when a pending pull-into holds part of an element.
                 //         See: https://github.com/whatwg/streams/issues/1387
-                if readable_byte_stream_controller_close(cx, controller).is_err() {
+                if cx
+                    .with_brand(|cx| readable_byte_stream_controller_close(cx, controller))
+                    .is_err()
+                {
                     return;
                 }
 
                 // 2. If stream.[[controller]].[[pendingPullIntos]] is not empty, perform
                 //    ! ReadableByteStreamControllerRespond(stream.[[controller]], 0).
                 if !controller.pending_pull_intos_is_empty() {
-                    readable_byte_stream_controller_respond(cx, controller, 0).must();
+                    cx.with_brand(|cx| readable_byte_stream_controller_respond(cx, controller, 0))
+                        .must();
                 }
             }
             // 2. Otherwise, perform ! ReadableStreamDefaultControllerClose(stream.[[controller]]).
             ReadableStreamController::ReadableStreamDefaultController(controller) => {
-                readable_stream_default_controller_close(cx, controller);
+                cx.with_brand(|cx| readable_stream_default_controller_close(cx, controller));
             }
         }
     }
@@ -688,11 +699,11 @@ impl ReadableStream {
             // 1. If stream.[[controller]] implements ReadableByteStreamController, then perform
             //    ! ReadableByteStreamControllerError(stream.[[controller]], e).
             ReadableStreamController::ReadableByteStreamController(controller) => {
-                readable_byte_stream_controller_error(cx, controller, error);
+                cx.with_brand(|cx| readable_byte_stream_controller_error(cx, controller, error));
             }
             // 2. Otherwise, perform ! ReadableStreamDefaultControllerError(stream.[[controller]], e).
             ReadableStreamController::ReadableStreamDefaultController(controller) => {
-                readable_stream_default_controller_error(cx, controller, error);
+                cx.with_brand(|cx| readable_stream_default_controller_error(cx, controller, error));
             }
         }
     }
@@ -707,7 +718,8 @@ impl ReadableStream {
     pub(crate) fn get_a_reader(this: Ref<Self>, vm: &Vm) -> WebIdlResult<Ref<ReadableStreamDefaultReader>> {
         // To get a reader for a ReadableStream stream, return ? AcquireReadableStreamDefaultReader(stream). The result
         // will be a ReadableStreamDefaultReader.
-        acquire_readable_stream_default_reader(&this.context(vm), this)
+        this.context(vm)
+            .with_brand(|cx| acquire_readable_stream_default_reader(cx, this))
     }
 
     // https://streams.spec.whatwg.org/#readablestream-current-byob-request-view
@@ -719,7 +731,9 @@ impl ReadableStream {
 
         // 2. Let byobRequest be ! ReadableByteStreamControllerGetBYOBRequest(stream.[[controller]]).
         // 3. If byobRequest is null, then return null.
-        let byob_request = readable_byte_stream_controller_get_byob_request(&this.context(vm), controller)?;
+        let byob_request = this
+            .context(vm)
+            .with_brand(|cx| readable_byte_stream_controller_get_byob_request(cx, controller))?;
 
         // 4. Return byobRequest.[[view]].
         Some(ArrayBufferView::TypedArray(
@@ -736,7 +750,8 @@ impl ReadableStream {
             // 1. If stream.[[controller]] implements ReadableStreamDefaultController,
             ReadableStreamController::ReadableStreamDefaultController(controller) => {
                 // 1. Perform ! ReadableStreamDefaultControllerEnqueue(stream.[[controller]], chunk).
-                readable_stream_default_controller_enqueue(cx, controller, chunk).must();
+                cx.with_brand(|cx| readable_stream_default_controller_enqueue(cx, controller, chunk))
+                    .must();
             }
             // 2. Otherwise,
             ReadableStreamController::ReadableByteStreamController(controller) => {
@@ -764,11 +779,13 @@ impl ReadableStream {
                     assert!(chunk_extent.byte_length <= byob_extent.byte_length);
 
                     // 3. Perform ? ReadableByteStreamControllerRespond(stream.[[controller]], chunk.[[ByteLength]]).
-                    readable_byte_stream_controller_respond(cx, controller, chunk_extent.byte_length as u64)?;
+                    cx.with_brand(|cx| {
+                        readable_byte_stream_controller_respond(cx, controller, chunk_extent.byte_length as u64)
+                    })?;
                 }
                 // 5. Otherwise, perform ? ReadableByteStreamControllerEnqueue(stream.[[controller]], chunk).
                 else {
-                    readable_byte_stream_controller_enqueue(cx, controller, chunk_view)?;
+                    cx.with_brand(|cx| readable_byte_stream_controller_enqueue(cx, controller, chunk_view))?;
                 }
             }
         }
@@ -812,14 +829,14 @@ impl ReadableStream {
             extent.buffer.overwrite(extent.byte_offset, pulled);
 
             // 2. Perform ? ReadableByteStreamControllerRespond(stream.[[controller]], pullSize).
-            readable_byte_stream_controller_respond(cx, controller, pull_size as u64)?;
+            cx.with_brand(|cx| readable_byte_stream_controller_respond(cx, controller, pull_size as u64))?;
         }
         // 9. Otherwise,
         else {
             // 1. Set view to the result of creating a Uint8Array from pulled in stream’s relevant Realm.
             // 2. Perform ? ReadableByteStreamControllerEnqueue(stream.[[controller]], view).
             // NB: The bytes are enqueued without the view, which nothing could observe.
-            readable_byte_stream_controller_enqueue_native_bytes(cx, controller, pulled)?;
+            cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, pulled))?;
         }
 
         Ok(())
@@ -846,15 +863,17 @@ impl ReadableStream {
         // 3. Let signalArg be signal if signal was given, or undefined otherwise.
         // 4. Let promise be ! ReadableStreamPipeTo(readable, transform.[[writable]], preventClose, preventAbort,
         //    preventCancel, signalArg).
-        let promise = readable_stream_pipe_to(
-            cx,
-            this,
-            transform.writable_stream(),
-            prevent_close,
-            prevent_abort,
-            prevent_cancel,
-            signal,
-        );
+        let promise = cx.with_brand(|cx| {
+            readable_stream_pipe_to(
+                cx,
+                this,
+                transform.writable_stream(),
+                prevent_close,
+                prevent_abort,
+                prevent_cancel,
+                signal,
+            )
+        });
 
         // 5. Set promise.[[PromiseIsHandled]] to true.
         promise.mark_as_handled(vm);
@@ -873,7 +892,7 @@ pub(crate) fn complete_rendering_pending_stream(stream: Ref<ReadableStream>) {
 
 // https://streams.spec.whatwg.org/#acquire-readable-stream-byob-reader
 pub(crate) fn acquire_readable_stream_byob_reader(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
 ) -> WebIdlResult<Ref<ReadableStreamBYOBReader>> {
     // 1. Let reader be a new ReadableStreamBYOBReader.
@@ -888,7 +907,7 @@ pub(crate) fn acquire_readable_stream_byob_reader(
 
 // https://streams.spec.whatwg.org/#acquire-readable-stream-reader
 pub(crate) fn acquire_readable_stream_default_reader(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
 ) -> WebIdlResult<Ref<ReadableStreamDefaultReader>> {
     // 1. Let reader be a new ReadableStreamDefaultReader.
@@ -903,7 +922,7 @@ pub(crate) fn acquire_readable_stream_default_reader(
 
 // https://streams.spec.whatwg.org/#create-readable-stream
 pub(crate) fn create_readable_stream(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     start_algorithm: StartAlgorithm,
     pull_algorithm: PullAlgorithm,
     cancel_algorithm: CancelAlgorithm,
@@ -928,7 +947,7 @@ pub(crate) fn create_readable_stream(
 /// CreateReadableStream for a stream that the caller created, for algorithms that refer to the stream before it is
 /// set up, https://streams.spec.whatwg.org/#create-readable-stream
 pub(crate) fn create_readable_stream_with_existing_stream(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
     start_algorithm: StartAlgorithm,
     pull_algorithm: PullAlgorithm,
@@ -970,7 +989,7 @@ pub(crate) fn create_readable_stream_with_existing_stream(
 
 // https://streams.spec.whatwg.org/#abstract-opdef-createreadablebytestream
 pub(crate) fn create_readable_byte_stream(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     start_algorithm: StartAlgorithm,
     pull_algorithm: PullAlgorithm,
     cancel_algorithm: CancelAlgorithm,
@@ -1061,7 +1080,7 @@ pub(crate) fn readable_stream_from_iterable(
 
 /// The pullAlgorithm of ReadableStreamFromIterable, https://streams.spec.whatwg.org/#readable-stream-from-iterable
 pub(crate) fn readable_stream_from_iterable_pull_algorithm(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
     iterator_record: Gc<IteratorRecord>,
 ) -> StoredPromise {
@@ -1098,7 +1117,9 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
         // 3. If done is true:
         if done {
             // 1. Perform ! ReadableStreamDefaultControllerClose(stream.[[controller]]).
-            readable_stream_default_controller_close(&stream.context(vm), controller);
+            stream
+                .context(vm)
+                .with_brand(|cx| readable_stream_default_controller_close(cx, controller));
         }
         // 4. Otherwise:
         else {
@@ -1106,7 +1127,10 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
             let value = iterator_value(vm, iter_result.raw().as_object())?;
 
             // 2. Perform ! ReadableStreamDefaultControllerEnqueue(stream.[[controller]], value).
-            readable_stream_default_controller_enqueue(&stream.context(vm), controller, value).must();
+            stream
+                .context(vm)
+                .with_brand(|cx| readable_stream_default_controller_enqueue(cx, controller, value))
+                .must();
         }
         Ok(world::Value::UNDEFINED)
     })
@@ -1114,7 +1138,7 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
 
 /// The cancelAlgorithm of ReadableStreamFromIterable, https://streams.spec.whatwg.org/#readable-stream-from-iterable
 pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     iterator_record: Gc<IteratorRecord>,
     reason: Value,
 ) -> StoredPromise {
@@ -1202,7 +1226,11 @@ pub(crate) fn readable_stream_add_read_request(vm: &Vm, stream: Ref<ReadableStre
 }
 
 // https://streams.spec.whatwg.org/#readable-stream-cancel
-pub(crate) fn readable_stream_cancel(cx: &CallContext, stream: Ref<ReadableStream>, reason: Value) -> StoredPromise {
+pub(crate) fn readable_stream_cancel(
+    cx: &BrandedCallContext<'_>,
+    stream: Ref<ReadableStream>,
+    reason: Value,
+) -> StoredPromise {
     let vm = cx.vm();
 
     // 1. Set stream.[[disturbed]] to true.
@@ -1440,6 +1468,6 @@ pub(crate) fn readable_stream_has_default_reader(stream: Ref<ReadableStream>) ->
 }
 
 /// The composite reason of the cancel algorithms of a tee, ! CreateArrayFromList(« reason1, reason2 »).
-pub(crate) fn create_array_from_list(cx: &CallContext, values: &[Value]) -> Value {
+pub(crate) fn create_array_from_list(cx: &BrandedCallContext<'_>, values: &[Value]) -> Value {
     Value::from_object(Array::create_from(cx.vm(), cx.realm(), values).upcast::<Object>())
 }

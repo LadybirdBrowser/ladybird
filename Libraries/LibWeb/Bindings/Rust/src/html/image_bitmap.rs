@@ -23,7 +23,7 @@ use crate::bindings::structured_data::{
     Serializable, SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
 };
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
 use crate::html::image_data::ImageData;
 use crate::html::offscreen_canvas::OffscreenCanvas;
@@ -386,7 +386,10 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
 }
 
 /// Reads what serialize_bitmap_data() writes, and creates the bitmap data in the realm of the call context.
-fn deserialize_bitmap_data(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Option<BitmapData>> {
+fn deserialize_bitmap_data(
+    cx: &BrandedCallContext<'_>,
+    serialized: &mut SerializationReader,
+) -> WebIdlResult<Option<BitmapData>> {
     let kind = serialized.read_u8()?;
     if kind == BITMAP_KIND_NONE {
         return Ok(None);

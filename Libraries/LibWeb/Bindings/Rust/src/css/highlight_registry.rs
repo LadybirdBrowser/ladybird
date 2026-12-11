@@ -14,6 +14,7 @@ use libjs_rust::api::{Gc, GcRefCell, Map, MarkedVec, Trace, Value, Vm};
 
 use super::css_rule::wrap_cpp_cell;
 use super::highlight::Highlight;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of, wrap};
@@ -21,7 +22,6 @@ use crate::bindings::maplike::context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
     fn web_css_highlight_registry_point_is_in_viewport(document: *mut c_void, x: f32, y: f32) -> bool;
@@ -137,7 +137,7 @@ impl HighlightRegistry {
     // https://drafts.csswg.org/css-highlight-api-1/#dom-highlightregistry-highlightsfrompoint
     pub(crate) fn highlights_from_point<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         x: f32,
         y: f32,
         options: HighlightsFromPointOptions<'_>,
@@ -195,7 +195,7 @@ impl HighlightRegistry {
                 //    getClientRects() on range, then append abstractRange to result.ranges.
                 // SAFETY: The range is live.
                 if unsafe { web_css_highlight_registry_range_is_hit(abstract_range.as_ptr(), x, y) } {
-                    ranges.push(wrap_cpp_cell(cx, abstract_range));
+                    ranges.push(cx.with_brand(|cx| wrap_cpp_cell(cx, abstract_range)));
                 }
             }
 

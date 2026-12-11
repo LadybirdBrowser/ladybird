@@ -14,11 +14,11 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::gamepad::gamepad_button::GamepadButton;
 use crate::gamepad::gamepad_haptic_actuator::GamepadHapticActuator;
 use crate::gamepad::navigator_gamepad::{fire_a_gamepad_event, navigator_gamepad, select_an_unused_gamepad_index};
@@ -553,7 +553,10 @@ impl Gamepad {
         Ok(self.axes.borrow().clone())
     }
 
-    pub(crate) fn buttons<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<GamepadButton>>> {
+    pub(crate) fn buttons<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, Ref<GamepadButton>>> {
         let buttons = MarkedVec::with_capacity(cx.vm(), self.buttons.len());
         buttons.extend_from_slice(&self.buttons);
         Ok(buttons)

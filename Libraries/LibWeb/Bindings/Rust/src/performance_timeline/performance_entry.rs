@@ -12,10 +12,10 @@ use core::cell::Cell;
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, ThrowCompletionOr, Trace, Value};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::html::visibility_state_entry::VisibilityStateEntry;
 use crate::largest_contentful_paint::largest_contentful_paint::LargestContentfulPaint;
@@ -225,7 +225,7 @@ pub(crate) fn sort_in_chronological_order(entries: &MarkedVec<'_, AnyPerformance
 
 // https://w3c.github.io/performance-timeline/#dfn-filter-buffer-by-name-and-type
 pub(crate) fn filter_buffer_by_name_and_type<'vm>(
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     buffer: &[AnyPerformanceEntry],
     name: Option<&Utf16String>,
     r#type: Option<&Utf16String>,

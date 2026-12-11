@@ -27,7 +27,7 @@ use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudi
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#AudioBufferSourceNode
 #[derive(Trace)]
@@ -143,7 +143,7 @@ impl AudioBufferSourceNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffersourcenode-loop
-    pub(crate) fn r#loop(&self, _: &CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn r#loop(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         Ok(self.r#loop.get())
     }
 

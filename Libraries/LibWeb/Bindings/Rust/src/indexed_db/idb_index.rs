@@ -241,7 +241,7 @@ impl IDBIndex {
         }
 
         // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-        let range = convert_a_value_to_a_key_range(&realm_cx, query, false)?;
+        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
 
         // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction, got value flag set to false, undefined key and value, range set to range, and key only flag set to false.
         let cursor = IDBCursor::create(
@@ -310,7 +310,7 @@ impl IDBIndex {
         }
 
         // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
-        let range = convert_a_value_to_a_key_range(&realm_cx, Some(query), true)?;
+        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
 
         // 6. Let operation be an algorithm to run retrieve a referenced value from an index with the current Realm record, index, and range.
         let operation = BackendOperation::Get {
@@ -358,7 +358,7 @@ impl IDBIndex {
         }
 
         // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
-        let range = convert_a_value_to_a_key_range(&realm_cx, Some(query), true)?;
+        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
 
         // 6. Let operation be an algorithm to run retrieve a value from an index with index and range.
         let operation = BackendOperation::GetKey {
@@ -444,7 +444,7 @@ impl IDBIndex {
         }
 
         // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-        let range = convert_a_value_to_a_key_range(&realm_cx, query, false)?;
+        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
 
         // 6. Let operation be an algorithm to run count the records in a range with index and range.
         let operation = BackendOperation::Count {
@@ -493,7 +493,7 @@ impl IDBIndex {
         }
 
         // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-        let range = convert_a_value_to_a_key_range(&realm_cx, query, false)?;
+        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
 
         // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction, got value flag set to false, undefined key and value, range set to range, and key only flag set to true.
         let cursor = IDBCursor::create(

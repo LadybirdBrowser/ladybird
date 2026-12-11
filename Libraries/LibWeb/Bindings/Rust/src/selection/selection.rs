@@ -32,7 +32,7 @@ use crate::bindings::dom_node::{DomNode, wrap_node, wrap_wrappable};
 use crate::bindings::dom_range::{DomRange, range_exception};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     /// Writes the selected text of the text control the selection of the document is within to `text`, and answers
@@ -191,7 +191,7 @@ impl Selection {
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         let Some(range) = self.range_cell() else {
             return Ok(Utf16String::from_utf8("None"));
         };

@@ -22,7 +22,7 @@ use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, wrap};
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::domurl::url_input;
 use crate::media_session::chapter_information::{ChapterInformation, ChapterInformationInit};
 use crate::media_session::media_session::MediaSession;
@@ -144,7 +144,7 @@ impl WorldArrays {
     pub(crate) fn get_or_create(
         &self,
         cx: &BrandedCallContext<'_>,
-        create: impl FnOnce(&CallContext) -> Gc<Object>,
+        create: impl FnOnce(&BrandedCallContext<'_>) -> Gc<Object>,
     ) -> Gc<Object> {
         let world = wrapper_world_of(cx.vm(), cx.realm());
         let existing = self

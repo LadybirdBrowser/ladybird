@@ -42,12 +42,12 @@ use super::css_starting_style_rule::CSSStartingStyleRule;
 use super::css_style_rule::CSSStyleRule;
 use super::css_style_sheet::CSSStyleSheet;
 use super::css_supports_rule::CSSSupportsRule;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::interface::{Interface, Ref, Wrappable, cell_from_abi, cell_into_abi, wrap};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
     fn web_css_rule_create_declarations(rule: *mut c_void) -> *mut c_void;
@@ -58,7 +58,7 @@ unsafe extern "C" {
 }
 
 /// The wrapper of the object of an interface implemented in C++ in the world of the call.
-pub(crate) fn wrap_cpp_cell(cx: &CallContext, cell: &CppCell) -> CppInterface {
+pub(crate) fn wrap_cpp_cell(cx: &BrandedCallContext<'_>, cell: &CppCell) -> CppInterface {
     let cell = NonNull::new(cell.as_ptr()).expect("a cell is not null");
     // SAFETY: The cell is that of a live object of an interface implemented in C++, whose wrapper is a wrapper of it.
     unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, cell)) }

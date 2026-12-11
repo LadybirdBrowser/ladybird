@@ -12,12 +12,12 @@ use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute, Token
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::strings::units_equal_ascii;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::html::html_element::get_the_text;
 use crate::trusted_types::trusted_script::TrustedScriptOrDOMString;
@@ -59,7 +59,7 @@ fn set_script_text(this: &DomNode, setter: ScriptTextSetter, value: &Utf16String
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
-pub(crate) fn r#async(this: &DomNode, _: &CallContext) -> WebIdlResult<bool> {
+pub(crate) fn r#async(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // 1. If this's force async is true, then return true.
     // SAFETY: The node is a live HTML script element.
     if unsafe { dom_bindings::script_element_force_async(this.cell()) } {

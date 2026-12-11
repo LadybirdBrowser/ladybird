@@ -22,9 +22,9 @@ use super::text_control::{
     selection_direction_or_null, selection_end_or_null, selection_start_or_null, set_selection_direction_or_null,
     set_selection_end_or_null, set_selection_start_or_null,
 };
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
 pub(crate) fn selection_start(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
@@ -94,7 +94,7 @@ pub(crate) fn text_length(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlR
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-type
-pub(crate) fn r#type(_: &DomNode, _: &CallContext) -> WebIdlResult<Utf16FlyString> {
+pub(crate) fn r#type(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
     static TEXTAREA: LazyLock<Utf16FlyString> = LazyLock::new(|| Utf16FlyString::from_utf8("textarea"));
     // The type IDL attribute must return the value "textarea".
     Ok(TEXTAREA.clone())

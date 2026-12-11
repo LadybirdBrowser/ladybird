@@ -19,7 +19,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execut
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::service_worker::client::{AnyClient, Client, ServiceWorkerClientSnapshot};
 use crate::service_worker::service_worker_container::{
     ServiceWorkerRequestKind, add_pending_request, take_pending_request,
@@ -265,7 +265,7 @@ fn create_client_object(vm: &Vm, realm: Gc<Realm>, client: &ServiceWorkerClientS
     }
 }
 
-fn wrap_client(cx: &CallContext, client: AnyClient) -> Gc<Object> {
+fn wrap_client(cx: &BrandedCallContext<'_>, client: AnyClient) -> Gc<Object> {
     match client {
         AnyClient::Client(client) => wrap(cx, client),
         AnyClient::WindowClient(window_client) => wrap(cx, window_client),

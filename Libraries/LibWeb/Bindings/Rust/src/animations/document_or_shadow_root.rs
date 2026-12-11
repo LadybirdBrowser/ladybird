@@ -9,13 +9,14 @@
 use libjs_rust::api::MarkedVec;
 
 use super::animatable::sorted_relevant_animations;
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 
 /// https://drafts.csswg.org/web-animations-1/#dom-documentorshadowroot-getanimations
 pub(crate) fn get_animations<'vm>(
     this: &DomNode,
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
 ) -> WebIdlResult<MarkedVec<'vm, super::animation::AnyAnimation>> {
     // Returns the set of relevant animations for a subtree for the document or shadow root on which this method is
     // called.

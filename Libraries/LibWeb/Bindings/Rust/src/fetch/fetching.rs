@@ -16,9 +16,10 @@ use crate::bindings::interface::{
     InterfaceCell, Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::exception_value;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
-use crate::bindings::{CallContext, Exception, MustNotThrow};
+use crate::bindings::{Exception, MustNotThrow};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppPromiseAlgorithm, CppSteps};
@@ -43,7 +44,7 @@ pub(crate) struct CppBodyStreamPullSource(CppCell);
 
 impl CppBodyStreamPullSource {
     /// The cancelAlgorithm of the stream, given reason.
-    pub(crate) fn cancel_algorithm(&self, cx: &CallContext, reason: Value) -> StoredPromise {
+    pub(crate) fn cancel_algorithm(&self, cx: &BrandedCallContext<'_>, reason: Value) -> StoredPromise {
         // SAFETY: The cell is a live BodyStreamPullSource, which returns a live fetch controller or null.
         let controller = unsafe { web_fetch_body_stream_pull_source_cancel(self.0.as_ptr()) };
 
@@ -100,7 +101,7 @@ impl EmbedderValue for ResponseBodyForwarding {
 
 impl ResponseBodyForwarding {
     /// The pullAlgorithm of the destination, which reads one chunk of the source into it.
-    pub(crate) fn pull_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext) -> StoredPromise {
+    pub(crate) fn pull_algorithm(this: Gc<EmbedderCell<Self>>, cx: &BrandedCallContext<'_>) -> StoredPromise {
         let promise = StoredPromise::create(cx.vm(), cx.realm());
         readable_stream_default_reader_read(
             cx.vm(),

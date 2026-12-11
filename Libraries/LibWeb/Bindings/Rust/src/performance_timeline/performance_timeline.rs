@@ -16,7 +16,6 @@ use std::collections::VecDeque;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 
-use crate::bindings::CallContext;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{
@@ -24,6 +23,7 @@ use crate::bindings::interface::{
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task, queue_a_task};
 use crate::bindings::realm_data::realm_data;
+use crate::bindings::world::BrandedCallContext;
 use crate::high_resolution_time::performance::Performance;
 use crate::performance_timeline::entry_types::supported_entry_types;
 use crate::performance_timeline::performance_entry::{
@@ -252,7 +252,7 @@ impl PerformanceTimeline {
     // https://w3c.github.io/performance-timeline/#dfn-filter-buffer-map-by-name-and-type
     pub(crate) fn filter_buffer_map_by_name_and_type<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         name: Option<&Utf16String>,
         r#type: Option<&Utf16String>,
     ) -> MarkedVec<'vm, AnyPerformanceEntry> {

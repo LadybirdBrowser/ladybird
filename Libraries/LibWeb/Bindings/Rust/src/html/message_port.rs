@@ -32,7 +32,7 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::html::port_channel::{PeerState, PortChannelEnd};
 use crate::html::structured_serialize::transfer_data_holder::{
@@ -341,7 +341,7 @@ impl MessagePort {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#message-port-post-message-steps
     pub(crate) fn message_port_post_message_steps(
         this: Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         target_port: Option<Ref<Self>>,
         message: Value,
         transfer: &[impl TransferListEntry],

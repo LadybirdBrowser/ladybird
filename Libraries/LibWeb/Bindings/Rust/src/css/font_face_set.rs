@@ -35,7 +35,7 @@ use crate::bindings::setlike::context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 
 unsafe extern "C" {
@@ -125,13 +125,13 @@ impl CppFontFaceState {
         self.as_ptr() == other.as_ptr()
     }
 
-    pub(crate) fn interface(&self, cx: &CallContext) -> CppInterface {
+    pub(crate) fn interface(&self, cx: &BrandedCallContext<'_>) -> CppInterface {
         // SAFETY: This holds a reference, and LibWeb returns a live FontFace.
         let font_face = unsafe { CppCell::from_raw(web_css_font_face_cssom_font_face(self.as_ptr())) };
         wrap_cpp_cell(cx, &font_face)
     }
 
-    fn wrapper(&self, cx: &CallContext) -> Value {
+    fn wrapper(&self, cx: &BrandedCallContext<'_>) -> Value {
         Value::from_object(self.interface(cx).wrapper())
     }
 
@@ -329,7 +329,7 @@ impl FontFaceSet {
         if !font.is_hidden() {
             with_call_context(vm, self.realm, |cx| {
                 self.set_entries.for_each_live(vm, |set| {
-                    set.set_add(vm, font.wrapper(&context_of_set(cx, set)));
+                    set.set_add(vm, context_of_set(cx, set).with_brand(|cx| font.wrapper(cx)));
                 });
             });
         }
@@ -464,7 +464,7 @@ impl FontFaceSet {
                     let cx = context_of_set(cx, set);
                     for font_face in ordered_font_faces.values().iter() {
                         if !font_face.is_hidden() {
-                            set.set_add(vm, font_face.wrapper(&cx));
+                            set.set_add(vm, cx.with_brand(|cx| font_face.wrapper(cx)));
                         }
                     }
                 });
@@ -522,7 +522,7 @@ impl FontFaceSet {
         if !font.is_hidden() {
             with_call_context(vm, self.realm, |cx| {
                 self.set_entries.for_each_live(vm, |set| {
-                    set.set_remove(vm, font.wrapper(&context_of_set(cx, set)));
+                    set.set_remove(vm, context_of_set(cx, set).with_brand(|cx| font.wrapper(cx)));
                 });
             });
         }

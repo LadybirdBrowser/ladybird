@@ -9,10 +9,10 @@
 
 use libjs_rust::api::Trace;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::navigation_timing::performance_navigation_timing::{NavigationTimingType, PerformanceNavigationTiming};
 
 const TYPE_NAVIGATE: u16 = 0;
@@ -37,7 +37,7 @@ impl PerformanceNavigation {
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancenavigation-type
-    pub(crate) fn r#type(&self, cx: &CallContext) -> WebIdlResult<u16> {
+    pub(crate) fn r#type(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
         // This attribute must return the type of the last non-redirect navigation. It must have one of the following
         // navigation type values.
         let Some(entry) = self.navigation_timing_entry() else {

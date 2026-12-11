@@ -27,7 +27,7 @@ use super::periodic_wave::PeriodicWave;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) use libweb_rust::web_audio::rendering::node_message::OscillatorType;
 
@@ -178,7 +178,7 @@ impl OscillatorNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-oscillatornode-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<OscillatorType> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<OscillatorType> {
         Ok(self.r#type.get())
     }
 

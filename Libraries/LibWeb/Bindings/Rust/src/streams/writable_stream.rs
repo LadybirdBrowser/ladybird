@@ -231,7 +231,7 @@ impl WritableStream {
     // https://streams.spec.whatwg.org/#writablestream-set-up
     pub(crate) fn set_up(
         this: Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         write_algorithm: WriteAlgorithm,
         close_algorithm_wrapper: CloseAlgorithm,
         abort_algorithm_wrapper: AbortAlgorithm,
@@ -347,22 +347,22 @@ impl Transferable for WritableStream {
             // 2. Let port1 be a new MessagePort in the current Realm.
             // 3. Let port2 be a new MessagePort in the current Realm.
             // 4. Entangle port1 and port2.
-            let (port1, port2) = create_entangled_ports(cx);
+            let (port1, port2) = cx.with_brand(|cx| create_entangled_ports(cx));
 
             // 5. Let readable be a new ReadableStream in the current Realm.
             let readable = allocate(cx.vm(), |_| ReadableStream::new(cx.realm()));
 
             // 6. Perform ! SetUpCrossRealmTransformReadable(readable, port1).
-            set_up_cross_realm_transform_readable(cx, readable, port1);
+            cx.with_brand(|cx| set_up_cross_realm_transform_readable(cx, readable, port1));
 
             // 7. Let promise be ! ReadableStreamPipeTo(readable, value, false, false, false).
-            let promise = readable_stream_pipe_to(cx, readable, this, false, false, false, None);
+            let promise = cx.with_brand(|cx| readable_stream_pipe_to(cx, readable, this, false, false, false, None));
 
             // 8. Set promise.[[PromiseIsHandled]] to true.
             promise.mark_as_handled(cx.vm());
 
             // 9. Set dataHolder.[[port]] to ! StructuredSerializeWithTransfer(port2, « port2 »).
-            serialize_message_port(cx, data_holder, port2);
+            cx.with_brand(|cx| serialize_message_port(cx, data_holder, port2));
             Ok(())
         })
     }
@@ -379,10 +379,10 @@ impl Transferable for WritableStream {
             // 1. Let deserializedRecord be ! StructuredDeserializeWithTransfer(dataHolder.[[port]], the current
             //    Realm).
             // 2. Let port be deserializedRecord.[[Deserialized]].
-            let port = deserialize_message_port(cx, data_holder);
+            let port = cx.with_brand(|cx| deserialize_message_port(cx, data_holder));
 
             // 3. Perform ! SetUpCrossRealmTransformWritable(value, port).
-            set_up_cross_realm_transform_writable(cx, value, port);
+            cx.with_brand(|cx| set_up_cross_realm_transform_writable(cx, value, port));
             Ok(value)
         })
     }
@@ -390,7 +390,7 @@ impl Transferable for WritableStream {
 
 // https://streams.spec.whatwg.org/#acquire-writable-stream-default-writer
 pub(crate) fn acquire_writable_stream_default_writer(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<WritableStream>,
 ) -> WebIdlResult<Ref<WritableStreamDefaultWriter>> {
     // 1. Let writer be a new WritableStreamDefaultWriter.
@@ -406,7 +406,7 @@ pub(crate) fn acquire_writable_stream_default_writer(
 // https://streams.spec.whatwg.org/#create-writable-stream
 #[allow(clippy::too_many_arguments, reason = "the abstract operation takes these arguments")]
 pub(crate) fn create_writable_stream(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     start_algorithm: StartAlgorithm,
     write_algorithm: WriteAlgorithm,
     close_algorithm: CloseAlgorithm,
@@ -475,7 +475,7 @@ pub(crate) fn is_writable_stream_locked(stream: Ref<WritableStream>) -> bool {
 
 // https://streams.spec.whatwg.org/#set-up-writable-stream-default-writer
 pub(crate) fn set_up_writable_stream_default_writer(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     writer: Ref<WritableStreamDefaultWriter>,
     stream: Ref<WritableStream>,
 ) -> WebIdlResult<()> {
@@ -558,7 +558,11 @@ pub(crate) fn set_up_writable_stream_default_writer(
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-abort
-pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream>, reason: Value) -> StoredPromise {
+pub(crate) fn writable_stream_abort(
+    cx: &BrandedCallContext<'_>,
+    stream: Ref<WritableStream>,
+    reason: Value,
+) -> StoredPromise {
     let vm = cx.vm();
     let realm = cx.realm();
     let mut reason = reason;
@@ -624,7 +628,7 @@ pub(crate) fn writable_stream_abort(cx: &CallContext, stream: Ref<WritableStream
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-close
-pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream>) -> StoredPromise {
+pub(crate) fn writable_stream_close(cx: &BrandedCallContext<'_>, stream: Ref<WritableStream>) -> StoredPromise {
     let vm = cx.vm();
     let realm = cx.realm();
 
@@ -679,7 +683,10 @@ pub(crate) fn writable_stream_close(cx: &CallContext, stream: Ref<WritableStream
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-add-write-request
-pub(crate) fn writable_stream_add_write_request(cx: &CallContext, stream: Ref<WritableStream>) -> StoredPromise {
+pub(crate) fn writable_stream_add_write_request(
+    cx: &BrandedCallContext<'_>,
+    stream: Ref<WritableStream>,
+) -> StoredPromise {
     // 1. Assert: ! IsWritableStreamLocked(stream) is true.
     assert!(is_writable_stream_locked(stream));
 
@@ -704,7 +711,11 @@ pub(crate) fn writable_stream_close_queued_or_in_flight(stream: Ref<WritableStre
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-deal-with-rejection
-pub(crate) fn writable_stream_deal_with_rejection(cx: &CallContext, stream: Ref<WritableStream>, error: Value) {
+pub(crate) fn writable_stream_deal_with_rejection(
+    cx: &BrandedCallContext<'_>,
+    stream: Ref<WritableStream>,
+    error: Value,
+) {
     // 1. Let state be stream.[[state]].
     let state = stream.state();
 
@@ -725,7 +736,7 @@ pub(crate) fn writable_stream_deal_with_rejection(cx: &CallContext, stream: Ref<
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-finish-erroring
-pub(crate) fn writable_stream_finish_erroring(cx: &CallContext, stream: Ref<WritableStream>) {
+pub(crate) fn writable_stream_finish_erroring(cx: &BrandedCallContext<'_>, stream: Ref<WritableStream>) {
     let vm = cx.vm();
 
     // 1. Assert: stream.[[state]] is "erroring".
@@ -976,7 +987,10 @@ pub(crate) fn writable_stream_mark_first_write_request_in_flight(vm: &Vm, stream
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-reject-close-and-closed-promise-if-needed
-pub(crate) fn writable_stream_reject_close_and_closed_promise_if_needed(cx: &CallContext, stream: Ref<WritableStream>) {
+pub(crate) fn writable_stream_reject_close_and_closed_promise_if_needed(
+    cx: &BrandedCallContext<'_>,
+    stream: Ref<WritableStream>,
+) {
     let vm = cx.vm();
 
     // 1. Assert: stream.[[state]] is "errored".
@@ -1010,7 +1024,7 @@ pub(crate) fn writable_stream_reject_close_and_closed_promise_if_needed(cx: &Cal
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-start-erroring
-pub(crate) fn writable_stream_start_erroring(cx: &CallContext, stream: Ref<WritableStream>, reason: Value) {
+pub(crate) fn writable_stream_start_erroring(cx: &BrandedCallContext<'_>, stream: Ref<WritableStream>, reason: Value) {
     // 1. Assert: stream.[[storedError]] is undefined.
     assert!(stream.stored_error().is_undefined());
 
@@ -1043,7 +1057,11 @@ pub(crate) fn writable_stream_start_erroring(cx: &CallContext, stream: Ref<Writa
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-update-backpressure
-pub(crate) fn writable_stream_update_backpressure(cx: &CallContext, stream: Ref<WritableStream>, backpressure: bool) {
+pub(crate) fn writable_stream_update_backpressure(
+    cx: &BrandedCallContext<'_>,
+    stream: Ref<WritableStream>,
+    backpressure: bool,
+) {
     let vm = cx.vm();
 
     // 1. Assert: stream.[[state]] is "writable".

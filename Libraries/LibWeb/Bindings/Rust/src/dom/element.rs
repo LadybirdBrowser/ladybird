@@ -25,6 +25,7 @@ pub(crate) use super::node::{
 };
 use crate::animations::animatable::{self, GetAnimationsOptions, UnrestrictedDoubleOrKeyframeAnimationOptions};
 use crate::animations::animation::AnyAnimation;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
@@ -38,7 +39,6 @@ use crate::bindings::services::{
     web_bindings_node_document, web_bindings_relevant_settings_object_of_node_document,
 };
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css::{
     CheckVisibilityOptions, ScrollBehavior, ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition,
     ScrollToOptions,
@@ -174,7 +174,7 @@ pub(crate) fn is_valid_attribute_local_name(name: &Utf16String) -> bool {
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-getanimations
 pub(crate) fn get_animations<'vm>(
     this: &DomNode,
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     options: GetAnimationsOptions,
 ) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
     animatable::get_animations(this, cx, options)

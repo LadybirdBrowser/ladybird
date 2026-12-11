@@ -21,7 +21,7 @@ use crate::bindings::promise::{WebIdlPromise, create_promise};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 pub(crate) use crate::file_system::entry::FileSystemHandleKind;
 use crate::file_system::entry::{FileSystemError, FileSystemLocator, is_valid_file_name, move_entry, remove_entry};
 use crate::file_system::file_system_directory_handle::{FileSystemDirectoryHandle, FileSystemRemoveOptions};
@@ -143,7 +143,7 @@ impl FileSystemHandle {
     }
 
     /// Holds the paths for a move() or a remove() of this, unless one of them is held already.
-    fn hold(&self, cx: &CallContext, paths: Vec<Vec<String>>) -> Option<PendingModification> {
+    fn hold(&self, cx: &BrandedCallContext<'_>, paths: Vec<Vec<String>>) -> Option<PendingModification> {
         let held_paths = realm_data(cx.vm(), self.realm).file_system_held_paths.clone();
         if paths.iter().any(|path| Self::is_held(&held_paths, path)) {
             return None;
@@ -223,7 +223,12 @@ impl FileSystemHandle {
     /// The steps of move(), which make the entry of this's locator the child of the directory entry that
     /// `destination` locates, or of the one that it is a child of, that is called `name`, or what it is called. A
     /// file takes the place of a file that is called that already.
-    fn r#move(&self, cx: &CallContext, destination: Option<FileSystemLocator>, name: Option<String>) -> WebIdlPromise {
+    fn r#move(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        destination: Option<FileSystemLocator>,
+        name: Option<String>,
+    ) -> WebIdlPromise {
         let result = create_promise(cx.vm(), self.realm);
 
         // NB: The entry and where it is to be are held until the steps have run.
@@ -240,7 +245,7 @@ impl FileSystemHandle {
                 paths.push(path);
             }
         }
-        let pending = self.hold(cx, paths);
+        let pending = cx.with_brand(|cx| self.hold(cx, paths));
 
         enqueue_steps(
             cx.vm(),
@@ -273,7 +278,7 @@ impl FileSystemHandle {
             },
             |cx, moved| match moved {
                 Ok(()) => Ok(Value::UNDEFINED),
-                Err(Some(error)) => Err(exception_for(cx, error)),
+                Err(Some(error)) => Err(cx.with_brand(|cx| exception_for(cx, error))),
                 Err(None) => Err(Exception::type_error("The name is not a valid file name")),
             },
         );
@@ -304,7 +309,7 @@ impl FileSystemHandle {
             },
             |cx, removed| match removed {
                 Ok(()) => Ok(Value::UNDEFINED),
-                Err(error) => Err(exception_for(cx, error)),
+                Err(error) => Err(cx.with_brand(|cx| exception_for(cx, error))),
             },
         );
         Ok(StoredPromise::from(result).load(cx))
@@ -331,7 +336,7 @@ impl FileSystemHandle {
 
     /// The deserialization steps of a FileSystemHandle of the kind, https://fs.spec.whatwg.org/#filesystemhandle
     pub(crate) fn deserialize(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationReader,
         kind: Option<FileSystemHandleKind>,
     ) -> WebIdlResult<Self> {

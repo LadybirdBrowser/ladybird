@@ -408,7 +408,7 @@ pub(crate) fn writable_stream_default_writer_write(
     let controller = stream.controller().expect("a stream that is set up has a controller");
 
     // 4. Let chunkSize be ! WritableStreamDefaultControllerGetChunkSize(controller, chunk).
-    let chunk_size = writable_stream_default_controller_get_chunk_size(cx, controller, chunk);
+    let chunk_size = cx.with_brand(|cx| writable_stream_default_controller_get_chunk_size(cx, controller, chunk));
 
     // 5. If stream is not equal to writer.[[stream]], return a promise rejected with a TypeError exception.
     if writer.stream() != Some(stream) {
@@ -440,10 +440,10 @@ pub(crate) fn writable_stream_default_writer_write(
     assert!(state == WritableStreamState::Writable);
 
     // 11. Let promise be ! WritableStreamAddWriteRequest(stream).
-    let promise = writable_stream_add_write_request(cx, stream);
+    let promise = cx.with_brand(|cx| writable_stream_add_write_request(cx, stream));
 
     // 12. Perform ! WritableStreamDefaultControllerWrite(controller, chunk, chunkSize).
-    writable_stream_default_controller_write(cx, controller, chunk, chunk_size);
+    cx.with_brand(|cx| writable_stream_default_controller_write(cx, controller, chunk, chunk_size));
 
     // 13. Return promise.
     promise

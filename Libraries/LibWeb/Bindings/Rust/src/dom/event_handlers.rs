@@ -26,12 +26,12 @@ use libjs_rust::api::{
     compile_dynamic_function, new_object_environment,
 };
 
-use crate::bindings::CallContext;
 use crate::bindings::callback::{CallbackFunction, create_callback_type};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::dom::event_handler_processing::{
     create_event_handler_listener_function, create_other_world_event_handler_listener_function,
@@ -315,7 +315,7 @@ pub(crate) fn compile_event_handler(vm: &Vm, uncompiled_handler: &UncompiledEven
 /// NewObjectEnvironment(object, true, scope), where object is the wrapper of the event target in the realm of the call
 /// context.
 fn new_object_environment_of(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     event_target: NonNull<c_void>,
     scope: Gc<Environment>,
 ) -> Gc<Environment> {

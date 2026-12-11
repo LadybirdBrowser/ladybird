@@ -22,7 +22,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::in_parallel;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPart};
 use crate::file_system::entry::{FileSystemError, LockedFile};
 use crate::file_system::file_system_file_handle::FileSystemWritableFileStreamMode;
@@ -172,7 +172,11 @@ enum WriteRejection {
 impl FileSystemWritableFileStream {
     /// https://fs.spec.whatwg.org/#create-a-new-filesystemwritablefilestream in the realm of the context, given what
     /// taking the lock of a file entry with "shared" for the stream gave, which is the [[buffer]] of the stream.
-    pub(crate) fn create(cx: &CallContext, buffer: LockedFile, mode: FileSystemWritableFileStreamMode) -> Ref<Self> {
+    pub(crate) fn create(
+        cx: &BrandedCallContext<'_>,
+        buffer: LockedFile,
+        mode: FileSystemWritableFileStreamMode,
+    ) -> Ref<Self> {
         // 1. Let stream be a new FileSystemWritableFileStream in realm.
         // 2. Set stream's [[file]] to file.
         let writable_stream = WritableStream::allocate(cx.vm(), cx.realm());
@@ -236,7 +240,7 @@ impl FileSystemWritableFileStream {
     }
 
     /// The closeAlgorithm of creating a new FileSystemWritableFileStream.
-    pub(crate) fn close_algorithm(stream: Ref<Self>, cx: &CallContext) -> StoredPromise {
+    pub(crate) fn close_algorithm(stream: Ref<Self>, cx: &BrandedCallContext<'_>) -> StoredPromise {
         // 1. Let closeResult be a new promise.
         let close_result = StoredPromise::create(cx.vm(), cx.realm());
 
@@ -285,7 +289,7 @@ impl FileSystemWritableFileStream {
     }
 
     /// The abortAlgorithm of creating a new FileSystemWritableFileStream.
-    pub(crate) fn abort_algorithm(stream: Ref<Self>, cx: &CallContext) -> StoredPromise {
+    pub(crate) fn abort_algorithm(stream: Ref<Self>, cx: &BrandedCallContext<'_>) -> StoredPromise {
         // 1. Enqueue this step to the file system queue:
         //     1. Release the lock on stream's [[file]].
         // NB: Nothing but the lock of the file entry is touched by the step, so it runs here.
@@ -512,7 +516,7 @@ impl FileSystemWritableFileStream {
 
 /// https://fs.spec.whatwg.org/#write-a-chunk
 pub(crate) fn write_a_chunk(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<FileSystemWritableFileStream>,
     chunk: Value,
 ) -> StoredPromise {

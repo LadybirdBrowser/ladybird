@@ -21,7 +21,7 @@ use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::event_timing::event_counts::EventCounts;
 use crate::html::window_or_worker_global_scope::structured_clone;
 use crate::navigation_timing::performance_navigation::PerformanceNavigation;
@@ -467,7 +467,10 @@ impl Performance {
     }
 
     // https://w3c.github.io/performance-timeline/#getentries-method
-    pub(crate) fn get_entries<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
+    pub(crate) fn get_entries<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
         // Returns a PerformanceEntryList object returned by the filter buffer map by name and type algorithm with name and
         // type set to null.
         let entries = self
@@ -479,7 +482,7 @@ impl Performance {
     // https://w3c.github.io/performance-timeline/#dom-performance-getentriesbytype
     pub(crate) fn get_entries_by_type<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         r#type: Utf16String,
     ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
         // Returns a PerformanceEntryList object returned by filter buffer map by name and type algorithm with name set to null,
@@ -493,7 +496,7 @@ impl Performance {
     // https://w3c.github.io/performance-timeline/#dom-performance-getentriesbyname
     pub(crate) fn get_entries_by_name<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         name: Utf16String,
         r#type: Option<Utf16String>,
     ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {

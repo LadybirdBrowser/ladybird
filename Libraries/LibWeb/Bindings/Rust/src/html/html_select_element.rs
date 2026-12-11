@@ -17,7 +17,7 @@ use super::html_options_collection::HTMLElementOrLong;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, dom_exception, kept_collection, validity_exception};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::node::node_of;
 
 pub(crate) use super::form_associated_element::{
@@ -38,7 +38,7 @@ pub(crate) fn set_size(this: &DomNode, _: &BrandedCallContext<'_>, value: u32) -
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-type
-pub(crate) fn r#type(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live select element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::select_type(this.cell()) })
 }

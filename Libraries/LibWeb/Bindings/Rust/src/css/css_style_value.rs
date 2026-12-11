@@ -28,7 +28,7 @@ use super::typed_om;
 use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use libjs_rust::api::{ThrowCompletionOr, Value};
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation
@@ -275,7 +275,7 @@ impl CSSStyleValue {
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssstylevalue-parseall
     pub(crate) fn parse_all<'vm>(
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         property: UsvString,
         css_text: UsvString,
     ) -> WebIdlResult<MarkedVec<'vm, AnyCSSStyleValue>> {

@@ -9,12 +9,12 @@ use core::ffi::c_void;
 
 use libjs_rust::api::{Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::fetch_method::deserialize_a_serialized_abort_reason;
 
@@ -61,7 +61,7 @@ impl AbortController {
     }
 
     // https://dom.spec.whatwg.org/#abortcontroller-signal-abort
-    fn signal_abort(&self, cx: &CallContext, reason: Option<Value>) {
+    fn signal_abort(&self, cx: &BrandedCallContext<'_>, reason: Option<Value>) {
         // To signal abort on an AbortController controller with an optional reason, signal abort on controller’s signal with reason if it is given.
         self.signal.signal_abort(cx.vm(), reason, cx.realm());
     }

@@ -10,11 +10,11 @@
 
 use libjs_rust::api::{EmbedderCell, Gc, IteratorRecord, ThrowCompletionOr, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction, TypedCallbackFunction};
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::fetching::{CppBodyStreamPullSource, ResponseBodyForwarding};
 use crate::file_system::file_system_writable_file_stream::{FileSystemWritableFileStream, write_a_chunk};
 use crate::html::message_port::MessagePort;
@@ -41,7 +41,7 @@ use crate::streams::writable_stream_default_controller::WritableStreamDefaultCon
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
 /// A promise resolved with undefined in the realm of the context.
-fn resolved_with_undefined(cx: &CallContext) -> StoredPromise {
+fn resolved_with_undefined(cx: &BrandedCallContext<'_>) -> StoredPromise {
     StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
 }
 

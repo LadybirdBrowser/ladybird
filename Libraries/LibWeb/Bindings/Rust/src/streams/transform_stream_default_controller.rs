@@ -116,7 +116,7 @@ impl TransformStreamDefaultController {
         let cx = &CallContext::new(cx.vm(), this.stream().backpressure_change_promise_realm());
 
         // 1. Perform ? TransformStreamDefaultControllerEnqueue(this, chunk).
-        transform_stream_default_controller_enqueue(cx, *this, chunk.unwrap_or(Value::UNDEFINED))
+        cx.with_brand(|cx| transform_stream_default_controller_enqueue(cx, *this, chunk.unwrap_or(Value::UNDEFINED)))
     }
 
     // https://streams.spec.whatwg.org/#ts-default-controller-error
@@ -129,7 +129,7 @@ impl TransformStreamDefaultController {
         let cx = &this.stream().context(cx.vm());
 
         // 1. Perform ? TransformStreamDefaultControllerError(this, e).
-        transform_stream_default_controller_error(cx, *this, reason.unwrap_or(Value::UNDEFINED));
+        cx.with_brand(|cx| transform_stream_default_controller_error(cx, *this, reason.unwrap_or(Value::UNDEFINED)));
         Ok(())
     }
 
@@ -138,7 +138,7 @@ impl TransformStreamDefaultController {
         let cx = &this.stream().context(cx.vm());
 
         // 1. Perform ? TransformStreamDefaultControllerTerminate(this).
-        transform_stream_default_controller_terminate(cx, *this);
+        cx.with_brand(|cx| transform_stream_default_controller_terminate(cx, *this));
         Ok(())
     }
 }
@@ -247,7 +247,7 @@ pub(crate) fn transform_stream_default_controller_clear_algorithms(controller: R
 
 // https://streams.spec.whatwg.org/#transform-stream-default-controller-enqueue
 pub(crate) fn transform_stream_default_controller_enqueue(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<TransformStreamDefaultController>,
     chunk: Value,
 ) -> WebIdlResult<()> {
@@ -298,7 +298,7 @@ pub(crate) fn transform_stream_default_controller_enqueue(
 
 // https://streams.spec.whatwg.org/#transform-stream-default-controller-error
 pub(crate) fn transform_stream_default_controller_error(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<TransformStreamDefaultController>,
     error: Value,
 ) {
@@ -308,7 +308,7 @@ pub(crate) fn transform_stream_default_controller_error(
 
 // https://streams.spec.whatwg.org/#transform-stream-default-controller-perform-transform
 pub(crate) fn transform_stream_default_controller_perform_transform(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<TransformStreamDefaultController>,
     chunk: Value,
 ) -> StoredPromise {
@@ -330,7 +330,9 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
         let stream = controller.stream();
 
         // 1. Perform ! TransformStreamError(controller.[[stream]], r).
-        transform_stream_error(&stream.context(cx.vm()), stream, reason.raw());
+        stream
+            .context(cx.vm())
+            .with_brand(|cx| transform_stream_error(cx, stream, reason.raw()));
 
         // 2. Throw r.
         Err(Exception::Thrown(Throw::new(reason.raw())))
@@ -339,7 +341,7 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
 
 // https://streams.spec.whatwg.org/#transform-stream-default-controller-terminate
 pub(crate) fn transform_stream_default_controller_terminate(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     controller: Ref<TransformStreamDefaultController>,
 ) {
     // 1. Let stream be controller.[[stream]].

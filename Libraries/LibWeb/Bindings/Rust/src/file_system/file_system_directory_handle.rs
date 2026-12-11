@@ -18,7 +18,7 @@ use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::promise::create_promise;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_system::entry::{
     FileSystemError, FileSystemHandleKind, FileSystemLocator, get_child_entry, is_valid_file_name, next_child_entry,
     remove_child_entry,
@@ -71,7 +71,7 @@ enum Rejection {
 }
 
 impl Rejection {
-    fn into_exception(self, cx: &CallContext) -> Exception {
+    fn into_exception(self, cx: &BrandedCallContext<'_>) -> Exception {
         match self {
             Self::InvalidName => Exception::type_error("The name is not a valid file name"),
             Self::Error(error) => exception_for(cx, error),
@@ -167,7 +167,8 @@ impl FileSystemDirectoryHandle {
                 // 10. Append child to entry's children.
                 // 11. If creating child in the underlying file system throws an exception, reject result with that
                 //     exception and abort these steps.
-                let child_locator = child_locator.map_err(|rejection| rejection.into_exception(cx))?;
+                let child_locator =
+                    child_locator.map_err(|rejection| cx.with_brand(|cx| rejection.into_exception(cx)))?;
 
                 // 12. Resolve result with the result of creating a child FileSystemFileHandle with locator
                 //     and child's name in realm.
@@ -243,7 +244,8 @@ impl FileSystemDirectoryHandle {
                 // 9. Append child to entry's children.
                 // 10. If creating child in the underlying file system throws an exception, reject result with that
                 //     exception and abort these steps.
-                let child_locator = child_locator.map_err(|rejection| rejection.into_exception(cx))?;
+                let child_locator =
+                    child_locator.map_err(|rejection| cx.with_brand(|cx| rejection.into_exception(cx)))?;
 
                 // 11. Resolve result with the result of creating a child FileSystemDirectoryHandle with locator
                 //     and child's name in realm.
@@ -309,7 +311,7 @@ impl FileSystemDirectoryHandle {
                 //            that exception and abort these steps.
                 //         4. Resolve result with undefined.
                 // 5. Reject result with a "NotFoundError" DOMException.
-                removed.map_err(|rejection| rejection.into_exception(cx))?;
+                removed.map_err(|rejection| cx.with_brand(|cx| rejection.into_exception(cx)))?;
                 Ok(Value::UNDEFINED)
             },
         );
@@ -420,7 +422,7 @@ impl AsyncIterable for FileSystemDirectoryHandle {
                 //     1. Assert: directory is a directory entry.
                 // 3. Let child be a file system entry in directory's children, such that child's name is not contained
                 //    in iterator's past results, or null if no such entry exists.
-                let child = child.map_err(|error| exception_for(cx, error))?;
+                let child = child.map_err(|error| cx.with_brand(|cx| exception_for(cx, error)))?;
 
                 // 4. If child is null, resolve promise with undefined and abort these steps.
                 // NB: The promise is resolved with end of iteration, which is what ends the iteration.

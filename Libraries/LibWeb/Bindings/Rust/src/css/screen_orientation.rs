@@ -16,7 +16,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 /// The enumeration OrientationType of CSS/ScreenOrientation.idl.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -93,7 +93,7 @@ impl ScreenOrientation {
     }
 
     // https://w3c.github.io/screen-orientation/#type-attribute
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<OrientationType> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<OrientationType> {
         // FIXME: Implement this.
         Ok(OrientationType::LandscapePrimary)
     }

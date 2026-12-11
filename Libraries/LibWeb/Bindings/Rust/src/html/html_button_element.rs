@@ -10,9 +10,9 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, ButtonMember, ReflectedElementAttribute};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::node::node_of;
 
 pub(crate) use super::form_associated_element::{
@@ -61,7 +61,7 @@ pub(crate) fn set_command(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-button-type
-pub(crate) fn r#type(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live button element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::button_member(this.cell(), ButtonMember::Type) })
 }

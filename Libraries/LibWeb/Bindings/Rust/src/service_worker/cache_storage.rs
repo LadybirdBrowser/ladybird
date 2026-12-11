@@ -14,11 +14,11 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::cache::{CacheQueryOptions, construct_request};
+use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::request::RequestInfo;
 use crate::service_worker::service_worker_container::{ServiceWorkerRequestKind, add_pending_request};
 
@@ -74,7 +74,7 @@ impl CacheStorage {
     // https://w3c.github.io/ServiceWorker/#cache-storage-match
     pub(crate) fn r#match(
         _: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         request: RequestInfo,
         options: MultiCacheQueryOptions,

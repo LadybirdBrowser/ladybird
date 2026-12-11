@@ -10,11 +10,11 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings as dom_bindings;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::dom_token_list::DOMTokenList;
 
 pub(crate) use super::form_associated_element::{
@@ -30,7 +30,7 @@ pub(crate) fn html_for(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResu
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-type
-pub(crate) fn r#type(_: &DomNode, _: &CallContext) -> WebIdlResult<Utf16String> {
+pub(crate) fn r#type(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // The type IDL attribute must return the string "output".
     Ok(Utf16String::from_ascii(b"output"))
 }
