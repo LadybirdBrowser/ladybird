@@ -112,11 +112,15 @@ struct ExtensionWebRequest {
     Optional<URL::URL> document_url;
     // The headers of the request, for onBeforeSendHeaders.
     Vector<HTTP::Header> request_headers;
-    // The status code and the headers of the response, for onHeadersReceived.
+    // The status code and the headers of the response, for onHeadersReceived and the events after it.
     Optional<u32> status_code;
     Vector<HTTP::Header> response_headers;
     // The tab that the request is for, if any.
     Optional<u64> tab_id;
+    // The URL that the response redirects to, for onBeforeRedirect.
+    Optional<URL::URL> redirect_url;
+    // The error that the request failed with, for onErrorOccurred.
+    StringView error;
 };
 
 // What a blocking webRequest listener asked for.

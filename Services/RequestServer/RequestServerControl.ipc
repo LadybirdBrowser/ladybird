@@ -49,8 +49,8 @@ endpoint RequestServerControl
     remove_cache_entries_accessed_before(UnixDateTime before) =|
 
     // Which events of the requests that extensions may see to ask the UI process about: the start of each request, the
-    // headers that it goes out with, and the headers of its response.
-    set_web_request_interception(bool before_request, bool before_send_headers, bool headers_received) =|
+    // headers that it goes out with, and the headers of its response; and whether to tell it how each finished.
+    set_web_request_interception(bool before_request, bool before_send_headers, bool headers_received, bool finished) =|
     // What the webRequest listeners of extensions decided for a request: to go on, to fail, or to be redirected, and
     // whether to replace the headers of the request, before it starts, or of its response. extension_request_id: what
     // the UI process names the request with, which it gets back with the headers of the response.

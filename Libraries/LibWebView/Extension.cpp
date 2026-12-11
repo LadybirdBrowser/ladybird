@@ -319,6 +319,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     }
     auto url = request.url.serialize().to_byte_string();
     auto document_url = request.document_url.has_value() ? request.document_url->serialize().to_byte_string() : ByteString {};
+    auto redirect_url = request.redirect_url.has_value() ? request.redirect_url->serialize().to_byte_string() : ByteString {};
     auto headers_of = [](Vector<HTTP::Header> const& headers) {
         Vector<FFI::FfiHeader> ffi_headers;
         ffi_headers.ensure_capacity(headers.size());
@@ -340,6 +341,8 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .response_headers = response_headers.data(),
         .response_header_count = response_headers.size(),
         .tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1,
+        .redirect_url = bytes_of(redirect_url),
+        .error = bytes_of(request.error),
     };
     FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);

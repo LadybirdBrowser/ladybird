@@ -112,6 +112,12 @@ void RequestControlClient::web_request_will_send_headers(int client_id, Optional
     on_web_request_will_send_headers(client_id, page_id, extension_request_id, url, method, resource_type, document_url, request_headers, move(decide));
 }
 
+void RequestControlClient::web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, u32 status_code, Vector<HTTP::Header> response_headers, Optional<NetworkError> network_error)
+{
+    if (on_web_request_finished)
+        on_web_request_finished(client_id, page_id, extension_request_id, url, method, resource_type, document_url, status_code, response_headers, network_error);
+}
+
 void RequestControlClient::web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, u32 status_code, Vector<HTTP::Header> response_headers)
 {
     auto decide = decide_web_request(web_request_id);

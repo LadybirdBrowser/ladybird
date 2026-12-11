@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension page sees the events of its requests that are not for blocking listeners: the headers that went out,
+    // the start of the response, a redirect, a request for authentication, the end of a request, and an error.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const echo = async (path, status, headers = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", path, {
+                    status,
+                    headers: {
+                        "Access-Control-Allow-Origin": "*",
+                        "Cache-Control": "no-store",
+                        "Content-Type": "text/plain",
+                        ...headers,
+                    },
+                    body: "body",
+                })
+            );
+            url.hostname = "a.webrequest.localhost";
+            return url.href;
+        };
+        const urls = {};
+        urls.completed = await echo("/events-completed", 200);
+        urls.target = await echo("/events-target", 200);
+        urls.redirect = await echo("/events-redirect", 302, { Location: urls.target });
+        urls.auth = await echo("/events-auth", 401, { "WWW-Authenticate": 'Basic realm="events"' });
+        // NB: The background page of the extension cancels this request.
+        urls.blocked = await echo("/blocked-events", 200);
+        // NB: Nothing listens on port 2, which fetches may use. The path is that of an echo of this copy of the test, as
+        //     other copies may run at the same time.
+        urls.refused = `http://a.webrequest.localhost:2${new URL(urls.completed).pathname}-refused`;
+
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (Array.isArray(event.data)) resolve(event.data);
+            })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/web-request-events-page.html#${encodeURIComponent(JSON.stringify(urls))}`;
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>

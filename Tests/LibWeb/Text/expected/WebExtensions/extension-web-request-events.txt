@@ -1,0 +1,22 @@
+handlerBehaviorChanged: undefined
+calls per 10 minutes: 20
+completed: 200
+    onSendHeaders headers
+    onResponseStarted 200 false
+    onCompleted 200 text/plain
+redirect: 200
+    onSendHeaders headers
+    onBeforeRedirect 302 to target
+    target: onSendHeaders headers
+    target: onResponseStarted 200 false
+    target: onCompleted 200 text/plain
+auth: 401
+    onSendHeaders headers
+    onAuthRequired basic events false true
+    onResponseStarted 401 false
+    onCompleted 401 text/plain
+blocked: TypeError
+    onErrorOccurred net::ERR_BLOCKED_BY_CLIENT
+refused: TypeError
+    onSendHeaders headers
+    onErrorOccurred net::ERR_CONNECTION_FAILED
