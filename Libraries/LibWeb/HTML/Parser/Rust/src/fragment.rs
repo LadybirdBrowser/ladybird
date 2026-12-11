@@ -426,9 +426,11 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         let input = self.input;
         let name_start = self.offset;
         let name = self.scan_name();
-        // NB: Customized built-in elements are made by the general parser.
+        // NB: Customized built-in elements, and elements that keep a null custom element registry, are made by the
+        //     general parser.
         if name.is_empty()
             || equals_ascii(name, b"is")
+            || equals_ascii(name, b"customelementregistry")
             || self.tape.attributes.len() - first_attribute >= MAX_ATTRIBUTES
         {
             return false;

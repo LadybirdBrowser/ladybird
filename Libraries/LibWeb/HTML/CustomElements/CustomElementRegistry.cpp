@@ -164,7 +164,10 @@ static bool initialize(CustomElementRegistry& registry, DOM::Node& root, bool is
             // 1. Set inclusiveDescendant's custom element registry to this.
             element->set_custom_element_registry(&registry);
 
-            // 2. If this's is scoped is true, then append inclusiveDescendant's node document to this's scoped
+            // 2. Set inclusiveDescendant's keep custom element registry null to false.
+            element->set_keep_custom_element_registry_null(false);
+
+            // 3. If this's is scoped is true, then append inclusiveDescendant's node document to this's scoped
             //    document set.
             if (is_scoped)
                 registry.append_scoped_document(element->document());

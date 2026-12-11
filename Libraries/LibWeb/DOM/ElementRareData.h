@@ -103,6 +103,9 @@ struct Element::RareData
 
     // https://drafts.csswg.org/css-view-transitions-1/#captured-in-a-view-transition
     bool captured_in_a_view_transition { false };
+
+    // https://dom.spec.whatwg.org/#element-keep-custom-element-registry-null
+    bool keep_custom_element_registry_null { false };
 };
 
 }

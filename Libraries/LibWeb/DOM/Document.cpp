@@ -4310,11 +4310,31 @@ void Document::adopt_node_from_other_document(Node& node, Document& old_document
             // NB: An attribute node that has not been created yet takes its document when it is.
             element->move_attribute_nodes_to_document({}, *this);
 
-            // 2. If inclusiveDescendant’s custom element registry is null or inclusiveDescendant’s custom element
-            //    registry’s is scoped is false, then set inclusiveDescendant’s custom element registry to
-            //    document’s effective global custom element registry.
-            if (!element->custom_element_registry() || !element->custom_element_registry()->is_scoped()) {
-                element->set_custom_element_registry(effective_global_custom_element_registry());
+            // 2. If any of the following are true:
+            //    - inclusiveDescendant’s custom element registry is null and inclusiveDescendant’s keep custom element
+            //      registry null is false; or
+            //    - inclusiveDescendant’s custom element registry is a global custom element registry,
+            //    then:
+            auto current_registry = element->custom_element_registry();
+            if ((!current_registry && !element->keep_custom_element_registry_null()) || HTML::is_a_global_custom_element_registry(current_registry)) {
+                // 1. Let registry be null.
+                GC::Ptr<HTML::CustomElementRegistry> registry;
+
+                // 2. If inclusiveDescendant’s custom element registry is non-null, inclusiveDescendant’s parent is
+                //    null, or inclusiveDescendant’s parent is an exclusive DocumentFragment node, then set registry
+                //    to document’s custom element registry.
+                auto* parent = element->parent();
+                if (current_registry || !parent || (parent->is_document_fragment() && !parent->is_shadow_root()))
+                    registry = custom_element_registry();
+
+                // 3. Otherwise, set registry to the result of looking up a custom element registry given
+                //    inclusiveDescendant’s parent.
+                else
+                    registry = HTML::look_up_a_custom_element_registry(*parent);
+
+                // 4. Set inclusiveDescendant’s custom element registry to registry’s effective global custom element
+                //    registry.
+                element->set_custom_element_registry(HTML::is_a_global_custom_element_registry(registry) ? registry : nullptr);
             }
         }
 

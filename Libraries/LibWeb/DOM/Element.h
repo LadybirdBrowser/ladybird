@@ -910,6 +910,10 @@ public:
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
 
+    // https://dom.spec.whatwg.org/#element-keep-custom-element-registry-null
+    bool keep_custom_element_registry_null() const;
+    void set_keep_custom_element_registry_null(bool);
+
     virtual void initialize_element() { }
 
     void prepare_for_style_computation(Badge<CSS::StyleComputer>) { prepare_for_style_computation(); }

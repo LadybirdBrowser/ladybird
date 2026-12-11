@@ -3973,6 +3973,20 @@ void Element::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> r
     ensure_element_rare_data().custom_element_registry = registry;
 }
 
+bool Element::keep_custom_element_registry_null() const
+{
+    auto const* rare_data = element_rare_data();
+    return rare_data && rare_data->keep_custom_element_registry_null;
+}
+
+void Element::set_keep_custom_element_registry_null(bool keep)
+{
+    if (keep)
+        ensure_element_rare_data().keep_custom_element_registry_null = true;
+    else if (auto* rare_data = element_rare_data())
+        rare_data->keep_custom_element_registry_null = false;
+}
+
 void Element::enqueue_a_custom_element_callback_reaction(Utf16FlyString const& callback_name, CustomElementCallbackReactionArguments arguments)
 {
     // 1. Let definition be element's custom element definition.
@@ -5894,6 +5908,16 @@ WebIDL::ExceptionOr<void> insert_adjacent_html(DOM::Element& element, Utf16Strin
     auto const [compliant_string, trusted_options] = TRY(HTML::get_trusted_type_compliant_input_for_legacy_sink(element, text, TrustedTypes::InjectionSink::Element_insertAdjacentHTML));
 
     return element.insert_adjacent_html(position.to_utf8(), compliant_string.to_utf8_but_should_be_ported_to_utf16(), trusted_options);
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+bool web_element_keeps_custom_element_registry_null(DOM::Node* element)
+{
+    auto const& as_element = as<DOM::Element>(*element);
+    return !as_element.custom_element_registry() && as_element.keep_custom_element_registry_null();
 }
 
 }

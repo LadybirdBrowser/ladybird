@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 4 tests
 
-4 Fail
-Fail	XHTML parser should create a custom element candidate with null registry if customelementregistry is set
-Fail	XHTML parser should create a defined custom element with null registry if customelementregistry is set
-Fail	XHTML fragment parser should create a custom element candidate with null registry if customelementregistry is set
-Fail	XHTML fragment parser should create a defined custom element with null registry if customelementregistry is set
+4 Pass
+Pass	XHTML parser should create a custom element candidate with null registry if customelementregistry is set
+Pass	XHTML parser should create a defined custom element with null registry if customelementregistry is set
+Pass	XHTML fragment parser should create a custom element candidate with null registry if customelementregistry is set
+Pass	XHTML fragment parser should create a defined custom element with null registry if customelementregistry is set

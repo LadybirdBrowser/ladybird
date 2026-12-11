@@ -199,7 +199,8 @@ unsafe extern "C" {
     fn web_html_parser_change_throw_on_dynamic_markup_insertion_counter(document: &NodeCell, increment: bool);
     /// Runs steps 16 and 17 of "create an element for the token", with the registries of steps 10 and 11, where the
     /// registry of step 10 is looked up given `intended_parent` if it is not null, and is `registry` (an
-    /// HTML::CustomElementRegistry or null) if it is.
+    /// HTML::CustomElementRegistry or null) if it is, unless `keep_registry_null`, which makes it null and sets the
+    /// element's keep custom element registry null.
     fn web_html_parser_create_element(
         document: &NodeCell,
         intended_parent: Option<&NodeCell>,
@@ -213,6 +214,7 @@ unsafe extern "C" {
         sanitizer_action: SanitizerAction,
         parsing_fragment: bool,
         has_disabled_attribute: bool,
+        keep_registry_null: bool,
     ) -> NonNull<NodeCell>;
     /// Sets up the C++ state of `element`, a media or script element or one whose token had a duplicate attribute, that
     /// the parser that made it sets up, where `parser_document` is the parser's Document.
@@ -401,7 +403,25 @@ unsafe extern "C" fn create_an_element_for_the_token(
         is = None;
     }
 
+    // 15. Let keepRegistryNull be true if namespace is the HTML namespace and a customelementregistry attribute exists
+    //     in attributes; otherwise false.
+    // NB: These steps are numbered as in the current spec, whose steps around them differ from the older ones here.
+    //     Its attributes are those of the token that the sanitizer keeps.
+    let keep_registry_null = namespace_ == RustFfiHtmlNamespace::Html
+        && token_attribute_value(token_attributes, "customelementregistry").is_some_and(|value| {
+            !has_sanitizer_config
+                || parser.sanitizer_config_allows_attribute(
+                    &ak::Utf16FlyString::from_utf8("customelementregistry"),
+                    None,
+                    // SAFETY: Tree construction lends the attributes for the call.
+                    &unsafe { string_from_ffi(*value) },
+                    local_name_raw,
+                    raw_of(namespace.as_ref()),
+                )
+        });
+
     // 10. Let registry be the result of looking up a custom element registry given intendedParent.
+    // 16. If keepRegistryNull is true, then set registry to null.
     // 11. Let creationRegistry be registry if sanitizerAction is "Keep"; otherwise null.
     // NOTE: Elements that the sanitizer will remove or replace with their children are created with a null custom
     //       element registry, so creating an element finds no custom element definition and no custom element
@@ -415,6 +435,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // OPTIMIZATION: Only an element in the HTML namespace with an is value or a local name that is a valid custom
     //               element name, which contains a hyphen, can have a definition.
     let may_have_definition = sanitizer_action == SanitizerAction::Keep
+        && !keep_registry_null
         && namespace_ == RustFfiHtmlNamespace::Html
         && (is.is_some() || units_contain_ascii(local_name.as_units(), b'-'));
     let mut registry: *mut c_void = core::ptr::null_mut();
@@ -470,6 +491,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // 16. Let element be the result of creating an element given document, localName, namespace, prefix, is,
     //     willExecuteScript, and creationRegistry.
     // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
+    // 24. If keepRegistryNull is true, then set element's keep custom element registry null to true.
     // NB: C++ runs these steps, as it makes elements with custom element definitions.
     // SAFETY: The nodes and the strings are live.
     let element = unsafe {
@@ -488,6 +510,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
             sanitizer_action,
             parser.parsing_fragment,
             token_attribute_value(token_attributes, "disabled").is_some(),
+            keep_registry_null,
         )
     };
     // SAFETY: C++ gives a live element.
@@ -2333,6 +2356,7 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
             false,
             SanitizerAction::Keep,
             true,
+            false,
             false,
         )
     };
