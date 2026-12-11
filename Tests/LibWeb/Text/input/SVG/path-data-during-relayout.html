@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg width="200" height="100">
+    <g id="group">
+        <path id="path" d="M1 2h10v20" />
+        <rect id="sibling" x="30" y="5" width="10" height="15" />
+    </g>
+</svg>
+<script>
+    test(() => {
+        const path = document.getElementById("path");
+        const group = document.getElementById("group");
+        const sibling = document.getElementById("sibling");
+        function printBoxes() {
+            for (const element of [path, sibling, group]) {
+                const { x, y, width, height } = element.getBBox();
+                println(`${element.id}: ${x},${y} ${width}x${height}`);
+            }
+        }
+
+        printBoxes();
+        // Keep the valid prefix of a path even when the last command is incomplete.
+        path.setAttribute("d", "M5 6\nL 55 26 L 60");
+        printBoxes();
+        sibling.setAttribute("x", "70");
+        printBoxes();
+        // The d attribute takes raw path data, while CSS takes a path() function.
+        path.setAttribute("d", 'path("M0 0L10 10")');
+        println(path.getTotalLength());
+        path.style.d = 'path("M0 0L10 0")';
+        println(path.getTotalLength());
+    });
+</script>

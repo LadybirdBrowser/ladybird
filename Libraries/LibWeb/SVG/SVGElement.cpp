@@ -305,12 +305,20 @@ struct PresentationAttributeValueKeyTraits : DefaultTraits<PresentationAttribute
 
 static RefPtr<CSS::StyleValue const> parse_presentation_attribute_uncached(DOM::Document const& document, CSS::PropertyID property_id, Utf16View value)
 {
-    CSS::Parser::ParsingParams parsing_context { document, CSS::Parser::ParsingMode::SVGPresentationAttribute };
-    // NB: <path>'s `d` presentational attribute is a special case - the attribute and the CSS properties
-    //     syntaxes differ with the attribute being a raw path string but the CSS property only accepting a
-    //     path() function. To account for this we wrap the attribute value in a path function before parsing.
+    auto svg_input = [&] {
+        return RustFFI::FfiUtf16View {
+            .latin1 = value.has_latin1_storage() ? value.latin1_span().data() : nullptr,
+            .utf16 = value.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(value.utf16_span().data()),
+            .length = value.length_in_code_units(),
+        };
+    };
+
+    // The d attribute is raw SVG path data. Avoid serializing and tokenizing it as a CSS path() function.
     if (property_id == CSS::PropertyID::D) {
-        return parse_css_value(parsing_context, Utf16String::formatted("path({})", CSS::serialize_a_string(value)), property_id);
+        auto const* parsed = RustFFI::rust_parse_svg_path_presentation_attribute(svg_input());
+        if (!parsed)
+            return {};
+        return CSS::StyleValue::adopt_rust_style_value_data(static_cast<CSS::StyleValueFFI::StyleValueData const*>(parsed));
     }
 
     // NB: The transform, gradientTransform, and patternTransform attributes use the SVG
@@ -320,12 +328,7 @@ static RefPtr<CSS::StyleValue const> parse_presentation_attribute_uncached(DOM::
     //     list, the shape the CSS parser produces for the transform property.
     if (property_id == CSS::PropertyID::Transform) {
         RustFFI::FfiSvgTransformMatrix matrix;
-        RustFFI::FfiUtf16View input {
-            .latin1 = value.has_latin1_storage() ? value.latin1_span().data() : nullptr,
-            .utf16 = value.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(value.utf16_span().data()),
-            .length = value.length_in_code_units(),
-        };
-        if (!RustFFI::rust_parse_svg_transform_matrix(input, &matrix))
+        if (!RustFFI::rust_parse_svg_transform_matrix(svg_input(), &matrix))
             return {};
         CSS::StyleValueVector matrix_parameters {
             CSS::NumberStyleValue::create(matrix.a),
@@ -340,6 +343,7 @@ static RefPtr<CSS::StyleValue const> parse_presentation_attribute_uncached(DOM::
             CSS::StyleValueList::Separator::Space);
     }
 
+    CSS::Parser::ParsingParams parsing_context { document, CSS::Parser::ParsingMode::SVGPresentationAttribute };
     return parse_css_value(parsing_context, value, property_id);
 }
 

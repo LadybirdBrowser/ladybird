@@ -1043,6 +1043,10 @@ fn parse_path(context: &ParseContext, property: u16, arguments: &[ComponentValue
         return None;
     }
     let path = crate::svg::parse_utf16_path(path, context.is_svg_presentation_attribute)?;
+    path_value(path, fill_rule)
+}
+
+pub(crate) fn path_value(path: crate::svg::ParsedPath, fill_rule: u8) -> Option<StyleValueData> {
     if path.is_empty() {
         return None;
     }
