@@ -92,9 +92,9 @@ CodingIndependentCodePoints coding_independent_code_points_of(FFmpegFunctions co
         VERIFY(functions.av_opt_get_int(&codec_context, name, 0, &value) == 0);
         return value;
     };
-    auto color_primaries = static_cast<ColorPrimaries>(option("color_primaries"));
-    auto transfer_characteristics = static_cast<TransferCharacteristics>(option("color_trc"));
-    auto matrix_coefficients = static_cast<MatrixCoefficients>(option("colorspace"));
+    auto color_primaries = color_primaries_from_code_point(option("color_primaries"));
+    auto transfer_characteristics = transfer_characteristics_from_code_point(option("color_trc"));
+    auto matrix_coefficients = matrix_coefficients_from_code_point(option("colorspace"));
     auto color_range = [&] {
         switch (option("color_range")) {
         case AVColorRange::AVCOL_RANGE_MPEG:

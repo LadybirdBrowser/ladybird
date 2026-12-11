@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/String.h>
 #include <LibMediaCodecs/Color/CodingIndependentCodePoints.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/Subsampling.h>
@@ -16,13 +17,42 @@ TEST_CASE(adopt_specified_values_ignores_reserved_and_unspecified_values)
         Media::MatrixCoefficients::BT709, Media::VideoFullRangeFlag::Studio
     };
 
-    cicp.adopt_specified_values({ static_cast<Media::ColorPrimaries>(0), static_cast<Media::TransferCharacteristics>(0),
+    cicp.adopt_specified_values({ Media::ColorPrimaries::Reserved, Media::TransferCharacteristics::Reserved,
         Media::MatrixCoefficients::Unspecified, Media::VideoFullRangeFlag::Unspecified });
 
     EXPECT_EQ(cicp.color_primaries(), Media::ColorPrimaries::BT709);
     EXPECT_EQ(cicp.transfer_characteristics(), Media::TransferCharacteristics::BT709);
     EXPECT_EQ(cicp.matrix_coefficients(), Media::MatrixCoefficients::BT709);
     EXPECT_EQ(cicp.video_full_range_flag(), Media::VideoFullRangeFlag::Studio);
+}
+
+TEST_CASE(code_points_without_a_definition_become_the_reserved_value)
+{
+    for (u64 code_point : { 0, 3, 13, 23, 255, 257 })
+        EXPECT_EQ(Media::color_primaries_from_code_point(code_point), Media::ColorPrimaries::Reserved);
+    for (u64 code_point : { 0, 3, 19, 255, 257 })
+        EXPECT_EQ(Media::transfer_characteristics_from_code_point(code_point), Media::TransferCharacteristics::Reserved);
+    for (u64 code_point : { 3, 15, 255, 257 })
+        EXPECT_EQ(Media::matrix_coefficients_from_code_point(code_point), Media::MatrixCoefficients::Reserved);
+    for (u64 code_point : { 3, 255, 256 })
+        EXPECT_EQ(Media::video_full_range_flag_from_code_point(code_point), Media::VideoFullRangeFlag::Unknown);
+
+    EXPECT_EQ(MUST(String::formatted("{}", Media::color_primaries_from_code_point(13))), "Reserved"sv);
+    EXPECT_EQ(MUST(String::formatted("{}", Media::transfer_characteristics_from_code_point(255))), "Reserved"sv);
+    EXPECT_EQ(MUST(String::formatted("{}", Media::matrix_coefficients_from_code_point(3))), "Reserved"sv);
+    EXPECT_EQ(MUST(String::formatted("{}", Media::video_full_range_flag_from_code_point(3))), "Unknown"sv);
+}
+
+TEST_CASE(code_points_with_a_definition_keep_their_value)
+{
+    EXPECT_EQ(Media::color_primaries_from_code_point(1), Media::ColorPrimaries::BT709);
+    EXPECT_EQ(Media::color_primaries_from_code_point(2), Media::ColorPrimaries::Unspecified);
+    EXPECT_EQ(Media::color_primaries_from_code_point(22), Media::ColorPrimaries::EBU3213);
+    EXPECT_EQ(Media::transfer_characteristics_from_code_point(18), Media::TransferCharacteristics::HLG);
+    EXPECT_EQ(Media::matrix_coefficients_from_code_point(0), Media::MatrixCoefficients::Identity);
+    EXPECT_EQ(Media::matrix_coefficients_from_code_point(14), Media::MatrixCoefficients::ICtCp);
+    EXPECT_EQ(Media::video_full_range_flag_from_code_point(0), Media::VideoFullRangeFlag::Studio);
+    EXPECT_EQ(Media::video_full_range_flag_from_code_point(2), Media::VideoFullRangeFlag::Unspecified);
 }
 
 TEST_CASE(adopt_specified_values_adopts_valid_values)

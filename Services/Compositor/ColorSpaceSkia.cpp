@@ -40,6 +40,7 @@ static skcms_Matrix3x3 to_xyz_d50_for_color_primaries(Media::ColorPrimaries colo
         case Media::ColorPrimaries::EBU3213:
             return SkNamedPrimaries::kITU_T_H273_Value22;
         case Media::ColorPrimaries::XYZ:
+        case Media::ColorPrimaries::Reserved:
             break;
         }
         VERIFY_NOT_REACHED();
@@ -84,6 +85,7 @@ static skcms_TransferFunction transfer_function_for_transfer_characteristics(Med
     case Media::TransferCharacteristics::Log100:
     case Media::TransferCharacteristics::Log100Sqrt10:
     case Media::TransferCharacteristics::BT1361:
+    case Media::TransferCharacteristics::Reserved:
         // ColorSpace::from_cicp() and IPC decoding reject these.
         break;
     }

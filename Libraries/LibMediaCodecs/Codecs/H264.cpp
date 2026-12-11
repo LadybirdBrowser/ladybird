@@ -132,9 +132,9 @@ static VideoUsabilityInformation parse_video_usability_information(Codecs::RBSPB
         auto video_full_range_flag = reader.read_bit();
         information.cicp.set_video_full_range_flag(video_full_range_flag ? VideoFullRangeFlag::Full : VideoFullRangeFlag::Studio);
         if (reader.read_bit()) { // colour_description_present_flag
-            information.cicp.set_color_primaries(static_cast<ColorPrimaries>(reader.read_bits<u8>(8)));
-            information.cicp.set_transfer_characteristics(static_cast<TransferCharacteristics>(reader.read_bits<u8>(8)));
-            information.cicp.set_matrix_coefficients(static_cast<MatrixCoefficients>(reader.read_bits<u8>(8)));
+            information.cicp.set_color_primaries(color_primaries_from_code_point(reader.read_bits<u8>(8)));
+            information.cicp.set_transfer_characteristics(transfer_characteristics_from_code_point(reader.read_bits<u8>(8)));
+            information.cicp.set_matrix_coefficients(matrix_coefficients_from_code_point(reader.read_bits<u8>(8)));
         }
     }
     if (reader.read_bit()) {               // chroma_loc_info_present_flag

@@ -187,8 +187,8 @@ void web_image_bitmap_frame_color_space(Gfx::DecodedImageFrame const* frame, Fra
     case SerializedColorSpaceKind::SRGB:
         return Gfx::ColorSpace {};
     case SerializedColorSpaceKind::CICP: {
-        auto color_primaries = static_cast<Media::ColorPrimaries>(color_space.color_primaries);
-        auto transfer_characteristics = static_cast<Media::TransferCharacteristics>(color_space.transfer_characteristics);
+        auto color_primaries = Media::color_primaries_from_code_point(color_space.color_primaries);
+        auto transfer_characteristics = Media::transfer_characteristics_from_code_point(color_space.transfer_characteristics);
         return Gfx::ColorSpace::from_cicp({ color_primaries, transfer_characteristics, Media::MatrixCoefficients::Identity, Media::VideoFullRangeFlag::Full });
     }
     case SerializedColorSpaceKind::ICCProfile: {

@@ -24,10 +24,10 @@ template<>
 ErrorOr<Media::CodingIndependentCodePoints> decode(Decoder& decoder)
 {
     Media::CodingIndependentCodePoints cicp {
-        TRY(decoder.decode<Media::ColorPrimaries>()),
-        TRY(decoder.decode<Media::TransferCharacteristics>()),
-        TRY(decoder.decode<Media::MatrixCoefficients>()),
-        TRY(decoder.decode<Media::VideoFullRangeFlag>()),
+        Media::color_primaries_from_code_point(TRY(decoder.decode<u8>())),
+        Media::transfer_characteristics_from_code_point(TRY(decoder.decode<u8>())),
+        Media::matrix_coefficients_from_code_point(TRY(decoder.decode<u8>())),
+        Media::video_full_range_flag_from_code_point(TRY(decoder.decode<u8>())),
     };
     if (!cicp.is_valid_or_unspecified())
         return Error::from_string_literal("IPC: Invalid CICP metadata");
