@@ -98,54 +98,6 @@ Compositing::RustFFI::NodeSlotId Node::slot_id(Node const* node)
     return node ? node->m_slot : Compositing::RustFFI::NodeSlotId_INVALID;
 }
 
-StringView Node::class_name() const
-{
-#define LAYOUT_NODE_KIND_NAME_CASE(kind_name) \
-    case RustFFI::NodeKind::kind_name:        \
-        return #kind_name##sv;
-    switch (kind()) {
-        LAYOUT_NODE_KIND_NAME_CASE(AudioBox)
-        LAYOUT_NODE_KIND_NAME_CASE(BlockContainer)
-        LAYOUT_NODE_KIND_NAME_CASE(Box)
-        LAYOUT_NODE_KIND_NAME_CASE(BreakNode)
-        LAYOUT_NODE_KIND_NAME_CASE(CanvasBox)
-        LAYOUT_NODE_KIND_NAME_CASE(CheckBox)
-        LAYOUT_NODE_KIND_NAME_CASE(FieldSetBox)
-        LAYOUT_NODE_KIND_NAME_CASE(FrameSetBox)
-        LAYOUT_NODE_KIND_NAME_CASE(GeneratedTextNode)
-        LAYOUT_NODE_KIND_NAME_CASE(ImageBox)
-        LAYOUT_NODE_KIND_NAME_CASE(InlineNode)
-        LAYOUT_NODE_KIND_NAME_CASE(LegendBox)
-        LAYOUT_NODE_KIND_NAME_CASE(ListItemBox)
-        LAYOUT_NODE_KIND_NAME_CASE(ListItemMarkerBox)
-        LAYOUT_NODE_KIND_NAME_CASE(NavigableContainerViewport)
-        LAYOUT_NODE_KIND_NAME_CASE(Node)
-        LAYOUT_NODE_KIND_NAME_CASE(RadioButton)
-        LAYOUT_NODE_KIND_NAME_CASE(RangeInputBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGClipBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGForeignObjectBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGGeometryBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGGraphicsBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGImageBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGMaskBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGPatternBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGSVGBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGTextBox)
-        LAYOUT_NODE_KIND_NAME_CASE(SVGTextPathBox)
-        LAYOUT_NODE_KIND_NAME_CASE(TableWrapper)
-        LAYOUT_NODE_KIND_NAME_CASE(TextAreaBox)
-        LAYOUT_NODE_KIND_NAME_CASE(TextInputBox)
-        LAYOUT_NODE_KIND_NAME_CASE(TextNode)
-        LAYOUT_NODE_KIND_NAME_CASE(VideoBox)
-        LAYOUT_NODE_KIND_NAME_CASE(Viewport)
-        LAYOUT_NODE_KIND_NAME_CASE(WordBreakOpportunityNode)
-    case RustFFI::NodeKind::Unset:
-        break;
-    }
-#undef LAYOUT_NODE_KIND_NAME_CASE
-    VERIFY_NOT_REACHED();
-}
-
 RustFFI::DocumentHost* Node::document_host() const
 {
     return m_arena->host();
@@ -498,8 +450,9 @@ void NodeWithStyle::refresh_style_from_arena(CSS::StyleRecordID record, CSS::Com
 
 String Node::debug_description() const
 {
+    auto kind_name = Utf16String::adopt_raw(RustFFI::layout_node_kind_name(kind()));
     StringBuilder builder;
-    builder.append(class_name());
+    builder.append(kind_name.utf16_view());
     if (dom_node()) {
         builder.appendff("<{}>", dom_node()->node_name());
         if (dom_node()->is_element()) {

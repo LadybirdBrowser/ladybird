@@ -54,7 +54,6 @@ public:
 
     virtual ~Node();
     static void delete_arena_owned_shell(Node&);
-    StringView class_name() const;
 
     static Compositing::RustFFI::NodeSlotId slot_id(Node const*);
     RustFFI::NodeKind kind() const { return m_kind; }
