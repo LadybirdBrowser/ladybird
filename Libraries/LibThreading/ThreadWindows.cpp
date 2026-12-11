@@ -50,7 +50,7 @@ ErrorOr<void> Thread::try_start()
             return 0;
         },
         &NonnullRefPtr(*this).leak_ref(),
-        0,
+        STACK_SIZE_PARAM_IS_A_RESERVATION,
         nullptr);
 
     if (handle == 0) {
