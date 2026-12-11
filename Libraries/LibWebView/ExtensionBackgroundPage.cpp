@@ -76,6 +76,11 @@ void ExtensionBackgroundPage::start()
                 weak_this->did_crash();
         });
     };
+    // NB: A page that loaded and ran its scripts works, so only crashes that keep it from that count against it.
+    m_view->on_load_finish = [this](URL::URL const& loaded_url) {
+        if (loaded_url == m_extension.background_page_url())
+            m_restarts_after_crashes = 0;
+    };
     // NB: Placement gives the page the extension's process as it loads, since the page's origin is the extension's.
     m_view->load_from_browser_ui(*url);
 }
@@ -83,11 +88,14 @@ void ExtensionBackgroundPage::start()
 void ExtensionBackgroundPage::did_crash()
 {
     m_view = nullptr;
-    if (m_restarts_after_crashes >= max_restarts_after_crashes) {
+    // NB: A page that crashes after each load that finishes would reset its count for ever, so its restarts in all
+    //     also have a limit.
+    if (m_restarts_after_crashes >= max_restarts_after_crashes || m_restarts_in_total >= max_restarts_in_total) {
         warnln("The background page of the extension {} crashed too often, and is not started again", m_extension.id());
         return;
     }
     ++m_restarts_after_crashes;
+    ++m_restarts_in_total;
     warnln("The background page of the extension {} crashed, starting it again", m_extension.id());
     start();
 }

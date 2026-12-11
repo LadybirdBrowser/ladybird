@@ -30,6 +30,7 @@ public:
     bool is_running() const { return m_view; }
 
     static constexpr u32 max_restarts_after_crashes = 3;
+    static constexpr u32 max_restarts_in_total = 20;
 
 private:
     explicit ExtensionBackgroundPage(Extension&);
@@ -39,6 +40,7 @@ private:
     Extension& m_extension;
     OwnPtr<BackgroundPageView> m_view;
     u32 m_restarts_after_crashes { 0 };
+    u32 m_restarts_in_total { 0 };
 };
 
 }
