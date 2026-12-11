@@ -21,10 +21,6 @@ Box::Box(DOM::Document& document, BindToPreparedArenaSlot bind, Compositing::Rus
 {
 }
 
-Box::~Box()
-{
-}
-
 static ImageProvider const* image_provider_for_element(DOM::Element const& element)
 {
     if (auto const* image = as_if<HTML::HTMLImageElement>(element))
