@@ -109,8 +109,7 @@ pub struct EventHooks {
     /// See [`listener_is_of_world_of_event`].
     pub listener_is_of_world_of_event: unsafe extern "C" fn(event: RawEventRef, listener: RawEventListenerRef) -> bool,
     /// See [`event_listener_list_changed`].
-    pub event_listener_list_changed:
-        unsafe extern "C" fn(target: RawEventTargetRef, listener: RawEventListenerRef, added: bool),
+    pub event_listener_list_changed: unsafe extern "C" fn(target: RawEventTargetRef, steps: u8),
     /// See [`set_event_type`].
     pub set_event_type: unsafe extern "C" fn(event: RawEventRef, event_type: usize),
     /// See [`get_the_parent_of_object`].
@@ -211,19 +210,14 @@ fn listener_is_of_world_of_event(
     unsafe { (hooks(main_thread).listener_is_of_world_of_event)(event, listener) }
 }
 
-/// The steps that follow from adding `listener` to `target`'s event listener list, if `added`, or from removing it,
-/// which C++ owns: telling the page and the target's class of the change. event_listeners.rs calls this only where
-/// there are any.
+/// The steps that follow from adding a listener to `target`'s event listener list, or from removing it, which C++ owns:
+/// telling the page and the target's class of the change. `steps` are the LISTENER_LIST_CHANGE_* steps to run, which
+/// event_listeners.rs works out, and calls this only where there are any.
 ///
 /// Runs no script.
-pub(super) fn event_listener_list_changed(
-    main_thread: &mut MainThread<'_>,
-    target: EventTargetRef,
-    listener: EventListenerRef,
-    added: bool,
-) {
-    // SAFETY: The callback is called on the main thread with a live target and listener.
-    unsafe { (hooks(main_thread).event_listener_list_changed)(target, listener, added) };
+pub(super) fn event_listener_list_changed(main_thread: &mut MainThread<'_>, target: EventTargetRef, steps: u8) {
+    // SAFETY: The callback is called on the main thread with a live target.
+    unsafe { (hooks(main_thread).event_listener_list_changed)(target, steps) };
 }
 
 /// The listener of an event handler of `target` named `name`, the raw word of an interned string, whose value is the

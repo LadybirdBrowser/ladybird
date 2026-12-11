@@ -65,7 +65,7 @@ public:
 
     // The steps that follow from adding listener to the event listener list, if added, or from removing it, which
     // libweb_rust runs only where there are any (see Rust/src/dom/event_listeners.rs).
-    void run_event_listener_list_changed_steps(DOMEventListener const& listener, bool added);
+    void run_event_listener_list_changed_steps(u8 steps);
 
     virtual bool has_activation_behavior() const;
     virtual void activation_behavior(Event const&);

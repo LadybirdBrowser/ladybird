@@ -24,7 +24,6 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/Gamepad/EventNames.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
@@ -118,26 +117,16 @@ size_t EventTarget::external_memory_size() const
     return JS::saturating_add_external_memory_size(Base::external_memory_size(), RustFFI::rust_dom_event_target_data_external_memory_size(m_data.ptr()));
 }
 
-static void invalidate_compositor_keyboard_scroll_state(EventTarget& target, DOMEventListener const& listener)
+static void invalidate_compositor_keyboard_scroll_state(EventTarget& target)
 {
-    if (!AK::first_is_one_of(listener.type, u"keydown"sv, u"keypress"sv))
-        return;
     if (auto* window = as_if<HTML::Window>(target))
         window->associated_document().page().keyboard_scroll_event_path_changed(target);
     else if (auto* node = as_if<Node>(target))
         node->document().page().keyboard_scroll_event_path_changed(target);
 }
 
-static bool is_blocking_wheel_event_listener(DOMEventListener const& listener)
+static void invalidate_compositor_wheel_event_listener_state(EventTarget& event_target)
 {
-    return AK::first_is_one_of(listener.type, u"wheel"sv, u"mousewheel"sv) && listener.passive() != true;
-}
-
-static void invalidate_compositor_wheel_event_listener_state(EventTarget& event_target, DOMEventListener const& listener)
-{
-    if (!is_blocking_wheel_event_listener(listener))
-        return;
-
     if (auto* window = as_if<HTML::Window>(event_target)) {
         auto& document = window->associated_document();
         document.set_needs_to_record_display_list();
@@ -155,23 +144,8 @@ static void invalidate_compositor_wheel_event_listener_state(EventTarget& event_
     }
 }
 
-static bool is_css_animation_event_listener(DOMEventListener const& listener)
+static void wake_animation_frame_pump_for_animation_event_listener(EventTarget& event_target)
 {
-    return AK::first_is_one_of(listener.type,
-        HTML::EventNames::animationcancel,
-        HTML::EventNames::animationend,
-        HTML::EventNames::animationiteration,
-        HTML::EventNames::animationstart,
-        HTML::EventNames::webkitAnimationEnd,
-        HTML::EventNames::webkitAnimationIteration,
-        HTML::EventNames::webkitAnimationStart);
-}
-
-static void wake_animation_frame_pump_for_animation_event_listener(EventTarget& event_target, DOMEventListener const& listener)
-{
-    if (!is_css_animation_event_listener(listener))
-        return;
-
     if (auto* window = as_if<HTML::Window>(event_target)) {
         if (Core::StatsLog::the())
             set_rendering_pending(window->associated_document(), RenderingPendingReason::NeedsRenderingUpdate, 1);
@@ -185,11 +159,8 @@ static void wake_animation_frame_pump_for_animation_event_listener(EventTarget& 
     }
 }
 
-static void prepare_to_observe_css_animation_events(EventTarget& event_target, DOMEventListener const& listener)
+static void prepare_to_observe_css_animation_events(EventTarget& event_target)
 {
-    if (!is_css_animation_event_listener(listener))
-        return;
-
     if (auto* window = as_if<HTML::Window>(event_target)) {
         window->associated_document().prepare_to_observe_css_animation_events();
         return;
@@ -199,16 +170,9 @@ static void prepare_to_observe_css_animation_events(EventTarget& event_target, D
         node->document().prepare_to_observe_css_animation_events();
 }
 
-static void update_needs_beforeunload_check(EventTarget& event_target, DOMEventListener const& listener)
+static void update_needs_beforeunload_check(HTML::Window& window)
 {
-    if (listener.type != HTML::EventNames::beforeunload)
-        return;
-
-    auto* window = as_if<HTML::Window>(event_target);
-    if (!window)
-        return;
-
-    auto navigable = window->associated_document().navigable();
+    auto navigable = window.associated_document().navigable();
     if (!navigable)
         return;
 
@@ -218,41 +182,28 @@ static void update_needs_beforeunload_check(EventTarget& event_target, DOMEventL
 // A storage event made in another process reaches this one only through the mirror of the map it changed, and a
 // window that has never touched its storage has no mirror. So the moment a window starts listening for storage
 // events, its Storage objects are created, which connects the mirrors and brings the events.
-static void connect_storage_for_storage_event_listener(EventTarget& event_target, DOMEventListener const& listener)
+static void connect_storage_for_storage_event_listener(HTML::Window& window)
 {
-    if (listener.type != HTML::EventNames::storage)
-        return;
-
-    auto* window = as_if<HTML::Window>(event_target);
-    if (!window)
-        return;
-    auto document = window->associated_document_if_any();
+    auto document = window.associated_document_if_any();
     if (!document || !document->is_fully_active())
         return;
 
-    if (auto local_storage = window->local_storage(); !local_storage.is_error())
+    if (auto local_storage = window.local_storage(); !local_storage.is_error())
         local_storage.value()->connect();
-    if (auto session_storage = window->session_storage(); !session_storage.is_error())
+    if (auto session_storage = window.session_storage(); !session_storage.is_error())
         session_storage.value()->connect();
 }
 
-static void notify_page_that_window_listens_for_gamepad_events(EventTarget& event_target, DOMEventListener const& listener)
+static void notify_page_that_window_listens_for_gamepad_events(HTML::Window& window)
 {
-    if (!first_is_one_of(listener.type, Gamepad::EventNames::gamepadconnected, Gamepad::EventNames::gamepaddisconnected))
-        return;
-
-    auto* window = as_if<HTML::Window>(event_target);
-    if (!window)
-        return;
-
-    auto& document = window->associated_document();
+    auto& document = window.associated_document();
     if (!document.navigable())
         return;
 
     if (!document.is_allowed_to_use_feature(PolicyControlledFeature::Gamepad))
         return;
 
-    window->page().client().page_did_start_using_gamepads();
+    window.page().client().page_did_start_using_gamepads();
 }
 
 // https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
@@ -335,20 +286,26 @@ void EventTarget::remove_an_event_listener(DOMEventListener& listener)
     RustFFI::rust_dom_remove_an_event_listener(this, &listener);
 }
 
-void EventTarget::run_event_listener_list_changed_steps(DOMEventListener const& listener, bool added)
+// NB: libweb_rust tells which of the steps that follow from adding a listener to the event listener list, or from
+//     removing it, apply, as RustFFI::LISTENER_LIST_CHANGE_* bits, see Rust/src/dom/event_listeners.rs.
+void EventTarget::run_event_listener_list_changed_steps(u8 steps)
 {
-    if (added)
-        prepare_to_observe_css_animation_events(*this, listener);
-    invalidate_compositor_keyboard_scroll_state(*this, listener);
-    invalidate_compositor_wheel_event_listener_state(*this, listener);
-    if (added)
-        wake_animation_frame_pump_for_animation_event_listener(*this, listener);
-    update_needs_beforeunload_check(*this, listener);
-    event_listener_list_changed();
-    if (added) {
-        notify_page_that_window_listens_for_gamepad_events(*this, listener);
-        connect_storage_for_storage_event_listener(*this, listener);
-    }
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_OBSERVE_CSS_ANIMATION_EVENTS)
+        prepare_to_observe_css_animation_events(*this);
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_KEYBOARD_SCROLL)
+        invalidate_compositor_keyboard_scroll_state(*this);
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_BLOCKING_WHEEL)
+        invalidate_compositor_wheel_event_listener_state(*this);
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_WAKE_ANIMATION_FRAME_PUMP)
+        wake_animation_frame_pump_for_animation_event_listener(*this);
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_BEFOREUNLOAD)
+        update_needs_beforeunload_check(as<HTML::Window>(*this));
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_CLASS_STEPS)
+        event_listener_list_changed();
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_GAMEPAD)
+        notify_page_that_window_listens_for_gamepad_events(as<HTML::Window>(*this));
+    if (steps & RustFFI::LISTENER_LIST_CHANGE_CONNECT_STORAGE)
+        connect_storage_for_storage_event_listener(as<HTML::Window>(*this));
 }
 
 // Steps 3.1, 3.2, 3.5 and 3.6 of https://html.spec.whatwg.org/multipage/webappapis.html#getting-the-current-value-of-the-event-handler,

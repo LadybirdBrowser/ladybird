@@ -134,9 +134,9 @@ struct RustEventHooks {
         return web_dom_listener_is_of_world_of_event(listener->callback->callback(), error_event, promise_rejection_event);
     }
 
-    static void event_listener_list_changed(EventTarget* target, DOMEventListener* listener, bool added)
+    static void event_listener_list_changed(EventTarget* target, u8 steps)
     {
-        target->run_event_listener_list_changed_steps(*listener, added);
+        target->run_event_listener_list_changed_steps(steps);
     }
 
     static void set_event_type(Event* event, size_t type)
