@@ -280,10 +280,25 @@ fn load_messages(
     Ok(LocalizedMessages::new(catalogs, ui_locale, uuid))
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum LoadAttempt {
+    First,
+    Last,
+}
+
 impl Extension {
     /// Loads the extension in the directory, which gets its UUID from the UUIDs given. The messages of the extension
     /// are those of the user's locale, such as "en-US", as far as the extension has them.
     pub fn load(directory: &Path, uuids: &mut ExtensionUuids, ui_locale: &str) -> Result<Self, LoadError> {
+        Self::load_attempt(directory, uuids, ui_locale, LoadAttempt::First)
+    }
+
+    fn load_attempt(
+        directory: &Path,
+        uuids: &mut ExtensionUuids,
+        ui_locale: &str,
+        attempt: LoadAttempt,
+    ) -> Result<Self, LoadError> {
         let not_a_directory = || LoadError::NotADirectory(directory.display().to_string());
         let root = std::fs::canonicalize(directory).map_err(|_| not_a_directory())?;
         if !root.is_dir() {
@@ -307,14 +322,15 @@ impl Extension {
         let declared_id = manifest::declared_id(&object).map_err(LoadError::InvalidManifest)?;
         let id = declared_id.unwrap_or_else(|| id_for_directory(&root));
         // NB: The UUID is only kept once the extension has loaded, so that one that fails to load binds nothing.
-        let uuid = uuids.lookup(&id, &root).map_err(|error| match error {
+        let uuid_error = |error| match error {
             UuidError::BoundToAnotherDirectory(bound_directory) => LoadError::IdOfAnotherDirectory {
                 id: id.clone(),
                 bound_directory,
                 directory: root.display().to_string(),
             },
-            UuidError::Write(message) => LoadError::Uuid(message),
-        })?;
+            UuidError::BoundMeanwhile(message) | UuidError::Write(message) => LoadError::Uuid(message),
+        };
+        let uuid = uuids.lookup(&id, &root).map_err(uuid_error)?;
 
         let messages = load_messages(&root, default_locale.as_deref(), ui_locale, &uuid)?;
         let mut value = Value::Object(object);
@@ -393,7 +409,15 @@ impl Extension {
         }
 
         let web_accessible_resources = WebAccessibleResources::new(&manifest.web_accessible_resources);
-        uuids.bind(&id, &root, &uuid).map_err(LoadError::Uuid)?;
+        match uuids.bind(&id, &root, &uuid) {
+            Ok(()) => {}
+            // NB: Another process of the profile loaded the extension from this directory meanwhile, and the UUID it
+            //     bound is the one the messages have to name, so the extension loads once more with that one.
+            Err(UuidError::BoundMeanwhile(_)) if attempt == LoadAttempt::First => {
+                return Self::load_attempt(directory, uuids, ui_locale, LoadAttempt::Last);
+            }
+            Err(error) => return Err(uuid_error(error)),
+        }
         let mut display_name = ui_text::sanitize_ui_text(&manifest.name, ui_text::MAX_NAME_LENGTH);
         // NB: A name that shows nothing would leave the user nothing to tell the extension by.
         if display_name.is_empty() {
@@ -676,6 +700,22 @@ mod tests {
         let moved = registry.load(&impostor.path).unwrap();
         assert_eq!(moved.id, "bound@example.com");
         assert_ne!(moved.uuid, first.uuid);
+    }
+
+    #[test]
+    fn an_extension_that_another_process_loaded_meanwhile_gets_the_uuid_it_bound() {
+        let manifest = r#"{ "manifest_version": 2, "name": "__MSG_@@extension_id__", "version": "1",
+            "browser_specific_settings": { "gecko": { "id": "shared@example.com" } } }"#;
+        let profile = TemporaryDirectory::new("extension-uuids-loaded-meanwhile");
+        let uuids_path = profile.path.join("uuids.json");
+        let directory = extension_directory(manifest);
+        let mut first = ExtensionRegistry::new(Some(&uuids_path), "en-US");
+        let mut second = ExtensionRegistry::new(Some(&uuids_path), "en-US");
+
+        let loaded_first = first.load(&directory.path).unwrap();
+        let loaded_second = second.load(&directory.path).unwrap();
+        assert_eq!(loaded_second.uuid, loaded_first.uuid);
+        assert_eq!(loaded_second.name(), loaded_first.uuid);
     }
 
     #[test]

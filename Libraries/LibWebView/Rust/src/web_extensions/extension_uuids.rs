@@ -65,6 +65,9 @@ struct Entry {
 pub enum UuidError {
     /// The ID belongs to the extension that was first loaded from another directory, whose path this is.
     BoundToAnotherDirectory(String),
+    /// Another process of the profile bound the ID to the same directory meanwhile, with another UUID, which is now the
+    /// one that lookup() gives.
+    BoundMeanwhile(String),
     /// The file could not be written.
     Write(String),
 }
@@ -175,8 +178,14 @@ impl ExtensionUuids {
     /// directory gets none.
     pub fn uuid_for(&mut self, id: &str, directory: &Path) -> Result<String, UuidError> {
         let uuid = self.lookup(id, directory)?;
-        self.bind(id, directory, &uuid).map_err(UuidError::Write)?;
-        Ok(uuid)
+        match self.bind(id, directory, &uuid) {
+            Err(UuidError::BoundMeanwhile(_)) => {
+                let uuid = self.lookup(id, directory)?;
+                self.bind(id, directory, &uuid)?;
+                Ok(uuid)
+            }
+            result => result.map(|()| uuid),
+        }
     }
 
     /// The UUID that the extension with the ID that is loaded from the directory, a canonical path, would get from
@@ -204,7 +213,7 @@ impl ExtensionUuids {
 
     /// Binds the ID to the directory with the UUID that lookup() gave, and writes it to the file if that is new. Keeps
     /// nothing if the file cannot be written.
-    pub fn bind(&mut self, id: &str, directory: &Path, uuid: &str) -> Result<(), String> {
+    pub fn bind(&mut self, id: &str, directory: &Path, uuid: &str) -> Result<(), UuidError> {
         if self.pinned_uuids.contains_key(id) {
             return Ok(());
         }
@@ -212,11 +221,13 @@ impl ExtensionUuids {
             uuid: uuid.to_owned(),
             directory: Some(directory.as_os_str().as_encoded_bytes().to_vec()),
         };
-        self.update(|entries| {
+        let mut bound_to_this_directory = false;
+        let result = self.update(|entries| {
             // NB: Another process of the profile may have bound the ID, or given out the UUID, since lookup().
             match entries.get(id) {
                 Some(existing) if existing == &entry => return Ok(false),
                 Some(existing) if existing.uuid != entry.uuid || existing.directory.is_some() => {
+                    bound_to_this_directory = existing.directory == entry.directory;
                     return Err(format!("Another process bound the extension ID {id} meanwhile"));
                 }
                 _ => {}
@@ -231,6 +242,13 @@ impl ExtensionUuids {
             }
             entries.insert(id.to_owned(), entry.clone());
             Ok(true)
+        });
+        result.map_err(|message| {
+            if bound_to_this_directory {
+                UuidError::BoundMeanwhile(message)
+            } else {
+                UuidError::Write(message)
+            }
         })
     }
 
@@ -522,6 +540,26 @@ mod tests {
             first.uuid_for("a@example.com", Path::new("/a")),
             Err(UuidError::BoundToAnotherDirectory("/b".to_owned()))
         );
+    }
+
+    #[test]
+    fn an_id_that_another_process_bound_to_the_same_directory_meanwhile_gets_its_uuid() {
+        let directory = TemporaryDirectory::new("extension-uuids-bound-meanwhile");
+        let path = directory.path.join("uuids.json");
+        let mut first = ExtensionUuids::load(Some(&path)).unwrap();
+        let mut second = ExtensionUuids::load(Some(&path)).unwrap();
+        let mut third = ExtensionUuids::load(Some(&path)).unwrap();
+
+        let looked_up = second.lookup("a@example.com", Path::new("/a")).unwrap();
+        let bound = first.uuid_for("a@example.com", Path::new("/a")).unwrap();
+        assert!(matches!(
+            second.bind("a@example.com", Path::new("/a"), &looked_up),
+            Err(UuidError::BoundMeanwhile(_))
+        ));
+        assert_eq!(second.lookup("a@example.com", Path::new("/a")), Ok(bound.clone()));
+
+        // uuid_for() looks the UUID up once more by itself.
+        assert_eq!(third.uuid_for("a@example.com", Path::new("/a")), Ok(bound));
     }
 
     #[test]
