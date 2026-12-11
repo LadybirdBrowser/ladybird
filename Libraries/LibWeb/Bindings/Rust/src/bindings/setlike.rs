@@ -37,19 +37,23 @@ impl<T> Default for WorldEntries<T> {
 }
 
 impl<T> WorldEntries<T> {
-    /// The collection of the wrapper world of the call, which `create` makes if there is none.
-    pub(crate) fn get_or_create(&self, cx: &BrandedCallContext<'_>, create: impl FnOnce() -> Gc<T>) -> Gc<T> {
+    /// The collection of the wrapper world of the call, if it has one.
+    pub(crate) fn get(&self, cx: &BrandedCallContext<'_>) -> Option<Gc<T>> {
         let wrapper_world = wrapper_world_of(cx.vm(), cx.realm());
         self.entries.borrow_mut().retain(|(_, entries)| entries.get().is_some());
-        let existing = self
-            .entries
+        self.entries
             .borrow()
             .iter()
             .find(|(world, _)| *world == wrapper_world)
-            .and_then(|(_, entries)| entries.get());
-        if let Some(entries) = existing {
+            .and_then(|(_, entries)| entries.get())
+    }
+
+    /// The collection of the wrapper world of the call, which `create` makes if there is none.
+    pub(crate) fn get_or_create(&self, cx: &BrandedCallContext<'_>, create: impl FnOnce() -> Gc<T>) -> Gc<T> {
+        if let Some(entries) = self.get(cx) {
             return entries;
         }
+        let wrapper_world = wrapper_world_of(cx.vm(), cx.realm());
         let entries = create();
         self.entries
             .borrow_mut()

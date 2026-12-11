@@ -11,15 +11,12 @@ use core::cell::Cell;
 use std::rc::Rc;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Throw, Trace, Value, Visitor, Vm};
+use libjs_rust::api::{Gc, Object, Realm, Throw, Trace, Value, Visitor, Vm};
 
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::promise::{
-    WebIdlPromise, in_parallel, promise_realm, reject_promise_with_exception, resolve_promise,
-};
-use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::with_call_context;
+use crate::bindings::promise::in_parallel;
+use crate::bindings::world::{BrandedCallContext, StoredPromise, ToWorldValue, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_system::entry::FileSystemError;
 use crate::storage_api::storage_manager::queue_a_storage_task;
@@ -57,20 +54,21 @@ pub(crate) fn exception_for(cx: &BrandedCallContext<'_>, error: FileSystemError)
 
 /// Steps that are enqueued to the file system queue, with what they are given, and the steps of the storage task
 /// that they queue with their result.
-struct EnqueuedSteps<I, O> {
-    promise: WebIdlPromise,
-    global: Gc<Object>,
+struct EnqueuedSteps<I, O, R> {
+    promise: StoredPromise,
+    /// The realm of the global object.
+    global_realm: Gc<Realm>,
     /// What the steps are given, until they run.
     input: Rc<Cell<Option<I>>>,
     steps: fn(&CppEnvironmentSettingsObject, I) -> O,
-    task_steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<Value>,
+    task_steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<R>,
 }
 
-impl<I, O> Clone for EnqueuedSteps<I, O> {
+impl<I, O, R> Clone for EnqueuedSteps<I, O, R> {
     fn clone(&self) -> Self {
         Self {
             promise: self.promise,
-            global: self.global,
+            global_realm: self.global_realm,
             input: self.input.clone(),
             steps: self.steps,
             task_steps: self.task_steps,
@@ -78,24 +76,24 @@ impl<I, O> Clone for EnqueuedSteps<I, O> {
     }
 }
 
-// SAFETY: The promise and the global object are the only cells that the steps hold. What the steps are given holds
-//         none.
-unsafe impl<I, O> Trace for EnqueuedSteps<I, O> {
+// SAFETY: The promise and the realm of the global object are the only cells that the steps hold. What the steps are
+//         given holds none.
+unsafe impl<I, O, R> Trace for EnqueuedSteps<I, O, R> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.promise.trace(visitor);
-        self.global.trace(visitor);
+        self.global_realm.trace(visitor);
     }
 }
 
 /// The steps of a storage task that the steps on the file system queue queued, with their result.
-struct TaskSteps<O> {
-    promise: WebIdlPromise,
+struct TaskSteps<O, R> {
+    promise: StoredPromise,
     /// The result of the steps on the file system queue, until the task runs.
     output: Rc<Cell<Option<O>>>,
-    steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<Value>,
+    steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<R>,
 }
 
-impl<O> Clone for TaskSteps<O> {
+impl<O, R> Clone for TaskSteps<O, R> {
     fn clone(&self) -> Self {
         Self {
             promise: self.promise,
@@ -106,7 +104,7 @@ impl<O> Clone for TaskSteps<O> {
 }
 
 // SAFETY: The promise is the only cell that the steps hold. The result of the steps on the queue holds none.
-unsafe impl<O> Trace for TaskSteps<O> {
+unsafe impl<O, R> Trace for TaskSteps<O, R> {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.promise.trace(visitor);
     }
@@ -119,39 +117,43 @@ unsafe impl<O> Trace for TaskSteps<O> {
 /// The steps on the queue are given the relevant settings object of the global object, whose bucket file system they
 /// ask, and `input`, which holds no cells. Their result holds none either: they are the part of an algorithm that
 /// works on file system entries, which another process keeps.
-pub(crate) fn enqueue_steps<I: 'static, O: 'static>(
+pub(crate) fn enqueue_steps<I: 'static, O: 'static, R: ToWorldValue + 'static>(
     vm: &Vm,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     global: Gc<Object>,
     input: I,
     steps: fn(&CppEnvironmentSettingsObject, I) -> O,
-    task_steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<Value>,
+    task_steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<R>,
 ) {
+    // NB: The steps keep the realm of the global object, from which they take it again, as they keep no object.
+    let global_realm = global.shape().realm();
+    assert!(global_realm.global_object() == global);
     let enqueued = EnqueuedSteps {
         promise,
-        global,
+        global_realm,
         input: Rc::new(Cell::new(Some(input))),
         steps,
         task_steps,
     };
     // NB: The steps that run in parallel on this thread run in the order in which they were enqueued.
-    in_parallel(vm, promise_realm(promise), enqueued, |vm, enqueued| {
+    in_parallel(vm, promise.realm(), enqueued, |vm, enqueued| {
         let input = enqueued.input.take().expect("enqueued steps run once");
-        let environment = relevant_settings_object(enqueued.global);
+        let global = enqueued.global_realm.global_object();
+        let environment = relevant_settings_object(global);
         let output = (enqueued.steps)(&environment, input);
         let task = TaskSteps {
             promise: enqueued.promise,
             output: Rc::new(Cell::new(Some(output))),
             steps: enqueued.task_steps,
         };
-        queue_a_storage_task(vm, enqueued.global, task, |vm, task| {
-            let realm = promise_realm(task.promise);
+        queue_a_storage_task(vm, global, task, |vm, task| {
+            let realm = task.promise.realm();
             with_temporary_execution_context_and_callbacks(realm, || {
                 with_call_context(vm, realm, |cx| {
                     let output = task.output.take().expect("a task runs once");
                     match (task.steps)(cx, output) {
-                        Ok(value) => resolve_promise(vm, task.promise, value),
-                        Err(exception) => reject_promise_with_exception(vm, task.promise, exception),
+                        Ok(value) => task.promise.resolve(vm, value),
+                        Err(exception) => task.promise.reject_with_exception(vm, exception),
                     }
                 });
             });

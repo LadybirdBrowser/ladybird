@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use ak::{Base64Alphabet, Utf16String, encode_base64};
 use encoding_rs::{Encoding, UTF_8};
 use libjs_rust::api::{
-    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, Must as _, PropertyKey,
+    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must as _, Object, PropertyKey,
     Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
 };
 use libtextcodec_rust::encoding_for_label;
@@ -26,12 +26,10 @@ use super::blob::AnyBlob;
 use crate::bindings::conversions::{BufferSource, CppInterface};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{
-    TaskId, TaskSource, WebIdlPromise, currently_running_task, queue_a_global_task, react_to_promise, remove_tasks,
-};
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::promise::{TaskId, TaskSource, currently_running_task, queue_a_global_task, remove_tasks};
+use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::with_call_context;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
@@ -39,7 +37,7 @@ use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
 /// The union (DOMString or ArrayBuffer) of FileAPI/FileReader.idl.
 pub(crate) enum DOMStringOrArrayBuffer {
     DOMString(Utf16String),
-    ArrayBuffer(Gc<ArrayBuffer>),
+    ArrayBuffer(StoredValue),
 }
 
 // https://w3c.github.io/FileAPI/#dom-filereader-readystate
@@ -99,8 +97,7 @@ pub(crate) struct FileReader {
     // world, so it is created lazily and cached per wrapper world. The cache holds
     // weak references (a dropped ArrayBuffer is unobservable) and is invalidated
     // whenever the result changes. See set_result().
-    #[gc(untraced)]
-    result_array_buffers: RefCell<Vec<(WrapperWorld, GcWeak<ArrayBuffer>)>>,
+    result_array_buffers: WorldEntries<ArrayBuffer>,
 }
 
 impl Wrappable for FileReader {
@@ -232,7 +229,7 @@ impl FileReader {
             current_read: Cell::new(None),
             state: Cell::new(State::Empty),
             result: RefCell::new(None),
-            result_array_buffers: RefCell::new(Vec::new()),
+            result_array_buffers: WorldEntries::default(),
         }
     }
 
@@ -259,21 +256,12 @@ impl FileReader {
             PackagedData::Bytes(bytes) => {
                 // Return the same ArrayBuffer for repeated accesses in this world; the ArrayBuffer
                 // is created in the receiver's realm and its identity must be stable.
-                let wrapper_world = wrapper_world_of(cx.vm(), cx.realm());
-                let cached = self
-                    .result_array_buffers
-                    .borrow()
-                    .iter()
-                    .find(|(world, _)| *world == wrapper_world)
-                    .and_then(|(_, array_buffer)| array_buffer.get());
-                if let Some(cached) = cached {
-                    return Ok(Some(DOMStringOrArrayBuffer::ArrayBuffer(cached)));
-                }
-                let array_buffer = ArrayBuffer::create_from_bytes(cx.vm(), cx.realm(), bytes, ArrayBufferShared::No);
-                let mut result_array_buffers = self.result_array_buffers.borrow_mut();
-                result_array_buffers.retain(|(world, _)| *world != wrapper_world);
-                result_array_buffers.push((wrapper_world, GcWeak::new(cx.vm().heap(), array_buffer)));
-                Ok(Some(DOMStringOrArrayBuffer::ArrayBuffer(array_buffer)))
+                let array_buffer = self.result_array_buffers.get_or_create(cx, || {
+                    ArrayBuffer::create_from_bytes(cx.vm(), cx.realm(), bytes, ArrayBufferShared::No)
+                });
+                Ok(Some(DOMStringOrArrayBuffer::ArrayBuffer(
+                    Value::from_object(array_buffer.upcast::<Object>()).into(),
+                )))
             }
         }
     }
@@ -282,7 +270,7 @@ impl FileReader {
         *self.result.borrow_mut() = result;
 
         // Any previously handed-out ArrayBuffers belong to the old result.
-        self.result_array_buffers.borrow_mut().clear();
+        self.result_array_buffers.clear();
     }
 
     // https://w3c.github.io/FileAPI/#dom-filereader-error
@@ -382,7 +370,7 @@ impl FileReader {
             (*this, state, chunk_promise),
             |vm, (this, state, chunk_promise)| {
                 with_temporary_execution_context_and_callbacks(this.realm, || {
-                    Self::process_next_chunk(vm, this, state, chunk_promise.raw());
+                    Self::process_next_chunk(vm, this, state, chunk_promise);
                 });
             },
         );
@@ -390,17 +378,16 @@ impl FileReader {
         Ok(())
     }
 
-    fn process_next_chunk(vm: &Vm, this: Ref<Self>, state: ReadOperationRef, chunk_promise: WebIdlPromise) {
+    fn process_next_chunk(vm: &Vm, this: Ref<Self>, state: ReadOperationRef, chunk_promise: StoredPromise) {
         // 1. Wait for chunkPromise to be fulfilled or rejected.
-        react_to_promise(
+        chunk_promise.react(
             vm,
-            chunk_promise,
             (this, state),
             Some(|cx, (this, state), promise_value| {
                 with_temporary_execution_context_and_callbacks(this.realm, || {
-                    Self::chunk_promise_fulfilled(cx.vm(), this, state, promise_value);
+                    Self::chunk_promise_fulfilled(cx.vm(), this, state, promise_value.raw());
                 });
-                Ok(Value::UNDEFINED)
+                Ok(world::Value::UNDEFINED)
             }),
             // 6. Otherwise, if chunkPromise is rejected with an error error, queue a task to run the following steps and abort this algorithm:
             Some(|cx, (this, state), _| {
@@ -427,7 +414,7 @@ impl FileReader {
                         //       loadend event for this load is not fired.
                     });
                 });
-                Ok(Value::UNDEFINED)
+                Ok(world::Value::UNDEFINED)
             }),
         );
     }
@@ -490,7 +477,7 @@ impl FileReader {
                 ReadableStreamDefaultReader::read_steps(&state.reader, cx)
             })
             .must();
-            Self::process_next_chunk(vm, this, state, next_chunk_promise.raw());
+            Self::process_next_chunk(vm, this, state, next_chunk_promise);
         }
         // 5. Otherwise, if chunkPromise is fulfilled with an object whose done property is true, queue a task to run the following steps and abort this algorithm:
         else if done.as_bool() {
