@@ -195,6 +195,7 @@ Vector<InstalledExtension> ExtensionRegistry::installed() const
             .is_loaded = object.get_bool("loaded"sv).value_or(false),
             .is_update_pending = object.get_bool("updatePending"sv).value_or(false),
             .removed = object.get_bool("removed"sv).value_or(false),
+            .is_removal_pending = object.get_bool("removalPending"sv).value_or(false),
         });
     });
     return extensions;

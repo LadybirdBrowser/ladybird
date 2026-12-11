@@ -347,6 +347,7 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
                     "removed": extension.removed,
                     "loaded": state.is_loaded,
                     "updatePending": state.is_update_pending,
+                    "removalPending": state.is_removal_pending,
                     "installTime": extension.install_time,
                     "updateTime": extension.update_time,
                 })

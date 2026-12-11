@@ -692,6 +692,9 @@ pub struct InstalledExtensionState {
     pub is_loaded: bool,
     /// Whether the package that is loaded is older than the one that is installed, which loads at the next start.
     pub is_update_pending: bool,
+    /// Whether the extension is marked removed and waits for the browser that owns the profile to remove it at its next
+    /// start, as opposed to a removal that failed, which the user may try again.
+    pub is_removal_pending: bool,
 }
 
 // The canonical path of a file, which is the path that its UUID is bound to, even if the file itself is missing, or
@@ -806,6 +809,8 @@ impl ExtensionRegistry {
                     extension: extension.clone(),
                     is_loaded: loaded_update_time.is_some(),
                     is_update_pending: loaded_update_time.is_some_and(|time| *time != extension.update_time),
+                    is_removal_pending: extension.removed
+                        && (loaded_update_time.is_some() || self.ownership != ProfileOwnership::Owner),
                 }
             })
             .collect()
@@ -2055,6 +2060,7 @@ mod tests {
         );
         assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 2);
         assert_eq!(headless.remove_installed(&id).unwrap(), InstalledChange::AtNextStart);
+        assert!(headless.installed()[0].is_removal_pending);
         assert!(storage.exists());
         assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 2);
 
