@@ -156,8 +156,7 @@ if (APPLE)
 endif()
 
 if (WIN32)
-    target_link_libraries(LibMediaCodecs PRIVATE dxguid mfplat mfuuid)
-    ladybird_delay_load(LibMediaCodecs ole32.dll)
+    target_link_libraries(LibMediaCodecs PRIVATE dxguid)
 endif()
 
 # libva is loaded at runtime, rather than linked, so only its headers are used.
