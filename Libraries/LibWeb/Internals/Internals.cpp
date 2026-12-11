@@ -29,7 +29,6 @@
 #include <LibGfx/Cursor.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
-#include <LibMediaCodecs/CodedFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Internals.h>
@@ -1842,7 +1841,7 @@ namespace {
 
 // Plays the frames of a media file over and over, at the pace they were recorded at, to the tracks of a source.
 struct EncodedVideoFilePlayer final : public RefCounted<EncodedVideoFilePlayer> {
-    Vector<Media::CodedFrame> frames;
+    Vector<MediaClient::DemuxedVideoFrame> frames;
     size_t next_frame_index { 0 };
     // NB: The source's tracks keep the source alive, and it keeps the player alive.
     WeakPtr<MediaCapture::EncodedVideoSource> source;
@@ -1858,12 +1857,12 @@ struct EncodedVideoFilePlayer final : public RefCounted<EncodedVideoFilePlayer> 
         auto const& frame = frames[next_frame_index];
         next_frame_index = (next_frame_index + 1) % frames.size();
         strong_source->deliver({
-            .codec_id = frame.codec_id(),
-            .is_key_frame = frame.is_keyframe(),
+            .codec_id = frame.codec_id,
+            .is_key_frame = frame.is_keyframe,
             .captured_at = MonotonicTime::now(),
-            .data = frame.data(),
+            .data = frame.data.span(),
         });
-        timer->restart(frame.duration());
+        timer->restart(frame.duration);
     }
 };
 
@@ -1890,21 +1889,21 @@ WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_e
     auto player = adopt_ref(*new EncodedVideoFilePlayer);
     player->frames = frames.release_value();
     for (auto& frame : player->frames) {
-        if (frame.duration() <= AK::Duration::zero())
-            frame.set_duration(DEFAULT_FRAME_DURATION);
+        if (frame.duration <= AK::Duration::zero())
+            frame.duration = DEFAULT_FRAME_DURATION;
     }
-    if (player->frames.is_empty() || !player->frames.first().is_keyframe())
+    if (player->frames.is_empty() || !player->frames.first().is_keyframe)
         return invalid_media();
 
     // Whatever starts playing the track, or a clone of it, gets the frames from a key frame on.
     auto source = MediaCapture::EncodedVideoSource::create([player] {
-        while (!player->frames[player->next_frame_index].is_keyframe())
+        while (!player->frames[player->next_frame_index].is_keyframe)
             player->next_frame_index = (player->next_frame_index + 1) % player->frames.size();
     });
     player->source = source;
     auto track = MediaCapture::MediaStreamTrack::create(Bindings::MediaStreamTrackKind::Video, "Encoded video for testing"_utf16);
     track->set_encoded_video_source(source);
-    player->timer = Core::Timer::create_single_shot(player->frames.first().duration(), [player = player.ptr()] {
+    player->timer = Core::Timer::create_single_shot(player->frames.first().duration, [player = player.ptr()] {
         player->deliver_next_frame();
     });
     player->timer->start();
