@@ -32,6 +32,7 @@
 namespace Compositing {
 
 static_assert(Compositing::RustFFI::MAX_CANVAS_AREA == max_canvas_area);
+static_assert(Compositing::RustFFI::MAX_CANVAS_2D_SIDE == max_canvas_2d_side);
 
 static_assert(sizeof(Compositing::RustFFI::IntPoint) == sizeof(Gfx::IntPoint));
 static_assert(alignof(Compositing::RustFFI::IntPoint) == alignof(Gfx::IntPoint));

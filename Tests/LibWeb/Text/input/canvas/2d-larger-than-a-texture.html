@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A 2D canvas with a side longer than 16384 pixels is refused, as is one with an area larger than 16384 by
+        // 16384 pixels.
+        function check(width, height) {
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext("2d");
+            context.fillStyle = "green";
+            context.fillRect(0, 0, 10, 10);
+            const read = context.getImageData(0, 0, 1, 1).data;
+            const target = document.createElement("canvas").getContext("2d");
+            target.drawImage(canvas, 0, 0);
+            const drawn = target.getImageData(0, 0, 1, 1).data;
+            const dataURL = canvas.toDataURL() === "data:," ? "empty" : "image";
+            println(`${width}x${height}: ${canvas.width}x${canvas.height}, context ${context !== null}, read ${read}, drawn ${drawn}, data URL ${dataURL}`);
+        }
+        check(16384, 1);
+        check(1, 16384);
+        check(16385, 1);
+        check(1, 16385);
+        check(16384, 16385);
+    });
+</script>
