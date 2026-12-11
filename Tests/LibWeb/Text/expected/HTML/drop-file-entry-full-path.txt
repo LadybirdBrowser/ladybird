@@ -1,0 +1,3 @@
+entry: name=notes.txt fullPath=/notes.txt
+upload: notes.txt as notes.txt
+script-created entry: fullPath=/script-created.txt
