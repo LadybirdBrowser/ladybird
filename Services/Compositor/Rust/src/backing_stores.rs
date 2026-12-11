@@ -50,27 +50,6 @@ pub enum StoreKind {
     ShownByWindowServer,
 }
 
-/// The memory of a store that is shared with the presentation, which is C++ and which the store owns.
-pub struct SharedImageBuffer {
-    buffer: NonNull<c_void>,
-    is_in_use: unsafe extern "C" fn(*mut c_void) -> bool,
-    destroy: unsafe extern "C" fn(*mut c_void),
-}
-
-impl SharedImageBuffer {
-    fn is_in_use(&self) -> bool {
-        // SAFETY: The buffer is live for as long as this.
-        unsafe { (self.is_in_use)(self.buffer.as_ptr()) }
-    }
-}
-
-impl Drop for SharedImageBuffer {
-    fn drop(&mut self) {
-        // SAFETY: This owns the buffer.
-        unsafe { (self.destroy)(self.buffer.as_ptr()) };
-    }
-}
-
 /// An image of a store for the presentation to import, which is C++, and which is destroyed unless it is handed over.
 pub struct SharedImageToPublish {
     image: NonNull<c_void>,
@@ -96,37 +75,19 @@ impl Drop for SharedImageToPublish {
 /// A store the raster host made, as it hands it over: one reference to each surface, and the C++ objects with the
 /// functions that answer for and destroy them.
 #[repr(C)]
+#[derive(Default)]
 pub struct FfiNewStore {
     pub surface: *const PaintingSurface,
     /// Null for a store the window server does not show by itself.
     pub window_server_surface: *const PresentableSurface,
-    /// Null for a store whose memory is not shared with the presentation.
-    pub shared_image_buffer: *mut c_void,
-    pub shared_image_buffer_is_in_use: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    pub destroy_shared_image_buffer: Option<unsafe extern "C" fn(*mut c_void)>,
     /// Null for a store the presentation does not import.
     pub shared_image: *mut c_void,
     pub destroy_shared_image: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
-impl Default for FfiNewStore {
-    fn default() -> Self {
-        Self {
-            surface: std::ptr::null(),
-            window_server_surface: std::ptr::null(),
-            shared_image_buffer: std::ptr::null_mut(),
-            shared_image_buffer_is_in_use: None,
-            destroy_shared_image_buffer: None,
-            shared_image: std::ptr::null_mut(),
-            destroy_shared_image: None,
-        }
-    }
-}
-
 pub struct NewStore {
     pub surface: Rc<PaintingSurface>,
     pub window_server_surface: Option<Rc<PresentableSurface>>,
-    pub shared_image_buffer: Option<SharedImageBuffer>,
     pub shared_image: Option<SharedImageToPublish>,
 }
 
@@ -142,15 +103,6 @@ impl NewStore {
                 PresentableSurface::adopted_from_ffi(store.window_server_surface),
             )
         };
-        let shared_image_buffer = NonNull::new(store.shared_image_buffer).map(|buffer| SharedImageBuffer {
-            buffer,
-            is_in_use: store
-                .shared_image_buffer_is_in_use
-                .expect("a shared buffer comes with its use check"),
-            destroy: store
-                .destroy_shared_image_buffer
-                .expect("a shared buffer comes with its destroy function"),
-        });
         let shared_image = NonNull::new(store.shared_image).map(|image| SharedImageToPublish {
             image,
             destroy: store
@@ -160,7 +112,6 @@ impl NewStore {
         Some(NewStore {
             surface: surface?,
             window_server_surface,
-            shared_image_buffer,
             shared_image,
         })
     }
@@ -202,7 +153,6 @@ enum StoreState {
 
 struct BackingStore {
     surface: Rc<PaintingSurface>,
-    shared_image_buffer: Option<SharedImageBuffer>,
     window_server_surface: Option<Rc<PresentableSurface>>,
     bitmap_id: i32,
     state: StoreState,
@@ -215,7 +165,6 @@ impl BackingStore {
         (
             BackingStore {
                 surface: store.surface,
-                shared_image_buffer: store.shared_image_buffer,
                 window_server_surface: store.window_server_surface,
                 bitmap_id,
                 state,
@@ -232,9 +181,7 @@ impl BackingStore {
         }
         // The share exported to the presentation counts as use too, so a store published a moment ago reads as in use
         // until the presentation imported it.
-        self.shared_image_buffer
-            .as_ref()
-            .is_some_and(SharedImageBuffer::is_in_use)
+        self.surface.shared_buffer_is_in_use()
     }
 
     fn can_be_rendered_into(&self) -> bool {
@@ -453,7 +400,7 @@ impl BackingStores {
         let Some(first) = self.stores.first() else {
             return false;
         };
-        self.publication != StorePublication::Published || first.shared_image_buffer.is_some()
+        self.publication != StorePublication::Published || first.surface.has_shared_buffer()
     }
 
     fn kind_of_added_stores(&self) -> StoreKind {
@@ -493,7 +440,7 @@ impl BackingStores {
             return None;
         }
         for (index, store) in self.stores.iter().enumerate() {
-            if store.shared_image_buffer.is_none() && store.window_server_surface.is_none() {
+            if !store.surface.has_shared_buffer() && store.window_server_surface.is_none() {
                 return None;
             }
             let presentation_shows_store = index == latest_rendered_store_index;
@@ -690,7 +637,10 @@ impl BackingStores {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::surfaces::painting_surface::testing::surface_for_testing;
+    use crate::cpp_object::FfiCppObject;
+    use crate::surfaces::painting_surface::{
+        compositor_painting_surface_adopt_shared_buffer, testing::surface_for_testing,
+    };
     use std::cell::Cell;
 
     unsafe extern "C" fn destroy_nothing(_: *mut c_void) {}
@@ -708,16 +658,24 @@ mod tests {
             if Some(kind) == fail_kind {
                 return None;
             }
-            let shares_memory = kind == StoreKind::SharedBitmap;
             let published = matches!(kind, StoreKind::SharedBitmap | StoreKind::SharedGpuImage);
+            let surface = surface_for_testing(size, 0);
+            if kind == StoreKind::SharedBitmap {
+                // SAFETY: The test callbacks do not dereference the buffer.
+                unsafe {
+                    compositor_painting_surface_adopt_shared_buffer(
+                        &surface,
+                        FfiCppObject {
+                            object: NonNull::<u8>::dangling().as_ptr().cast(),
+                            destroy: Some(destroy_nothing),
+                        },
+                        shared_buffer_in_use,
+                    );
+                }
+            }
             Some(NewStore {
-                surface: surface_for_testing(size, 0),
+                surface,
                 window_server_surface: None,
-                shared_image_buffer: shares_memory.then(|| SharedImageBuffer {
-                    buffer: NonNull::dangling(),
-                    is_in_use: shared_buffer_in_use,
-                    destroy: destroy_nothing,
-                }),
                 shared_image: published.then(|| SharedImageToPublish {
                     image: NonNull::dangling(),
                     destroy: destroy_nothing,

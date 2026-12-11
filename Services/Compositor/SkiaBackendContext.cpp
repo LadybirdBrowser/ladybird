@@ -9,6 +9,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/RefPtr.h>
 #include <AK/Time.h>
+#include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/PaintingSurface.h>
 #include <LibGfx/Bitmap.h>
 #ifdef USE_DIRECTX
@@ -109,11 +110,11 @@ static void flush_surface(SkiaBackendContext& backend_context, PaintingSurface& 
     //     this, whoever else reads the shared image's memory sees the compressed data.
     if (surface.wraps_shared_image()) {
         auto const handed_over_state = skgpu::MutableTextureStates::MakeVulkan(VK_IMAGE_LAYOUT_GENERAL, queue_family_receiving_shared_images(backend_context.vulkan_context()));
-        context.flush(&surface.sk_surface(), flush_info, &handed_over_state);
+        context.flush(&surface.host_view(Compositor::RustFFI::SurfaceAccess::Write), flush_info, &handed_over_state);
         return;
     }
 #endif
-    context.flush(&surface.sk_surface(), backend_access_for(surface), flush_info);
+    context.flush(&surface.host_view(Compositor::RustFFI::SurfaceAccess::Write), backend_access_for(surface), flush_info);
 }
 
 // A lost GPU context can't be recovered in place, so the Compositor exits and the Browser relaunches it.

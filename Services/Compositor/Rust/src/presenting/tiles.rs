@@ -511,42 +511,39 @@ impl LayerTiles {
         let SpaceToFrame::Offset(composite_offset) = compositing.space_to_frame else {
             unreachable!("the frame holds the layers of spaces it composites through a transform");
         };
-        let save_count = raster.save(target);
-        if let Some(composite_clip) = compositing.composite_clip {
-            raster.clip_rect(target, composite_clip);
-        }
-        for draw in self.draws_reaching_into(compositing, area_in_frame) {
-            match draw {
-                TileDraw::TileSurface {
-                    surface,
-                    rect_in_layer_space,
-                    rect_in_surface,
-                    ..
-                } => {
-                    raster.draw_surface(
-                        target,
-                        surface.painting_surface(),
+        let copy = || {
+            for draw in self.draws_reaching_into(compositing, area_in_frame) {
+                match draw {
+                    TileDraw::TileSurface {
+                        surface,
+                        rect_in_layer_space,
                         rect_in_surface,
-                        rect_in_layer_space.translated(composite_offset.x, composite_offset.y),
-                        SurfaceBlend::Source,
-                        sampling,
-                    );
-                }
-                TileDraw::FillOfJoinedOneColorTiles {
-                    rect_in_layer_space,
-                    color,
-                } => {
-                    let save_count = raster.save(target);
-                    raster.clip_rect(
-                        target,
-                        rect_in_layer_space.translated(composite_offset.x, composite_offset.y),
-                    );
-                    raster.clear(target, color);
-                    raster.restore_to_count(target, save_count);
+                        ..
+                    } => {
+                        raster.draw_surface(
+                            target,
+                            surface.painting_surface(),
+                            rect_in_surface,
+                            rect_in_layer_space.translated(composite_offset.x, composite_offset.y),
+                            SurfaceBlend::Source,
+                            sampling,
+                        );
+                    }
+                    TileDraw::FillOfJoinedOneColorTiles {
+                        rect_in_layer_space,
+                        color,
+                    } => {
+                        let rect = rect_in_layer_space.translated(composite_offset.x, composite_offset.y);
+                        target.with_target_state(target.target_state().clipped(rect), || raster.clear(target, color));
+                    }
                 }
             }
+        };
+        if let Some(clip) = compositing.composite_clip {
+            target.with_target_state(target.target_state().clipped(clip), copy);
+        } else {
+            copy();
         }
-        raster.restore_to_count(target, save_count);
     }
 
     /// Drops the tiles of the layers that left the stack, whose pixels stay in the pool for a while.
@@ -598,12 +595,12 @@ impl LayerTiles {
             return false;
         };
         let (raster, target) = (env.raster, surface.painting_surface());
-        let save_count = raster.save(target);
         raster.clear(target, Color::TRANSPARENT);
-        raster.translate(target, -painting.rect.x as f32, -painting.rect.y as f32);
-        raster.clip_rect(target, painting.rect);
-        paint(target);
-        raster.restore_to_count(target, save_count);
+        let state = target
+            .target_state()
+            .translated(-painting.rect.x as f32, -painting.rect.y as f32)
+            .clipped(painting.rect);
+        target.with_target_state(state, || paint(target));
         self.own_surface_by_layer
             .insert(identity, HeldOwnSurface { surface, painting });
         true
@@ -947,7 +944,8 @@ impl LayerTiles {
                 })
         };
 
-        for batch in batch_tiles_to_raster_by_headroom(shown, &tiles_to_raster) {
+        let batches = batch_tiles_to_raster_by_headroom(shown, &tiles_to_raster);
+        for batch in batches {
             let batch_tiles: Vec<&TileShownInFrame> = batch
                 .iter()
                 .map(|&position_in_tiles_to_raster| {
@@ -965,12 +963,14 @@ impl LayerTiles {
                     rect_in_layer_space,
                     rect_surface_holds,
                 } = pooled_surface_and_rect_to_raster(&self.pool, batch_tiles[0]);
-                let save_count = raster.save(&surface);
-                raster.translate(&surface, -rect_surface_holds.x as f32, -rect_surface_holds.y as f32);
-                raster.clip_rect(&surface, rect_in_layer_space);
-                raster.clear(&surface, clear_color);
-                replay_tiles(&surface, &batch_tiles, headroom);
-                raster.restore_to_count(&surface, save_count);
+                let state = surface
+                    .target_state()
+                    .translated(-rect_surface_holds.x as f32, -rect_surface_holds.y as f32)
+                    .clipped(rect_in_layer_space);
+                surface.with_target_state(state, || {
+                    raster.clear(&surface, clear_color);
+                    replay_tiles(&surface, &batch_tiles, headroom);
+                });
                 true
             } else {
                 // A backdrop filter reading by an unknown reach needs every shown tile of the layer replayed.
@@ -1080,15 +1080,11 @@ fn replay_into_scratch_and_copy_into_tiles(
     clear_color: Color,
     replay: &dyn Fn(&Rc<PaintingSurface>),
 ) {
-    let save_count = raster.save(scratch);
     raster.clear(scratch, clear_color);
-    raster.translate(
-        scratch,
-        -scratch_rect_in_space.x as f32,
-        -scratch_rect_in_space.y as f32,
-    );
-    replay(scratch);
-    raster.restore_to_count(scratch, save_count);
+    let state = scratch
+        .target_state()
+        .translated(-scratch_rect_in_space.x as f32, -scratch_rect_in_space.y as f32);
+    scratch.with_target_state(state, || replay(scratch));
     for target in target_tiles {
         raster.draw_surface(
             &target.surface,

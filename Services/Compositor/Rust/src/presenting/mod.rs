@@ -1468,12 +1468,12 @@ impl ContextPresenting {
         display_list: &Rc<DisplayList>,
         frame_inputs: &FrameInputs,
     ) {
+        let target_size = target.size();
         let frame = FrameToPaint {
             display_list,
             frame_inputs,
             updates_layer_overlay: false,
         };
-        let target_size = target.size();
         self.with_layered_paint_state(LayeredPaintState::of_screenshot(target_size, origin), |this| {
             let live_content = this.live_content(env, &frame);
             let pending_frame = PendingFrame::within(rect_of_size(target_size));
@@ -1622,10 +1622,6 @@ impl ContextPresenting {
         self.layers.tile_raster_scratch_surface_release_timer_fired();
     }
 
-    fn apply_raster_transform(&self, raster: &RasterHost, surface: &Rc<PaintingSurface>) {
-        apply_raster_transform(raster, surface, self.raster_scale, self.raster_translation);
-    }
-
     fn allows_lcd_text(&self, frame_inputs: &FrameInputs) -> bool {
         let tree = &frame_inputs.visual_context_tree;
         // LCD coverage follows the physical pixel grid.
@@ -1683,37 +1679,6 @@ impl ContextPresenting {
     pub fn take_description_of_layers_to_publish(&mut self, now: MonotonicTime) -> Option<CompositorLayersDescription> {
         self.layer_overlay.overlay_mut()?.take_description_to_publish(now)
     }
-}
-
-pub(crate) fn apply_raster_transform(
-    raster: &RasterHost,
-    surface: &Rc<PaintingSurface>,
-    scale: FloatSize,
-    translation: FloatPoint,
-) {
-    raster.translate(surface, translation.x, translation.y);
-    raster.scale(surface, scale.width, scale.height);
-}
-
-/// Has what is drawn into the surface next go through `raster_to_frame`, a scale and a translation.
-pub(crate) fn apply_raster_to_frame(
-    raster: &RasterHost,
-    surface: &Rc<PaintingSurface>,
-    raster_to_frame: AffineTransform,
-) {
-    debug_assert!(raster_to_frame.b() == 0.0 && raster_to_frame.c() == 0.0);
-    apply_raster_transform(
-        raster,
-        surface,
-        FloatSize {
-            width: raster_to_frame.a(),
-            height: raster_to_frame.d(),
-        },
-        FloatPoint {
-            x: raster_to_frame.e(),
-            y: raster_to_frame.f(),
-        },
-    );
 }
 
 pub(crate) fn replay_into(

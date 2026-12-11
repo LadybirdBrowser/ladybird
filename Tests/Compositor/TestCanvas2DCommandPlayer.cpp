@@ -71,7 +71,7 @@ TEST_CASE(a_video_frame_is_drawn_from_its_picture_alone)
         draw.dst_rect = dst_rect;
         player->play_command(draw.command_type, { &draw, sizeof(draw) });
         auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 8, 1 }));
-        player->surface()->read_into_bitmap(*bitmap);
+        player->surface()->read_pixels(*bitmap);
         Array<bool, 8> drawn;
         for (int x = 0; x < 8; x++)
             drawn[x] = bitmap->get_pixel(x, 0).alpha() != 0;

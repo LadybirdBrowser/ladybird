@@ -270,21 +270,12 @@ void use_test_font_rendering()
 }
 
 #if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
-static SkPixelGeometry configured_pixel_geometry()
+Gfx::FontSubpixelOrder lcd_subpixel_order()
 {
-    switch (Gfx::GlobalFontConfig::the().subpixel_order()) {
-    case Gfx::FontSubpixelOrder::None:
-        return kUnknown_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::RGB:
-        return kRGB_H_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::BGR:
-        return kBGR_H_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::VerticalRGB:
-        return kRGB_V_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::VerticalBGR:
-        return kBGR_V_SkPixelGeometry;
-    }
-    VERIFY_NOT_REACHED();
+    if (s_use_test_font_rendering)
+        return Gfx::FontSubpixelOrder::None;
+    static auto const order = Gfx::GlobalFontConfig::the().subpixel_order();
+    return order;
 }
 #endif
 
@@ -292,10 +283,10 @@ SkSurfaceProps skia_text_surface_properties(u32 flags, [[maybe_unused]] bool all
 {
     auto geometry = kUnknown_SkPixelGeometry;
 #if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
-    if (allows_lcd_text && !s_use_test_font_rendering) {
-        static auto const configured_geometry = configured_pixel_geometry();
-        geometry = configured_geometry;
-    }
+    // NB: In the order of Gfx::FontSubpixelOrder.
+    static constexpr SkPixelGeometry geometries[] = { kUnknown_SkPixelGeometry, kRGB_H_SkPixelGeometry, kBGR_H_SkPixelGeometry, kRGB_V_SkPixelGeometry, kBGR_V_SkPixelGeometry };
+    if (allows_lcd_text)
+        geometry = geometries[to_underlying(lcd_subpixel_order())];
 #endif
 #if defined(AK_OS_LINUX)
     // Skia's default sRGB text gamma makes partially covered pixels too bright on dark backgrounds.

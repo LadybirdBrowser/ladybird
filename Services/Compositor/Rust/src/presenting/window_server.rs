@@ -333,10 +333,10 @@ impl ContextPresenting {
         };
         let target = presentable.painting_surface();
         raster.clear(target, Color::TRANSPARENT);
-        let save_count = raster.save(target);
-        raster.translate(target, -overlays_rect.x as f32, -overlays_rect.y as f32);
-        self.paint_overlays(env, target, frame.frame_inputs);
-        raster.restore_to_count(target, save_count);
+        let state = target
+            .target_state()
+            .translated(-overlays_rect.x as f32, -overlays_rect.y as f32);
+        target.with_target_state(state, || self.paint_overlays(env, target, frame.frame_inputs));
         self.layers.window_server.latest_compositor_overlays_surface_and_rect = Some((presentable, overlays_rect));
         // An overlay of the layers shows what the frame did, which the next frame does not repeat.
         self.layers

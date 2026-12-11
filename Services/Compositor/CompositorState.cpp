@@ -37,6 +37,7 @@
 #include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
+#include <core/SkSurface.h>
 
 #ifdef USE_DIRECTX
 #    include <LibGfx/Direct3DContext.h>
@@ -1066,7 +1067,8 @@ Optional<Gfx::ShareableBitmap> CompositorState::take_frame_snapshot(Web::Composi
     if (bitmap_or_error.is_error())
         return {};
     auto bitmap = bitmap_or_error.release_value();
-    surface->read_into_bitmap(*bitmap);
+    if (!surface->read_pixels(*bitmap))
+        return {};
     return Gfx::ShareableBitmap { move(bitmap), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
 }
 
@@ -1092,7 +1094,12 @@ CompositorState::PresentedContext& CompositorState::presented_context(Web::Compo
     return *context;
 }
 
-Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::CompositorContextId context_id, Gfx::PaintingSurface& surface, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom)
+static SkMatrix paint_start_matrix(RustFFI::TargetState const& state)
+{
+    return SkMatrix::MakeAll(state.scale_x, 0, state.translate_x, 0, state.scale_y, state.translate_y, 0, 0, 1);
+}
+
+Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::CompositorContextId context_id, Gfx::PaintingSurface& surface, RustFFI::TargetState const& start, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom)
 {
     auto& context = presented_context(context_id);
     auto& raster_targets = context.raster_targets;
@@ -1101,9 +1108,9 @@ Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::Comp
     auto& player = *m_display_list_players[m_painting_depth++];
     switch (resources) {
     case RustFFI::PaintingResources::Page:
-        return player.begin_painting(surface, raster_targets.fonts(), &raster_targets.image_frames(), raster_targets.raster_cache(), &raster_targets.canvas_surfaces(), [this, &client = context.web_content_client](Media::VideoSinkHandle handle) { return current_video_frame(client, handle); }, allows_lcd_text, gain_map_headroom);
+        return player.begin_painting(surface, paint_start_matrix(start), start.device_clip, raster_targets.fonts(), &raster_targets.image_frames(), raster_targets.raster_cache(), &raster_targets.canvas_surfaces(), [this, &client = context.web_content_client](Media::VideoSinkHandle handle) { return current_video_frame(client, handle); }, allows_lcd_text, gain_map_headroom);
     case RustFFI::PaintingResources::Overlays:
-        return player.begin_painting(surface, raster_targets.overlay_fonts(), nullptr, raster_targets.overlay_raster_cache(), nullptr, nullptr);
+        return player.begin_painting(surface, paint_start_matrix(start), start.device_clip, raster_targets.overlay_fonts(), nullptr, raster_targets.overlay_raster_cache(), nullptr, nullptr);
     }
     VERIFY_NOT_REACHED();
 }
@@ -1137,11 +1144,6 @@ bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI:
     new_store.surface = &store.surface.leak_ref();
     if (store.window_server_surface)
         new_store.window_server_surface = &store.window_server_surface.release_nonnull().leak_ref();
-    if (store.shared_image_buffer) {
-        new_store.shared_image_buffer = store.shared_image_buffer.leak_ptr();
-        new_store.shared_image_buffer_is_in_use = [](void* buffer) { return shared_image_buffer_is_in_use(*static_cast<Gfx::SharedImageBuffer const*>(buffer)); };
-        new_store.destroy_shared_image_buffer = [](void* buffer) { (void)adopt_own(*static_cast<Gfx::SharedImageBuffer*>(buffer)); };
-    }
     if (store.shared_image.has_value()) {
         new_store.shared_image = make<SharedImageToPublish>(store.shared_image.release_value()).leak_ptr();
         new_store.destroy_shared_image = [](void* image) { (void)adopt_own(*static_cast<SharedImageToPublish*>(image)); };
@@ -1306,7 +1308,7 @@ bool CompositorState::begin_staged_rasterization(WebContentClientId client, u64 
             return this->current_video_frame(web_content_client, handle);
         };
     }
-    painter = rasterization->player->begin_painting(*rasterization->target_surface, rasterization->fonts, &rasterization->image_frames, rasterization->raster_cache, &*rasterization->canvas_surfaces, move(current_video_frame));
+    painter = rasterization->player->begin_painting(*rasterization->target_surface, SkMatrix::I(), rasterization->target_surface->rect(), rasterization->fonts, &rasterization->image_frames, rasterization->raster_cache, &*rasterization->canvas_surfaces, move(current_video_frame));
     return true;
 }
 
@@ -1643,11 +1645,6 @@ static CompositorState& state_of(void* host)
     return *static_cast<CompositorState*>(host);
 }
 
-static SkCanvas& canvas_of(Gfx::PaintingSurface const* surface)
-{
-    return surface->canvas();
-}
-
 static Gfx::PaintingSurface& mutable_surface(Gfx::PaintingSurface const* surface)
 {
     return const_cast<Gfx::PaintingSurface&>(*surface);
@@ -1716,33 +1713,34 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
     using Context = Web::CompositorContextId;
     return {
         .host = &state,
-        .create_surface = [](void* host, Gfx::IntSize size, Gfx::PaintingSurface const* like, bool inherits_lcd_text, RustFFI::PixelRange pixel_range) -> Gfx::PaintingSurface const* {
-            auto skia_backend_context = like ? like->skia_backend_context() : state_of(host).m_skia_backend_context;
-            auto text_antialiasing = Gfx::PaintingSurface::TextAntialiasing::Grayscale;
-            if (inherits_lcd_text && like && canvas_of(like).getBaseProps().pixelGeometry() != kUnknown_SkPixelGeometry)
-                text_antialiasing = Gfx::PaintingSurface::TextAntialiasing::LCD;
-            auto surface = Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, text_antialiasing, static_cast<Gfx::PixelRange>(pixel_range));
+        .create_surface = [](void* host, Gfx::IntSize size, Gfx::PaintingSurface const* like, bool draws_lcd_text, RustFFI::PixelRange pixel_range) -> Gfx::PaintingSurface const* {
+            auto& state = state_of(host);
+            auto skia_backend_context = like ? like->skia_backend_context() : state.m_skia_backend_context;
+            auto text_antialiasing = draws_lcd_text ? Gfx::PaintingSurface::TextAntialiasing::LCD : Gfx::PaintingSurface::TextAntialiasing::Grayscale;
+            auto surface = Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, text_antialiasing, static_cast<Gfx::PixelRange>(pixel_range), Gfx::PaintingSurface::HostView::Deferred);
             if (surface.is_error())
                 return nullptr;
             return &surface.release_value().leak_ref();
         },
-        .surface_save = [](Gfx::PaintingSurface const* surface) { return canvas_of(surface).save(); },
-        .surface_restore_to_count = [](Gfx::PaintingSurface const* surface, i32 count) { canvas_of(surface).restoreToCount(count); },
-        .surface_translate = [](Gfx::PaintingSurface const* surface, float x, float y) { canvas_of(surface).translate(x, y); },
-        .surface_scale = [](Gfx::PaintingSurface const* surface, float x, float y) { canvas_of(surface).scale(x, y); },
-        .surface_clip_rect = [](Gfx::PaintingSurface const* surface, Gfx::IntRect rect) { canvas_of(surface).clipIRect(SkIRect::MakeXYWH(rect.x(), rect.y(), rect.width(), rect.height())); },
-        .surface_clear = [](Gfx::PaintingSurface const* surface, Gfx::Color color) { canvas_of(surface).clear(Gfx::to_skia_color(color)); },
-        .surface_draw_surface = [](Gfx::PaintingSurface const* target, Gfx::PaintingSurface const* source, Gfx::IntRect source_rect, Gfx::IntRect target_rect, RustFFI::SurfaceBlend blend, RustFFI::SurfaceSampling sampling) {
-            auto image = source->sk_image_snapshot<sk_sp<SkImage>>();
+        .surface_clear = [](Gfx::PaintingSurface const* surface, RustFFI::TargetState const* start, Gfx::Color color) {
+            auto& canvas = *surface->host_view(RustFFI::SurfaceAccess::Draw).getCanvas();
+            SkAutoCanvasRestore restore(&canvas, true);
+            DisplayListPlayerSkia::apply_target_state(canvas, paint_start_matrix(*start), start->device_clip);
+            canvas.clear(Gfx::to_skia_color(color)); },
+        .surface_draw_surface = [](Gfx::PaintingSurface const* target, RustFFI::TargetState const* start, Gfx::PaintingSurface const* source, Gfx::IntRect source_rect, Gfx::IntRect target_rect, RustFFI::SurfaceBlend blend, RustFFI::SurfaceSampling sampling) {
+            auto image = source->host_image_snapshot();
             if (!image)
                 return false;
             SkPaint paint;
             paint.setBlendMode(blend == RustFFI::SurfaceBlend::Source ? SkBlendMode::kSrc : SkBlendMode::kSrcOver);
+            auto& canvas = target->host_canvas();
+            SkAutoCanvasRestore restore(&canvas, true);
+            DisplayListPlayerSkia::apply_target_state(canvas, paint_start_matrix(*start), start->device_clip);
             // Only tiles are drawn filtered.
-            Gfx::draw_tile_image_rect(canvas_of(target), *image, Gfx::to_skia_rect(source_rect), Gfx::to_skia_rect(target_rect), sampling == RustFFI::SurfaceSampling::Linear, paint);
+            Gfx::draw_tile_image_rect(canvas, *image, Gfx::to_skia_rect(source_rect), Gfx::to_skia_rect(target_rect), sampling == RustFFI::SurfaceSampling::Linear, paint);
             return true; },
         .flush_surface = [](Gfx::PaintingSurface const* surface) { DisplayListPlayerSkia::flush(mutable_surface(surface)); },
-        .begin_painting = [](void* host, u64 context_id, Gfx::PaintingSurface const* surface, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom, Compositing::RustFFI::FfiRasterPainter* painter) { *painter = state_of(host).begin_painting(Context { context_id }, mutable_surface(surface), resources, allows_lcd_text, gain_map_headroom); },
+        .begin_painting = [](void* host, u64 context_id, Gfx::PaintingSurface const* surface, RustFFI::TargetState const* start, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom, Compositing::RustFFI::FfiRasterPainter* painter) { *painter = state_of(host).begin_painting(Context { context_id }, mutable_surface(surface), *start, resources, allows_lcd_text, gain_map_headroom); },
         .end_painting = [](void* host) { state_of(host).end_painting(); },
         .create_store = [](void* host, u64 context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore* new_store) { return state_of(host).create_store(Context { context_id }, kind, size, *new_store); },
         .publish_stores = [](void* host, u64 presentation_id, u64 context_id, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images) { state_of(host).publish_stores(PresentationId { presentation_id }, Context { context_id }, added, bitmap_ids, images); },
@@ -1860,7 +1858,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             auto surface = state_of(host).canvas_host_of(WebContentClientId { client }).canvas_2d_surface(canvas_id);
             if (!surface)
                 return false;
-            auto sk_image = surface->sk_image_snapshot<sk_sp<SkImage>>();
+            auto sk_image = surface->host_image_snapshot();
             if (!sk_image)
                 return false;
             *size = surface->size();

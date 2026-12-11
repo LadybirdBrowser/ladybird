@@ -26,11 +26,8 @@ namespace Compositor {
 #if defined(USE_DIRECTX) || defined(USE_VULKAN)
 static NonnullRefPtr<Gfx::PaintingSurface> create_gpu_painting_surface_with_bitmap_flush(Gfx::IntSize size, Gfx::SharedImageBuffer& buffer, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::LCD);
-    auto bitmap = buffer.bitmap();
-    surface->set_on_flush([bitmap = move(bitmap)](auto& surface) {
-        surface.read_into_bitmap(*bitmap);
-    });
+    auto surface = MUST(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::LCD));
+    surface->copy_to_bitmap_on_flush(*buffer.bitmap());
     return surface;
 }
 #endif
@@ -142,10 +139,10 @@ static ErrorOr<NewBackingStore> create_shared_bitmap_backing_store(Gfx::IntSize 
     auto shared_image_buffer = make<Gfx::SharedImageBuffer>(Gfx::SharedImageBuffer::create(size));
     auto surface = create_shareable_bitmap_backing_store(size, *shared_image_buffer, skia_backend_context);
     auto shared_image = shared_image_buffer->export_shared_image();
+    surface->adopt_shared_buffer(move(shared_image_buffer));
     return NewBackingStore {
         .surface = move(surface),
         .window_server_surface = nullptr,
-        .shared_image_buffer = move(shared_image_buffer),
         .shared_image = move(shared_image),
     };
 }
@@ -168,7 +165,6 @@ static ErrorOr<NewBackingStore> create_shared_gpu_image_backing_store([[maybe_un
     return NewBackingStore {
         .surface = store.surface.release_nonnull(),
         .window_server_surface = nullptr,
-        .shared_image_buffer = nullptr,
         .shared_image = move(store.shared_image),
     };
 #else
@@ -179,13 +175,18 @@ static ErrorOr<NewBackingStore> create_shared_gpu_image_backing_store([[maybe_un
 ErrorOr<NewBackingStore> create_backing_store(RustFFI::StoreKind kind, Gfx::IntSize size, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
     switch (kind) {
-    case RustFFI::StoreKind::Offscreen:
+    case RustFFI::StoreKind::Offscreen: {
+#ifdef USE_DIRECTX
+        constexpr auto view = Gfx::PaintingSurface::HostView::Immediate;
+#else
+        constexpr auto view = Gfx::PaintingSurface::HostView::Deferred;
+#endif
         return NewBackingStore {
-            .surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context)),
+            .surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::Grayscale, Gfx::PixelRange::Standard, view)),
             .window_server_surface = nullptr,
-            .shared_image_buffer = nullptr,
             .shared_image = {},
         };
+    }
     case RustFFI::StoreKind::SharedBitmap:
         return create_shared_bitmap_backing_store(size, skia_backend_context);
     case RustFFI::StoreKind::SharedGpuImage:
@@ -195,23 +196,11 @@ ErrorOr<NewBackingStore> create_backing_store(RustFFI::StoreKind kind, Gfx::IntS
         return NewBackingStore {
             .surface = surface->painting_surface(),
             .window_server_surface = move(surface),
-            .shared_image_buffer = nullptr,
             .shared_image = {},
         };
     }
     }
     VERIFY_NOT_REACHED();
-}
-
-bool shared_image_buffer_is_in_use([[maybe_unused]] Gfx::SharedImageBuffer const& buffer)
-{
-#ifdef AK_OS_MACOS
-    // The send right exported to the UI counts as use as well, so a freshly published store reads as in use until the
-    // UI has imported it.
-    return buffer.iosurface_handle().is_in_use();
-#else
-    return false;
-#endif
 }
 
 }

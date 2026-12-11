@@ -605,13 +605,13 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_video_surface_through_gpu(M
     if (!image)
         return Error::from_string_literal("Could not make an image of the video frame's surface");
     auto size = frame.size().to_type<int>();
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context);
+    auto surface = MUST(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context));
     auto rect = SkRect::MakeIWH(size.width(), size.height());
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrc);
-    surface->canvas().drawImageRect(image.get(), rect, rect, Gfx::to_skia_sampling_options(Gfx::ScalingMode::NearestNeighbor), &paint, SkCanvas::kStrict_SrcRectConstraint);
+    surface->host_canvas().drawImageRect(image.get(), rect, rect, Gfx::to_skia_sampling_options(Gfx::ScalingMode::NearestNeighbor), &paint, SkCanvas::kStrict_SrcRectConstraint);
     auto bitmap = TRY(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size));
-    surface->read_into_bitmap(*bitmap);
+    surface->read_pixels(*bitmap);
     return bitmap;
 }
 
@@ -650,7 +650,7 @@ ErrorOr<BitmapInColorSpace> bitmap_from_video_frame(Media::VideoFrame const& fra
     auto surface = Gfx::PaintingSurface::wrap_bitmap(*tone_mapped_bitmap);
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrc);
-    surface->canvas().drawImage(image.get(), 0, 0, SkSamplingOptions {}, &paint);
+    surface->host_canvas().drawImage(image.get(), 0, 0, SkSamplingOptions {}, &paint);
     // The tone map leaves the pixels in sRGB.
     return BitmapInColorSpace { move(tone_mapped_bitmap), {} };
 }

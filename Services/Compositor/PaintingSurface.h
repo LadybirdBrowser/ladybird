@@ -6,9 +6,9 @@
 
 #pragma once
 
-#include <AK/Function.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
+#include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/kmalloc.h>
 #include <Compositor/SkiaBackendContext.h>
@@ -40,11 +40,21 @@ class D3DSharedTexture;
 #endif
 
 class SkCanvas;
+class SkImage;
 class SkSurface;
+template<typename T>
+class sk_sp;
+
+namespace Compositor::RustFFI {
+
+enum class SurfaceAccess : u8;
+
+}
 
 namespace Gfx {
 
 class SharedImage;
+class SharedImageBuffer;
 
 // A surface that the Compositor paints into. A pointer to it is the Rust core's surface itself, which the core and the
 // C++ around it share by reference counting. Only the Compositor's main thread may reference or release it.
@@ -63,10 +73,14 @@ public:
         LCD,
     };
 
+    enum class HostView {
+        Immediate,
+        Deferred,
+    };
+
     // A surface whose pixels are in the color space, which is sRGB unless one is given.
-    static NonnullRefPtr<PaintingSurface> create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> = {}, ColorSpace const& = {}, TextAntialiasing = TextAntialiasing::Grayscale);
     // Fails when neither a GPU surface nor a bitmap of the size can be allocated.
-    static ErrorOr<NonnullRefPtr<PaintingSurface>> try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> = {}, ColorSpace const& = {}, TextAntialiasing = TextAntialiasing::Grayscale, PixelRange = PixelRange::Standard);
+    static ErrorOr<NonnullRefPtr<PaintingSurface>> try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> = {}, ColorSpace const& = {}, TextAntialiasing = TextAntialiasing::Grayscale, PixelRange = PixelRange::Standard, HostView = HostView::Immediate);
     static NonnullRefPtr<PaintingSurface> wrap_bitmap(Bitmap&, TextAntialiasing = TextAntialiasing::Grayscale);
 
 #ifdef AK_OS_MACOS
@@ -90,11 +104,8 @@ public:
 
     // The pixels of the bitmap are in the color space, which is sRGB unless one is given. The surface converts them
     // from or to the color space of its own pixels.
-    void read_into_bitmap(Bitmap&, IntPoint source_position = {}, ColorSpace const& = {}) const;
-    void write_from_bitmap(Bitmap const&, IntPoint destination_position = {}, ColorSpace const& = {});
+    bool read_pixels(Bitmap&, IntPoint source_position = {}, ColorSpace const& = {}) const;
     void copy_from_surface(PaintingSurface&);
-
-    void notify_content_will_change();
 
     // The colors that something other than Skia draws into the surface are not multiplied by their alpha. Snapshots of
     // the surface and bitmaps read from it then hold what the pixels show, as those of any other surface do.
@@ -104,19 +115,18 @@ public:
     PixelRange pixel_range() const;
     IntRect rect() const;
 
-    SkCanvas& canvas() const;
-    SkSurface& sk_surface() const;
-
-    template<typename T>
-    T sk_image_snapshot() const;
+    SkSurface& host_view(Compositor::RustFFI::SurfaceAccess) const;
+    SkCanvas& host_canvas() const;
+    sk_sp<SkImage> host_image_snapshot() const;
+    void write_host_pixels(Bitmap const&, IntPoint destination_position = {}, ColorSpace const& = {});
 
     RefPtr<SkiaBackendContext> skia_backend_context() const;
 
     // Whether the surface draws into an image shared with another process, rather than one Skia allocated.
     bool wraps_shared_image() const;
 
-    // Runs after every flush.
-    void set_on_flush(Function<void(PaintingSurface&)>);
+    void adopt_shared_buffer(NonnullOwnPtr<SharedImageBuffer>);
+    void copy_to_bitmap_on_flush(Bitmap&);
     void flush();
 
     void ref() const;
@@ -128,9 +138,9 @@ public:
 private:
     struct Impl;
 
-    static NonnullRefPtr<PaintingSurface> adopt_impl(IntSize, NonnullOwnPtr<Impl>);
-    static void destroy_impl(void*);
+    static NonnullRefPtr<PaintingSurface> adopt_impl(IntSize, NonnullOwnPtr<Impl>, PixelRange = PixelRange::Standard);
     Impl& impl() const;
+    void read_host_pixels(Bitmap&, IntPoint, ColorSpace const&) const;
 };
 
 }
