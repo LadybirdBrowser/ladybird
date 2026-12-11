@@ -4,6 +4,8 @@ import argparse
 import base64
 import hashlib
 import http.server
+import importlib.machinery
+import importlib.util
 import ipaddress
 import itertools
 import json
@@ -19,6 +21,7 @@ import urllib.parse
 
 from collections import defaultdict
 from functools import lru_cache
+from types import ModuleType
 from types import SimpleNamespace
 from typing import Any
 from typing import Callable
@@ -167,6 +170,16 @@ def test_web_host_for(hostname):
     return f"{host}.{top_level_domain}"
 
 
+def load_source(module_name, path):
+    loader = importlib.machinery.SourceFileLoader(module_name, path)
+    spec = importlib.util.spec_from_file_location(module_name, path, loader=loader)
+    assert spec
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module.__name__] = module
+    loader.exec_module(module)
+    return module
+
+
 class WPTContext:
     def __init__(self, wpt_directory):
         vendored_tools_root = os.path.join(wpt_directory, "_wpttools")
@@ -184,6 +197,14 @@ class WPTContext:
         sys.modules["tools.localpaths"] = localpaths
         sys.modules["localpaths"] = localpaths
         localpaths.repo_root = os.path.abspath(wpt_directory)
+
+        # Handlers load one another with tools.wpt.utils.load_source(), which is all they use of that module.
+        wpt_utils = ModuleType("tools.wpt.utils")
+        cast(Any, wpt_utils).load_source = load_source
+        wpt_package = ModuleType("tools.wpt")
+        cast(Any, wpt_package).utils = wpt_utils
+        sys.modules["tools.wpt"] = wpt_package
+        sys.modules["tools.wpt.utils"] = wpt_utils
 
         from wptserve.config import ConfigBuilder
         from wptserve.handlers import AsIsHandler
