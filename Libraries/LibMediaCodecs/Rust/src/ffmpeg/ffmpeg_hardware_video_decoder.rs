@@ -34,6 +34,18 @@ use std::sync::Arc;
 // runs on the completion thread.
 pub type ExportedSurfaceToVideoSurface = fn(FFmpegHardwareSurface) -> DecoderErrorOr<Arc<VideoSurface>>;
 
+#[cfg(target_os = "linux")]
+pub fn video_surface_from_dma_buf(surface: FFmpegHardwareSurface) -> DecoderErrorOr<Arc<VideoSurface>> {
+    let FFmpegHardwareSurface::DmaBuf { id, dma_buf } = surface;
+    match VideoSurface::create_from_dma_buf(id, dma_buf) {
+        Ok(surface) => Ok(Arc::new(surface)),
+        Err(error) => Err(DecoderError::format(
+            DecoderErrorCategory::Memory,
+            format_args!("Could not create a surface for a decoded image: {error}"),
+        )),
+    }
+}
+
 struct DecodingFrame {
     // Taken by the output that holds it.
     frame: Option<FFmpegHardwareFrame>,

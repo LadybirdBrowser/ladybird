@@ -41,5 +41,7 @@ pub mod video_surface_budget;
 pub mod video_surface_cache;
 #[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod video_toolbox;
+#[cfg(all(feature = "platform-decoders", target_os = "linux"))]
+pub mod vulkan;
 #[cfg(all(feature = "platform-decoders", windows))]
 pub mod windows_media_foundation;

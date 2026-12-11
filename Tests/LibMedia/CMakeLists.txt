@@ -13,10 +13,6 @@ set(TEST_SOURCES
 )
 
 if (LINUX)
-    if (USE_VULKAN_DMABUF_IMAGES)
-        list(APPEND TEST_SOURCES TestFFmpegVulkanDecode.cpp)
-    endif()
-
     # Loads the bundled libavcodec in place of a system one, which needs it to be a shared library.
     find_library(LADYBIRD_BUNDLED_LIBAVCODEC NAMES ${AVCODEC_LIBRARIES} PATHS ${AVCODEC_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED)
     if (LADYBIRD_BUNDLED_LIBAVCODEC MATCHES "\\${CMAKE_SHARED_LIBRARY_SUFFIX}$")
@@ -41,10 +37,6 @@ if (LINUX AND NOT ANDROID)
     ladybird_use_bundled_ffmpeg_headers(TestLibMedia)
 else()
     target_link_libraries(TestLibMedia PRIVATE PkgConfig::AVCODEC PkgConfig::AVUTIL)
-endif()
-
-if ("TestFFmpegVulkanDecode.cpp" IN_LIST TEST_SOURCES)
-    target_link_libraries(TestLibMedia PRIVATE LibPlatformFeatures Vulkan::Vulkan)
 endif()
 
 if (WIN32)
