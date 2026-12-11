@@ -1085,7 +1085,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation) });
+    prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui });
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
         if (navigation.url.fragment().has_value() && navigation.url.fragment()->contains(":~:"sv))
@@ -5534,13 +5534,14 @@ Optional<ViewImplementation::NavigationToRetry> ViewImplementation::navigation_t
         navigation = traversable().navigation_being_finalized();
     if (!navigation)
         return {};
-    return NavigationToRetry { navigation->current_url(), navigation->retry };
+    return NavigationToRetry { navigation->current_url(), navigation->retry, navigation->started_in_browser_ui };
 }
 
 void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
+    // NB: A retry is a navigation that the user started in the browser's UI only if the one it retries was.
     if (!retry.navigation.has_value()) {
-        load_from_browser_ui(retry.url, history_handling);
+        load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui);
         return;
     }
     auto navigation = retry.navigation.release_value();
@@ -5549,12 +5550,12 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
     if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value() && navigation.url.scheme().is_one_of("http"sv, "https"sv)) {
         auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr;
         if (!source_page || !WebContentPage::find_source_of_navigation(source_page->client(), *fetch_client).has_value()) {
-            load_from_browser_ui(retry.url, history_handling);
+            load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui);
             return;
         }
     }
     navigation.history_handling = history_handling;
-    load(move(navigation));
+    load(move(navigation), retry.started_in_browser_ui);
 }
 
 void ViewImplementation::prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry)
