@@ -1055,6 +1055,30 @@ void FileDownloader::finish_pending_download(u64 id)
         notify_detached_downloads_changed();
 }
 
+u64 FileDownloader::add_failed_download(DownloadSource const& source, URL::URL const& url, LexicalPath destination, String error)
+{
+    auto const& [is_private, private_session] = source;
+    auto download_id = m_next_download_id++;
+
+    m_downloads.append(Download {
+        .id = download_id,
+        .is_private = is_private,
+        .private_session_id = private_session ? Optional<u64> { private_session->id() } : OptionalNone {},
+        .url = url,
+        .destination = move(destination),
+        .total_size = {},
+        .error = {},
+        .is_detached = private_session && private_session->browsing_has_ended(),
+        .bytes_per_second = {},
+        .created_time = UnixDateTime::now(),
+    });
+    if (auto const& download = m_downloads.last(); !download.is_detached)
+        notify_download_added(download);
+    fail_download(download_id, move(error));
+
+    return download_id;
+}
+
 bool FileDownloader::has_active_downloads() const
 {
     if (has_detached_downloads())
