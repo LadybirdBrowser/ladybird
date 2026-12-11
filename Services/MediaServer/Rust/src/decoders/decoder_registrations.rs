@@ -14,9 +14,15 @@ use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmediadecoders_rust::ffmpeg::system_ffmpeg_decoders;
 #[cfg(windows)]
 use libmediadecoders_rust::windows_media_foundation::windows_media_foundation_audio_decoder::WindowsMediaFoundationAudioDecoder;
+use std::sync::OnceLock;
 
 pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration] {
-    ffi::platform_software_video_decoders()
+    static DECODERS: OnceLock<Vec<VideoDecoderRegistration>> = OnceLock::new();
+    DECODERS.get_or_init(|| {
+        let mut decoders = libmediadecoders_rust::decoder_registrations::platform_software_video_decoders().to_vec();
+        decoders.extend_from_slice(ffi::platform_software_video_decoders());
+        decoders
+    })
 }
 
 pub fn audio_decoders() -> &'static [AudioDecoderRegistration] {

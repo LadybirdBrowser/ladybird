@@ -22,8 +22,12 @@ libmedia_rust = { path = "../../LibMedia/Rust" }
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Media_MediaFoundation",
+    "Win32_Security",
     "Win32_System_Com",
+    "Win32_System_Threading",
 ] }
 
 [dev-dependencies]

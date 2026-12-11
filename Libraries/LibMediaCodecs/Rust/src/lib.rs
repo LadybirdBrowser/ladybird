@@ -13,17 +13,27 @@ pub mod audio_discard_intervals;
 #[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod audio_toolbox;
 #[cfg(feature = "platform-decoders")]
+pub mod decode_completion_queue;
+#[cfg(feature = "platform-decoders")]
 pub mod decoder_registrations;
+#[cfg(all(feature = "platform-decoders", windows))]
+pub mod direct3d12;
 pub mod ffi;
 pub mod ffmpeg;
+#[cfg(all(feature = "platform-decoders", windows))]
+pub mod gpu_device_failure;
+#[cfg(all(feature = "platform-decoders", windows))]
+pub mod platform_features;
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::arithmetic_side_effects)]
 pub mod test_support;
 #[cfg(test)]
 pub mod tests;
 pub mod video_bitstream_analysis;
-#[cfg(all(feature = "platform-decoders", target_os = "macos"))]
+#[cfg(all(feature = "platform-decoders", any(target_os = "macos", windows)))]
 pub mod video_surface_budget;
+#[cfg(feature = "platform-decoders")]
+pub mod video_surface_cache;
 #[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod video_toolbox;
 #[cfg(all(feature = "platform-decoders", windows))]

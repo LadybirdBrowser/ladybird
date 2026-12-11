@@ -39,6 +39,7 @@ set(SOURCES
     GpuDeviceFailure.cpp
     HardwareVideoDecoders.cpp
     I420Picture.cpp
+    PlatformFeaturesFFI.cpp
     RustProcessState.cpp
     VideoFrame.cpp
     VideoFrameMetadata.cpp
@@ -64,8 +65,6 @@ if (WIN32)
         FFmpeg/FFmpegD3D12VAVideoDecoder.cpp
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
         WindowsMediaFoundation/WindowsChannelMaskFFI.cpp
-        WindowsMediaFoundation/WindowsMediaFoundation.cpp
-        WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp
     )
 endif()
 
