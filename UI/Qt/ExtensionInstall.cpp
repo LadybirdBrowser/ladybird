@@ -82,9 +82,16 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
     dialog->setEscapeButton(cancel_button);
 
     QObject::connect(dialog, &QMessageBox::finished, dialog, [dialog, accept_button, request_id](int) {
-        auto accepted = dialog->clickedButton() == accept_button;
+        if (dialog->clickedButton() != accept_button)
+            return;
         if (auto* hub = HubConnection::the_if_connected())
-            hub->async_answer_extension_install(request_id, accepted);
+            hub->async_answer_extension_install(request_id, true);
+    });
+    // NB: A prompt that goes away unanswered, as with the window it belongs to, declines. The Hub ignores the answer to
+    //     a request that was answered already, so this goes out after an acceptance too.
+    QObject::connect(dialog, &QObject::destroyed, [request_id] {
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_answer_extension_install(request_id, false);
     });
     dialog->open();
 }
