@@ -88,12 +88,37 @@
                 return "";
             }
 
+            // The control that has the keyboard focus, by the ID of its extension and its class, so that it keeps the
+            // focus once the list is made anew.
+            function focusedControl() {
+                const control = document.activeElement;
+                const row = control?.closest(".extension");
+                if (!row) return null;
+                const className = ["extension-enabled", "extension-remove"].find(name =>
+                    control.classList.contains(name)
+                );
+                return className ? { id: row.dataset.id, className } : null;
+            }
+
+            function restoreFocus(focused) {
+                if (!focused) return;
+                const row = [...extensionsElement.children].find(row => row.dataset.id === focused.id);
+                const control = row?.querySelector(`.${focused.className}`);
+                // NB: A row whose controls are all disabled, as one removed while it runs, gives the focus to Install.
+                const fallback =
+                    row?.querySelector("input:not(:disabled), button:not(:disabled)") ??
+                    document.querySelector("#install");
+                (control && !control.disabled ? control : fallback).focus();
+            }
+
             function render(extensions) {
+                const focused = focusedControl();
                 extensionsElement.replaceChildren();
                 emptyElement.classList.toggle("hidden", extensions.length !== 0);
 
                 for (const extension of extensions) {
                     const row = template.content.cloneNode(true).querySelector(".extension");
+                    row.dataset.id = extension.id;
                     row.querySelector(".extension-name").textContent = extension.name;
                     row.querySelector(".extension-detail").textContent =
                         `Version ${extension.version} · ${extension.id}`;
@@ -117,6 +142,7 @@
 
                     extensionsElement.append(row);
                 }
+                restoreFocus(focused);
             }
 
             document.querySelector("#install").addEventListener("click", () => ladybird.sendMessage("installFromFile"));
