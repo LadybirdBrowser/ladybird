@@ -549,10 +549,8 @@ void NodeWithStyle::did_update_style_record()
 
     // A style change can make a box a snap container without the paint tree being built again, so the box registers
     // itself here as well as when it is built.
-    if (Painting::is_scroll_snap_container(*snap_container)) {
-        document().register_scroll_snap_container(*snap_container);
+    if (Painting::is_scroll_snap_container(*snap_container, Painting::RegisterScrollSnapContainer::Yes))
         return;
-    }
 
     // A box that does not snap is snapped to no snap areas, so that a scroll it is given while it does not snap is not
     // undone by a re-snap once it snaps again.

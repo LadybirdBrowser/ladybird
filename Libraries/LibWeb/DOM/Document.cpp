@@ -10687,28 +10687,11 @@ void Document::forget_snapped_areas_of_scroll_container(Layout::Node const& scro
         m_scroll_container_snapped_areas.remove(*stable_node_id);
 }
 
-void Document::register_scroll_snap_container(Layout::Node const& snap_container)
-{
-    auto snap_container_slot = Layout::Node::slot_id(&snap_container);
-    if (any_of(m_scroll_snap_containers, [&](auto registered_slot) { return registered_slot.index == snap_container_slot.index; }))
-        return;
-    m_scroll_snap_containers.append(snap_container_slot);
-}
-
 Vector<Compositing::RustFFI::NodeSlotId> Document::collect_scroll_snap_containers(Layout::BegunRead const& read)
 {
     Vector<Compositing::RustFFI::NodeSlotId> snap_containers;
-    snap_containers.ensure_capacity(m_scroll_snap_containers.size());
-    m_scroll_snap_containers.remove_all_matching([&](auto registered_slot) {
-        // A registered box whose layout node a style or layout update dropped is no longer a box of this document.
-        auto const* registered = layout_node_arena().node_if_live(read, registered_slot);
-        if (!registered)
-            return true;
-        // The scroll snap properties of a registered box can stop making it a snap container without its layout node
-        // being rebuilt, and a registered box the latest commit left out has no committed box to snap with.
-        if (Painting::has_committed_box(*registered) && Painting::is_scroll_snap_container(*registered))
-            snap_containers.unchecked_append(registered_slot);
-        return false;
+    Layout::RustFFI::render_state_collect_scroll_snap_containers(this, layout_node_arena().host(), &read, &snap_containers, [](void* sink, Compositing::RustFFI::NodeSlotId slot) {
+        static_cast<Vector<Compositing::RustFFI::NodeSlotId>*>(sink)->append(slot);
     });
     return snap_containers;
 }

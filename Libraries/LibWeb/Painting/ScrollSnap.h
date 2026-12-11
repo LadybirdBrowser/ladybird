@@ -22,10 +22,16 @@ using Compositing::SnapDestination;
 using Compositing::SnappedAreas;
 using Compositing::SnapSelectionStrategy;
 
-WEB_API bool is_scroll_snap_container(Layout::Node const&);
+enum class RegisterScrollSnapContainer : u8 {
+    No,
+    Yes,
+};
 
-// Registers a scroll container a layout tree build gave a style as a scroll snap container, or forgets its snapped areas
-// if it does not snap.
+// Whether the box is a scroll snap container, which the render state registers for the next re-snap where asked to.
+WEB_API bool is_scroll_snap_container(Layout::Node const&, RegisterScrollSnapContainer = RegisterScrollSnapContainer::No);
+
+// Notes that the document may have scroll snap areas where a scroll container a layout tree build gave a style is a scroll
+// snap container, which the render state registers, or forgets its snapped areas if it does not snap.
 WEB_API void take_built_scroll_container(Layout::BegunRead const&, DOM::Document&, Compositing::RustFFI::NodeSlotId, bool is_scroll_snap_container);
 
 WEB_API Compositing::SnapDestination adjust_scroll_destination_for_snapping(Layout::Node const& snap_container, CSSPixelPoint destination, Compositing::SnapSelectionStrategy const& strategy = {});

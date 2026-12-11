@@ -309,14 +309,96 @@ pub extern "C" fn layout_row_scroll_snapport_rect(
     .into();
 }
 
+/// Whether the root element of `document` has a scroll snap type in the style it installed, which the viewport snaps
+/// with.
+fn root_element_snaps(main_thread: &crate::stage::MainThread<'_>, document: crate::dom::node_ref::NodeRef) -> bool {
+    crate::dom::cssom_view::document_element(document)
+        .and_then(|element| {
+            let style = element.read(main_thread).as_element()?.installed_style()?;
+            Some(
+                style.computed_values().misc_interaction().scroll_snap_strictness
+                    != crate::css::css_enums::scroll_snap_strictness::NONE,
+            )
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the box in `slot` is a scroll snap container, which the host registers for the next re-snap to snap where
+/// `register` says so. Runs no script.
+///
+/// # Safety
+///
+/// `host` must be the live document host of the live document `document`, on its document's thread.
 #[unsafe(no_mangle)]
-pub extern "C" fn layout_row_scroll_snap_axes(
+pub unsafe extern "C" fn render_state_is_scroll_snap_container(
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
-    snap_container: NodeSlotId,
-) -> crate::painting::host::FfiSnapAxes {
-    read_measured_rows(host, super::node_read(), |rows| {
-        crate::painting::scroll_snap::snap_axes_of_scroll_container(rows, snap_container)
-    })
+    slot: NodeSlotId,
+    register: bool,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let root_element_snaps = root_element_snaps(&main_thread, document);
+    // NB: The kind and style of a box say whether it snaps, without the rows being measured.
+    let is_scroll_snap_container = host.read_rows(super::node_read(), false, |rows| {
+        crate::painting::scroll_snap::is_scroll_snap_container(rows, slot, root_element_snaps)
+    });
+    if is_scroll_snap_container
+        && register
+        && let Some(host_tables) = main_thread.host_tables()
+    {
+        host_tables.register_scroll_snap_container(slot);
+    }
+    is_scroll_snap_container
+}
+
+/// Visits the boxes a re-snap of `document` snaps: each registered scroll snap container that is still a scroll snap
+/// container, and has a box the latest commit painted, in the order they registered. A registered box that is no longer
+/// live is forgotten. Runs no script.
+///
+/// # Safety
+///
+/// `host` must be the live document host of the live document `document`, on its document's thread, and `visit` a
+/// function that takes `sink`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_collect_scroll_snap_containers(
+    document: &crate::dom::node::NodeCell,
+    host: &crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    sink: *mut c_void,
+    visit: unsafe extern "C" fn(*mut c_void, NodeSlotId),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
+    let Some(host_tables) = main_thread.host_tables() else {
+        return;
+    };
+    // A registered box whose row a style or layout update freed is no longer a box of this document.
+    let mut registered = host_tables.scroll_snap_containers.take();
+    let rows = host.row_identities(read);
+    registered.retain(|&slot| rows.shell_facts(slot).is_some());
+    let candidates = registered.clone();
+    host_tables.scroll_snap_containers.replace(registered);
+    // SAFETY: The document is live.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let root_element_snaps = root_element_snaps(&main_thread, document);
+    for slot in candidates {
+        // The scroll snap properties of a registered box can stop making it a snap container without its row being
+        // freed, and a registered box the latest commit left out has no committed box to snap with.
+        if !crate::painting::ffi::render_state_has_paintable_row(host, slot) {
+            continue;
+        }
+        // NB: The kind and style of a box say whether it snaps, without the rows being measured.
+        let is_scroll_snap_container = host.read_rows(super::node_read(), false, |rows| {
+            crate::painting::scroll_snap::is_scroll_snap_container(rows, slot, root_element_snaps)
+        });
+        if is_scroll_snap_container {
+            // SAFETY: Guaranteed by the caller.
+            unsafe { visit(sink, slot) };
+        }
+    }
 }
 
 /// The box a scroll brings the caret at `offset` in the text of `text` into view in, which it scrolls to `*offset_out`, or
