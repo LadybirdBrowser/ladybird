@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function attempt(name, steps) {
+        try {
+            steps();
+            println(`${name}: ok`);
+        } catch (e) {
+            println(`${name}: ${e.name}`);
+        }
+    }
+
+    function markup(node) {
+        if (node instanceof DocumentFragment) {
+            const div = document.createElement("div");
+            div.append(node.cloneNode(true));
+            return div.innerHTML;
+        }
+        return node.outerHTML ?? node.data;
+    }
+
+    test(() => {
+        const template = document.createElement("template");
+        template.setHTML("<b>bold</b>");
+        println(`template setHTML: childNodes=${template.childNodes.length} content=${markup(template.content)}`);
+        template.appendHTMLUnsafe("<i>a</i>");
+        template.prependHTML("<u>b</u>");
+        println(`template content: ${markup(template.content)}`);
+
+        const child = template.content.firstChild;
+        attempt("beforeHTML in template contents", () => child.beforeHTML("<p>x</p>"));
+        println(`template content after: ${markup(template.content)}`);
+
+        const inTemplate = document.createElement("template");
+        const span = document.createElement("span");
+        inTemplate.append(span);
+        attempt("beforeHTML with template parent", () => span.beforeHTML("<p>x</p>"));
+        attempt("afterHTMLUnsafe with template parent", () => span.afterHTMLUnsafe("<p>x</p>"));
+
+        attempt("beforeHTML with document parent", () => document.documentElement.beforeHTML("<p>x</p>"));
+
+        const fragment = document.createDocumentFragment();
+        const fragmentChild = document.createElement("span");
+        fragment.append(fragmentChild);
+        attempt("replaceWithHTML with hostless fragment parent", () => fragmentChild.replaceWithHTML("<p>x</p>"));
+
+        const parentless = document.createElement("div");
+        attempt("afterHTML without parent", () => parentless.afterHTML("<p>x</p>"));
+
+        const html = document.createElement("html");
+        const head = document.createElement("head");
+        html.append(head);
+        attempt("afterHTML with html parent", () => head.afterHTML("<p>x</p>"));
+        attempt("replaceWithHTMLUnsafe with html parent", () => head.replaceWithHTMLUnsafe("<p>x</p>"));
+        attempt("appendHTML into html element", () => html.appendHTML("<p>x</p>"));
+        attempt("setHTML on html element", () => html.setHTML("<p>x</p>"));
+        println(`html element: ${markup(html)}`);
+
+        const container = document.createElement("div");
+        const text = document.createTextNode("text");
+        container.append(text);
+        text.beforeHTML("<b>1</b>");
+        text.afterHTMLUnsafe("<i>2</i>");
+        text.replaceWithHTML("<u>3</u>");
+        println(`text siblings: ${markup(container)}`);
+
+        const script = document.createElement("script");
+        script.setHTML("<b>x</b>");
+        println(`script setHTML: childNodes=${script.childNodes.length}`);
+        script.setHTMLUnsafe("alert(1)");
+        println(`script setHTMLUnsafe: ${script.textContent}`);
+
+        const svgScript = document.createElementNS("http://www.w3.org/2000/svg", "script");
+        svgScript.appendHTML("<b>x</b>");
+        println(`svg script appendHTML: childNodes=${svgScript.childNodes.length}`);
+
+        const host = document.createElement("div");
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        shadowRoot.setHTML("<b>1</b>");
+        shadowRoot.appendHTMLUnsafe("<i>2</i>");
+        shadowRoot.prependHTML("<u>0</u>");
+        println(`shadow root: ${shadowRoot.innerHTML}`);
+        shadowRoot.firstChild.afterHTML("<s>mid</s>");
+        println(`shadow root child afterHTML: ${shadowRoot.innerHTML}`);
+
+        const scriptContainer = document.createElement("div");
+        const scriptShadow = scriptContainer.attachShadow({ mode: "open" });
+        scriptShadow.setHTML("<b>ok</b>");
+        println(`shadow root with div host: ${scriptShadow.innerHTML}`);
+
+        attempt("setHTML with invalid config", () => container.setHTML("<b>x</b>", { sanitizer: { elements: ["b"], removeElements: ["i"] } }));
+        attempt("setHTMLUnsafe with invalid config", () => container.setHTMLUnsafe("<b>x</b>", { sanitizer: { elements: ["b"], removeElements: ["i"] } }));
+        println(`container after invalid config: ${markup(container)}`);
+    });
+</script>
