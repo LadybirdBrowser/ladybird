@@ -179,6 +179,16 @@ impl SharedResourceRequest {
         self.facts.state.get()
     }
 
+    /// Whether the fetch of the request was stopped, so that it never loads the resource.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.state() == State::Stopped
+    }
+
+    /// The HTML::DecodedImageData of the resource, once it is decoded.
+    pub(crate) fn image_data(&self) -> Option<NonNull<c_void>> {
+        self.facts.image_data.get()
+    }
+
     fn delay_load_event(&self) {
         let mut delayer = self.load_event_delayer.borrow_mut();
         if delayer.is_none() {

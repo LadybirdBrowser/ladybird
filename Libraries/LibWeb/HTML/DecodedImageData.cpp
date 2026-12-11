@@ -46,6 +46,7 @@ DecodedImageData* web_rust_decoded_image_data_create_bitmap(DOM::Document&, Gfx:
 DecodedImageData* web_rust_decoded_image_data_create_animated_bitmap(DOM::Document&, i64 session_id, u32 frame_count, u32 loop_count, Gfx::DecodedImageFrame* first_frame, Gfx::DecodedImageFrame* default_frame, u64 image_decoder_client_generation, AnimatedImageCompositorHost*);
 
 DOM::DocumentObserver* web_html_decoded_image_data_observe_document(DOM::Document&, DecodedImageData*);
+void web_rust_css_image_resources_image_data_did_update(void* client);
 bool web_html_decoded_image_data_document_is_fully_active_and_visible(DOM::DocumentObserver&);
 void web_html_animated_image_start(AnimatedImageCompositorHost const&, u64 frame_id);
 void web_html_animated_image_stop(AnimatedImageCompositorHost const&, u64 frame_id);
@@ -343,19 +344,35 @@ static Optional<Gfx::IntSize> ideal_size_for_reduction(Gfx::IntSize natural_size
 
 namespace Web::DOM::RustFFI {
 
+// NB: A slot whose address has the lowest bit set names a CSS image resource of Bindings/Rust/src/css/image_resources.rs
+//     rather than a Client.
+static bool is_css_image_resource_slot(void* slot)
+{
+    return bit_cast<size_t>(slot) & 1;
+}
+
 void web_html_decoded_image_data_notify_clients(void* const* slots, size_t count)
 {
     // NB: A client told before may unregister one after it, which then leaves a null slot.
     for (size_t i = 0; i < count; ++i) {
-        if (auto* client = static_cast<DecodedImageData::Client*>(slots[i]))
-            client->decoded_image_data_did_update();
+        auto* slot = slots[i];
+        if (!slot)
+            continue;
+        if (is_css_image_resource_slot(slot))
+            HTML::web_rust_css_image_resources_image_data_did_update(slot);
+        else
+            static_cast<DecodedImageData::Client*>(slot)->decoded_image_data_did_update();
     }
 }
 
 bool web_html_decoded_image_data_have_clients_that_may_render(void* const* slots, size_t count)
 {
     for (size_t i = 0; i < count; ++i) {
-        if (auto* client = static_cast<DecodedImageData::Client*>(slots[i]); client && client->decoded_image_data_may_be_rendered())
+        auto* slot = slots[i];
+        if (!slot)
+            continue;
+        // NB: A CSS image resource has clients that may paint its image.
+        if (is_css_image_resource_slot(slot) || static_cast<DecodedImageData::Client*>(slot)->decoded_image_data_may_be_rendered())
             return true;
     }
     return false;

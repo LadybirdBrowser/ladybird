@@ -285,6 +285,14 @@ extern "C" {
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, Animations::RustFFI::FfiTreeOrder, PendingAnimationEventHost const*);
 
+// Defined in Bindings/Rust/src/css/image_resources.rs.
+void* web_rust_css_image_resources_create(Document&);
+void web_rust_css_image_resources_remove_unused(GC::ForeignCell&);
+struct ShownImageData;
+ShownImageData* web_rust_css_image_resources_shown_image_data(GC::ForeignCell&);
+bool web_rust_css_image_resources_shows_image_data_of(ShownImageData const&, HTML::SharedResourceRequest const*);
+void web_rust_css_image_resources_destroy_shown_image_data(ShownImageData*);
+
 // Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
 bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
 bool web_rust_document_resize_observers_gather_active_observations_at_depth(GC::ForeignCell*, size_t depth, u64 rendering_update_serial);
@@ -1195,10 +1203,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_shared_resource_requests);
     visitor.visit(m_svg_resource_documents);
     visitor.visit(m_svg_resource_document_owner);
-    for (auto& resource : m_css_image_resources)
-        resource.value->visit_edges(visitor);
-    for (auto& resource : m_css_image_resources_with_request_url_modifiers)
-        resource.value->visit_edges(visitor);
+    visitor.visit(m_css_image_resources);
 
     visitor.visit(m_smil_time_containers_to_begin);
     visitor.visit(m_animate_motion_elements_to_update);
@@ -8249,93 +8254,17 @@ HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>> 
     return m_shared_resource_requests;
 }
 
-CSS::ImageStyleValueResource* Document::css_image_resource(URL::URL const& url)
+GC::ForeignCell& Document::css_image_resources()
 {
-    auto it = m_css_image_resources.find(url);
-    if (it == m_css_image_resources.end())
-        return nullptr;
-    return it->value.ptr();
-}
-
-CSS::ImageStyleValueResource* Document::css_image_resource(CSS::ImageStyleValueResourceKey const& key)
-{
-    if (!key.has_request_url_modifiers())
-        return css_image_resource(key.url);
-
-    auto it = m_css_image_resources_with_request_url_modifiers.find(key);
-    if (it == m_css_image_resources_with_request_url_modifiers.end())
-        return nullptr;
-    return it->value.ptr();
-}
-
-CSS::ImageStyleValueResource& Document::create_css_image_resource(CSS::ImageStyleValueResourceKey key, GC::Ref<HTML::SharedResourceRequest> request)
-{
-    // NB: The caller should guard against creating already existing resources.
-    VERIFY(!css_image_resource(key));
-
-    auto resource = make<CSS::ImageStyleValueResource>(key, request, *this);
-    auto& resource_ref = *resource;
-    if (key.has_request_url_modifiers())
-        m_css_image_resources_with_request_url_modifiers.set(move(key), move(resource));
-    else
-        m_css_image_resources.set(move(key.url), move(resource));
-    return resource_ref;
-}
-
-void Document::note_css_image_resource_unused(CSS::ImageStyleValueResourceKey const& key)
-{
-    // OPTIMIZATION: A resource whose last user leaves stays until the rendering is next updated, see
-    //               remove_unused_css_image_resources(). Elements replaced by others that take the same image, as a
-    //               subtree rebuilt from markup is, let the new users take the resource the old ones left rather than
-    //               fetch the image anew. The resource stops animating its image as its last user leaves, and the
-    //               resources left unused are bounded, so one left behind holds only memory, and not for long.
-    static constexpr size_t unused_css_image_resource_limit = 32;
-
-    auto* resource = css_image_resource(key);
-    if (!resource || !resource->can_be_removed())
-        return;
-    m_unused_css_image_resource_keys.append(key);
-    if (m_unused_css_image_resource_keys.size() > unused_css_image_resource_limit)
-        remove_unused_css_image_resources();
-}
-
-CSS::ImageStyleValueResource* Document::css_image_resource_for_new_user(CSS::ImageStyleValueResourceKey const& key)
-{
-    // NB: A resource that waits for a new user, see note_css_image_resource_unused(), is not taken once its fetch was
-    //     stopped, as that fetch never loads the image. The new user fetches the image anew, as it did when the
-    //     resource went with its last user.
-    auto* resource = css_image_resource(key);
-    if (resource && resource->can_be_removed() && resource->fetch_was_stopped()) {
-        remove_css_image_resource(key);
-        return nullptr;
-    }
-    return resource;
+    if (!m_css_image_resources)
+        m_css_image_resources = static_cast<GC::ForeignCell*>(web_rust_css_image_resources_create(*this));
+    return *m_css_image_resources;
 }
 
 void Document::remove_unused_css_image_resources()
 {
-    // NB: A key can be noted more than once, and a resource noted can have taken a new user since.
-    bool removed_any = false;
-    for (auto const& key : exchange(m_unused_css_image_resource_keys, {})) {
-        auto* resource = css_image_resource(key);
-        if (!resource || !resource->can_be_removed())
-            continue;
-        remove_css_image_resource(key);
-        removed_any = true;
-    }
-
-    // NB: A request whose fetch completed while a removed resource still waited was kept from pruning by that
-    //     resource, so prune once more now that it went.
-    if (removed_any)
-        prune_image_resource_caches();
-}
-
-void Document::remove_css_image_resource(CSS::ImageStyleValueResourceKey const& key)
-{
-    if (key.has_request_url_modifiers())
-        m_css_image_resources_with_request_url_modifiers.remove(key);
-    else
-        m_css_image_resources.remove(key.url);
+    if (m_css_image_resources)
+        web_rust_css_image_resources_remove_unused(*m_css_image_resources);
 }
 
 void Document::prune_image_resource_caches()
@@ -8343,17 +8272,14 @@ void Document::prune_image_resource_caches()
     static constexpr size_t decoded_image_resource_cache_limit = 8 * MiB;
     static constexpr size_t decoded_image_resource_cache_count_limit = 96;
 
-    auto is_used_by_css_image_resource = [&](URL::URL const& url, HTML::SharedResourceRequest const& request) {
-        auto uses_request = [&](CSS::ImageStyleValueResource const* css_image_resource) {
-            return css_image_resource && css_image_resource->decoded_image_data() == request.image_data();
-        };
-        if (uses_request(this->css_image_resource(url)))
-            return true;
-        for (auto const& it : m_css_image_resources_with_request_url_modifiers) {
-            if (it.key.url == url && uses_request(it.value.ptr()))
-                return true;
-        }
-        return false;
+    // NB: The image data the CSS image resources show is collected once, for every request the prune asks about.
+    auto* shown_image_data = m_css_image_resources ? web_rust_css_image_resources_shown_image_data(*m_css_image_resources) : nullptr;
+    ScopeGuard destroy_shown_image_data = [&] {
+        if (shown_image_data)
+            web_rust_css_image_resources_destroy_shown_image_data(shown_image_data);
+    };
+    auto is_used_by_css_image_resource = [&](HTML::SharedResourceRequest const& request) {
+        return shown_image_data && web_rust_css_image_resources_shows_image_data_of(*shown_image_data, &request);
     };
 
     struct CacheSize {
@@ -8369,7 +8295,7 @@ void Document::prune_image_resource_caches()
             auto const& request = *it.value;
             if (!request.can_be_pruned_from_memory_cache())
                 continue;
-            if (is_used_by_css_image_resource(it.key.url, request))
+            if (is_used_by_css_image_resource(request))
                 continue;
             ++count;
             if (auto image_data = request.image_data())
@@ -8389,7 +8315,7 @@ void Document::prune_image_resource_caches()
             auto const& request = *it.value;
             if (!request.can_be_pruned_from_memory_cache())
                 continue;
-            if (is_used_by_css_image_resource(it.key.url, request))
+            if (is_used_by_css_image_resource(request))
                 continue;
             if (request.cache_touch_serial() >= least_recently_used_serial)
                 continue;
