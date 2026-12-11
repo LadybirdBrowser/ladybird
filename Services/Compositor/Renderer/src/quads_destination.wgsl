@@ -21,6 +21,9 @@ fn destination_fragment(input: Varyings) -> BlendOutput {
     }
     var color = varyings.color;
     let paint = varyings.kind >> PAINT_SHIFT;
+    if paint != 0u {
+        color = gradient_color(paint - 1u, varyings.position.xy, varyings.position.xy, color);
+    }
     if kind == COLOR_MASK {
         color = quad_texel(varyings) * color.a;
     }

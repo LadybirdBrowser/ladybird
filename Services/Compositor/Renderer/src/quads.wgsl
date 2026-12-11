@@ -64,6 +64,9 @@ fn quad_fragment_color(varyings: Varyings) -> vec4<f32> {
     let boxes = ClipBoxes(varyings.clip_rows, varyings.clip_columns);
     var color = varyings.color * boxed_clip_coverage(varyings.draw_clip, boxes, varyings.position.xy);
     let paint = varyings.kind >> PAINT_SHIFT;
+    if paint != 0u {
+        color = gradient_color(paint - 1u, varyings.position.xy, varyings.position.xy, color);
+    }
     let kind = varyings.kind & ((1u << PAINT_SHIFT) - 1u);
     if kind == SOLID {
         return color;

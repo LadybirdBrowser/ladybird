@@ -13,6 +13,7 @@ use crate::draw::{BlendMode, Color, Draw, IntRect, Paint, Rect, RoundedRect, Rou
 use crate::frame::{self, FrameCounters, PendingFrame};
 use crate::geometry::{self, Edges, edges_of, union};
 use crate::gpu;
+use crate::gradient::{Gradient, Prepared};
 use crate::instance::{self, Fitted, Instance, LocalOrigin, QuadInstance, QuadKind, Target};
 use crate::mipmap::{self, TextureState};
 use crate::pipelines::{Key, Layouts, Pipelines};
@@ -183,6 +184,8 @@ pub struct RenderStats {
     /// `LONG_QUAD_RUN`, the quad pipeline the others.
     pub quads: u32,
     pub upload_bytes: u64,
+    /// The gradients whose data the draw list uploaded. A gradient that several draws use counts once.
+    pub gradients: u32,
     pub alpha_textures: u32,
     pub render_list_splits: u32,
     pub render_region_splits: u32,
@@ -214,6 +217,7 @@ impl RenderStats {
             instances,
             quads,
             upload_bytes,
+            gradients,
             alpha_textures,
             render_list_splits,
             render_region_splits,
@@ -612,8 +616,10 @@ pub struct Renderer {
     used_alpha_textures: usize,
     /// Binds a texture of one transparent texel where a step of quads reads no alpha or mask texture.
     empty_bind_group: wgpu::BindGroup,
+    /// The gradients of a list are keyed by the gradient's address and the origin of the local space of its draws.
     gradient_texture: Option<DataTexture>,
     gradient_texels: Vec<[f32; 4]>,
+    gradient_headers: HashMap<(usize, u64), u32>,
     empty_texture_bind_group: wgpu::BindGroup,
     pool: TexturePool,
     paint_layers: Option<PaintLayers>,
@@ -763,6 +769,7 @@ impl Renderer {
             empty_bind_group,
             gradient_texture: None,
             gradient_texels: Vec::new(),
+            gradient_headers: HashMap::new(),
             empty_texture_bind_group,
             pool: TexturePool::default(),
             paint_layers: None,
@@ -1824,6 +1831,7 @@ impl Renderer {
             first_alpha_texture: None,
             alpha_texture_capacity: ALPHA_TEXTURE_WIDTH as usize * self.max_alpha_texture_rows() as usize,
             gradient_texels: std::mem::take(&mut self.gradient_texels),
+            gradient_headers: std::mem::take(&mut self.gradient_headers),
             gradient_capacity: GRADIENT_TEXTURE_WIDTH as usize * self.max_gradient_texture_rows() as usize,
             max_region_side,
             target: target.texture.clone(),
@@ -1857,6 +1865,8 @@ impl Renderer {
         {
             batches.transparent_from = Some(batches.work_so_far());
         }
+        // The gradients of a list are known by their addresses, which other lists can use for other gradients.
+        batches.gradient_headers.clear();
         if let Some(color) = first_clear {
             batches.add_clear([color.r, color.g, color.b, color.a].map(|value| value as f32));
             if color.a == 0.0 {
@@ -1973,6 +1983,7 @@ impl Renderer {
             alpha_textures: batches
                 .first_alpha_texture
                 .map_or(0, |first| batches.used_alpha_textures - first) as u32,
+            gradients: batches.gradient_headers.len() as u32,
             render_regions_omitted_under_pressure: batches.data_refusals + batches.region_refusals,
             invalid_render_draws: batches.invalid_draws,
             render_sources_unavailable: batches.unavailable_sources,
@@ -2114,6 +2125,7 @@ impl Renderer {
         self.alpha_bytes = std::mem::take(&mut batches.alpha_bytes);
         self.used_alpha_textures = batches.used_alpha_textures;
         self.gradient_texels = std::mem::take(&mut batches.gradient_texels);
+        self.gradient_headers = std::mem::take(&mut batches.gradient_headers);
     }
 
     fn frame_data_is_empty(&self) -> bool {
@@ -3119,6 +3131,7 @@ struct Batches<'a> {
     first_alpha_texture: Option<usize>,
     alpha_texture_capacity: usize,
     gradient_texels: Vec<[f32; 4]>,
+    gradient_headers: HashMap<(usize, u64), u32>,
     gradient_capacity: usize,
     max_region_side: u32,
     steps: Vec<Step<'a>>,
@@ -3236,7 +3249,9 @@ impl<'a> Batches<'a> {
             } => {
                 // The sides of the clip are in the local space of the caller, so they are compared before rebasing.
                 let origin = LocalOrigin::of(rect, &transform);
-                let (color, paint) = Self::paint(paint, 1.0);
+                let Some((color, paint)) = self.paint(paint, 1.0, origin) else {
+                    return;
+                };
                 let target = self.draw_target;
                 let rect = if antialias && self.clip_has_sides {
                     self.widened_under_clip(rect, &transform, None)
@@ -3274,7 +3289,9 @@ impl<'a> Batches<'a> {
             } => {
                 let mut radii = instance::clamped_radii(radii, rect);
                 let origin = LocalOrigin::of(rect, &transform);
-                let (color, paint) = Self::paint(paint, 1.0);
+                let Some((color, paint)) = self.paint(paint, 1.0, origin) else {
+                    return;
+                };
                 let target = self.draw_target;
                 // A rect around a matching clip shape gives the same pixels, with the edges of the clip alone.
                 let mut rect = rect;
@@ -3475,7 +3492,7 @@ impl<'a> Batches<'a> {
     }
 
     /// The solid quads need no coverage bytes. Other quads can cross an alpha texture boundary.
-    fn add_coverage(&mut self, coverage: &Coverage, paint: Paint, opacity: f32, blend_mode: BlendMode) {
+    fn add_coverage(&mut self, coverage: &Coverage, paint: Paint<'a>, opacity: f32, blend_mode: BlendMode) {
         let keeps_destination = blend::keeps_destination_under_transparent(blend_mode);
         if clamped_opacity(opacity) <= 0.0 && keeps_destination {
             return;
@@ -3487,7 +3504,9 @@ impl<'a> Batches<'a> {
             self.region_refusals += 1;
             return;
         }
-        let (color, paint) = Self::paint(paint, opacity);
+        let Some((color, paint)) = self.paint(paint, opacity, LocalOrigin::ZERO) else {
+            return;
+        };
         if color[3] <= 0.0 && keeps_destination {
             return;
         }
@@ -3820,11 +3839,43 @@ impl<'a> Batches<'a> {
         }
     }
 
+    /// A gradient or pattern maps coordinates relative to `origin`. Zero means a solid color.
     #[inline(always)]
-    fn paint(paint: Paint, opacity: f32) -> ([f32; 4], u32) {
+    fn paint(&mut self, paint: Paint<'a>, opacity: f32, origin: LocalOrigin) -> Option<([f32; 4], u32)> {
         match paint {
-            Paint::Color(color) => (premultiplied_with_opacity(color, opacity), 0),
+            Paint::Color(color) => Some((premultiplied_with_opacity(color, opacity), 0)),
+            Paint::Gradient(gradient) => self.gradient_paint(gradient, opacity, origin),
         }
+    }
+
+    #[inline(never)]
+    fn gradient_paint(&mut self, gradient: &'a Gradient, opacity: f32, origin: LocalOrigin) -> Option<([f32; 4], u32)> {
+        match gradient.prepared() {
+            Prepared::Nothing => None,
+            Prepared::Solid(color) => Some((color.map(|channel| channel * clamped_opacity(opacity)), 0)),
+            Prepared::Texels(texels) => {
+                let header = self.gradient_header(gradient, texels, origin)?;
+                Some(([clamped_opacity(opacity); 4], header + 1))
+            }
+        }
+    }
+
+    /// The first texel of the gradient in the gradient data of the list, for draws in the local space at `origin`. A
+    /// gradient is added once for each origin. Returns None if its data does not fit.
+    fn gradient_header(&mut self, gradient: &'a Gradient, texels: &[[f32; 4]], origin: LocalOrigin) -> Option<u32> {
+        let key = (std::ptr::from_ref(gradient).addr(), origin.key());
+        if let Some(header) = self.gradient_headers.get(&key) {
+            return Some(*header);
+        }
+        let header = self.push_texels(texels)?;
+        if let Some(rows) = gradient.rows_from(origin) {
+            let first = header as usize;
+            for (texel, row) in self.gradient_texels[first..first + 2].iter_mut().zip(rows) {
+                texel[..3].copy_from_slice(&row);
+            }
+        }
+        self.gradient_headers.insert(key, header);
+        Some(header)
     }
 
     fn push_texels(&mut self, texels: &[[f32; 4]]) -> Option<u32> {
@@ -4039,7 +4090,7 @@ impl<'a> Batches<'a> {
     /// of the inner rounded rect itself, see primitives.wgsl, so the ring needs no clip of its own and joins the batch
     /// of the fills around it. Otherwise the list plans that clip, which takes a mask, as a caller that sets it would.
     #[inline(never)]
-    fn add_ring(&mut self, ring: &RoundedRectRing) {
+    fn add_ring(&mut self, ring: &RoundedRectRing<'a>) {
         let RoundedRectRing {
             outer,
             inner,
@@ -4061,12 +4112,15 @@ impl<'a> Batches<'a> {
         // A ring's inner rect occupies the paint data field. A paint that needs its data uses a clip that takes the inner rounded rect away.
         let solid = match paint {
             Paint::Color(_) => true,
+            Paint::Gradient(gradient) => !matches!(gradient.prepared(), Prepared::Texels(_)),
         };
         if !solid {
             self.add_under_cutout(&fill, inner, transform);
             return;
         }
-        let (color, _) = Self::paint(paint, 1.0);
+        let Some((color, _)) = self.paint(paint, 1.0, LocalOrigin::ZERO) else {
+            return;
+        };
         // The data of the inner rounded rect, as a clip holds it for a rounded rect, in the local space of the ring.
         let origin = LocalOrigin::of(outer.rect, &transform);
         let (radii_x, radii_y) = instance::clamped_radii(inner.radii, inner.rect).unwrap_or_default();

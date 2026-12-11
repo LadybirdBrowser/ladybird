@@ -5,6 +5,7 @@
  */
 
 use crate::draw::IntRect;
+use crate::path::AffineTransform;
 
 /// Edges of a rect of pixels as (left, top, right, bottom). Wide, so that outsets do not overflow.
 pub(crate) type Edges = [i64; 4];
@@ -89,4 +90,23 @@ pub(crate) const fn invert(m: &Matrix3) -> Option<Matrix3> {
         index += 1;
     }
     Some(inverse)
+}
+
+#[inline]
+pub(crate) fn invert_affine(transform: &AffineTransform) -> Option<[[f64; 3]; 2]> {
+    let t = transform;
+    let [a, b, c, d, e, f] = [t.a, t.b, t.c, t.d, t.e, t.f].map(f64::from);
+    let determinant = a * d - b * c;
+    if determinant == 0.0 || !determinant.is_finite() {
+        return None;
+    }
+    let inverse = [
+        [d / determinant, -c / determinant, (c * f - d * e) / determinant],
+        [-b / determinant, a / determinant, (b * e - a * f) / determinant],
+    ];
+    inverse
+        .iter()
+        .flatten()
+        .all(|value| value.is_finite())
+        .then_some(inverse)
 }

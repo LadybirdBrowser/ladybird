@@ -110,6 +110,10 @@ fn fill_painted(varyings: Varyings, draw_clip: f32) -> Painted {
         return Painted(varyings.color, clip);
     }
     var color = varyings.color;
+    if paint != 0u {
+        let local = to_local(to_local_rows, varyings.position.xy);
+        color = gradient_color(paint - 1u, local.xy / local.z, varyings.position.xy, color);
+    }
     if (varyings.flags & 1u) == 0u {
         return Painted(color, clip);
     }
@@ -142,6 +146,10 @@ fn fill_color(varyings: Varyings, clip: f32) -> vec4<f32> {
 fn quad_color(varyings: Varyings, kind: u32, clip: f32) -> vec4<f32> {
     var color = varyings.color * clip;
     let paint = varyings.flags >> PAINT_SHIFT;
+    if paint != 0u {
+        // The local space of quads is the space of target pixels.
+        color = gradient_color(paint - 1u, varyings.position.xy, varyings.position.xy, color);
+    }
     if kind == SOLID {
         return color;
     }

@@ -9,6 +9,7 @@
 use crate::atlas::{Atlas, AtlasLocation};
 use crate::clip::Clip;
 use crate::coverage::Coverage;
+use crate::gradient::Gradient;
 use crate::renderer::Texture;
 
 /// An 8-bit color that is not premultiplied.
@@ -47,11 +48,12 @@ impl Color {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum Paint {
+pub enum Paint<'a> {
     Color(Color),
+    Gradient(&'a Gradient),
 }
 
-impl From<Color> for Paint {
+impl From<Color> for Paint<'_> {
     fn from(color: Color) -> Self {
         Self::Color(color)
     }
@@ -238,11 +240,11 @@ pub struct RoundedRect {
 /// Both rounded rects are in local space under the transform. Each pixel gets the coverage of `outer` less that of
 /// `inner`. A gradient that needs data texels or a pattern uses a clip, which multiplies the two coverages.
 #[derive(Clone, Copy, Debug)]
-pub struct RoundedRectRing {
+pub struct RoundedRectRing<'a> {
     pub outer: RoundedRect,
     pub inner: RoundedRect,
     pub transform: Transform,
-    pub paint: Paint,
+    pub paint: Paint<'a>,
     pub blend_mode: BlendMode,
 }
 
@@ -257,7 +259,7 @@ pub enum Draw<'a> {
     FillRect {
         rect: Rect,
         transform: Transform,
-        paint: Paint,
+        paint: Paint<'a>,
         blend_mode: BlendMode,
         /// Without antialiasing under scale and translation, a pixel center on an edge counts at the right and bottom only.
         antialias: bool,
@@ -267,11 +269,11 @@ pub enum Draw<'a> {
         rect: Rect,
         radii: CornerRadii,
         transform: Transform,
-        paint: Paint,
+        paint: Paint<'a>,
         blend_mode: BlendMode,
     },
     /// By reference, so that the other draws stay small.
-    FillRoundedRectRing(&'a RoundedRectRing),
+    FillRoundedRectRing(&'a RoundedRectRing<'a>),
     /// The texels count as premultiplied. Blends other than SourceOver also apply where the texels are transparent.
     DrawTexture {
         texture: &'a Texture,
@@ -289,7 +291,7 @@ pub enum Draw<'a> {
     /// The pixels of the coverage are at their place in its clip rect, in target pixels.
     FillCoverage {
         coverage: &'a Coverage,
-        paint: Paint,
+        paint: Paint<'a>,
         opacity: f32,
         blend_mode: BlendMode,
     },
