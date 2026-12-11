@@ -2770,6 +2770,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::Object => {
                 self.branch_on_tag(when(Condition::Equal), input, value::OBJECT_TAG, scratch, target);
             }
+            BranchCondition::IdentityComparable => {
+                let comparable = if invert { self.masm.new_label() } else { target };
+                self.branch_if_identity_comparable(node, comparable);
+                if invert {
+                    self.masm.jump(target);
+                    self.masm.bind(comparable);
+                }
+            }
             BranchCondition::ElementsKind(kind) => self.emit_branch_on_elements_kind(node, kind, target, invert),
             BranchCondition::IndexInBounds => {
                 let count = self.input(node, 1);

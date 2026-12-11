@@ -584,6 +584,8 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         BranchCondition::ElementsKind(_) => plain.with_temps(1),
         // The array's prototypes.
         BranchCondition::HoleFillableArray => plain.with_temps(1),
+        // The tag of an operand, with a bit set.
+        BranchCondition::IdentityComparable => plain.with_temps(1),
         // The object's prototypes.
         BranchCondition::PlainArrayPrototypeChain => plain.with_temps(1),
         // The object's shape.

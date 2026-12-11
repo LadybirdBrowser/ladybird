@@ -400,6 +400,8 @@ pub mod arith_feedback {
     /// does not include there.
     pub const BOOLEAN: u8 = 1 << 7;
     pub const NON_NUMERIC: u8 = STRING | BIG_INT | OTHER | OBJECT_PAIR | BOOLEAN;
+    /// Operands that strict equality compares by their bits.
+    pub const IDENTITY_COMPARABLE: u8 = OTHER | OBJECT_PAIR | BOOLEAN;
 }
 
 /// `value_feedback` bits: the types of the values an instruction produced.

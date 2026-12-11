@@ -269,6 +269,14 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
     if condition == BranchCondition::Int32OrBoolean && matches!(graph.node(input).op, Op::BoxInt32 | Op::BoxBool) {
         return Some(true);
     }
+    if condition == BranchCondition::IdentityComparable {
+        let comparable = |node: NodeId| graph.constant_value(node).map(value::is_identity_comparable);
+        return match (comparable(input), other.and_then(comparable)) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), Some(false)) => Some(false),
+            _ => None,
+        };
+    }
     let bits = graph.constant_value(input)?;
     let tag = value::tag(bits);
     match condition {
@@ -287,6 +295,7 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         BranchCondition::Int32OrBoolean => Some(tag == value::INT32_TAG || tag == value::BOOLEAN_TAG),
         BranchCondition::Double => Some(value::is_double(bits)),
         BranchCondition::String => Some(tag == value::STRING_TAG),
+        BranchCondition::IdentityComparable => unreachable!("either input decides it above"),
         // NB: Constant strings are made as such, but strings may become
         //     resolved when the code runs.
         BranchCondition::Bool
