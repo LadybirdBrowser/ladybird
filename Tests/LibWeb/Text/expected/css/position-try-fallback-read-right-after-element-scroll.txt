@@ -1,0 +1,5 @@
+initial: below offsetTop=1050
+sync offsetTop=800
+sync rect: above
+back sync rect: below
+frame after: below

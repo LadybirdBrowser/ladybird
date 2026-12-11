@@ -2582,7 +2582,6 @@ impl LayoutNodeArena {
         };
         if previous_offset.unwrap_or_default() != offset {
             self.note_scroll_offsets_moved();
-            self.mark_boxes_with_position_options_for_layout();
         }
         let bound_row = self.bound_row(element);
         let mut cursor = (!bound_row.is_invalid()).then_some(bound_row);
@@ -2616,7 +2615,6 @@ impl LayoutNodeArena {
         };
         if previous_offset != offset {
             self.note_scroll_offsets_moved();
-            self.mark_boxes_with_position_options_for_layout();
         }
         let bound_row = self.bound_pseudo_element_row(generator, generated_for);
         if !bound_row.is_invalid() {
@@ -2628,7 +2626,6 @@ impl LayoutNodeArena {
     pub(crate) fn set_viewport_scroll_offset(&mut self, offset: CssPixelPoint) {
         if std::mem::replace(&mut self.viewport_scroll_offset, offset) != offset {
             self.note_scroll_offsets_moved();
-            self.mark_boxes_with_position_options_for_layout();
         }
     }
 

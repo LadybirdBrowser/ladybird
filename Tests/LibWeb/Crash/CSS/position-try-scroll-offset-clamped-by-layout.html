@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    #anchor {
+        anchor-name: --anchor;
+        width: 50px;
+        height: 50px;
+    }
+    #positioned {
+        position: absolute;
+        position-anchor: --anchor;
+        top: anchor(bottom);
+        left: anchor(left);
+        position-try-fallbacks: flip-block;
+        width: 50px;
+        height: 50px;
+    }
+    #spacer {
+        height: 5000px;
+    }
+</style>
+<div id="anchor"></div>
+<div id="positioned"></div>
+<div id="spacer"></div>
+<script>
+    window.scrollTo(0, 4000);
+    document.body.offsetWidth;
+    spacer.style.height = "100px";
+    internals.mouseMove(10, 10);
+</script>
