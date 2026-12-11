@@ -54,12 +54,13 @@
     const messages = new MapConstructor(ObjectEntries(bootstrap.messages));
 
     // Values cross to the Hub as JSON. A value that JSON cannot carry faithfully, such as a function, makes the
-    // whole request fail, rather than arriving as something else.
+    // whole request fail, rather than arriving as something else. As in JSON, a property that is undefined is left
+    // out, and an undefined item of an array becomes null.
     function serialize(value) {
         const json = JSONStringify(value, (key, item) => {
             const type = typeof item;
             if (type === "function" || type === "symbol") throw new TypeErrorConstructor(`A ${type} cannot be sent`);
-            return item === undefined ? null : item;
+            return item;
         });
         return json === undefined ? "null" : json;
     }
@@ -290,6 +291,15 @@
         return [args.length === 0 || args[0] === undefined ? null : args[0]];
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/get
+    // NB: The keys of an object of defaults go to the Hub apart from the defaults, as JSON leaves out a default that
+    //     is undefined, but its key still names an item to get.
+    function normalizeStorageGetArguments(args) {
+        const keys = normalizeStorageKeysArguments(args)[0];
+        if (keys === null || typeof keys !== "object" || ArrayIsArray(keys)) return [keys];
+        return [ObjectKeys(keys), keys];
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/set
     // NB: An item whose value is undefined is left out, as JSON leaves it out of an object.
     function normalizeStorageSetArguments(args) {
@@ -311,7 +321,7 @@
             const areaName = storageAreaNames[i];
             const namespaceName = `storage.${areaName}`;
             const area = {
-                get: asyncFunction(namespaceName, "get", takesCallbacks, normalizeStorageKeysArguments),
+                get: asyncFunction(namespaceName, "get", takesCallbacks, normalizeStorageGetArguments),
                 getBytesInUse: asyncFunction(
                     namespaceName,
                     "getBytesInUse",

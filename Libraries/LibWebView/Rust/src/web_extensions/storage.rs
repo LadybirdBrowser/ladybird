@@ -389,24 +389,22 @@ impl Area {
         };
         match function {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/get
+            // NB: The keys come apart from their defaults, as a key may name an item to get but have no default.
             "get" => {
-                let keys = argument(1)?;
+                let (keys, defaults) = match arguments {
+                    [keys] => (keys, None),
+                    [keys, Value::Object(defaults)] => (keys, Some(defaults)),
+                    [_, _] => return Err("The defaults are not an object".to_owned()),
+                    _ => return Err("Wrong number of arguments".to_owned()),
+                };
                 let items = self.items()?;
                 let mut result = Map::new();
-                if let Value::Object(defaults) = keys {
-                    for (key, default) in defaults {
-                        let value = match items.values.get(key) {
-                            Some(value_json) => serde_json::from_str(value_json).map_err(|error| error.to_string())?,
-                            None => default.clone(),
-                        };
-                        result.insert(key.clone(), value);
-                    }
-                } else {
-                    for key in keys_of(keys, items)? {
-                        if let Some(value_json) = items.values.get(key) {
-                            let value = serde_json::from_str(value_json).map_err(|error| error.to_string())?;
-                            result.insert(key.to_owned(), value);
-                        }
+                for key in keys_of(keys, items)? {
+                    if let Some(value_json) = items.values.get(key) {
+                        let value = serde_json::from_str(value_json).map_err(|error| error.to_string())?;
+                        result.insert(key.to_owned(), value);
+                    } else if let Some(default) = defaults.and_then(|defaults| defaults.get(key)) {
+                        result.insert(key.to_owned(), default.clone());
                     }
                 }
                 Ok(Outcome::Result(Value::Object(result).to_string()))
@@ -599,7 +597,11 @@ mod tests {
         assert_eq!(get(&mut storage, local, "null"), r#"{"a":1,"b":{"c":[true]}}"#);
         assert_eq!(get(&mut storage, local, r#""a""#), r#"{"a":1}"#);
         assert_eq!(get(&mut storage, local, r#"["b","x"]"#), r#"{"b":{"c":[true]}}"#);
-        assert_eq!(get(&mut storage, local, r#"{"a":5,"x":6}"#), r#"{"a":1,"x":6}"#);
+        assert_eq!(
+            get(&mut storage, local, r#"["a","x"],{"a":5,"x":6}"#),
+            r#"{"a":1,"x":6}"#
+        );
+        assert_eq!(get(&mut storage, local, r#"["a","x"],{}"#), r#"{"a":1}"#);
         assert_eq!(
             call(&mut storage, local, "getBytesInUse", r#"[["a","a"]]"#),
             Ok(Outcome::Result("4".to_owned()))
@@ -629,6 +631,9 @@ mod tests {
             ("set", "[]"),
             ("get", "[1]"),
             ("get", "[[1]]"),
+            ("get", r#"[{"a":1}]"#),
+            ("get", r#"[["a"],1]"#),
+            ("get", r#"[["a"],{},null]"#),
             ("remove", "[null]"),
             ("clear", "[null]"),
             ("nothing", "[]"),
