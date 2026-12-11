@@ -35,6 +35,7 @@ struct Build {
     {
         switch (feature) {
         case Feature::GpuPainting:
+        case Feature::WgpuPainting:
             return true;
         case Feature::YCbCrImport:
             return shares_vulkan_images;

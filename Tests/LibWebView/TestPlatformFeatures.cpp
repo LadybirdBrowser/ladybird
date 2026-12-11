@@ -315,6 +315,12 @@ TEST_CASE(each_process_is_given_only_its_own_features)
         "vaapi_video,vaapi_video.bundled_ffmpeg,vaapi_video.bundled_ffmpeg.vp9,vaapi_video.bundled_ffmpeg.av1,vaapi_video.system_ffmpeg,vaapi_video.system_ffmpeg.h264,vaapi_video.system_ffmpeg.h265,"
         "d3d12_video,d3d12_video.media_foundation,d3d12_video.media_foundation.h264,d3d12_video.media_foundation.h265,d3d12_video.bundled_ffmpeg,d3d12_video.bundled_ffmpeg.vp9,d3d12_video.bundled_ffmpeg.av1"sv);
     EXPECT_EQ(decisions.features_for(FeatureProcess::MediaServer).to_byte_string(), "system_ffmpeg.h265_alpha_layers"sv);
+
+    // A feature that is off by default is given only once it is turned on.
+    EXPECT_EQ(decisions.status_of(Feature::WgpuPainting).state, FeatureStatus::State::OffByDefault);
+    FeatureOverrides overrides;
+    overrides.enabled.set(Feature::WgpuPainting);
+    EXPECT_EQ(evaluate(facts_with_a_separate_dpb(), overrides).features_for(FeatureProcess::Compositor).to_byte_string(), "gpu_painting,ycbcr_import,wgpu_painting,direct3d_video_import"sv);
 }
 
 TEST_CASE(system_ffmpeg_decodes_alpha_layers_only_once_it_takes_the_parameter_sets_of_early_encoders)

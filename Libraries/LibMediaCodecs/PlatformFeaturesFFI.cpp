@@ -41,7 +41,8 @@ static_assert(to_underlying(Feature::D3D12VideoBundledFFmpeg) == 24);
 static_assert(to_underlying(Feature::D3D12VideoBundledFFmpegVP9) == 25);
 static_assert(to_underlying(Feature::D3D12VideoBundledFFmpegAV1) == 26);
 static_assert(to_underlying(Feature::SystemFFmpegH265AlphaLayers) == 27);
-static_assert(PlatformFeatures::all_features.size() == 28);
+static_assert(to_underlying(Feature::WgpuPainting) == 28);
+static_assert(PlatformFeatures::all_features.size() == 29);
 
 bool ladybird_media_process_feature_is_enabled(Feature feature)
 {

@@ -37,6 +37,7 @@ pub enum PlatformFeature {
     D3D12VideoBundledFFmpegVP9 = 25,
     D3D12VideoBundledFFmpegAV1 = 26,
     SystemFFmpegH265AlphaLayers = 27,
+    WgpuPainting = 28,
 }
 
 // Libraries/LibMediaCodecs/PlatformFeaturesFFI.h declares the same functions.

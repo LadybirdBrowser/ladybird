@@ -50,6 +50,7 @@ enum class Feature : u8 {
     D3D12VideoBundledFFmpegVP9,
     D3D12VideoBundledFFmpegAV1,
     SystemFFmpegH265AlphaLayers,
+    WgpuPainting,
 };
 
 constexpr Array all_features {
@@ -81,12 +82,15 @@ constexpr Array all_features {
     Feature::D3D12VideoBundledFFmpegVP9,
     Feature::D3D12VideoBundledFFmpegAV1,
     Feature::SystemFFmpegH265AlphaLayers,
+    Feature::WgpuPainting,
 };
 
 StringView feature_id(Feature);
 Optional<Feature> feature_from_id(StringView);
 FeatureProcess process_of(Feature);
 Optional<Feature> dependency_of(Feature);
+// A feature that is off by default is only enabled when the user turns it on.
+bool is_on_by_default(Feature);
 
 StringView process_name(FeatureProcess);
 
