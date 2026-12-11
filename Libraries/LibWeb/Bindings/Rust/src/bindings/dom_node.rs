@@ -32,7 +32,7 @@ use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::services::web_bindings_take_hook_exception;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::webidl::promise::{SimpleExceptionType, simple_exception_value};
 
 /// A node that a binding runs on, receives or returns, as the start of its cell.
@@ -154,7 +154,7 @@ pub(crate) fn to_dom_node(vm: &Vm, value: Value, class: NodeClassId, name: &str)
 /// The wrapper of the node in the wrapper world of the realm of the call context, which the first call for that world
 /// creates. Only a node without a wrapper in the main world, or one wrapped in another world, takes a call into C++.
 #[inline(always)]
-pub(crate) fn wrap_node(cx: &CallContext, node: DomNode) -> Gc<Object> {
+pub(crate) fn wrap_node(cx: &BrandedCallContext<'_>, node: DomNode) -> Gc<Object> {
     // SAFETY: A node is a live Bindings::Wrappable.
     unsafe { wrap_wrappable(cx, NonNull::from(node.cell()).cast()) }
 }
@@ -168,7 +168,7 @@ pub(crate) fn wrap_node_in_realm(realm: Gc<Realm>, node: &NodeCell) -> Gc<Object
 /// The HTMLCollection rooted at `this` with the filter `filter`, which `this` keeps, and so returns each time, as the
 /// attributes of the HTML elements that return a collection with the [SameObject] extended attribute do.
 #[inline(always)]
-pub(crate) fn kept_collection(this: &DomNode, cx: &CallContext, filter: CollectionFilter) -> CppInterface {
+pub(crate) fn kept_collection(this: &DomNode, cx: &BrandedCallContext<'_>, filter: CollectionFilter) -> CppInterface {
     // SAFETY: The node is live, a collection with the filter is one a node of its interface keeps, and the bindings
     //         run on the main thread.
     let collection = unsafe { dom_bindings::kept_collection(this.cell(), filter) };
@@ -185,7 +185,7 @@ pub(crate) fn kept_collection(this: &DomNode, cx: &CallContext, filter: Collecti
 ///
 /// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
 #[inline(always)]
-pub(crate) unsafe fn wrap_wrappable(cx: &CallContext, wrappable: NonNull<c_void>) -> Gc<Object> {
+pub(crate) unsafe fn wrap_wrappable(cx: &BrandedCallContext<'_>, wrappable: NonNull<c_void>) -> Gc<Object> {
     // SAFETY: Guaranteed by the caller.
     unsafe { wrap_wrappable_in_realm(cx.vm(), cx.realm(), wrappable) }
 }
@@ -198,7 +198,7 @@ pub(crate) unsafe fn wrap_wrappable(cx: &CallContext, wrappable: NonNull<c_void>
 /// `wrappable` must be null or the start of the cell of a live Bindings::GCAllocatedWrappable that implements the
 /// interface that the IDL names where the value is used.
 #[inline(always)]
-pub(crate) unsafe fn wrapped_cpp_object(cx: &CallContext, wrappable: *mut c_void) -> Option<CppInterface> {
+pub(crate) unsafe fn wrapped_cpp_object(cx: &BrandedCallContext<'_>, wrappable: *mut c_void) -> Option<CppInterface> {
     let wrappable = NonNull::new(wrappable)?;
     // SAFETY: Guaranteed by the caller.
     Some(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, wrappable)) })
@@ -207,7 +207,7 @@ pub(crate) unsafe fn wrapped_cpp_object(cx: &CallContext, wrappable: *mut c_void
 /// The current global object's associated Document, in which the constructors of the node interfaces create their
 /// nodes.
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window
-pub(crate) fn current_global_object_associated_document(cx: &CallContext) -> DomNode {
+pub(crate) fn current_global_object_associated_document(cx: &BrandedCallContext<'_>) -> DomNode {
     // NB: The global object is a Window, as the node interfaces are exposed only to Window.
     let document = realm_window_associated_document(cx.realm());
     // SAFETY: LibWeb returns the live associated Document of the Window.

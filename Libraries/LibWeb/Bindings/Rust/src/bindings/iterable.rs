@@ -101,7 +101,7 @@ pub(crate) fn define_pair_iterator_properties(
 /// A newly created default iterator object for the interface, with the object as its target, the kind, and index set
 /// to 0, in the realm of the call context.
 pub(crate) fn create_default_iterator<T: DefaultIteratorClasses>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     wrapper: Gc<Object>,
     kind: IterationKind,
 ) -> Value {
@@ -250,11 +250,8 @@ pub(crate) fn entries<T: DefaultIteratorClasses>(vm: &Vm) -> ThrowCompletionOr<V
 
     // 4. Return a newly created default iterator object for definition, with jsValue as its target, "key+value" as its
     //    kind, and index set to 0.
-    Ok(create_default_iterator::<T>(
-        &CallContext::new(vm, realm),
-        js_value,
-        IterationKind::KeyAndValue,
-    ))
+    Ok(CallContext::new(vm, realm)
+        .with_brand(|cx| create_default_iterator::<T>(cx, js_value, IterationKind::KeyAndValue)))
 }
 
 /// The steps of the "keys" method of the interface prototype object,
@@ -267,11 +264,7 @@ pub(crate) fn keys<T: DefaultIteratorClasses>(vm: &Vm) -> ThrowCompletionOr<Valu
 
     // 4. Return a newly created default iterator object for definition, with jsValue as its target, "key" as its kind,
     //    and index set to 0.
-    Ok(create_default_iterator::<T>(
-        &CallContext::new(vm, realm),
-        js_value,
-        IterationKind::Key,
-    ))
+    Ok(CallContext::new(vm, realm).with_brand(|cx| create_default_iterator::<T>(cx, js_value, IterationKind::Key)))
 }
 
 /// The steps of the "values" method of the interface prototype object,
@@ -284,11 +277,7 @@ pub(crate) fn values<T: DefaultIteratorClasses>(vm: &Vm) -> ThrowCompletionOr<Va
 
     // 4. Return a newly created default iterator object for definition, with jsValue as its target, "value" as its
     //    kind, and index set to 0.
-    Ok(create_default_iterator::<T>(
-        &CallContext::new(vm, realm),
-        js_value,
-        IterationKind::Value,
-    ))
+    Ok(CallContext::new(vm, realm).with_brand(|cx| create_default_iterator::<T>(cx, js_value, IterationKind::Value)))
 }
 
 /// The steps of the "forEach" method of the interface prototype object,

@@ -92,7 +92,7 @@ pub unsafe extern "C" fn web_html_run_video_frame_request_callbacks(
     let vm = Vm::of_this_thread();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let create_metadata_object = |realm: Gc<Realm>| {
-        let metadata_object = with_call_context(vm, realm, |cx| create_dictionary_object(cx));
+        let metadata_object = with_call_context(vm, realm, create_dictionary_object);
         let members = [
             ("presentationTime", Value::from_f64(metadata.presentation_time)),
             ("expectedDisplayTime", Value::from_f64(metadata.expected_display_time)),

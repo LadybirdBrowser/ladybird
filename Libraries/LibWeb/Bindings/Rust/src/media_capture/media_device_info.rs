@@ -76,7 +76,7 @@ impl MediaDeviceInfo {
 
     // https://w3c.github.io/mediacapture-main/#dom-mediadeviceinfo-tojson
     pub(crate) fn to_json<'w>(&self, call_cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
-        let cx = &**call_cx;
+        let cx: &BrandedCallContext<'w> = call_cx;
         let result = create_dictionary_object(cx);
         let members = [
             ("deviceId", cx.with_brand(|cx| self.device_id.clone().to_js(cx))?),

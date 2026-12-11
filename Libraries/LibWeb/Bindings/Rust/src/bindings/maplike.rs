@@ -84,9 +84,13 @@ pub(crate) fn define_maplike_properties(
     define_operation(vm, realm, prototype, "has", has, 1);
 }
 
-/// The call context of the realm that a collection of a wrapper world lives in.
-pub(crate) fn context_of_map<'vm>(cx: &CallContext<'vm>, map: Gc<Map>) -> CallContext<'vm> {
-    CallContext::new(cx.vm(), map.upcast::<Object>().shape().realm())
+/// Runs the steps with a context of the realm that a collection of a wrapper world lives in.
+pub(crate) fn with_context_of_map<R>(
+    cx: &BrandedCallContext<'_>,
+    map: Gc<Map>,
+    steps: impl for<'w> FnOnce(&mut BrandedCallContext<'w>) -> R,
+) -> R {
+    CallContext::new(cx.vm(), map.upcast::<Object>().shape().realm()).with_brand(steps)
 }
 
 // https://webidl.spec.whatwg.org/#js-map-size

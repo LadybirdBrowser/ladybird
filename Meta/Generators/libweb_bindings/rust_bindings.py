@@ -1038,7 +1038,7 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
 
         // 7. Return iterator.
-        Ok(create_default_async_iterator::<Implementation>(&cx, state, AsyncIterationKind::{rust_kind}))
+        Ok(cx.with_brand(|cx| create_default_async_iterator::<Implementation>(cx, state, AsyncIterationKind::{rust_kind})))
     }}
 """
         )
@@ -1394,7 +1394,7 @@ def cpp_getter_call(context: GenerationContext, interface: Interface, attribute:
             "crate::bindings::dom_node::DomNode::from_cell(cell.cast().as_ref()) })"
         )
     else:
-        object = "unsafe { crate::bindings::dom_node::wrapped_cpp_object(&cx, cell) }"
+        object = "cx.with_brand(|cx| unsafe { crate::bindings::dom_node::wrapped_cpp_object(cx, cell) })"
     if not attribute_type.nullable:
         object = f'{object}.expect("the C++ getter returns an object")'
     # NB: The number of the attribute among the [CppGetter] attributes of the interface, which the export switches on.
@@ -1887,7 +1887,7 @@ def write_default_to_json(out: TextIO, context: GenerationContext, interface: In
             # NB: Only the attributes that are exposed in the realm are collected.
             definition = (
                 f"let value = {module}{attribute.getter_function}(vm)?; "
-                f'set_dictionary_member(&cx, result, &PropertyKey::from_utf8("{attribute.attribute.name}"), value)?;'
+                f'set_dictionary_member(cx, result, &PropertyKey::from_utf8("{attribute.attribute.name}"), value)?;'
             )
             values.write(
                 member_exposure_definition(
@@ -1904,12 +1904,13 @@ def write_default_to_json(out: TextIO, context: GenerationContext, interface: In
     fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         this_implementation(vm, "toJSON", SecurityCheckType::Method)?;
         let realm = vm.current_realm().expect("a native function runs in a realm");
-        let cx = CallContext::new(vm, realm);
-        // 4. Let result be OrdinaryObjectCreate(%Object.prototype%).
-        let result = create_dictionary_object(&cx);
-        // 5. For each key → value of map:
-{values.getvalue()}        // 6. Return result.
-        Ok(Value::from_object(result))
+        CallContext::new(vm, realm).with_brand(|cx| {{
+            // 4. Let result be OrdinaryObjectCreate(%Object.prototype%).
+            let result = create_dictionary_object(cx);
+            // 5. For each key → value of map:
+{values.getvalue()}            // 6. Return result.
+            Ok(Value::from_object(result))
+        }})
     }}
 """
     )
@@ -3719,7 +3720,7 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
         if not inheriting:
             return f"""        {rust_module_name(interface)}::INTERFACE_NAME => {{
             // SAFETY: The caller passes the cell of an object of the interface.
-            wrap(&cx, unsafe {{ cell_from_abi::<{rust_interface_path(interface)}>(cell) }})
+            wrap(cx, unsafe {{ cell_from_abi::<{rust_interface_path(interface)}>(cell) }})
         }}
 """
         # NB: C++ names an object of an interface that others inherit from by that interface, whichever of them the
@@ -3727,7 +3728,7 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
         choices = "".join(
             f"""            // SAFETY: The caller passes a live cell.
             if let Some(object) = unsafe {{ cell_if_abi::<{rust_interface_path(candidate)}>(cell) }} {{
-                break 'wrapper wrap(&cx, object);
+                break 'wrapper wrap(cx, object);
             }}
 """
             for candidate in [interface] + inheriting
@@ -3750,10 +3751,9 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
 
     // SAFETY: The caller passes a live realm.
     let (vm, realm) = unsafe {{ realm_argument(realm) }};
-    let cx = CallContext::new(vm, realm);
-    let wrapper = match interface_name {{
+    let wrapper = CallContext::new(vm, realm).with_brand(|cx| match interface_name {{
 {arms}        _ => unreachable!("LibWeb's C++ code names no other interface that is implemented in Rust"),
-    }};
+    }});
     wrapper.as_ptr().cast()
 }}
 """
@@ -3785,8 +3785,8 @@ def write_rust_wrapper_in_realm(out: TextIO, context: GenerationContext) -> None
         """
 /// The wrapper in the wrapper world of the realm of the call of the object that the object wraps, if it is a wrapper of
 /// an interface implemented in Rust.
-pub(crate) fn wrapper_of_rust_interface_object_in_realm(
-    cx: &crate::bindings::CallContext,
+pub(in crate::bindings) fn wrapper_of_rust_interface_object_in_realm(
+    cx: &crate::bindings::world::BrandedCallContext<'_>,
     object: libjs_rust::api::Gc<libjs_rust::api::Object>,
 ) -> Option<libjs_rust::api::Gc<libjs_rust::api::Object>> {
     use crate::bindings::interface::{implementation_of, is_exact_wrapper, wrap};

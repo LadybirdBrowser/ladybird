@@ -272,7 +272,7 @@ impl EnumerationValue {
 
 /// A value of an enumeration converted to a JS value, https://webidl.spec.whatwg.org/#js-enumeration
 #[inline]
-pub(crate) fn enumeration_value_to_js(cx: &CallContext, enumeration_value: EnumerationValue) -> Value {
+pub(crate) fn enumeration_value_to_js(cx: &BrandedCallContext<'_>, enumeration_value: EnumerationValue) -> Value {
     if let Some(raw) = enumeration_value.short_string_raw {
         // NB: A short string is its own fly string, so the VM finds the string it made for it before without building
         //     the string again.
@@ -942,7 +942,7 @@ pub(crate) fn buffer_source_type_of(value: Value) -> Option<BufferSource> {
 }
 
 /// https://webidl.spec.whatwg.org/#arraybufferview-create, for a Uint8Array in the realm of the call context.
-pub(crate) fn create_uint8_array(cx: &CallContext, bytes: &[u8]) -> WebIdlResult<Gc<Object>> {
+pub(crate) fn create_uint8_array(cx: &BrandedCallContext<'_>, bytes: &[u8]) -> WebIdlResult<Gc<Object>> {
     let buffer =
         ArrayBuffer::try_create_written_by(cx.vm(), cx.realm(), bytes.len(), ArrayBufferShared::No, |output| {
             for (byte, value) in output.iter_mut().zip(bytes) {
@@ -1301,7 +1301,7 @@ impl ToJs for WebIdlPromise {
         if promise.shape().realm() == cx.realm() {
             return Ok(Value::from_object(promise));
         }
-        Ok(promise_of_another_realm_to_js(cx, self))
+        Ok(promise_of_another_realm_to_js(cx.call_context(), self))
     }
 }
 
@@ -1557,7 +1557,7 @@ pub(crate) fn to_window_proxy(vm: &Vm, value: Value) -> ThrowCompletionOr<CppInt
 ///
 /// `window_proxy` must be null or a live HTML::WindowProxy.
 pub(crate) unsafe fn window_proxy_in_realm(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     window_proxy: *mut core::ffi::c_void,
 ) -> Option<CppInterface> {
     // SAFETY: Guaranteed by the caller.
@@ -1606,7 +1606,7 @@ pub(crate) fn window_proxy_cell(window_proxy: CppInterface) -> *mut core::ffi::c
 }
 
 /// A WindowProxy converted to a JS value, as the object that scripts of the realm see for it.
-pub(crate) fn window_proxy_to_js(cx: &CallContext, window_proxy: CppInterface) -> Value {
+pub(crate) fn window_proxy_to_js(cx: &BrandedCallContext<'_>, window_proxy: CppInterface) -> Value {
     // SAFETY: The WindowProxy is live.
     let window_proxy = unsafe { window_proxy_in_realm(cx, window_proxy_cell(window_proxy)) };
     Value::from_object(window_proxy.expect("a WindowProxy is not null").wrapper())
@@ -1622,7 +1622,7 @@ impl ToJs for CppInterface {
 /// An IDL sequence converted to a JS value, https://webidl.spec.whatwg.org/#js-sequence, with the conversion of its
 /// elements.
 pub(crate) fn sequence_to_js<T>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     sequence: Vec<T>,
     mut element_to_js: impl FnMut(T) -> ThrowCompletionOr<Value>,
 ) -> ThrowCompletionOr<Value> {
@@ -1649,7 +1649,10 @@ pub(crate) fn sequence_to_js<T>(
 }
 
 /// https://webidl.spec.whatwg.org/#js-frozen-array
-pub(crate) fn frozen_array_to_js(cx: &CallContext, array: ThrowCompletionOr<Value>) -> ThrowCompletionOr<Value> {
+pub(crate) fn frozen_array_to_js(
+    cx: &BrandedCallContext<'_>,
+    array: ThrowCompletionOr<Value>,
+) -> ThrowCompletionOr<Value> {
     // 1. Let array be the result of converting the sequence of type T to a JavaScript value.
     let array = array?;
 
@@ -1665,7 +1668,7 @@ pub(crate) fn frozen_array_to_js(cx: &CallContext, array: ThrowCompletionOr<Valu
 
 /// sequence_to_js() for a sequence of cells, which stay rooted while converting an element allocates.
 pub(crate) fn rooted_sequence_to_js<T: Trace + Clone + 'static>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     sequence: MarkedVec<'_, T>,
     mut element_to_js: impl FnMut(&T) -> ThrowCompletionOr<Value>,
 ) -> ThrowCompletionOr<Value> {
@@ -1680,7 +1683,7 @@ pub(crate) fn rooted_sequence_to_js<T: Trace + Clone + 'static>(
 
 /// The elements of a sequence of a dictionary in a MarkedVec, which keeps them alive while the dictionary is converted.
 pub(crate) fn mark_sequence<'vm, T: Trace + Clone + 'static>(
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     sequence: &[T],
 ) -> MarkedVec<'vm, T> {
     let marked = MarkedVec::with_capacity(cx.vm(), sequence.len());
@@ -1691,7 +1694,7 @@ pub(crate) fn mark_sequence<'vm, T: Trace + Clone + 'static>(
 /// An IDL record converted to a JS value, https://webidl.spec.whatwg.org/#js-record, with the conversion of its
 /// values. The entries of the record are in the order of the Vec.
 pub(crate) fn record_to_js<K: Into<Utf16String>, V>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     record: Vec<(K, V)>,
     mut value_to_js: impl FnMut(V) -> ThrowCompletionOr<Value>,
 ) -> ThrowCompletionOr<Value> {

@@ -15,7 +15,9 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::conversions::{ToJs, to_dom_string};
-use crate::bindings::interface::{SecurityCheckType, Wrappable, allocate, this_implementation, wrap};
+use crate::bindings::interface::{
+    Interface, SecurityCheckType, Wrappable, allocate, implementation_of, this_object, wrap,
+};
 use crate::bindings::maplike::Maplike;
 use crate::bindings::promise::{promise_from_abi, promise_realm, resolve_promise};
 use crate::bindings::world::BrandedCallContext;
@@ -50,7 +52,8 @@ impl Maplike for RTCStatsReport {
     // https://webidl.spec.whatwg.org/#js-map-has
     fn has(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value, implementation-checked against A with identifier "has" and type "method".
-        let (_, implementation, _cx) = this_implementation::<Self>(vm, "has", SecurityCheckType::Method)?;
+        let (wrapper, _) = this_object(vm, Self::wrapper_class(), Self::NAME, "has", SecurityCheckType::Method)?;
+        let implementation = implementation_of::<Self>(wrapper);
 
         // 2. Let map be the map entries of the IDL value that represents a reference to O.
         let map = &implementation.entries;

@@ -18,7 +18,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
-use crate::bindings::setlike::context_of_set;
+use crate::bindings::setlike::with_context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries, WritableSetlike};
 use crate::bindings::world::BrandedCallContext;
 
@@ -198,10 +198,7 @@ impl WritableSetlike for Highlight {
             return;
         }
         self.set_entries.for_each_live(cx.vm(), |set| {
-            set.set_add(
-                cx.vm(),
-                context_of_set(cx, set).with_brand(|cx| range_wrapper(cx, &range)),
-            );
+            set.set_add(cx.vm(), with_context_of_set(cx, set, |cx| range_wrapper(cx, &range)));
         });
         self.invalidate_registries(cx.vm());
     }
@@ -215,10 +212,7 @@ impl WritableSetlike for Highlight {
             .borrow_mut(cx.vm())
             .retain(|existing| existing.as_ptr() != range.as_ptr());
         self.set_entries.for_each_live(cx.vm(), |set| {
-            set.set_remove(
-                cx.vm(),
-                context_of_set(cx, set).with_brand(|cx| range_wrapper(cx, &range)),
-            );
+            set.set_remove(cx.vm(), with_context_of_set(cx, set, |cx| range_wrapper(cx, &range)));
         });
         self.invalidate_registries(cx.vm());
         true

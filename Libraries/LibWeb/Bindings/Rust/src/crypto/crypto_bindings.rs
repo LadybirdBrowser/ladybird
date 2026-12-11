@@ -112,7 +112,7 @@ pub(crate) fn encapsulated_bits(
     realm: Gc<Realm>,
     encapsulated_bits: &EncapsulatedBitsData,
 ) -> ThrowCompletionOr<Value> {
-    let object = with_call_context(vm, realm, |cx| create_dictionary_object(cx));
+    let object = with_call_context(vm, realm, create_dictionary_object);
 
     object.create_data_property(
         vm,

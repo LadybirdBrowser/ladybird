@@ -19,7 +19,8 @@ use core::mem::ManuallyDrop;
 
 use libjs_rust::api::{GcRefCell, PropertyKey, Root, ThrowCompletionOr, Value, Vm};
 
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::WebIdlResult;
+use crate::bindings::world::BrandedCallContext;
 
 thread_local! {
     // NB: The root lives as long as the VM of the thread, which keeps its roots until it goes away.
@@ -84,7 +85,7 @@ pub extern "C" fn web_bindings_pending_exception_message() -> usize {
 
 /// Whether the steps that a Rust export runs for C++ completed normally. Otherwise, what they threw, thrown in the realm
 /// of the call, becomes the pending exception.
-pub(crate) fn completed_normally<T>(cx: &CallContext, result: WebIdlResult<T>) -> bool {
+pub(crate) fn completed_normally<T>(cx: &BrandedCallContext<'_>, result: WebIdlResult<T>) -> bool {
     match result {
         Ok(_) => true,
         Err(exception) => {

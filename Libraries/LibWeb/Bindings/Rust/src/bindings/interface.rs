@@ -43,6 +43,7 @@ use crate::bindings::realm_data::{world_data, wrapper_world_of};
 use crate::bindings::services::{
     web_bindings_settings_object_exposes_experimental_member, web_bindings_with_temporary_execution_context,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world_realms::{realm_of_world_for_window, window_of_realm};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::environments::run_in_realm_of_world;
@@ -401,7 +402,7 @@ pub(crate) fn to_interface<T: Interface>(vm: &Vm, value: Value) -> ThrowCompleti
 }
 
 /// The `this` value of an operation of a setlike or maplike, its implementation, and the context of its realm.
-pub(crate) fn this_implementation<'vm, T: Interface>(
+pub(in crate::bindings) fn this_implementation<'vm, T: Interface>(
     vm: &'vm Vm,
     identifier: &str,
     check_type: SecurityCheckType,
@@ -412,7 +413,7 @@ pub(crate) fn this_implementation<'vm, T: Interface>(
 
 /// The wrapper of the object in the wrapper world of the realm of the call context, which the first call for that
 /// world creates, as wrap_wrappable_in_realm() does for a C++ implementation object.
-pub(crate) fn wrap<T: Interface>(cx: &CallContext, object: Ref<T>) -> Gc<Object> {
+pub(crate) fn wrap<T: Interface>(cx: &BrandedCallContext<'_>, object: Ref<T>) -> Gc<Object> {
     let vm = cx.vm();
     let realm = cx.realm();
     let main_world_wrapper = object.main_world_wrapper.get();
@@ -1209,7 +1210,7 @@ fn ascii_string(vm: &Vm, string: &str) -> Value {
 }
 
 /// A new object for a dictionary value, https://webidl.spec.whatwg.org/#js-dictionary
-pub(crate) fn create_dictionary_object(cx: &CallContext) -> Gc<Object> {
+pub(crate) fn create_dictionary_object(cx: &BrandedCallContext<'_>) -> Gc<Object> {
     // 1. Let O be OrdinaryObjectCreate(%Object.prototype%).
     let object_prototype = cx.realm().intrinsics().object_prototype(cx.vm());
     Object::create(cx.vm(), cx.realm(), Some(object_prototype))
@@ -1217,7 +1218,7 @@ pub(crate) fn create_dictionary_object(cx: &CallContext) -> Gc<Object> {
 
 /// Stores a member of a dictionary value in its object, step 3.2.3 of https://webidl.spec.whatwg.org/#js-dictionary
 pub(crate) fn set_dictionary_member(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     object: Gc<Object>,
     key: &PropertyKey,
     value: Value,
