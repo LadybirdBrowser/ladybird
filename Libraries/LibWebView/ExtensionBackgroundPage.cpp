@@ -34,6 +34,12 @@ private:
         : HeadlessWebView(move(theme), { 800, 600 })
     {
         m_is_extension_background_page = true;
+
+        // NB: Nobody sees the page, or answers its dialogs, so they close at once.
+        on_request_alert = [this](auto const&) { alert_closed(); };
+        on_request_confirm = [this](auto const&) { confirm_closed(false); };
+        on_request_prompt = [this](auto const&, auto const&) { prompt_closed({}); };
+        on_request_before_unload = [](auto const&, auto on_complete) { on_complete(true); };
     }
 };
 

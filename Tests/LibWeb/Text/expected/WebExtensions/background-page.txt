@@ -5,3 +5,4 @@ fetch: not web-accessible
 indexedDB: stored
 visibilityState: hidden
 windowOpen: null
+dialogs: undefined, false, null
