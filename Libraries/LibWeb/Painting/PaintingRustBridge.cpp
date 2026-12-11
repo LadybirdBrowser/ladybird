@@ -225,23 +225,14 @@ void rust_update_visual_viewport_transform(Layout::BegunRead const& read, DOM::D
     Layout::RustFFI::render_state_update_visual_viewport_transform(document.layout_node_arena().host(), &read, visual_context_tree_inputs(document));
 }
 
-// Describes the row in the slot as its layout node describes itself, for a dump or a trace.
-static void push_debug_description(DOM::Document const& document, Compositing::RustFFI::NodeSlotId slot, void* description_sink)
-{
-    Layout::ForcedReadScope read { document };
-    DOM::RustFFI::rust_layout_row_describe(&document, const_cast<DOM::Document&>(document).layout_node_arena().host(), read, slot, description_sink, Layout::RustFFI::layout_arena_paint_push_bytes);
-}
-
 Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document const& document, DisplayListDumpOptions const& options)
 {
     struct DumpContext {
-        GC::Ref<DOM::Document const> document;
         Utf16String dump;
-    } context { document, {} };
+    } context;
 
     Layout::RustFFI::FfiPaintingDumpCallbacks callbacks {
         .context = &context,
-        .debug_description = [](void* context_pointer, Compositing::RustFFI::NodeSlotId slot, void* description_sink) { push_debug_description(*static_cast<DumpContext*>(context_pointer)->document, slot, description_sink); },
         .append_text = [](void* context_pointer, u8 const* bytes, size_t byte_count) { static_cast<DumpContext*>(context_pointer)->dump = Utf16String::from_utf8_without_validation(StringView { bytes, byte_count }); },
         .describe_font = [](void*, void const* font_pointer, void* description_sink) {
             auto const& font = *static_cast<Gfx::Font const*>(font_pointer);
@@ -263,16 +254,15 @@ Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document
         .raw_node_indices = options.raw_node_indices,
         .jsonl = options.jsonl,
     };
-    Layout::RustFFI::painting_dump(document_host(document), &read, viewport_row_slot(read, document), device_viewport_rect, ffi_options, callbacks);
+    Layout::RustFFI::painting_dump(&document, document_host(document), &read, viewport_row_slot(read, document), device_viewport_rect, ffi_options, callbacks);
     return move(context.dump);
 }
 
 OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const& document, ReadonlySpan<u32> spatial_node_indices, ReadonlySpan<u32> effect_node_indices)
 {
     struct DescribeContext {
-        GC::Ref<DOM::Document const> document;
         Vector<String> owners;
-    } context { document, {} };
+    } context;
     context.owners.resize(spatial_node_indices.size() + effect_node_indices.size());
 
     Layout::ForcedReadScope read_scope { document };
@@ -286,13 +276,12 @@ OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document
 
     Layout::RustFFI::FfiVisualContextNodeOwnerCallbacks callbacks {
         .context = &context,
-        .debug_description = [](void* context_pointer, Compositing::RustFFI::NodeSlotId slot, void* description_sink) { push_debug_description(*static_cast<DescribeContext*>(context_pointer)->document, slot, description_sink); },
         .take_owner = [](void* context_pointer, size_t position, u8 const* bytes, size_t byte_count) {
             auto& context = *static_cast<DescribeContext*>(context_pointer);
             VERIFY(position < context.owners.size());
             context.owners[position] = String::from_utf8_with_replacement_character(StringView { bytes, byte_count }); },
     };
-    auto structural_epoch = Layout::RustFFI::painting_describe_owners_of_visual_context_nodes(document_host(document), &read, viewport_row_slot(read, document),
+    auto structural_epoch = Layout::RustFFI::painting_describe_owners_of_visual_context_nodes(&document, document_host(document), &read, viewport_row_slot(read, document),
         spatial_node_indices.data(), spatial_node_indices.size(), effect_node_indices.data(), effect_node_indices.size(), callbacks);
     return { .structural_epoch = structural_epoch, .owners = move(context.owners) };
 }
@@ -319,16 +308,14 @@ static void append_bytes_to_string_builder(void* context, u8 const* bytes, size_
 void dump_stacking_context_tree(Layout::BegunRead const& read, StringBuilder& builder, DOM::Document const& document)
 {
     struct DumpContext {
-        GC::Ref<DOM::Document const> document;
         StringBuilder& builder;
-    } context { document, builder };
+    } context { builder };
     Layout::RustFFI::FfiStackingContextDumpCallbacks callbacks {
         .context = &context,
-        .debug_description = [](void* context_pointer, Compositing::RustFFI::NodeSlotId slot, void* description_sink) { push_debug_description(*static_cast<DumpContext*>(context_pointer)->document, slot, description_sink); },
         .append_text = [](void* context_pointer, u8 const* bytes, size_t byte_count) { static_cast<DumpContext*>(context_pointer)->builder.append(StringView { bytes, byte_count }); },
     };
     Layout::RustFFI::render_state_dump_stacking_context_tree(
-        document_host(document), &read, viewport_row_slot(read, document), callbacks);
+        &document, document_host(document), &read, viewport_row_slot(read, document), callbacks);
 }
 
 static void push_bytes_to_dump_sink(void* sink, ReadonlyBytes bytes)
@@ -457,12 +444,10 @@ static OverlayLabelFonts overlay_label_fonts(float css_size, double device_pixel
 void take_recording_trace_if_pending(Layout::BegunRead const& read, DOM::Document& document)
 {
     struct TraceContext {
-        GC::Ref<DOM::Document const> document;
         StringBuilder trace;
-    } context { document, {} };
+    } context;
     bool has_pending_trace = Layout::RustFFI::render_state_take_recording_trace(
-        document_host(document), &read, &context,
-        [](void* context_pointer, Compositing::RustFFI::NodeSlotId slot, void* description_sink) { push_debug_description(*static_cast<TraceContext*>(context_pointer)->document, slot, description_sink); },
+        &document, document_host(document), &read, &context,
         [](void* context_pointer, u8 const* bytes, size_t byte_count) { static_cast<TraceContext*>(context_pointer)->trace.append(StringView { bytes, byte_count }); });
     if (has_pending_trace)
         document.paint_state().append_recording_trace(MUST(context.trace.to_string()));

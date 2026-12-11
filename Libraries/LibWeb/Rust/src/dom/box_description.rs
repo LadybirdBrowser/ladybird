@@ -40,6 +40,19 @@ pub(crate) fn dom_node_of_row(
     hooks::node_for_style_node(main_thread, document, style_node.raw())
 }
 
+/// The description of the box of the row `id` of the layout of `document`, whose host is `host`, as debug dumps and
+/// traces name it, read from the rows as of every write the host made, spending `read`. Runs no script.
+pub(crate) fn describe_box(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
+    id: NodeSlotId,
+) -> String {
+    let rows = host.fresh_rows(read);
+    describe_row(main_thread, document, &rows, id)
+}
+
 /// The kind of the box of the row `row`, then the name, id and classes of the DOM node it stands for, or "(anonymous)".
 fn describe_row(main_thread: &mut MainThread<'_>, document: NodeRef, rows: &RowSnapshot, row: NodeSlotId) -> String {
     let mut description = rows
