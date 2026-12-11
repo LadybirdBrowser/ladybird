@@ -80,6 +80,7 @@ pub struct SurfaceDraw {
     pub source_rect: IntRect,
     pub target_rect: IntRect,
     pub filtered: bool,
+    pub opaque: bool,
 }
 
 /// A raster of tile records that a command repeats, or that a pattern paints with. A cacheable raster stays the same

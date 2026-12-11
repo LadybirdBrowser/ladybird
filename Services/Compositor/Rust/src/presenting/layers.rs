@@ -43,12 +43,13 @@ use libcompositing_rust::display_list::layers::{
     VisualContextNodeNamer, WhatWindowServerShowsOfFrame, WhyFrameHoldsLayer, WhyListIsOneLayer,
     WindowServerCompositing, WindowServerPlacementsOfEffects, WindowServerPlacementsOfMedia,
 };
+use libcompositing_rust::display_list::paint_source::CompositeSteps;
 use libcompositing_rust::display_list::placement::{
     RasterSpaceGeometry, RasterSpaceGeometrySnapshot, RasterSpaces, WhatEverySpaceOfTreeShares, raster_scroll_offsets,
 };
 use libcompositing_rust::display_list::reach::Reach;
 use libcompositing_rust::display_list::replay::{
-    CompositeClipsOfRaster, CompositedInto, CompositingInsideEffects, EffectGeometrySharedAmongReplays, ReplaySelection,
+    CompositeClipsOfRaster, CompositedInto, EffectGeometrySharedAmongReplays, PlaneGeometry, ReplaySelection,
 };
 use libcompositing_rust::display_list::storage::ListSpan;
 use libcompositing_rust::display_list::tile_keys::{
@@ -56,7 +57,6 @@ use libcompositing_rust::display_list::tile_keys::{
     SurfaceOfMedia, TileCoverage, TileKeyingOfList, TileKeyingOfRasterSpace,
 };
 use libcompositing_rust::display_list::tiles::{TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS};
-use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::visual_context::{
     EntriesWorkedOutAsRead, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
@@ -2380,7 +2380,10 @@ impl ContextPresenting {
                 (CompositedInto::SurfaceOfFrame, None)
             }
         };
-        composite_inside_effects_of_frame(env, surface, frame, composited_into, |compositing_session| {
+        let mut composite_steps = CompositeSteps::default();
+        {
+            let compositing_session = &mut composite_steps;
+            let plane_geometry = std::cell::OnceCell::new();
             let mut steps = Vec::new();
             visit_compositing_tree(
                 stack,
@@ -2400,7 +2403,26 @@ impl ContextPresenting {
             let mut index = 0;
             while index < steps.len() {
                 if let Some(end) = end_of_steps_of_planes(stack, &steps, index) {
+                    let geometry = plane_geometry.get_or_init(|| {
+                        let state = surface.target_state();
+                        let matrix = affine_to_matrix(AffineTransform {
+                            values: [
+                                state.scale_x,
+                                0.0,
+                                0.0,
+                                state.scale_y,
+                                state.translate_x,
+                                state.translate_y,
+                            ],
+                        });
+                        PlaneGeometry::new(
+                            &frame.frame_inputs.visual_context_tree,
+                            frame.frame_inputs.presented_scroll_state_snapshot.device_offsets(),
+                            matrix,
+                        )
+                    });
                     self.composite_planes_sorted_by_depth(
+                        geometry,
                         compositing_session,
                         stack,
                         &steps[index..end],
@@ -2423,7 +2445,8 @@ impl ContextPresenting {
                 }
                 index += 1;
             }
-        });
+        }
+        composite_inside_effects_of_frame(env, surface, frame, composited_into, &composite_steps);
     }
 
     /// Composites the layers of planes of 3D rendering contexts that `steps` composite, with the effects of the
@@ -2431,7 +2454,8 @@ impl ContextPresenting {
     /// another plane cuts within a clip to that piece.
     fn composite_planes_sorted_by_depth(
         &self,
-        compositing_session: &mut CompositingInsideEffects<'_, '_, FfiRasterPainter>,
+        geometry: &PlaneGeometry<'_>,
+        compositing_session: &mut CompositeSteps,
         stack: &LayerStack,
         steps: &[CompositionStep<&LayerCompositingInFrame>],
         damage_rect: IntRect,
@@ -2463,7 +2487,7 @@ impl ContextPresenting {
                             reach.height / raster_root.raster_scale,
                         )
                     }
-                    (None, SpaceToFrame::Offset(offset)) => compositing_session
+                    (None, SpaceToFrame::Offset(offset)) => geometry
                         .bounds_in_node_of_rect_of_raster_pixels(
                             space.anchor,
                             layer.reach.translated(offset.x, offset.y),
@@ -2474,17 +2498,16 @@ impl ContextPresenting {
                 (space.anchor, enclosing_int_rect(reach_in_plane))
             })
             .collect();
-        let plan = compositing_session.depth_sorted_plan_of_planes(&content_of_planes);
+        let plan = geometry.depth_sorted_plan_of_planes(&content_of_planes);
         let mut entered: Vec<(GroupIndex, usize)> = Vec::new();
         let mut plane_clip_count = 0;
-        let leave_groups_down_to = |session: &mut CompositingInsideEffects<'_, '_, FfiRasterPainter>,
-                                    entered: &mut Vec<(GroupIndex, usize)>,
-                                    count: usize| {
-            while entered.len() > count {
-                entered.pop();
-                session.leave_effect();
-            }
-        };
+        let leave_groups_down_to =
+            |session: &mut CompositeSteps, entered: &mut Vec<(GroupIndex, usize)>, count: usize| {
+                while entered.len() > count {
+                    entered.pop();
+                    session.leave_effect();
+                }
+            };
         let groups_entered_shared_with = |entered: &[(GroupIndex, usize)], groups_around_layer: &[GroupIndex]| {
             entered
                 .iter()
@@ -2545,7 +2568,7 @@ impl ContextPresenting {
     /// Composites what the frame holds of a layer inside the innermost effect `compositing_session` entered.
     fn composite_layer(
         &self,
-        compositing_session: &mut CompositingInsideEffects<'_, '_, FfiRasterPainter>,
+        compositing_session: &mut CompositeSteps,
         stack: &LayerStack,
         compositing: &LayerCompositingInFrame,
         damage_rect: IntRect,
@@ -2586,6 +2609,7 @@ impl ContextPresenting {
             match draw {
                 TileDraw::TileSurface {
                     surface,
+                    every_pixel_is_opaque,
                     rect_in_layer_space,
                     rect_in_surface,
                     ..
@@ -2595,6 +2619,7 @@ impl ContextPresenting {
                     rect_in_layer_space.translated(layer_to_frame_offset.x, layer_to_frame_offset.y),
                     clips_of_layer,
                     layer_to_frame_transform,
+                    every_pixel_is_opaque,
                 ),
                 TileDraw::FillOfJoinedOneColorTiles {
                     rect_in_layer_space,
