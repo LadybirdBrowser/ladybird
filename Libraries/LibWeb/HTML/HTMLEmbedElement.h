@@ -8,14 +8,13 @@
 
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/Layout/ImageProvider.h>
 
 namespace Web::HTML {
 
 class HTMLEmbedElement final
-    : public NavigableContainer
-    , public Layout::ImageProvider {
+    : public NavigableContainer {
     WEB_WRAPPABLE(HTMLEmbedElement, NavigableContainer);
 
 public:
@@ -38,10 +37,8 @@ private:
     virtual CSS::ElementBoxKind box_kind() const override;
     virtual void finalize() override;
 
-    // ^Layout::ImageProvider
-    virtual GC::Ptr<DecodedImageData> decoded_image_data() const override;
-    virtual DOM::Element const* element_showing_image() const override { return this; }
-    virtual bool decoded_image_data_may_be_rendered() const override;
+    GC::Ptr<SharedResourceRequest> image_request() const { return static_cast<SharedResourceRequest*>(const_cast<void*>(m_image_provider_core.resource_request)); }
+    GC::Ptr<DecodedImageData> image_data() const;
 
     void queue_setup_steps();
     bool is_potentially_active();
@@ -50,10 +47,12 @@ private:
     void stop_loading();
     void update_representation();
 
+    // NB: libweb_rust reads the image the element shows from this, see Rust/src/html/image_provider.rs.
+    DOM::RustFFI::ImageProviderCore m_image_provider_core {};
+
     u64 m_setup_generation { 0 };
     bool m_was_rendered { false };
     CSS::SizeWithAspectRatio m_natural_size;
-    GC::Ptr<SharedResourceRequest> m_image_request;
     GC::Ptr<DOM::DocumentObserver> m_document_observer;
     GC::Ptr<Fetch::Infrastructure::FetchController> m_fetch_controller;
     Optional<DOM::DocumentLoadEventDelayer> m_load_event_delayer;

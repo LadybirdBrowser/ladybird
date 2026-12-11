@@ -196,6 +196,7 @@ ffi_entry!(crate::html::button::MainThreadFfiEntry);
 ffi_entry!(crate::html::close_watcher::MainThreadFfiEntry);
 ffi_entry!(crate::html::constraint_validation::MainThreadFfiEntry);
 ffi_entry!(crate::html::focus::MainThreadFfiEntry);
+ffi_entry!(crate::html::image_provider::MainThreadFfiEntry);
 ffi_entry!(crate::selection::caret_navigation::MainThreadFfiEntry);
 ffi_entry!(crate::selection::modifier::MainThreadFfiEntry);
 ffi_entry!(crate::selection::user_selection::MainThreadFfiEntry);

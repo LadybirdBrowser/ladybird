@@ -831,7 +831,6 @@ enum class FfiTextCaretMovement : u8;
 
 namespace Web::Layout {
 
-class ImageProvider;
 class Box;
 class ForcedReadScope;
 class Node;

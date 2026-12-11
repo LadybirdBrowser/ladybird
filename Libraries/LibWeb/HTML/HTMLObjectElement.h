@@ -11,14 +11,13 @@
 #include <LibCore/Forward.h>
 #include <LibGfx/Forward.h>
 #include <LibWeb/CSS/Sizing.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/Layout/ImageProvider.h>
 
 namespace Web::HTML {
 
 class HTMLObjectElement final
-    : public NavigableContainer
-    , public Layout::ImageProvider {
+    : public NavigableContainer {
     WEB_WRAPPABLE(HTMLObjectElement, NavigableContainer)
 
     enum class Representation {
@@ -79,17 +78,14 @@ private:
 
     virtual void finalize() override;
 
-    // ^Layout::ImageProvider
-    virtual GC::Ptr<DecodedImageData> decoded_image_data() const override { return image_data(); }
-    virtual DOM::Element const* element_showing_image() const override { return this; }
-    virtual bool decoded_image_data_may_be_rendered() const override;
-
     GC::Ptr<DecodedImageData> image_data() const;
+    GC::Ptr<SharedResourceRequest> resource_request() const { return static_cast<SharedResourceRequest*>(const_cast<void*>(m_image_provider_core.resource_request)); }
+
+    // NB: libweb_rust reads the image the element shows from this, see Rust/src/html/image_provider.rs.
+    DOM::RustFFI::ImageProviderCore m_image_provider_core {};
 
     Representation m_representation { Representation::Unknown };
     CSS::SizeWithAspectRatio m_natural_size_of_content_document;
-
-    GC::Ptr<SharedResourceRequest> m_resource_request;
 
     GC::Ptr<DOM::DocumentObserver> m_document_observer;
 

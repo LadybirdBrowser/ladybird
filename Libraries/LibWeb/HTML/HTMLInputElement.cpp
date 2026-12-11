@@ -98,6 +98,10 @@ static Utf16String sanitize_value(HTMLInputElement const& input, Utf16String val
 HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
+    // NB: libweb_rust reads the image an image button shows at the start of its type specific state, see
+    //     Rust/src/html/image_provider.rs.
+    static_assert(offsetof(HTMLInputElement, m_type_specific_state) == DOM::RustFFI::HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET);
+    static_assert(offsetof(TypeSpecificState, image_provider_core) == 0);
     // NB: The element keeps its type attribute state in its core, which libweb_rust reads, see
     //     Rust/src/dom/element_core.rs.
     static_assert(to_underlying(TypeAttributeState::Hidden) == DOM::RustFFI::INPUT_TYPE_STATE_HIDDEN);
@@ -162,9 +166,8 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(state->slider_thumb_container);
         visitor.visit(state->slider_thumb);
         visitor.visit(state->slider_ticks_element);
-        state->image_button_image_provider.visit_edges(visitor);
         visitor.visit(state->image_button_alt_text_node);
-        visitor.visit(state->resource_request);
+        visitor.visit(state->resource_request());
         visitor.visit(state->color_well_element);
         visitor.visit(state->file_button);
         visitor.visit(state->file_label);
@@ -181,7 +184,7 @@ void HTMLInputElement::finalize()
 {
     Base::finalize();
     if (auto* state = m_type_specific_state.ptr())
-        state->image_button_image_provider.unregister_with_decoded_image_data_if_needed();
+        web_rust_image_client_unregister(this, &state->image_provider_core.registered_image_data);
 }
 
 HTMLInputElement::TextInputParts& HTMLInputElement::ensure_text_input_parts()
@@ -194,13 +197,8 @@ HTMLInputElement::TextInputParts& HTMLInputElement::ensure_text_input_parts()
 HTMLInputElement::TypeSpecificState& HTMLInputElement::ensure_type_specific_state()
 {
     if (!m_type_specific_state)
-        m_type_specific_state = make<TypeSpecificState>(*this);
+        m_type_specific_state = make<TypeSpecificState>();
     return *m_type_specific_state;
-}
-
-Layout::ImageProvider const& HTMLInputElement::image_button_image_provider() const
-{
-    return const_cast<HTMLInputElement&>(*this).ensure_type_specific_state().image_button_image_provider;
 }
 
 void HTMLInputElement::adopted_from(DOM::Document& old_document)
@@ -1656,9 +1654,9 @@ void HTMLInputElement::input_type_changed(TypeAttributeState new_state)
         state->search_clear_button = nullptr;
         // NB: Only an image button shows the image it fetched, so only one hears of changes to the image.
         if (new_state == TypeAttributeState::ImageButton)
-            state->image_button_image_provider.register_with_decoded_image_data_if_needed();
+            web_rust_image_client_register(this, &state->image_provider_core.registered_image_data, image_data().ptr());
         else
-            state->image_button_image_provider.unregister_with_decoded_image_data_if_needed();
+            web_rust_image_client_unregister(this, &state->image_provider_core.registered_image_data);
     }
     // NB: Which box the element gets depends on its state.
     set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementTypeAttribute);
@@ -1774,12 +1772,12 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
     //     the networking task source once the resource has been fetched (defined below) has been run.
     state.load_event_delayer.emplace(document());
 
-    state.image_button_image_provider.unregister_with_decoded_image_data_if_needed();
-    state.resource_request = SharedResourceRequest::get_or_create(document(), *request);
+    web_rust_image_client_unregister(this, &state.image_provider_core.registered_image_data);
+    state.image_provider_core.resource_request = SharedResourceRequest::get_or_create(document(), *request).ptr();
     CSS::record_element_replaced_content_input(*this);
-    state.resource_request->add_callbacks(
+    state.resource_request()->add_callbacks(
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-            self.m_type_specific_state->image_button_image_provider.register_with_decoded_image_data_if_needed();
+            web_rust_image_client_register(&self, &self.m_type_specific_state->image_provider_core.registered_image_data, self.image_data().ptr());
             CSS::record_element_replaced_content_input(self);
             // 1. If the download was successful and the image is available, queue an element task on the user interaction
             //    task source given the input element to fire an event named load at the input element.
@@ -1813,8 +1811,8 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
             self.m_type_specific_state->load_event_delayer.clear();
         }));
 
-    if (state.resource_request->needs_fetching()) {
-        state.resource_request->fetch_resource(request);
+    if (state.resource_request()->needs_fetching()) {
+        state.resource_request()->fetch_resource(request);
     }
     update_image_button_alt_text_shadow_tree();
 
@@ -2086,8 +2084,8 @@ EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
 
 GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
 {
-    if (auto const* state = m_type_specific_state.ptr(); state && state->resource_request)
-        return state->resource_request->image_data();
+    if (auto const* state = m_type_specific_state.ptr(); state && state->resource_request())
+        return state->resource_request()->image_data();
     return nullptr;
 }
 
@@ -2095,7 +2093,10 @@ bool HTMLInputElement::is_image_pending() const
 {
     // NB: A freshly created request that has not started fetching yet counts as pending too.
     auto const* state = m_type_specific_state.ptr();
-    return state && state->resource_request && (state->resource_request->needs_fetching() || state->resource_request->is_fetching());
+    if (!state)
+        return false;
+    auto request = state->resource_request();
+    return request && (request->needs_fetching() || request->is_fetching());
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

@@ -11,12 +11,16 @@
 #include <LibGC/WeakInlines.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
+#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
+#include <LibWeb/HTML/HTMLEmbedElement.h>
+#include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
+#include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 
@@ -31,8 +35,6 @@ struct AnimatedImageCompositorHost {
 
 extern "C" {
 void web_rust_decoded_image_data_set_is_cors_cross_origin(DecodedImageData*, bool);
-void web_rust_decoded_image_data_register_client(DecodedImageData*, DecodedImageData::Client*);
-void web_rust_decoded_image_data_unregister_client(DecodedImageData*, DecodedImageData::Client*);
 void web_rust_decoded_image_data_restart_animation(DecodedImageData*);
 void web_rust_decoded_image_data_document_state_changed(DecodedImageData*, DOM::RustFFI::DocumentStateChange);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_default_frame(DecodedImageData const*);
@@ -53,24 +55,54 @@ void web_html_animated_image_stop(AnimatedImageCompositorHost const&, u64 frame_
 void web_html_animated_image_destroy(AnimatedImageCompositorHost*, u64 frame_id, i64 session_id, u64 image_decoder_client_generation);
 }
 
-void DecodedImageData::Client::register_with_decoded_image_data_if_needed()
+Optional<ShownImage> shown_image_of(DOM::Element const& element)
 {
-    auto const& image_data = decoded_image_data();
-
-    if (!image_data)
-        return;
-
-    m_registered_image_data = image_data;
-    web_rust_decoded_image_data_register_client(image_data.ptr(), this);
+    float density = 0;
+    auto* data = static_cast<DecodedImageData*>(DOM::RustFFI::rust_html_element_shown_image_data(&element, &density));
+    if (density == 0)
+        return {};
+    if (!data)
+        return ShownImage {};
+    auto natural_size = data->natural_size();
+    if (density != 1) {
+        // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
+        // NB: Nothing sets the preferred density-corrected dimensions of the current request, which stay null.
+        auto density_correct = [&](Optional<CSSPixels>& dimension) {
+            if (dimension.has_value())
+                dimension = CSSPixels::nearest_value_for(dimension->to_double() / density);
+        };
+        density_correct(natural_size.width);
+        density_correct(natural_size.height);
+    }
+    return ShownImage { data, natural_size };
 }
 
-// Clients unregister from their finalizers and destructors, when what leads to their current image data may already
-// have been collected. So unregister from the image data we registered with, if it is still alive.
-void DecodedImageData::Client::unregister_with_decoded_image_data_if_needed()
+// The size to draw an image at that its caller does not size: its natural size, or nothing where it has none.
+static Gfx::IntSize natural_frame_size(CSS::SizeWithAspectRatio const& natural_size)
 {
-    if (auto image_data = m_registered_image_data.ptr())
-        web_rust_decoded_image_data_unregister_client(image_data.ptr(), this);
-    m_registered_image_data = nullptr;
+    if (!natural_size.width.has_value() || !natural_size.height.has_value())
+        return {};
+    return CSSPixelSize { *natural_size.width, *natural_size.height }.to_type<int>();
+}
+
+Optional<Gfx::DecodedImageFrame> ShownImage::current_frame(Optional<Gfx::IntSize> size) const
+{
+    if (!data)
+        return {};
+    return data->current_frame(size.value_or(natural_frame_size(natural_size)));
+}
+
+Optional<Gfx::DecodedImageFrame> ShownImage::default_frame(Optional<Gfx::IntSize> size) const
+{
+    if (!data)
+        return {};
+    return data->default_frame(size.value_or(natural_frame_size(natural_size)));
+}
+
+GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const& element)
+{
+    float density = 0;
+    return static_cast<DecodedImageData*>(DOM::RustFFI::rust_html_element_shown_image_data(&element, &density));
 }
 
 void DecodedImageData::set_is_cors_cross_origin(bool value)
@@ -358,10 +390,15 @@ void web_html_decoded_image_data_notify_clients(void* const* slots, size_t count
         auto* slot = slots[i];
         if (!slot)
             continue;
-        if (is_css_image_resource_slot(slot))
+        if (is_css_image_resource_slot(slot)) {
             HTML::web_rust_css_image_resources_image_data_did_update(slot);
-        else
-            static_cast<DecodedImageData::Client*>(slot)->decoded_image_data_did_update();
+            continue;
+        }
+        // NB: Any other slot names an element that shows the image data in its image box. An SVG image works out its
+        //     natural size again after it redraws itself or changes color scheme.
+        auto& element = *static_cast<DOM::Element*>(slot);
+        CSS::record_element_replaced_content_input(element);
+        Painting::push_replaced_image_paint_facts(element);
     }
 }
 
@@ -372,7 +409,12 @@ bool web_html_decoded_image_data_have_clients_that_may_render(void* const* slots
         if (!slot)
             continue;
         // NB: A CSS image resource has clients that may paint its image.
-        if (is_css_image_resource_slot(slot) || static_cast<DecodedImageData::Client*>(slot)->decoded_image_data_may_be_rendered())
+        if (is_css_image_resource_slot(slot))
+            return true;
+        // NB: An object or embed element whose box is not an image box shows its document or its fallback content
+        //     instead of its image.
+        auto const& element = *static_cast<DOM::Element const*>(slot);
+        if (element.has_layout_box() && (!(is<HTML::HTMLObjectElement>(element) || is<HTML::HTMLEmbedElement>(element)) || CSS::box_kind_for_layout(element) == CSS::ElementBoxKind::Image))
             return true;
     }
     return false;

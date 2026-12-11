@@ -3057,6 +3057,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ];
     dom_config.export.include = vec![
         "NodeCore".to_string(),
+        "ImageProviderCore".to_string(),
         "TreeVersions".to_string(),
         "CharacterDataCore".to_string(),
         "TextCore".to_string(),
@@ -3313,6 +3314,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/options_collection.rs"),
             manifest_dir.join("src/html/popover.rs"),
             manifest_dir.join("src/html/image.rs"),
+            manifest_dir.join("src/html/image_provider.rs"),
             manifest_dir.join("src/html/link.rs"),
             manifest_dir.join("src/html/radio_button_group.rs"),
             manifest_dir.join("src/html/select.rs"),

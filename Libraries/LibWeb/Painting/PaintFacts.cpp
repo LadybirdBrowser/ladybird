@@ -17,7 +17,6 @@
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/Layout/Box.h>
-#include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
@@ -217,19 +216,28 @@ static void push_layer_image_paint_facts_onto(Layout::NodeWithStyle const& layou
     Layout::RustFFI::render_state_set_layer_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), entries.data(), entries.size());
 }
 
-// Hands `queue` the facts of the image `image_provider` provides, which live as long as the call.
+// Hands `queue` the facts of the image `image` that a box shows, fitted into its rectangle as `preserve_aspect_ratio`
+// says, which live as long as the call.
 template<typename Queue>
-static void with_replaced_image_paint_facts(Layout::ImageProvider const& image_provider, Queue queue)
+static void with_replaced_image_paint_facts(HTML::ShownImage const& image, SVG::PreserveAspectRatio preserve_aspect_ratio, Queue queue)
 {
     Optional<Gfx::DecodedImageFrame> current_frame;
-    auto preserve_aspect_ratio = image_provider.preserve_aspect_ratio();
     Layout::RustFFI::FfiReplacedImagePaintFacts facts {
-        .natural = natural_size_facts(image_provider.natural_size()),
-        .content = image_content_facts(image_provider.decoded_image_data(), current_frame),
+        .natural = natural_size_facts(image.natural_size),
+        .content = image_content_facts(image.data, current_frame),
         .preserve_aspect_ratio_align = static_cast<u8>(to_underlying(preserve_aspect_ratio.align)),
         .preserve_aspect_ratio_meet_or_slice = static_cast<u8>(to_underlying(preserve_aspect_ratio.meet_or_slice)),
     };
     queue(facts);
+}
+
+// How the image `element` shows is fitted into the rectangle it's drawn in, which only an SVG image element lets authors
+// change.
+static SVG::PreserveAspectRatio preserve_aspect_ratio_of(DOM::Element const& element)
+{
+    if (auto const* image = as_if<SVG::SVGImageElement>(element))
+        return image->preserve_aspect_ratio();
+    return {};
 }
 
 static void queue_video_paint_facts(HTML::HTMLVideoElement const& element)
@@ -280,12 +288,17 @@ static bool paints_replaced_image_from_facts(Layout::Node const& layout_node)
 
 static void queue_box_image_paint_facts(Layout::Node const& layout_node)
 {
-    Layout::ImageProvider const* image_provider = layout_node.kind() == Layout::RustFFI::NodeKind::ImageBox
-        ? static_cast<Layout::Box const&>(layout_node).image_provider_if_any()
-        : as_if<SVG::SVGImageElement>(layout_node.dom_node());
-    if (!image_provider)
+    Optional<HTML::ShownImage> image;
+    SVG::PreserveAspectRatio preserve_aspect_ratio;
+    if (layout_node.kind() == Layout::RustFFI::NodeKind::ImageBox) {
+        image = static_cast<Layout::Box const&>(layout_node).shown_image();
+    } else if (auto const* element = as_if<SVG::SVGImageElement>(layout_node.dom_node())) {
+        image = HTML::shown_image_of(*element);
+        preserve_aspect_ratio = element->preserve_aspect_ratio();
+    }
+    if (!image.has_value())
         return;
-    with_replaced_image_paint_facts(*image_provider, [&](auto const& facts) {
+    with_replaced_image_paint_facts(*image, preserve_aspect_ratio, [&](auto const& facts) {
         Layout::RustFFI::render_state_set_replaced_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), facts);
     });
 }
@@ -304,11 +317,13 @@ void push_replaced_image_paint_facts(Layout::Node& layout_node)
     request_document_repaint(layout_node.document(), InvalidateDisplayList::PaintCommands);
 }
 
-void push_replaced_image_paint_facts(DOM::Element const& element, Layout::ImageProvider const& image_provider)
+void push_replaced_image_paint_facts(DOM::Element const& element)
 {
     if (!element.has_layout_box())
         return;
-    with_replaced_image_paint_facts(image_provider, [&](auto const& facts) {
+    auto image = HTML::shown_image_of(element);
+    VERIFY(image.has_value());
+    with_replaced_image_paint_facts(*image, preserve_aspect_ratio_of(element), [&](auto const& facts) {
         queue_element_paint_facts(element, [&](auto* host, u32 style_node) {
             Layout::RustFFI::render_state_set_element_image_paint_facts(host, style_node, facts);
         });

@@ -9,7 +9,6 @@
 #include <AK/Optional.h>
 #include <LibGC/Cell.h>
 #include <LibGC/CellTypeInfo.h>
-#include <LibGC/Weak.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Size.h>
@@ -33,21 +32,6 @@ namespace Web::HTML {
 // call, see Rust/src/html/decoded_image.rs.
 class DecodedImageData final : public GC::ForeignCell {
 public:
-    class Client {
-    public:
-        virtual GC::Ptr<DecodedImageData> decoded_image_data() const = 0;
-        virtual void decoded_image_data_did_update() = 0;
-        // Whether the client may paint the image data, so that its pixels may be needed for the next paint.
-        virtual bool decoded_image_data_may_be_rendered() const { return true; }
-
-    protected:
-        void register_with_decoded_image_data_if_needed();
-        void unregister_with_decoded_image_data_if_needed();
-
-    private:
-        GC::Weak<DecodedImageData> m_registered_image_data;
-    };
-
     using Kind = DOM::RustFFI::DecodedImageKind;
 
     Kind kind() const { return facts().kind; }
@@ -94,6 +78,25 @@ public:
 private:
     DOM::RustFFI::DecodedImageDataFacts const& facts() const { return *reinterpret_cast<DOM::RustFFI::DecodedImageDataFacts const*>(reinterpret_cast<u8 const*>(this) + DOM::RustFFI::DECODED_IMAGE_DATA_FACTS_OFFSET); }
 };
+
+// The image data an element shows in its image box, or none, and the natural size it shows it at, which the current
+// pixel density of the current request of an img element corrects. None for an element that shows no image there.
+struct ShownImage {
+    // The frame to draw the image with at `size`, or at its natural size, if it has one, without a size.
+    Optional<Gfx::DecodedImageFrame> current_frame(Optional<Gfx::IntSize> size = {}) const;
+    Optional<Gfx::DecodedImageFrame> default_frame(Optional<Gfx::IntSize> size = {}) const;
+
+    GC::Ptr<DecodedImageData> data;
+    CSS::SizeWithAspectRatio natural_size;
+};
+WEB_API Optional<ShownImage> shown_image_of(DOM::Element const&);
+// Only the image data, whose natural size can take a style update of the document of an SVG image to find.
+WEB_API GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const&);
+
+// Registers an element as a client of the image data it shows, which it remembers in `registered`, and unregisters it
+// from what it remembers there. Defined in Bindings/Rust/src/html/decoded_image_data.rs.
+extern "C" void web_rust_image_client_register(DOM::Element const*, size_t* registered, DecodedImageData*);
+extern "C" void web_rust_image_client_unregister(DOM::Element const*, size_t* registered);
 
 // Makes the image data of the first of frame_count frames that the decoder gave. With the encoded data the image was
 // decoded from, the decoded frame may be discarded while it is not in use and decoded again when it is needed. The frame

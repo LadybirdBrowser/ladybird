@@ -36,6 +36,7 @@ namespace Web::HTML {
 HTMLEmbedElement::HTMLEmbedElement(DOM::RustMadePrefix prefix)
     : NavigableContainer(prefix)
 {
+    static_assert(offsetof(HTMLEmbedElement, m_image_provider_core) == DOM::RustFFI::HTML_EMBED_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET);
 }
 
 HTMLEmbedElement::~HTMLEmbedElement() = default;
@@ -43,13 +44,13 @@ HTMLEmbedElement::~HTMLEmbedElement() = default;
 void HTMLEmbedElement::finalize()
 {
     Base::finalize();
-    unregister_with_decoded_image_data_if_needed();
+    web_rust_image_client_unregister(this, &m_image_provider_core.registered_image_data);
 }
 
 void HTMLEmbedElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_image_request);
+    visitor.visit(image_request());
     visitor.visit(m_fetch_controller);
     visitor.visit(m_document_observer);
 }
@@ -115,14 +116,14 @@ void HTMLEmbedElement::stop_loading()
         m_fetch_controller->abort(relevant_settings_object(*this));
     m_fetch_controller = nullptr;
     m_load_event_delayer.clear();
-    if (!m_image_request && !m_content_navigable)
+    if (!image_request() && !m_content_navigable)
         return;
 
     // NB: An image that is still being decoded from the response body delays the load event until it ends, so end it.
-    if (m_image_request)
-        m_image_request->response_body_fetch_was_stopped();
-    unregister_with_decoded_image_data_if_needed();
-    m_image_request = nullptr;
+    if (auto request = image_request())
+        request->response_body_fetch_was_stopped();
+    web_rust_image_client_unregister(this, &m_image_provider_core.registered_image_data);
+    m_image_provider_core.resource_request = nullptr;
 
     // 1. Destroy a child navigable given element.
     destroy_the_child_navigable();
@@ -138,20 +139,15 @@ CSS::ElementBoxKind HTMLEmbedElement::box_kind() const
 {
     if (content_navigable())
         return CSS::ElementBoxKind::NavigableContainerViewport;
-    if (m_image_request && m_image_request->image_data())
+    if (image_data())
         return CSS::ElementBoxKind::Image;
     return Base::box_kind();
 }
 
-// NB: An embed whose box is not an image box shows its document instead of its image.
-bool HTMLEmbedElement::decoded_image_data_may_be_rendered() const
+GC::Ptr<DecodedImageData> HTMLEmbedElement::image_data() const
 {
-    return has_layout_box() && box_kind() == CSS::ElementBoxKind::Image;
-}
-
-GC::Ptr<DecodedImageData> HTMLEmbedElement::decoded_image_data() const
-{
-    return m_image_request ? m_image_request->image_data() : nullptr;
+    auto request = image_request();
+    return request ? request->image_data() : nullptr;
 }
 
 void HTMLEmbedElement::set_natural_size_of_content_document(CSS::SizeWithAspectRatio const& size)
@@ -299,7 +295,7 @@ void HTMLEmbedElement::run_setup_steps(u64 generation)
         embed->m_load_event_delayer.clear();
 
         // NB: An image that is being decoded from the response body won't get the rest of it either.
-        if (auto image_request = embed->m_image_request)
+        if (auto image_request = embed->image_request())
             image_request->response_body_fetch_was_stopped();
     }));
 }
@@ -354,12 +350,12 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
         }
         destroy_the_child_navigable();
         m_natural_size = {};
-        unregister_with_decoded_image_data_if_needed();
-        m_image_request = SharedResourceRequest::create_from_image_response_body(document(), *response.url(), *response.body(), !document().origin().is_same_origin(response.url()->origin()), {});
+        web_rust_image_client_unregister(this, &m_image_provider_core.registered_image_data);
+        m_image_provider_core.resource_request = SharedResourceRequest::create_from_image_response_body(document(), *response.url(), *response.body(), !document().origin().is_same_origin(response.url()->origin()), {}).ptr();
         auto complete = GC::create_function(heap(), GC::captures(*this, generation), [](auto& self, auto generation) {
             if (generation != self.m_setup_generation)
                 return;
-            self.register_with_decoded_image_data_if_needed();
+            web_rust_image_client_register(&self, &self.m_image_provider_core.registered_image_data, self.image_data().ptr());
             self.update_representation();
             self.m_load_event_delayer.clear();
             self.m_fetch_controller = nullptr;
@@ -369,7 +365,7 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
             if (generation == self.m_setup_generation)
                 self.stop_loading();
         });
-        m_image_request->add_callbacks(complete, discard, discard);
+        image_request()->add_callbacks(complete, discard, discard);
         update_representation();
         return;
     }
@@ -393,8 +389,8 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
     }
 
     //    Otherwise
-    unregister_with_decoded_image_data_if_needed();
-    m_image_request = nullptr;
+    web_rust_image_client_unregister(this, &m_image_provider_core.registered_image_data);
+    m_image_provider_core.resource_request = nullptr;
     m_natural_size = {};
 
     //        1. If element's content navigable is null, then create a new child navigable for element.

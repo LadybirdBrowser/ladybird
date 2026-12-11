@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 
 namespace Web::Layout {
@@ -17,5 +18,8 @@ namespace Web::Layout {
 // provider whose image is already there, which the update laid the box out without.
 bool attach_owed_style_resources(Layout::BegunRead const&, DOM::Document&, Compositing::RustFFI::NodeSlotId, bool owns_content_replacement_image, RustFFI::FfiStyleImageFacts);
 bool attach_owed_generated_image(Layout::BegunRead const&, DOM::Document&, Compositing::RustFFI::NodeSlotId, u32 element_style_node, RustFFI::FfiPseudoElement, RustFFI::FfiGeneratedImage, RustFFI::FfiStyleImageFacts);
+
+// The image that the provider of the image of generated content, which an image box owns, shows.
+HTML::ShownImage generated_content_shown_image(void const* provider);
 
 }

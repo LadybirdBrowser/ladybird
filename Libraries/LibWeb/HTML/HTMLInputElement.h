@@ -15,9 +15,9 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/FileAPI/FileList.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/FileFilter.h>
@@ -232,7 +232,6 @@ public:
     bool is_allowed_to_be_readonly() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_READONLY_APPLIES); }
 
     // NB: What the image box of an image button shows.
-    Layout::ImageProvider const& image_button_image_provider() const;
 
 private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
@@ -311,38 +310,16 @@ private:
 
     void update_text_input_shadow_tree();
 
-    // OPTIMIZATION: An image button provides the image of its image box through this object, which lives in the type
-    //               specific state, so that no other input pays for a pointer to a table of virtual functions.
-    class ImageButtonImageProvider final : public Layout::ImageProvider {
-    public:
-        explicit ImageButtonImageProvider(HTMLInputElement const& input)
-            : m_input(input)
-        {
-        }
-
-        virtual bool is_image_pending() const override { return m_input->is_image_pending(); }
-        virtual GC::Ptr<HTML::DecodedImageData> decoded_image_data() const override { return m_input->image_data(); }
-
-        using DecodedImageData::Client::register_with_decoded_image_data_if_needed;
-        using DecodedImageData::Client::unregister_with_decoded_image_data_if_needed;
-
-        void visit_edges(GC::Cell::Visitor& visitor) const { visitor.visit(m_input); }
-
-    private:
-        virtual DOM::Element const* element_showing_image() const override { return m_input.ptr(); }
-
-        GC::Ref<HTMLInputElement const> m_input;
-    };
-
     // OPTIMIZATION: The state that only inputs of some types need lives outside the element, which allocates it the
     //               first time it needs it and keeps it until it dies, so that every input is a smaller cell.
     struct TypeSpecificState {
         AK_ALLOC_WITH_KMALLOC;
 
-        explicit TypeSpecificState(HTMLInputElement const& input)
-            : image_button_image_provider(input)
-        {
-        }
+        // The image an image button shows, which libweb_rust reads at the start of the state, see
+        // Rust/src/html/image_provider.rs.
+        DOM::RustFFI::ImageProviderCore image_provider_core {};
+
+        GC::Ptr<SharedResourceRequest> resource_request() const { return static_cast<SharedResourceRequest*>(const_cast<void*>(image_provider_core.resource_request)); }
 
         // The parts of the shadow tree of a range input.
         GC::Ptr<DOM::Element> slider_runnable_track;
@@ -353,9 +330,7 @@ private:
         Vector<double> slider_tick_positions;
 
         // The state of an image button.
-        ImageButtonImageProvider image_button_image_provider;
         GC::Ptr<DOM::Text> image_button_alt_text_node;
-        GC::Ptr<SharedResourceRequest> resource_request;
         Optional<DOM::DocumentLoadEventDelayer> load_event_delayer;
         Utf16String last_src_value;
 
