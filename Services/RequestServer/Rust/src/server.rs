@@ -44,7 +44,9 @@ use crate::ipc_types::{
     request_server_control_client,
 };
 use crate::network_usage::NetworkUsageMonitor;
-use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
+use crate::request::{
+    FetchParameters, Request, RequestRef, TransferLeaseKey, WebRequestHints, build_curl_resolve_list,
+};
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::stats_log::{self, StatsLog};
 use crate::websocket::{CookieContext, WebSocket};
@@ -187,6 +189,11 @@ pub struct Server {
     pub event_loop_watch: Rc<EventLoopWatch>,
 
     next_cookie_request_id: Cell<u64>,
+    web_request_interception_enabled: Cell<bool>,
+    next_web_request_id: Cell<u64>,
+    /// The requests that wait for what the webRequest listeners of extensions decide, by the ID that the UI process
+    /// answers with, as client and request IDs.
+    web_requests_awaiting_decision: RefCell<HashMap<u64, (i32, u64)>>,
     next_response_storage_request_id: Cell<u64>,
 
     pub proxy_configuration: RefCell<ProxyConfiguration>,
@@ -361,6 +368,20 @@ impl Server {
             }
         });
         *self.disk_cache_size_report_timer.borrow_mut() = Some(timer);
+    }
+
+    pub fn web_request_interception_enabled(&self) -> bool {
+        self.web_request_interception_enabled.get()
+    }
+
+    pub fn allocate_web_request_id(&self) -> u64 {
+        self.next_web_request_id.replace(self.next_web_request_id.get() + 1)
+    }
+
+    pub fn wait_for_web_request_decision(&self, web_request_id: u64, client_id: i32, request_id: u64) {
+        self.web_requests_awaiting_decision
+            .borrow_mut()
+            .insert(web_request_id, (client_id, request_id));
     }
 
     pub fn allocate_cookie_request_id(&self) -> u64 {
@@ -698,6 +719,32 @@ impl Server {
                 self.post_to_control(request_server_control_client::messages::RemovedCacheEntries {
                     clear_cache_request_id: message.clear_cache_request_id,
                 });
+            }
+            Message::SetWebRequestInterceptionEnabled(message) => {
+                self.web_request_interception_enabled.set(message.enabled);
+            }
+            Message::DecidedWebRequest(decided) => {
+                let Some((client_id, request_id)) = self
+                    .web_requests_awaiting_decision
+                    .borrow_mut()
+                    .remove(&decided.web_request_id)
+                else {
+                    self.control_did_misbehave("Unexpected webRequest decision");
+                    return;
+                };
+                // NB: The request may have stopped while it waited.
+                let request = self
+                    .clients
+                    .borrow()
+                    .get(&client_id)
+                    .and_then(|client| client.requests.borrow().get(&request_id).cloned());
+                if let Some(request) = request {
+                    request.borrow_mut().notify_web_request_decided(
+                        decided.web_request_id,
+                        decided.cancel,
+                        decided.redirect_url,
+                    );
+                }
             }
             Message::SetDiskCacheSettings(message) => {
                 if let Some(disk_cache) = &self.options.disk_cache {
@@ -1199,6 +1246,10 @@ impl Server {
                 address_selection_hint: request.address_selection_hint,
                 notify_on_cache_miss: request.notify_on_cache_miss,
                 originating_page_id: Some(request.originating_page_id),
+                web_request: (!request.web_request_type.0.is_empty()).then_some(WebRequestHints {
+                    resource_type: request.web_request_type.0,
+                    document_url: request.web_request_document_url,
+                }),
             },
         );
         self.keep_request(client, request_id, fetch);
@@ -1488,6 +1539,9 @@ pub async fn run(control: Transport, options: Options) {
         transfers: RefCell::default(),
         event_loop_watch: Rc::default(),
         next_cookie_request_id: Cell::new(0),
+        web_request_interception_enabled: Cell::new(false),
+        next_web_request_id: Cell::new(0),
+        web_requests_awaiting_decision: RefCell::new(HashMap::new()),
         next_response_storage_request_id: Cell::new(0),
         proxy_configuration: RefCell::default(),
         proxy_resolve_entries: RefCell::default(),

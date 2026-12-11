@@ -75,6 +75,13 @@ public:
     Optional<URL::URL> const& source_url() const { return m_source_url; }
     void set_source_url(URL::URL source_url) { m_source_url = move(source_url); }
 
+    // The type of the request as the webRequest API of extensions names it, or empty for a request that extensions do
+    // not see, and the URL of the document that the request is for, if any.
+    StringView web_request_type() const { return m_web_request_type; }
+    void set_web_request_type(StringView type) { m_web_request_type = type; }
+    Optional<URL::URL> const& web_request_document_url() const { return m_web_request_document_url; }
+    void set_web_request_document_url(Optional<URL::URL> url) { m_web_request_document_url = move(url); }
+
     Optional<URL::URL> const& top_level_creation_url() const { return m_top_level_creation_url; }
     void set_top_level_creation_url(Optional<URL::URL> url) { m_top_level_creation_url = move(url); }
 
@@ -102,6 +109,8 @@ private:
     bool m_is_navigation_request { false };
     Fetch::Infrastructure::Request::Priority m_priority { Fetch::Infrastructure::Request::Priority::Auto };
     Optional<URL::URL> m_source_url;
+    StringView m_web_request_type;
+    Optional<URL::URL> m_web_request_document_url;
     Optional<URL::URL> m_top_level_creation_url;
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;
