@@ -52,6 +52,9 @@ struct ExtensionAPIAnswer {
         Error,
         // The message, as JSON, goes to the other pages of the extension, whose answer the call resolves with.
         SendMessage,
+        // The call resolves with nothing. If the value is not empty, items of the extension's storage changed, and
+        // storage.onChanged fires in its pages with the value as the JSON of its arguments.
+        StorageChanged,
     };
     Kind kind;
     String value;

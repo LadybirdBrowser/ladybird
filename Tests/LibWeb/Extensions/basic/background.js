@@ -84,8 +84,29 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     throw new Error("message");
                 },
             });
+        case "storageChanges":
+            sendResponse(storageChanges.get(message.page) ?? []);
+            storageChanges.delete(message.page);
+            return;
     }
     if (message === "plain") sendResponse("a message without an extension ID");
+});
+
+// The background page keeps the storage changes that it saw since a page last asked for them, by the ID that the keys
+// of the page start with.
+const storageChanges = new Map();
+browser.storage.onChanged.addListener((changes, areaName) => {
+    const namesByPage = new Map();
+    for (const key of Object.keys(changes)) {
+        const separator = key.indexOf(":");
+        const page = key.substring(0, separator);
+        if (!namesByPage.has(page)) namesByPage.set(page, []);
+        namesByPage.get(page).push(key.substring(separator + 1));
+    }
+    for (const [page, names] of namesByPage) {
+        if (!storageChanges.has(page)) storageChanges.set(page, []);
+        storageChanges.get(page).push(`${areaName}: ${names.join(", ")}`);
+    }
 });
 
 // A second listener, which answers only what the first does not.

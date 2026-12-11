@@ -35,8 +35,8 @@ WEB_API void document_is_going_away(DOM::Document&);
 
 // The Hub's response to a request of the document.
 WEB_API void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json);
-// An event of the API for the document, which it answers with the token. Returns false if the document has no API to
-// give it to, which leaves the answer to the caller.
+// An event of the API for the document, which it answers with the token, unless the token is 0. Returns false if the
+// document has no API to give it to, which leaves the answer to the caller.
 WEB_API bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json);
 // The Hub needs no answer to the event with the token any more, as another document answered it.
 WEB_API void retire_event(HTML::CrossProcessId document_id, u64 token);

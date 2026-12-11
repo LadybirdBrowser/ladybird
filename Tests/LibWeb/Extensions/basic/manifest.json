@@ -8,6 +8,7 @@
             "id": "basic@extensions.tests.ladybird.org"
         }
     },
+    "permissions": ["storage"],
     "background": {
         "scripts": ["background.js"]
     },
