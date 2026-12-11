@@ -4400,16 +4400,6 @@ public:
             document.page().client().request_frame_for(document);
             return false;
         }
-        case RustFFI::FullscreenStep::FireChangeEvent:
-            node->dispatch_event(Event::create_bubbling_composed(
-                flag ? HTML::EventNames::webkitfullscreenchange : HTML::EventNames::fullscreenchange,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(node->document()))));
-            return false;
-        case RustFFI::FullscreenStep::FireErrorEvent:
-            node->dispatch_event(Event::create_bubbling_composed(
-                flag ? HTML::EventNames::webkitfullscreenerror : HTML::EventNames::fullscreenerror,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(node->document()))));
-            return false;
         case RustFFI::FullscreenStep::RunRemainingExitStepsInParallel: {
             auto& document = as<Document>(*node);
             document.page().enqueue_fullscreen_exit(document, flag, nullptr, {});
