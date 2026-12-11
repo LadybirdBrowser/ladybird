@@ -1144,6 +1144,20 @@ void HubConnection::view_request_prompt(u64 view_id, Utf16String message, Utf16S
         view->on_request_prompt(move(message), move(default_value));
 }
 
+void HubConnection::view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_authentication)
+        view->on_request_authentication(request_id, url, navigates_top_level_traversable);
+    else
+        async_view_authentication_closed(view_id, request_id, Optional<Utf16String> {}, Utf16String {});
+}
+
+void HubConnection::view_cancel_authentication_request(u64 view_id, u64 request_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_cancel_authentication_request)
+        view->on_cancel_authentication_request(request_id);
+}
+
 void HubConnection::view_request_set_prompt_text(u64 view_id, Utf16String message)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_set_prompt_text)

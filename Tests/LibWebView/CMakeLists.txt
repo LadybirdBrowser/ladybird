@@ -197,6 +197,7 @@ if (NOT WIN32)
         TestFreshTabNavigatesRemoteFrame.cpp
         TestFullPageScreenshot.cpp
         TestGamepadExposure.cpp
+        TestHTTPAuthentication.cpp
         TestImageDecoderIsolation.cpp
         TestInputMethodState.cpp
         TestInspectDOMTree.cpp

@@ -322,6 +322,8 @@ endpoint HubServer
     view_alert_closed(u64 view_id) =|
     view_confirm_closed(u64 view_id, bool accepted) =|
     view_prompt_closed(u64 view_id, Optional<Utf16String> response) =|
+    // username: nothing if the user gave no credentials.
+    view_authentication_closed(u64 view_id, u64 request_id, Optional<Utf16String> username, Utf16String password) =|
     view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
     view_date_picker_closed(u64 view_id, Optional<Utf16String> picked_value) =|
     view_select_dropdown_closed(u64 view_id, u64 request_id, Optional<u32> selected_item_id) =|

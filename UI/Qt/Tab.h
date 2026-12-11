@@ -15,6 +15,7 @@
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCompositing/Types.h>
+#include <LibURL/URL.h>
 #include <LibWakeLock/DisplaySleepInhibitor.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/Page/ScreenWakeLockState.h>
@@ -230,6 +231,7 @@ private:
     void update_permission_prompts();
     PasskeyPopover& passkey_popover();
     void hide_hover_label();
+    void show_the_waiting_authentication_request();
     bool hover_text_belongs_on_right(QPoint pointer) const;
     QImage render_hover_text(QString const&) const;
     void set_loading(bool);
@@ -283,6 +285,14 @@ private:
 
     JavaScriptDialog* m_javascript_dialog { nullptr };
     Function<void(bool)> m_before_unload_completion;
+
+    struct AuthenticationRequest {
+        u64 id { 0 };
+        URL::URL url;
+        bool navigates_top_level_traversable { false };
+    };
+    Optional<AuthenticationRequest> m_waiting_authentication_request;
+    Optional<u64> m_shown_authentication_request;
     QPointer<QColorDialog> m_color_picker_dialog;
     QPointer<QDialog> m_date_picker_dialog;
     QPointer<QFileDialog> m_file_picker_dialog;

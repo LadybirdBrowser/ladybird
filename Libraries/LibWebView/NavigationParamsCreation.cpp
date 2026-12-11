@@ -11,7 +11,9 @@
 #include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
+#include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibFetch/HTML/PolicyContainerFromFetchResponse.h>
+#include <LibHTTP/Authentication.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
@@ -190,7 +192,17 @@ void NavigationParamsCreation::cancel()
     if (m_cancelled || !m_completion_steps)
         return;
     m_cancelled = true;
+    cancel_the_prompt_for_credentials();
     cancel_fetch();
+}
+
+void NavigationParamsCreation::cancel_the_prompt_for_credentials()
+{
+    if (!exchange(m_is_prompting_for_credentials, false))
+        return;
+    auto request = exchange(m_authentication_request, {});
+    if (auto view = m_navigable.top_level_traversable().view(); view.has_value() && request.has_value())
+        view->cancel_authentication_request(*request);
 }
 
 void NavigationParamsCreation::cancel_fetch()
@@ -207,7 +219,8 @@ void NavigationParamsCreation::cancel_fetch()
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
 void NavigationParamsCreation::ongoing_navigation_changed()
 {
-    if (m_cancelled || !m_completion_steps || m_response)
+    // AD-HOC: The wait for the end user to give credentials for the response is part of the wait for the response.
+    if (m_cancelled || !m_completion_steps || (m_response && !m_is_prompting_for_credentials))
         return;
 
     // 21.7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
@@ -216,6 +229,7 @@ void NavigationParamsCreation::ongoing_navigation_changed()
     if (m_navigable.ongoing_navigation() == m_expected_ongoing_navigation)
         return;
     m_cancelled = true;
+    cancel_the_prompt_for_credentials();
     cancel_fetch();
 
     // NB: Returning nothing makes the caller's navigationParams null.
@@ -351,6 +365,7 @@ void NavigationParamsCreation::fetch_the_next_response()
     m_response = nullptr;
     m_service_worker_response_body = nullptr;
     m_service_worker_response_has_a_null_body = false;
+    m_service_worker_response_has_no_url = false;
 
     // 5. If fetchController is null, then set fetchController to the result of fetching request, with
     //    processEarlyHintsResponse set to processEarlyHintsResponse as defined below, processResponse set to
@@ -472,6 +487,7 @@ RefPtr<Web::Fetch::Infrastructure::Response> NavigationParamsCreation::response_
             auto const& served_origin = m_request->current_url().origin();
             if (any_of(descriptor.url_list, [&](URL::URL const& url) { return !url.origin().is_same_origin(served_origin); }))
                 descriptor.url_list.clear();
+            m_service_worker_response_has_no_url = descriptor.url_list.is_empty();
 
             if (descriptor.type == Web::Fetch::Infrastructure::Response::Type::Error)
                 return Web::Fetch::Infrastructure::Response::network_error("The service worker responded with a network error"_string);
@@ -778,8 +794,107 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
     m_response = response;
     m_response_body = move(body);
 
+    if (prompt_for_credentials())
+        return;
+
     // NB: The response satisfies the wait in step 21.7.
     continue_after_response();
+}
+
+// https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch
+// AD-HOC: Fetch prompts the end user while it fetches. The fetch that a service worker makes for a navigation has no
+//         traversable to prompt in, so navigating prompts instead, once it has the response.
+bool NavigationParamsCreation::prompt_for_credentials()
+{
+    if (m_response->status() != 401)
+        return false;
+    auto challenge = HTTP::find_a_challenge_for_credentials(m_response->header_list());
+    if (!challenge.has_value())
+        return false;
+
+    // 15.2.1. If request's body's source is null, then return a network error.
+    // AD-HOC: The navigation gets the response instead.
+    if (auto const* body = m_request->body().get_pointer<Web::Fetch::Infrastructure::FetchBody>(); body && !body->source().has_value())
+        return false;
+
+    if (m_request->authentication().has<Web::Fetch::Infrastructure::Request::ChallengeHandled>())
+        return false;
+
+    // NB: A response that a service worker made up is no challenge of the server at the URL.
+    if (m_service_worker_response_has_no_url)
+        return false;
+    if (auto response_url = m_response->url(); !response_url.has_value() || !response_url->equals(m_request->current_url(), URL::ExcludeFragment::Yes))
+        return false;
+
+    // NB: A request without a network partition key sends no stored credentials.
+    if (!Web::Fetch::Infrastructure::determine_the_network_partition_key(*m_request).has_value())
+        return false;
+
+    // NB: Credentials that the server rejected are gone by now. The fetch did not send those that are still stored for
+    //     the realm, so it would not send others either.
+    if (m_session->authentication_store.entry_for_realm(top_level_site_of_authentication_entries(), m_request->current_url(), challenge->realm.value_or({})).has_value())
+        return false;
+
+    auto view = m_navigable.top_level_traversable().view();
+    if (!view.has_value())
+        return false;
+
+    auto navigates_top_level_traversable = m_navigable.is_top_level_traversable()
+        ? ViewImplementation::NavigatesTopLevelTraversable::Yes
+        : ViewImplementation::NavigatesTopLevelTraversable::No;
+    m_is_prompting_for_credentials = true;
+    auto request = view->request_authentication(m_request->current_url(), navigates_top_level_traversable, [weak_this = make_weak_ptr(), realm = challenge->realm.value_or({})](auto result) {
+        auto self = weak_this.strong_ref();
+        if (!self || self->m_cancelled)
+            return;
+        self->m_is_prompting_for_credentials = false;
+        self->m_authentication_request.clear();
+        result.visit(
+            [&](Empty) { self->continue_after_response(); },
+            [&](AuthenticationStore::Credentials& credentials) { self->fetch_with_credentials(realm, move(credentials)); },
+            [&](ViewImplementation::CredentialsOfAnotherRequest) {
+                // The credentials may be for another realm. Those for this realm cover the URL from here on.
+                if (self->m_session->authentication_store.authorization_for_realm(self->top_level_site_of_authentication_entries(), self->m_request->current_url(), realm).has_value())
+                    self->fetch_again_for_credentials();
+                else if (!self->prompt_for_credentials())
+                    self->continue_after_response();
+            });
+    });
+    if (!request.has_value()) {
+        m_is_prompting_for_credentials = false;
+        return false;
+    }
+    // NB: The steps may have run already.
+    if (m_is_prompting_for_credentials)
+        m_authentication_request = request;
+    return true;
+}
+
+Utf16String NavigationParamsCreation::top_level_site_of_authentication_entries() const
+{
+    auto network_isolation_key = Web::Fetch::Infrastructure::determine_the_network_partition_key(*m_request);
+    return network_isolation_key.map([](auto const& key) { return key.top_level_site; }).value_or({});
+}
+
+void NavigationParamsCreation::fetch_with_credentials(ByteString const& realm, AuthenticationStore::Credentials credentials)
+{
+    m_session->authentication_store.set_credentials(top_level_site_of_authentication_entries(), m_request->current_url(), realm, move(credentials));
+    fetch_again_for_credentials();
+}
+
+void NavigationParamsCreation::fetch_again_for_credentials()
+{
+    cancel_fetch();
+    m_fetch_controller = nullptr;
+    m_response_body = Web::Fetch::Engine::NullBody {};
+
+    // 15.2.2. Set request's body to the body of the result of safely extracting request's body's source.
+    if (auto const* body = m_request->body().get_pointer<Web::Fetch::Infrastructure::FetchBody>()) {
+        auto source = body->source();
+        m_request->set_body(Web::Fetch::Infrastructure::FetchBody::from_bytes(*source));
+    }
+
+    fetch_the_next_response();
 }
 
 static Web::HTML::NavigationResponseBody navigation_response_body(Web::Fetch::Infrastructure::Response const& response, HashMap<Web::Fetch::Engine::TransportId, u64> const& devtools_request_ids)

@@ -251,6 +251,7 @@ private:
     virtual void view_alert_closed(u64 view_id) override;
     virtual void view_confirm_closed(u64 view_id, bool accepted) override;
     virtual void view_prompt_closed(u64 view_id, Optional<Utf16String> response) override;
+    virtual void view_authentication_closed(u64 view_id, u64 request_id, Optional<Utf16String> username, Utf16String password) override;
     virtual void view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) override;
     virtual void view_date_picker_closed(u64 view_id, Optional<Utf16String> picked_value) override;
     virtual void view_select_dropdown_closed(u64 view_id, u64 request_id, Optional<u32> selected_item_id) override;

@@ -2177,7 +2177,7 @@ void WebContentView::set_vertical_tab_overlay_insets([[maybe_unused]] int left, 
 }
 
 #ifndef LADYBIRD_QT_USE_IOSURFACE_LAYER
-void WebContentView::set_page_dim(qreal)
+void WebContentView::set_page_dim(qreal, Optional<QColor>)
 {
     // NB: Elsewhere, the dialog dims the page by painting over it.
 }

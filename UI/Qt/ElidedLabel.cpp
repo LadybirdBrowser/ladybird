@@ -18,6 +18,11 @@ ElidedLabel::ElidedLabel(QString text, Qt::TextElideMode elide_mode, QWidget* pa
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 }
 
+QString ElidedLabel::elided_text() const
+{
+    return fontMetrics().elidedText(text(), m_elide_mode, width());
+}
+
 QSize ElidedLabel::sizeHint() const
 {
     auto size = QLabel::sizeHint();
@@ -35,7 +40,7 @@ void ElidedLabel::paintEvent(QPaintEvent*)
     QPainter painter(this);
     painter.setFont(font());
     painter.setPen(palette().color(foregroundRole()));
-    painter.drawText(rect(), alignment() | Qt::TextSingleLine, fontMetrics().elidedText(text(), m_elide_mode, width()));
+    painter.drawText(rect(), alignment() | Qt::TextSingleLine, elided_text());
 }
 
 }
