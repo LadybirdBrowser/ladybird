@@ -898,6 +898,9 @@ impl ExtensionRegistry {
         if source.is_dir() {
             return Err("Only a packed extension, such as an .xpi file, can be installed".to_owned());
         }
+        // NB: The user picked the file, so a symbolic link to it is followed. Only the file it leads to is read, under
+        //     the same rules as any other.
+        let source = &std::fs::canonicalize(source).map_err(|_| format!("Could not read {}", source.display()))?;
         let package =
             resource_path::read_at_most(source, zip_archive::MAX_ARCHIVE_LENGTH).map_err(|error| match error {
                 ResourcePathError::TooLarge => format!(
@@ -2212,6 +2215,23 @@ mod tests {
 
         let (_, update) = registry.begin_install(&package("v2.xpi", 2)).unwrap();
         assert_eq!(update.name, extension.uuid);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_that_the_user_picked_is_followed() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let package = write_package(&downloads, "v1.xpi", INSTALLED_V1);
+        let link = downloads.path.join("link.xpi");
+        std::os::unix::fs::symlink(&package, &link).unwrap();
+        let (_, prompt) = registry.begin_install(&link).unwrap();
+        assert_eq!(prompt.id, "installed@example.com");
+
+        let directory_link = downloads.path.join("directory.xpi");
+        std::os::unix::fs::symlink(&downloads.path, &directory_link).unwrap();
+        assert!(registry.begin_install(&directory_link).is_err());
     }
 
     #[test]
