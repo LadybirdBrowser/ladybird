@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <AK/Array.h>
+#include <AK/ByteString.h>
 #include <AK/Error.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
@@ -22,19 +24,41 @@ struct FuzzyRange {
     bool contains(u64 value) const { return value >= minimum_value && value <= maximum_value; }
 };
 
+struct FuzzyTier {
+    u64 max_difference;
+    u64 max_pixels;
+};
+
 struct FuzzyMatch {
     Optional<URL::URL> reference;
     FuzzyRange color_value_error;
     FuzzyRange pixel_error_count;
+    Optional<FuzzyTier> second_tier;
 };
 
+struct FuzzyBudget {
+    FuzzyMatch match;
+    ByteString source;
+};
+
+struct FuzzyDifference {
+    Array<u64, 256> counts {};
+
+    u8 largest() const;
+    u64 pixels_above(u8 threshold) const;
+};
+
+Optional<FuzzyDifference> fuzzy_difference(Gfx::Bitmap const&, Gfx::Bitmap const&);
+bool fuzzy_budget_fits(FuzzyMatch const&, FuzzyDifference const&);
 bool fuzzy_screenshot_match(
     URL::URL const& test_url,
     URL::URL const& reference,
     Gfx::Bitmap const&,
     Gfx::Bitmap const&,
     ReadonlySpan<FuzzyMatch>,
-    bool should_match);
+    bool should_match,
+    Optional<FuzzyBudget const&> painter_budget,
+    FuzzyDifference* difference = nullptr);
 ErrorOr<FuzzyMatch> parse_fuzzy_match(Optional<URL::URL const&> reference, String const&);
 ErrorOr<FuzzyRange> parse_fuzzy_range(String const&);
 

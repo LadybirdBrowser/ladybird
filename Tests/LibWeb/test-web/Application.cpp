@@ -28,6 +28,7 @@
 #include <LibWebView/TestTranslator.h>
 #include <LibWebView/WebContentPage.h>
 #include <errno.h>
+#include <stdlib.h>
 
 namespace TestWeb {
 
@@ -57,8 +58,32 @@ void Application::create_platform_arguments(Core::ArgsParser& args_parser)
 {
     args_parser.add_option(test_root_path, "Path containing the tests to run", "test-path", 0, "path");
     args_parser.add_option(results_directory, "Directory to store test results", "results-dir", 'R', "path");
+    args_parser.add_option(write_fuzzy_stats, "Write statistics for differing screenshots to fuzzy-stats.json", "write-fuzzy-stats");
     args_parser.add_option(test_concurrency, "Maximum number of tests to run at once", "test-concurrency", 'j', "jobs");
     args_parser.add_option(test_globs, "Only run tests matching the given glob", "filter", 'f', "glob");
+    args_parser.add_option(Core::ArgsParser::Option {
+        .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
+        .help_string = "Require a painter for the run",
+        .long_name = "painter",
+        .value_name = "default|software|metal|gpu|reference|any",
+        .accept_value = [&](StringView value) {
+            if (value == "default"sv)
+                painter_requirement = PainterRequirement::Default;
+            else if (value == "software"sv)
+                painter_requirement = PainterRequirement::Software;
+            else if (value == "metal"sv)
+                painter_requirement = PainterRequirement::Metal;
+            else if (value == "gpu"sv)
+                painter_requirement = PainterRequirement::GPU;
+            else if (value == "reference"sv)
+                painter_requirement = PainterRequirement::Reference;
+            else if (value == "any"sv)
+                painter_requirement = PainterRequirement::Any;
+            else
+                return false;
+            return true;
+        },
+    });
     args_parser.add_option(python_executable_path, "Path to python3", "python-executable", 'P', "path");
     args_parser.add_option(dump_gc_graph, "Dump GC graph", "dump-gc-graph", 'G');
     args_parser.add_option(fail_fast, "Abort on first failure/timeout/crash (offers debugger attach on timeout)", "fail-fast");
@@ -91,6 +116,20 @@ void Application::create_platform_arguments(Core::ArgsParser& args_parser)
 
 void Application::create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions& request_server_options, WebView::WebContentOptions& web_content_options)
 {
+    if (painter_requirement == PainterRequirement::GPU) {
+        if (browser_options.wgpu_adapter == WebView::WgpuAdapter::Software) {
+            warnln("test-web: --painter=gpu cannot be combined with --wgpu-software-adapter");
+            exit(1);
+        }
+        browser_options.wgpu_adapter = WebView::WgpuAdapter::Hardware;
+    } else if (painter_requirement == PainterRequirement::Software) {
+        if (browser_options.wgpu_adapter == WebView::WgpuAdapter::Hardware) {
+            warnln("test-web: --painter=software cannot be combined with --wgpu-hardware-adapter");
+            exit(1);
+        }
+        browser_options.wgpu_adapter = WebView::WgpuAdapter::Software;
+    }
+
     if (verify_style) {
         // NB: The style engine checks what it installed against a cold computation of the document.
         MUST(Core::Environment::set("LIBWEB_STYLE_SELFCHECK"sv, "1"sv, Core::Environment::Overwrite::Yes));

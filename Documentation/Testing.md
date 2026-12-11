@@ -228,16 +228,8 @@ For Text or Layout tests, you can "rebaseline" the tests to regenerate the expec
 ./Meta/ladybird.py run test-web --rebaseline -f Text/input/your-new-test-name.html
 ```
 
-For Ref and Screenshot tests, you will need to supply the equivalently rendering HTML manually. Though for Screenshot
-tests, you can generate the reference screenshot itself by running Ladybird in headless mode:
-
-```bash
-./Meta/ladybird.py run ladybird --headless --test-mode Tests/LibWeb/Screenshot/input/your-new-test-name.html
-
-# This will log something like: "Saved screenshot to: ~/Downloads/screenshot-2025-06-07-08-37-45.png"
-
-mv ~/Downloads/screenshot-2025-06-07-08-37-45.png Tests/LibWeb/Screenshot/images/your-new-test-name.png
-```
+For Ref tests, supply the equivalently rendering HTML manually. For Screenshot tests, generate the expected PNG as
+described below.
 
 ### Text tests
 
@@ -259,18 +251,52 @@ once the page loads, the layout tree will be dumped automatically.
 ### Ref
 
 Reference or "ref" tests compare a screenshot of the test page with one of a reference page. The test passes if the two
-are identical. These are ideal for testing visual effects such as background images or shadows. If you're finding it
-difficult to recreate the effect in the reference page, (such as for SVG or canvas,) consider using a Screenshot test
-instead.
+are identical or within the test's fuzzy budget. These tests are ideal for visual effects such as background images
+or shadows. If you're finding it difficult to recreate the effect in the reference page, (such as for SVG or canvas,)
+consider using a Screenshot test instead.
 
 Each Ref test includes a special `<link rel="match" href="../expected/my-test-ref.html" />` tag, which the test runner
 uses to locate the reference page. In this way, multiple tests can use the same reference.
 
+A test can allow pixel differences with `<meta name="fuzzy" content="...">`. For each pixel, the comparison uses the
+largest absolute difference across its red, green, blue, and alpha channels. Identical images always match.
+
+- A two-part budget gives the allowed ranges for the largest difference and the number of differing pixels.
+  For example, `0-2;0-200` allows up to 200 pixels to differ by up to 2. A single number denotes an exact value,
+  so `2;200` requires a largest difference of 2 and exactly 200 differing pixels.
+- A four-part budget gives two pairs of limits. `1;*;3;5000` allows any number of differing pixels, of which
+  at most 5,000 may differ by more than 1. No pixel may differ by more than 3. Each limit can be written as
+  `N` or `0-N`, and `*` or `0-*` means unlimited. The first difference limit must be smaller than the second.
+
+In either form, each pair can use the names `maxDifference` and `totalPixels`. For example,
+`maxDifference=1;totalPixels=*;maxDifference=3;totalPixels=5000` gives the same two-tier budget.
+
 ### Screenshot
 
-Screenshot tests can be thought of as a subtype of Ref tests, where the reference page is a single `<img>` tag linking
-to a screenshot of the expected output. In general, try to avoid using them if a regular Ref test would do, as they are
-sensitive to small rendering changes, and won't work on all platforms.
+A Screenshot test compares `Screenshot/input/<name>.html` with `Screenshot/expected/<name>.png`. An existing PNG
+in `Screenshot/expected-<platform>/` takes precedence on that platform. A run on the reference painter can create
+or update the PNG. The reference painter is currently Skia on the CPU, which is the painter used by a default run.
 
-Like Ref tests, they require a `<link rel="match" href="../expected/my-test-ref.html" />` tag to indicate the reference
-page to use.
+```bash
+./Meta/ladybird.py run test-web --rebaseline -f Screenshot/input/your-new-test-name.html
+```
+
+`Tests/LibWeb/PainterBudgets.ini` names the painter that can write expected PNGs in `[Reference]`. Set `painter`
+to `skia-cpu`, `skia-gpu`, or `wgpu`. A `wgpu` record can also require exact values for `backend`, `adapter_name`,
+`driver`, `driver_info`, and `adapter_type` (`cpu`, `integrated`, `discrete`, `virtual`, or `other`). Use
+`--painter=reference` to require the configured painter for a run. In a test root without this file, any painter
+can write expected PNGs.
+
+Other sections can give fuzzy budgets to a painter kind. The available kinds are `skia-cpu`, `skia-gpu`,
+`lavapipe` (Vulkan on a CPU adapter), `warp` (DX12 on a CPU adapter), `metal`, and `gpu` (all other wgpu adapters).
+Use a test-root-relative path under `Screenshot/input/` or `Ref/input/` as the key, omitting any variant suffix.
+Use `*` for the default budget for Screenshot tests in that section. Write `key=value` without spaces around `=`,
+using either fuzzy budget form described in [Ref](#ref) as the value.
+
+To run tests on a real GPU, use `test-web --enable-features=wgpu_painting --painter=gpu`. Vulkan and DX12 GPU
+adapters use budgets of the `gpu` kind. There are no `gpu` budgets yet, so differences from the stored pictures
+fail when they exceed the test's own fuzzy budget.
+
+On a non-reference painter, a Screenshot comparison or a Ref match can pass within the applicable painter budget
+or the test's own fuzzy budget. A per-test painter budget replaces `*`. The reference painter and Ref mismatch
+comparisons use the test's own fuzzy budget.

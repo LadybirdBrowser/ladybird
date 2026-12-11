@@ -21,6 +21,9 @@
 #include <AK/ByteBuffer.h>
 #include <AK/Enumerate.h>
 #include <AK/Function.h>
+#include <AK/HashMap.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <AK/LexicalPath.h>
 #include <AK/NumberFormat.h>
 #include <AK/Platform.h>
@@ -44,6 +47,7 @@
 #include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/SystemTheme.h>
+#include <LibPlatformFeatures/ProcessFeatures.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
@@ -61,6 +65,7 @@ static HashMap<WebView::ViewImplementation const*, size_t> s_view_index_by_view;
 
 static RefPtr<Core::Promise<Empty>> s_all_tests_complete;
 static Vector<ByteString> s_skipped_tests;
+static Vector<JsonValue> s_fuzzy_stats;
 static Vector<ByteString> s_loaded_from_http_server;
 static Vector<ByteString> s_loaded_from_https_server;
 static Vector<ByteString> s_frame_rate_capped;
@@ -71,9 +76,39 @@ struct TestRunContext {
     Vector<Test>& tests;
     size_t& tests_remaining;
     size_t& total_tests;
+    size_t screenshots_not_rebaselined { 0 };
 };
 
 static TestRunContext* s_run_context { nullptr };
+
+struct PainterReport {
+    WebView::CompositorPainter painter;
+    pid_t pid;
+};
+
+static constexpr auto painter_budgets_filename = "PainterBudgets.ini"sv;
+
+struct ReferencePainter {
+    Compositing::Painter painter;
+    Optional<ByteString> backend;
+    Optional<Compositing::AdapterType> adapter_type;
+    Optional<ByteString> adapter_name;
+    Optional<ByteString> driver;
+    Optional<ByteString> driver_info;
+    ByteString description;
+};
+
+struct PainterKindBudgets {
+    Optional<FuzzyBudget> screenshot_default;
+    HashMap<ByteString, FuzzyBudget> tests;
+};
+
+struct PainterBudgets {
+    Optional<ReferencePainter> reference;
+    HashMap<StringView, PainterKindBudgets> kinds;
+};
+
+static PainterBudgets s_painter_budgets;
 
 Vector<ViewDisplayState>& view_states() { return s_view_display_states; }
 size_t total_tests() { return s_run_context ? s_run_context->total_tests : 0; }
@@ -401,7 +436,276 @@ window.PDFViewerApplication.initializedPromise.then(async () => {
 });
 )"_string;
 
-static ErrorOr<void> generate_result_files(ReadonlySpan<Test> tests, ReadonlySpan<TestCompletion> non_passing_tests)
+static StringView painter_name(Compositing::Painter painter)
+{
+    switch (painter) {
+    case Compositing::Painter::SkiaOnCPU:
+        return "Skia on the CPU"sv;
+    case Compositing::Painter::SkiaOnGPU:
+        return "Skia on the GPU"sv;
+    case Compositing::Painter::Wgpu:
+        return "wgpu"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static StringView adapter_type_name(Compositing::AdapterType adapter_type)
+{
+    switch (adapter_type) {
+    case Compositing::AdapterType::Other:
+        return "Other"sv;
+    case Compositing::AdapterType::IntegratedGPU:
+        return "IntegratedGPU"sv;
+    case Compositing::AdapterType::DiscreteGPU:
+        return "DiscreteGPU"sv;
+    case Compositing::AdapterType::VirtualGPU:
+        return "VirtualGPU"sv;
+    case Compositing::AdapterType::CPU:
+        return "CPU"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static ByteString describe_painter(WebView::CompositorPainter const& painter)
+{
+    auto name = painter_name(painter.painter);
+    if (painter.painter != Compositing::Painter::Wgpu)
+        return name;
+
+    auto driver = ByteString::formatted("{} {}", painter.driver, painter.driver_info).trim_whitespace();
+    return ByteString::formatted("{} on {} ({}, {}{}{})", name, painter.adapter_name, adapter_type_name(painter.adapter_type),
+        painter.backend, driver.is_empty() ? ""sv : ", "sv, driver);
+}
+
+static StringView painter_kind(WebView::CompositorPainter const& painter)
+{
+    switch (painter.painter) {
+    case Compositing::Painter::SkiaOnCPU:
+        return "skia-cpu"sv;
+    case Compositing::Painter::SkiaOnGPU:
+        return "skia-gpu"sv;
+    case Compositing::Painter::Wgpu:
+        if (painter.backend == "metal"sv)
+            return "metal"sv;
+        if (painter.adapter_type == Compositing::AdapterType::CPU) {
+            if (painter.backend == "vulkan"sv)
+                return "lavapipe"sv;
+            if (painter.backend == "dx12"sv)
+                return "warp"sv;
+        }
+        return "gpu"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static bool is_reference_painter(WebView::CompositorPainter const& painter)
+{
+    if (!s_painter_budgets.reference.has_value())
+        return true;
+
+    auto const& reference = *s_painter_budgets.reference;
+    return painter.painter == reference.painter
+        && (!reference.backend.has_value() || painter.backend == reference.backend->view())
+        && (!reference.adapter_type.has_value() || painter.adapter_type == *reference.adapter_type)
+        && (!reference.adapter_name.has_value() || painter.adapter_name == reference.adapter_name->view())
+        && (!reference.driver.has_value() || painter.driver == reference.driver->view())
+        && (!reference.driver_info.has_value() || painter.driver_info == reference.driver_info->view());
+}
+
+static Optional<FuzzyBudget const&> painter_budget_for(Test const& test)
+{
+    auto const& painter = Application::the().compositor_painter().value();
+    if (is_reference_painter(painter))
+        return {};
+
+    auto budgets = s_painter_budgets.kinds.get(painter_kind(painter));
+    if (!budgets.has_value())
+        return {};
+
+    auto path = test.relative_path.view().find_first_split_view('?');
+    if (auto entry = budgets->tests.find(path); entry != budgets->tests.end())
+        return entry->value;
+    if (test.mode == TestMode::Screenshot && budgets->screenshot_default.has_value())
+        return *budgets->screenshot_default;
+    return {};
+}
+
+static ErrorOr<ReferencePainter> parse_reference_painter(HashMap<StringView, StringView> const& entries)
+{
+    auto name = entries.get("painter"sv);
+    if (!name.has_value())
+        return Error::from_string_literal("Missing painter in [Reference]");
+
+    ReferencePainter reference {};
+    if (*name == "skia-cpu"sv)
+        reference.painter = Compositing::Painter::SkiaOnCPU;
+    else if (*name == "skia-gpu"sv)
+        reference.painter = Compositing::Painter::SkiaOnGPU;
+    else if (*name == "wgpu"sv)
+        reference.painter = Compositing::Painter::Wgpu;
+    else
+        return Error::from_string_literal("Unknown painter in [Reference]");
+
+    StringBuilder description;
+    description.append(painter_name(reference.painter));
+    auto separator = " ("sv;
+    for (auto const& [key, value] : entries) {
+        if (key == "painter"sv)
+            continue;
+        if (reference.painter != Compositing::Painter::Wgpu)
+            return Error::from_string_literal("Only the painter key is allowed for Skia in [Reference]");
+
+        if (key == "backend"sv) {
+            reference.backend = ByteString { value };
+        } else if (key == "adapter_type"sv) {
+            if (value == "cpu"sv)
+                reference.adapter_type = Compositing::AdapterType::CPU;
+            else if (value == "integrated"sv)
+                reference.adapter_type = Compositing::AdapterType::IntegratedGPU;
+            else if (value == "discrete"sv)
+                reference.adapter_type = Compositing::AdapterType::DiscreteGPU;
+            else if (value == "virtual"sv)
+                reference.adapter_type = Compositing::AdapterType::VirtualGPU;
+            else if (value == "other"sv)
+                reference.adapter_type = Compositing::AdapterType::Other;
+            else
+                return Error::from_string_literal("Unknown adapter_type in [Reference]");
+        } else if (key == "adapter_name"sv) {
+            reference.adapter_name = ByteString { value };
+        } else if (key == "driver"sv) {
+            reference.driver = ByteString { value };
+        } else if (key == "driver_info"sv) {
+            reference.driver_info = ByteString { value };
+        } else {
+            return Error::from_string_literal("Unknown key in [Reference]");
+        }
+
+        description.appendff("{}{}={}", separator, key, value);
+        separator = ", "sv;
+    }
+    if (entries.size() > 1)
+        description.append(')');
+    reference.description = description.to_byte_string();
+    return reference;
+}
+
+static bool is_painter_budget_test_path(StringView test_root_path, StringView key)
+{
+    StringView input_directory;
+    if (key.starts_with("Screenshot/input/"sv))
+        input_directory = "Screenshot/input"sv;
+    else if (key.starts_with("Ref/input/"sv))
+        input_directory = "Ref/input"sv;
+    else
+        return false;
+#if defined(AK_OS_WINDOWS)
+    // NB: A canonical path has backslashes on Windows, and a key has slashes, as the names of tests do.
+    auto canonical_key = key.contains('\\') ? ByteString {} : key.replace("/"sv, "\\"sv, ReplaceMode::All);
+#else
+    StringView canonical_key = key;
+#endif
+    if (key.contains('?') || LexicalPath::canonicalized_path(ByteString { key }) != canonical_key)
+        return false;
+
+    auto path = LexicalPath::join(test_root_path, key);
+    auto real_path = FileSystem::real_path(path.string());
+    return !real_path.is_error() && LexicalPath { real_path.value() }.is_child_of(LexicalPath::join(test_root_path, input_directory))
+        && FileSystem::is_regular_file(real_path.value());
+}
+
+static ErrorOr<void> load_painter_budgets(StringView test_root_path)
+{
+    auto config_path = LexicalPath::join(test_root_path, painter_budgets_filename);
+    auto file = Core::File::open(config_path.string(), Core::File::OpenMode::Read);
+    if (file.is_error() && file.error().code() == ENOENT)
+        return {};
+
+    auto contents = [&]() -> ErrorOr<ByteBuffer> {
+        return TRY(move(file))->read_until_eof();
+    }();
+    if (contents.is_error()) {
+        warnln("{}: {}", config_path, contents.error());
+        return contents.release_error();
+    }
+
+    auto root = FileSystem::real_path(test_root_path);
+    if (root.is_error()) {
+        warnln("{}: {}", config_path, root.error());
+        return root.release_error();
+    }
+    PainterBudgets config;
+    HashMap<StringView, StringView> reference_entries;
+    StringView section;
+    PainterKindBudgets* budgets = nullptr;
+    auto parse_line = [&](StringView line) -> ErrorOr<void> {
+        if (line.trim_whitespace().is_empty() || line.starts_with(';') || line.starts_with('#'))
+            return {};
+        if (line.contains('\0'))
+            return Error::from_string_literal("Unexpected NUL character");
+        if (line.starts_with('[') && line.ends_with(']')) {
+            section = line.substring_view(1, line.length() - 2);
+            if (section == "Reference"sv)
+                return {};
+            static constexpr Array kinds { "skia-cpu"sv, "skia-gpu"sv, "lavapipe"sv, "warp"sv, "metal"sv, "gpu"sv };
+            auto kind = kinds.span().first_matching([&](auto kind) { return section == kind; });
+            if (!kind.has_value())
+                return Error::from_string_literal("Unknown painter budget section");
+            budgets = &config.kinds.ensure(*kind);
+            return {};
+        }
+
+        auto equals = line.find('=');
+        if (section.is_empty() || !equals.has_value())
+            return Error::from_string_literal("Expected a section header or a key=value entry");
+        auto key = line.substring_view(0, *equals);
+        auto value = line.substring_view(*equals + 1);
+        if (key.is_empty() || key.trim_whitespace() != key || value.trim_whitespace(TrimMode::Left) != value)
+            return Error::from_string_literal("Expected a key and no whitespace around '='");
+
+        if (section == "Reference"sv) {
+            reference_entries.set(key, value);
+            return {};
+        }
+        if (key != "*"sv && !is_painter_budget_test_path(root.value(), key))
+            return Error::from_string_literal("Expected a file under Screenshot/input/ or Ref/input/");
+
+        auto match = TRY(parse_fuzzy_match({}, TRY(String::from_utf8(value))));
+        FuzzyBudget budget { move(match), ByteString::formatted("{} [{}] {}", painter_budgets_filename, section, key) };
+        if (key == "*"sv)
+            budgets->screenshot_default = move(budget);
+        else
+            budgets->tests.set(ByteString { key }, move(budget));
+        return {};
+    };
+
+    auto lines = StringView { contents.value().bytes() }.split_view('\n', SplitBehavior::KeepEmpty);
+    for (auto [index, line] : enumerate(lines)) {
+        if (line.ends_with('\r'))
+            line = line.substring_view(0, line.length() - 1);
+        if (auto result = parse_line(line); result.is_error()) {
+            warnln("{}:{}: {}: {}", config_path, index + 1, result.error(), line);
+            return result.release_error();
+        }
+    }
+    auto reference = parse_reference_painter(reference_entries);
+    if (reference.is_error()) {
+        warnln("{}: {}", config_path, reference.error());
+        return reference.release_error();
+    }
+    config.reference = reference.release_value();
+    s_painter_budgets = move(config);
+    return {};
+}
+
+static ErrorOr<void> write_fuzzy_stats()
+{
+    auto path = LexicalPath::join(Application::the().results_directory, "fuzzy-stats.json"sv).string();
+    auto file = TRY(Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate));
+    auto json = JsonArray(move(s_fuzzy_stats)).serialized();
+    return file->write_until_depleted(json.bytes());
+}
+
+static ErrorOr<void> generate_result_files(ReadonlySpan<Test> tests, ReadonlySpan<TestCompletion> non_passing_tests, ReadonlySpan<PainterReport> painter_reports)
 {
     auto& app = Application::the();
     auto& display = Display::the();
@@ -421,6 +725,20 @@ static ErrorOr<void> generate_result_files(ReadonlySpan<Test> tests, ReadonlySpa
     js.appendff("  \"generatedAt\": {},\n", generated_at.seconds_since_epoch());
     js.appendff("  \"invocationCommandLine\": {},\n", JsonValue(app.invocation_command_line).serialized());
     js.appendff("  \"hasLogs\": {},\n", has_helper_logs ? "true" : "false");
+
+    JsonArray painters;
+    for (auto const& report : painter_reports) {
+        auto const& painter = report.painter;
+        JsonObject entry;
+        entry.set("painter"sv, painter_name(painter.painter));
+        entry.set("adapterName"sv, painter.adapter_name);
+        entry.set("backend"sv, painter.backend);
+        entry.set("adapterType"sv, adapter_type_name(painter.adapter_type));
+        entry.set("driver"sv, painter.driver);
+        entry.set("driverInfo"sv, painter.driver_info);
+        TRY(painters.append(move(entry)));
+    }
+    js.appendff("  \"painters\": {},\n", painters.serialized());
     js.append("  \"tests\": [\n"sv);
 
     bool first = true;
@@ -740,6 +1058,46 @@ static ErrorOr<void> write_screenshot_failure_results(Test& test, Gfx::Bitmap co
     return {};
 }
 
+static bool compare_screenshots(Test const& test, URL::URL const& test_url, URL::URL const& reference_url, bool should_match, Optional<FuzzyBudget const&> painter_budget)
+{
+    auto& app = Application::the();
+    auto const& actual = *test.actual_screenshot;
+    auto const& expected = *test.expectation_screenshot;
+    FuzzyDifference difference;
+    auto matched = fuzzy_screenshot_match(test_url, reference_url, actual, expected, test.fuzzy_matches, should_match, painter_budget,
+        app.write_fuzzy_stats ? &difference : nullptr);
+
+    if (!app.write_fuzzy_stats)
+        return matched;
+
+    auto total_pixels = difference.pixels_above(0);
+    if (total_pixels == 0)
+        return matched;
+
+    JsonObject record;
+    record.set("test"sv, test.relative_path.view());
+    record.set("mode"sv, test_mode_to_string(test.mode));
+    record.set("painter"sv, painter_kind(app.compositor_painter().value()));
+    if (test.mode == TestMode::Ref) {
+        record.set("reference"sv, reference_url.serialize());
+    } else {
+        auto png_path = LexicalPath::relative_path(test.expectation_path, app.test_root_path).release_value();
+        record.set("reference"sv, png_path.view());
+    }
+    record.set("run"sv, test.run_index);
+    record.set("width"sv, actual.width());
+    record.set("height"sv, actual.height());
+    record.set("matched"sv, matched);
+    record.set("maxDifference"sv, difference.largest());
+    record.set("totalPixels"sv, total_pixels);
+    record.set("pixelsAbove1"sv, difference.pixels_above(1));
+    record.set("pixelsAbove2"sv, difference.pixels_above(2));
+    record.set("pixelsAbove3"sv, difference.pixels_above(3));
+    record.set("pixelsAbove8"sv, difference.pixels_above(8));
+    s_fuzzy_stats.append(move(record));
+    return matched;
+}
+
 enum class WriteFailureResults {
     No,
     Yes,
@@ -751,8 +1109,7 @@ static ErrorOr<bool> compare_current_ref_test_expectation(Test& test, URL::URL c
 
     auto const& expectation = test.ref_test_expectations[test.ref_test_expectation_index];
     auto should_match = expectation.type == RefTestExpectationType::Match;
-    auto screenshot_matches = fuzzy_screenshot_match(test_url, expectation.url, *test.actual_screenshot,
-        *test.expectation_screenshot, test.fuzzy_matches, should_match);
+    auto screenshot_matches = compare_screenshots(test, test_url, expectation.url, should_match, should_match ? painter_budget_for(test) : OptionalNone {});
     if (should_match == screenshot_matches)
         return true;
 
@@ -793,6 +1150,10 @@ static void run_ref_test(TestWebView& view, TestRunContext& context, Test& test,
         if (test.actual_screenshot) {
             // The reference has finished loading; take another screenshot and move on to handling the result.
             view.take_screenshot()->when_resolved([&view, &context, test_index, url](RefPtr<Gfx::Bitmap const> screenshot) {
+                if (!Application::the().compositor_painter().has_value()) {
+                    view.on_test_complete({ test_index, TestResult::Crashed });
+                    return;
+                }
                 auto& test = context.tests[test_index];
                 test.expectation_screenshot = move(screenshot);
                 view.reset_zoom();
@@ -838,6 +1199,10 @@ static void run_ref_test(TestWebView& view, TestRunContext& context, Test& test,
         } else {
             // When the test initially finishes, we take a screenshot and request the reference test metadata.
             view.take_screenshot()->when_resolved([&view, &context, test_index](RefPtr<Gfx::Bitmap const> screenshot) {
+                if (!Application::the().compositor_painter().has_value()) {
+                    view.on_test_complete({ test_index, TestResult::Crashed });
+                    return;
+                }
                 context.tests[test_index].actual_screenshot = move(screenshot);
                 view.reset_zoom();
                 if (!context.tests[test_index].actual_screenshot) {
@@ -907,11 +1272,16 @@ static void run_ref_test(TestWebView& view, TestRunContext& context, Test& test,
     view.load_from_browser_ui(url);
 }
 
-static void run_screenshot_test(TestWebView& view, TestRunContext& context, Test& test, URL::URL const& url)
+static void run_screenshot_test(TestWebView& view, TestRunContext& context, Test& test, URL::URL const& url, TestRunCapture& test_run_capture)
 {
     auto test_index = test.index;
 
-    auto handle_completed_test = [&context, test_index, url]() -> ErrorOr<TestResult> {
+    auto handle_completed_test = [&context, test_index, url, &test_run_capture]() -> ErrorOr<TestResult> {
+        auto& app = Application::the();
+        auto const& painter = app.compositor_painter();
+        if (!painter.has_value())
+            return TestResult::Crashed;
+
         auto& test = context.tests[test_index];
         if (!test.actual_screenshot)
             return Error::from_string_literal("The compositor did not take the screenshot");
@@ -925,15 +1295,13 @@ static void run_screenshot_test(TestWebView& view, TestRunContext& context, Test
                 auto frame = TRY(decoder->frame(0));
                 test.expectation_screenshot = move(frame.image);
 
-                auto const& expected = *test.expectation_screenshot;
-                auto screenshot_matches = fuzzy_screenshot_match(url, url, actual, expected, test.fuzzy_matches, true);
-                if (screenshot_matches)
+                if (compare_screenshots(test, url, url, true, painter_budget_for(test)))
                     return TestResult::Pass;
             }
         }
 
         // Screenshots don't match (or expected file doesn't exist yet).
-        if (Application::the().rebaseline) {
+        if (app.rebaseline && is_reference_painter(*painter)) {
             TRY(Core::Directory::create(LexicalPath { test.expectation_path }.parent().string(), Core::Directory::CreateDirectories::Yes));
             TRY(dump_screenshot_to_file(actual, test.expectation_path));
 
@@ -955,9 +1323,20 @@ static void run_screenshot_test(TestWebView& view, TestRunContext& context, Test
             return TestResult::Pass;
         }
 
-        // Not rebaselining and no valid expectation loaded.
-        if (!test.expectation_screenshot)
+        if (app.rebaseline) {
+            ++context.screenshots_not_rebaselined;
+            test_run_capture.write_to_original_stderr(ByteString::formatted(
+                "{}: not rebaselined: this run paints with {}, and Screenshot/expected is written by {}\n",
+                test.relative_path, describe_painter(*painter), s_painter_budgets.reference->description));
+        }
+
+        if (!test.expectation_screenshot) {
+            auto base_path = TRY(prepare_output_path(test));
+            TRY(dump_screenshot_to_file(actual, ByteString::formatted("{}.actual.png", base_path)));
+            if (app.rebaseline)
+                return TestResult::Fail;
             return Error::from_string_literal("Could not decode expected screenshot PNG");
+        }
 
         TRY(write_screenshot_failure_results(test, actual, *test.expectation_screenshot));
         return TestResult::Fail;
@@ -985,6 +1364,10 @@ static void run_screenshot_test(TestWebView& view, TestRunContext& context, Test
     view.on_test_finish = [&view, &context, test_index, on_test_complete = move(on_test_complete)](auto const&) {
         // Take a screenshot of the rendered test page.
         view.take_screenshot()->when_resolved([&view, &context, test_index, on_test_complete = move(on_test_complete)](RefPtr<Gfx::Bitmap const> screenshot) {
+            if (!Application::the().compositor_painter().has_value()) {
+                view.on_test_complete({ test_index, TestResult::Crashed });
+                return;
+            }
             context.tests[test_index].actual_screenshot = move(screenshot);
             view.reset_zoom();
             // Load reference test metadata for fuzzy matching config.
@@ -1056,8 +1439,8 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
 
     view.on_test_finish = {};
 
-    promise->when_resolved([&view, test_index, &app, &context](auto) {
-        view.reset_state_for_next_test()->when_resolved([&view, test_index, &app, &context](auto) {
+    promise->when_resolved([&view, test_index, &app, &context, &test_run_capture](auto) {
+        view.reset_state_for_next_test()->when_resolved([&view, test_index, &app, &context, &test_run_capture](auto) {
             auto& test = context.tests[test_index];
             test.did_start_test = true;
 
@@ -1100,7 +1483,7 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
                 run_ref_test(view, context, test, *url);
                 return;
             case TestMode::Screenshot:
-                run_screenshot_test(view, context, test, *url);
+                run_screenshot_test(view, context, test, *url, test_run_capture);
                 return;
             }
 
@@ -1216,12 +1599,65 @@ static bool test_run_was_stopped()
     return s_all_tests_complete && s_all_tests_complete->is_rejected();
 }
 
+static bool painter_meets_requirement(WebView::CompositorPainter const& painter, PainterRequirement requirement)
+{
+    switch (requirement) {
+    case PainterRequirement::SkiaOnCPU:
+        return painter.painter == Compositing::Painter::SkiaOnCPU;
+    case PainterRequirement::Software:
+        return painter.painter == Compositing::Painter::Wgpu && painter.adapter_type == Compositing::AdapterType::CPU;
+    case PainterRequirement::Metal:
+        return painter.painter == Compositing::Painter::Wgpu && painter.backend == "metal"sv;
+    case PainterRequirement::GPU:
+        return painter.painter == Compositing::Painter::Wgpu && painter.adapter_type != Compositing::AdapterType::CPU;
+    case PainterRequirement::Reference:
+        return is_reference_painter(painter);
+    case PainterRequirement::Any:
+        return true;
+    case PainterRequirement::Default:
+        break;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static StringView painter_requirement_description(PainterRequirement requirement)
+{
+    switch (requirement) {
+    case PainterRequirement::SkiaOnCPU:
+        return "Skia on the CPU"sv;
+    case PainterRequirement::Software:
+#if defined(AK_OS_LINUX)
+        return "wgpu on the software adapter (lavapipe)"sv;
+#elif defined(AK_OS_WINDOWS)
+        return "wgpu on the software adapter (WARP)"sv;
+#else
+        return "wgpu on the software adapter"sv;
+#endif
+    case PainterRequirement::Metal:
+        return "wgpu on the Metal backend"sv;
+    case PainterRequirement::GPU:
+        return "wgpu on a GPU adapter"sv;
+    case PainterRequirement::Reference:
+        return s_painter_budgets.reference->description.view();
+    case PainterRequirement::Default:
+    case PainterRequirement::Any:
+        break;
+    }
+    VERIFY_NOT_REACHED();
+}
+
 static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePixelSize window_size)
 {
     auto& app = Application::the();
     auto& display = Display::the();
 
     TRY(load_test_config(app.test_root_path));
+    if (load_painter_budgets(app.test_root_path).is_error())
+        return 1;
+    if (app.painter_requirement == PainterRequirement::Reference && !s_painter_budgets.reference.has_value()) {
+        warnln("test-web: --painter=reference requires {} with a [Reference] painter", painter_budgets_filename);
+        return 1;
+    }
     TRY(skip_ui_process_session_history_tests_unless_enabled(app));
     TRY(skip_aia_tests_on_apple(app));
 
@@ -1317,6 +1753,50 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
 
     TestRunCapture test_run_capture;
 
+    auto required_painter = app.painter_requirement;
+    if (required_painter == PainterRequirement::Default) {
+        if (!app.platform_features_for(WebView::FeatureProcess::Compositor).is_enabled(PlatformFeatures::Feature::WgpuPainting)) {
+            required_painter = PainterRequirement::SkiaOnCPU;
+        } else {
+#if defined(AK_OS_MACOS)
+            required_painter = PainterRequirement::Metal;
+#else
+            required_painter = PainterRequirement::Software;
+#endif
+        }
+    }
+
+    Optional<ByteString> wrong_painter_reason;
+    auto check_painter = [&](PainterReport const& report) {
+        if (wrong_painter_reason.has_value() || painter_meets_requirement(report.painter, required_painter))
+            return;
+
+        wrong_painter_reason = ByteString::formatted("wrong painter: Compositor process {} paints with {}.", report.pid, describe_painter(report.painter));
+        test_run_capture.restore_stderr();
+        warnln("test-web: {}", *wrong_painter_reason);
+        warnln("test-web: this run requires {}. See helper-process-logs.html for the reason.", painter_requirement_description(required_painter));
+        warnln("test-web: pass --painter=any to compare all the same.");
+        try_write_harness_status(*wrong_painter_reason);
+        s_all_tests_complete->reject(Error::from_string_literal("Wrong painter"));
+        Core::EventLoop::current().quit(1);
+    };
+
+    Vector<PainterReport> painter_reports;
+    bool check_painter_reports = false;
+    app.on_compositor_painter_reported = [&](WebView::CompositorPainter const& painter) {
+        painter_reports.append({ painter, app.compositor_pid().value() });
+        if (app.verbosity >= Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT)
+            test_run_capture.write_to_original_stderr(ByteString::formatted("Painter: {}\n", describe_painter(painter)));
+        if (check_painter_reports)
+            check_painter(painter_reports.last());
+    };
+    if (auto const& painter = app.compositor_painter(); painter.has_value())
+        app.on_compositor_painter_reported(*painter);
+    ScopeGuard clear_compositor_hooks = [&] {
+        app.on_compositor_process_death = {};
+        app.on_compositor_painter_reported = {};
+    };
+
     for (size_t i = 0; i < concurrency; ++i) {
         auto view = TestWebView::create(theme, window_size);
         view->on_load_finish = [&, i](auto const&) { initial_load_tracker.mark_ready(i); };
@@ -1372,6 +1852,29 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     Vector<TestCompletion> non_passing_tests;
     bool fail_fast_triggered = false;
 
+    if (!app.compositor_painter().has_value()) {
+        bool painter_report_timed_out = false;
+        auto painter_report_timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(app.per_test_timeout_in_seconds), [&] {
+            painter_report_timed_out = true;
+        });
+        painter_report_timer->start();
+        Core::EventLoop::current().spin_until([&] {
+            return app.compositor_painter().has_value() || painter_report_timed_out;
+        });
+        painter_report_timer->stop();
+    }
+    bool const received_initial_painter = app.compositor_painter().has_value();
+    if (received_initial_painter) {
+        for (auto const& report : painter_reports)
+            check_painter(report);
+        check_painter_reports = true;
+    } else {
+        test_run_capture.restore_stderr();
+        warnln("test-web: timed out waiting for the Compositor to report its painter");
+        s_all_tests_complete->reject(Error::from_string_literal("Timed out waiting for the Compositor painter"));
+        Core::EventLoop::current().quit(1);
+    }
+
     // If the Compositor dies, it takes the rendering pipeline of every in-flight test with it. So, fail all those as
     // Crashed, not Pass. WebView::Application restarts the Compositor afterwards, so subsequent tests still run.
     app.on_compositor_process_death = [&]() {
@@ -1383,9 +1886,9 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
             }
         }
     };
-    ScopeGuard clear_compositor_death_hook = [&] { app.on_compositor_process_death = {}; };
-
     for (auto [view_id, view] : enumerate(views)) {
+        if (test_run_was_stopped())
+            break;
         set_ui_callbacks_for_tests(*view, context, test_run_capture);
         view->clear_content_blockers();
 
@@ -1542,7 +2045,10 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     display.clear_live_display();
 
     bool const test_run_stopped_early = result_or_rejection.is_error() || tests_remaining > 0;
-    if (result_or_rejection.is_error()) {
+    bool const painter_check_failed = !received_initial_painter || wrong_painter_reason.has_value();
+    if (wrong_painter_reason.has_value()) {
+        try_write_harness_status(*wrong_painter_reason);
+    } else if (result_or_rejection.is_error()) {
         auto reason = ByteString::formatted("test run stopped early: {}", result_or_rejection.error());
         log_active_test_views(reason);
         try_write_harness_status(reason);
@@ -1555,6 +2061,17 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     }
 
     display.print_run_complete(tests, non_passing_tests, tests_remaining);
+
+    if (context.screenshots_not_rebaselined > 0) {
+        test_run_capture.write_to_original_stderr(ByteString::formatted(
+            "test-web: {} Screenshot tests were not rebaselined. Only a run on the reference painter writes Screenshot/expected.\n",
+            context.screenshots_not_rebaselined));
+    }
+
+    if (app.write_fuzzy_stats) {
+        if (auto result = write_fuzzy_stats(); result.is_error())
+            warnln("Failed to write fuzzy stats: {}", result.error());
+    }
 
     if (app.dump_gc_graph) {
         for (auto& view : views) {
@@ -1570,8 +2087,8 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     bool has_helper_output = test_run_capture.write_helper_process_output();
 
     // Generate result files (JSON data and HTML index)
-    if (app.quiet || app.verbosity < Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT || !non_passing_tests.is_empty() || has_helper_output || test_run_stopped_early) {
-        if (auto result = generate_result_files(tests, non_passing_tests); result.is_error())
+    if (app.quiet || app.verbosity < Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT || !non_passing_tests.is_empty() || has_helper_output || test_run_stopped_early || painter_check_failed) {
+        if (auto result = generate_result_files(tests, non_passing_tests, painter_reports); result.is_error())
             warnln("Failed to generate result files: {}", result.error());
         else
             outln("Results: file://{}/index.html", app.results_directory);
@@ -1581,6 +2098,8 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     if (crashed_worker_count > 0)
         warnln("test-web: {} worker(s) crashed, see the helper process logs", crashed_worker_count);
 
+    if (painter_check_failed)
+        return 1;
     return display.fail_count + display.timeout_count + display.crashed_count + tests_remaining + crashed_worker_count;
 }
 
