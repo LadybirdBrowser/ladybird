@@ -78,7 +78,7 @@ impl ListBeingPlaced<'_> {
             {
                 return LayerPlacement {
                     raster_space_index: space,
-                    composite_clips: first.iter().cloned().collect(),
+                    composite_clips: first,
                 };
             }
             if space == RasterSpaceIndex::VIEWPORT {
@@ -230,7 +230,7 @@ impl ScenePlacement<'_, '_> {
             {
                 return LayerPlacement {
                     raster_space_index: space,
-                    composite_clips: clips.iter().cloned().collect(),
+                    composite_clips: clips,
                 };
             }
             space = self.graph.spaces[space.0].parent_index;

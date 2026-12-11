@@ -31,6 +31,7 @@ use crate::visual_context::{
 use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
+use std::sync::Arc;
 
 pub mod planning;
 
@@ -255,7 +256,7 @@ pub struct LayerIndex(pub usize);
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerPlacement {
     pub raster_space_index: RasterSpaceIndex,
-    pub composite_clips: smallvec::SmallVec<[CompositeClip; 2]>,
+    pub composite_clips: Arc<[CompositeClip]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -872,7 +873,10 @@ impl LayerStack {
             }
         }
         let scale_clips = |placement: &mut LayerPlacement| {
-            for clip in &mut placement.composite_clips {
+            if placement.composite_clips.is_empty() {
+                return;
+            }
+            for clip in Arc::make_mut(&mut placement.composite_clips) {
                 clip.rect = scaled(clip.rect);
                 clip.corner_radii = corner_radii_at_raster_scale(clip.corner_radii, factor);
                 clip.path = clip.path.as_ref().map(|path| path.scaled(factor as f32));

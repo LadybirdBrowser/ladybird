@@ -42,7 +42,6 @@ use crate::visual_context::queries::{BackdropReader, NestingOfLiveEffects, backd
 use crate::visual_context::{EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::{FloatRect, IntRect};
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
 use std::sync::Arc;
 
 mod animated_content;
@@ -349,7 +348,7 @@ impl<'a> ListBeingPlaced<'a> {
 
     // The composite clips left when rastering the run in `space`, or `None` if `space` cannot raster the run
     // because of its spatial node, its clip chain, or the scroll node whose bar it draws.
-    fn composite_clips_of_run_in(&self, run_index: usize, space: RasterSpaceIndex) -> Option<Rc<[CompositeClip]>> {
+    fn composite_clips_of_run_in(&self, run_index: usize, space: RasterSpaceIndex) -> Option<Arc<[CompositeClip]>> {
         if self.scrollbar_nodes_by_run.get(&run_index).is_some_and(|scroll_node| {
             let spaces = self.tables.spaces();
             crate::display_list::placement::space_and_ancestors_below_viewport(spaces, space)

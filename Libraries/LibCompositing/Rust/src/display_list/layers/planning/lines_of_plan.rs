@@ -181,7 +181,7 @@ impl PlannedLayers {
                 stack.name_of_layer(layer_index, node_namer),
                 records_suffix_of(layer_index)
             );
-            for clip in &node.composite_clips {
+            for clip in node.composite_clips.iter() {
                 let clip_rect = clip.rect;
                 line.push_str(&format!(
                     " composited within {}[{},{} {}x{}]{} of {}",
