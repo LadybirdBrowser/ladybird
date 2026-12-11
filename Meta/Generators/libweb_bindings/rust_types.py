@@ -94,6 +94,7 @@ RUNTIME_UNION_TYPES = {"ArrayBufferView": "ArrayBufferView", "BufferSource": "Bu
 SHARED_UNNAMED_UNIONS = {
     "DOMStringOrDOMStringSequence": "crate::bindings::conversions",
     "NodeOrDOMString": "crate::bindings::dom_node",
+    "SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions": "crate::trusted_types::trusted_html_parser_options",
     "TrustedHTMLOrDOMString": "crate::trusted_types::trusted_html",
     "TrustedScriptOrDOMString": "crate::trusted_types::trusted_script",
     "TrustedScriptURLOrUSVString": "crate::trusted_types::trusted_script_url",
