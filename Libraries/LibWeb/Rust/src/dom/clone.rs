@@ -39,6 +39,24 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+unsafe extern "C" {
+    /// Whether the element `element` has a null custom element registry, and its keep custom element registry null is
+    /// true.
+    fn web_element_keeps_custom_element_registry_null(element: core::ptr::NonNull<NodeCell>) -> bool;
+}
+
+/// Whether the children of `node`, which is cloned with the fallback registry of the scope where
+/// `uses_fallback_registry` says so, are cloned with it too, as childFallbackRegistry of step 5 says.
+fn children_use_fallback_registry(node: NodeRef, uses_fallback_registry: bool) -> bool {
+    // 1. Let childFallbackRegistry be fallbackRegistry.
+    // 2. If node is an element, its custom element registry is null, and its keep custom element registry null is
+    //    true, then set childFallbackRegistry to null.
+    // SAFETY: The node is a live element.
+    uses_fallback_registry
+        && !(node.is_element()
+            && unsafe { web_element_keeps_custom_element_registry_null(core::ptr::NonNull::from(node.cell())) })
+}
+
 /// What every step of one clone works with: the slot of the exception a step that C++ runs throws, the fallback
 /// registry, and the document it clones into.
 pub(crate) struct Cloning<'a> {
@@ -121,9 +139,12 @@ pub(crate) fn clone_a_node(
         copies,
     )?;
 
-    // 5. If subtree is true, then for each child of node's children, in tree order: clone a node given child with
-    //    document set to document, subtree set to subtree, parent set to copy, and fallbackRegistry set to
-    //    fallbackRegistry.
+    // 5. If subtree is true:
+    //    1. Let childFallbackRegistry be fallbackRegistry.
+    //    2. If node is an element, its custom element registry is null, and its keep custom element registry null is
+    //       true, then set childFallbackRegistry to null.
+    //    3. For each child of node's children, in tree order: clone a node given child with document set to document,
+    //       subtree set to subtree, parent set to copy, and fallbackRegistry set to childFallbackRegistry.
     // 6. If node is an element, node is a shadow host, and node's shadow root's clonable is true: ...
     clone_children_and_shadow_roots(
         main_thread,
@@ -250,7 +271,7 @@ fn clone_children_and_shadow_roots(
     let base = copies.len();
     let mut frames = vec![CloneFrame {
         step: CloneStep::Children,
-        uses_fallback_registry,
+        uses_fallback_registry: children_use_fallback_registry(node, uses_fallback_registry),
     }];
     copies.push(node);
     copies.push(copy);
@@ -278,7 +299,7 @@ fn clone_children_and_shadow_roots(
             copies.push(current_copy);
             frames.push(CloneFrame {
                 step: CloneStep::Children,
-                uses_fallback_registry: frame.uses_fallback_registry,
+                uses_fallback_registry: children_use_fallback_registry(current, frame.uses_fallback_registry),
             });
             child = current.first_child();
             continue;

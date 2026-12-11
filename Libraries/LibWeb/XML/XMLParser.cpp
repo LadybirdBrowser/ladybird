@@ -60,7 +60,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> XMLParser::parse_fragment(Va
     return GC::Ref { *fragment };
 }
 
-DOM::Element* web_xml_parser_create_element(DOM::Document& document, DOM::Node* intended_parent, HTML::CustomElementRegistry* looked_up_registry, size_t local_name, size_t namespace_, size_t prefix, size_t is, bool will_execute_script, bool scripting_enabled, bool has_disabled_attribute)
+DOM::Element* web_xml_parser_create_element(DOM::Document& document, DOM::Node* intended_parent, HTML::CustomElementRegistry* looked_up_registry, size_t local_name, size_t namespace_, size_t prefix, size_t is, bool will_execute_script, bool scripting_enabled, bool has_disabled_attribute, bool keep_registry_null)
 {
     auto optional_fly_string = [](size_t raw) -> Optional<Utf16FlyString> {
         if (!raw)
@@ -70,10 +70,14 @@ DOM::Element* web_xml_parser_create_element(DOM::Document& document, DOM::Node* 
     // NB: Rust gives the registry it looked up before any script could run, or intended_parent if it looked up none,
     //     in which case no script ran since and the lookup here gives the same registry.
     auto registry = intended_parent ? HTML::look_up_a_custom_element_registry(*intended_parent) : GC::Ptr<HTML::CustomElementRegistry> { looked_up_registry };
+    if (keep_registry_null)
+        registry = nullptr;
     auto element_or_error = DOM::create_element(document, Utf16FlyString::from_raw(local_name), optional_fly_string(namespace_), optional_fly_string(prefix), optional_fly_string(is), will_execute_script, registry);
     if (element_or_error.is_error())
         return nullptr;
     auto element = element_or_error.release_value();
+    if (keep_registry_null)
+        element->set_keep_custom_element_registry_null(true);
 
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's

@@ -1038,8 +1038,9 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document, G
         // 1. Let registry be node’s custom element registry.
         auto registry = element->custom_element_registry();
 
-        // 2. If registry is null, then set registry to fallbackRegistry.
-        if (!registry)
+        // 2. If registry is null and node’s keep custom element registry null is false, then set registry to
+        //    fallbackRegistry.
+        if (!registry && !element->keep_custom_element_registry_null())
             registry = fallback_registry;
 
         // 3. If registry is a global custom element registry, then set registry to document’s effective global custom
@@ -1051,7 +1052,10 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document, G
         //    node’s namespace prefix, node’s is value, false, and registry.
         auto element_copy = TRY(DOM::create_element(document, element->local_name(), element->namespace_uri(), element->prefix(), element->is_value(), false, registry));
 
-        // 5. For each attribute of node’s attribute list:
+        // 5. Set copy’s keep custom element registry null to node’s keep custom element registry null.
+        element_copy->set_keep_custom_element_registry_null(element->keep_custom_element_registry_null());
+
+        // 6. For each attribute of node’s attribute list:
         //    1. Let copyAttribute be the result of cloning a single node given attribute, document, and null.
         //    2. Append copyAttribute to copy.
         // NB: libweb_rust copies the attributes after this, see Rust/src/dom/clone.rs, and

@@ -58,7 +58,7 @@ PendingParsingBlockingScript web_html_parser_pending_parsing_blocking_script(HTM
 void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
 void web_html_parser_defer_resume_check(HTMLParser&);
 void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool increment);
-DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node* intended_parent, CustomElementRegistry* registry, size_t local_name, RustFfiHtmlNamespace, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction, bool parsing_fragment, bool has_disabled_attribute);
+DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node* intended_parent, CustomElementRegistry* registry, size_t local_name, RustFfiHtmlNamespace, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction, bool parsing_fragment, bool has_disabled_attribute, bool keep_registry_null);
 void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool parsing_fragment, bool had_duplicate_attribute);
 void ladybird_html_parser_set_script_source_line(void*, size_t element, size_t source_line_number);
 void ladybird_html_parser_mark_script_already_started(void*, size_t element);
@@ -165,7 +165,7 @@ private:
     friend void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
     friend void web_html_parser_defer_resume_check(HTMLParser&);
     friend void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool);
-    friend DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node*, CustomElementRegistry*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, bool, SanitizerAction, bool, bool);
+    friend DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node*, CustomElementRegistry*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, bool, SanitizerAction, bool, bool, bool);
     friend void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool, bool);
     friend void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
     friend void ladybird_html_parser_mark_script_already_started(void*, size_t);

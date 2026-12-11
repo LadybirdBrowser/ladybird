@@ -28,7 +28,7 @@ enum class PreserveXMLComments : u8 {
 };
 
 extern "C" {
-DOM::Element* web_xml_parser_create_element(DOM::Document&, DOM::Node* intended_parent, HTML::CustomElementRegistry* looked_up_registry, size_t local_name, size_t namespace_, size_t prefix, size_t is, bool will_execute_script, bool scripting_enabled, bool has_disabled_attribute);
+DOM::Element* web_xml_parser_create_element(DOM::Document&, DOM::Node* intended_parent, HTML::CustomElementRegistry* looked_up_registry, size_t local_name, size_t namespace_, size_t prefix, size_t is, bool will_execute_script, bool scripting_enabled, bool has_disabled_attribute, bool keep_registry_null);
 void web_xml_parser_element_popped(DOM::Element&, DOM::Document&, bool scripting_enabled);
 }
 
@@ -43,7 +43,7 @@ public:
     static WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> parse_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View markup);
 
 private:
-    friend DOM::Element* web_xml_parser_create_element(DOM::Document&, DOM::Node*, HTML::CustomElementRegistry*, size_t, size_t, size_t, size_t, bool, bool, bool);
+    friend DOM::Element* web_xml_parser_create_element(DOM::Document&, DOM::Node*, HTML::CustomElementRegistry*, size_t, size_t, size_t, size_t, bool, bool, bool, bool);
     friend void web_xml_parser_element_popped(DOM::Element&, DOM::Document&, bool);
 
     static Badge<XMLParser> badge() { return {}; }

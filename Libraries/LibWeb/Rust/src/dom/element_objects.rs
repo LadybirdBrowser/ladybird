@@ -708,12 +708,13 @@ pub(super) fn clone_element(
     }
 
     // 1. Let registry be node's custom element registry.
-    // 2. If registry is null, then set registry to fallbackRegistry.
+    // 2. If registry is null and node's keep custom element registry null is false, then set registry to
+    //    fallbackRegistry.
     // 3. If registry is a global custom element registry, then set registry to document's effective global custom
     //    element registry.
-    // NB: The registry of an element without rare data is null, or its node document's registry, which is then global.
-    //     Its copy's registry is then the document's registry where that is global, and null otherwise, unless the
-    //     fallback registry stands in for a null one.
+    // NB: The registry of an element without rare data is null, or its node document's registry, which is then global,
+    //     and its keep custom element registry null is false. Its copy's registry is then the document's registry where
+    //     that is global, and null otherwise, unless the fallback registry stands in for a null one.
     let uses_document_global_registry =
         element.core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY != 0;
     if !uses_document_global_registry && uses_fallback_registry {
@@ -729,6 +730,8 @@ pub(super) fn clone_element(
     //    namespace prefix, node's is value, false, and registry.
     // NB: Without a definition, which only a name with a hyphen or an is value looks up, creating the element gives it
     //     the interface that the class of node is, and the state "uncustomized".
+    // 5. Set copy's keep custom element registry null to node's keep custom element registry null.
+    // NB: It is false for both.
     let name = attributes::hold_qualified_name(name.parts());
     Some(create_element(
         main_thread,

@@ -681,7 +681,7 @@ void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Docum
         document.decrement_throw_on_dynamic_markup_insertion_counter(HTMLParser::badge());
 }
 
-DOM::Element* web_html_parser_create_element(DOM::Document& document, DOM::Node* intended_parent, CustomElementRegistry* looked_up_registry, size_t local_name_raw, RustFfiHtmlNamespace namespace_ffi, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction sanitizer_action, bool parsing_fragment, bool has_disabled_attribute)
+DOM::Element* web_html_parser_create_element(DOM::Document& document, DOM::Node* intended_parent, CustomElementRegistry* looked_up_registry, size_t local_name_raw, RustFfiHtmlNamespace namespace_ffi, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction sanitizer_action, bool parsing_fragment, bool has_disabled_attribute, bool keep_registry_null)
 {
     auto local_name = Utf16FlyString::from_raw(local_name_raw);
     auto namespace_ = namespace_from_html_parser_ffi(namespace_ffi, namespace_uri_ptr, namespace_uri_len);
@@ -690,6 +690,11 @@ DOM::Element* web_html_parser_create_element(DOM::Document& document, DOM::Node*
     // NB: Rust gives the registry it looked up before any script could run, or intendedParent if it looked up none, in
     //     which case no script ran since step 10 and the lookup here gives the same registry.
     auto registry = intended_parent ? look_up_a_custom_element_registry(*intended_parent) : GC::Ptr<CustomElementRegistry> { looked_up_registry };
+
+    // 16. If keepRegistryNull is true, then set registry to null.
+    // NB: This step is numbered as in the current spec, see Rust/src/html/parser.rs.
+    if (keep_registry_null)
+        registry = nullptr;
 
     // 11. Let creationRegistry be registry if sanitizerAction is "Keep"; otherwise null.
     GC::Ptr<CustomElementRegistry> creation_registry = sanitizer_action == SanitizerAction::Keep ? registry : nullptr;
@@ -715,6 +720,10 @@ DOM::Element* web_html_parser_create_element(DOM::Document& document, DOM::Node*
     // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
     if (sanitizer_action == SanitizerAction::ReplaceWithChildren)
         element->set_custom_element_registry(registry);
+
+    // 24. If keepRegistryNull is true, then set element's keep custom element registry null to true.
+    if (keep_registry_null)
+        element->set_keep_custom_element_registry_null(true);
 
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's

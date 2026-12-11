@@ -62,7 +62,8 @@ unsafe extern "C" {
     /// Creates an element given `document`, the local name, namespace, prefix and is value whose raw words are given,
     /// 0 for null, `will_execute_script`, and the custom element registry looked up given `intended_parent` if it is
     /// not null, and `registry` (an HTML::CustomElementRegistry or null) if it is, and sets it up as an XML parser
-    /// with XML scripting support enabled if `scripting_enabled` does. Null if that throws.
+    /// with XML scripting support enabled if `scripting_enabled` does. Null if that throws. Where `keep_registry_null`,
+    /// the registry is null, and the element's keep custom element registry null is set.
     #[allow(clippy::too_many_arguments, reason = "the steps take all of them")]
     fn web_xml_parser_create_element(
         document: &NodeCell,
@@ -75,6 +76,7 @@ unsafe extern "C" {
         will_execute_script: bool,
         scripting_enabled: bool,
         has_disabled_attribute: bool,
+        keep_registry_null: bool,
     ) -> Option<NonNull<NodeCell>>;
     /// Runs the steps for a media element or a script element that the parser pops off its stack of open elements,
     /// those of a script element only if `scripting_enabled`. NB: Can run script.
@@ -346,11 +348,19 @@ impl<'a> XmlDocumentBuilder<'a> {
             .find(|&&(attribute_row, _)| rows.name(attribute_row) == "is")
             .map(|&(_, value)| ak::Utf16FlyString::from_utf8(value));
         let is = is_value.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
+        // NB: An element in the HTML namespace with a customelementregistry attribute gets a null custom element
+        //     registry, and keeps it null, as in creating an element for a token.
+        //     https://html.spec.whatwg.org/multipage/custom-elements.html#attr-customelementregistry
+        let keep_registry_null = is_html
+            && attributes
+                .iter()
+                .any(|&(attribute_row, _)| rows.name(attribute_row) == "customelementregistry");
         let intended_parent = self.current_node(open_elements);
         // NB: XML scripting support is disabled for the XML fragment parsing algorithm, among others.
         // OPTIMIZATION: Only an element in the HTML namespace with an is value or a local name that is a valid custom
         //               element name, which contains a hyphen, can have a definition.
-        let may_have_definition = self.scripting_enabled && is_html && (is != 0 || local_name_has_hyphen);
+        let may_have_definition =
+            self.scripting_enabled && is_html && !keep_registry_null && (is != 0 || local_name_has_hyphen);
         let mut registry: *mut c_void = core::ptr::null_mut();
         let will_execute_script = may_have_definition
             // SAFETY: The node and the strings are live.
@@ -387,6 +397,7 @@ impl<'a> XmlDocumentBuilder<'a> {
                 will_execute_script,
                 self.scripting_enabled,
                 has_disabled_attribute,
+                keep_registry_null,
             )
         };
         drop(qualified_name);
