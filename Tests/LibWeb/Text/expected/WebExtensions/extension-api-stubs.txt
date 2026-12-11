@@ -1,0 +1,50 @@
+notifications: object
+contextMenus: object
+menus: undefined
+commands: object
+windows: object
+idle: object
+management: object
+privacy: object
+browserAction: object
+notifications.create(): resolves "notification-1"
+notifications.create("id"): resolves "id"
+notifications.update(): resolves false
+notifications.clear(): resolves false
+notifications.getAll(): resolves {}
+notifications events: true
+contextMenus.create({id}): "item"
+contextMenus.create(): number
+contextMenus.create() calls its callback
+contextMenus.update(): resolves undefined
+contextMenus.removeAll(): resolves undefined
+contextMenus.onClicked: true
+commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":""}]
+commands.onCommand: true
+windows.WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2
+windows.getCurrent(): resolves {"id":1,"focused":true,"incognito":false,"alwaysOnTop":false,"type":"normal","state":"normal"}
+windows.get() of the tab's window: resolves {"id":1,"focused":true,"incognito":false,"alwaysOnTop":false,"type":"normal","state":"normal"}
+windows.get(7): rejects Invalid window ID: 7
+windows.getAll(): 1
+windows.create(): rejects windows.create() is not supported
+windows events: true
+idle.queryState(): resolves "active"
+idle.setDetectionInterval(): undefined
+idle.onStateChanged: true
+management.getSelf(): true, Basic test extension, 1.0, extension, true
+management.getSelf().permissions: true, hosts: true
+management.getAll: undefined
+privacy.services.passwordSavingEnabled.get(): resolves {"value":false,"levelOfControl":"not_controllable"}
+privacy.services.passwordSavingEnabled.set(): resolves false
+browserAction.setIcon(): resolves undefined
+browserAction.setBadgeText(): resolves undefined
+browserAction.getTitle(): resolves "Basic"
+browserAction.getPopup(): resolves "moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest"
+browserAction.openPopup(): rejects browserAction.openPopup() is not supported
+browserAction.onClicked: true
+storage.managed.get(): rejects Managed storage manifest not found
+storage.managed.onChanged: true
+storage.local.setAccessLevel(): resolves undefined
+chrome.windows.getCurrent(callback): true, lastError: undefined
+chrome.windows.get(7, callback): lastError: Invalid window ID: 7
+after the page changed built-ins: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest

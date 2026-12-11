@@ -10,6 +10,10 @@
     },
     "permissions": [
         "alarms",
+        "contextMenus",
+        "idle",
+        "notifications",
+        "privacy",
         "storage",
         "webRequest",
         "webRequestBlocking",
@@ -25,6 +29,11 @@
         "default_popup": "popup/popup.html?from=manifest"
     },
     "web_accessible_resources": ["war/*"],
+    "commands": {
+        "lock": {
+            "description": "Lock the extension"
+        }
+    },
     "content_scripts": [
         {
             "matches": ["*://*.contentscript.localhost/*"],
