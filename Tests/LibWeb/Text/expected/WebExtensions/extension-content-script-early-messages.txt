@@ -1,0 +1,2 @@
+top: true error: The content scripts of the document cannot use the API of the extension
+frame: true error: The content scripts of the document cannot use the API of the extension

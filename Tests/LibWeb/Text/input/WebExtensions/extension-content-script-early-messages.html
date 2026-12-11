@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Content scripts that run at document_start send messages before their documents are active, in a top-level
+    // page and in its frame, and get the answers of the background page.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its pages with an ID of its own.
+        const id = crypto.randomUUID();
+        const page = async (name, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/early-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html>${body}`,
+                })
+            );
+            url.hostname = "early.contentscript.localhost";
+            return url.href;
+        };
+
+        // NB: The background page must have started to answer.
+        const backgroundReady = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+        const probe = document.createElement("iframe");
+        probe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/background-probe.html";
+        document.body.appendChild(probe);
+        await backgroundReady;
+
+        const frameUrl = await page("frame", "frame");
+        const topUrl = await page("top", `<iframe src="${frameUrl}"></iframe>`);
+        const reports = new Map();
+        const allReported = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.script !== "early") return;
+                reports.set(event.data.isTop ? "top" : "frame", event.data);
+                if (reports.size === 2) resolve();
+            })
+        );
+        const popup = window.open(topUrl);
+        await allReported;
+        println(`top: ${reports.get("top").url === topUrl} ${reports.get("top").text}`);
+        println(`frame: ${reports.get("frame").url === frameUrl} ${reports.get("frame").text}`);
+        popup.close();
+    });
+</script>

@@ -51,6 +51,12 @@
             "run_at": "document_start"
         },
         {
+            "matches": ["*://*.contentscript.localhost/*early*"],
+            "js": ["content/early.js"],
+            "run_at": "document_start",
+            "all_frames": true
+        },
+        {
             "matches": ["*://*.contentscript.localhost/*api*"],
             "js": ["content/api.js"],
             "all_frames": true
