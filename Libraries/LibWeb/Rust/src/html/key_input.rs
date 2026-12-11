@@ -18,15 +18,20 @@ use core::ffi::c_void;
 
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 
+use crate::dom::cssom_view::document_element;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
-use crate::dom::element_core::{INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE};
+use crate::dom::element_core::{
+    INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
+};
 use crate::dom::fullscreen::fullscreen_element;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep};
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
-use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::editing::deletion::backspace_start;
+use crate::editing::exec_command::is_mutable;
 use crate::editing::history::{HistoryAction, perform_history_action};
 use crate::editing::writing_suggestions;
 use crate::html::close_watcher::process_close_watchers;
@@ -411,10 +416,6 @@ pub enum EventHandlerStep {
     ScrollForKey,
     /// Selects everything in the navigable, and answers Handled.
     SelectAll,
-    /// Runs the copy action, as the user does, and answers as it does.
-    Copy,
-    /// Runs the cut action, as the user does, and answers as it does.
-    Cut,
     /// Runs the paste action for all MIME types, as the user does, and answers as it does.
     Paste,
     /// Runs the paste action for plain text only, as the user does, and answers as it does.
@@ -676,6 +677,61 @@ impl InputEventsTarget {
     fn is_text_control(self) -> bool {
         self.kind == InputEventsTargetKind::TextControl
     }
+}
+
+/// What triggers a clipboard action, laid out as C++'s EventHandler::ClipboardActionTrigger.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardActionTrigger {
+    User,
+    Script,
+}
+
+/// A clipboard action, and the name of the clipboard event that it fires.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardAction {
+    Copy,
+    Cut,
+}
+
+/// What the hook that copies the selected contents to the clipboard found, and whether it copied them.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SelectedContentsCopy {
+    /// Nothing is selected.
+    NothingSelected,
+    /// Something is selected, which the hook was asked to leave alone.
+    Left,
+    /// Something is selected, and the hook copied it.
+    Copied,
+}
+
+// https://w3c.github.io/clipboard-apis/#clipboard-event-target
+fn clipboard_event_target(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    focused_area: Option<NodeRef>,
+) -> Option<NodeRef> {
+    // If the context is editable, the clipboard event target is the element that contains the start of the selection
+    // in document order; otherwise it is the focused node, falling back to the body or document element.
+    if let Some(selection) = get_selection(document)
+        && let Some(((start_container, _), _)) = selection.points(main_thread)
+        && is_editable_or_editing_host(main_thread, start_container)
+    {
+        return Some(start_container);
+    }
+    focused_area
+        .or_else(|| body_element(document))
+        .or_else(|| document_element(document))
+}
+
+fn has_selected_password_input(focused_area: Option<NodeRef>) -> bool {
+    focused_area.is_some_and(|focused_area| {
+        focused_area.class_id().is_a(NodeClassId::HTMLInputElement)
+            && input_state::type_state(focused_area) == INPUT_TYPE_STATE_PASSWORD
+            && text_control_core(&focused_area).selection_start() != text_control_core(&focused_area).selection_end()
+    })
 }
 
 /// The steps of an EventHandler, for one key or command at a time.
@@ -1210,6 +1266,172 @@ impl KeyInput<'_, '_> {
         }
     }
 
+    // https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
+    fn fire_clipboard_event(&mut self, document: NodeRef, action: ClipboardAction, may_access_clipboard: bool) -> bool {
+        let Some(target) = clipboard_event_target(self.main_thread, document, self.state.focused_area()) else {
+            return true;
+        };
+        hooks::fire_clipboard_event(
+            self.main_thread,
+            target,
+            document,
+            action,
+            may_access_clipboard,
+            self.handler,
+            &mut self.state,
+        )
+    }
+
+    // https://w3c.github.io/clipboard-apis/#the-copy-action
+    fn perform_copy_action(&mut self, trigger: ClipboardActionTrigger) -> bool {
+        let Some(document) = self.state.active_document() else {
+            return false;
+        };
+        if !self.state.fully_active {
+            return false;
+        }
+
+        // 1. If the script-triggered flag is set, then
+        //    1. If the script-may-access-clipboard flag is unset, then
+        //       1. Return false from the copy action, terminate this algorithm
+        // INTEROP: Browsers fire the copy event before they check whether script may access the clipboard, so that web
+        //          apps can implement their own editor. They do not change the clipboard in that case.
+        let may_access_clipboard =
+            trigger == ClipboardActionTrigger::User || hooks::script_may_access_clipboard(self.main_thread, document);
+
+        // INTEROP: With clipboard access, a script clipboard command on a selected password input is a successful no-op.
+        if trigger == ClipboardActionTrigger::Script
+            && may_access_clipboard
+            && has_selected_password_input(self.state.focused_area())
+        {
+            return true;
+        }
+
+        // 2. Fire a clipboard event named copy.
+        let event_was_not_canceled = self.fire_clipboard_event(document, ClipboardAction::Copy, may_access_clipboard);
+
+        // NB: The event listeners can make the document inactive, for example by removing its iframe.
+        if !may_access_clipboard || !hooks::is_fully_active(self.main_thread, document) {
+            return false;
+        }
+
+        // 3. If the event was not canceled, then:
+        if event_was_not_canceled {
+            // 1. Copy the selected contents, if any, to the clipboard. Implementations should create alternate text/html
+            //    and text/plain clipboard formats when content in a web page is selected.
+            let copy = hooks::copy_selected_contents(self.main_thread, self.handler, document, false);
+
+            // INTEROP: Browsers return false from a script-triggered copy if nothing is selected.
+            if trigger == ClipboardActionTrigger::Script && copy == SelectedContentsCopy::NothingSelected {
+                return false;
+            }
+
+            // FIXME: 2. Fire a clipboard event named clipboardchange.
+        }
+        // 4. Else, if the event was canceled, then:
+        //    1. Call the write content to the clipboard algorithm, passing on the DataTransferItemList list items, a
+        //       clear-was-called flag and a types-to-clear list.
+        // NB: The hook that fired the event wrote its content to the clipboard.
+
+        // 5. Return true from the copy action.
+        true
+    }
+
+    // https://w3c.github.io/clipboard-apis/#the-cut-action
+    fn perform_cut_action(&mut self, trigger: ClipboardActionTrigger) -> bool {
+        let Some(document) = self.state.active_document() else {
+            return false;
+        };
+        if !self.state.fully_active {
+            return false;
+        }
+
+        // 1. If the script-triggered flag is set, then
+        //    1. If the script-may-access-clipboard flag is unset, then
+        //       1. Return false from the cut action, terminate this algorithm
+        // INTEROP: Browsers fire the cut event before they check whether script may access the clipboard, so that web
+        //          apps can implement their own editor. They do not change the clipboard or the document in that case.
+        let may_access_clipboard =
+            trigger == ClipboardActionTrigger::User || hooks::script_may_access_clipboard(self.main_thread, document);
+
+        // INTEROP: With clipboard access, a script clipboard command on a selected password input is a successful no-op.
+        if trigger == ClipboardActionTrigger::Script
+            && may_access_clipboard
+            && has_selected_password_input(self.state.focused_area())
+        {
+            return true;
+        }
+
+        // 2. Fire a clipboard event named cut.
+        let event_was_not_canceled = self.fire_clipboard_event(document, ClipboardAction::Cut, may_access_clipboard);
+
+        // NB: The event listeners can make the document inactive, for example by removing its iframe.
+        if !may_access_clipboard || !hooks::is_fully_active(self.main_thread, document) {
+            return false;
+        }
+
+        // 3. If the event was not canceled, then:
+        if event_was_not_canceled {
+            // 1. If there is a selection in an editable context where cutting is enabled, then:
+            let Some(target) = self.state.input_events_target(self.main_thread) else {
+                return false;
+            };
+            // NB: A read-only text control and a target without a connected scope keep what is selected in them, which
+            //     the hook only finds out about.
+            let read_only = self.state.focused_area().is_some_and(|focused_area| {
+                is_text_control(focused_area) && !is_mutable(self.main_thread, focused_area)
+            });
+            let scope = target.mouse_selection_scope(self.main_thread);
+            let scope_is_gone = trigger == ClipboardActionTrigger::User && !scope.is_some_and(NodeRef::is_connected);
+
+            // 1. Copy the selected contents, if any, to the clipboard. Implementations should create alternate
+            //    text/html and text/plain clipboard formats when content in a web page is selected.
+            match hooks::copy_selected_contents(self.main_thread, self.handler, document, read_only || scope_is_gone) {
+                // 2. Else, if there is no selection or the context is not editable, then:
+                //    1. Return false
+                SelectedContentsCopy::NothingSelected => return false,
+                SelectedContentsCopy::Left => return read_only,
+                SelectedContentsCopy::Copied => {}
+            }
+
+            // 2. Remove the contents of the selection from the document and collapse the selection.
+            // 4. Queue tasks to fire any events that should fire due to the modification.
+            // INTEROP: Browsers do not fire a beforeinput event for a script-triggered cut.
+            let mut target = target;
+            if trigger == ClipboardActionTrigger::User {
+                if self.fire_beforeinput_event(self.handler, InputType::DeleteByCut, InputData::none(), None)
+                    == EventResult::Cancelled
+                {
+                    return true;
+                }
+                if !self.state.is_active_and_fully_active(document) {
+                    return false;
+                }
+                let Some(current_target) = self.state.input_events_target(self.main_thread) else {
+                    return false;
+                };
+                if current_target.node != target.node
+                    || !scope.is_some_and(NodeRef::is_connected)
+                    || current_target.mouse_selection_scope(self.main_thread) != scope
+                {
+                    return false;
+                }
+                target = current_target;
+            }
+            target.delete(self.main_thread, InputType::DeleteByCut);
+
+            // FIXME: 3. Fire a clipboard event named clipboardchange.
+        }
+        // 4. Else, if the event was canceled, then:
+        //    1. Call the write content to the clipboard algorithm, passing on the DataTransferItemList list items, a
+        //       clear-was-called flag and a types-to-clear list.
+        // NB: The hook that fired the event wrote its content to the clipboard.
+        //    FIXME: 2. Fire a clipboard event named clipboardchange.
+
+        // 5. Return true from the cut action.
+        true
+    }
+
     /// The steps between a keydown event that is not canceled and its keypress event, where the hook that fired the
     /// keydown event did not fire the keypress event: answers what the key gives where they end it.
     fn handle_keydown_before_keypress(
@@ -1596,8 +1818,17 @@ impl KeyInput<'_, '_> {
         if modifiers & MOD_PLATFORM_CTRL != 0 && modifiers & (MOD_SHIFT | MOD_ALT) == 0 {
             let step = match key {
                 _ if is_key(key, KeyCode::Key_A) => Some(EventHandlerStep::SelectAll),
-                _ if is_key(key, KeyCode::Key_C) => Some(EventHandlerStep::Copy),
-                _ if is_key(key, KeyCode::Key_X) => Some(EventHandlerStep::Cut),
+                _ if is_key(key, KeyCode::Key_C) || is_key(key, KeyCode::Key_X) => {
+                    if self.state.active_document().is_none() || !self.state.fully_active {
+                        return EventResult::Dropped;
+                    }
+                    if is_key(key, KeyCode::Key_C) {
+                        self.perform_copy_action(ClipboardActionTrigger::User);
+                    } else {
+                        self.perform_cut_action(ClipboardActionTrigger::User);
+                    }
+                    return EventResult::Handled;
+                }
                 _ if is_key(key, KeyCode::Key_V) => Some(EventHandlerStep::Paste),
                 _ => None,
             };
@@ -2044,6 +2275,50 @@ pub unsafe extern "C" fn rust_html_fire_beforeinput_event(
         state: *state,
     };
     key_input.fire_beforeinput_event(handler, input_type, *data, None)
+}
+
+/// Performs the clipboard action, copy or cut, for the event handler `handler`, which sees `state`, as the trigger
+/// asks. Answers what the action returns.
+///
+/// # Safety
+///
+/// The event handler must be live, and the call must be made on the main thread. Runs script.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_perform_clipboard_action(
+    handler: EventHandlerRef,
+    state: &KeyInputState,
+    action: ClipboardAction,
+    trigger: ClipboardActionTrigger,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let mut key_input = KeyInput {
+        main_thread: &mut main_thread,
+        handler,
+        state: *state,
+    };
+    match action {
+        ClipboardAction::Copy => key_input.perform_copy_action(trigger),
+        ClipboardAction::Cut => key_input.perform_cut_action(trigger),
+    }
+}
+
+/// The target of a clipboard event that `document`, whose focused area is `focused_area`, fires, or null, for C++.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_clipboard_event_target(
+    document: &NodeCell,
+    focused_area: Option<&NodeCell>,
+) -> RawNullableNodeRef {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (document, focused_area) = (node(document), focused_area.map(node));
+    clipboard_event_target(&mut main_thread, document, focused_area).into()
 }
 
 #[cfg(test)]

@@ -93,7 +93,7 @@ fn committed_box(facts: &GeometryReadFacts) -> Option<NodeSlotId> {
 }
 
 /// https://dom.spec.whatwg.org/#document-element
-fn document_element(document: NodeRef) -> Option<NodeRef> {
+pub(crate) fn document_element(document: NodeRef) -> Option<NodeRef> {
     core::iter::successors(document.first_child(), |child| child.next_sibling()).find(|child| child.is_element())
 }
 

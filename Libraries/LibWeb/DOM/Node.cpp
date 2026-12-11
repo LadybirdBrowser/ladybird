@@ -5170,6 +5170,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .keyboard_activation_target = Web::EventHandler::keyboard_activation_target,
         .fire_a_trusted_synthetic_click_event = Web::EventHandler::fire_a_trusted_synthetic_click_event,
         .show_the_picker_if_applicable = Web::EventHandler::show_the_picker_if_applicable,
+        .script_may_access_clipboard = Web::EventHandler::script_may_access_clipboard,
+        .fire_clipboard_event = Web::EventHandler::fire_clipboard_event,
+        .copy_selected_contents = Web::EventHandler::copy_selected_contents,
     },
 };
 
