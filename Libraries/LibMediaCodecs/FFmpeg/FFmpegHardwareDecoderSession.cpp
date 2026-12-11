@@ -241,6 +241,8 @@ LadybirdMediaFFmpegHardwareCompletedFrame FFmpegHardwareDecoderSessionImplementa
         .width = static_cast<u32>(frame.width),
         .height = static_cast<u32>(frame.height),
         .bit_depth = bit_depth_of(frames_context_of(frame)),
+        .copy = nullptr,
+        .copy_surface = {},
     };
 }
 
