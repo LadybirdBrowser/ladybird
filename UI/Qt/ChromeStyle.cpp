@@ -1267,9 +1267,9 @@ QWidget#LadybirdVerticalTabBar[verticalTabsPosition="right"] {{
         style_sheet_color(chrome_sidebar_background(palette)));
 }
 
-QString autocomplete_popup_style_sheet(QPalette const&)
+QString autocomplete_popup_style_sheet(QPalette const& palette)
 {
-    auto const& panel = Theme::panel();
+    auto const& panel = Theme::panel(palette);
     return qformatted(R"(
 QListView#LadybirdAutocompleteList {{
     color: {0};
