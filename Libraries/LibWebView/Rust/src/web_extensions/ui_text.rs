@@ -18,16 +18,30 @@ pub const MAX_BADGE_LENGTH: usize = 8;
 /// The most characters of a longer text, such as a description or the message of a notification.
 pub const MAX_TEXT_LENGTH: usize = 1024;
 
-/// Whether the character changes the direction of the text around it, which would let an extension's text rearrange
-/// the browser's text next to it.
-fn is_bidirectional_formatting_character(character: char) -> bool {
+/// Whether the character is a default-ignorable format character, which shows nothing. Those that change the direction
+/// of the text around it would let an extension's text rearrange the browser's text next to it, and the others would
+/// let it hide in a name that looks empty or like another. The zero width joiner and non-joiner stay, as scripts such
+/// as Persian and emoji sequences need them.
+fn is_invisible_format_character(character: char) -> bool {
     matches!(
         character,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'
+            | '\u{200E}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
     )
 }
 
-/// The text as the browser shows it: control and bidirectional formatting characters are dropped, each run of
+/// The text as the browser shows it: control and invisible format characters are dropped, each run of
 /// whitespace, line breaks included, becomes a single space, and text of more than `max_length` characters is cut
 /// short to that many with an ellipsis.
 pub fn sanitize_ui_text(text: &str, max_length: usize) -> String {
@@ -39,7 +53,7 @@ pub fn sanitize_ui_text(text: &str, max_length: usize) -> String {
             pending_space = length > 0;
             continue;
         }
-        if character.is_control() || is_bidirectional_formatting_character(character) {
+        if character.is_control() || is_invisible_format_character(character) {
             continue;
         }
         let needed = usize::from(pending_space) + 1;
@@ -82,6 +96,11 @@ mod tests {
     fn bidirectional_formatting_is_dropped() {
         assert_eq!(sanitize_ui_text("abc\u{202E}fdp.exe", 100), "abcfdp.exe");
         assert_eq!(sanitize_ui_text("\u{2067}x\u{2069}\u{200F}\u{061C}", 100), "x");
+        assert_eq!(sanitize_ui_text("a\u{200B}b\u{FEFF}c\u{00AD}d\u{2060}", 100), "abcd");
+        assert_eq!(
+            sanitize_ui_text("\u{1F469}\u{200D}\u{1F4BB}", 100),
+            "\u{1F469}\u{200D}\u{1F4BB}"
+        );
         // Right-to-left text itself stays.
         assert_eq!(sanitize_ui_text("שלום", 100), "שלום");
     }
