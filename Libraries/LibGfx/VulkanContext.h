@@ -34,6 +34,7 @@ struct VulkanContext {
     ReadonlySpan<char const*> enabled_device_extensions;
     bool can_sample_through_ycbcr_conversion { false };
 #    ifdef USE_VULKAN_DMABUF_IMAGES
+    // Null on a device that another renderer owns, which leaves the shared images it makes in their initial layout.
     VkCommandPool command_pool { VK_NULL_HANDLE };
     VkCommandBuffer command_buffer { VK_NULL_HANDLE };
     // The DRM render node of the device, for allocating memory outside of Vulkan.

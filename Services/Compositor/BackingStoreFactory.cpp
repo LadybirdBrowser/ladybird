@@ -13,6 +13,7 @@
 
 #ifdef USE_VULKAN_DMABUF_IMAGES
 #    include <AK/Array.h>
+#    include <AK/NeverDestroyed.h>
 #    include <LibGfx/VulkanImage.h>
 #    include <libdrm/drm_fourcc.h>
 #endif
@@ -53,6 +54,9 @@ static NonnullRefPtr<Gfx::PaintingSurface> create_shareable_bitmap_backing_store
 struct GpuBackingStore {
     RefPtr<Gfx::PaintingSurface> surface;
     Gfx::SharedImage shared_image;
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+    RefPtr<Gfx::VulkanImage> renderer_image {};
+#    endif
 };
 #endif
 
@@ -119,7 +123,78 @@ static ErrorOr<GpuBackingStore> create_shared_gpu_backing_store(Gfx::IntSize siz
         .shared_image = move(shared_image),
     };
 }
+
+// The renderer owns the device. Images made on it refer to it until they are gone.
+static Optional<Gfx::VulkanContext>& renderer_vulkan_context()
+{
+    static NeverDestroyed<Optional<Gfx::VulkanContext>> context;
+    return *context;
+}
+
+static Optional<Gfx::VulkanContext> vulkan_context_of_renderer_device(RustFFI::FfiRendererVulkanDevice const& device)
+{
+    // NB: The images are made through functions of Vulkan 1.1.
+    if (device.api_version < VK_API_VERSION_1_1)
+        return {};
+    auto* logical_device = static_cast<VkDevice>(device.device);
+    auto get_memory_fd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(vkGetDeviceProcAddr(logical_device, "vkGetMemoryFdKHR"));
+    auto get_memory_fd_properties = reinterpret_cast<PFN_vkGetMemoryFdPropertiesKHR>(vkGetDeviceProcAddr(logical_device, "vkGetMemoryFdPropertiesKHR"));
+    auto get_image_drm_format_modifier_properties = reinterpret_cast<PFN_vkGetImageDrmFormatModifierPropertiesEXT>(vkGetDeviceProcAddr(logical_device, "vkGetImageDrmFormatModifierPropertiesEXT"));
+    if (!get_memory_fd || !get_memory_fd_properties || !get_image_drm_format_modifier_properties)
+        return {};
+    auto* physical_device = static_cast<VkPhysicalDevice>(device.physical_device);
+    return Gfx::VulkanContext {
+        .api_version = device.api_version,
+        .instance = static_cast<VkInstance>(device.instance),
+        .physical_device = physical_device,
+        .device_identity = Gfx::gpu_device_identity_of(physical_device),
+        .is_preferred_device = device.presentation_is_on_this_device,
+        .logical_device = logical_device,
+        .graphics_queue = static_cast<VkQueue>(device.queue),
+        .graphics_queue_family = device.queue_family,
+        .enabled_device_extensions = {},
+        .can_sample_through_ycbcr_conversion = false,
+        // NB: Without a command buffer, the images stay in their initial layout, and the renderer moves them out of it.
+        .command_pool = VK_NULL_HANDLE,
+        .command_buffer = VK_NULL_HANDLE,
+        .render_node = Gfx::render_node_of(physical_device),
+        .ext_procs = {
+            .get_memory_fd = get_memory_fd,
+            .get_memory_fd_properties = get_memory_fd_properties,
+            .get_image_drm_format_modifier_properties = get_image_drm_format_modifier_properties,
+        },
+    };
+}
+
+bool make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererVulkanDevice const& device)
+{
+    VERIFY(!renderer_vulkan_context().has_value());
+    renderer_vulkan_context() = vulkan_context_of_renderer_device(device);
+    return renderer_vulkan_context().has_value();
+}
+
+// The surface holds a copy of the image in memory only while C++ needs one.
+static ErrorOr<GpuBackingStore> create_shared_renderer_backing_store(Gfx::IntSize size)
+{
+    auto image = TRY(create_shared_backing_store_image(*renderer_vulkan_context(), size));
+    auto shared_image = Gfx::duplicate_shared_image(*image);
+
+    return GpuBackingStore {
+        .surface = TRY(Gfx::PaintingSurface::create_with_discardable_pixels(size, Gfx::PaintingSurface::TextAntialiasing::LCD)),
+        .shared_image = move(shared_image),
+        .renderer_image = move(image),
+    };
+}
 #endif
+
+bool makes_shared_gpu_backing_stores_on_renderer_device()
+{
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    return renderer_vulkan_context().has_value();
+#else
+    return false;
+#endif
+}
 
 #ifdef USE_DIRECTX
 static ErrorOr<GpuBackingStore> create_shared_gpu_backing_store(Gfx::IntSize size, Gfx::SkiaBackendContext& skia_backend_context)
@@ -150,9 +225,15 @@ static ErrorOr<NewBackingStore> create_shared_bitmap_backing_store(Gfx::IntSize 
 static ErrorOr<NewBackingStore> create_shared_gpu_image_backing_store([[maybe_unused]] Gfx::IntSize size, [[maybe_unused]] RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
 #if defined(USE_VULKAN_DMABUF_IMAGES) || defined(USE_DIRECTX)
-    if (!skia_backend_context)
+    if (!skia_backend_context && !makes_shared_gpu_backing_stores_on_renderer_device())
         return Error::from_string_literal("Shared GPU images need a GPU");
-    auto backing_store = create_shared_gpu_backing_store(size, *skia_backend_context);
+    auto backing_store = [&]() -> ErrorOr<GpuBackingStore> {
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+        if (!skia_backend_context)
+            return create_shared_renderer_backing_store(size);
+#    endif
+        return create_shared_gpu_backing_store(size, *skia_backend_context);
+    }();
     if (backing_store.is_error()) {
         static bool reported_failure = false;
         if (!reported_failure) {
@@ -166,6 +247,9 @@ static ErrorOr<NewBackingStore> create_shared_gpu_image_backing_store([[maybe_un
         .surface = store.surface.release_nonnull(),
         .window_server_surface = nullptr,
         .shared_image = move(store.shared_image),
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+        .renderer_image = move(store.renderer_image),
+#    endif
     };
 #else
     return Error::from_string_literal("Shared GPU images are not supported on this platform");

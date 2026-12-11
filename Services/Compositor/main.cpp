@@ -177,6 +177,15 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         // FIXME: Remove the host painter fallback once the renderer can replace it.
         if (!renderer_gpu_device && stats_log)
             stats_log->event("skia_paints_without_wgpu_device"sv, {});
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+        Compositor::RustFFI::FfiRendererVulkanDevice renderer_vulkan_device {};
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_vulkan_device(renderer_gpu_device, &renderer_vulkan_device)) {
+            if (Compositor::make_shared_gpu_backing_stores_on_renderer_device(renderer_vulkan_device))
+                warnln("Compositor: Frames are presented from GPU memory of the wgpu device");
+            else
+                warnln("Compositor: The wgpu device cannot make images to share, so frames are presented from shared memory");
+        }
+#    endif
 #else
         warnln("Compositor: Painting through wgpu is not done on this platform yet, so the Compositor paints without it");
 #endif

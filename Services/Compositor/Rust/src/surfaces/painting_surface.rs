@@ -9,9 +9,11 @@
 //! owns it. Only the Compositor's main thread may retain, release or read a surface. GPU textures are optional.
 
 use crate::cpp_object::{CppObject, FfiCppObject};
+use crate::raster_host::{FfiCanvasState, FfiSurfacePixels};
 use crate::surfaces::canvas_state::{Edges, round_to_int};
+use crate::surfaces::gpu_composition::{self, GpuSide};
 use libgfx_rust::{FloatPoint, FloatSize, IntRect, IntSize};
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -89,12 +91,30 @@ impl TargetState {
     }
 }
 
+impl From<TargetState> for FfiCanvasState {
+    fn from(state: TargetState) -> Self {
+        Self {
+            scale_x: state.scale_x,
+            scale_y: state.scale_y,
+            translate_x: state.translate_x,
+            translate_y: state.translate_y,
+            device_clip: state.device_clip,
+            draws_lcd_text: state.draws_lcd_text,
+            is_scale_translate: true,
+            clip_is_rect: true,
+        }
+    }
+}
+
 #[repr(C)]
 pub struct SurfaceDesc {
     pub size: IntSize,
     pub pixel_range: PixelRange,
     pub gpu_backend_context: *const c_void,
     pub draws_lcd_text: bool,
+    /// The backing lease keeps the initial pixel address and color bytes live.
+    pub pixels: FfiSurfacePixels,
+    pub byte_length: usize,
 }
 
 struct SharedBuffer {
@@ -104,8 +124,10 @@ struct SharedBuffer {
 
 struct Backing {
     lease: CppObject,
+    gpu_side: RefCell<GpuSide>,
     // The shared buffer outlives the GPU view of it.
     shared_buffer: OnceCell<SharedBuffer>,
+    view_used: Cell<bool>,
 }
 
 #[repr(u8)]
@@ -141,6 +163,10 @@ impl PaintingSurface {
         self.desc.pixel_range
     }
 
+    pub fn gpu_side(&self) -> &RefCell<GpuSide> {
+        &self.backing.gpu_side
+    }
+
     pub fn shares_backend_with(&self, other: &PaintingSurface) -> bool {
         self.gpu_backend_context() == other.gpu_backend_context()
     }
@@ -148,6 +174,10 @@ impl PaintingSurface {
     /// Null for a surface in memory.
     pub fn gpu_backend_context(&self) -> *const c_void {
         self.desc.gpu_backend_context
+    }
+
+    pub fn direct_pixels(&self) -> bool {
+        !self.desc.pixels.data.is_null() && !self.backing.view_used.get()
     }
 
     pub fn has_shared_buffer(&self) -> bool {
@@ -209,7 +239,9 @@ pub unsafe extern "C" fn compositor_painting_surface_create(
         desc,
         backing: Backing {
             lease,
+            gpu_side: RefCell::default(),
             shared_buffer: OnceCell::new(),
+            view_used: Cell::new(false),
         },
         target_state,
     }))
@@ -260,10 +292,28 @@ pub extern "C" fn compositor_painting_surface_backing(surface: &PaintingSurface,
     match access {
         SurfaceAccess::Inspect => return surface.backing.lease.as_ptr(),
         SurfaceAccess::Draw => {}
-        SurfaceAccess::Read => {}
-        SurfaceAccess::Write => {}
+        SurfaceAccess::Read => gpu_composition::before_memory_access(surface, false),
+        SurfaceAccess::Write => gpu_composition::before_memory_access(surface, true),
     }
+    surface.backing.view_used.set(true);
     surface.backing.lease.as_ptr()
+}
+
+/// Handles the copy when native composition is active.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_painting_surface_copy_on_gpu(target: &PaintingSurface, source: &PaintingSurface) -> bool {
+    let Some(composition) = gpu_composition::main_composition() else {
+        return false;
+    };
+    // SAFETY: Every surface is the value of an Rc, and C++ passes live ones.
+    let (target, source) = unsafe {
+        (
+            PaintingSurface::retained_from_ffi(target),
+            PaintingSurface::retained_from_ffi(source),
+        )
+    };
+    composition.copy_surface(&target, &source);
+    true
 }
 
 #[unsafe(no_mangle)]
@@ -293,6 +343,8 @@ pub mod testing {
                     gpu_backend_context: gpu_backend_context as *const c_void,
                     pixel_range: PixelRange::Standard,
                     draws_lcd_text: false,
+                    pixels: FfiSurfacePixels::default(),
+                    byte_length: 0,
                 },
                 FfiCppObject {
                     object: std::ptr::dangling_mut::<u8>().cast(),

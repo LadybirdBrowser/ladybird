@@ -15,8 +15,9 @@ use crate::host::{
 };
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::raster_host::{FfiRasterHost, RasterHost};
-use crate::renderer_device;
+use crate::renderer_device::{self, WorkDoneCalls};
 use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::shared_texture::SharedTextures;
 use compositor_renderer::device::GpuDevice;
 use compositor_renderer::wgpu;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId};
@@ -57,13 +58,28 @@ pub unsafe extern "C" fn compositor_core_create(
         raster_host,
         scrollbars_always_shown,
         gpu,
-        renderer_gpu_device.map(|device| device.device.clone()),
+        renderer_gpu_device.map(|device| (device.device.clone(), device.shared_textures.clone())),
     )))
 }
 
 /// C++ holds one handle, and the core keeps another handle on the same device.
 pub struct RendererGpuDevice {
     device: GpuDevice,
+    shared_textures: Option<SharedTextures>,
+    work_done_calls: WorkDoneCalls,
+}
+
+/// The objects live as long as the device.
+#[repr(C)]
+pub struct FfiRendererVulkanDevice {
+    pub api_version: u32,
+    pub instance: *mut c_void,
+    pub physical_device: *mut c_void,
+    pub device: *mut c_void,
+    pub queue: *mut c_void,
+    pub queue_family: u32,
+    /// Whether the presentation uses this device and driver.
+    pub presentation_is_on_this_device: bool,
 }
 
 /// An empty identity prefers no GPU. Shared stores require device support.
@@ -78,7 +94,11 @@ pub extern "C" fn compositor_renderer_gpu_device_create(
         use_software_adapter,
         shares_textures,
     ) {
-        Some(device) => Box::into_raw(Box::new(RendererGpuDevice { device })),
+        Some((device, shared_textures)) => Box::into_raw(Box::new(RendererGpuDevice {
+            device,
+            shared_textures,
+            work_done_calls: WorkDoneCalls::default(),
+        })),
         None => std::ptr::null_mut(),
     }
 }
@@ -133,6 +153,44 @@ pub unsafe extern "C" fn compositor_renderer_gpu_device_adapter_info(
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_renderer_gpu_device_self_check_in_sandbox(device: &RendererGpuDevice) {
     renderer_device::log_self_check_in_sandbox(&device.device);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_vulkan_device(
+    device: &RendererGpuDevice,
+    vulkan_device: &mut FfiRendererVulkanDevice,
+) -> bool {
+    let Some(written) = device
+        .shared_textures
+        .as_ref()
+        .and_then(|shared_textures| shared_textures.vulkan_device(&device.device))
+    else {
+        return false;
+    };
+    *vulkan_device = written;
+    true
+}
+
+/// Calls `callback` from a later `compositor_renderer_gpu_device_poll()`, after submitted work finishes.
+/// # Safety
+/// `callback` must take `argument` on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn compositor_renderer_gpu_device_call_when_work_is_done(
+    device: &RendererGpuDevice,
+    callback: unsafe extern "C" fn(*mut c_void),
+    argument: *mut c_void,
+) {
+    // SAFETY: The caller passes a callback that takes the argument on the main thread, which polls.
+    unsafe {
+        device
+            .work_done_calls
+            .call_when_done(&device.device.queue, callback, argument);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_poll(device: &RendererGpuDevice) {
+    device.work_done_calls.poll(&device.device.device);
 }
 
 /// # Safety

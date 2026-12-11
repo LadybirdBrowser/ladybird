@@ -27,7 +27,9 @@ use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::presenting::ContextPresenting;
 use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
+use crate::surfaces::gpu_composition;
 use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::shared_texture::SharedTextures;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
 use compositor_renderer::device::GpuDevice;
 use libcompositing_rust::display_list::commands::CanvasId;
@@ -166,8 +168,12 @@ impl CompositorCore {
         raster: RasterHost,
         scrollbars_always_shown: bool,
         gpu: GpuBackend,
-        _renderer_gpu_device: Option<GpuDevice>,
+        renderer_gpu_device: Option<(GpuDevice, Option<SharedTextures>)>,
     ) -> Self {
+        let raster = match renderer_gpu_device {
+            Some((device, shared_textures)) => raster.compositing_through(&device, shared_textures),
+            None => raster,
+        };
         let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
         let client_work_queue_host = Arc::new(work_queue_host);
         let wake_host = client_work_queue_host.clone();
@@ -892,6 +898,11 @@ impl CompositorCore {
             Some(Timer::Context(context_id, timer)) => self.context_timer_fired(context_id, timer, now),
             Some(Timer::SynchronizedResizeHold) => self.synchronized_resize_hold_timed_out(),
             Some(Timer::ReleaseContentWindowServerLetGoOf) => self.release_content_window_server_let_go_of(),
+            Some(Timer::RendererIdle) => {
+                if let Some(composition) = gpu_composition::main_composition() {
+                    composition.release_idle();
+                }
+            }
             Some(Timer::CanvasesComeToRest) => self.canvases_coming_to_rest_timer_fired(now),
             None => {}
         }

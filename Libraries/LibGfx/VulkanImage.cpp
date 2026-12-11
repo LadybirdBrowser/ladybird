@@ -107,6 +107,15 @@ int VulkanImage::get_dma_buf_fd() const
     return fd;
 }
 
+// External APIs need the general layout. Without a command buffer, the device owner transitions the image.
+static VkImageLayout put_in_layout_for_sharing(VulkanImage& image)
+{
+    if (image.context.command_buffer == VK_NULL_HANDLE)
+        return VK_IMAGE_LAYOUT_UNDEFINED;
+    image.transition_layout(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    return VK_IMAGE_LAYOUT_GENERAL;
+}
+
 static constexpr VkImageUsageFlags shared_image_usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
 static bool supports_dmabuf_image(VkPhysicalDevice physical_device, VkFormat format, uint64_t modifier, VkImageUsageFlags usage, VkExternalMemoryFeatureFlags required_features)
@@ -310,9 +319,7 @@ ErrorOr<NonnullRefPtr<VulkanImage>> create_shared_vulkan_image(VulkanContext con
     if (subresource_layout.offset != 0)
         return Error::from_string_literal("image plane does not start at the start of its memory");
 
-    // external APIs require general layout
-    VkImageLayout layout = VK_IMAGE_LAYOUT_GENERAL;
-    image->transition_layout(VK_IMAGE_LAYOUT_UNDEFINED, layout);
+    auto layout = put_in_layout_for_sharing(*image);
 
     image->info = {
         .format = image_info.format,
@@ -453,9 +460,7 @@ ErrorOr<NonnullRefPtr<VulkanImage>> create_scanout_capable_shared_vulkan_image(V
     image->memory = imported.memory;
     image->imported_dma_buf_fd = dmabuf.objects.first().take_fd();
 
-    // external APIs require general layout
-    VkImageLayout layout = VK_IMAGE_LAYOUT_GENERAL;
-    image->transition_layout(VK_IMAGE_LAYOUT_UNDEFINED, layout);
+    auto layout = put_in_layout_for_sharing(*image);
 
     image->info = {
         .format = format,
