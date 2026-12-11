@@ -17,6 +17,7 @@ pub mod native_clips;
 pub mod painting_surface;
 pub mod path_coverage;
 pub mod presentable_surface;
+pub mod shadow_draws;
 pub mod shape_draws;
 pub mod shared_texture;
 pub mod tile_rasters;

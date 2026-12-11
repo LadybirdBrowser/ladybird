@@ -1737,17 +1737,19 @@ impl GpuComposition {
             .map(|clip| clip.elements.iter().map(|element| element.as_element()).collect())
             .collect();
         let clips: Vec<Clip<'_>> = elements.iter().map(|elements| Clip { elements }).collect();
+        let shadows = list.renderer_shadows(glyphs.atlas());
         let graphs = list.renderer_filter_graphs();
         let filters = list.renderer_filters(&graphs);
         let patterns = list.renderer_patterns();
         self.render_part(
             &list.target,
             list.part,
-            &list.draws(&glyphs, &clips, &filters, &patterns),
+            &list.draws(&glyphs, &clips, &shadows, &filters, &patterns),
         );
         drop(patterns);
         drop(filters);
         drop(graphs);
+        drop(shadows);
         drop(clips);
         drop(elements);
         drop(glyphs);

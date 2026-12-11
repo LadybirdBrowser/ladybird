@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/text-shadow-of-line-wider-than-a-shadow-region-ref.html">
+<style>
+body {
+    margin: 0;
+}
+.page {
+    position: relative;
+    width: 9000px;
+    height: 150px;
+    overflow: hidden;
+}
+.line {
+    position: absolute;
+    top: 30px;
+    white-space: nowrap;
+    font: 40px sans-serif;
+    text-shadow: 0 6px 6px red;
+}
+</style>
+<!-- The line is wider than one region that the blur of a shadow can work on, and all of it has its shadow. -->
+<div class="page"><div class="line" style="left: 20px">Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow Wide line of text with a blurred shadow</div></div>
