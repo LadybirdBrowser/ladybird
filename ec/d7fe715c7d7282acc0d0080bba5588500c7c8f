@@ -1,0 +1,15 @@
+Ladybird enables EXT_color_buffer_half_float implicitly whenever a page
+enables OES_texture_half_float. It answers the component-type query of
+getFramebufferAttachmentParameter() only once that extension is enabled,
+and gives INVALID_OPERATION for it on DEPTH_STENCIL_ATTACHMENT.
+
+Run with the new test, Chrome 158, Firefox 151, and WebKit 26.5 all give
+the same output as Ladybird. Blink's OESTextureHalfFloat constructor
+enables GL_EXT_color_buffer_half_float along with the half-float texture
+extension. WebKit's OESTextureHalfFloat constructor calls getExtension()
+for EXT_color_buffer_half_float. And Gecko makes the half-float formats
+renderable implicitly, in WebGLExtensionColorBufferHalfFloat::
+SetRenderable(), and logs a warning when a page renders into one
+without enabling the extension itself. Each engine answers the query in
+its getFramebufferAttachmentParameter(): Blink's and WebKit's directly,
+and Gecko's through WebGLFBAttachPoint::GetParameter().
