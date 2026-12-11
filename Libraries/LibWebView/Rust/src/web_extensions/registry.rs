@@ -773,15 +773,15 @@ impl ExtensionRegistry {
     /// ones, which load_installed() loads. Returns the warnings about what is skipped.
     pub fn prepare_installed_for_start(&mut self) -> (Vec<String>, Vec<String>) {
         let mut warnings = Vec::new();
-        let removed: Vec<String> = self
+        let removed: Vec<(String, String)> = self
             .installed
             .entries()
             .iter()
             .filter(|extension| extension.removed)
-            .map(|extension| extension.id.clone())
+            .map(|extension| (extension.id.clone(), extension.uuid.clone()))
             .collect();
-        for id in removed {
-            if let Err(error) = self.remove_installed_now(&id) {
+        for (id, uuid) in removed {
+            if let Err(error) = self.remove_installed_now(&id, Some(&uuid)) {
                 warnings.push(format!("Could not remove the extension {id}: {error}"));
             }
         }
@@ -947,17 +947,17 @@ impl ExtensionRegistry {
             self.installed.mark_removed(id)?;
             return Ok(InstalledChange::AtNextStart);
         }
-        self.remove_installed_now(id)?;
+        self.remove_installed_now(id, None)?;
         Ok(InstalledChange::Done)
     }
 
     // NB: The UUID and the storage of an ID that is loaded, as by an extension that is loaded for development with the
     //     same ID, belong to that extension, so they are kept.
-    fn remove_installed_now(&mut self, id: &str) -> Result<(), String> {
+    fn remove_installed_now(&mut self, id: &str, marked_uuid: Option<&str>) -> Result<(), String> {
         let uuids = &mut self.uuids;
         let storage_root = self.storage_root.as_ref();
         let is_loaded = self.loaded_ids.contains(id);
-        self.installed.remove(id, || {
+        self.installed.remove(id, marked_uuid, || {
             if is_loaded {
                 return Ok(());
             }

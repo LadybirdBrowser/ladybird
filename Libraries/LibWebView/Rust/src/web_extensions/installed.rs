@@ -455,8 +455,9 @@ impl InstalledExtensions {
         })
     }
 
-    /// Marks the installed extension as removed, so that it is deleted at the next start, as it is loaded now.
-    pub fn mark_removed(&mut self, id: &str) -> Result<(), String> {
+    /// Marks the installed extension as removed, so that it is deleted at the next start, as it is loaded now. Returns
+    /// the UUID of the extension that is marked.
+    pub fn mark_removed(&mut self, id: &str) -> Result<String, String> {
         self.update(|entries| {
             let entry = entries
                 .iter_mut()
@@ -464,23 +465,31 @@ impl InstalledExtensions {
                 .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
             entry.removed = true;
             entry.enabled = false;
-            Ok(())
+            Ok(entry.uuid.clone())
         })
     }
 
-    /// Deletes the package of the installed extension, and takes it off the list. What else was kept for it is deleted
-    /// first, and a failure to delete that keeps the extension on the list, so that removing it can be tried again.
+    /// Deletes the package of the installed extension, and takes it off the list. The extension is marked as removed
+    /// first, unless it was marked already with the UUID given, so that a deletion that fails or is not written is
+    /// tried again at the next start. What else was kept for it is deleted before the package, and only while the list
+    /// still has the extension marked as removed with the same UUID, as another browser of the profile may have
+    /// installed it again meanwhile.
     pub fn remove(
         &mut self,
         id: &str,
+        marked_uuid: Option<&str>,
         delete_what_was_kept: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
+        let uuid = match marked_uuid {
+            Some(uuid) => uuid.to_owned(),
+            None => self.mark_removed(id)?,
+        };
         let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
         self.update(|entries| {
             let index = entries
                 .iter()
-                .position(|entry| entry.id == id)
-                .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+                .position(|entry| entry.id == id && entry.removed && entry.uuid == uuid)
+                .ok_or_else(|| format!("The extension {id} is no longer to be removed"))?;
             delete_what_was_kept()?;
             match std::fs::remove_file(packages.join(entries[index].package_file_name())) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -701,12 +710,40 @@ pub(crate) mod tests {
         assert!(entry.removed && !entry.enabled);
         assert!(installed.set_enabled("t@example.com", true).is_err());
 
-        assert!(installed.remove("t@example.com", || Err("busy".to_owned())).is_err());
+        let uuid = installed.entries()[0].uuid.clone();
+        assert!(
+            installed
+                .remove("t@example.com", Some(&uuid), || Err("busy".to_owned()))
+                .is_err()
+        );
         assert!(path.exists());
         assert_eq!(installed.entries().len(), 1);
-        installed.remove("t@example.com", || Ok(())).unwrap();
+        installed.remove("t@example.com", Some(&uuid), || Ok(())).unwrap();
         assert!(!path.exists());
         assert!(installed.entries().is_empty());
+    }
+
+    #[test]
+    fn a_removal_that_fails_is_marked_for_the_next_start() {
+        let profile = TemporaryDirectory::new("installed");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let staged = installed.stage_package(b"package").unwrap();
+        let (entry, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+        assert!(
+            installed
+                .remove("t@example.com", None, || Err("busy".to_owned()))
+                .is_err()
+        );
+        assert!(path.exists());
+        let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
+        assert!(reopened.entries()[0].removed);
+
+        // An extension that was installed again meanwhile is not removed by a removal that was asked for before.
+        let staged = installed.stage_package(b"package").unwrap();
+        installed.install(&staged, &prompt("t@example.com", "2"), 2).unwrap();
+        assert!(installed.remove("t@example.com", Some(&entry.uuid), || Ok(())).is_err());
+        assert!(path.exists());
+        assert!(!installed.entries()[0].removed);
     }
 
     #[test]
