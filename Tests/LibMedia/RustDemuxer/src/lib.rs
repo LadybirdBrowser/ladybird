@@ -18,6 +18,9 @@ mod rust_demangle;
 #[path = "../../../../Libraries/RustPanic.rs"]
 mod rust_panic;
 
+#[cfg(target_os = "linux")]
+mod vulkan_decoded_frame;
+
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use ak::time::Duration;
 use core::ffi::c_void;

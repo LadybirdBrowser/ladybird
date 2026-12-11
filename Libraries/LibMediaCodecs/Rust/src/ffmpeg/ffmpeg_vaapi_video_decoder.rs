@@ -5,9 +5,9 @@
  */
 
 use crate::ffmpeg::ffmpeg_hardware_decoder_shim::{
-    FFmpegHardwareAcceleration, FFmpegHardwareDecoderBackend, FFmpegHardwareLibrary, FFmpegHardwareSurface,
+    FFmpegHardwareAcceleration, FFmpegHardwareDecoderBackend, FFmpegHardwareLibrary,
 };
-use crate::ffmpeg::ffmpeg_hardware_video_decoder::FFmpegHardwareVideoDecoder;
+use crate::ffmpeg::ffmpeg_hardware_video_decoder::{FFmpegHardwareVideoDecoder, video_surface_from_dma_buf};
 use crate::platform_features::{PlatformFeature, process_feature_is_enabled};
 use crate::vaapi::vaapi_display::VAAPIDisplay;
 use libmedia_rust::codec_id::CodecID;
@@ -15,8 +15,6 @@ use libmedia_rust::codec_parameters::{ParsedCodec, parse_configuration_record};
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::video_decoder::VideoDecoder;
-use libmedia_rust::video_surface::VideoSurface;
-use std::sync::Arc;
 
 fn backend_for(codec_id: CodecID) -> Option<FFmpegHardwareDecoderBackend> {
     match codec_id {
@@ -40,17 +38,6 @@ fn may_decode(codec_id: CodecID) -> bool {
         _ => None,
     };
     feature.is_some_and(process_feature_is_enabled)
-}
-
-fn surface_from_dma_buf(surface: FFmpegHardwareSurface) -> DecoderErrorOr<Arc<VideoSurface>> {
-    let FFmpegHardwareSurface::DmaBuf { id, dma_buf } = surface;
-    match VideoSurface::create_from_dma_buf(id, dma_buf) {
-        Ok(surface) => Ok(Arc::new(surface)),
-        Err(error) => Err(DecoderError::format(
-            DecoderErrorCategory::Memory,
-            format_args!("Could not create a surface for a decoded image: {error}"),
-        )),
-    }
 }
 
 fn capabilities_with_backend(
@@ -94,7 +81,7 @@ fn try_create_with_backend(
         backend,
         "VA-API",
         "VAAPIDecode",
-        surface_from_dma_buf,
+        video_surface_from_dma_buf,
         codec_id,
         codec_initialization_data,
     )?))
