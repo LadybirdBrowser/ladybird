@@ -1,0 +1,16 @@
+On a closed select dropdown, Ladybird opens the picker for Space and
+for Alt+Up or Alt+Down, and steps through the enabled options for Left,
+Right, PageUp, PageDown (three options at a time), Home and End. Up and
+Down open the picker on macOS, and step elsewhere.
+
+On macOS, Firefox 151 and WebKit 26.5 open the picker for Down, Space
+and Alt+Up (verified by running them); Firefox also steps for Right,
+PageDown, Home and End, where WebKit does nothing. Chrome 158’s picker
+on macOS is native, so a headless run can’t show it. But in Blink,
+LayoutThemeMac::PopsMenuByArrowKeys() makes the vertical arrows open it,
+and leaves the other keys unhandled.
+
+Outside macOS, Blink’s MenuListSelectType::DefaultEventHandler() steps
+for the arrows, the page keys (three options at a time), Home and End.
+It opens the picker for Space unless a type-ahead search is active, and
+for Alt+Up, Alt+Down, F4 and Enter. Ladybird leaves F4 and Enter alone.
