@@ -21,7 +21,7 @@ use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::web_assembly::builtins::{import_refers_to_a_builtin, validate_builtins_and_imported_strings};
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 use crate::web_assembly::web_assembly::WebAssemblyCompileOptions;
@@ -321,7 +321,7 @@ impl Module {
 
     // https://webassembly.github.io/threads/js-api/index.html#dom-module-customsections
     pub(crate) fn custom_sections<'vm>(
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         module_object: Ref<Self>,
         section_name: Utf16String,
     ) -> WebIdlResult<MarkedVec<'vm, Gc<ArrayBuffer>>> {

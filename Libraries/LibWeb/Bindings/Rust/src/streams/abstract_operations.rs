@@ -8,8 +8,9 @@
 
 use libjs_rust::api::{ArrayBuffer, Gc, Must, Object, Value, clone_array_buffer, construct, same_value};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
 
@@ -54,7 +55,10 @@ pub(crate) fn is_non_negative_number(value: Value) -> bool {
 }
 
 // https://streams.spec.whatwg.org/#transfer-array-buffer
-pub(crate) fn transfer_array_buffer(cx: &CallContext, buffer: Gc<ArrayBuffer>) -> WebIdlResult<Gc<ArrayBuffer>> {
+pub(crate) fn transfer_array_buffer(
+    cx: &BrandedCallContext<'_>,
+    buffer: Gc<ArrayBuffer>,
+) -> WebIdlResult<Gc<ArrayBuffer>> {
     // 1. Assert: ! IsDetachedBuffer(O) is false.
     assert!(!buffer.is_detached());
 
@@ -70,7 +74,7 @@ pub(crate) fn transfer_array_buffer(cx: &CallContext, buffer: Gc<ArrayBuffer>) -
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-cloneasuint8array
-pub(crate) fn clone_as_uint8_array(cx: &CallContext, view: ArrayBufferView) -> WebIdlResult<Value> {
+pub(crate) fn clone_as_uint8_array(cx: &BrandedCallContext<'_>, view: ArrayBufferView) -> WebIdlResult<Value> {
     let vm = cx.vm();
     let extent = BufferSource::from(view).extent();
 
@@ -97,7 +101,7 @@ pub(crate) fn clone_as_uint8_array(cx: &CallContext, view: ArrayBufferView) -> W
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-structuredclone
-pub(crate) fn structured_clone(cx: &CallContext, value: Value) -> WebIdlResult<Value> {
+pub(crate) fn structured_clone(cx: &BrandedCallContext<'_>, value: Value) -> WebIdlResult<Value> {
     // 1. Let serialized be ? StructuredSerialize(v).
     // NB: StructuredSerializeWithTransfer with an empty transfer list is StructuredSerialize, in a record that Rust owns.
     let serialized = structured_serialize_with_transfer(cx, value, &[] as &[Gc<Object>])?;

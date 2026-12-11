@@ -9,9 +9,9 @@
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
 pub(crate) struct WebGLActiveInfo {
@@ -34,7 +34,7 @@ impl WebGLActiveInfo {
         Ok(self.size)
     }
 
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<u32> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         Ok(self.r#type)
     }
 

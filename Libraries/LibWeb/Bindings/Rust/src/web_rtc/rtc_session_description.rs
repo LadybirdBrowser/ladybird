@@ -11,6 +11,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Must, PrimitiveString, PropertyKey, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, create_dictionary_object, set_dictionary_member,
@@ -19,7 +20,6 @@ use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, WebIdlResult};
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcsdptype
 #[repr(u8)]
@@ -71,7 +71,7 @@ impl RTCSessionDescription {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcsessiondescription-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<RTCSdpType> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<RTCSdpType> {
         Ok(self.r#type)
     }
 

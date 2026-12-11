@@ -13,11 +13,11 @@ use ak::Utf16String;
 use libjs_rust::api::MarkedVec;
 use libweb_rust::dom::bindings::HookException;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, hook_exception, wrapped_cpp_object};
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::style_sheet_list::StyleSheetList;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_state_set::CustomStateSet;
@@ -324,7 +324,7 @@ unsafe extern "C" fn append_element(context: *mut c_void, element: *mut c_void) 
 /// https://drafts.csswg.org/cssom-view/#dom-document-elementsfrompoint
 pub(crate) fn elements_from_point<'vm>(
     this: &DomNode,
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     x: f64,
     y: f64,
 ) -> WebIdlResult<MarkedVec<'vm, DomNode>> {

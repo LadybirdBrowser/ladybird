@@ -32,7 +32,7 @@ use crate::bindings::conversions::{CppInterface, iterator_method};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_animation_effect_set_target(effect: *const c_void, element: *mut c_void, update: bool);
@@ -978,7 +978,7 @@ impl KeyframeEffect {
     /// The procedure of the KeyframeEffect(target, keyframes, options) constructor, of the host's `DOM::Element`
     /// `target`, or of none where it is null.
     pub(crate) fn construct_for_target(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         target: *mut c_void,
         keyframes: KeyframesArgument<'_>,
         options: UnrestrictedDoubleOrKeyframeEffectOptions,
@@ -1153,7 +1153,11 @@ impl KeyframeEffect {
         Ok(self.effect.record().pseudo_element_serialization())
     }
 
-    pub(crate) fn set_pseudo_element(&self, _cx: &CallContext, value: Option<Utf16String>) -> WebIdlResult<()> {
+    pub(crate) fn set_pseudo_element(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        value: Option<Utf16String>,
+    ) -> WebIdlResult<()> {
         // On setting, sets the target pseudo-selector of the animation effect to the result of
         // pseudo-element parsing on the provided value, defined as the following:
         // NB: The actual definition is in pseudo_element_parsing().

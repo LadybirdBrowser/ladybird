@@ -261,7 +261,10 @@ fn transferable_interface_name(transfer_type: TransferType) -> Option<u16> {
 }
 
 /// The wrapper of a new object of `T` in the realm of the data holder, after the transfer-receiving steps of `T`.
-fn receive_transferred<T: Transferable>(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Value> {
+fn receive_transferred<T: Transferable>(
+    cx: &BrandedCallContext<'_>,
+    data_holder: &mut TransferDataReader,
+) -> WebIdlResult<Value> {
     with_call_context(cx.vm(), data_holder.realm(), |cx| {
         let object = T::transfer_receiving_steps(cx, data_holder)?;
         Ok(Value::from_object(wrap(cx, object)))
@@ -1773,7 +1776,7 @@ impl TransferListEntry for StoredValue {
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializewithtransfer
 pub(crate) fn structured_serialize_with_transfer(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     value: Value,
     transfer_list: &[impl TransferListEntry],
 ) -> WebIdlResult<TransferRecordRef> {
@@ -1982,7 +1985,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
             TransferDataReader::with_shared_pixels(&mut transfer_data_holder, target_realm, &shared_pixels);
 
         // 1. Let value be an uninitialized value.
-        let value = structured_deserialize_with_transfer_internal(cx, &mut data_holder)?;
+        let value = cx.with_brand(|cx| structured_deserialize_with_transfer_internal(cx, &mut data_holder))?;
 
         // 5. Set memory[transferDataHolder] to value.
         memory.append(value);
@@ -1994,7 +1997,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
     // 6. Let deserialized be ? StructuredDeserialize(serializeWithTransferResult.[[Serialized]], targetRealm, memory).
     let serialized = StructuredSerializeReader::new_message_sharing_bytes(target_realm, serialized, shared_bytes);
     let deserialized = with_temporary_execution_context(target_realm, || {
-        structured_deserialize_internal(cx, &serialized, &memory, false)
+        cx.with_brand(|cx| structured_deserialize_internal(cx, &serialized, &memory, false))
     })?;
 
     // 7. Return { [[Deserialized]]: deserialized, [[TransferredValues]]: transferredValues }.
@@ -2007,7 +2010,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
 // AD-HOC: This non-standard overload is meant to extract just one transferrable value from a serialized transfer record.
 //         It's primarily useful for an object's transfer receiving steps to deserialize a nested value.
 pub(crate) fn structured_deserialize_with_transfer_internal(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     data_holder: &mut TransferDataReader,
 ) -> WebIdlResult<Value> {
     let vm = cx.vm();
@@ -2106,7 +2109,10 @@ pub(crate) fn structured_serialize_for_message(
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structureddeserialize
 // NB: In the realm of the call.
-pub(crate) fn structured_deserialize_message(cx: &CallContext, serialized: &MessageRecord) -> WebIdlResult<Value> {
+pub(crate) fn structured_deserialize_message(
+    cx: &BrandedCallContext<'_>,
+    serialized: &MessageRecord,
+) -> WebIdlResult<Value> {
     let target_realm = cx.realm();
     let serialized = StructuredSerializeReader::new_message(target_realm, serialized);
     let memory = DeserializationMemory::new(cx.vm());
@@ -2116,7 +2122,7 @@ pub(crate) fn structured_deserialize_message(cx: &CallContext, serialized: &Mess
 }
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializeforstorage
-pub(crate) fn structured_serialize_for_storage(cx: &CallContext, value: Value) -> WebIdlResult<Vec<u8>> {
+pub(crate) fn structured_serialize_for_storage(cx: &BrandedCallContext<'_>, value: Value) -> WebIdlResult<Vec<u8>> {
     let vm = cx.vm();
     let memory = SerializationMemory::new(vm);
     let serialized = StructuredSerializeWriter::new(vm, SerializationType::Storage);
@@ -2137,7 +2143,10 @@ pub(crate) fn structured_serialize_for_storage(cx: &CallContext, value: Value) -
 // https://html.spec.whatwg.org/multipage/structured-data.html#structureddeserialize
 // NB: The bytes of a storage record, which throws a "DataCloneError" DOMException for bytes after its value, in the realm
 //     of the call.
-pub(crate) fn structured_deserialize_for_storage(cx: &CallContext, serialized: &[u8]) -> WebIdlResult<Value> {
+pub(crate) fn structured_deserialize_for_storage(
+    cx: &BrandedCallContext<'_>,
+    serialized: &[u8],
+) -> WebIdlResult<Value> {
     let target_realm = cx.realm();
     let serialized = StructuredSerializeReader::new_storage(target_realm, serialized)?;
     let memory = DeserializationMemory::new(cx.vm());
@@ -2168,7 +2177,7 @@ pub(crate) fn structured_serialize_internal<'memory>(
 }
 
 pub(crate) fn structured_deserialize_internal(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     serialized: &StructuredSerializeReader,
     memory: &DeserializationMemory,
     check_fully_consumed: bool,

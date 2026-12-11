@@ -28,7 +28,7 @@ use crate::bindings::interface::{
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::file_api::file::File;
@@ -181,7 +181,7 @@ pub(crate) fn fire_a_version_change_event(
 
 // https://w3c.github.io/IndexedDB/#convert-value-to-key
 pub(crate) fn convert_a_value_to_a_key(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     input: Value,
     seen_input: Option<&MarkedVec<'_, Value>>,
 ) -> WebIdlResult<Rc<Key>> {
@@ -707,7 +707,7 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
 }
 
 // https://w3c.github.io/IndexedDB/#convert-a-key-to-a-value
-pub(crate) fn convert_a_key_to_a_value(cx: &CallContext, key: &Key) -> Value {
+pub(crate) fn convert_a_key_to_a_value(cx: &BrandedCallContext<'_>, key: &Key) -> Value {
     let vm = cx.vm();
     let realm = cx.realm();
 
@@ -963,7 +963,11 @@ pub(crate) fn commit_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>) {
 }
 
 // https://w3c.github.io/IndexedDB/#clone
-pub(crate) fn clone_in_realm(cx: &CallContext, value: Value, transaction: Ref<IDBTransaction>) -> WebIdlResult<Value> {
+pub(crate) fn clone_in_realm(
+    cx: &BrandedCallContext<'_>,
+    value: Value,
+    transaction: Ref<IDBTransaction>,
+) -> WebIdlResult<Value> {
     // 1. Assert: transaction’s state is active.
     assert!(transaction.state() == TransactionState::Active);
 
@@ -991,7 +995,7 @@ pub(crate) fn clone_in_realm(cx: &CallContext, value: Value, transaction: Ref<ID
 }
 
 // https://w3c.github.io/IndexedDB/#convert-a-value-to-a-multientry-key
-pub(crate) fn convert_a_value_to_a_multi_entry_key(cx: &CallContext, value: Value) -> WebIdlResult<Rc<Key>> {
+pub(crate) fn convert_a_value_to_a_multi_entry_key(cx: &BrandedCallContext<'_>, value: Value) -> WebIdlResult<Rc<Key>> {
     let vm = cx.vm();
 
     // 1. If input is an Array exotic object, then:
@@ -1048,7 +1052,7 @@ pub(crate) struct KeyPathFailure;
 
 // https://w3c.github.io/IndexedDB/#evaluate-a-key-path-on-a-value
 pub(crate) fn evaluate_key_path_on_a_value(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     mut value: Value,
     key_path: &KeyPath,
 ) -> WebIdlResult<Result<Value, KeyPathFailure>> {
@@ -1167,7 +1171,7 @@ pub(crate) fn evaluate_key_path_on_a_value(
 
 // https://w3c.github.io/IndexedDB/#extract-a-key-from-a-value-using-a-key-path
 pub(crate) fn extract_a_key_from_a_value_using_a_key_path(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     value: Value,
     key_path: &KeyPath,
     multi_entry: bool,
@@ -1204,7 +1208,7 @@ fn can_create_data_property(value: Gc<Object>, identifier: &Utf16String) -> bool
 
 // https://w3c.github.io/IndexedDB/#check-that-a-key-could-be-injected-into-a-value
 pub(crate) fn check_that_a_key_could_be_injected_into_a_value(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     mut value: Value,
     key_path: &KeyPath,
 ) -> bool {
@@ -1491,7 +1495,7 @@ pub(crate) fn asynchronously_execute_a_remote_request(
 
 // https://w3c.github.io/IndexedDB/#inject-a-key-into-a-value-using-a-key-path
 pub(crate) fn inject_a_key_into_a_value_using_a_key_path(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     mut value: Value,
     key: &Key,
     key_path: &KeyPath,
@@ -1561,7 +1565,7 @@ pub(crate) fn inject_a_key_into_a_value_using_a_key_path(
 //         corrupt or written by a newer format version, so treat failure as the "error occurs while
 //         reading the value from the underlying storage" case: a "NotReadableError" DOMException.
 pub(crate) fn deserialize_a_stored_record(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     serialized: &StorageSerializationRecord,
 ) -> WebIdlResult<Value> {
     structured_deserialize_for_storage(cx, serialized).map_err(|_| {
@@ -1710,7 +1714,7 @@ fn abort_after_queued_events(vm: &Vm, transaction: Ref<IDBTransaction>, request:
 
 // https://w3c.github.io/IndexedDB/#convert-a-value-to-a-key-range
 pub(crate) fn convert_a_value_to_a_key_range(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     value: Option<Value>,
     null_disallowed: bool,
 ) -> WebIdlResult<Ref<IDBKeyRange>> {
@@ -2048,7 +2052,11 @@ pub(crate) fn set_idb_request_result(vm: &Vm, realm: Gc<Realm>, request: AnyIDBR
 }
 
 /// The value of a special key path property of a Blob or a File, https://w3c.github.io/IndexedDB/#key-path-construct
-fn key_path_value_for_blob_or_file(cx: &CallContext, value: Value, identifier: &Utf16String) -> Option<Value> {
+fn key_path_value_for_blob_or_file(
+    cx: &BrandedCallContext<'_>,
+    value: Value,
+    identifier: &Utf16String,
+) -> Option<Value> {
     if !value.is_object() {
         return None;
     }

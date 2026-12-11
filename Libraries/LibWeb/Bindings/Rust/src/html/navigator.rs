@@ -27,7 +27,7 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{deferred_invoke, promise_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::Clipboard;
 use crate::credential_management::credentials_container::CredentialsContainer;
 use crate::encrypted_media_extensions::algorithms::{
@@ -474,7 +474,7 @@ pub(crate) fn webdriver(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebI
 /// https://w3c.github.io/gamepad/#dom-navigator-getgamepads
 pub(crate) fn get_gamepads<'vm>(
     this: &CppInterface,
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
 ) -> WebIdlResult<MarkedVec<'vm, Option<Ref<Gamepad>>>> {
     let mut current_window = core::ptr::null_mut();
     // SAFETY: The Navigator is live, and LibWeb returns its live Window and the live current Window.

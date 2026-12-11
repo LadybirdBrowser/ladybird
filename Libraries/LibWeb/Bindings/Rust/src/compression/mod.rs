@@ -13,11 +13,12 @@ use ak::Utf16String;
 use libjs_rust::api::Value;
 
 use crate::bindings::conversions::{BufferSource, BufferSourceRules, BufferSourceTypes, buffer_source_if};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 
 /// The chunk as a BufferSource, or the TypeError that compressing or decompressing a chunk throws when it is not a
 /// BufferSource type.
-fn buffer_source_of_chunk(cx: &CallContext, chunk: Value) -> WebIdlResult<BufferSource> {
+fn buffer_source_of_chunk(cx: &BrandedCallContext<'_>, chunk: Value) -> WebIdlResult<BufferSource> {
     let rules = BufferSourceRules {
         allow_shared: false,
         allow_resizable: false,

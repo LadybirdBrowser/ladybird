@@ -7,10 +7,10 @@
 //! The members of SVGComponentTransferFunctionElement that are implemented in Rust,
 //! https://drafts.fxtf.org/filter-effects/#InterfaceSVGComponentTransferFunctionElement
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_number::SVGAnimatedNumber;
 use crate::svg::svg_animated_number_list::SVGAnimatedNumberList;
@@ -25,7 +25,7 @@ static TYPE_KEYWORDS: [Keyword; 5] = [
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgcomponenttransferfunctionelement-type
-pub(crate) fn r#type(this: &DomNode, _: &CallContext) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
+pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
     Ok(SVGAnimatedEnumeration::reflect(this, "type", &TYPE_KEYWORDS, 1))
 }
 

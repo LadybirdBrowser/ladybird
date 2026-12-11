@@ -117,7 +117,7 @@ impl FileSystemFileHandle {
                 //    accessResult's error name and abort these steps.
 
                 // 2. If entry is null, reject result with a "NotFoundError" DOMException and abort these steps.
-                let snapshot = snapshot.map_err(|error| exception_for(cx, error))?;
+                let snapshot = snapshot.map_err(|error| cx.with_brand(|cx| exception_for(cx, error)))?;
 
                 // 3. Assert: entry is a file entry.
                 // 4. Let f be a new File.
@@ -199,12 +199,12 @@ impl FileSystemFileHandle {
             |cx, lock_result| {
                 // 1. If lockResult is "failure", reject result with a "NoModificationAllowedError" DOMException and
                 //    abort these steps.
-                let (buffer, mode) = lock_result.map_err(|error| exception_for(cx, error))?;
+                let (buffer, mode) = lock_result.map_err(|error| cx.with_brand(|cx| exception_for(cx, error)))?;
 
                 // 2. Let stream be the result of creating a new FileSystemWritableFileStream for entry in realm.
                 // 3. If options["keepExistingData"] is true:
                 //     1. Set stream's [[buffer]] to a copy of entry's binary data.
-                let stream = FileSystemWritableFileStream::create(cx, buffer, mode);
+                let stream = cx.with_brand(|cx| FileSystemWritableFileStream::create(cx, buffer, mode));
 
                 // 4. Resolve result with stream.
                 Ok(cx.with_brand(|cx| stream.to_js(cx))?)
@@ -282,7 +282,7 @@ impl FileSystemFileHandle {
                 // 1. If lockResult is "failure", reject result with a "NoModificationAllowedError" DOMException and
                 //    abort these steps.
                 let (entry, mode) = lock_result.map_err(|error| match error {
-                    Some(error) => exception_for(cx, error),
+                    Some(error) => cx.with_brand(|cx| exception_for(cx, error)),
                     None => Exception::Dom(
                         "InvalidStateError",
                         Utf16String::from_utf8("The file is not in a bucket file system"),

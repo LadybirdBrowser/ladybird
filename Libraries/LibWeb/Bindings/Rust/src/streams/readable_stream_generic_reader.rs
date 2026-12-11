@@ -13,6 +13,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, with_temporary_execution_context};
 use crate::bindings::promise::exception_value;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::streams::readable_byte_stream_controller::ReadableByteStreamController;
@@ -108,12 +109,15 @@ pub(crate) fn readable_stream_reader_generic_cancel(
     let stream = reader.generic().stream().expect("a reader that cancels has a stream");
 
     // 3. Return ! ReadableStreamCancel(stream, reason).
-    readable_stream_cancel(&reader.generic().context(vm), stream, reason)
+    reader
+        .generic()
+        .context(vm)
+        .with_brand(|cx| readable_stream_cancel(cx, stream, reason))
 }
 
 // https://streams.spec.whatwg.org/#readable-stream-reader-generic-initialize
 pub(crate) fn readable_stream_reader_generic_initialize(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     reader: ReadableStreamReader,
     stream: Ref<ReadableStream>,
 ) {

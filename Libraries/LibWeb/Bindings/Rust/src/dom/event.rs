@@ -27,13 +27,13 @@ mod members {
     use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean, EventCell, EventTargetCell};
 
     use super::EventInit;
+    use crate::bindings::WebIdlResult;
     use crate::bindings::conversions::window_proxy_in_realm;
     use crate::bindings::dom_event::DomEvent;
     use crate::bindings::dom_node::wrap_wrappable;
     use crate::bindings::event_target::current_high_resolution_time;
     use crate::bindings::interface::ConstructedCppCell;
     use crate::bindings::world::BrandedCallContext;
-    use crate::bindings::{CallContext, WebIdlResult};
 
     /// The steps of an event that web_dom_event_steps() runs.
     #[derive(Clone, Copy)]
@@ -87,7 +87,7 @@ mod members {
     ///
     /// The event target must be live.
     unsafe fn event_target_to_js(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         target: NonNull<EventTargetCell>,
         which: EventWindowValue,
     ) -> Gc<Object> {
@@ -106,7 +106,7 @@ mod members {
     }
 
     /// The event's currentTarget attribute value in the realm of the call context, which is None for null.
-    pub(crate) fn current_target_wrapper(cx: &CallContext, event: &EventCell) -> Option<Gc<Object>> {
+    pub(crate) fn current_target_wrapper(cx: &BrandedCallContext<'_>, event: &EventCell) -> Option<Gc<Object>> {
         // SAFETY: The event is live, and the bindings run on the main thread.
         let current_target = unsafe { dom_bindings::event_current_target(event) }?;
         // SAFETY: The event keeps its current target alive.
@@ -114,7 +114,7 @@ mod members {
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-type
-    pub(crate) fn r#type(this: &DomEvent, _: &CallContext) -> WebIdlResult<Utf16FlyString> {
+    pub(crate) fn r#type(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
         // SAFETY: The event is live, and LibWeb returns an owned fly string.
         Ok(unsafe { Utf16FlyString::from_raw_owned(web_dom_event_type(this.as_ptr())) })
     }

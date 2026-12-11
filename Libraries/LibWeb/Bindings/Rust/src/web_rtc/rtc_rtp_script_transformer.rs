@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -20,7 +21,6 @@ use crate::bindings::interface::{
 };
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::structured_serialize::cpp::SerializedTransferRecord;
 use crate::html::structured_serialize::structured_deserialize_with_transfer;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
@@ -65,11 +65,11 @@ impl EmbedderValue for ReadableSourceSteps {
 }
 
 impl TransformSteps for ReadableSourceSteps {
-    fn transform(&self, _: &CallContext, _: Ref<TransformStream>, _: Value) -> WebIdlResult<()> {
+    fn transform(&self, _: &BrandedCallContext<'_>, _: Ref<TransformStream>, _: Value) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn flush(&self, _: &CallContext, _: Ref<TransformStream>) -> WebIdlResult<()> {
+    fn flush(&self, _: &BrandedCallContext<'_>, _: Ref<TransformStream>) -> WebIdlResult<()> {
         Ok(())
     }
 }
@@ -116,7 +116,7 @@ impl GetTheParent for RTCRtpScriptTransformer {
 
 impl RTCRtpScriptTransformer {
     // https://w3c.github.io/webrtc-encoded-transform/#create-an-rtcrtpscripttransformer
-    fn create(cx: &CallContext, options: Value) -> Ref<RTCRtpScriptTransformer> {
+    fn create(cx: &BrandedCallContext<'_>, options: Value) -> Ref<RTCRtpScriptTransformer> {
         // 1. Let transformer be a new RTCRtpScriptTransformer with:
         //    [[frameSource]] = undefined (set later via set_write_encoded_data_algorithm)
         //    [[options]] = options
@@ -163,7 +163,7 @@ impl RTCRtpScriptTransformer {
     }
 
     /// The writeAlgorithm of [[writable]], which runs writeEncodedData given the frame.
-    pub(crate) fn write_algorithm(&self, cx: &CallContext, frame: Value) -> StoredPromise {
+    pub(crate) fn write_algorithm(&self, cx: &BrandedCallContext<'_>, frame: Value) -> StoredPromise {
         // writeEncodedData step: hand the transformed frame to [[frameSource]] for
         // continued pipeline processing (decode, playback, or send-out for senders).
         let write_encoded_data = self.write_encoded_data.borrow().clone();

@@ -18,15 +18,16 @@ use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{
     WebIdlPromise, in_parallel, promise_realm, reject_promise_with_exception, resolve_promise,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_system::entry::FileSystemError;
 use crate::storage_api::storage_manager::queue_a_storage_task;
 use crate::webidl::dom_exception::DOMExceptionFields;
 use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
 /// The exception that an interface rejects a promise with, or throws, when an operation on an entry fails.
-pub(crate) fn exception_for(cx: &CallContext, error: FileSystemError) -> Exception {
+pub(crate) fn exception_for(cx: &BrandedCallContext<'_>, error: FileSystemError) -> Exception {
     let (name, message) = match error {
         FileSystemError::NotFound => ("NotFoundError", "The file or directory could not be found"),
         FileSystemError::TypeMismatch => ("TypeMismatchError", "The entry is not of the type that was asked for"),
@@ -62,7 +63,7 @@ struct EnqueuedSteps<I, O> {
     /// What the steps are given, until they run.
     input: Rc<Cell<Option<I>>>,
     steps: fn(&CppEnvironmentSettingsObject, I) -> O,
-    task_steps: fn(&CallContext, O) -> WebIdlResult<Value>,
+    task_steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<Value>,
 }
 
 impl<I, O> Clone for EnqueuedSteps<I, O> {
@@ -91,7 +92,7 @@ struct TaskSteps<O> {
     promise: WebIdlPromise,
     /// The result of the steps on the file system queue, until the task runs.
     output: Rc<Cell<Option<O>>>,
-    steps: fn(&CallContext, O) -> WebIdlResult<Value>,
+    steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<Value>,
 }
 
 impl<O> Clone for TaskSteps<O> {
@@ -124,7 +125,7 @@ pub(crate) fn enqueue_steps<I: 'static, O: 'static>(
     global: Gc<Object>,
     input: I,
     steps: fn(&CppEnvironmentSettingsObject, I) -> O,
-    task_steps: fn(&CallContext, O) -> WebIdlResult<Value>,
+    task_steps: fn(&BrandedCallContext<'_>, O) -> WebIdlResult<Value>,
 ) {
     let enqueued = EnqueuedSteps {
         promise,

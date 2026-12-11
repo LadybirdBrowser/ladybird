@@ -161,7 +161,8 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes(
     let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
         panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
     };
-    let result = readable_byte_stream_controller_enqueue_native_bytes(&cx, controller, bytes.as_slice());
+    let result =
+        cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()));
     completed_normally(&cx, result)
 }
 
@@ -178,7 +179,9 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes_or_error(
     let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
         panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
     };
-    let Err(exception) = readable_byte_stream_controller_enqueue_native_bytes(&cx, controller, bytes.as_slice()) else {
+    let Err(exception) =
+        cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()))
+    else {
         return true;
     };
     let error = exception_value(vm, stream.realm(), exception);
@@ -280,10 +283,12 @@ pub extern "C" fn web_rust_readable_stream_tee(
     let cx = stream.context(vm);
 
     // To tee a ReadableStream stream, return ? ReadableStreamTee(stream, true).
-    let result = readable_stream_tee(&cx, stream, true).map(|(first, second)| {
-        *branch1 = cell_into_abi(first);
-        *branch2 = cell_into_abi(second);
-    });
+    let result = cx
+        .with_brand(|cx| readable_stream_tee(cx, stream, true))
+        .map(|(first, second)| {
+            *branch1 = cell_into_abi(first);
+            *branch2 = cell_into_abi(second);
+        });
     completed_normally(&cx, result)
 }
 
@@ -347,7 +352,10 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read(reader: &Interfac
     let vm = reader.vm();
     let reader = reader.object::<ReadableStreamDefaultReader>();
     let cx = reader.generic().context(vm);
-    promise_into_abi(ReadableStreamDefaultReader::read_steps(&reader, &cx).must())
+    promise_into_abi(
+        cx.with_brand(|cx| ReadableStreamDefaultReader::read_steps(&reader, cx))
+            .must(),
+    )
 }
 
 /// The steps of the reader's cancel() with undefined as the reason, https://streams.spec.whatwg.org/#generic-reader-cancel

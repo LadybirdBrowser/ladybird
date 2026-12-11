@@ -12,10 +12,10 @@ use libjs_rust::api::{ArrayBuffer, Gc, Trace};
 
 use super::federated_credential::FederatedCredential;
 use super::password_credential::PasswordCredential;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_authentication::authenticator_response::{array_buffer_of, stored_array_buffer};
 use crate::web_authentication::public_key_credential::{PublicKeyCredential, base64url_of_array_buffer};
 
@@ -84,7 +84,7 @@ impl Credential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-credential-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(self.r#type.clone())
     }
 

@@ -303,7 +303,9 @@ fn abort_the_fetch_call(
         if stream.is_readable() {
             // NOTE: Cancel here is different than the cancel method of stream and refers to
             //       https://streams.spec.whatwg.org/#readablestream-cancel
-            readable_stream_cancel(&stream.context(vm), stream, error);
+            stream
+                .context(vm)
+                .with_brand(|cx| readable_stream_cancel(cx, stream, error));
         }
     }
 

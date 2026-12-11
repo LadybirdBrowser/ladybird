@@ -15,6 +15,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, Object, Realm, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
 
+use crate::bindings::Exception;
 use crate::bindings::callback::{CallbackFunction, CallbackInterface};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
@@ -22,13 +23,13 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{InterfaceCell, report_an_exception_to_global_object};
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception};
 use crate::html::error_event::ErrorEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
 
 /// The event's currentTarget attribute value in the realm, which is null if the event has no current target.
-fn current_target_wrapper(cx: &CallContext, event: NonNull<c_void>) -> Option<Gc<Object>> {
+fn current_target_wrapper(cx: &BrandedCallContext<'_>, event: NonNull<c_void>) -> Option<Gc<Object>> {
     // SAFETY: The event is live.
     crate::dom::event::current_target_wrapper(cx, unsafe { event.cast::<EventCell>().as_ref() })
 }

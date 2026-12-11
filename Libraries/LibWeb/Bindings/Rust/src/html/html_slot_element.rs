@@ -12,10 +12,10 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#assignednodesoptions
@@ -26,7 +26,7 @@ pub(crate) struct AssignedNodesOptions {
 /// The nodes that assignedNodes() or assignedElements() returns, where `elements_only` says which.
 fn assigned_nodes_of<'vm>(
     this: &DomNode,
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     options: AssignedNodesOptions,
     elements_only: bool,
 ) -> MarkedVec<'vm, DomNode> {
@@ -44,7 +44,7 @@ fn assigned_nodes_of<'vm>(
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assignednodes
 pub(crate) fn assigned_nodes<'vm>(
     this: &DomNode,
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     options: AssignedNodesOptions,
 ) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
     Ok(assigned_nodes_of(this, cx, options, false))
@@ -53,7 +53,7 @@ pub(crate) fn assigned_nodes<'vm>(
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assignedelements
 pub(crate) fn assigned_elements<'vm>(
     this: &DomNode,
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     options: AssignedNodesOptions,
 ) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
     Ok(assigned_nodes_of(this, cx, options, true))

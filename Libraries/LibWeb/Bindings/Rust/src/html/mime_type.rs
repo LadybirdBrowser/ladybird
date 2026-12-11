@@ -10,10 +10,10 @@
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::plugin::Plugin;
 use crate::html::window::with_pdf_viewer_plugin_objects;
 
@@ -36,7 +36,7 @@ impl MimeType {
     }
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-mimetype-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The MimeType interface's type getter steps are to return this's type.
         Ok(self.r#type.clone())
     }

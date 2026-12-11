@@ -16,6 +16,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use super::ui_event::UIEventInit;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
@@ -23,7 +24,6 @@ use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::data_transfer::DataTransfer;
 
 unsafe extern "C" {
@@ -151,7 +151,10 @@ impl InputEvent {
     }
 
     // https://w3c.github.io/input-events/#dom-inputevent-gettargetranges
-    pub(crate) fn get_target_ranges<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    pub(crate) fn get_target_ranges<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
         // getTargetRanges() returns an array of StaticRanges representing the content that the event will modify if it
         // is not canceled. The returned StaticRanges MUST cover only the code points that the browser would normally
         // replace, even if they are only part of a grapheme cluster.

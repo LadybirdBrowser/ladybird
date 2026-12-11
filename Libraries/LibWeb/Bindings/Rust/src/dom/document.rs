@@ -47,7 +47,7 @@ use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::navigable::CppNavigable;
@@ -308,7 +308,10 @@ pub(crate) fn timeline(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlRes
 }
 
 /// https://drafts.csswg.org/web-animations-1/#dom-documentorshadowroot-getanimations
-pub(crate) fn get_animations<'vm>(this: &DomNode, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
+pub(crate) fn get_animations<'vm>(
+    this: &DomNode,
+    cx: &BrandedCallContext<'vm>,
+) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
     document_or_shadow_root::get_animations(this, cx)
 }
 

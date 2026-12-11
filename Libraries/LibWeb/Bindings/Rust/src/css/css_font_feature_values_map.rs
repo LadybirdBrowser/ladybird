@@ -18,12 +18,12 @@ use crate::bindings::maplike::context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 // NB: VibratePattern is the only typedef of (unsigned long or sequence<unsigned long>), so the bindings name the union
 //     after it.
 use crate::notifications_api::notification::VibratePattern;
 
-fn create_map_value(cx: &CallContext, values: &[u32]) -> Value {
+fn create_map_value(cx: &BrandedCallContext<'_>, values: &[u32]) -> Value {
     let list = MarkedVec::with_capacity(cx.vm(), values.len());
     for value in values {
         list.push(Value::from_f64(f64::from(*value)));

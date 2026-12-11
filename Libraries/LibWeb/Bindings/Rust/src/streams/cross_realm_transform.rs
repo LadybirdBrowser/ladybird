@@ -16,9 +16,10 @@ use libjs_rust::api::{
 use crate::bindings::interface::{Ref, allocate, implementation_of, wrap};
 use crate::bindings::promise::{NativeSteps, exception_value};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::html::message_event::MessageEvent;
 use crate::html::message_port::MessagePort;
 use crate::streams::algorithms::{
@@ -37,14 +38,14 @@ use crate::streams::writable_stream_default_controller::{
 };
 
 /// The steps of a port's message event handler, given the state of the transform and the data of the message.
-type MessageSteps<C> = fn(&CallContext, C, Value);
+type MessageSteps<C> = fn(&BrandedCallContext<'_>, C, Value);
 
 /// The steps of a port's messageerror event handler, given the state of the transform.
-type MessageErrorSteps<C> = fn(&CallContext, C);
+type MessageErrorSteps<C> = fn(&BrandedCallContext<'_>, C);
 
 /// Adds the handlers for the port's message and messageerror events, which are given the state.
 fn add_handlers<C: Trace + Copy + 'static>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     port: Ref<MessagePort>,
     state: C,
     on_message: MessageSteps<C>,
@@ -94,7 +95,12 @@ fn add_handlers<C: Trace + Copy + 'static>(
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-packandpostmessage
-fn pack_and_post_message(cx: &CallContext, port: Ref<MessagePort>, r#type: &str, value: Value) -> WebIdlResult<()> {
+fn pack_and_post_message(
+    cx: &BrandedCallContext<'_>,
+    port: Ref<MessagePort>,
+    r#type: &str,
+    value: Value,
+) -> WebIdlResult<()> {
     let vm = cx.vm();
 
     // 1. Let message be OrdinaryObjectCreate(null).
@@ -127,7 +133,7 @@ fn pack_and_post_message(cx: &CallContext, port: Ref<MessagePort>, r#type: &str,
 
 // https://streams.spec.whatwg.org/#abstract-opdef-packandpostmessagehandlingerror
 fn pack_and_post_message_handling_error(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     port: Ref<MessagePort>,
     r#type: &str,
     value: Value,
@@ -150,13 +156,16 @@ fn pack_and_post_message_handling_error(
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-crossrealmtransformsenderror
-fn cross_realm_transform_send_error(cx: &CallContext, port: Ref<MessagePort>, error: Value) {
+fn cross_realm_transform_send_error(cx: &BrandedCallContext<'_>, port: Ref<MessagePort>, error: Value) {
     // 1. Perform PackAndPostMessage(port, "error", error), discarding the result.
     let _ = pack_and_post_message(cx, port, "error", error);
 }
 
 /// The pullAlgorithm of SetUpCrossRealmTransformReadable.
-pub(crate) fn cross_realm_transform_pull_algorithm(cx: &CallContext, port: Ref<MessagePort>) -> StoredPromise {
+pub(crate) fn cross_realm_transform_pull_algorithm(
+    cx: &BrandedCallContext<'_>,
+    port: Ref<MessagePort>,
+) -> StoredPromise {
     // 1. Perform ! PackAndPostMessage(port, "pull", undefined).
     pack_and_post_message(cx, port, "pull", Value::UNDEFINED).must();
 
@@ -167,7 +176,7 @@ pub(crate) fn cross_realm_transform_pull_algorithm(cx: &CallContext, port: Ref<M
 /// The cancelAlgorithm of SetUpCrossRealmTransformReadable, and the abortAlgorithm of
 /// SetUpCrossRealmTransformWritable.
 pub(crate) fn cross_realm_transform_cancel_algorithm(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     port: Ref<MessagePort>,
     reason: Value,
 ) -> StoredPromise {
@@ -187,7 +196,10 @@ pub(crate) fn cross_realm_transform_cancel_algorithm(
 }
 
 /// The closeAlgorithm of SetUpCrossRealmTransformWritable.
-pub(crate) fn cross_realm_transform_close_algorithm(cx: &CallContext, port: Ref<MessagePort>) -> StoredPromise {
+pub(crate) fn cross_realm_transform_close_algorithm(
+    cx: &BrandedCallContext<'_>,
+    port: Ref<MessagePort>,
+) -> StoredPromise {
     // 1. Perform ! PackAndPostMessage(port, "close", undefined).
     pack_and_post_message(cx, port, "close", Value::UNDEFINED).must();
 
@@ -200,7 +212,7 @@ pub(crate) fn cross_realm_transform_close_algorithm(cx: &CallContext, port: Ref<
 
 /// The abortAlgorithm of SetUpCrossRealmTransformWritable.
 pub(crate) fn cross_realm_transform_abort_algorithm(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     port: Ref<MessagePort>,
     reason: Value,
 ) -> StoredPromise {
@@ -230,7 +242,7 @@ fn type_and_value_of_message(vm: &Vm, data: Value) -> (Gc<PrimitiveString>, Valu
 }
 
 /// A new "DataCloneError" DOMException, which a cross-realm transform errors with when a message cannot be received.
-fn data_clone_error(cx: &CallContext) -> Value {
+fn data_clone_error(cx: &BrandedCallContext<'_>) -> Value {
     exception_value(
         cx.vm(),
         cx.realm(),
@@ -250,7 +262,7 @@ struct ReadableHandlerState {
 
 // https://streams.spec.whatwg.org/#abstract-opdef-setupcrossrealmtransformreadable
 pub(crate) fn set_up_cross_realm_transform_readable(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
     port: Ref<MessagePort>,
 ) {
@@ -264,7 +276,7 @@ pub(crate) fn set_up_cross_realm_transform_readable(
     let state = ReadableHandlerState { port, controller };
 
     // 3. Add a handler for port’s message event with the following steps:
-    fn on_message(cx: &CallContext, state: ReadableHandlerState, data: Value) {
+    fn on_message(cx: &BrandedCallContext<'_>, state: ReadableHandlerState, data: Value) {
         let port = state.port;
         let controller = state.controller;
 
@@ -300,7 +312,7 @@ pub(crate) fn set_up_cross_realm_transform_readable(
     }
 
     // 4. Add a handler for port’s messageerror event with the following steps:
-    fn on_message_error(cx: &CallContext, state: ReadableHandlerState) {
+    fn on_message_error(cx: &BrandedCallContext<'_>, state: ReadableHandlerState) {
         let port = state.port;
 
         // 1. Let error be a new "DataCloneError" DOMException.
@@ -365,7 +377,11 @@ impl EmbedderValue for CrossRealmWritableState {
 
 impl CrossRealmWritableState {
     /// The writeAlgorithm of SetUpCrossRealmTransformWritable.
-    pub(crate) fn write_algorithm(this: Gc<EmbedderCell<Self>>, cx: &CallContext, chunk: Value) -> StoredPromise {
+    pub(crate) fn write_algorithm(
+        this: Gc<EmbedderCell<Self>>,
+        cx: &BrandedCallContext<'_>,
+        chunk: Value,
+    ) -> StoredPromise {
         // 1. If backpressurePromise is undefined, set backpressurePromise to a promise resolved with undefined.
         let backpressure_promise = match this.backpressure_promise.get() {
             Some(backpressure_promise) => backpressure_promise,
@@ -424,7 +440,7 @@ impl CrossRealmWritableState {
 
 // https://streams.spec.whatwg.org/#abstract-opdef-setupcrossrealmtransformwritable
 pub(crate) fn set_up_cross_realm_transform_writable(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     stream: Ref<WritableStream>,
     port: Ref<MessagePort>,
 ) {
@@ -442,7 +458,7 @@ pub(crate) fn set_up_cross_realm_transform_writable(
     });
 
     // 4. Add a handler for port’s message event with the following steps:
-    fn on_message(cx: &CallContext, state: Gc<EmbedderCell<CrossRealmWritableState>>, data: Value) {
+    fn on_message(cx: &BrandedCallContext<'_>, state: Gc<EmbedderCell<CrossRealmWritableState>>, data: Value) {
         // 1. Let data be the data of the message.
         // 2. Assert: data is an Object.
         // 3. Let type be ! Get(data, "type").
@@ -467,7 +483,7 @@ pub(crate) fn set_up_cross_realm_transform_writable(
     }
 
     // 5. Add a handler for port’s messageerror event with the following steps:
-    fn on_message_error(cx: &CallContext, state: Gc<EmbedderCell<CrossRealmWritableState>>) {
+    fn on_message_error(cx: &BrandedCallContext<'_>, state: Gc<EmbedderCell<CrossRealmWritableState>>) {
         // 1. Let error be a new "DataCloneError" DOMException.
         let error = data_clone_error(cx);
 
@@ -517,7 +533,7 @@ pub(crate) fn set_up_cross_realm_transform_writable(
 }
 
 /// Two new MessagePorts in the current realm, entangled with each other.
-pub(crate) fn create_entangled_ports(cx: &CallContext) -> (Ref<MessagePort>, Ref<MessagePort>) {
+pub(crate) fn create_entangled_ports(cx: &BrandedCallContext<'_>) -> (Ref<MessagePort>, Ref<MessagePort>) {
     let port1 = MessagePort::create(cx.vm(), cx.realm());
     let port2 = MessagePort::create(cx.vm(), cx.realm());
     MessagePort::entangle(cx.vm(), port1, port2);
@@ -525,14 +541,21 @@ pub(crate) fn create_entangled_ports(cx: &CallContext) -> (Ref<MessagePort>, Ref
 }
 
 /// Sets the data holder to ! StructuredSerializeWithTransfer(port, « port »).
-pub(crate) fn serialize_message_port(cx: &CallContext, data_holder: &mut TransferDataWriter, port: Ref<MessagePort>) {
+pub(crate) fn serialize_message_port(
+    cx: &BrandedCallContext<'_>,
+    data_holder: &mut TransferDataWriter,
+    port: Ref<MessagePort>,
+) {
     data_holder
         .write_transferred_value(cx, Value::from_object(wrap(cx, port)))
         .must();
 }
 
 /// The MessagePort of ! StructuredDeserializeWithTransfer(dataHolder.[[port]], the current Realm).
-pub(crate) fn deserialize_message_port(cx: &CallContext, data_holder: &mut TransferDataReader) -> Ref<MessagePort> {
+pub(crate) fn deserialize_message_port(
+    cx: &BrandedCallContext<'_>,
+    data_holder: &mut TransferDataReader,
+) -> Ref<MessagePort> {
     let deserialized = data_holder.read_transferred_value(cx).must();
     implementation_of(deserialized.as_object())
 }

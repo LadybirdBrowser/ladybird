@@ -462,7 +462,7 @@ impl IDBCursor {
         let mut key_value: Option<Rc<Key>> = None;
         if let Some(key) = key {
             // 1. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
-            let r = convert_a_value_to_a_key(&realm_cx, key, None)?;
+            let r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key, None))?;
 
             // 2. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
             if r.is_invalid() {
@@ -644,7 +644,7 @@ impl IDBCursor {
         }
 
         // 7. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
-        let mut r = convert_a_value_to_a_key(&realm_cx, key_param, None)?;
+        let mut r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key_param, None))?;
 
         // 8. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if r.is_invalid() {
@@ -655,7 +655,7 @@ impl IDBCursor {
         let key = r;
 
         // 10. Let r be the result of converting a value to a key with primaryKey. Rethrow any exceptions.
-        r = convert_a_value_to_a_key(&realm_cx, primary_key_param, None)?;
+        r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, primary_key_param, None))?;
 
         // 11. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if r.is_invalid() {
@@ -793,18 +793,20 @@ impl IDBCursor {
         // NOTE: this is 'realm' above
 
         // 8. Let clone be a clone of value in targetRealm during transaction. Rethrow any exceptions.
-        let clone = clone_in_realm(&realm_cx, value, transaction)?;
+        let clone = realm_cx.with_brand(|cx| clone_in_realm(cx, value, transaction))?;
 
         // 9. If this’s effective object store uses in-line keys, then:
         let effective_object_store = self.effective_object_store();
         if effective_object_store.uses_inline_keys() {
             // 1. Let kpk be the result of extracting a key from a value using a key path with clone and the key path of this’s effective object store. Rethrow any exceptions.
-            let kpk = extract_a_key_from_a_value_using_a_key_path(
-                &realm_cx,
-                clone,
-                effective_object_store.key_path().expect("the store uses in-line keys"),
-                false,
-            )?;
+            let kpk = realm_cx.with_brand(|cx| {
+                extract_a_key_from_a_value_using_a_key_path(
+                    cx,
+                    clone,
+                    effective_object_store.key_path().expect("the store uses in-line keys"),
+                    false,
+                )
+            })?;
 
             // 2. If kpk is failure, invalid, or not equal to this’s effective key, throw a "DataError" DOMException.
             let Ok(kpk_value) = kpk else {
@@ -834,8 +836,8 @@ impl IDBCursor {
             //    its value. The record is stored in the object store’s list of records such that the list is sorted
             //    according to the key of the records in ascending order.
             // NB: The agent serializes value; the backend stores the record.
-            let value = structured_serialize_for_storage(&cx, clone)?;
-            let index_keys = index_keys_of(&cx, store, clone, false);
+            let value = cx.with_brand(|cx| structured_serialize_for_storage(cx, clone))?;
+            let index_keys = cx.with_brand(|cx| index_keys_of(cx, store, clone, false));
             Ok(BackendOperation::Put {
                 store: name_from(&store.name()),
                 value,

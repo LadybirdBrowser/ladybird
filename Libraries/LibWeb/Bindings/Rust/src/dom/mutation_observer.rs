@@ -34,7 +34,7 @@ use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 unsafe extern "C" {
     /// The relevant agent's mutation observer counter, which the hook then increases by 1, see
@@ -264,7 +264,10 @@ impl MutationObserver {
     }
 
     // https://dom.spec.whatwg.org/#dom-mutationobserver-takerecords
-    pub(crate) fn take_records<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<MutationRecord>>> {
+    pub(crate) fn take_records<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, Ref<MutationRecord>>> {
         Ok(self.take_record_queue(cx.vm()))
     }
 

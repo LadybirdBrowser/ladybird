@@ -36,7 +36,7 @@ use crate::bindings::promise::{TaskSource, create_promise, exception_value, queu
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{StoredPromise, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_controller::AbortController;
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
@@ -441,7 +441,7 @@ impl Navigation {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-entries
     pub(crate) fn entries<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<NavigationHistoryEntry>>> {
         // The entries() method steps are:
         let entries = MarkedVec::new(cx.vm());

@@ -16,12 +16,15 @@ pub(crate) use super::document_or_shadow_root::{
 use super::node::node_of;
 use crate::animations::animation::AnyAnimation;
 use crate::animations::document_or_shadow_root;
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://drafts.csswg.org/web-animations-1/#dom-documentorshadowroot-getanimations
-pub(crate) fn get_animations<'vm>(this: &DomNode, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
+pub(crate) fn get_animations<'vm>(
+    this: &DomNode,
+    cx: &BrandedCallContext<'vm>,
+) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
     document_or_shadow_root::get_animations(this, cx)
 }
 

@@ -154,7 +154,7 @@ impl PipeTo {
     }
 
     /// Performs the action that the pipe shuts down with.
-    fn perform_action(this: PipeToRef, cx: &CallContext, action: ShutdownAction) -> StoredPromise {
+    fn perform_action(this: PipeToRef, cx: &BrandedCallContext<'_>, action: ShutdownAction) -> StoredPromise {
         let vm = cx.vm();
         match action {
             ShutdownAction::AbortDestination => writable_stream_abort(cx, this.destination, this.source.stored_error()),
@@ -266,7 +266,7 @@ impl PipeTo {
         with_temporary_execution_context_and_callbacks(this.promise.realm(), || match steps {
             ShutdownSteps::WithAction { action, original_error } => {
                 // 4. Let p be the result of performing action.
-                let promise = Self::perform_action(this, &this.context(vm), action);
+                let promise = this.context(vm).with_brand(|cx| Self::perform_action(this, cx, action));
 
                 promise.react(
                     vm,
@@ -508,7 +508,7 @@ impl PipeTo {
 
 // https://streams.spec.whatwg.org/#readable-stream-pipe-to
 pub(crate) fn readable_stream_pipe_to(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     source: Ref<ReadableStream>,
     destination: Ref<WritableStream>,
     prevent_close: bool,

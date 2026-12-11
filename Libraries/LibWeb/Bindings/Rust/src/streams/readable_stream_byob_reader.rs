@@ -14,7 +14,7 @@ use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::read_request::ReadIntoRequest;
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_pull_into;
 use crate::streams::readable_stream::{
@@ -259,7 +259,7 @@ pub(crate) fn readable_stream_byob_reader_read(
         let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
             panic!("a stream with a BYOB reader has a ReadableByteStreamController");
         };
-        readable_byte_stream_controller_pull_into(cx, controller, view, min, read_into_request);
+        cx.with_brand(|cx| readable_byte_stream_controller_pull_into(cx, controller, view, min, read_into_request));
     }
 }
 
@@ -279,7 +279,7 @@ pub(crate) fn readable_stream_byob_reader_release(vm: &Vm, reader: Ref<ReadableS
 
 // https://streams.spec.whatwg.org/#set-up-readable-stream-byob-reader
 pub(crate) fn set_up_readable_stream_byob_reader(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     reader: Ref<ReadableStreamBYOBReader>,
     stream: Ref<ReadableStream>,
 ) -> WebIdlResult<()> {

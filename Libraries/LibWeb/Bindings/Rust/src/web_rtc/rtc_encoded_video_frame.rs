@@ -15,7 +15,7 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
 // https://w3c.github.io/webcodecs/#enumdef-encodedvideochunktype
@@ -187,7 +187,7 @@ impl RTCEncodedVideoFrame {
     }
 
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedvideoframe-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<EncodedVideoChunkType> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<EncodedVideoChunkType> {
         Ok(if self.video.is_key_frame {
             EncodedVideoChunkType::Key
         } else {

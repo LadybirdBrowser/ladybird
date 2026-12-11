@@ -15,11 +15,11 @@ use libjs_rust::api::{Trace, Vm};
 
 use super::data_transfer::DataTransfer;
 use super::drag_data_store::{DragDataStore, Mode};
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::file_api::file::File;
 
@@ -66,7 +66,7 @@ impl DataTransferItem {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitem-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The type attribute must return the empty string if the DataTransferItem object is in the disabled mode; otherwise
         // it must return the drag data item type string of the item represented by the DataTransferItem object.
         let Some((store, index)) = self.store_and_index() else {

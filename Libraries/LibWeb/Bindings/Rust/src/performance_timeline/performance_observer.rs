@@ -271,7 +271,10 @@ impl PerformanceObserver {
     }
 
     // https://w3c.github.io/performance-timeline/#dom-performanceobserver-takerecords
-    pub(crate) fn take_records<'vm>(&self, cx: &CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
+    pub(crate) fn take_records<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, AnyPerformanceEntry>> {
         // The takeRecords() method must return a copy of this's observer buffer, and also empty this's observer buffer.
         let records = self.take_observer_buffer(cx.vm());
         Ok(records)

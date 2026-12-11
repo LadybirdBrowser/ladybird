@@ -26,7 +26,7 @@ pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_r
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::file_list::FileList;
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
@@ -203,7 +203,7 @@ pub(crate) fn set_indeterminate(this: &DomNode, _: &BrandedCallContext<'_>, valu
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
-pub(crate) fn r#type(this: &DomNode, _: &CallContext) -> WebIdlResult<Utf16FlyString> {
+pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
     // SAFETY: The node is a live input element, and LibWeb returns an owned fly string.
     Ok(unsafe { Utf16FlyString::from_raw_owned(web_html_input_element_type(this.as_ptr())) })
 }

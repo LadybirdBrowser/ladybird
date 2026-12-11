@@ -22,7 +22,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, implementation_if, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::style_property_map::StylePropertyMap;
 
 unsafe extern "C" {
@@ -267,7 +267,7 @@ impl StylePropertyMapReadOnly {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymapreadonly-getall
     pub(crate) fn get_all<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         property: UsvString,
     ) -> WebIdlResult<MarkedVec<'vm, AnyCSSStyleValue>> {
         // The getAll(property) method, when called on a StylePropertyMap this, must perform the following steps:
@@ -348,7 +348,7 @@ impl StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#stylepropertymapreadonly
-    fn value_pairs<'vm>(&self, cx: &CallContext<'vm>, kind: IterationKind) -> MarkedValuePairs<'vm> {
+    fn value_pairs<'vm>(&self, cx: &BrandedCallContext<'vm>, kind: IterationKind) -> MarkedValuePairs<'vm> {
         // The value pairs to iterate over for a StylePropertyMapReadOnly object this are obtained as follows:
         // 1. Let declarations be this’s [[declarations]] slot.
         // 2. Let value pairs be an empty list.

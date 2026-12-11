@@ -9,12 +9,12 @@
 
 use libweb_rust::dom::bindings as dom_bindings;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-loop
-pub(crate) fn r#loop(this: &DomNode, _: &CallContext) -> WebIdlResult<i32> {
+pub(crate) fn r#loop(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     // SAFETY: The node is a live marquee element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::marquee_loop(this.cell()) })
 }

@@ -16,11 +16,11 @@ use libweb_rust::NativeStyleSheetFlag;
 use super::css_rule::wrap_cpp_cell;
 use super::css_style_sheet::CSSStyleSheet;
 use super::media_list::MediaList;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
     fn web_css_sheet_state_external_memory_size(state: *mut c_void) -> usize;
@@ -65,7 +65,7 @@ impl StyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-type
-    pub(crate) fn r#type(&self, _: &CallContext) -> WebIdlResult<Utf16String> {
+    pub(crate) fn r#type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The type attribute must return the type.
         Ok(Utf16String::from_ascii(b"text/css"))
     }

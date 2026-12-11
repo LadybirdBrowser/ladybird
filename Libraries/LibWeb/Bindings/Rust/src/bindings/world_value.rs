@@ -72,11 +72,13 @@ pub(crate) fn value_for_world_of_call(cx: &CallContext, value: Value) -> Value {
     if let Some(clone) = clones.weak_map_get(value.as_cell()) {
         return clone;
     }
-    let clone = structured_serialize_with_transfer(cx, value, &[] as &[Gc<Object>]).map_or(Value::NULL, |serialized| {
-        let deserialized = structured_deserialize_with_transfer(cx, serialized);
-        TransferRecord::discard(serialized);
-        deserialized.map_or(Value::NULL, |record| record.deserialized)
-    });
+    let clone = cx
+        .with_brand(|cx| structured_serialize_with_transfer(cx, value, &[] as &[Gc<Object>]))
+        .map_or(Value::NULL, |serialized| {
+            let deserialized = structured_deserialize_with_transfer(cx, serialized);
+            TransferRecord::discard(serialized);
+            deserialized.map_or(Value::NULL, |record| record.deserialized)
+        });
     // NB: Serializing the value runs the getters of its objects, which may have read the same value through here.
     if let Some(clone) = clones.weak_map_get(value.as_cell()) {
         return clone;

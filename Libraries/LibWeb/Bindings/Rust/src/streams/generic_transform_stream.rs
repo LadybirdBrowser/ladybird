@@ -12,10 +12,11 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderValue, ForeignCellSlot, Gc, Trace, Value};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::exception_value;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
 use crate::streams::transform_stream::TransformStream;
 
@@ -23,13 +24,15 @@ use crate::streams::transform_stream::TransformStream;
 /// https://streams.spec.whatwg.org/#transformstream-set-up, which live in a cell of their own. An exception that they
 /// throw rejects the promise of the algorithm.
 pub(crate) trait TransformSteps: EmbedderValue {
-    fn transform(&self, cx: &CallContext, transform: Ref<TransformStream>, chunk: Value) -> WebIdlResult<()>;
+    fn transform(&self, cx: &BrandedCallContext<'_>, transform: Ref<TransformStream>, chunk: Value)
+    -> WebIdlResult<()>;
 
-    fn flush(&self, cx: &CallContext, transform: Ref<TransformStream>) -> WebIdlResult<()>;
+    fn flush(&self, cx: &BrandedCallContext<'_>, transform: Ref<TransformStream>) -> WebIdlResult<()>;
 }
 
-type TransformEntry = unsafe fn(&CallContext, NonNull<c_void>, Ref<TransformStream>, Value) -> WebIdlResult<()>;
-type FlushEntry = unsafe fn(&CallContext, NonNull<c_void>, Ref<TransformStream>) -> WebIdlResult<()>;
+type TransformEntry =
+    unsafe fn(&BrandedCallContext<'_>, NonNull<c_void>, Ref<TransformStream>, Value) -> WebIdlResult<()>;
+type FlushEntry = unsafe fn(&BrandedCallContext<'_>, NonNull<c_void>, Ref<TransformStream>) -> WebIdlResult<()>;
 
 /// The steps of an implementation of TransformSteps, with the stream that they were set up for. The steps run in the
 /// realm of the stream, as the callbacks of a transformer run in their own realm, so what they enqueue is created there.
@@ -75,7 +78,7 @@ impl RustTransformSteps {
     }
 
     /// The transformAlgorithmWrapper of setting up the stream, given the chunk.
-    pub(crate) fn transform(&self, cx: &CallContext, chunk: Value) -> StoredPromise {
+    pub(crate) fn transform(&self, cx: &BrandedCallContext<'_>, chunk: Value) -> StoredPromise {
         // 1. Let result be the result of running transformAlgorithm given chunk. If this throws an exception e, return
         //    a promise rejected with e.
         let result = with_temporary_execution_context_and_callbacks(cx.realm(), || {
@@ -86,7 +89,7 @@ impl RustTransformSteps {
     }
 
     /// The flushAlgorithmWrapper of setting up the stream.
-    pub(crate) fn flush(&self, cx: &CallContext) -> StoredPromise {
+    pub(crate) fn flush(&self, cx: &BrandedCallContext<'_>) -> StoredPromise {
         // 1. Let result be the result of running flushAlgorithm, if flushAlgorithm was given, or null otherwise. If
         //    this throws an exception e, return a promise rejected with e.
         let result = with_temporary_execution_context_and_callbacks(cx.realm(), || {
@@ -99,7 +102,7 @@ impl RustTransformSteps {
 
 /// A promise rejected with the exception that steps threw, or else, as their result is not a promise, a promise
 /// resolved with undefined.
-fn promise_for(cx: &CallContext, result: WebIdlResult<()>) -> StoredPromise {
+fn promise_for(cx: &BrandedCallContext<'_>, result: WebIdlResult<()>) -> StoredPromise {
     match result {
         Err(exception) => {
             let reason = exception_value(cx.vm(), cx.realm(), exception);
@@ -115,7 +118,7 @@ fn promise_for(cx: &CallContext, result: WebIdlResult<()>) -> StoredPromise {
 ///
 /// `steps` must be a live cell of the class of `T`.
 unsafe fn transform_entry<T: TransformSteps>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     steps: NonNull<c_void>,
     stream: Ref<TransformStream>,
     chunk: Value,
@@ -130,7 +133,7 @@ unsafe fn transform_entry<T: TransformSteps>(
 ///
 /// `steps` must be a live cell of the class of `T`.
 unsafe fn flush_entry<T: TransformSteps>(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     steps: NonNull<c_void>,
     stream: Ref<TransformStream>,
 ) -> WebIdlResult<()> {
@@ -141,7 +144,7 @@ unsafe fn flush_entry<T: TransformSteps>(
 }
 
 /// A new TransformStream, set up with the steps, https://streams.spec.whatwg.org/#transformstream-set-up
-pub(crate) fn create_and_set_up<T: TransformSteps>(cx: &CallContext, steps: T) -> Ref<TransformStream> {
+pub(crate) fn create_and_set_up<T: TransformSteps>(cx: &BrandedCallContext<'_>, steps: T) -> Ref<TransformStream> {
     let steps = T::CLASS.allocate(cx.vm(), |_| steps);
     let stream = allocate(cx.vm(), |_| TransformStream::new(cx.realm()));
     let algorithms = RustTransformSteps::new(steps, stream);

@@ -26,7 +26,8 @@ use crate::bindings::conversions::{
     to_unsigned_short_enforcing_range,
 };
 use crate::bindings::interface::Ref;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::BrandedCallContext;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::crypto::crypto_bindings::{JsonWebKey, crypto_key_from_value};
 use crate::crypto::crypto_key::{CryptoKey, InternalAlgorithmData, KEY_USAGES, KeyType, KeyUsage};
 use crate::crypto::subtle_crypto::{
@@ -210,14 +211,14 @@ pub(crate) trait AlgorithmMethods: Trace {
         None
     }
 
-    fn encrypt(&self, _cx: &CallContext, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, _cx: &BrandedCallContext<'_>, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::Dom(
             "NotSupportedError",
             Utf16String::from_utf8("encrypt is not supported"),
         ))
     }
 
-    fn decrypt(&self, _cx: &CallContext, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, _cx: &BrandedCallContext<'_>, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::Dom(
             "NotSupportedError",
             Utf16String::from_utf8("decrypt is not supported"),
@@ -226,7 +227,7 @@ pub(crate) trait AlgorithmMethods: Trace {
 
     fn sign(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _algorithm: &AlgorithmParams,
         _key: Ref<CryptoKey>,
         _data: &Bytes,
@@ -239,7 +240,7 @@ pub(crate) trait AlgorithmMethods: Trace {
 
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _algorithm: &AlgorithmParams,
         _key: Ref<CryptoKey>,
         _signature: &Bytes,
@@ -260,7 +261,7 @@ pub(crate) trait AlgorithmMethods: Trace {
 
     fn derive_bits(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _algorithm: &AlgorithmParams,
         _key: Ref<CryptoKey>,
         _length: Option<u32>,
@@ -273,7 +274,7 @@ pub(crate) trait AlgorithmMethods: Trace {
 
     fn import_key(
         &self,
-        _cx: &CallContext,
+        _cx: &BrandedCallContext<'_>,
         _algorithm: &AlgorithmParams,
         _format: KeyFormat,
         _key_data: ImportKeyData,
@@ -288,7 +289,7 @@ pub(crate) trait AlgorithmMethods: Trace {
 
     fn generate_key(
         &self,
-        _cx: &CallContext,
+        _cx: &BrandedCallContext<'_>,
         _algorithm: &AlgorithmParams,
         _extractable: bool,
         _usages: &[KeyUsage],
@@ -299,7 +300,12 @@ pub(crate) trait AlgorithmMethods: Trace {
         ))
     }
 
-    fn export_key(&self, _cx: &CallContext, _format: KeyFormat, _key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        _format: KeyFormat,
+        _key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         Err(Exception::Dom(
             "NotSupportedError",
             Utf16String::from_utf8("exportKey is not supported"),
@@ -867,7 +873,13 @@ pub(crate) struct Hmac;
 
 impl AlgorithmMethods for Hmac {
     // https://w3c.github.io/webcrypto/#hmac-operations-sign
-    fn sign(&self, _: &CallContext, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    fn sign(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        message: &Bytes,
+    ) -> WebIdlResult<Bytes> {
         // 1. Let mac be the result of performing the HMAC function described in Section 2 of [NIST-SP800-224] using the
         //    key represented by the [[handle]] internal slot of key, the hash function identified by the hash attribute
         //    of the [[algorithm]] internal slot of key and message as the message M.
@@ -885,7 +897,7 @@ impl AlgorithmMethods for Hmac {
     // https://w3c.github.io/webcrypto/#hmac-operations-verify
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -913,7 +925,12 @@ impl AlgorithmMethods for Hmac {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot
         //    of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
@@ -1023,7 +1040,7 @@ impl AlgorithmMethods for HmacKeyGenParams {
     // https://w3c.github.io/webcrypto/#hmac-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         usages: &[KeyUsage],
@@ -1115,7 +1132,7 @@ impl AlgorithmMethods for HmacImportParams {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -1428,7 +1445,7 @@ impl AlgorithmMethods for KmacParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-sign
     fn sign(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         message: &Bytes,
@@ -1484,7 +1501,7 @@ impl AlgorithmMethods for KmacParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-verify
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -1542,7 +1559,7 @@ impl AlgorithmMethods for KmacKeyGenParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         extractable: bool,
         usages: &[KeyUsage],
@@ -1631,7 +1648,7 @@ impl AlgorithmMethods for KmacImportParams {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -1816,7 +1833,12 @@ impl AlgorithmMethods for Kmac {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
 
@@ -2032,7 +2054,7 @@ impl AlgorithmMethods for Hkdf {
     // https://w3c.github.io/webcrypto/#hkdf-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -2131,7 +2153,7 @@ impl AlgorithmMethods for HkdfParams {
     // https://w3c.github.io/webcrypto/#hkdf-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -2220,7 +2242,7 @@ impl AlgorithmMethods for Pbkdf2Params {
     // https://w3c.github.io/webcrypto/#pbkdf2-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -2278,7 +2300,7 @@ impl AlgorithmMethods for Pbkdf2 {
     // https://w3c.github.io/webcrypto/#pbkdf2-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -2335,7 +2357,7 @@ impl AlgorithmMethods for Argon2 {
     // https://wicg.github.io/webcrypto-modern-algos/#argon2-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -2440,7 +2462,7 @@ impl AlgorithmMethods for Argon2Params {
     // https://wicg.github.io/webcrypto-modern-algos/#argon2-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length: Option<u32>,
@@ -2685,7 +2707,7 @@ impl AlgorithmMethods for AesCbc {
     }
 
     // https://w3c.github.io/webcrypto/#aes-cbc-operations-encrypt
-    fn encrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let AesParameters::Cbc(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses Cbc parameters")
         };
@@ -2728,7 +2750,7 @@ impl AlgorithmMethods for AesCbc {
     }
 
     // https://w3c.github.io/webcrypto/#aes-cbc-operations-decrypt
-    fn decrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let AesParameters::Cbc(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses Cbc parameters")
         };
@@ -2770,7 +2792,7 @@ impl AlgorithmMethods for AesCbc {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -2949,7 +2971,7 @@ impl AlgorithmMethods for AesCbc {
     // https://w3c.github.io/webcrypto/#aes-cbc-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -3012,7 +3034,12 @@ impl AlgorithmMethods for AesCbc {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
 
@@ -3118,7 +3145,7 @@ impl AlgorithmMethods for AesCtr {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -3289,7 +3316,12 @@ impl AlgorithmMethods for AesCtr {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
 
@@ -3391,7 +3423,7 @@ impl AlgorithmMethods for AesCtr {
     // https://w3c.github.io/webcrypto/#aes-ctr-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -3467,7 +3499,7 @@ impl AlgorithmMethods for AesCtr {
     }
 
     // https://w3c.github.io/webcrypto/#aes-ctr-operations-encrypt
-    fn encrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         // NB: Steps 1 and 2 are performed by validate_encrypt_parameters().
         self.validate_encrypt_parameters(cx.realm())?;
         let AesParameters::Ctr(normalized_algorithm) = &self.parameters else {
@@ -3517,7 +3549,7 @@ impl AlgorithmMethods for AesCtr {
     }
 
     // https://w3c.github.io/webcrypto/#aes-ctr-operations-decrypt
-    fn decrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         // NB: Steps 1 and 2 are performed by validate_decrypt_parameters().
         self.validate_decrypt_parameters(cx.realm())?;
         let AesParameters::Ctr(normalized_algorithm) = &self.parameters else {
@@ -3584,7 +3616,7 @@ impl AlgorithmMethods for AesGcm {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -3755,7 +3787,12 @@ impl AlgorithmMethods for AesGcm {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
 
@@ -3854,7 +3891,7 @@ impl AlgorithmMethods for AesGcm {
     }
 
     // https://w3c.github.io/webcrypto/#aes-gcm-operations-encrypt
-    fn encrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let AesParameters::Gcm(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses Gcm parameters")
         };
@@ -3930,7 +3967,7 @@ impl AlgorithmMethods for AesGcm {
     }
 
     // https://w3c.github.io/webcrypto/#aes-gcm-operations-decrypt
-    fn decrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let AesParameters::Gcm(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses Gcm parameters")
         };
@@ -3999,7 +4036,7 @@ impl AlgorithmMethods for AesGcm {
     // https://w3c.github.io/webcrypto/#aes-gcm-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -4076,7 +4113,7 @@ impl AlgorithmMethods for AesKw {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -4240,7 +4277,12 @@ impl AlgorithmMethods for AesKw {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
 
@@ -4342,7 +4384,7 @@ impl AlgorithmMethods for AesKw {
     // https://w3c.github.io/webcrypto/#aes-kw-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -4479,7 +4521,7 @@ impl AlgorithmMethods for AesOcb {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-encrypt
-    fn encrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let AesParameters::Aead(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses Aead parameters")
         };
@@ -4554,7 +4596,7 @@ impl AlgorithmMethods for AesOcb {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-decrypt
-    fn decrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let AesParameters::Aead(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses Aead parameters")
         };
@@ -4631,7 +4673,7 @@ impl AlgorithmMethods for AesOcb {
     // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -4693,7 +4735,7 @@ impl AlgorithmMethods for AesOcb {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -4860,7 +4902,12 @@ impl AlgorithmMethods for AesOcb {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
 
@@ -4980,7 +5027,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-encrypt
-    fn encrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
         // NB: Steps 1 and 2 are performed by validate_encrypt_parameters().
@@ -5034,7 +5081,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-decrypt
-    fn decrypt(&self, cx: &CallContext, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
         // NB: Steps 1 and 2 are performed by validate_decrypt_parameters().
@@ -5082,7 +5129,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -5137,7 +5184,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -5263,7 +5310,12 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
 
@@ -5559,7 +5611,7 @@ impl RsaOaep {
 
 impl AlgorithmMethods for RsaOaep {
     // https://w3c.github.io/webcrypto/#rsa-oaep-operations-encrypt
-    fn encrypt(&self, _: &CallContext, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let RsaParameters::Oaep(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses RSA-OAEP parameters")
         };
@@ -5600,7 +5652,7 @@ impl AlgorithmMethods for RsaOaep {
     }
 
     // https://w3c.github.io/webcrypto/#rsa-oaep-operations-decrypt
-    fn decrypt(&self, _: &CallContext, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let RsaParameters::Oaep(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses RSA-OAEP parameters")
         };
@@ -5652,7 +5704,7 @@ impl AlgorithmMethods for RsaOaep {
     // https://w3c.github.io/webcrypto/#rsa-oaep-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -5764,7 +5816,7 @@ impl AlgorithmMethods for RsaOaep {
     // https://w3c.github.io/webcrypto/#rsa-oaep-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -6080,7 +6132,12 @@ impl AlgorithmMethods for RsaOaep {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. Let key be the key to be exported.
 
         // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
@@ -6258,7 +6315,7 @@ impl AlgorithmMethods for RsaPss {
     // https://w3c.github.io/webcrypto/#rsa-pss-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -6361,7 +6418,13 @@ impl AlgorithmMethods for RsaPss {
     }
 
     // https://w3c.github.io/webcrypto/#rsa-pss-operations-sign
-    fn sign(&self, _: &CallContext, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    fn sign(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        message: &Bytes,
+    ) -> WebIdlResult<Bytes> {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         if key.key_type() != KeyType::Private {
             return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
@@ -6406,7 +6469,7 @@ impl AlgorithmMethods for RsaPss {
     // https://w3c.github.io/webcrypto/#rsa-pss-operations-verify
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -6454,7 +6517,7 @@ impl AlgorithmMethods for RsaPss {
     // https://w3c.github.io/webcrypto/#rsa-pss-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -6769,7 +6832,12 @@ impl AlgorithmMethods for RsaPss {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. Let key be the key to be exported.
 
         // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
@@ -6946,7 +7014,7 @@ impl AlgorithmMethods for RsassaPkcs1 {
     // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -7051,7 +7119,13 @@ impl AlgorithmMethods for RsassaPkcs1 {
     }
 
     // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-sign
-    fn sign(&self, _: &CallContext, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    fn sign(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        message: &Bytes,
+    ) -> WebIdlResult<Bytes> {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         if key.key_type() != KeyType::Private {
             return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
@@ -7086,7 +7160,7 @@ impl AlgorithmMethods for RsassaPkcs1 {
     // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-verify
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -7130,7 +7204,7 @@ impl AlgorithmMethods for RsassaPkcs1 {
     // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -7447,7 +7521,12 @@ impl AlgorithmMethods for RsassaPkcs1 {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. Let key be the key to be exported.
 
         // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
@@ -8006,7 +8085,7 @@ impl AlgorithmMethods for Ecdsa {
     // https://w3c.github.io/webcrypto/#ecdsa-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -8105,7 +8184,13 @@ impl AlgorithmMethods for Ecdsa {
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-sign
-    fn sign(&self, _: &CallContext, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    fn sign(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        message: &Bytes,
+    ) -> WebIdlResult<Bytes> {
         let EcParameters::SignOrVerify(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC SignOrVerify parameters")
         };
@@ -8175,7 +8260,7 @@ impl AlgorithmMethods for Ecdsa {
     // https://w3c.github.io/webcrypto/#ecdsa-operations-verify
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -8260,7 +8345,7 @@ impl AlgorithmMethods for Ecdsa {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -8722,7 +8807,12 @@ impl AlgorithmMethods for Ecdsa {
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-export-key
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         export_ec_key(format, key)
     }
 
@@ -8770,7 +8860,7 @@ impl AlgorithmMethods for Ecdh {
     // https://w3c.github.io/webcrypto/#ecdh-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -8900,7 +8990,7 @@ impl AlgorithmMethods for Ecdh {
     // https://w3c.github.io/webcrypto/#ecdh-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -9014,7 +9104,7 @@ impl AlgorithmMethods for Ecdh {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -9428,7 +9518,12 @@ impl AlgorithmMethods for Ecdh {
     }
 
     // https://w3c.github.io/webcrypto/#ecdh-operations-export-key
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         export_ec_key(format, key)
     }
 
@@ -9508,7 +9603,7 @@ impl AlgorithmMethods for Ed25519 {
     // https://w3c.github.io/webcrypto/#ed25519-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -9581,7 +9676,7 @@ impl AlgorithmMethods for Ed25519 {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -9898,7 +9993,12 @@ impl AlgorithmMethods for Ed25519 {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. Let key be the CryptoKey to be exported.
 
         // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
@@ -10009,7 +10109,13 @@ impl AlgorithmMethods for Ed25519 {
     }
 
     // https://w3c.github.io/webcrypto/#ed25519-operations-sign
-    fn sign(&self, _: &CallContext, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    fn sign(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        message: &Bytes,
+    ) -> WebIdlResult<Bytes> {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         if key.key_type() != KeyType::Private {
             return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
@@ -10029,7 +10135,7 @@ impl AlgorithmMethods for Ed25519 {
     // https://w3c.github.io/webcrypto/#ed25519-operations-verify
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -10077,7 +10183,7 @@ impl AlgorithmMethods for Ed448 {
     // https://wicg.github.io/webcrypto-secure-curves/#ed448-operations
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -10152,7 +10258,7 @@ impl AlgorithmMethods for Ed448 {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -10473,7 +10579,12 @@ impl AlgorithmMethods for Ed448 {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. Let key be the CryptoKey to be exported.
 
         // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
@@ -10581,7 +10692,13 @@ impl AlgorithmMethods for Ed448 {
     }
 
     // https://wicg.github.io/webcrypto-secure-curves/#ed448-operations
-    fn sign(&self, _: &CallContext, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    fn sign(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        message: &Bytes,
+    ) -> WebIdlResult<Bytes> {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         if key.key_type() != KeyType::Private {
             return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
@@ -10612,7 +10729,7 @@ impl AlgorithmMethods for Ed448 {
     // https://wicg.github.io/webcrypto-secure-curves/#ed448-operations
     fn verify(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -10708,7 +10825,7 @@ impl AlgorithmMethods for X25519 {
     // https://w3c.github.io/webcrypto/#x25519-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -10777,7 +10894,7 @@ impl AlgorithmMethods for X25519 {
     // https://w3c.github.io/webcrypto/#x25519-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         key_usages: &[KeyUsage],
@@ -10854,7 +10971,7 @@ impl AlgorithmMethods for X25519 {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -11149,7 +11266,12 @@ impl AlgorithmMethods for X25519 {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // NB: This is a parameter to the function.
         // 1. Let key be the CryptoKey to be exported.
 
@@ -11281,7 +11403,7 @@ impl AlgorithmMethods for X448 {
     // https://wicg.github.io/webcrypto-secure-curves/#x448-operations
     fn derive_bits(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -11352,7 +11474,7 @@ impl AlgorithmMethods for X448 {
     // https://wicg.github.io/webcrypto-secure-curves/#x448-operations
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         extractable: bool,
         usages: &[KeyUsage],
@@ -11425,7 +11547,12 @@ impl AlgorithmMethods for X448 {
         clippy::field_reassign_with_default,
         reason = "the algorithm sets JWK members in separate steps"
     )]
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. Let key be the CryptoKey to be exported.
 
         // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
@@ -11536,7 +11663,7 @@ impl AlgorithmMethods for X448 {
     )]
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -11901,7 +12028,7 @@ impl AlgorithmMethods for MlDsa {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-sign
     fn sign(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         params: &AlgorithmParams,
         key: Ref<CryptoKey>,
         message: &Bytes,
@@ -11964,7 +12091,7 @@ impl AlgorithmMethods for MlDsa {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-verify
     fn verify(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         params: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -12011,7 +12138,7 @@ impl AlgorithmMethods for MlDsa {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         params: &AlgorithmParams,
         extractable: bool,
         usages: &[KeyUsage],
@@ -12094,7 +12221,7 @@ impl AlgorithmMethods for MlDsa {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         params: &AlgorithmParams,
         key_format: KeyFormat,
         key_data: ImportKeyData,
@@ -12458,7 +12585,12 @@ impl AlgorithmMethods for MlDsa {
         clippy::field_reassign_with_default,
         reason = "keep the dictionary assignments in specification order"
     )]
-    fn export_key(&self, cx: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         let vm = cx.vm();
 
         // 1. Let key be the CryptoKey to be exported.
@@ -12648,7 +12780,7 @@ impl AlgorithmMethods for MlKem {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-generate-key
     fn generate_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         params: &AlgorithmParams,
         extractable: bool,
         usages: &[KeyUsage],
@@ -12747,7 +12879,7 @@ impl AlgorithmMethods for MlKem {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-import-key
     fn import_key(
         &self,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         params: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
@@ -13052,7 +13184,12 @@ impl AlgorithmMethods for MlKem {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-export-key
-    fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    fn export_key(
+        &self,
+        _: &BrandedCallContext<'_>,
+        format: KeyFormat,
+        key: Ref<CryptoKey>,
+    ) -> WebIdlResult<ExportKeyResult> {
         // 1. Let key be the CryptoKey to be exported.
 
         // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be

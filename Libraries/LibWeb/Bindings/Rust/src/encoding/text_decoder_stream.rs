@@ -17,7 +17,7 @@ use crate::bindings::conversions::{BufferSourceRules, UsvString, to_buffer_sourc
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::encoding::text_decoder::TextDecoderOptions;
 use crate::streams::generic_transform_stream::{TransformSteps, create_and_set_up};
 use crate::streams::readable_stream::ReadableStream;
@@ -150,7 +150,11 @@ impl EmbedderValue for Decoder {
 }
 
 /// Enqueues the output of the decoder in the transform as a string, unless it is the empty string.
-fn enqueue_output_chunk(cx: &CallContext, transform: Ref<TransformStream>, output: &[u16]) -> WebIdlResult<()> {
+fn enqueue_output_chunk(
+    cx: &BrandedCallContext<'_>,
+    transform: Ref<TransformStream>,
+    output: &[u16],
+) -> WebIdlResult<()> {
     let output_chunk = UsvString::from_utf16_replacing_lone_surrogates(output).into_utf16_string();
     if !output_chunk.is_empty() {
         TransformStream::enqueue(
@@ -168,7 +172,12 @@ fn decoding_failed(_: DecodingFailed) -> Exception {
 
 impl TransformSteps for Decoder {
     // https://encoding.spec.whatwg.org/#decode-and-enqueue-a-chunk
-    fn transform(&self, cx: &CallContext, transform: Ref<TransformStream>, chunk: Value) -> WebIdlResult<()> {
+    fn transform(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        transform: Ref<TransformStream>,
+        chunk: Value,
+    ) -> WebIdlResult<()> {
         // 1. Let bufferSource be the result of converting chunk to an AllowSharedBufferSource.
         let rules = BufferSourceRules {
             allow_shared: true,
@@ -197,7 +206,7 @@ impl TransformSteps for Decoder {
     }
 
     // https://encoding.spec.whatwg.org/#flush-and-enqueue
-    fn flush(&self, cx: &CallContext, transform: Ref<TransformStream>) -> WebIdlResult<()> {
+    fn flush(&self, cx: &BrandedCallContext<'_>, transform: Ref<TransformStream>) -> WebIdlResult<()> {
         // 1. Let output be the I/O queue of scalar values « end-of-queue ».
         // 2. While true:
         //     1. Let item be the result of reading from decoder's I/O queue.

@@ -18,7 +18,7 @@ use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
 use crate::html::form_submission::EntryList;
@@ -196,7 +196,7 @@ impl FormData {
     }
 
     // https://xhr.spec.whatwg.org/#dom-formdata-get
-    pub(crate) fn get(&self, _: &CallContext, name: UsvString) -> WebIdlResult<Option<FormDataEntryValue>> {
+    pub(crate) fn get(&self, _: &BrandedCallContext<'_>, name: UsvString) -> WebIdlResult<Option<FormDataEntryValue>> {
         // 1. If there is no entry whose name is name in this’s entry list, then return null.
         // 2. Return the value of the first entry whose name is name from this’s entry list.
         Ok(self.value_named(&name))
@@ -213,7 +213,7 @@ impl FormData {
     // https://xhr.spec.whatwg.org/#dom-formdata-getall
     pub(crate) fn get_all<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
         name: UsvString,
     ) -> WebIdlResult<MarkedVec<'vm, FormDataEntryValue>> {
         // 1. If there is no entry whose name is name in this’s entry list, then return the empty list.

@@ -16,7 +16,7 @@ use crate::bindings::conversions::create_uint8_array;
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::compression::buffer_source_of_chunk;
 use crate::compression::compression_stream::CompressionFormat;
 use crate::streams::generic_transform_stream::{TransformSteps, create_and_set_up};
@@ -100,7 +100,12 @@ fn decompression_failed(step: &str, error: &str) -> Exception {
 
 impl TransformSteps for DecompressionContext {
     // https://compression.spec.whatwg.org/#decompress-and-enqueue-a-chunk
-    fn transform(&self, cx: &CallContext, transform: Ref<TransformStream>, chunk: Value) -> WebIdlResult<()> {
+    fn transform(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        transform: Ref<TransformStream>,
+        chunk: Value,
+    ) -> WebIdlResult<()> {
         // 1. If chunk is not a BufferSource type, then throw a TypeError.
         let chunk = buffer_source_of_chunk(cx, chunk)?;
 
@@ -135,7 +140,7 @@ impl TransformSteps for DecompressionContext {
     }
 
     // https://compression.spec.whatwg.org/#decompress-flush-and-enqueue
-    fn flush(&self, cx: &CallContext, transform: Ref<TransformStream>) -> WebIdlResult<()> {
+    fn flush(&self, cx: &BrandedCallContext<'_>, transform: Ref<TransformStream>) -> WebIdlResult<()> {
         // 1. Let buffer be the result of decompressing an empty input with ds's format and context, with the finish
         //    flag.
         // NB: Each chunk gave all the output that the decoder could make of it, so an empty input gives no more.

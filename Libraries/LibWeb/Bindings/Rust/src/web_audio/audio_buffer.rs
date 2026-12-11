@@ -28,7 +28,7 @@ use libweb_rust::web_audio::rendering::audio_data::AudioBufferContents;
 
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) struct AudioBufferOptions {
     pub(crate) number_of_channels: u32,
@@ -322,7 +322,7 @@ impl AudioBuffer {
     // https://webaudio.github.io/web-audio-api/#dom-audiobuffer-getchanneldata
     pub(crate) fn get_channel_data(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         channel: u32,
     ) -> WebIdlResult<Gc<TypedArrayBase>> {
         if channel as usize >= this.channels.borrow().len() {

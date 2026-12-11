@@ -19,7 +19,7 @@ use crate::bindings::conversions::BufferSource;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::fetch::body::FullyReadSteps;
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppReadRequest};
 use crate::streams::read_request::ReadRequest;
@@ -113,7 +113,7 @@ impl ReadableStreamDefaultReader {
     }
 
     // https://streams.spec.whatwg.org/#default-reader-read
-    pub(crate) fn read_steps(this: &Ref<Self>, cx: &CallContext) -> WebIdlResult<StoredPromise> {
+    pub(crate) fn read_steps(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<StoredPromise> {
         let cx = &this.generic.context(cx.vm());
 
         // 1. If this.[[stream]] is undefined, return a promise rejected with a TypeError exception.
@@ -384,7 +384,10 @@ pub(crate) fn readable_stream_default_reader_read(
                     ReadableStreamDefaultController::pull_steps(controller, vm, read_request);
                 }
                 ReadableStreamController::ReadableByteStreamController(controller) => {
-                    ReadableByteStreamController::pull_steps(controller, &reader.generic.context(vm), read_request);
+                    reader
+                        .generic
+                        .context(vm)
+                        .with_brand(|cx| ReadableByteStreamController::pull_steps(controller, cx, read_request));
                 }
             }
         }
@@ -407,7 +410,7 @@ pub(crate) fn readable_stream_default_reader_release(vm: &Vm, reader: Ref<Readab
 
 // https://streams.spec.whatwg.org/#set-up-readable-stream-default-reader
 pub(crate) fn set_up_readable_stream_default_reader(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     reader: Ref<ReadableStreamDefaultReader>,
     stream: Ref<ReadableStream>,
 ) -> WebIdlResult<()> {

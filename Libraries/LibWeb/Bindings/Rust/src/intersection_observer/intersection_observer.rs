@@ -26,7 +26,7 @@ use crate::bindings::dom_node::{DomNode, wrap_wrappable};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use crate::resize_observer::resize_observation::element_node_cell;
 
@@ -421,7 +421,7 @@ impl IntersectionObserver {
     // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-takerecords
     pub(crate) fn take_records<'vm>(
         &self,
-        cx: &CallContext<'vm>,
+        cx: &BrandedCallContext<'vm>,
     ) -> WebIdlResult<MarkedVec<'vm, Ref<IntersectionObserverEntry>>> {
         Ok(self.take_queued_entries(cx.vm()))
     }

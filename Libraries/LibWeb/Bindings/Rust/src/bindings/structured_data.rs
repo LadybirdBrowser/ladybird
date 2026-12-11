@@ -340,7 +340,7 @@ impl<'a> TransferDataWriter<'a> {
     /// Writes ! StructuredSerializeWithTransfer(value, « value ») as the data holder of value, which is all that the
     /// record holds: its [[Serialized]] is a reference to the transferred value. read_transferred_value() reads it.
     pub(crate) fn write_transferred_value(&mut self, cx: &CallContext, value: Value) -> WebIdlResult<()> {
-        let record = structured_serialize_with_transfer(cx, value, &[value.as_object()])?;
+        let record = cx.with_brand(|cx| structured_serialize_with_transfer(cx, value, &[value.as_object()]))?;
         for holder in record.data_holders.borrow_mut().drain(..) {
             self.data_holder.extend(holder);
         }
@@ -445,7 +445,7 @@ impl<'a> TransferDataReader<'a> {
     /// ! StructuredDeserializeWithTransfer(dataHolder, the current Realm).[[Deserialized]] for what
     /// TransferDataWriter::write_transferred_value() wrote: the transferred value, created in the realm.
     pub(crate) fn read_transferred_value(&mut self, cx: &CallContext) -> WebIdlResult<Value> {
-        structured_deserialize_with_transfer_internal(cx, self)
+        cx.with_brand(|cx| structured_deserialize_with_transfer_internal(cx, self))
     }
 }
 

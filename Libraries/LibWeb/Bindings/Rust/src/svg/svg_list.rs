@@ -390,25 +390,31 @@ pub(crate) fn append_item<L: SVGListInterface>(this: &Ref<L>, vm: &Vm, new_item:
 macro_rules! svg_list_members {
     ($item:ty) => {
         // https://svgwg.org/svg2-draft/types.html#__svg__SVGNameList__length
-        pub(crate) fn length(&self, _: &crate::bindings::CallContext) -> crate::bindings::WebIdlResult<u32> {
+        pub(crate) fn length(
+            &self,
+            _: &crate::bindings::world::BrandedCallContext<'_>,
+        ) -> crate::bindings::WebIdlResult<u32> {
             Ok(crate::svg::svg_list::length(self))
         }
 
         // https://svgwg.org/svg2-draft/types.html#__svg__SVGNameList__length
-        pub(crate) fn number_of_items(&self, _: &crate::bindings::CallContext) -> crate::bindings::WebIdlResult<u32> {
+        pub(crate) fn number_of_items(
+            &self,
+            _: &crate::bindings::world::BrandedCallContext<'_>,
+        ) -> crate::bindings::WebIdlResult<u32> {
             Ok(crate::svg::svg_list::length(self))
         }
 
         pub(crate) fn clear(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
         ) -> crate::bindings::WebIdlResult<()> {
             crate::svg::svg_list::clear(this, cx.vm())
         }
 
         pub(crate) fn initialize(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
             new_item: $item,
         ) -> crate::bindings::WebIdlResult<$item> {
             crate::svg::svg_list::initialize(this, cx.vm(), new_item)
@@ -416,7 +422,7 @@ macro_rules! svg_list_members {
 
         pub(crate) fn get_item(
             &self,
-            _: &crate::bindings::CallContext,
+            _: &crate::bindings::world::BrandedCallContext<'_>,
             index: u32,
         ) -> crate::bindings::WebIdlResult<$item> {
             crate::svg::svg_list::get_item(self, index)
@@ -424,7 +430,7 @@ macro_rules! svg_list_members {
 
         pub(crate) fn insert_item_before(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
             new_item: $item,
             index: u32,
         ) -> crate::bindings::WebIdlResult<$item> {
@@ -433,7 +439,7 @@ macro_rules! svg_list_members {
 
         pub(crate) fn replace_item(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
             new_item: $item,
             index: u32,
         ) -> crate::bindings::WebIdlResult<$item> {
@@ -442,7 +448,7 @@ macro_rules! svg_list_members {
 
         pub(crate) fn remove_item(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
             index: u32,
         ) -> crate::bindings::WebIdlResult<$item> {
             crate::svg::svg_list::remove_item(this, cx.vm(), index)
@@ -450,7 +456,7 @@ macro_rules! svg_list_members {
 
         pub(crate) fn append_item(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
             new_item: $item,
         ) -> crate::bindings::WebIdlResult<$item> {
             crate::svg::svg_list::append_item(this, cx.vm(), new_item)
@@ -458,7 +464,7 @@ macro_rules! svg_list_members {
 
         pub(crate) fn set_value_of_new_indexed_property(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
             index: u32,
             new_item: $item,
         ) -> crate::bindings::WebIdlResult<()> {
@@ -467,7 +473,7 @@ macro_rules! svg_list_members {
 
         pub(crate) fn set_value_of_existing_indexed_property(
             this: &crate::bindings::interface::Ref<Self>,
-            cx: &crate::bindings::CallContext,
+            cx: &crate::bindings::world::BrandedCallContext<'_>,
             index: u32,
             new_item: $item,
         ) -> crate::bindings::WebIdlResult<()> {

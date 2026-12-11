@@ -26,7 +26,7 @@ use crate::bindings::promise::{deferred_invoke, get_promise_for_wait_for_all};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::headers::Guard;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
@@ -229,7 +229,7 @@ impl Cache {
     // https://w3c.github.io/ServiceWorker/#cache-match
     pub(crate) fn r#match(
         this: &Ref<Self>,
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         promise: StoredPromise,
         request: RequestInfo,
         options: CacheQueryOptions,

@@ -30,7 +30,7 @@ use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::wrapper::wrap_rust_interface_object;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::message_port::StructuredSerializeOptions;
@@ -54,7 +54,7 @@ unsafe extern "C" {
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone
 pub(crate) fn structured_clone(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     value: Value,
     transfer: &[impl TransferListEntry],
 ) -> WebIdlResult<Value> {
@@ -263,7 +263,7 @@ struct ObjectToWrap {
 /// The object of the global scope, wrapped in the realm of the call context.
 pub(crate) fn global_scope_object(
     this: &DomEventTarget,
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     which: GlobalScopeObject,
 ) -> WebIdlResult<Value> {
     let (global_scope, is_window) = window_or_worker(this);
