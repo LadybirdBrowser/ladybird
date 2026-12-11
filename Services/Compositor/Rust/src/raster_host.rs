@@ -32,7 +32,7 @@ use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
 use libcompositing_rust::time::MonotonicTime;
 use libcompositing_rust::webgl::ImageSource;
-use libgfx_rust::{Color, FloatPoint, IntPoint, IntRect, IntSize};
+use libgfx_rust::{Color, FloatPoint, FloatRect, IntPoint, IntRect, IntSize};
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::NonNull;
@@ -219,9 +219,24 @@ pub struct FfiWindowServerGpuDevice {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiCanvas2DPainter {
+    pub canvas_host: *mut c_void,
     pub player: *mut c_void,
     /// Plays a command, whose payload is lent for the call.
     pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, ak::Span<'_, u8>),
+    /// The surface that the player draws into, lent for the painting.
+    pub surface: *const PaintingSurface,
+    /// Writes the bounds where only the host knows them and answers whether it does. They are in canvas coordinates before its matrix.
+    pub bounds_of_command:
+        unsafe extern "C" fn(*const c_void, DisplayListCommandType, ak::Span<'_, u8>, *mut FloatRect) -> bool,
+    /// Answers the surface of a canvas that the commands draw, lent for the painting, or null.
+    pub canvas_surface: unsafe extern "C" fn(*mut c_void, u64) -> *const PaintingSurface,
+    pub lend_image_frame_pixels: unsafe extern "C" fn(
+        *const c_void,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const FfiImageFramePixels),
+    ) -> u64,
 }
 
 #[cfg(unix)]
@@ -646,6 +661,18 @@ pub struct FfiRasterHost {
     /// Answers the identity of the frame, or zero for no frame. The receiver gets the frame only where that identity differs.
     pub lend_video_frame_planes: unsafe extern "C" fn(
         *mut c_void,
+        u64,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const FfiVideoFramePlanes),
+    ) -> u64,
+    /// Arguments: the client, a video sink, the generation of the frame of the sink that the 2D canvases of the client
+    /// hold, the identity of the frame that the caller holds, or 0, and a receiver. As `lend_video_frame_planes`, for
+    /// that frame.
+    pub lend_held_video_frame_planes: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
         u64,
         u64,
         u64,
@@ -1907,8 +1934,56 @@ pub struct Canvas2DPainting<'a> {
 
 impl Canvas2DPainting<'_> {
     pub fn play_command(&self, command_type: DisplayListCommandType, payload: &[u8]) {
-        // SAFETY: The painting has not ended, and the player reads the payload during the call.
+        // SAFETY: The feature-off player is live and reads the payload during the call.
         unsafe { (self.painter.play_command)(self.painter.player, command_type, ak::Span::new(payload)) };
+    }
+
+    pub fn surface(&self) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The host lends a live surface, or null.
+        (!self.painter.surface.is_null()).then(|| unsafe { PaintingSurface::retained_from_ffi(self.painter.surface) })
+    }
+
+    pub fn bounds_of_command(&self, command_type: DisplayListCommandType, payload: &[u8]) -> Option<FloatRect> {
+        let mut bounds = FloatRect::default();
+        // SAFETY: The painting has not ended, and the host reads the payload and writes the bounds during the call.
+        unsafe {
+            (self.painter.bounds_of_command)(
+                self.painter.canvas_host,
+                command_type,
+                ak::Span::new(payload),
+                &raw mut bounds,
+            )
+        }
+        .then_some(bounds)
+    }
+
+    pub fn canvas_surface(&self, canvas_id: u64) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The painting has not ended.
+        let surface = unsafe { (self.painter.canvas_surface)(self.painter.canvas_host, canvas_id) };
+        // SAFETY: The host lends a live surface, or null.
+        (!surface.is_null()).then(|| unsafe { PaintingSurface::retained_from_ffi(surface) })
+    }
+
+    /// # Safety
+    /// `receive` must take `receiver` and the pixels during the call.
+    pub unsafe fn lend_image_frame_pixels(
+        &self,
+        frame_id: u64,
+        held_pixels_id: u64,
+        receiver: *mut c_void,
+        receive: unsafe extern "C" fn(*mut c_void, *const FfiImageFramePixels),
+    ) -> u64 {
+        // SAFETY: The painting has not ended, the host calls the receiver only before it returns, and the caller
+        // vouches for the receiver.
+        unsafe {
+            (self.painter.lend_image_frame_pixels)(
+                self.painter.canvas_host,
+                frame_id,
+                held_pixels_id,
+                receiver,
+                receive,
+            )
+        }
     }
 
     pub fn end_reporting_whether_video_frames_were_sampled_on_the_gpu(self) -> bool {

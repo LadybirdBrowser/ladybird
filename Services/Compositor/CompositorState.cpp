@@ -1175,6 +1175,13 @@ void CompositorState::end_painting()
 
 Gfx::Font const* CompositorState::font_of_glyph_run(RustFFI::FfiGlyphRun const& run)
 {
+    // NB: The text of a 2D canvas names the WebContent of the canvas, whose canvas host holds its fonts.
+    if (run.canvas_text) {
+        auto* client = web_content_client_if_present(WebContentClientId { run.context_id });
+        if (!client)
+            return nullptr;
+        return client->canvas_host().canvas_2d_font(Compositing::FontResourceId { run.font_id });
+    }
     Web::CompositorContextId context_id { run.context_id };
     auto const* fonts = [&]() -> DrawnFonts const* {
         if (run.resources == RustFFI::PaintingResources::Overlays) {
@@ -1575,6 +1582,17 @@ u64 CompositorState::lend_video_frame_planes(Web::CompositorContextId context_id
     return lend_planes_of_video_frame(resources->web_content_client, handle, *frame, held_frame_id, receiver, receive);
 }
 
+u64 CompositorState::lend_held_video_frame_planes(WebContentClientId client_id, Media::VideoSinkHandle handle, u64 generation, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*))
+{
+    auto* client = web_content_client_if_present(client_id);
+    if (!client)
+        return 0;
+    auto frame = client->canvas_host().held_video_frame(handle, generation);
+    if (!frame)
+        return 0;
+    return lend_planes_of_video_frame(*client, handle, *frame, held_frame_id, receiver, receive);
+}
+
 void CompositorState::request_video_frames_in_memory()
 {
 #ifdef USE_VULKAN_DMABUF_IMAGES
@@ -1726,10 +1744,24 @@ void CompositorState::begin_canvas_2d_painting(WebContentClientId client_id, Com
     VERIFY(client);
     VERIFY(!m_canvas_host_painting_2d_context);
     m_canvas_host_painting_2d_context = &client->canvas_host();
-    auto& player = m_canvas_host_painting_2d_context->begin_2d_painting(canvas_id, client->registered_image_frames());
+    auto [surface, player] = m_canvas_host_painting_2d_context->begin_2d_painting(canvas_id, client->registered_image_frames());
     painter = {
-        .player = &player,
+        .canvas_host = m_canvas_host_painting_2d_context,
+        .player = player,
         .play_command = [](void* player, Compositing::DisplayListCommandType command_type, ReadonlyBytes payload) { static_cast<Canvas2DCommandPlayer*>(player)->play_command(command_type, payload); },
+        .surface = &surface,
+        .bounds_of_command = [](void const* host, Compositing::DisplayListCommandType command_type, ReadonlyBytes payload, Gfx::FloatRect* bounds) {
+            auto known_bounds = static_cast<CanvasHost const*>(host)->canvas_2d_command_bounds(command_type, payload);
+            if (!known_bounds.has_value())
+                return false;
+            *bounds = *known_bounds;
+            return true; },
+        .canvas_surface = [](void* host, u64 canvas_id) { return static_cast<CanvasHost*>(host)->canvas_2d_source(Compositing::CanvasId { canvas_id }); },
+        .lend_image_frame_pixels = [](void const* host, u64 frame_id, u64 held_pixels_id, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*)) -> u64 {
+            auto const* frame = static_cast<CanvasHost const*>(host)->canvas_2d_image_frame(frame_id);
+            if (!frame)
+                return 0;
+            return lend_pixels_of_image_frame(*frame, held_pixels_id, receiver, receive); },
     };
 }
 
@@ -2353,6 +2385,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .lend_image_frame_pixels = [](void* host, u64 context_id, u64 image_frame_id, u64 held_pixels_id, bool gain_map, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*)) { return state_of(host).lend_image_frame_pixels(Context { context_id }, Compositing::ImageFrameResourceId { image_frame_id }, held_pixels_id, gain_map, receiver, receive); },
         .image_frame_should_force_dark = [](void* host, u64 context_id, u64 image_frame_id) { return state_of(host).image_frame_should_force_dark(Context { context_id }, Compositing::ImageFrameResourceId { image_frame_id }); },
         .lend_video_frame_planes = [](void* host, u64 context_id, u64 sink, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*)) { return state_of(host).lend_video_frame_planes(Context { context_id }, Media::VideoSinkHandle { sink }, held_frame_id, receiver, receive); },
+        .lend_held_video_frame_planes = [](void* host, u64 client, u64 sink, u64 generation, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*)) { return state_of(host).lend_held_video_frame_planes(WebContentClientId { client }, Media::VideoSinkHandle { sink }, generation, held_frame_id, receiver, receive); },
         .request_video_frames_in_memory = [](void* host) { state_of(host).request_video_frames_in_memory(); },
         .canvas_surface = [](void* host, u64 context_id, u64 canvas_id) { return state_of(host).canvas_surface(Context { context_id }, Compositing::CanvasId { canvas_id }); },
         .staged_rasterization_has_resources = [](void* host, u64 client, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) { return state_of(host).staged_rasterization_has_resources(WebContentClientId { client }, token, font_ids, image_frame_ids); },

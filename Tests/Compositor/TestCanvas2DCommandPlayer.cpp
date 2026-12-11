@@ -25,7 +25,8 @@ TEST_CASE(drawing_strips_of_one_image_reuses_its_gpu_texture)
     auto frame = MUST(Gfx::DecodedImageFrame::create(*source));
     Compositor::Canvas2DCommandPlayer::Resolvers resolvers;
     resolvers.image_frame = [&](u64) { return &frame; };
-    auto player = MUST(Compositor::Canvas2DCommandPlayer::create(context, { 2, 1 }, frame.format(), frame.alpha_type(), {}, move(resolvers)));
+    auto surface = MUST(Gfx::PaintingSurface::try_create_with_size({ 2, 1 }, frame.format(), frame.alpha_type(), context));
+    Compositor::Canvas2DCommandPlayer player(move(surface), {}, move(resolvers));
 
     Compositing::Canvas2DDrawImageFrame draw {};
     draw.frame_id = Compositing::ImageFrameResourceId { frame.id() };
@@ -35,7 +36,7 @@ TEST_CASE(drawing_strips_of_one_image_reuses_its_gpu_texture)
     auto cache_bytes_after_drawing_strip = [&](float x) {
         draw.src_rect = { x, 0, 1, static_cast<float>(frame.height()) };
         draw.dst_rect = { x, 0, 1, 1 };
-        player->play_command(draw.command_type, { &draw, sizeof(draw) });
+        player.play_command(draw.command_type, { &draw, sizeof(draw) });
         return context->resource_cache_bytes();
     };
 
@@ -59,7 +60,8 @@ TEST_CASE(a_video_frame_is_drawn_from_its_picture_alone)
         picture_size = { 2, 1 };
         return image;
     };
-    auto player = MUST(Compositor::Canvas2DCommandPlayer::create(nullptr, { 8, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, {}, move(resolvers)));
+    auto surface = MUST(Gfx::PaintingSurface::try_create_with_size({ 8, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, nullptr));
+    auto player = make<Compositor::Canvas2DCommandPlayer>(move(surface), Gfx::ColorSpace {}, move(resolvers));
 
     Compositing::Canvas2DDrawVideoFrame draw {};
     draw.scaling_mode = Gfx::ScalingMode::NearestNeighbor;

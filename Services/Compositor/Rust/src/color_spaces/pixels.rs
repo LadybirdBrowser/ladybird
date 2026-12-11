@@ -47,6 +47,16 @@ impl PixelLayout {
     }
 }
 
+/// Tells if `rows` rows of `row_size` bytes, each `stride` bytes after the one before, are inside `length` bytes.
+pub(crate) fn rows_fit(length: usize, stride: usize, row_size: usize, rows: usize) -> bool {
+    rows == 0
+        || stride >= row_size
+            && stride
+                .checked_mul(rows - 1)
+                .and_then(|offset| offset.checked_add(row_size))
+                .is_some_and(|needed| needed <= length)
+}
+
 pub(crate) fn same_color_space(source: &ColorSpace, target: &ColorSpace) -> bool {
     if source == target {
         return true;

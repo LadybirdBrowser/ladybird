@@ -6,6 +6,9 @@
 
 use crate::host::WebContentClientId;
 use crate::raster_host::RasterHost;
+use crate::surfaces::canvas_player::{CanvasChoice, CanvasCounters, CanvasPlayer};
+use crate::surfaces::gpu_composition::{CanvasPixels, Fallback, GpuComposition};
+use crate::surfaces::painting_surface::PaintingSurface;
 use libcompositing_rust::display_list::canvas_2d::for_each_canvas_2d_command;
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::path_shape::payload_with_path_of_shape;
@@ -14,6 +17,7 @@ use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, W
 use libgfx_rust::IntSize;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 
 const RESERVED_CANVAS_ID_COUNT: u64 = 1 << 20;
 
@@ -32,6 +36,10 @@ struct Context {
     drew_since_presenting: bool,
     /// A canvas that is not double buffered shows the surface its context draws into, and holds no other.
     is_double_buffered: bool,
+    alpha: bool,
+    will_read_frequently: bool,
+    color_space: Web_Bindings_PredefinedColorSpace,
+    player: Option<Box<CanvasPlayer>>,
 }
 
 pub struct ContextCreation {
@@ -65,6 +73,17 @@ impl Canvas2DContexts {
             return Err("WebContent named a 2D canvas context with an ID other than the next one it reserved");
         }
         contexts.reserved_ids.start += 1;
+        // A 2D canvas is one texture of the device. An adapter can take smaller textures than WebContent's size check allows.
+        if let Some(largest_side) = raster.largest_surface_side()
+            && (creation.size.width > largest_side || creation.size.height > largest_side)
+        {
+            ak::warnln!(
+                "Compositor: Refusing to create a {}x{} 2D canvas, larger than a texture of the device",
+                creation.size.width,
+                creation.size.height
+            );
+            return Ok(());
+        }
         // NB: A context that cannot be created is not a protocol violation: commands recorded for it are dropped.
         if raster.create_canvas_2d_context(
             client.0,
@@ -79,6 +98,10 @@ impl Canvas2DContexts {
                 Context {
                     drew_since_presenting: false,
                     is_double_buffered: true,
+                    alpha: creation.alpha,
+                    will_read_frequently: creation.will_read_frequently,
+                    color_space: creation.color_space,
+                    player: None,
                 },
             );
         }
@@ -180,30 +203,60 @@ impl Canvas2DContexts {
         for segment in segments {
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
-            let Some(Context {
-                drew_since_presenting, ..
-            }) = contexts.contexts.get_mut(&segment.canvas_id)
-            else {
+            let Some(context) = contexts.contexts.get_mut(&segment.canvas_id) else {
                 continue;
             };
             if !segment.tape.is_empty() {
                 let painting = raster.begin_canvas_2d_painting(client.0, segment.canvas_id);
-                for_each_canvas_2d_command(&segment.tape, |command_type, payload| {
-                    let payload = payload_with_path_of_shape(command_type, payload, &mut payload_with_path);
-                    painting.play_command(command_type, payload);
-                });
+                if let Some(composition) = raster.composition() {
+                    if context.player.is_none() {
+                        let (choice, pixels, surface) = match native_canvas(context, &painting, composition) {
+                            Ok(chosen) => chosen,
+                            Err(reason) => {
+                                let mut counters = CanvasCounters::default();
+                                counters.count_unusable_canvas(reason);
+                                composition.count_canvas(&counters);
+                                ak::warnln!("Compositor: Dropping a 2D canvas that cannot have a texture: {reason:?}");
+                                painting.end_reporting_whether_video_frames_were_sampled_on_the_gpu();
+                                contexts.contexts.remove(&segment.canvas_id);
+                                raster.destroy_canvas_2d_context(client.0, segment.canvas_id);
+                                continue;
+                            }
+                        };
+                        let mut counters = CanvasCounters::default();
+                        counters.count_canvas(choice);
+                        composition.count_canvas(&counters);
+                        context.player = Some(Box::new(CanvasPlayer::new(
+                            composition,
+                            surface,
+                            client.0,
+                            segment.canvas_id.0,
+                            pixels,
+                        )));
+                    }
+                    context.player.as_mut().expect("the canvas has a native player").play(
+                        composition,
+                        &painting,
+                        &segment.tape,
+                    );
+                } else {
+                    for_each_canvas_2d_command(&segment.tape, |command_type, payload| {
+                        let payload = payload_with_path_of_shape(command_type, payload, &mut payload_with_path);
+                        painting.play_command(command_type, payload);
+                    });
+                }
                 if painting.end_reporting_whether_video_frames_were_sampled_on_the_gpu()
                     && !contexts_that_sampled_video_frames.contains(&segment.canvas_id)
                 {
                     contexts_that_sampled_video_frames.push(segment.canvas_id);
                 }
-                *drew_since_presenting = true;
+                context.drew_since_presenting = true;
             }
             if segment.present
-                && *drew_since_presenting
+                && context.drew_since_presenting
                 && raster.try_present_canvas_2d_context(client.0, segment.canvas_id)
             {
-                *drew_since_presenting = false;
+                context.drew_since_presenting = false;
                 canvases_that_presented.push(segment.canvas_id);
             }
         }
@@ -217,7 +270,38 @@ impl Canvas2DContexts {
         Ok(canvases_that_presented)
     }
 
-    pub fn forget_client(&mut self, client: WebContentClientId) {
+    pub fn forget_client(&mut self, client: WebContentClientId, raster: &RasterHost) {
         self.clients.remove(&client);
+        if let Some(composition) = raster.composition() {
+            composition.forget_canvas_images(client.0);
+        }
     }
+}
+
+/// Fails where the native player would draw the canvas but its surface cannot have a texture.
+fn native_canvas(
+    context: &Context,
+    painting: &crate::raster_host::Canvas2DPainting<'_>,
+    composition: &Rc<GpuComposition>,
+) -> Result<(CanvasChoice, CanvasPixels, Rc<PaintingSurface>), Option<Fallback>> {
+    let surface = painting.surface().ok_or(None)?;
+    let pixels = composition
+        .canvas_pixels_of(&surface)
+        .ok_or(Some(Fallback::PixelFormat))?;
+    if pixels.opaque == context.alpha
+        || (pixels.to_xyz_d50.is_none() != (context.color_space == Web_Bindings_PredefinedColorSpace::Srgb))
+    {
+        return Err(Some(Fallback::PixelFormat));
+    }
+    composition.canvas_texture_for(&surface, pixels).map_err(Some)?;
+    let choice = if context.will_read_frequently {
+        CanvasChoice::NativeReadFrequently
+    } else if pixels.opaque {
+        CanvasChoice::NativeOpaque
+    } else if pixels.to_xyz_d50.is_some() {
+        CanvasChoice::NativeColorSpace
+    } else {
+        CanvasChoice::Native
+    };
+    Ok((choice, pixels, surface))
 }

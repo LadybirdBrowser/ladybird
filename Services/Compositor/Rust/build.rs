@@ -133,6 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "src/backing_stores.rs",
         "src/color_spaces/mod.rs",
         "src/cpp_object.rs",
+        "src/surfaces/gpu_composition.rs",
         "src/surfaces/painting_surface.rs",
         "src/surfaces/presentable_surface.rs",
         "src/webgl/host.rs",

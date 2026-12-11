@@ -7,6 +7,7 @@
 //! Filter parameters are in target pixels. Turbulence samples through the inverse map into filter space.
 
 use crate::surfaces::image_draws;
+use crate::surfaces::image_textures::SampledImage;
 use compositor_renderer::{
     AffineTransform, Color as GpuColor, ColorChannel, CropEdge, CssColorFunction, Filter as ImageFilter, FilterGraph,
     FilterInput, FilterNode, Rect, Texture, css_color_matrix,
@@ -205,6 +206,37 @@ impl OwnedGraph {
                 })
                 .collect(),
         }
+    }
+
+    pub(super) fn of_node(node: FilterNode<'static>) -> Self {
+        Self {
+            nodes: vec![OwnedNode::Plain(node)],
+        }
+    }
+
+    pub(super) fn graph_in_part(&self, x: i32, y: i32) -> FilterGraph<'_> {
+        let mut graph = self.graph();
+        let place = |rect: &mut Rect| {
+            rect.x -= x as f32;
+            rect.y -= y as f32;
+        };
+        for node in &mut graph.nodes {
+            match node {
+                FilterNode::Crop { rect, .. } | FilterNode::Image { destination: rect, .. } => place(rect),
+                FilterNode::Blur { level_origin, .. } => {
+                    let [left, top] = level_origin.unwrap_or_default();
+                    *level_origin = Some([left.saturating_sub(x), top.saturating_sub(y)]);
+                }
+                FilterNode::Turbulence {
+                    to_noise_space: map, ..
+                } => {
+                    map.e += map.a * x as f32 + map.c * y as f32;
+                    map.f += map.b * x as f32 + map.d * y as f32;
+                }
+                _ => {}
+            }
+        }
+        graph
     }
 
     pub fn limit_blurs(self) -> Self {
@@ -435,6 +467,20 @@ impl OwnedGraph {
 }
 
 type FilterImageProvider<'a> = dyn Fn(u64, Rect, Rect, ImageFilter) -> Option<(Texture, Rect)> + 'a;
+
+pub(super) fn graph_of_sampled(
+    filter: &Filter,
+    space: FilterSpace,
+    blur_edge: Option<Rect>,
+    image: &dyn Fn(u64) -> Option<SampledImage>,
+) -> Option<OwnedGraph> {
+    graph(filter, space, blur_edge, false, &|id, source, _, _| {
+        let image = image(id)?;
+        let [x, y] = image.texels_per_pixel;
+        let source = Rect::new(source.x * x, source.y * y, source.width * x, source.height * y);
+        Some((image.texture, source))
+    })
+}
 
 pub(super) fn page_graph(
     filter: &Filter,

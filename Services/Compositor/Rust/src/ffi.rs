@@ -685,7 +685,7 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     let client = WebContentClientId(web_content_client_id);
     core.client_work_queues.forget_client(client);
     core.display_list_chunk_stores.forget_client(client);
-    core.canvas_2d_contexts().forget_client(client);
+    core.canvas_2d_contexts().forget_client(client, core.raster());
     core.webgl_contexts().forget_client(client);
     core.forget_canvases_of_client(client);
 }
