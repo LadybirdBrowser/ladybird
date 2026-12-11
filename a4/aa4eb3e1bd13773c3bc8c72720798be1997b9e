@@ -1,0 +1,9 @@
+With the arrow keys, Ladybird moves through a radio group by the focused
+input’s computed direction, so direction: rtl set by CSS alone makes
+Left move forward, and direction: ltr overrides a dir=rtl ancestor.
+Chrome 158 and Firefox 151 do the same (verified by running both);
+WebKit 26.5 ignores direction for radio groups altogether.
+
+A keydown listener that disables the focused radio still lets the arrow
+key move to and check its neighbor in Ladybird, as in Firefox 151 and
+WebKit 26.5; only Chrome 158 stays put. So that’s left as it is.
