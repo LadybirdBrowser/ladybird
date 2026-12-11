@@ -760,6 +760,13 @@ inline fn strict_equality(
     };
 }
 
+# Branches on whether a value that is not undefined or null is loosely equal to undefined or null.
+inline fn loose_equality_with_nullish(value: Value, equal: Label, not_equal: Label) {
+    guard let Value<Object>(object) = value else not_equal;
+    guard object.flags has OBJECT_FLAG_IS_HTMLDDA else not_equal;
+    goto equal;
+}
+
 inline fn loose_equality(
     lhs: Value,
     rhs: Value,
@@ -788,22 +795,23 @@ inline fn loose_equality(
 
     let different_tags = || {
         lhs_tag = lhs_tag & 0xfffe;
-        guard lhs_tag == UNDEFINED_TAG else try_f64;
-        record_arith_feedback(feedback, ARITH_FEEDBACK_OTHER);
         rhs_tag = rhs_tag & 0xfffe;
-        guard rhs_tag != UNDEFINED_TAG else equal;
-        goto slow;
-    };
-
-    let try_f64 = || {
+        guard lhs_tag != UNDEFINED_TAG else lhs_nullish;
+        guard rhs_tag != UNDEFINED_TAG else rhs_nullish;
         guard lhs is Value<f64> else other_slow;
         guard rhs is Value<f64> else other_slow;
         goto compare_f64;
     };
 
-    let int32_and_other_slow = || {
-        record_arith_feedback(feedback, ARITH_FEEDBACK_INT32_AND_OTHER);
-        goto slow;
+    let lhs_nullish = || {
+        record_arith_feedback(feedback, ARITH_FEEDBACK_OTHER);
+        guard rhs_tag != UNDEFINED_TAG else equal;
+        loose_equality_with_nullish(rhs, equal, not_equal);
+    };
+
+    let rhs_nullish = || {
+        record_arith_feedback(feedback, ARITH_FEEDBACK_OTHER);
+        loose_equality_with_nullish(lhs, equal, not_equal);
     };
 
     let rhs_i32 = || {
@@ -818,7 +826,11 @@ inline fn loose_equality(
                 record_arith_feedback(feedback, ARITH_FEEDBACK_INT32_AND_DOUBLE);
                 compare_f64_equality(lhs_double, to_f64(rhs_integer), equal, not_equal);
             },
-            _ => int32_and_other_slow,
+            _ => {
+                record_arith_feedback(feedback, ARITH_FEEDBACK_INT32_AND_OTHER);
+                guard lhs is not Value<Nullish> else not_equal;
+                goto slow;
+            },
         }
     };
 }
