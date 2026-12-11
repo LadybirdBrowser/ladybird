@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // Script of a world other than the main one reads the buffers of a PublicKeyCredential of the main world as copies
-    // in its own realm.
+    // Script of a world other than the main one reads and writes the bytes of a PublicKeyCredential of the main world
+    // through buffers of its own realm. Detaching the buffer of one world leaves the bytes to the other worlds.
     asyncTest(async done => {
         JSON.parse(internals.virtualAuthenticatorCommandForTesting("addVirtualAuthenticator", JSON.stringify({
             protocol: "ctap2",
@@ -28,6 +28,9 @@
                 lines.push("PublicKeyCredential.rawId: " + describe(credential.rawId) + ", same value: " + (credential.rawId === credential.rawId));
                 lines.push("AuthenticatorResponse.clientDataJSON: " + describe(credential.response.clientDataJSON));
                 lines.push("AuthenticatorAttestationResponse.attestationObject: " + describe(credential.response.attestationObject));
+                const rawIdBytes = new Uint8Array(credential.rawId);
+                lines.push("rawId byte written by the main world: " + rawIdBytes[0]);
+                rawIdBytes[0] = 43;
             });
             document.addEventListener("assertion", event => {
                 const response = event.detail.response;
@@ -40,7 +43,11 @@
                 lines.push("clientDataJSON detached by the main world: " + describe(clientDataJSON) + ", same value: " + (clientDataJSON === response.clientDataJSON));
             });
         `);
+        const originalFirstByte = new Uint8Array(credential.rawId)[0];
+        new Uint8Array(credential.rawId)[0] = 42;
         document.dispatchEvent(new CustomEvent("credential", { detail: credential }));
+        println(`rawId byte written by the extension world: ${new Uint8Array(credential.rawId)[0]}`);
+        new Uint8Array(credential.rawId)[0] = originalFirstByte;
         const assertion = await navigator.credentials.get({ publicKey: { challenge: new Uint8Array(16) } });
         const detachedRawId = assertion.rawId;
         detachedRawId.transfer();

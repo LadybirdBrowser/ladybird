@@ -1,5 +1,6 @@
 ImageData.data: true, 4, 7
 the getter returns the same array: true
-ImageData.data: true, 0, undefined
-the getter returns the same array: true
-ImageData.data of the main world: true, 7
+ImageData.data of the main world: true, 7, 0
+detached in this world: 0
+ImageData.data of the main world after the detach: 4, 7
+putImageData() reads the pixels: 7,0,0,255

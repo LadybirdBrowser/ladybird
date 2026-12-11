@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // Script of a world other than the main one reads the data of an ImageData of the main world as a copy in its own
-    // realm, or as an empty array if the buffer of the data is detached.
+    // Script of a world other than the main one reads the pixels of an ImageData of the main world as a copy in its own
+    // realm. Writing to the copy or detaching its buffer leaves the pixels of the main world as they are.
     test(() => {
         internals.evaluateInWorld("extension", `
             var lines = [];
@@ -11,15 +11,25 @@
                 lines.push("ImageData.data: " + (data instanceof Uint8ClampedArray) + ", " + data.length + ", " + data[0]);
                 const getter = Object.getOwnPropertyDescriptor(ImageData.prototype, "data").get;
                 lines.push("the getter returns the same array: " + (getter.call(event.detail) === getter.call(event.detail)));
+                data[1] = 9;
+            });
+            document.addEventListener("detach", event => {
+                const data = event.detail.data;
+                structuredClone(data.buffer, { transfer: [data.buffer] });
+                lines.push("detached in this world: " + event.detail.data.length);
             });
         `);
         const imageData = new ImageData(1, 1);
         imageData.data[0] = 7;
+        imageData.data[3] = 255;
         document.dispatchEvent(new CustomEvent("image-data", { detail: imageData }));
-        const detached = new ImageData(1, 1);
-        structuredClone(detached.data.buffer, { transfer: [detached.data.buffer] });
-        document.dispatchEvent(new CustomEvent("image-data", { detail: detached }));
         println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
-        println(`ImageData.data of the main world: ${imageData.data instanceof Uint8ClampedArray}, ${imageData.data[0]}`);
+        println(`ImageData.data of the main world: ${imageData.data instanceof Uint8ClampedArray}, ${imageData.data[0]}, ${imageData.data[1]}`);
+        document.dispatchEvent(new CustomEvent("detach", { detail: imageData }));
+        println(internals.evaluateInWorld("extension", "lines[lines.length - 1]"));
+        println(`ImageData.data of the main world after the detach: ${imageData.data.length}, ${imageData.data[0]}`);
+        const context = document.createElement("canvas").getContext("2d");
+        context.putImageData(imageData, 0, 0);
+        println(`putImageData() reads the pixels: ${context.getImageData(0, 0, 1, 1).data.join(",")}`);
     });
 </script>
