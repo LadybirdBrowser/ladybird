@@ -8,9 +8,10 @@ use super::demux_preferred_track;
 use crate::ffi::load_bundled_ffmpeg;
 use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 use libcore_rust::anonymous_buffer::SharedMemoryMapping;
-use libmedia_rust::color::color_metadata::ColorMetadata;
+use libmedia_rust::color::color_metadata::{ColorMetadata, ContentLightLevelInformation};
 use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::track_type::TrackType;
+use libmedia_rust::video_bitstream_metadata::VideoBitstreamMetadata;
 use libmedia_rust::video_decoder::DecodeIntent;
 use libmedia_rust::video_frame::VideoFrame;
 use std::sync::Arc;
@@ -77,6 +78,37 @@ fn frames_carry_the_high_dynamic_range_metadata_in_their_bitstream() {
     assert_approximately_equal(volume.white_point.y, 0.3290, chromaticity_error);
     assert_approximately_equal(volume.maximum_luminance, 1000.0, 0.0000005);
     assert_approximately_equal(volume.minimum_luminance, 0.005, 1.0 / f64::from(1 << 14));
+}
+
+// A decoder in a decoder server is given what its client read from the bitstream, and does not read it again.
+#[test]
+fn frames_carry_the_high_dynamic_range_metadata_they_are_given() {
+    let mut demuxed = demux_preferred_track("./av1_hdr_metadata_in_webm.webm", TrackType::Video);
+    let first_frame = demuxed.next_sample();
+    load_bundled_ffmpeg().unwrap();
+    let mut decoder = FFmpegVideoDecoder::try_create(
+        first_frame.codec_id(),
+        first_frame.new_codec_configuration().unwrap_or_default(),
+    )
+    .unwrap();
+
+    let given_light_levels = Some(ContentLightLevelInformation {
+        maximum_content_light_level: 4000,
+        maximum_frame_average_light_level: 400,
+    });
+    let mut given_metadata = VideoBitstreamMetadata::default();
+    given_metadata
+        .high_dynamic_range_metadata
+        .content_light_level_information = given_light_levels;
+    decoder
+        .receive_analyzed_coded_data(&first_frame, &given_metadata, DecodeIntent::Output)
+        .unwrap();
+    decoder.signal_end_of_stream();
+    let frame = decoder.take_next_output(&ColorMetadata::default(), None).unwrap();
+    let color_metadata = frame.color_metadata();
+
+    assert_eq!(color_metadata.content_light_level_information, given_light_levels);
+    assert!(color_metadata.mastering_display_color_volume.is_none());
 }
 
 fn first_frame_of(path: &str) -> Arc<VideoFrame> {
