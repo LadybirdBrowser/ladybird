@@ -2728,6 +2728,23 @@ fn compute_animation_name(value: &StyleValueData) -> Option<StyleValueArc> {
     }))
 }
 
+/// These conversions only need the value itself, after resolving any relative lengths.
+#[allow(clippy::arc_with_non_send_sync)]
+fn normalize_absolutized_value(property: u16, data: &StyleValueData) -> Option<StyleValueArc> {
+    use crate::css::property_metadata::property_id as prop;
+    match (property, data) {
+        (prop::TRANSFORM_ORIGIN, _) => compute_transform_origin(data),
+        (prop::STROKE_DASHARRAY, _) => stroke_dasharray_numbers_as_lengths(data),
+        (prop::STROKE_DASHOFFSET | prop::STROKE_WIDTH, StyleValueData::Number { value }) => {
+            Some(StyleValueArc::new(StyleValueData::Length {
+                value: *value,
+                unit: px_length_unit(),
+            }))
+        }
+        _ => None,
+    }
+}
+
 /// https://drafts.csswg.org/css-transforms/#transform-origin-property
 /// top and left compute to 0%, center computes to 50%, and bottom and right
 /// compute to 100%. A None return means the value is already computed.
@@ -4225,35 +4242,16 @@ pub(crate) unsafe fn drive_property_computation(
                 (_, prop::STROKE_DASHOFFSET | prop::STROKE_WIDTH)
                     if matches!(value_data, StyleValueData::Number { .. }) =>
                 {
-                    let StyleValueData::Number { value } = value_data else {
-                        unreachable!("the guard accepted only numbers");
-                    };
-                    NativeValue::Px(*value)
+                    NativeValue::StyleValue(normalize_absolutized_value(inherited_property_id, value_data).unwrap())
                 }
-                (None, prop::STROKE_DASHARRAY) if matches!(value_data, StyleValueData::ValueList { .. }) => {
+                (None, prop::TRANSFORM_ORIGIN | prop::STROKE_DASHARRAY) => {
                     let resolution_context =
-                        length_resolution_context.expect("a dash list must run with a resolution context");
+                        length_resolution_context.expect("list computation requires a length resolution context");
                     match absolutize_for_rule(value_data, resolution_context, current_effective_color_scheme, results) {
-                        Absolutized::Unchanged => match stroke_dasharray_numbers_as_lengths(value_data) {
-                            Some(value) => NativeValue::StyleValue(value),
-                            None => NativeValue::Unchanged,
-                        },
-                        Absolutized::Changed(value) => match stroke_dasharray_numbers_as_lengths(value.data()) {
-                            Some(computed) => NativeValue::StyleValue(computed),
-                            None => NativeValue::StyleValue(value.into_arc()),
-                        },
-                    }
-                }
-                (None, prop::TRANSFORM_ORIGIN) => {
-                    let resolution_context =
-                        length_resolution_context.expect("transform-origin requires a length resolution context");
-                    match absolutize_for_rule(value_data, resolution_context, current_effective_color_scheme, results) {
-                        Absolutized::Unchanged => match compute_transform_origin(value_data) {
-                            Some(value) => NativeValue::StyleValue(value),
-                            None => NativeValue::Unchanged,
-                        },
+                        Absolutized::Unchanged => normalize_absolutized_value(inherited_property_id, value_data)
+                            .map_or(NativeValue::Unchanged, NativeValue::StyleValue),
                         Absolutized::Changed(value) => {
-                            let computed = compute_transform_origin(value.data());
+                            let computed = normalize_absolutized_value(inherited_property_id, value.data());
                             NativeValue::StyleValue(computed.unwrap_or_else(|| value.into_arc()))
                         }
                     }
@@ -4695,9 +4693,9 @@ fn longhand_computes_directly(property_id: u16) -> bool {
     if property_id == prop::BACKGROUND_IMAGE || BACKGROUND_LAYER_LONGHANDS.contains(&property_id) {
         return true;
     }
-    // A line's width computes to its length snapped as a border width, which the direct
-    // computation does as the drive does; what its style makes of it is the groups' to say.
-    if is_line_width(property_id) {
+    // Direct computation snaps line widths and normalizes transform-origin keywords
+    // after resolving lengths.
+    if is_line_width(property_id) || property_id == prop::TRANSFORM_ORIGIN {
         return true;
     }
     if property_has_dedicated_compute_rule(property_id) || computes_in_font_phases(property_id) {
@@ -4707,9 +4705,6 @@ fn longhand_computes_directly(property_id: u16) -> bool {
         property_id,
         // The drive computes these with rules of their own.
         prop::TEXT_EMPHASIS_POSITION
-            | prop::STROKE_DASHOFFSET
-            | prop::STROKE_WIDTH
-            | prop::STROKE_DASHARRAY
             | prop::BORDER_SPACING
             | prop::BORDER_SHAPE
             | prop::OFFSET_ROTATE
@@ -4747,11 +4742,11 @@ fn is_line_width(property_id: u16) -> bool {
 }
 
 /// The engine: what a thread absolutized each computationally independent value to, and whether that
-/// resolved a viewport-relative length, by the value's identity and the color scheme it absolutized
-/// under, or none for a value that is not independent. Elements declaring the same value then hold
-/// the same computed value.
+/// resolved a viewport-relative length, by value identity, color scheme and inline axis. Logical viewport
+/// units resolve against different dimensions in horizontal and vertical writing modes. A value
+/// that is not independent maps to None.
 pub(crate) type AbsolutizedValues = crate::fast_hash::FastMap<
-    crate::css::style::pointer_key::PointerKey<RetainedStyleValueData, u8>,
+    crate::css::style::pointer_key::PointerKey<RetainedStyleValueData, (Option<u8>, bool)>,
     Option<(RetainedStyleValueData, bool)>,
 >;
 
@@ -4847,9 +4842,9 @@ pub(crate) fn compute_declared_values<'a>(
             std::borrow::Cow::Borrowed(value)
         } else {
             // The color property absolutizes against the inherited color, which no key holds.
-            let scheme = scheme.unwrap_or(u8::MAX);
+            let inputs = (scheme, length.subject_inline_axis_is_horizontal);
             let memoized = (property_id != prop::COLOR)
-                .then(|| absolutized.get(&crate::css::style::pointer_key::PointerLookup::new(value, scheme)))
+                .then(|| absolutized.get(&crate::css::style::pointer_key::PointerLookup::new(value, inputs)))
                 .flatten();
             match memoized {
                 Some(Some((computed, resolved_viewport_relative_length))) => {
@@ -4876,7 +4871,7 @@ pub(crate) fn compute_declared_values<'a>(
                     if property_id != prop::COLOR && memoized.is_none() && computed.pointer() != value.pointer() {
                         let independent = value_is_computationally_independent(data) == Some(true);
                         absolutized.insert(
-                            crate::css::style::pointer_key::PointerKey::new(value, scheme),
+                            crate::css::style::pointer_key::PointerKey::new(value, inputs),
                             independent.then(|| (computed.clone(), resolved_viewport_relative_length)),
                         );
                     }
@@ -4884,6 +4879,9 @@ pub(crate) fn compute_declared_values<'a>(
                 }
             }
         };
+        if let Some(normalized) = normalize_absolutized_value(property_id, computed.data()) {
+            computed = std::borrow::Cow::Owned(RetainedStyleValueData::from_arc(normalized));
+        }
         // The physical longhand a logical alias's value computes as.
         let physical = match table_row_bits(property_id) & LOGICAL_ALIAS_BIT != 0 {
             true => {
