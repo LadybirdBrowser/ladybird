@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
+
 use super::extension_uuids::{generate_uuid, is_valid_uuid};
 use super::manifest::{Manifest, is_valid_extension_id};
 use super::profile_files::{self, MissingDirectory};
@@ -106,22 +108,30 @@ pub struct InstallPrompt {
     pub installed_version: Option<String>,
 }
 
-// Whether the match pattern covers every website, as "<all_urls>" and "*://*/*" do.
-fn covers_all_websites(pattern: &str) -> bool {
-    if pattern == "<all_urls>" {
-        return true;
-    }
-    let Some((scheme, rest)) = pattern.split_once("://") else {
+/// How an extension uses a match pattern, which decides what the pattern grants.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PatternUse {
+    /// A host permission grants every page of each host that it matches, whatever the path.
+    HostPermission,
+    /// A content script runs only in the pages whose URL the pattern matches, its path included.
+    ContentScript,
+}
+
+// Whether the pattern, as the extension uses it, reaches every website, which is any page of any http or https host.
+fn covers_all_websites(pattern: &str, pattern_use: PatternUse) -> bool {
+    let Ok(pattern) = MatchPattern::parse(pattern) else {
         return false;
     };
-    let host = rest.split('/').next().unwrap_or_default();
-    matches!(scheme, "*" | "http" | "https") && host == "*"
+    ["http", "https"].into_iter().any(|scheme| match pattern_use {
+        PatternUse::HostPermission => pattern.matches_every_host_with_scheme(scheme),
+        PatternUse::ContentScript => pattern.matches_all_urls_with_scheme(scheme),
+    })
 }
 
 // How much a match pattern covers, lowest for the broadest, so that the prompt lists those first: all websites, then
 // every host of a scheme, then a domain with all its subdomains, the shorter domain first, then single hosts.
 fn breadth_of_pattern(pattern: &str) -> (u8, usize) {
-    if covers_all_websites(pattern) {
+    if covers_all_websites(pattern, PatternUse::ContentScript) {
         return (0, 0);
     }
     let host = pattern
@@ -155,9 +165,18 @@ pub fn install_prompt(
     }
     let mut all_websites = false;
     let mut hosts = Vec::new();
-    let content_script_patterns = manifest.content_scripts.iter().flat_map(|entry| entry.matches.iter());
-    for pattern in manifest.permissions.hosts.iter().chain(content_script_patterns) {
-        all_websites |= covers_all_websites(pattern);
+    let host_permissions = manifest
+        .permissions
+        .hosts
+        .iter()
+        .map(|pattern| (pattern, PatternUse::HostPermission));
+    let content_script_patterns = manifest
+        .content_scripts
+        .iter()
+        .flat_map(|entry| entry.matches.iter())
+        .map(|pattern| (pattern, PatternUse::ContentScript));
+    for (pattern, pattern_use) in host_permissions.chain(content_script_patterns) {
+        all_websites |= covers_all_websites(pattern, pattern_use);
         let pattern = sanitize_ui_text(pattern, MAX_TEXT_LENGTH);
         if !pattern.is_empty() && !hosts.contains(&pattern) {
             hosts.push(pattern);
@@ -567,12 +586,31 @@ pub(crate) mod tests {
 
     #[test]
     fn all_websites_is_any_pattern_for_every_host() {
-        for pattern in ["<all_urls>", "*://*/*", "https://*/*", "http://*/path"] {
-            assert!(covers_all_websites(pattern), "{pattern}");
+        for pattern in ["<all_urls>", "*://*/*", "*://*:*/*", "https://*/*", "http://*/*"] {
+            assert!(covers_all_websites(pattern, PatternUse::HostPermission), "{pattern}");
+            assert!(covers_all_websites(pattern, PatternUse::ContentScript), "{pattern}");
         }
-        for pattern in ["https://*.example/*", "file:///*", "https://example.com/*", "*"] {
-            assert!(!covers_all_websites(pattern), "{pattern}");
+        for pattern in [
+            "https://*.example/*",
+            "file:///*",
+            "https://example.com/*",
+            "https://*:8080/*",
+            "*",
+        ] {
+            assert!(!covers_all_websites(pattern, PatternUse::HostPermission), "{pattern}");
+            assert!(!covers_all_websites(pattern, PatternUse::ContentScript), "{pattern}");
         }
+        // NB: A host permission grants every page of a host, so only a content script is limited by the path.
+        assert!(covers_all_websites("https://*/docs/*", PatternUse::HostPermission));
+        assert!(!covers_all_websites("https://*/docs/*", PatternUse::ContentScript));
+
+        let manifest = manifest_of(
+            r#"{ "manifest_version": 3, "name": "T", "version": "1",
+                 "content_scripts": [{ "matches": ["https://*/docs/*"], "js": ["a.js"] }] }"#,
+        );
+        let prompt = install_prompt("t@example.com", "T", &manifest, None);
+        assert!(!prompt.all_websites);
+        assert_eq!(prompt.hosts, ["https://*/docs/*"]);
     }
 
     #[test]
