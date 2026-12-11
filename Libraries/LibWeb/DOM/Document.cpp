@@ -135,7 +135,6 @@
 #include <LibWeb/HTML/DOMStringList.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/DocumentState.h>
-#include <LibWeb/HTML/DragEvent.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLAllCollection.h>
@@ -195,7 +194,6 @@
 #include <LibWeb/HTML/Scripting/WindowRealm.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Storage.h>
-#include <LibWeb/HTML/StorageEvent.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/VisibilityStateEntry.h>
 #include <LibWeb/HTML/Window.h>
@@ -254,7 +252,6 @@
 #include <LibWeb/UIEvents/KeyboardEvent.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/UIEvents/PointerTypes.h>
-#include <LibWeb/UIEvents/TextEvent.h>
 #include <LibWeb/UIEvents/Touch.h>
 #include <LibWeb/ViewTransition/ViewTransition.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
@@ -4188,82 +4185,6 @@ GC::Ref<Range> Document::create_range()
 }
 
 // https://dom.spec.whatwg.org/#dom-document-createevent
-WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const& interface)
-{
-    auto time_stamp = HighResolutionTime::current_high_resolution_time(relevant_settings_object());
-
-    // NOTE: This is named event here, since we do step 5 and 6 as soon as possible for each case.
-    // 1. Let constructor be null.
-    GC::Ptr<Event> event;
-
-    // 2. If interface is an ASCII case-insensitive match for any of the strings in the first column in the following table,
-    //      then set constructor to the interface in the second column on the same row as the matching string:
-    if (interface.equals_ignoring_ascii_case("beforeunloadevent"sv)) {
-        event = HTML::create_before_unload_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("compositionevent"sv)) {
-        event = UIEvents::create_composition_event({}, {}, {}, time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("customevent"sv)) {
-        event = create_custom_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("devicemotionevent"sv)) {
-        event = Event::create(Utf16FlyString {}, time_stamp); // FIXME: Create DeviceMotionEvent
-    } else if (interface.equals_ignoring_ascii_case("deviceorientationevent"sv)) {
-        event = Event::create(Utf16FlyString {}, time_stamp); // FIXME: Create DeviceOrientationEvent
-    } else if (interface.equals_ignoring_ascii_case("dragevent"sv)) {
-        event = HTML::create_drag_event_for_create_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("event"sv)
-        || interface.equals_ignoring_ascii_case("events"sv)) {
-        event = Event::create(Utf16FlyString {}, time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("focusevent"sv)) {
-        event = UIEvents::create_focus_event({}, {}, nullptr, time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("hashchangeevent"sv)) {
-        event = HTML::create_hash_change_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("htmlevents"sv)) {
-        event = Event::create(Utf16FlyString {}, time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("keyboardevent"sv)) {
-        event = UIEvents::create_keyboard_event_for_create_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("messageevent"sv)) {
-        event = HTML::create_message_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("mouseevent"sv)
-        || interface.equals_ignoring_ascii_case("mouseevents"sv)) {
-        event = UIEvents::create_mouse_event(Utf16FlyString {}, {}, 0, 0, 0, 0, time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("storageevent"sv)) {
-        event = HTML::create_storage_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("svgevents"sv)) {
-        event = Event::create(Utf16FlyString {}, time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("textevent"sv)) {
-        event = UIEvents::create_text_event({}, {}, {}, time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("touchevent"sv)) {
-        // INTEROP: Blink gates this legacy factory on touch feature detection even though its constructor is exposed.
-        if (HTML::Navigator::max_touch_points() > 0)
-            event = UIEvents::create_touch_event_for_create_event(time_stamp);
-    } else if (interface.equals_ignoring_ascii_case("uievent"sv)
-        || interface.equals_ignoring_ascii_case("uievents"sv)) {
-        event = UIEvents::UIEvent::create(Utf16FlyString {}, time_stamp);
-    }
-
-    // 3. If constructor is null, then throw a "NotSupportedError" DOMException.
-    if (!event) {
-        return WebIDL::NotSupportedError::create("No constructor for interface found"_utf16);
-    }
-
-    // FIXME: 4. If the interface indicated by constructor is not exposed on the relevant global object of this, then throw a "NotSupportedError" DOMException.
-
-    // NOTE: These are done in the if-chain above
-    // 5. Let event be the result of creating an event given constructor.
-    // 6. Initialize event’s type attribute to the empty string.
-    // 7. Initialize event’s timeStamp attribute to the result of calling current high resolution time with this’s relevant global object.
-    // NOTE: This is handled by each constructor.
-
-    // 8. Initialize event’s isTrusted attribute to false.
-    event->set_is_trusted(false);
-
-    // 9. Unset event’s initialized flag.
-    event->set_initialized(false);
-
-    // 10. Return event.
-    return GC::Ref(*event);
-}
-
 void Document::set_pending_parsing_blocking_script(HTML::HTMLOrSVGScriptElement* script)
 {
     m_pending_parsing_blocking_script = script ? &script->as_element() : nullptr;

@@ -382,9 +382,7 @@ pub unsafe extern "C" fn web_rust_html_storage_for_each_item(
 
 /// The Event of a new StorageEvent whose type is the empty string and whose attributes are their defaults, for
 /// createEvent().
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_create_storage_event(time_stamp: f64) -> *mut c_void {
-    let vm = Vm::of_this_thread();
+pub(crate) fn create_storage_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
     let event_init = StorageEventInit {
         parent: EventInit {
             bubbles: false,
@@ -438,14 +436,6 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let event = MessageEvent::create_at(vm, time_stamp, &r#type, event_init, origin);
     event.event().as_ptr()
-}
-
-/// The Event of a new MessageEvent whose time stamp is the given one and whose type is the empty string, for
-/// createEvent().
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_create_message_event_for_create_event(time_stamp: f64) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    MessageEvent::create_for_create_event(vm, time_stamp).event().as_ptr()
 }
 
 /// # Safety

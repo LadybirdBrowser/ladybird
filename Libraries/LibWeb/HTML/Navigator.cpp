@@ -169,13 +169,6 @@ GC::Ref<CredentialManagement::CredentialsContainer> Navigator::credentials()
     return *m_credentials;
 }
 
-// https://w3c.github.io/pointerevents/#dom-navigator-maxtouchpoints
-WebIDL::Long Navigator::max_touch_points()
-{
-    // FIXME: Implement this for touch-capable devices.
-    return 0;
-}
-
 GC::Ref<ServiceWorker::ServiceWorkerContainer> Navigator::service_worker()
 {
     if (!m_service_worker_container)

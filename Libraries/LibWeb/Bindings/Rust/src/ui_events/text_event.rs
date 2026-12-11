@@ -6,25 +6,23 @@
 
 //! TextEvent, https://w3c.github.io/uievents/#textevent
 //!
-//! A TextEvent owns the UIEvent of the C++ code that it is, a Bindings::RustUIEvent. C++ creates the textInput events
-//! that it fires with the free functions of UIEvents/TextEvent.h, which call into this module.
+//! A TextEvent owns the UIEvent of the C++ code that it is, a Bindings::RustUIEvent.
 
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use libweb_rust::dom::bindings::{InputType, UserInputEventType};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class, vm_of_cell};
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Wrappable, allocate};
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::world::BrandedCallContext;
 
 // https://w3c.github.io/uievents/#textevent
@@ -76,16 +74,11 @@ impl TextEvent {
     }
 }
 
-/// Makes the RustUIEvent a TextEvent with the data.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_initialize_text_event(
-    event: &LentCppCell<cpp_class::Event>,
-    data: LentUtf16String<'_>,
-) {
-    let vm = event.vm();
+/// Makes the RustUIEvent a TextEvent whose data is the empty string, for createEvent().
+pub(crate) fn initialize_text_event_for_create_event(vm: &Vm, event: CppEvent) {
     let object = allocate(vm, |_| TextEvent {
-        event: CppEvent::from_lent(event),
-        data: RefCell::new(data.to_utf16_string()),
+        event,
+        data: RefCell::new(Utf16String::default()),
     });
     // SAFETY: The event is the RustUIEvent of the object, whose which attribute is the one of UIEvent.
     unsafe { object.event.set_ui_event_owner(object, None) };

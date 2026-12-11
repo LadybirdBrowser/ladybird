@@ -55,6 +55,13 @@ mod members {
         fn web_dom_event_init_event(event: *mut c_void, r#type: usize, bubbles: bool, cancelable: bool);
     }
 
+    /// A new Event whose type is the empty string and whose time stamp is `time_stamp`, for createEvent().
+    pub(crate) fn create_event_for_create_event(time_stamp: f64) -> *mut c_void {
+        let r#type = Utf16String::default();
+        // SAFETY: The call borrows the type.
+        unsafe { web_dom_event_create_for_constructor(r#type.raw_identity(), false, false, false, time_stamp) }
+    }
+
     fn boolean(this: &DomEvent, which: EventBoolean) -> bool {
         // SAFETY: The event is live, and the bindings run on the main thread.
         unsafe { dom_bindings::event_boolean(this.cell(), which) }

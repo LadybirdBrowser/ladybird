@@ -59,6 +59,23 @@ mod members {
         );
     }
 
+    /// A new UIEvent whose type is the empty string and whose time stamp is `time_stamp`, for createEvent().
+    pub(crate) fn create_ui_event_for_create_event(time_stamp: f64) -> *mut c_void {
+        let r#type = Utf16String::default();
+        // SAFETY: The call borrows the type, and the view is null.
+        unsafe {
+            web_ui_events_ui_event_create_for_constructor(
+                r#type.raw_identity(),
+                false,
+                false,
+                false,
+                core::ptr::null_mut(),
+                0,
+                time_stamp,
+            )
+        }
+    }
+
     /// The UIEvent that the wrapper `this` wraps.
     #[inline(always)]
     fn event(this: &CppInterface) -> DomEvent {

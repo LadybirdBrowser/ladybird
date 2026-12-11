@@ -15,7 +15,6 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/ui_events/keyboard_event.rs.
 void web_ui_events_initialize_keyboard_event_from_platform_event(DOM::Event*, FlatPtr event_name, KeyCode, u32 modifiers, u32 code_point, bool repeat, KeyCode physical_key);
-void web_ui_events_initialize_keyboard_event(DOM::Event*);
 u32 web_ui_events_keyboard_event_key_code(Bindings::RustInterfaceCell const*);
 
 // Called by Bindings/Rust/src/ui_events/keyboard_event.rs.
@@ -30,13 +29,6 @@ GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime
     event_init.composed = true;
     auto event = Bindings::RustUIEvent::create(event_name, event_init, time_stamp);
     web_ui_events_initialize_keyboard_event_from_platform_event(event.ptr(), event_name.raw_identity(), platform_key, modifiers, code_point, repeat, physical_key);
-    return event;
-}
-
-GC::Ref<DOM::Event> create_keyboard_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    auto event = Bindings::RustUIEvent::create(Utf16FlyString {}, {}, time_stamp);
-    web_ui_events_initialize_keyboard_event(event.ptr());
     return event;
 }
 

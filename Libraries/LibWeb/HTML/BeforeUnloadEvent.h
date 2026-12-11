@@ -20,9 +20,6 @@ namespace Web::HTML {
 // fire.
 GC::Ref<DOM::Event> create_before_unload_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, DOM::EventInit const&);
 
-// The Event of a new BeforeUnloadEvent whose type is the empty string, for createEvent().
-GC::Ref<DOM::Event> create_before_unload_event(HighResolutionTime::DOMHighResTimeStamp);
-
 // The returnValue of the event, if it is a BeforeUnloadEvent.
 Optional<Utf16String> before_unload_event_return_value(DOM::Event const&);
 

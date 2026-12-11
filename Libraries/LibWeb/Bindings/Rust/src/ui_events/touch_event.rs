@@ -248,6 +248,18 @@ impl TouchEvent {
     }
 }
 
+/// Makes the RustUIEvent a TouchEvent whose touch lists are empty and whose modifier keys are not pressed, for
+/// createEvent().
+pub(crate) fn initialize_touch_event_for_create_event(vm: &Vm, event: CppEvent) {
+    let modifiers = TouchEventModifiers {
+        alt_key: false,
+        meta_key: false,
+        ctrl_key: false,
+        shift_key: false,
+    };
+    TouchEvent::create(vm, event, &[], &[], &[], modifiers);
+}
+
 /// Makes the RustUIEvent a TouchEvent with the touch lists, whose Touch objects C++ lends, and the modifier keys.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_touch_event(

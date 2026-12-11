@@ -407,6 +407,9 @@ pub enum EventState {
     /// Initializes the event's isTrusted attribute to the value.
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
     IsTrusted(bool),
+    /// Sets or unsets the event's initialized flag.
+    /// https://dom.spec.whatwg.org/#initialized-flag
+    Initialized(bool),
     /// Sets the event's canceled flag, whatever its cancelable attribute and in passive listener flag.
     /// https://dom.spec.whatwg.org/#canceled-flag
     Canceled,
@@ -431,6 +434,7 @@ pub unsafe fn set_event_state(this: &EventCell, which: EventState) {
     let core = event.core();
     match which {
         EventState::IsTrusted(is_trusted) => core.set_is_trusted(is_trusted),
+        EventState::Initialized(initialized) => core.set_initialized(initialized),
         EventState::Canceled => core.set_canceled(),
         EventState::ForOneWorld => core.set_for_one_world(),
         EventState::InPassiveListener(in_passive_listener) => core.set_in_passive_listener(in_passive_listener),
