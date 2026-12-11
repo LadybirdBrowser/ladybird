@@ -47,7 +47,12 @@ ErrorOr<OwnPtr<StatsLog>> StatsLog::create(StringView directory, StringView proc
         return result.release_error();
     }
     auto path = ByteString::formatted("{}/{}.{}.jsonl", directory, process_name, System::getpid());
-    auto file = File::open(path, File::OpenMode::Write | File::OpenMode::Append | File::OpenMode::NoFollow | File::OpenMode::Nonblocking, 0600);
+    auto mode = File::OpenMode::Write | File::OpenMode::Append | File::OpenMode::NoFollow;
+#if !defined(AK_OS_WINDOWS)
+    // NB: The open of a FIFO for writing waits for a reader. Windows has no FIFOs in directories.
+    mode |= File::OpenMode::Nonblocking;
+#endif
+    auto file = File::open(path, mode, 0600);
     if (file.is_error()) {
         warnln("Could not open stats log '{}': {}", path, file.error());
         return file.release_error();
