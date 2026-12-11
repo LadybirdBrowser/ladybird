@@ -649,17 +649,8 @@ pub unsafe fn destroy_for_script(window: NonNull<c_void>, id: CloseWatcherId) {
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#process-close-watchers
-///
-/// # Safety
-///
-/// `window` must be a live Window, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_process_close_watchers(window: &EventTargetCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The window is live.
-    let window = unsafe { EventTargetRef::from_cell(window, &main_thread) };
-    let Some(manager) = existing_manager_of(&mut main_thread, window) else {
+pub(crate) fn process_close_watchers(main_thread: &mut MainThread<'_>, window: EventTargetRef) -> bool {
+    let Some(manager) = existing_manager_of(main_thread, window) else {
         // NB: A window without a manager has no groups, and its allowed number of groups is 1.
         return false;
     };
@@ -702,7 +693,7 @@ pub unsafe extern "C" fn rust_html_process_close_watchers(window: &EventTargetCe
                     // 1. If the result of running closeWatcher's get enabled state is true, set processedACloseWatcher
                     //    to true.
                     let enabled = match dialog {
-                        Some(index) => get_enabled_state(&main_thread, HeldAction::Dialog(elements.get(index))),
+                        Some(index) => get_enabled_state(main_thread, HeldAction::Dialog(elements.get(index))),
                         None => true,
                     };
                     if enabled {
@@ -710,7 +701,7 @@ pub unsafe extern "C" fn rust_html_process_close_watchers(window: &EventTargetCe
                     }
 
                     // 2. Let shouldProceed be the result of requesting to close closeWatcher with true.
-                    let should_proceed = request_to_close(&mut main_thread, window, id, true);
+                    let should_proceed = request_to_close(main_thread, window, id, true);
 
                     // 3. If shouldProceed is false, then break.
                     if !should_proceed {

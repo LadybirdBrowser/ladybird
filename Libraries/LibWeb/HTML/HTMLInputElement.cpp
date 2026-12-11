@@ -1473,64 +1473,6 @@ void HTMLInputElement::create_range_input_shadow_tree()
     update_slider_shadow_tree_elements();
 }
 
-// NB: libweb_rust steps the value, see Rust/src/html/input_interaction.rs.
-bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
-{
-    if (type_state() != TypeAttributeState::Range)
-        return false;
-    if (modifiers & (UIEvents::Mod_Alt | UIEvents::Mod_Ctrl | UIEvents::Mod_Super))
-        return false;
-
-    switch (key) {
-    case UIEvents::KeyCode::Key_Left:
-    case UIEvents::KeyCode::Key_Down:
-        return DOM::RustFFI::rust_html_input_step_for_range_key(this, true, 1);
-    case UIEvents::KeyCode::Key_PageDown:
-        return DOM::RustFFI::rust_html_input_step_for_range_key(this, true, 10);
-    case UIEvents::KeyCode::Key_Right:
-    case UIEvents::KeyCode::Key_Up:
-        return DOM::RustFFI::rust_html_input_step_for_range_key(this, false, 1);
-    case UIEvents::KeyCode::Key_PageUp:
-        return DOM::RustFFI::rust_html_input_step_for_range_key(this, false, 10);
-    default:
-        return false;
-    }
-}
-
-bool HTMLInputElement::handle_radio_button_key(UIEvents::KeyCode key, u32 modifiers)
-{
-    if (type_state() != TypeAttributeState::RadioButton)
-        return false;
-    if (modifiers & (UIEvents::Mod_Alt | UIEvents::Mod_Ctrl | UIEvents::Mod_Super))
-        return false;
-
-    bool forward;
-    switch (key) {
-    case UIEvents::KeyCode::Key_Down:
-        forward = true;
-        break;
-    case UIEvents::KeyCode::Key_Up:
-        forward = false;
-        break;
-    case UIEvents::KeyCode::Key_Right:
-    case UIEvents::KeyCode::Key_Left:
-        forward = (key == UIEvents::KeyCode::Key_Right) == (directionality() == Directionality::Ltr);
-        break;
-    default:
-        return false;
-    }
-
-    auto* neighbor = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_radio_button_group_neighbor(this, forward));
-    if (!neighbor)
-        return false;
-    GC::Ref<HTMLInputElement> neighbor_input = as<HTMLInputElement>(*neighbor);
-    DOM::RustFFI::rust_html_run_focusing_steps(neighbor_input.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Key, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-    // NB: A focus event listener can have changed the input's type, and then the click mustn't activate it.
-    if (neighbor_input->type_state() == TypeAttributeState::RadioButton)
-        HTMLElement::fire_a_synthetic_pointer_event(EventNames::click, neighbor_input, NotTrusted::No, modifiers);
-    return true;
-}
-
 // NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs.
 void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_position)
 {

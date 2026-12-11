@@ -19,7 +19,6 @@ void web_ui_events_initialize_keyboard_event(DOM::Event*);
 u32 web_ui_events_keyboard_event_key_code(Bindings::RustInterfaceCell const*);
 void web_ui_events_keyboard_event_set_key_code(Bindings::RustInterfaceCell*, u32);
 void web_ui_events_keyboard_event_set_is_composing(Bindings::RustInterfaceCell*, bool);
-bool web_ui_events_produces_keypress(u32 code_point);
 
 // Called by Bindings/Rust/src/ui_events/keyboard_event.rs.
 Bindings::RustInterfaceCell* web_ui_events_keyboard_event_of_event(DOM::Event const*);
@@ -63,11 +62,6 @@ void set_keyboard_event_is_composing(DOM::Event& event, bool is_composing)
     auto* owner = event.rust_event_owner(Bindings::InterfaceName::KeyboardEvent);
     VERIFY(owner);
     web_ui_events_keyboard_event_set_is_composing(owner, is_composing);
-}
-
-bool produces_keypress(u32 code_point)
-{
-    return web_ui_events_produces_keypress(code_point);
 }
 
 Bindings::RustInterfaceCell* web_ui_events_keyboard_event_of_event(DOM::Event const* event)

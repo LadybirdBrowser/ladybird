@@ -121,8 +121,6 @@ public:
     Optional<double> min() const;
     Optional<double> max() const;
     Optional<double> allowed_value_step() const;
-    bool handle_range_key(UIEvents::KeyCode, u32 modifiers);
-    bool handle_radio_button_key(UIEvents::KeyCode, u32 modifiers);
     void set_slider_value_from_position(CSSPixelPoint viewport_position);
 
     // NB: libweb_rust formats the parts of a date and time for the fields of a date and time input with this, see

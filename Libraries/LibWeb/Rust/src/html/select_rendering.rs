@@ -1025,11 +1025,9 @@ fn type_ahead(main_thread: &mut MainThread<'_>, select: NodeRef, code_point: u32
     })
 }
 
-/// A key that moves through the options of a list box, see rust_html_select_handle_key().
-#[expect(dead_code, reason = "C++ constructs the variants")]
-#[repr(u8)]
+/// A key that moves through the options of a list box, see handle_key().
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListBoxKey {
+pub(crate) enum ListBoxKey {
     Down,
     Up,
     Home,
@@ -1087,27 +1085,20 @@ fn handle_list_box_key(main_thread: &mut MainThread<'_>, select: NodeRef, key: L
 /// The default action of `select` for a key that the user pressed while it is focused: moving through the options of
 /// its list box with `key`, if any, or the type-ahead search for `code_point`, if it types a character. Answers whether
 /// `select` took the key.
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_handle_key(
-    select: &NodeCell,
-    has_key: bool,
-    key: ListBoxKey,
+pub(crate) fn handle_key(
+    main_thread: &mut MainThread<'_>,
+    select: NodeRef,
+    key: Option<ListBoxKey>,
     shift: bool,
     types_a_character: bool,
     code_point: u32,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    if has_key && handle_list_box_key(&mut main_thread, select, key, shift) {
+    if let Some(key) = key
+        && handle_list_box_key(main_thread, select, key, shift)
+    {
         return true;
     }
-    types_a_character && type_ahead(&mut main_thread, select, code_point)
+    types_a_character && type_ahead(main_thread, select, code_point)
 }
 
 /// Runs the default action of a mousedown event at `target`, a node of the list box of `select`, see

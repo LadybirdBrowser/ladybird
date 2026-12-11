@@ -36,6 +36,23 @@
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 
+namespace Web::DOM::RustFFI {
+
+struct BeforeInputEventDescription;
+struct InputData;
+struct KeyEventDescription;
+struct KeyInputState;
+struct TargetRange;
+enum class EventHandlerStep : uint8_t;
+enum class EventResult : uint8_t;
+enum class InputEventsTargetEdit : uint8_t;
+enum class InputEventsTargetKind : uint8_t;
+enum class InputEventsTargetMovement : uint8_t;
+enum class InputType : uint8_t;
+enum class KeyboardActivationStep : uint8_t;
+
+}
+
 namespace Web {
 
 struct ContextMenuMisspelling;
@@ -131,6 +148,21 @@ public:
     EventResult handle_keyup(UIEvents::KeyCode, unsigned modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key = UIEvents::KeyCode::Key_Invalid);
     void cancel_keyboard_activation();
 
+    // The handling of keys runs in Rust, see Rust/src/html/key_input.rs. These are the callbacks through which it
+    // reaches the event handler of a navigable, the events and the input events targets that C++ keeps.
+    static void key_input_state(EventHandler*, DOM::RustFFI::KeyInputState*);
+    static bool fire_key_event(DOM::Node* target, DOM::RustFFI::KeyEventDescription const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
+    static bool fire_text_input_event(DOM::Node* target, DOM::RustFFI::InputData const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
+    static bool fire_beforeinput_event(DOM::Node* target, DOM::RustFFI::BeforeInputEventDescription const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
+    static bool input_events_target_edit(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetEdit, DOM::RustFFI::InputType, DOM::RustFFI::InputData const*, u32 typed_code_point, DOM::RustFFI::TargetRange*);
+    static void input_events_target_move(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetMovement, bool collapse);
+    static DOM::RustFFI::EventResult key_input_step(EventHandler*, DOM::RustFFI::EventHandlerStep, DOM::Node* document, u32 key, u32 modifiers);
+    static bool content_navigable_event_handler(DOM::Node* container, EventHandler** handler);
+    static EventHandler* hosted_focused_navigable_event_handler(EventHandler*);
+    static DOM::Node* keyboard_activation_target(EventHandler*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
+    static void fire_a_trusted_synthetic_click_event(DOM::Node* element, u32 modifiers);
+    static void show_the_picker_if_applicable(DOM::Node* input);
+
     EventResult handle_drag_and_drop_event(DragEvent::Type, CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Vector<HTML::SelectedFile> files);
     EventResult handle_pinch_event(CSSPixelPoint, PinchEvent const&, Optional<RemoteInputEventTarget>* remote_target);
     [[nodiscard]] EventResult perform_paste_action(Clipboard::PasteMode);
@@ -199,10 +231,9 @@ private:
     GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
     int page_scroll_distance_for_key_input() const;
 
-    EventResult fire_keyboard_event(Utf16FlyString const& event_name, HTML::LocalNavigable&, UIEvents::KeyCode, unsigned modifiers, u32 code_point, bool repeat, Optional<u32> key_code = {}, UIEvents::KeyCode physical_key = UIEvents::KeyCode::Key_Invalid);
-    EventResult handle_keyboard_activation(Utf16FlyString const& event_name, UIEvents::KeyCode, u32 modifiers, DOM::Node& target, bool cancelled, bool repeat);
-    [[nodiscard]] EventResult fire_text_input_event(HTML::LocalNavigable&, Utf16String const& data);
-    [[nodiscard]] EventResult input_event(Utf16FlyString const& event_name, Utf16FlyString const& input_type, HTML::LocalNavigable&, Variant<u32, Utf16String> code_point_or_string, GC::Ptr<DOM::StaticRange> deletion_range = nullptr);
+    void fill_key_input_state(DOM::RustFFI::KeyInputState&) const;
+    [[nodiscard]] EventResult dispatch_beforeinput_event(DOM::RustFFI::InputType, Utf16String const* data);
+    EventResult scroll_for_key(DOM::Document&, UIEvents::KeyCode, u32 modifiers);
 
     [[nodiscard]] EventResult perform_copy_action();
     [[nodiscard]] EventResult perform_cut_action();

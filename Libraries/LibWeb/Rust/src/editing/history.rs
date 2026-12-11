@@ -1954,18 +1954,24 @@ pub unsafe extern "C" fn rust_editing_perform_history_action(document: &NodeCell
     // SAFETY: Guaranteed by the caller.
     unsafe {
         with_node(document, |main_thread, document| {
-            let Some(history) = history_of(&document) else {
-                return;
-            };
-            let Some(editing_host) = history.next_step_editing_host(action) else {
-                return;
-            };
-            if !hooks::dispatch_history_input_event(main_thread, editing_host, action, true) {
-                return;
-            }
-            history.apply(main_thread, document, action);
+            perform_history_action(main_thread, document, action);
         });
     }
+}
+
+/// Undoes or redoes the next step of the editing history of `document`, as the user does, firing the beforeinput event
+/// that lets the page cancel it. Runs script.
+pub(crate) fn perform_history_action(main_thread: &mut MainThread<'_>, document: NodeRef, action: HistoryAction) {
+    let Some(history) = history_of(&document) else {
+        return;
+    };
+    let Some(editing_host) = history.next_step_editing_host(action) else {
+        return;
+    };
+    if !hooks::dispatch_history_input_event(main_thread, editing_host, action, true) {
+        return;
+    }
+    history.apply(main_thread, document, action);
 }
 
 /// Forgets the undo and redo steps of `editing_host`, e.g. when a script sets the value of a text control.

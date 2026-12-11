@@ -1,0 +1,1920 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The handling of the keys the user presses, as the event handler of a navigable runs it: the key events it fires, the
+//! elements that Space and Enter activate, the beforeinput, textInput and input events of typing and deleting, and the
+//! default actions of the keys, from moving the caret of a text control to closing a dialog.
+//!
+//! The event handler of the navigable, Page/EventHandler.cpp, calls in once for each key, and the steps call back
+//! through the hooks of `KeyInputHooks` for what C++ keeps: the events, which it creates and dispatches, the input
+//! events targets of a document, scrolling, and the page's client. Each hook that dispatches an event answers with what
+//! the event handler sees after it, the `KeyInputState`, which the steps check where the event's listeners may have
+//! changed it.
+
+use core::ffi::c_void;
+
+use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
+
+use crate::dom::editability::{editing_host, is_editable_or_editing_host};
+use crate::dom::element_core::{INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE};
+use crate::dom::fullscreen::fullscreen_element;
+use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep};
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
+use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
+use crate::editing::deletion::backspace_start;
+use crate::editing::history::{HistoryAction, perform_history_action};
+use crate::editing::writing_suggestions;
+use crate::html::close_watcher::process_close_watchers;
+use crate::html::date_time_fields::{self, DateTimeFieldKey};
+use crate::html::directionality::directionality;
+use crate::html::focus::{
+    FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, SequentialFocusDirection,
+    keyboard_activation_target, navigate_focus_sequentially, radio_button_group_neighbor, run_focusing_steps,
+};
+use crate::html::input_interaction::{step_for_range_key, step_for_user_interaction};
+use crate::html::input_state::{self, INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR, INPUT_FACT_HAS_DATE_PICKER};
+use crate::html::select_rendering::{self, ListBoxKey};
+use crate::html::text_control::text_control_core;
+use crate::html::title::body_element;
+use crate::selection::caret_navigation::{
+    SelectionAlteration, SelectionDirection, SelectionGranularity, grapheme_boundary,
+};
+use crate::selection::core::get_selection;
+use crate::selection::modifier::modify;
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The UIEvents::KeyModifier flags of a key.
+const MOD_ALT: u32 = 1 << 0;
+const MOD_CTRL: u32 = 1 << 1;
+const MOD_SHIFT: u32 = 1 << 2;
+const MOD_SUPER: u32 = 1 << 3;
+const MOD_KEYPAD: u32 = 1 << 4;
+
+/// The modifier of the platform's shortcuts, UIEvents::Mod_PlatformCtrl.
+#[cfg(target_os = "macos")]
+const MOD_PLATFORM_CTRL: u32 = MOD_SUPER;
+#[cfg(not(target_os = "macos"))]
+const MOD_PLATFORM_CTRL: u32 = MOD_CTRL;
+
+/// The modifier with which the arrow keys and the delete keys move or delete by a word, UIEvents::Mod_PlatformWordJump.
+#[cfg(target_os = "macos")]
+const MOD_PLATFORM_WORD_JUMP: u32 = MOD_ALT;
+#[cfg(not(target_os = "macos"))]
+const MOD_PLATFORM_WORD_JUMP: u32 = MOD_CTRL;
+
+/// https://w3c.github.io/uievents/#determine-keydown-keyup-keyCode
+/// If an Input Method Editor is processing key input and the event is keydown, return 229.
+const INPUT_METHOD_KEY_CODE: u32 = 229;
+
+const FIRST_SUPPLEMENTARY_PLANE_CODE_POINT: u32 = 0x10000;
+
+/// The EventHandler of a navigable, which C++ keeps alive for as long as it handles an input event, as its navigable
+/// does, or null. The steps only hand it back to the hooks.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EventHandlerRef(*mut c_void);
+
+impl EventHandlerRef {
+    fn non_null(self) -> Option<Self> {
+        (!self.0.is_null()).then_some(self)
+    }
+}
+
+/// What handling an input event answers to the UI process, as Web::EventResult does, in its order.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EventResult {
+    Accepted,
+    Handled,
+    Dropped,
+    Cancelled,
+    NothingToScroll,
+}
+
+/// Returns `result` from the function it is used in if it is Cancelled, as the C++ FIRE() macro does.
+macro_rules! fire {
+    ($expression:expr) => {
+        if let result @ EventResult::Cancelled = $expression {
+            return result;
+        }
+    };
+}
+
+/// The name of a key event that the steps fire.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeyEventName {
+    Keydown,
+    Keypress,
+    Keyup,
+}
+
+/// The inputType of an input event, which C++ turns into its UIEvents::InputTypes string.
+/// https://w3c.github.io/input-events/#interface-InputEvent-Attributes
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputType {
+    InsertText,
+    InsertLineBreak,
+    InsertParagraph,
+    InsertFromPaste,
+    InsertReplacementText,
+    DeleteContentBackward,
+    DeleteContentForward,
+    DeleteWordBackward,
+    DeleteWordForward,
+    DeleteHardLineForward,
+    DeleteByCut,
+}
+
+/// What kind of InputEventsTarget receives the edits of a document.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputEventsTargetKind {
+    /// The EditingHostManager of the document, which edits its active editing host.
+    EditingHost,
+    /// A focused input or textarea element, which edits its own value.
+    TextControl,
+}
+
+/// What the event handler sees, as C++ fills it in for the steps: once as a key comes in, and again after each event
+/// that a hook dispatches, whose listeners may change any of it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KeyInputState {
+    /// The active document of the event handler's navigable.
+    active_document: NullableNodeRef,
+    /// The focused area of that document.
+    focused_area: NullableNodeRef,
+    /// The focused navigable of the page, which the steps only compare.
+    focused_navigable: usize,
+    /// Whether the active document is fully active.
+    fully_active: bool,
+}
+
+/// The InputEventsTarget of a document, which the steps hold across events and compare to the one the document has
+/// after them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct InputEventsTarget {
+    kind: InputEventsTargetKind,
+    node: NodeRef,
+}
+
+impl KeyInputState {
+    fn active_document(&self) -> Option<NodeRef> {
+        self.active_document.into()
+    }
+
+    fn focused_area(&self) -> Option<NodeRef> {
+        self.focused_area.into()
+    }
+
+    /// The InputEventsTarget of the active document, as Document::active_input_events_target() gives it for no node.
+    fn input_events_target(&self, main_thread: &MainThread<'_>) -> Option<InputEventsTarget> {
+        let document = self.active_document()?;
+        let focused_area = self.focused_area()?;
+        let is_form_text_element = is_text_control(focused_area);
+
+        // NB: A focused text control edits its own value, even when it is also editable or an editing host (for example
+        //     <input contenteditable> or an <input> inside a contenteditable element). So we check for it first. Inputs
+        //     without a text editing cursor (such as checkboxes) leave editing to the editing host.
+        let is_text_entry_control = is_form_text_element
+            && (!focused_area.class_id().is_a(NodeClassId::HTMLInputElement)
+                || input_state::facts(input_state::type_state(focused_area)) & INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR
+                    != 0);
+        let text_control = InputEventsTarget {
+            kind: InputEventsTargetKind::TextControl,
+            node: focused_area,
+        };
+        if is_text_entry_control {
+            return Some(text_control);
+        }
+
+        if is_editable_or_editing_host(main_thread, focused_area) {
+            return Some(InputEventsTarget {
+                kind: InputEventsTargetKind::EditingHost,
+                node: document,
+            });
+        }
+        is_form_text_element.then_some(text_control)
+    }
+
+    /// Whether `document` is still the active document, and it is fully active.
+    fn is_active_and_fully_active(&self, document: NodeRef) -> bool {
+        self.active_document() == Some(document) && self.fully_active
+    }
+}
+
+/// A key event that a hook fires at a node.
+#[repr(C)]
+pub struct KeyEventDescription {
+    name: KeyEventName,
+    repeat: bool,
+    /// Whether the event gets `key_code` as its keyCode, which an input method's keydown has.
+    has_key_code: bool,
+    key: u32,
+    modifiers: u32,
+    code_point: u32,
+    key_code: u32,
+    physical_key: u32,
+}
+
+/// The data of an input event, a textInput event or an edit: the string whose raw word is `string`, if that is not
+/// zero, or else the code point, where `has_code_point`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct InputData {
+    /// The raw word of a string, which the steps keep alive across the hook, or zero.
+    string: usize,
+    code_point: u32,
+    has_code_point: bool,
+}
+
+impl InputData {
+    fn code_point(code_point: u32) -> Self {
+        Self {
+            string: 0,
+            code_point,
+            has_code_point: true,
+        }
+    }
+
+    fn string(string: &ak::Utf16String) -> Self {
+        Self {
+            string: string.raw_identity(),
+            code_point: 0,
+            has_code_point: false,
+        }
+    }
+
+    fn none() -> Self {
+        Self {
+            string: 0,
+            code_point: 0,
+            has_code_point: false,
+        }
+    }
+}
+
+/// The range of a StaticRange, which a hook creates for an input event's target ranges.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TargetRange {
+    start_container: NullableNodeRef,
+    start_offset: u32,
+    end_container: NullableNodeRef,
+    end_offset: u32,
+}
+
+impl TargetRange {
+    fn none() -> Self {
+        Self {
+            start_container: None.into(),
+            start_offset: 0,
+            end_container: None.into(),
+            end_offset: 0,
+        }
+    }
+
+    fn new(start: (NodeRef, u32), end: (NodeRef, u32)) -> Self {
+        Self {
+            start_container: Some(start.0).into(),
+            start_offset: start.1,
+            end_container: Some(end.0).into(),
+            end_offset: end.1,
+        }
+    }
+}
+
+/// A beforeinput event that a hook fires at a node.
+#[repr(C)]
+pub struct BeforeInputEventDescription {
+    input_type: InputType,
+    /// The event's data, of which a control code point gives none.
+    data: InputData,
+    /// The event's target range, if it has one.
+    target_range: TargetRange,
+}
+
+/// An edit that the InputEventsTarget of a document makes.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputEventsTargetEdit {
+    /// Inserts the data, and then runs Editing::replace_word_after_typing() for the typed code point if it is not zero.
+    Insert,
+    /// Runs handle_return_key(), and answers whether it handled the key.
+    ReturnKey,
+    /// Runs handle_delete().
+    Delete,
+    /// Runs Editing::replace_word_after_typing() for the typed code point.
+    ReplaceWordAfterTyping,
+    /// Answers whether the target has a deletion target range for the input type, and gives it.
+    DeletionTargetRange,
+    /// Gives the target's mouse selection scope as the start of the range, if it has one.
+    MouseSelectionScope,
+}
+
+/// A movement of the selection of the InputEventsTarget of a document, as one of its move_cursor_* methods makes it.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InputEventsTargetMovement {
+    Start,
+    End,
+    StartOfCurrentLine,
+    EndOfCurrentLine,
+    StartOfParagraph,
+    EndOfParagraph,
+    LeftEndOfLine,
+    RightEndOfLine,
+    StartOfDocument,
+    EndOfDocument,
+    PreviousPage,
+    NextPage,
+    NextCharacter,
+    PreviousCharacter,
+    NextWord,
+    PreviousWord,
+    NextLine,
+    PreviousLine,
+}
+
+/// A step of the event handler's own, which C++ takes. A step that answers a question answers Handled for yes and
+/// Accepted for no.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EventHandlerStep {
+    /// Shows the context menu for the focused area of the document, as the Menu key does.
+    ShowKeyboardContextMenu,
+    /// Asks the page's client to fully exit fullscreen.
+    RequestFullyExitFullscreen,
+    /// Answers whether a middle button scroll is in progress.
+    IsMiddleButtonScrolling,
+    /// Stops the middle button scroll in progress.
+    StopMiddleButtonScroll,
+    /// Scrolls for the key with the modifiers, as its default action does where nothing else takes it, in the
+    /// document, and answers Handled where the key scrolls, or Accepted.
+    ScrollForKey,
+    /// Selects everything in the navigable, and answers Handled.
+    SelectAll,
+    /// Runs the copy action, as the user does, and answers as it does.
+    Copy,
+    /// Runs the cut action, as the user does, and answers as it does.
+    Cut,
+    /// Runs the paste action for all MIME types, as the user does, and answers as it does.
+    Paste,
+    /// Runs the paste action for plain text only, as the user does, and answers as it does.
+    PastePlainText,
+    /// Answers whether the document indicates a text fragment, and stops indicating it where it does.
+    DismissTextFragmentIndication,
+}
+
+/// What the hook of the keyboard activation target of an event handler does.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeyboardActivationStep {
+    /// Gives the target.
+    Get,
+    /// Sets the target to the element, which is being activated.
+    Set,
+    /// Gives the target, and unsets it, which stops it from being activated.
+    Take,
+}
+
+/// A command of the platform's text editing key bindings, as Web::TextEditingCommand, which this type is laid out as.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TextEditingCommand {
+    command_type: TextEditingCommandType,
+    extend_selection: bool,
+}
+
+/// The type of a TextEditingCommand, as Web::TextEditingCommand::Type, which this type is laid out as.
+#[expect(dead_code, reason = "C++ constructs the variants")]
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TextEditingCommandType {
+    MoveBackward,
+    MoveForward,
+    MoveWordBackward,
+    MoveWordForward,
+    MoveUp,
+    MoveDown,
+    MoveToBeginningOfParagraph,
+    MoveToEndOfParagraph,
+    MoveToBeginningOfLine,
+    MoveToEndOfLine,
+    MoveToLeftEndOfLine,
+    MoveToRightEndOfLine,
+    PageUp,
+    PageDown,
+    DeleteBackward,
+    DeleteForward,
+    DeleteWordBackward,
+    DeleteWordForward,
+    DeleteToEndOfParagraph,
+}
+
+/// A key that the user pressed, as the event handler hands it over.
+#[repr(C)]
+pub struct KeyDown {
+    key: u32,
+    modifiers: u32,
+    code_point: u32,
+    physical_key: u32,
+    repeat: bool,
+    should_insert_text: bool,
+    async_scroll_performed_default_action: bool,
+    native_editing_binding_resolved: bool,
+}
+
+fn is_key(key: u32, code: KeyCode) -> bool {
+    key == code as u32
+}
+
+fn editing_follows_caret(document: NodeRef) -> bool {
+    document
+        .document_core()
+        .has_style_flag(DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
+}
+
+fn is_input(node: Option<NodeRef>) -> Option<NodeRef> {
+    node.filter(|node| node.class_id().is_a(NodeClassId::HTMLInputElement))
+}
+
+fn is_text_control(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::HTMLInputElement) || node.class_id().is_a(NodeClassId::HTMLTextAreaElement)
+}
+
+fn has_date_picker(input: NodeRef) -> bool {
+    input_state::facts(input_state::type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0
+}
+
+/// https://github.com/w3c/uievents/issues/183#issuecomment-448091687
+fn is_enter_key_or_interoperable_enter_key_combo(key: u32, modifiers: u32) -> bool {
+    if !is_key(key, KeyCode::Key_Return) {
+        return false;
+    }
+    if modifiers & !MOD_KEYPAD == 0 {
+        return true;
+    }
+    if modifiers & (MOD_SHIFT | MOD_CTRL) != 0 {
+        return true;
+    }
+    false
+}
+
+fn should_ignore_keydown_event(code_point: u32, modifiers: u32, should_insert_text: bool) -> bool {
+    if code_point == 0 || code_point == 27 {
+        return true;
+    }
+
+    if modifiers & MOD_SUPER != 0 {
+        return true;
+    }
+
+    if modifiers & MOD_CTRL != 0 && modifiers & MOD_ALT == 0 {
+        return true;
+    }
+
+    if modifiers & MOD_ALT != 0 && !should_insert_text {
+        return true;
+    }
+
+    false
+}
+
+fn is_unicode_surrogate(code_point: u32) -> bool {
+    (0xd800..=0xdfff).contains(&code_point)
+}
+
+/// Whether the code point is in the "Other, Control" ("Cc") General Category, which never changes.
+fn is_unicode_control(code_point: u32) -> bool {
+    code_point <= 0x1f || (0x7f..=0x9f).contains(&code_point)
+}
+
+/// Whether a key event with the code point produces a keypress event.
+pub fn produces_keypress(code_point: u32) -> bool {
+    code_point < FIRST_SUPPLEMENTARY_PLANE_CODE_POINT
+        && !is_unicode_surrogate(code_point)
+        && !is_unicode_control(code_point)
+}
+
+fn input_type_for_delete_key(key: u32) -> Option<InputType> {
+    if is_key(key, KeyCode::Key_Backspace) {
+        return Some(InputType::DeleteContentBackward);
+    }
+    if is_key(key, KeyCode::Key_Delete) {
+        return Some(InputType::DeleteContentForward);
+    }
+    None
+}
+
+/// Whether the selection collapses, rather than extends, for a key with the modifiers.
+fn collapse_unless_shift(modifiers: u32) -> bool {
+    modifiers & MOD_SHIFT == 0
+}
+
+fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef) -> KeyInputState {
+    let mut state = KeyInputState {
+        active_document: None.into(),
+        focused_area: None.into(),
+        focused_navigable: 0,
+        fully_active: false,
+    };
+    hooks::key_input_state(main_thread, handler, &mut state);
+    state
+}
+
+fn event_handler_step(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    step: EventHandlerStep,
+    document: Option<NodeRef>,
+    key: u32,
+    modifiers: u32,
+) -> EventResult {
+    hooks::event_handler_step(main_thread, handler, step, document, key, modifiers)
+}
+
+/// Takes a step of the event handler that answers a question, which it does with Handled for yes.
+fn event_handler_answers(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, step: EventHandlerStep) -> bool {
+    hooks::event_handler_step(main_thread, handler, step, None, 0, 0) == EventResult::Handled
+}
+
+impl InputEventsTarget {
+    /// Makes an edit with `input_type` and `data`, which runs script.
+    fn edit(
+        self,
+        main_thread: &mut MainThread<'_>,
+        edit: InputEventsTargetEdit,
+        input_type: InputType,
+        data: InputData,
+        typed_code_point: u32,
+    ) -> bool {
+        let mut range = TargetRange::none();
+        hooks::input_events_target_edit(
+            main_thread,
+            self.node,
+            self.kind,
+            edit,
+            input_type,
+            data,
+            typed_code_point,
+            &mut range,
+        )
+    }
+
+    fn insert(self, main_thread: &mut MainThread<'_>, input_type: InputType, data: InputData, typed_code_point: u32) {
+        self.edit(
+            main_thread,
+            InputEventsTargetEdit::Insert,
+            input_type,
+            data,
+            typed_code_point,
+        );
+    }
+
+    fn delete(self, main_thread: &mut MainThread<'_>, input_type: InputType) {
+        self.edit(
+            main_thread,
+            InputEventsTargetEdit::Delete,
+            input_type,
+            InputData::none(),
+            0,
+        );
+    }
+
+    fn deletion_target_range(self, main_thread: &mut MainThread<'_>, input_type: InputType) -> Option<TargetRange> {
+        let mut range = TargetRange::none();
+        hooks::input_events_target_edit(
+            main_thread,
+            self.node,
+            self.kind,
+            InputEventsTargetEdit::DeletionTargetRange,
+            input_type,
+            InputData::none(),
+            0,
+            &mut range,
+        )
+        .then_some(range)
+    }
+
+    fn mouse_selection_scope(self, main_thread: &mut MainThread<'_>) -> Option<NodeRef> {
+        let mut range = TargetRange::none();
+        hooks::input_events_target_edit(
+            main_thread,
+            self.node,
+            self.kind,
+            InputEventsTargetEdit::MouseSelectionScope,
+            InputType::InsertText,
+            InputData::none(),
+            0,
+            &mut range,
+        );
+        range.start_container.into()
+    }
+
+    fn move_cursor(self, main_thread: &mut MainThread<'_>, movement: InputEventsTargetMovement, collapse: bool) {
+        hooks::input_events_target_move(main_thread, self.node, self.kind, movement, collapse);
+    }
+
+    fn is_text_control(self) -> bool {
+        self.kind == InputEventsTargetKind::TextControl
+    }
+}
+
+/// The steps of an EventHandler, for one key or command at a time.
+struct KeyInput<'a, 'b> {
+    main_thread: &'a mut MainThread<'b>,
+    handler: EventHandlerRef,
+    /// What the event handler saw after the last hook that answered it.
+    state: KeyInputState,
+}
+
+impl KeyInput<'_, '_> {
+    fn refresh_state(&mut self) {
+        self.state = key_input_state(self.main_thread, self.handler);
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#activation-behavior
+    // When the user triggers an element with a defined activation behavior in a manner other than clicking it,
+    // the default action of the interaction event must be to fire a click event at the element.
+    fn handle_keyboard_activation(
+        &mut self,
+        handler: EventHandlerRef,
+        event: &KeyEventDescription,
+        target: NodeRef,
+        cancelled: bool,
+    ) -> EventResult {
+        let key = event.key;
+        let name = event.name;
+        let not_cancelled = if cancelled {
+            EventResult::Cancelled
+        } else {
+            EventResult::Accepted
+        };
+        if !is_key(key, KeyCode::Key_Return) && !is_key(key, KeyCode::Key_Space) {
+            return not_cancelled;
+        }
+
+        if is_key(key, KeyCode::Key_Return) && name == KeyEventName::Keyup {
+            return not_cancelled;
+        }
+
+        let activation_target = |main_thread: &mut MainThread<'_>, step| {
+            hooks::keyboard_activation_target(main_thread, handler, step, None)
+        };
+
+        if is_key(key, KeyCode::Key_Space) && name == KeyEventName::Keypress {
+            if cancelled {
+                return EventResult::Cancelled;
+            }
+            // NB: An activation keypress must not also insert text into an input button or checkbox.
+            return if activation_target(self.main_thread, KeyboardActivationStep::Get).is_some() {
+                EventResult::Handled
+            } else {
+                EventResult::Accepted
+            };
+        }
+
+        // NB: The target's document is fully active and the active document of the navigable of `handler`.
+        let target_document = target.document();
+        let target_document_is_active =
+            |input: &mut Self| key_input_state_of(input, handler).is_active_and_fully_active(target_document);
+
+        if is_key(key, KeyCode::Key_Space) && name == KeyEventName::Keyup {
+            let activation_target = activation_target(self.main_thread, KeyboardActivationStep::Take);
+            if !cancelled
+                && target_document_is_active(self)
+                && let Some(activation_target) = activation_target
+                && Some(activation_target) == keyboard_activation_target(self.main_thread, target, true)
+            {
+                hooks::fire_a_trusted_synthetic_click_event(self.main_thread, activation_target, event.modifiers);
+                self.refresh_state();
+                return EventResult::Handled;
+            }
+            return not_cancelled;
+        }
+
+        if is_key(key, KeyCode::Key_Space) && name == KeyEventName::Keydown && !event.repeat {
+            activation_target(self.main_thread, KeyboardActivationStep::Take);
+        }
+
+        if cancelled {
+            return EventResult::Cancelled;
+        }
+
+        if !target_document_is_active(self) {
+            return EventResult::Dropped;
+        }
+
+        let main_thread = &mut *self.main_thread;
+
+        let Some(activation_target) = keyboard_activation_target(main_thread, target, is_key(key, KeyCode::Key_Space))
+            .filter(|node| node.is_element())
+        else {
+            return EventResult::Accepted;
+        };
+
+        // INTEROP: Buttons, checkboxes, radios, and summaries activate on Space release. Remember the press so that a
+        //          canceled keydown or a focus change cannot cause a click on release, and key repeat only clicks once.
+        if is_key(key, KeyCode::Key_Space) && name == KeyEventName::Keydown {
+            hooks::keyboard_activation_target(
+                main_thread,
+                handler,
+                KeyboardActivationStep::Set,
+                Some(activation_target),
+            );
+        }
+
+        // INTEROP: Like Blink and WebKit, hyperlinks activate on Enter keydown. Other controls activate on keypress,
+        //          allowing either keydown or keypress to cancel their click.
+        if is_key(key, KeyCode::Key_Return) {
+            let activation_event_name = if crate::html::hyperlink::creates_a_hyperlink(main_thread, activation_target) {
+                KeyEventName::Keydown
+            } else {
+                KeyEventName::Keypress
+            };
+            if name != activation_event_name {
+                return EventResult::Accepted;
+            }
+            hooks::fire_a_trusted_synthetic_click_event(main_thread, activation_target, event.modifiers);
+            self.refresh_state();
+            return EventResult::Handled;
+        }
+
+        EventResult::Accepted
+    }
+
+    /// The local navigable that a focused navigable container shows, as Ok of its event handler, or Err where the
+    /// container has a content navigable that another process hosts. None where it has none, or `node` is no container.
+    fn content_navigable_of(&mut self, node: NodeRef) -> Option<Result<EventHandlerRef, ()>> {
+        if !node.class_id().is_a(NodeClassId::NavigableContainer) {
+            return None;
+        }
+        let mut handler = EventHandlerRef(core::ptr::null_mut());
+        if !hooks::content_navigable_event_handler(self.main_thread, node, &mut handler) {
+            return None;
+        }
+        Some(handler.non_null().ok_or(()))
+    }
+
+    fn fire_keyboard_event(&mut self, handler: EventHandlerRef, event: &KeyEventDescription) -> EventResult {
+        let state = key_input_state_of(self, handler);
+        let Some(document) = state.active_document() else {
+            return EventResult::Dropped;
+        };
+        if !state.fully_active {
+            return EventResult::Dropped;
+        }
+
+        let target = match state.focused_area() {
+            Some(focused_area) => {
+                match self.content_navigable_of(focused_area) {
+                    // FIXME: Route keyboard input to a navigable hosted by another process.
+                    Some(Err(())) => return EventResult::Dropped,
+                    Some(Ok(content_handler)) => return self.fire_keyboard_event(content_handler, event),
+                    None => focused_area,
+                }
+            }
+            None => body_or_root(document),
+        };
+
+        let not_cancelled = hooks::fire_key_event(self.main_thread, target, event, self.handler, &mut self.state);
+        self.handle_keyboard_activation(handler, event, target, !not_cancelled)
+    }
+
+    // https://w3c.github.io/uievents/#event-type-textInput
+    // AD-HOC: The legacy textInput event is deprecated, but all major browsers still fire it between beforeinput and the
+    //         actual text insertion, and cancelling it prevents the insertion. React sources its onBeforeInput synthetic
+    //         event from textInput whenever the TextEvent interface is exposed, so controlled editors depend on it.
+    fn fire_text_input_event(&mut self, handler: EventHandlerRef, data: InputData) -> EventResult {
+        let state = key_input_state_of(self, handler);
+        if state.active_document().is_none() || !state.fully_active {
+            return EventResult::Dropped;
+        }
+
+        if let Some(focused_area) = state.focused_area() {
+            match self.content_navigable_of(focused_area) {
+                // FIXME: Route text input to a navigable hosted by another process.
+                Some(Err(())) => return EventResult::Dropped,
+                Some(Ok(content_handler)) => return self.fire_text_input_event(content_handler, data),
+                None => {}
+            }
+
+            return if hooks::fire_text_input_event(self.main_thread, focused_area, data, self.handler, &mut self.state)
+            {
+                EventResult::Accepted
+            } else {
+                EventResult::Cancelled
+            };
+        }
+
+        EventResult::Accepted
+    }
+
+    fn collapsed_delete_target_range(&mut self, start: (NodeRef, u32), input_type: InputType) -> Option<TargetRange> {
+        let main_thread = &mut *self.main_thread;
+        let (text_node, offset) = start;
+        if !is_editable_or_editing_host(main_thread, text_node) {
+            return None;
+        }
+
+        if !text_node.class_id().is_a(NodeClassId::Text) {
+            return None;
+        }
+
+        let offset_in_units = offset as usize;
+        if input_type == InputType::DeleteContentBackward && offset > 0 {
+            let start_offset =
+                grapheme_boundary(main_thread, text_node, offset_in_units, false).unwrap_or(offset_in_units - 1);
+            let start_offset = backspace_start(main_thread, text_node, start_offset, offset_in_units);
+            return Some(TargetRange::new((text_node, start_offset as u32), (text_node, offset)));
+        }
+
+        if input_type == InputType::DeleteContentForward && offset_in_units < text_node.read(main_thread).length() {
+            let end_offset =
+                grapheme_boundary(main_thread, text_node, offset_in_units, true).unwrap_or(offset_in_units + 1);
+            return Some(TargetRange::new((text_node, offset), (text_node, end_offset as u32)));
+        }
+
+        None
+    }
+
+    fn target_range_for_input_event(&mut self, document: NodeRef, input_type: InputType) -> TargetRange {
+        let Some(selection) = get_selection(document) else {
+            return TargetRange::none();
+        };
+        let Some((start, end)) = selection.points(self.main_thread) else {
+            return TargetRange::none();
+        };
+        if selection.is_collapsed_steps(self.main_thread) {
+            if let Some(delete_target_range) = self.collapsed_delete_target_range(start, input_type) {
+                return delete_target_range;
+            }
+
+            if input_type != InputType::InsertText {
+                return TargetRange::none();
+            }
+        }
+
+        TargetRange::new(start, end)
+    }
+
+    fn fire_beforeinput_event(
+        &mut self,
+        handler: EventHandlerRef,
+        input_type: InputType,
+        data: InputData,
+        deletion_range: Option<TargetRange>,
+    ) -> EventResult {
+        let state = key_input_state_of(self, handler);
+        let Some(document) = state.active_document() else {
+            return EventResult::Dropped;
+        };
+        if !state.fully_active {
+            return EventResult::Dropped;
+        }
+
+        let mut target_range = self.target_range_for_input_event(document, input_type);
+        if let Some(deletion_range) = deletion_range {
+            target_range = TargetRange::none();
+            if !state.focused_area().is_some_and(is_text_control) {
+                target_range = deletion_range;
+            }
+        }
+
+        let data = if data.has_code_point && is_unicode_control(data.code_point) {
+            InputData::none()
+        } else {
+            data
+        };
+
+        let target = match state.focused_area() {
+            Some(focused_area) => match self.content_navigable_of(focused_area) {
+                // FIXME: Route input to a navigable hosted by another process.
+                Some(Err(())) => return EventResult::Dropped,
+                Some(Ok(content_handler)) => {
+                    return self.fire_beforeinput_event(content_handler, input_type, data, None);
+                }
+                None => focused_area,
+            },
+            None => body_or_root(document),
+        };
+
+        let event = BeforeInputEventDescription {
+            input_type,
+            data,
+            target_range,
+        };
+        if hooks::fire_beforeinput_event(self.main_thread, target, &event, self.handler, &mut self.state) {
+            EventResult::Accepted
+        } else {
+            EventResult::Cancelled
+        }
+    }
+
+    fn handle_text_editing_command(&mut self, command: TextEditingCommand) -> EventResult {
+        let Some(document) = self.state.active_document() else {
+            return EventResult::Dropped;
+        };
+        if !self.state.fully_active {
+            return EventResult::Dropped;
+        }
+        let Some(target) = self.state.input_events_target(self.main_thread) else {
+            return EventResult::Accepted;
+        };
+        let Some(scope) = target
+            .mouse_selection_scope(self.main_thread)
+            .filter(|scope| scope.is_connected())
+        else {
+            return EventResult::Handled;
+        };
+        let collapse = !command.extend_selection;
+        use InputEventsTargetMovement as Movement;
+        use TextEditingCommandType as Type;
+        let movement = match command.command_type {
+            Type::MoveBackward => Some(Movement::PreviousCharacter),
+            Type::MoveForward => Some(Movement::NextCharacter),
+            Type::MoveWordBackward => Some(Movement::PreviousWord),
+            Type::MoveWordForward => Some(Movement::NextWord),
+            Type::MoveUp => Some(Movement::PreviousLine),
+            Type::MoveDown => Some(Movement::NextLine),
+            Type::MoveToBeginningOfParagraph => Some(Movement::StartOfParagraph),
+            Type::MoveToEndOfParagraph => Some(Movement::EndOfParagraph),
+            Type::MoveToBeginningOfLine => Some(Movement::StartOfCurrentLine),
+            Type::MoveToEndOfLine => Some(Movement::EndOfCurrentLine),
+            Type::MoveToLeftEndOfLine => Some(Movement::LeftEndOfLine),
+            Type::MoveToRightEndOfLine => Some(Movement::RightEndOfLine),
+            Type::PageUp => Some(Movement::PreviousPage),
+            Type::PageDown => Some(Movement::NextPage),
+            Type::DeleteBackward
+            | Type::DeleteForward
+            | Type::DeleteWordBackward
+            | Type::DeleteWordForward
+            | Type::DeleteToEndOfParagraph => None,
+        };
+        if let Some(movement) = movement {
+            target.move_cursor(self.main_thread, movement, collapse);
+            return EventResult::Handled;
+        }
+
+        let mut input_type = match command.command_type {
+            Type::DeleteForward => InputType::DeleteContentForward,
+            Type::DeleteWordBackward => InputType::DeleteWordBackward,
+            Type::DeleteWordForward => InputType::DeleteWordForward,
+            Type::DeleteToEndOfParagraph => InputType::DeleteHardLineForward,
+            _ => InputType::DeleteContentBackward,
+        };
+        let Some(range) = target.deletion_target_range(self.main_thread, input_type) else {
+            return EventResult::Handled;
+        };
+        let selected = match self
+            .state
+            .focused_area()
+            .filter(|focused_area| is_text_control(*focused_area))
+        {
+            Some(control) => {
+                let core = text_control_core(&control);
+                core.selection_start() != core.selection_end()
+            }
+            None => get_selection(document).is_some_and(|selection| !selection.is_collapsed_steps(self.main_thread)),
+        };
+        if selected {
+            input_type = if matches!(command.command_type, Type::DeleteBackward | Type::DeleteWordBackward) {
+                InputType::DeleteContentBackward
+            } else {
+                InputType::DeleteContentForward
+            };
+        }
+        let result = self.fire_beforeinput_event(self.handler, input_type, InputData::code_point(0), Some(range));
+        if result != EventResult::Accepted {
+            return result;
+        }
+        if !self.state.is_active_and_fully_active(document)
+            || self.state.input_events_target(self.main_thread) != Some(target)
+            || !scope.is_connected()
+            || target.mouse_selection_scope(self.main_thread) != Some(scope)
+        {
+            return EventResult::Handled;
+        }
+        if target.deletion_target_range(self.main_thread, input_type).is_none() {
+            return EventResult::Handled;
+        }
+        target.delete(self.main_thread, input_type);
+        EventResult::Handled
+    }
+
+    fn handle_delete_key(&mut self, target: InputEventsTarget, input: &KeyDown) -> Option<EventResult> {
+        let key = input.key;
+        // Backspace and Delete with the platform's word modifier delete a word.
+        if input.modifiers & MOD_PLATFORM_WORD_JUMP != 0
+            && (is_key(key, KeyCode::Key_Backspace) || is_key(key, KeyCode::Key_Delete))
+        {
+            let command_type = if is_key(key, KeyCode::Key_Backspace) {
+                TextEditingCommandType::DeleteWordBackward
+            } else {
+                TextEditingCommandType::DeleteWordForward
+            };
+            return Some(self.handle_text_editing_command(TextEditingCommand {
+                command_type,
+                extend_selection: false,
+            }));
+        }
+
+        let input_type = input_type_for_delete_key(key)?;
+
+        let beforeinput_result =
+            self.fire_beforeinput_event(self.handler, input_type, InputData::code_point(input.code_point), None);
+        if beforeinput_result == EventResult::Cancelled {
+            return Some(beforeinput_result);
+        }
+
+        target.delete(self.main_thread, input_type);
+        Some(EventResult::Handled)
+    }
+
+    fn key_event(&self, name: KeyEventName, input: &KeyDown, key_code: Option<u32>) -> KeyEventDescription {
+        KeyEventDescription {
+            name,
+            repeat: input.repeat,
+            has_key_code: key_code.is_some(),
+            key: input.key,
+            modifiers: input.modifiers,
+            code_point: input.code_point,
+            key_code: key_code.unwrap_or(0),
+            physical_key: input.physical_key,
+        }
+    }
+
+    fn handle_keydown(&mut self, input: &KeyDown, editing_commands: &[TextEditingCommand]) -> EventResult {
+        let key = input.key;
+        let mut modifiers = input.modifiers;
+        let code_point = input.code_point;
+        let Some(document) = self.state.active_document() else {
+            return EventResult::Dropped;
+        };
+
+        // A plain Tab types in a writing suggestion that's showing, rather than moving focus. The suggestion takes the key
+        // ahead of the page, as an input method does — so the page sees the keydown but can't cancel it.
+        if is_key(key, KeyCode::Key_Tab)
+            && modifiers & (MOD_ALT | MOD_CTRL | MOD_SHIFT | MOD_SUPER) == 0
+            && editing_follows_caret(document)
+            && writing_suggestions::can_accept(self.main_thread, document)
+        {
+            let Some(target) = self.state.input_events_target(self.main_thread) else {
+                return EventResult::Handled;
+            };
+
+            // https://w3c.github.io/uievents/#determine-keydown-keyup-keyCode
+            // If an Input Method Editor is processing key input and the event is keydown, return 229.
+            let event = self.key_event(KeyEventName::Keydown, input, Some(INPUT_METHOD_KEY_CODE));
+            self.fire_keyboard_event(self.handler, &event);
+            if !self.state.is_active_and_fully_active(document)
+                || self.state.input_events_target(self.main_thread) != Some(target)
+            {
+                return EventResult::Handled;
+            }
+
+            // A keydown listener that moved the caret or changed the text leaves nothing to accept.
+            let Some(suggestion) = writing_suggestions::accept_suggestion(self.main_thread, document) else {
+                return EventResult::Handled;
+            };
+
+            fire!(self.fire_beforeinput_event(
+                self.handler,
+                InputType::InsertText,
+                InputData::string(&suggestion),
+                None
+            ));
+            fire!(self.fire_text_input_event(self.handler, InputData::string(&suggestion)));
+            if !self.state.is_active_and_fully_active(document)
+                || self.state.input_events_target(self.main_thread) != Some(target)
+            {
+                return EventResult::Handled;
+            }
+            target.insert(
+                self.main_thread,
+                InputType::InsertText,
+                InputData::string(&suggestion),
+                0,
+            );
+            return EventResult::Handled;
+        }
+
+        // https://html.spec.whatwg.org/multipage/interaction.html#close-requests
+        // NB: Stopping autoscroll and dismissing a writing suggestion take Escape ahead of fullscreen, below.
+        if is_key(key, KeyCode::Key_Escape)
+            && !event_handler_answers(
+                self.main_thread,
+                self.handler,
+                EventHandlerStep::IsMiddleButtonScrolling,
+            )
+        {
+            let suggestion_is_showing = editing_follows_caret(document) && writing_suggestions::is_showing(document);
+
+            // AD-HOC: The spec checks only the document that the close request targets. But while an ancestor document's
+            //         element is fullscreen (one containing this document's iframe, e.g.), this document has no fullscreen
+            //         element of its own. So check the topmost ancestor document in this process instead — otherwise a
+            //         page that cancels Escape in a focused iframe keeps the user in fullscreen.
+            let mut topmost_document = document;
+            while let Some(container_document) = container_document(self.main_thread, topmost_document) {
+                topmost_document = container_document;
+            }
+
+            // 1. If document's fullscreen element is not null, then:
+            if !suggestion_is_showing && fullscreen_element(topmost_document).is_some() {
+                // 1. Fully exit fullscreen given document's node navigable's top-level traversable's active document.
+                // NB: That document runs the steps in the process holding the top-level traversable, which the chrome
+                //     hands the request to.
+                event_handler_step(
+                    self.main_thread,
+                    self.handler,
+                    EventHandlerStep::RequestFullyExitFullscreen,
+                    None,
+                    0,
+                    0,
+                );
+                // 2. Return.
+                // NOTE: This does not fire any relevant event, such as keydown; it only causes fullscreenchange to be
+                //       eventually fired.
+                return EventResult::Handled;
+            }
+        }
+
+        let native_command_document = input.native_editing_binding_resolved.then_some(document);
+        let document_before_keydown = document;
+        let focused_area_before_keydown = self.state.focused_area();
+        let focused_navigable_before_keydown = self.state.focused_navigable;
+        let event = self.key_event(KeyEventName::Keydown, input, None);
+        let mut dispatch_result = self.fire_keyboard_event(self.handler, &event);
+        if dispatch_result != EventResult::Accepted {
+            // A page that handles Tab or Escape itself gets the key, and the writing suggestion is dropped.
+            if (is_key(key, KeyCode::Key_Tab) || is_key(key, KeyCode::Key_Escape))
+                && let Some(document) = self.state.active_document()
+                && editing_follows_caret(document)
+            {
+                writing_suggestions::dismiss_suggestion(self.main_thread, document);
+            }
+            return dispatch_result;
+        }
+
+        // INTEROP: When keydown moves focus to another navigable, the key fires no keypress and has no default action.
+        if self.state.focused_navigable != focused_navigable_before_keydown {
+            return EventResult::Handled;
+        }
+
+        if is_key(key, KeyCode::Key_Menu) {
+            if !input.repeat && self.state.is_active_and_fully_active(document_before_keydown) {
+                event_handler_step(
+                    self.main_thread,
+                    self.handler,
+                    EventHandlerStep::ShowKeyboardContextMenu,
+                    Some(document_before_keydown),
+                    0,
+                    modifiers,
+                );
+            }
+            return EventResult::Handled;
+        }
+
+        // INTEROP: Space opens the picker of a date or time input on keydown, so it fires no keypress.
+        // NB: The C++ code this replaces read the focused area of the active document without checking for one.
+        if is_key(key, KeyCode::Key_Space)
+            && modifiers & (MOD_CTRL | MOD_ALT | MOD_SUPER) == 0
+            && let Some(input_element) = is_input(self.state.focused_area())
+            && has_date_picker(input_element)
+            && input_state::is_mutable(
+                self.main_thread,
+                input_element,
+                input_state::facts(input_state::type_state(input_element)),
+            )
+        {
+            hooks::show_the_picker_if_applicable(self.main_thread, input_element);
+            return EventResult::Handled;
+        }
+
+        // https://w3c.github.io/uievents/#event-type-keypress
+        // If supported by a user agent, this event MUST be dispatched when a key is pressed down, if and only if that key
+        // normally produces a character value.
+        // AD-HOC: The spec's character values cover only letters, numbers, punctuation and symbols. We fire keypress for
+        //         any key that produces a non-control character in the BMP, matching other engines.
+        // AD-HOC: For web compat and for interop with other engines, we make an exception here for the Enter key. See:
+        //         https://github.com/w3c/uievents/issues/183#issuecomment-448091687 and
+        //         https://github.com/w3c/uievents/issues/266#issuecomment-1887917756
+        if (produces_keypress(code_point)
+            && !should_ignore_keydown_event(code_point, modifiers, input.should_insert_text))
+            || is_enter_key_or_interoperable_enter_key_combo(key, modifiers)
+        {
+            let event = self.key_event(KeyEventName::Keypress, input, None);
+            dispatch_result = self.fire_keyboard_event(self.handler, &event);
+            if dispatch_result != EventResult::Accepted {
+                return dispatch_result;
+            }
+        }
+
+        if let Some(native_command_document) = native_command_document {
+            for command in editing_commands {
+                if !self.state.is_active_and_fully_active(native_command_document) {
+                    return EventResult::Dropped;
+                }
+                let Some(handler) =
+                    hooks::hosted_focused_navigable_event_handler(self.main_thread, self.handler).non_null()
+                else {
+                    return EventResult::Dropped;
+                };
+                let state = key_input_state(self.main_thread, handler);
+                let mut command_input = KeyInput {
+                    main_thread: &mut *self.main_thread,
+                    handler,
+                    state,
+                };
+                let result = command_input.handle_text_editing_command(*command);
+                if result != EventResult::Handled && result != EventResult::Accepted {
+                    return result;
+                }
+                self.refresh_state();
+            }
+            return EventResult::Handled;
+        }
+
+        // The compositor already performed this key's default action. Do not scroll twice, or insert text if focus has
+        // since moved into an editor. DOM keydown/keypress dispatch above is still required.
+        if input.async_scroll_performed_default_action {
+            return EventResult::Handled;
+        }
+
+        // NB: The C++ code this replaces took the active document here without checking for one.
+        let Some(document) = self.state.active_document() else {
+            return EventResult::Dropped;
+        };
+        let focused_area = self.state.focused_area();
+
+        if let Some(select) = focused_area.filter(|node| node.class_id().is_a(NodeClassId::HTMLSelectElement)) {
+            // NB: The default action of a key for the select element runs in Rust/src/html/select_rendering.rs. Only
+            //     these keys, without a modifier key but Shift, move through the options of a list box.
+            let list_box_modifiers = modifiers & !MOD_KEYPAD;
+            let mut list_box_key = None;
+            if list_box_modifiers == 0 || list_box_modifiers == MOD_SHIFT {
+                list_box_key = match key {
+                    _ if is_key(key, KeyCode::Key_Down) => Some(ListBoxKey::Down),
+                    _ if is_key(key, KeyCode::Key_Up) => Some(ListBoxKey::Up),
+                    _ if is_key(key, KeyCode::Key_Home) => Some(ListBoxKey::Home),
+                    _ if is_key(key, KeyCode::Key_End) => Some(ListBoxKey::End),
+                    _ => None,
+                };
+            }
+            let types_a_character = code_point >= u32::from(b' ')
+                && !(0x7f..=0x9f).contains(&code_point)
+                && !is_unicode_surrogate(code_point)
+                && !should_ignore_keydown_event(code_point, modifiers, input.should_insert_text);
+            if (list_box_key.is_some() || types_a_character)
+                && select_rendering::handle_key(
+                    self.main_thread,
+                    select,
+                    list_box_key,
+                    list_box_modifiers == MOD_SHIFT,
+                    types_a_character,
+                    code_point,
+                )
+            {
+                return EventResult::Handled;
+            }
+        }
+
+        // NB: A focused date or time input edits its fields with the keyboard.
+        if let Some(input_element) = is_input(focused_area).filter(|input| has_date_picker(*input)) {
+            let field_key = match key {
+                _ if is_key(key, KeyCode::Key_Tab) => DateTimeFieldKey::Tab,
+                _ if is_key(key, KeyCode::Key_Left) => DateTimeFieldKey::Left,
+                _ if is_key(key, KeyCode::Key_Right) => DateTimeFieldKey::Right,
+                _ if is_key(key, KeyCode::Key_Home) => DateTimeFieldKey::Home,
+                _ if is_key(key, KeyCode::Key_End) => DateTimeFieldKey::End,
+                _ if is_key(key, KeyCode::Key_Up) => DateTimeFieldKey::Up,
+                _ if is_key(key, KeyCode::Key_Down) => DateTimeFieldKey::Down,
+                _ if is_key(key, KeyCode::Key_Backspace) => DateTimeFieldKey::Backspace,
+                _ if is_key(key, KeyCode::Key_Delete) => DateTimeFieldKey::Delete,
+                _ => DateTimeFieldKey::Other,
+            };
+            let has_command_modifier = modifiers & (MOD_CTRL | MOD_ALT | MOD_SUPER) != 0;
+            if date_time_fields::handle_key(
+                self.main_thread,
+                input_element,
+                field_key,
+                has_command_modifier,
+                modifiers & MOD_SHIFT != 0,
+                code_point,
+            ) {
+                return EventResult::Handled;
+            }
+        }
+
+        // AD-HOC: Like in other engines, the arrow and page keys step the value of a range input.
+        if let Some(input_element) = is_input(focused_area)
+            && Some(input_element) == focused_area_before_keydown
+            && self.handle_range_key(input_element, key, modifiers & !MOD_KEYPAD)
+        {
+            return EventResult::Handled;
+        }
+
+        // AD-HOC: The spec leaves keyboard navigation within a radio button group to platform conventions. The arrow keys
+        //         move the focus within the group, and check the radio button they move it to.
+        if let Some(input_element) = is_input(focused_area)
+            && Some(input_element) == focused_area_before_keydown
+            && self.handle_radio_button_key(input_element, key, modifiers & !MOD_KEYPAD)
+        {
+            return EventResult::Handled;
+        }
+
+        if modifiers & MOD_CTRL == 0 && is_key(key, KeyCode::Key_Tab) {
+            if !self.state.fully_active {
+                return EventResult::Dropped;
+            }
+            let direction = if modifiers & MOD_SHIFT != 0 {
+                SequentialFocusDirection::Backward
+            } else {
+                SequentialFocusDirection::Forward
+            };
+            return if navigate_focus_sequentially(self.main_thread, document, direction) {
+                EventResult::Handled
+            } else {
+                EventResult::Dropped
+            };
+        }
+
+        // https://html.spec.whatwg.org/multipage/interaction.html#close-requests
+        // FIXME: Close requests should queue a global task on the user interaction task source, given `document`'s relevant global object.
+        if is_key(key, KeyCode::Key_Escape) {
+            // NB: Exit autoscroll if active before handling other close requests.
+            if event_handler_answers(
+                self.main_thread,
+                self.handler,
+                EventHandlerStep::IsMiddleButtonScrolling,
+            ) {
+                event_handler_step(
+                    self.main_thread,
+                    self.handler,
+                    EventHandlerStep::StopMiddleButtonScroll,
+                    None,
+                    0,
+                    0,
+                );
+                return EventResult::Handled;
+            }
+
+            // AD-HOC: The spec treats any Escape keydown that the page doesn't cancel as a close request. But while a
+            //         writing suggestion shows, Escape only dismisses it, as it does in native text fields — so dismissing
+            //         a suggestion in a modal dialog doesn't also close the dialog.
+            if editing_follows_caret(document) && writing_suggestions::is_showing(document) {
+                writing_suggestions::dismiss_suggestion(self.main_thread, document);
+                return EventResult::Handled;
+            }
+
+            // 7. Let closedSomething be the result of processing close watchers on document's relevant global object.
+            // NB: A fully active document has a Window.
+            let closed_something = document
+                .window()
+                .is_some_and(|window| process_close_watchers(self.main_thread, window));
+
+            // 8. If closedSomething is true, then return.
+            if closed_something {
+                return EventResult::Handled;
+            }
+
+            // 9. Alternative processing: Otherwise, there was nothing watching for a close request. The user agent may
+            //    instead interpret this interaction as some other action, instead of interpreting it as a close request.
+            // https://wicg.github.io/scroll-to-text-fragment/#indicating-the-text-match
+            // The UA should provide to the user some method of dismissing the match, such that the
+            // matched text no longer appears visually indicated.
+            if event_handler_step(
+                self.main_thread,
+                self.handler,
+                EventHandlerStep::DismissTextFragmentIndication,
+                Some(document),
+                0,
+                0,
+            ) == EventResult::Handled
+            {
+                return EventResult::Handled;
+            }
+
+            // NB: Processing the close watchers runs script.
+            self.refresh_state();
+        }
+
+        // https://w3c.github.io/clipboard-apis/#clipboard-actions
+        // AD-HOC: These editing action shortcut keys are not specified anywhere, but the combinations are universal.
+        if modifiers & MOD_PLATFORM_CTRL != 0 && modifiers & (MOD_SHIFT | MOD_ALT) == 0 {
+            let step = match key {
+                _ if is_key(key, KeyCode::Key_A) => Some(EventHandlerStep::SelectAll),
+                _ if is_key(key, KeyCode::Key_C) => Some(EventHandlerStep::Copy),
+                _ if is_key(key, KeyCode::Key_X) => Some(EventHandlerStep::Cut),
+                _ if is_key(key, KeyCode::Key_V) => Some(EventHandlerStep::Paste),
+                _ => None,
+            };
+            if let Some(step) = step {
+                return event_handler_step(self.main_thread, self.handler, step, None, 0, 0);
+            }
+            if is_key(key, KeyCode::Key_Z) {
+                perform_history_action(self.main_thread, document, HistoryAction::Undo);
+                return EventResult::Handled;
+            }
+            // INTEROP: Chromium redoes on Ctrl+Y on Windows and Linux; on macOS Cmd+Y is not a redo shortcut.
+            if !cfg!(target_os = "macos") && is_key(key, KeyCode::Key_Y) {
+                perform_history_action(self.main_thread, document, HistoryAction::Redo);
+                return EventResult::Handled;
+            }
+        }
+        if modifiers & MOD_PLATFORM_CTRL != 0 && modifiers & MOD_SHIFT != 0 && is_key(key, KeyCode::Key_V) {
+            // INTEROP: On macOS the system-wide Paste and Match Style shortcut also holds Option. Gecko accepts it with and
+            //          without Option, and Blink accepts it with Option.
+            if cfg!(target_os = "macos") || modifiers & MOD_ALT == 0 {
+                return event_handler_step(
+                    self.main_thread,
+                    self.handler,
+                    EventHandlerStep::PastePlainText,
+                    None,
+                    0,
+                    0,
+                );
+            }
+        }
+        if modifiers & MOD_PLATFORM_CTRL != 0
+            && modifiers & MOD_SHIFT != 0
+            && modifiers & MOD_ALT == 0
+            && is_key(key, KeyCode::Key_Z)
+        {
+            perform_history_action(self.main_thread, document, HistoryAction::Redo);
+            return EventResult::Handled;
+        }
+
+        if let Some(target) = self.state.input_events_target(self.main_thread) {
+            return self.handle_key_for_input_events_target(target, document, input, &mut modifiers);
+        }
+
+        if let Some(selection) = get_selection(document)
+            && !selection.is_collapsed_steps(self.main_thread)
+            && modifiers & MOD_SHIFT != 0
+        {
+            let granularity = if modifiers & MOD_PLATFORM_WORD_JUMP != 0 {
+                SelectionGranularity::Word
+            } else {
+                SelectionGranularity::Character
+            };
+            let direction = if is_key(key, KeyCode::Key_Right) {
+                Some(SelectionDirection::Forward)
+            } else if is_key(key, KeyCode::Key_Left) {
+                Some(SelectionDirection::Backward)
+            } else {
+                None
+            };
+            if let Some(direction) = direction {
+                modify(
+                    self.main_thread,
+                    document,
+                    SelectionAlteration::Extend,
+                    direction,
+                    granularity,
+                );
+                return EventResult::Handled;
+            }
+        }
+
+        self.scroll_for_key(document, key, modifiers)
+    }
+
+    /// The default action of a key for the InputEventsTarget of the document, and where it has none, scrolling.
+    fn handle_key_for_input_events_target(
+        &mut self,
+        target: InputEventsTarget,
+        document: NodeRef,
+        input: &KeyDown,
+        modifiers: &mut u32,
+    ) -> EventResult {
+        let mut key = input.key;
+        let code_point = input.code_point;
+        if let Some(delete_result) = self.handle_delete_key(target, input) {
+            return delete_result;
+        }
+
+        let focused_area = self.state.focused_area();
+        use InputEventsTargetMovement as Movement;
+
+        if cfg!(target_os = "macos") && *modifiers & MOD_SUPER != 0 {
+            if is_key(key, KeyCode::Key_Left) {
+                key = KeyCode::Key_Home as u32;
+                *modifiers &= !MOD_SUPER;
+            }
+            if is_key(key, KeyCode::Key_Right) {
+                key = KeyCode::Key_End as u32;
+                *modifiers &= !MOD_SUPER;
+            }
+            if is_key(key, KeyCode::Key_Up) || is_key(key, KeyCode::Key_Down) {
+                // On macOS, Command+Up/Down is the editing-host equivalent of document Home/End. Preserve Shift so
+                // the same command extends the selection instead of collapsing it.
+                let movement = if is_key(key, KeyCode::Key_Up) {
+                    Movement::StartOfDocument
+                } else {
+                    Movement::EndOfDocument
+                };
+                target.move_cursor(self.main_thread, movement, collapse_unless_shift(*modifiers));
+                return EventResult::Handled;
+            }
+        }
+        let modifiers = *modifiers;
+
+        if is_key(key, KeyCode::Key_Left) || is_key(key, KeyCode::Key_Right) {
+            let movement = match (modifiers & MOD_PLATFORM_WORD_JUMP == 0, is_key(key, KeyCode::Key_Left)) {
+                (true, true) => Movement::PreviousCharacter,
+                (true, false) => Movement::NextCharacter,
+                (false, true) => Movement::PreviousWord,
+                (false, false) => Movement::NextWord,
+            };
+            target.move_cursor(self.main_thread, movement, collapse_unless_shift(modifiers));
+            return EventResult::Handled;
+        }
+
+        // AD-HOC: Like in other engines, the up and down arrow keys step the value of a number input.
+        if (is_key(key, KeyCode::Key_Up) || is_key(key, KeyCode::Key_Down))
+            && modifiers & !MOD_KEYPAD == 0
+            && let Some(input_element) = is_input(focused_area)
+            && input_state::type_state(input_element) == INPUT_TYPE_STATE_NUMBER
+        {
+            step_for_user_interaction(self.main_thread, input_element, is_key(key, KeyCode::Key_Down), true);
+            return EventResult::Handled;
+        }
+
+        if is_key(key, KeyCode::Key_Up) || is_key(key, KeyCode::Key_Down) {
+            let movement = if is_key(key, KeyCode::Key_Up) {
+                Movement::PreviousLine
+            } else {
+                Movement::NextLine
+            };
+            target.move_cursor(self.main_thread, movement, collapse_unless_shift(modifiers));
+            return EventResult::Handled;
+        }
+
+        if is_key(key, KeyCode::Key_PageUp) || is_key(key, KeyCode::Key_PageDown) {
+            // Shift+Page Up/Down extends the selection by a page. A plain Page Up/Down moves the cursor by a page too in
+            // multi-line text, except on macOS, where it only scrolls, as it does in the platform's own text views. In a
+            // single-line input, it scrolls the page as if the input weren't focused.
+            let collapse = if modifiers & MOD_SHIFT != 0 {
+                Some(false)
+            } else if !cfg!(target_os = "macos") && modifiers & !MOD_KEYPAD == 0 && is_input(focused_area).is_none() {
+                Some(true)
+            } else {
+                None
+            };
+            if let Some(collapse) = collapse {
+                let movement = if is_key(key, KeyCode::Key_PageUp) {
+                    Movement::PreviousPage
+                } else {
+                    Movement::NextPage
+                };
+                target.move_cursor(self.main_thread, movement, collapse);
+                return EventResult::Handled;
+            }
+        }
+
+        if is_key(key, KeyCode::Key_Home) || is_key(key, KeyCode::Key_End) {
+            let is_home = is_key(key, KeyCode::Key_Home);
+            let collapse = collapse_unless_shift(modifiers);
+            let modifiers_without_shift_or_keypad = modifiers & !(MOD_SHIFT | MOD_KEYPAD);
+            let movement = if modifiers_without_shift_or_keypad == 0
+                && focused_area.is_some_and(|node| node.class_id().is_a(NodeClassId::HTMLTextAreaElement))
+            {
+                // NB: The focused textarea moves its own cursor, whichever target edits.
+                if let Some(textarea) = focused_area {
+                    let movement = if is_home {
+                        Movement::StartOfCurrentLine
+                    } else {
+                        Movement::EndOfCurrentLine
+                    };
+                    hooks::input_events_target_move(
+                        self.main_thread,
+                        textarea,
+                        InputEventsTargetKind::TextControl,
+                        movement,
+                        collapse,
+                    );
+                }
+                return EventResult::Handled;
+            } else if modifiers_without_shift_or_keypad == MOD_CTRL {
+                if is_home {
+                    Movement::StartOfDocument
+                } else {
+                    Movement::EndOfDocument
+                }
+            } else if is_home {
+                Movement::Start
+            } else {
+                Movement::End
+            };
+            target.move_cursor(self.main_thread, movement, collapse);
+            return EventResult::Handled;
+        }
+
+        // Ignore Mod_Keypad when determining behavior - it only indicates key location (numpad vs standard).
+        let significant_modifiers = modifiers & !MOD_KEYPAD;
+        if is_key(key, KeyCode::Key_Return) && (significant_modifiers == 0 || significant_modifiers == MOD_SHIFT) {
+            let mut input_type = if significant_modifiers == MOD_SHIFT {
+                InputType::InsertLineBreak
+            } else {
+                InputType::InsertParagraph
+            };
+
+            // Form controls always use insertLineBreak rather than insertParagraph.
+            if target.is_text_control() {
+                input_type = InputType::InsertLineBreak;
+            }
+            // If the editing host is contenteditable="plaintext-only", we force a line break.
+            // NB: We check the selection's editing host rather than focused_area because with nested
+            //     contenteditable elements, the focused element may differ from where the selection is.
+            else if let Some(selection) = get_selection(document)
+                && let Some(((start_container, _), _)) = selection.points(self.main_thread)
+                && let Some(editing_host) = editing_host(self.main_thread, start_container)
+                && editing_host
+                    .html_element_prefix()
+                    .is_some_and(|prefix| prefix.content_editable_state() == CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY)
+            {
+                input_type = InputType::InsertLineBreak;
+            }
+
+            fire!(self.fire_beforeinput_event(self.handler, input_type, InputData::code_point(code_point), None));
+            fire!(self.fire_text_input_event(self.handler, InputData::code_point(u32::from(b'\n'))));
+            if !target.edit(
+                self.main_thread,
+                InputEventsTargetEdit::ReturnKey,
+                input_type,
+                InputData::none(),
+                0,
+            ) {
+                target.insert(
+                    self.main_thread,
+                    input_type,
+                    InputData::code_point(code_point),
+                    u32::from(b'\n'),
+                );
+            } else {
+                target.edit(
+                    self.main_thread,
+                    InputEventsTargetEdit::ReplaceWordAfterTyping,
+                    input_type,
+                    InputData::none(),
+                    u32::from(b'\n'),
+                );
+            }
+
+            return EventResult::Handled;
+        }
+
+        // FIXME: Text editing shortcut keys (copy/paste etc.) should be handled here.
+        if !should_ignore_keydown_event(code_point, modifiers, input.should_insert_text) {
+            fire!(self.fire_beforeinput_event(
+                self.handler,
+                InputType::InsertText,
+                InputData::code_point(code_point),
+                None
+            ));
+            fire!(self.fire_text_input_event(self.handler, InputData::code_point(code_point)));
+            target.insert(
+                self.main_thread,
+                InputType::InsertText,
+                InputData::code_point(code_point),
+                code_point,
+            );
+            return EventResult::Handled;
+        }
+
+        self.scroll_for_key(document, key, modifiers)
+    }
+
+    fn scroll_for_key(&mut self, document: NodeRef, key: u32, modifiers: u32) -> EventResult {
+        event_handler_step(
+            self.main_thread,
+            self.handler,
+            EventHandlerStep::ScrollForKey,
+            Some(document),
+            key,
+            modifiers,
+        )
+    }
+
+    fn handle_range_key(&mut self, input: NodeRef, key: u32, modifiers: u32) -> bool {
+        if input_state::type_state(input) != INPUT_TYPE_STATE_RANGE {
+            return false;
+        }
+        if modifiers & (MOD_ALT | MOD_CTRL | MOD_SUPER) != 0 {
+            return false;
+        }
+
+        let (is_down, n) = match key {
+            _ if is_key(key, KeyCode::Key_Left) || is_key(key, KeyCode::Key_Down) => (true, 1),
+            _ if is_key(key, KeyCode::Key_PageDown) => (true, 10),
+            _ if is_key(key, KeyCode::Key_Right) || is_key(key, KeyCode::Key_Up) => (false, 1),
+            _ if is_key(key, KeyCode::Key_PageUp) => (false, 10),
+            _ => return false,
+        };
+        step_for_range_key(self.main_thread, input, is_down, n)
+    }
+
+    fn handle_radio_button_key(&mut self, input: NodeRef, key: u32, modifiers: u32) -> bool {
+        if input_state::type_state(input) != INPUT_TYPE_STATE_RADIO_BUTTON {
+            return false;
+        }
+        if modifiers & (MOD_ALT | MOD_CTRL | MOD_SUPER) != 0 {
+            return false;
+        }
+
+        let forward = match key {
+            _ if is_key(key, KeyCode::Key_Down) => true,
+            _ if is_key(key, KeyCode::Key_Up) => false,
+            _ if is_key(key, KeyCode::Key_Right) || is_key(key, KeyCode::Key_Left) => {
+                is_key(key, KeyCode::Key_Right) == (directionality(self.main_thread, input) == DIRECTIONALITY_LTR)
+            }
+            _ => return false,
+        };
+
+        let Some(neighbor) = radio_button_group_neighbor(self.main_thread, input, forward) else {
+            return false;
+        };
+        run_focusing_steps(
+            self.main_thread,
+            Some(neighbor),
+            None,
+            FocusTrigger::Key,
+            ScrollIntoViewOnFocus::Yes,
+            RequestedFocusVisibility::Unspecified,
+        );
+        // NB: A focus event listener can have changed the input's type, and then the click mustn't activate it.
+        if input_state::type_state(neighbor) == INPUT_TYPE_STATE_RADIO_BUTTON {
+            hooks::fire_a_trusted_synthetic_click_event(self.main_thread, neighbor, modifiers);
+        }
+        true
+    }
+}
+
+/// The state of `handler`: the one the steps have where it is theirs, and a fresh one for the handler of another
+/// navigable.
+fn key_input_state_of(input: &mut KeyInput<'_, '_>, handler: EventHandlerRef) -> KeyInputState {
+    if handler == input.handler {
+        return input.state;
+    }
+    key_input_state(input.main_thread, handler)
+}
+
+/// The body of `document`, or else its root.
+fn body_or_root(document: NodeRef) -> NodeRef {
+    body_element(document).unwrap_or(document)
+}
+
+/// The container document of `document`: the node document of the container of its node navigable, if that is in this
+/// process. https://html.spec.whatwg.org/multipage/document-sequences.html#doc-container-document
+fn container_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NodeRef> {
+    let (_, container) = hooks::focus_step(main_thread, document, FocusStep::ParentNavigableContainer);
+    container.map(NodeRef::document)
+}
+
+/// Handles a key that the user pressed in the navigable of `handler`, whose state is `state`, for C++. The editing
+/// commands are those that the platform's key bindings resolved the key to, if `native_editing_binding_resolved`.
+///
+/// # Safety
+///
+/// The handler must be live, the state must name live nodes, the commands must be `command_count` live commands, and
+/// the call must be made on the main thread. Runs script.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_handle_keydown(
+    handler: EventHandlerRef,
+    state: &KeyInputState,
+    input: &KeyDown,
+    editing_commands: *const TextEditingCommand,
+    command_count: usize,
+) -> EventResult {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let editing_commands = unsafe { ak::slice_from_raw_parts(editing_commands, command_count) };
+    let mut key_input = KeyInput {
+        main_thread: &mut main_thread,
+        handler,
+        state: *state,
+    };
+    key_input.handle_keydown(input, editing_commands)
+}
+
+/// Fires keyup for a key that the user released in the navigable of `handler`, for C++.
+///
+/// # Safety
+///
+/// The handler must be live, and the call must be made on the main thread. Runs script.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_handle_keyup(
+    handler: EventHandlerRef,
+    state: &KeyInputState,
+    key: u32,
+    modifiers: u32,
+    code_point: u32,
+    physical_key: u32,
+) -> EventResult {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let mut key_input = KeyInput {
+        main_thread: &mut main_thread,
+        handler,
+        state: *state,
+    };
+    let event = KeyEventDescription {
+        name: KeyEventName::Keyup,
+        repeat: false,
+        has_key_code: false,
+        key,
+        modifiers,
+        code_point,
+        key_code: 0,
+        physical_key,
+    };
+    key_input.fire_keyboard_event(handler, &event)
+}
+
+/// Runs a command of the platform's text editing key bindings in the navigable of `handler`, for C++.
+///
+/// # Safety
+///
+/// The handler must be live, and the call must be made on the main thread. Runs script.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_handle_text_editing_command(
+    handler: EventHandlerRef,
+    state: &KeyInputState,
+    command: &TextEditingCommand,
+) -> EventResult {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let mut key_input = KeyInput {
+        main_thread: &mut main_thread,
+        handler,
+        state: *state,
+    };
+    key_input.handle_text_editing_command(*command)
+}
+
+/// Fires beforeinput for the input type and data in the navigable of `handler`, for C++, which then edits.
+///
+/// # Safety
+///
+/// The handler must be live, the data must name a live string or none, and the call must be made on the main thread.
+/// Runs script.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_fire_beforeinput_event(
+    handler: EventHandlerRef,
+    state: &KeyInputState,
+    input_type: InputType,
+    data: &InputData,
+) -> EventResult {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let mut key_input = KeyInput {
+        main_thread: &mut main_thread,
+        handler,
+        state: *state,
+    };
+    key_input.fire_beforeinput_event(handler, input_type, *data, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keypress_is_produced_by_characters_of_the_basic_multilingual_plane() {
+        assert!(produces_keypress(u32::from(b'a')));
+        assert!(produces_keypress(0xe9));
+        assert!(!produces_keypress(0x1b));
+        assert!(!produces_keypress(0x85));
+        assert!(!produces_keypress(0xd800));
+        assert!(!produces_keypress(0x1f600));
+    }
+
+    #[test]
+    fn enter_with_shift_or_ctrl_is_an_enter_key_combo() {
+        let enter = KeyCode::Key_Return as u32;
+        assert!(is_enter_key_or_interoperable_enter_key_combo(enter, 0));
+        assert!(is_enter_key_or_interoperable_enter_key_combo(enter, MOD_KEYPAD));
+        assert!(is_enter_key_or_interoperable_enter_key_combo(enter, MOD_SHIFT));
+        assert!(is_enter_key_or_interoperable_enter_key_combo(enter, MOD_CTRL));
+        assert!(!is_enter_key_or_interoperable_enter_key_combo(enter, MOD_ALT));
+        assert!(!is_enter_key_or_interoperable_enter_key_combo(
+            KeyCode::Key_Space as u32,
+            0
+        ));
+    }
+}
+
+const _: () = assert!(size_of::<EventResult>() == 1);
+const _: () = assert!(size_of::<TextEditingCommand>() == 2);

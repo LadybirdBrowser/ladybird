@@ -26,6 +26,7 @@
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/EditingHostManager.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/Range.h>
@@ -1961,44 +1962,6 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
     clear_hover.disarm();
 }
 
-// https://github.com/w3c/uievents/issues/183#issuecomment-448091687
-static constexpr bool is_enter_key_or_interoperable_enter_key_combo(UIEvents::KeyCode key, u32 modifiers)
-{
-    if (key != UIEvents::KeyCode::Key_Return)
-        return false;
-    if (!(modifiers & ~UIEvents::Mod_Keypad))
-        return true;
-    if (modifiers & (UIEvents::KeyModifier::Mod_Shift | UIEvents::KeyModifier::Mod_Ctrl))
-        return true;
-    return false;
-}
-
-static bool should_ignore_keydown_event(u32 code_point, u32 modifiers, bool should_insert_text)
-{
-    if (code_point == 0 || code_point == 27)
-        return true;
-
-    if (modifiers & UIEvents::KeyModifier::Mod_Super)
-        return true;
-
-    if ((modifiers & UIEvents::KeyModifier::Mod_Ctrl) && !(modifiers & UIEvents::KeyModifier::Mod_Alt))
-        return true;
-
-    if ((modifiers & UIEvents::KeyModifier::Mod_Alt) && !should_insert_text)
-        return true;
-
-    return false;
-}
-
-static Optional<Utf16FlyString> input_type_for_delete_key(UIEvents::KeyCode key)
-{
-    if (key == UIEvents::KeyCode::Key_Backspace)
-        return UIEvents::InputTypes::deleteContentBackward;
-    if (key == UIEvents::KeyCode::Key_Delete)
-        return UIEvents::InputTypes::deleteContentForward;
-    return {};
-}
-
 GC::Ptr<DOM::Node> EventHandler::scroll_target_for_key_input() const
 {
     auto document = m_navigable->active_document();
@@ -2095,115 +2058,37 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
     return snapshot;
 }
 
-EventResult EventHandler::handle_text_editing_command(TextEditingCommand const& command)
+void EventHandler::fill_key_input_state(DOM::RustFFI::KeyInputState& state) const
 {
     auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return EventResult::Dropped;
-    auto* target = document->active_input_events_target();
-    if (!target)
-        return EventResult::Accepted;
-    auto scope = target->mouse_selection_scope();
-    if (!scope || !scope->is_connected())
-        return EventResult::Handled;
-    auto collapse = command.extend_selection ? InputEventsTarget::CollapseSelection::No : InputEventsTarget::CollapseSelection::Yes;
-    using Type = TextEditingCommand::Type;
-    switch (command.type) {
-    case Type::MoveBackward:
-        target->decrement_cursor_position_offset(collapse);
-        break;
-    case Type::MoveForward:
-        target->increment_cursor_position_offset(collapse);
-        break;
-    case Type::MoveWordBackward:
-        target->decrement_cursor_position_to_previous_word(collapse);
-        break;
-    case Type::MoveWordForward:
-        target->increment_cursor_position_to_next_word(collapse);
-        break;
-    case Type::MoveUp:
-        target->decrement_cursor_position_to_previous_line(collapse);
-        break;
-    case Type::MoveDown:
-        target->increment_cursor_position_to_next_line(collapse);
-        break;
-    case Type::MoveToBeginningOfParagraph:
-        target->move_cursor_to_start_of_paragraph(collapse);
-        break;
-    case Type::MoveToEndOfParagraph:
-        target->move_cursor_to_end_of_paragraph(collapse);
-        break;
-    case Type::MoveToBeginningOfLine:
-        target->move_cursor_to_start_of_current_line(collapse);
-        break;
-    case Type::MoveToEndOfLine:
-        target->move_cursor_to_end_of_current_line(collapse);
-        break;
-    case Type::MoveToLeftEndOfLine:
-        target->move_cursor_to_physical_line_boundary(true, collapse);
-        break;
-    case Type::MoveToRightEndOfLine:
-        target->move_cursor_to_physical_line_boundary(false, collapse);
-        break;
-    case Type::PageUp:
-        target->move_cursor_to_previous_page(collapse);
-        break;
-    case Type::PageDown:
-        target->move_cursor_to_next_page(collapse);
-        break;
-    case Type::DeleteBackward:
-    case Type::DeleteForward:
-    case Type::DeleteWordBackward:
-    case Type::DeleteWordForward:
-    case Type::DeleteToEndOfParagraph: {
-        auto input_type = UIEvents::InputTypes::deleteContentBackward;
-        switch (command.type) {
-        case Type::DeleteForward:
-            input_type = UIEvents::InputTypes::deleteContentForward;
-            break;
-        case Type::DeleteWordBackward:
-            input_type = UIEvents::InputTypes::deleteWordBackward;
-            break;
-        case Type::DeleteWordForward:
-            input_type = UIEvents::InputTypes::deleteWordForward;
-            break;
-        case Type::DeleteToEndOfParagraph:
-            input_type = UIEvents::InputTypes::deleteHardLineForward;
-            break;
-        default:
-            break;
-        }
-        GC::Root<DOM::Document> rooted_document { document };
-        GC::Root<GC::Cell> rooted_target { target->as_cell() };
-        GC::Root<DOM::Node> scope { target->mouse_selection_scope() };
-        GC::Root<DOM::StaticRange> range { target->deletion_target_range(input_type) };
-        if (!range)
-            return EventResult::Handled;
-        bool selected = false;
-        if (auto* control = document->focused_area() ? as_if<HTML::FormAssociatedTextControlElement>(*document->focused_area()) : nullptr)
-            selected = control->selection_start() != control->selection_end();
-        else if (auto selection = document->get_selection())
-            selected = !selection->is_collapsed();
-        if (selected)
-            input_type = first_is_one_of(command.type, Type::DeleteBackward, Type::DeleteWordBackward)
-                ? UIEvents::InputTypes::deleteContentBackward
-                : UIEvents::InputTypes::deleteContentForward;
-        auto result = input_event(UIEvents::EventNames::beforeinput, input_type, m_navigable, 0u, range.ptr());
-        if (result != EventResult::Accepted)
-            return result;
-        if (m_navigable->active_document() != document || !document->is_fully_active()
-            || document->active_input_events_target() != target || !scope || !scope->is_connected()
-            || target->mouse_selection_scope().ptr() != scope.ptr())
-            return EventResult::Handled;
-        if (!target->deletion_target_range(input_type))
-            return EventResult::Handled;
-        target->handle_delete(input_type);
-        break;
-    }
-    default:
-        return EventResult::Dropped;
-    }
-    return EventResult::Handled;
+    state.active_document = document;
+    state.focused_area = document ? document->focused_area() : nullptr;
+    state.focused_navigable = bit_cast<size_t>(m_navigable->page().focused_navigable().ptr());
+    state.fully_active = document && document->is_fully_active();
+}
+
+static EventResult from_rust(DOM::RustFFI::EventResult result)
+{
+    return static_cast<EventResult>(to_underlying(result));
+}
+
+static DOM::RustFFI::EventResult to_rust(EventResult result)
+{
+    return static_cast<DOM::RustFFI::EventResult>(to_underlying(result));
+}
+
+static_assert(sizeof(TextEditingCommand) == sizeof(DOM::RustFFI::TextEditingCommand));
+
+// NB: libweb_rust runs the command, see Rust/src/html/key_input.rs.
+EventResult EventHandler::handle_text_editing_command(TextEditingCommand const& command)
+{
+    DOM::RustFFI::KeyInputState state;
+    fill_key_input_state(state);
+    DOM::RustFFI::TextEditingCommand rust_command {
+        .command_type = static_cast<DOM::RustFFI::TextEditingCommandType>(to_underlying(command.type)),
+        .extend_selection = command.extend_selection,
+    };
+    return from_rust(DOM::RustFFI::rust_html_handle_text_editing_command(this, &state, &rust_command));
 }
 
 static bool s_is_handling_user_key_press_or_paste = false;
@@ -2229,485 +2114,27 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     if (should_ignore_device_input_event() && m_mousedown_target_is_drag_candidate && key == UIEvents::KeyCode::Key_Escape)
         return cancel_drag_and_drop_event(m_last_known_mouse_visual_viewport_position.value_or({}), m_last_known_mouse_screen_position, UIEvents::MouseButton::Primary, m_last_known_mouse_buttons, modifiers);
 
-    auto handle_delete_key = [&](InputEventsTarget& target) -> Optional<EventResult> {
-        // Backspace and Delete with the platform's word modifier delete a word.
-        if ((modifiers & UIEvents::Mod_PlatformWordJump) && (key == UIEvents::KeyCode::Key_Backspace || key == UIEvents::KeyCode::Key_Delete)) {
-            auto type = key == UIEvents::KeyCode::Key_Backspace ? TextEditingCommand::Type::DeleteWordBackward : TextEditingCommand::Type::DeleteWordForward;
-            return handle_text_editing_command({ .type = type });
-        }
-
-        auto input_type = input_type_for_delete_key(key);
-        if (!input_type.has_value())
-            return {};
-
-        auto beforeinput_result = input_event(UIEvents::EventNames::beforeinput, input_type.value(), m_navigable, code_point);
-        if (beforeinput_result == EventResult::Cancelled)
-            return beforeinput_result;
-
-        target.handle_delete(input_type.value());
-        return EventResult::Handled;
+    // NB: libweb_rust runs the default action of the key, see Rust/src/html/key_input.rs.
+    DOM::RustFFI::KeyInputState state;
+    fill_key_input_state(state);
+    DOM::RustFFI::KeyDown input {
+        .key = to_underlying(key),
+        .modifiers = modifiers,
+        .code_point = code_point,
+        .physical_key = to_underlying(physical_key),
+        .repeat = repeat,
+        .should_insert_text = should_insert_text,
+        .async_scroll_performed_default_action = async_scroll_performed_default_action,
+        .native_editing_binding_resolved = native_editing_binding_resolved,
     };
+    // NB: Rust reads the commands as its TextEditingCommand, which is laid out as ours.
+    auto const* commands = reinterpret_cast<DOM::RustFFI::TextEditingCommand const*>(editing_commands.data());
+    return from_rust(DOM::RustFFI::rust_html_handle_keydown(this, &state, &input, commands, editing_commands.size()));
+}
 
-    // A plain Tab types in a writing suggestion that's showing, rather than moving focus. The suggestion takes the key
-    // ahead of the page, as an input method does — so the page sees the keydown but can't cancel it.
-    if (key == UIEvents::KeyCode::Key_Tab && !(modifiers & (UIEvents::KeyModifier::Mod_Alt | UIEvents::KeyModifier::Mod_Ctrl | UIEvents::KeyModifier::Mod_Shift | UIEvents::KeyModifier::Mod_Super))) {
-        GC::Ref<DOM::Document> document = *m_navigable->active_document();
-        if (document->editing_follows_caret() && DOM::RustFFI::rust_editing_can_accept_writing_suggestion(document.ptr())) {
-            auto* target = document->active_input_events_target();
-            if (!target)
-                return EventResult::Handled;
-            GC::Root<GC::Cell> rooted_target { target->as_cell() };
-
-            // https://w3c.github.io/uievents/#determine-keydown-keyup-keyCode
-            // If an Input Method Editor is processing key input and the event is keydown, return 229.
-            static constexpr u32 input_method_key_code = 229;
-            fire_keyboard_event(UIEvents::EventNames::keydown, m_navigable, key, modifiers, code_point, repeat, input_method_key_code, physical_key);
-            if (m_navigable->active_document() != document || !document->is_fully_active() || document->active_input_events_target() != target)
-                return EventResult::Handled;
-
-            // A keydown listener that moved the caret or changed the text leaves nothing to accept.
-            size_t raw_suggestion = 0;
-            if (!DOM::RustFFI::rust_editing_accept_writing_suggestion(document.ptr(), &raw_suggestion))
-                return EventResult::Handled;
-            Optional<Utf16String> suggestion = Utf16String::adopt_raw(raw_suggestion);
-
-            FIRE(input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::insertText, m_navigable, *suggestion));
-            FIRE(fire_text_input_event(m_navigable, *suggestion));
-            if (m_navigable->active_document() != document || !document->is_fully_active() || document->active_input_events_target() != target)
-                return EventResult::Handled;
-            target->handle_insert(UIEvents::InputTypes::insertText, *suggestion);
-            return EventResult::Handled;
-        }
-    }
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#close-requests
-    // NB: Stopping autoscroll and dismissing a writing suggestion take Escape ahead of fullscreen, below.
-    if (key == UIEvents::KeyCode::Key_Escape && !m_middle_button_scroll_handler) {
-        GC::Ref<DOM::Document> document = *m_navigable->active_document();
-        bool suggestion_is_showing = document->editing_follows_caret() && DOM::RustFFI::rust_editing_showing_writing_suggestion(document.ptr(), nullptr);
-
-        // AD-HOC: The spec checks only the document that the close request targets. But while an ancestor document's
-        //         element is fullscreen (one containing this document's iframe, e.g.), this document has no fullscreen
-        //         element of its own. So check the topmost ancestor document in this process instead — otherwise a
-        //         page that cancels Escape in a focused iframe keeps the user in fullscreen.
-        GC::Ref<DOM::Document> topmost_document = document;
-        while (auto container_document = topmost_document->container_document())
-            topmost_document = *container_document;
-
-        // 1. If document's fullscreen element is not null, then:
-        if (!suggestion_is_showing && topmost_document->fullscreen()) {
-            // 1. Fully exit fullscreen given document's node navigable's top-level traversable's active document.
-            // NB: That document runs the steps in the process holding the top-level traversable, which the chrome
-            //     hands the request to.
-            m_navigable->page().client().page_did_request_fully_exit_fullscreen();
-            // 2. Return.
-            // NOTE: This does not fire any relevant event, such as keydown; it only causes fullscreenchange to be
-            //       eventually fired.
-            return EventResult::Handled;
-        }
-    }
-
-    GC::Root<DOM::Document> native_command_document;
-    if (native_editing_binding_resolved)
-        native_command_document = m_navigable->active_document();
-    auto document_before_keydown = m_navigable->active_document();
-    GC::Ptr<DOM::Node> focused_area_before_keydown = document_before_keydown->focused_area();
-    GC::Ptr<HTML::Navigable> focused_navigable_before_keydown = m_navigable->page().focused_navigable();
-    auto dispatch_result = fire_keyboard_event(UIEvents::EventNames::keydown, m_navigable, key, modifiers, code_point, repeat, {}, physical_key);
-    if (dispatch_result != EventResult::Accepted) {
-        // A page that handles Tab or Escape itself gets the key, and the writing suggestion is dropped.
-        if (first_is_one_of(key, UIEvents::KeyCode::Key_Tab, UIEvents::KeyCode::Key_Escape)) {
-            if (auto document = m_navigable->active_document(); document && document->editing_follows_caret())
-                DOM::RustFFI::rust_editing_dismiss_writing_suggestion(document.ptr());
-        }
-        return dispatch_result;
-    }
-
-    // INTEROP: When keydown moves focus to another navigable, the key fires no keypress and has no default action.
-    if (m_navigable->page().focused_navigable() != focused_navigable_before_keydown)
-        return EventResult::Handled;
-
-    if (key == UIEvents::Key_Menu) {
-        if (!repeat && m_navigable->active_document() == document_before_keydown && document_before_keydown->is_fully_active())
-            show_keyboard_context_menu(*document_before_keydown, modifiers);
-        return EventResult::Handled;
-    }
-
-    // INTEROP: Space opens the picker of a date or time input on keydown, so it fires no keypress.
-    if (key == UIEvents::Key_Space && !(modifiers & (UIEvents::Mod_Ctrl | UIEvents::Mod_Alt | UIEvents::Mod_Super))) {
-        if (auto* input = as_if<HTML::HTMLInputElement>(m_navigable->active_document()->focused_area().ptr()); input && input->has_date_picker() && input->is_mutable()) {
-            input->show_the_picker_if_applicable();
-            return EventResult::Handled;
-        }
-    }
-
-    // https://w3c.github.io/uievents/#event-type-keypress
-    // If supported by a user agent, this event MUST be dispatched when a key is pressed down, if and only if that key
-    // normally produces a character value.
-    // AD-HOC: The spec's character values cover only letters, numbers, punctuation and symbols. We fire keypress for
-    //         any key that produces a non-control character in the BMP, matching other engines.
-    // AD-HOC: For web compat and for interop with other engines, we make an exception here for the Enter key. See:
-    //         https://github.com/w3c/uievents/issues/183#issuecomment-448091687 and
-    //         https://github.com/w3c/uievents/issues/266#issuecomment-1887917756
-    if ((UIEvents::produces_keypress(code_point) && !should_ignore_keydown_event(code_point, modifiers, should_insert_text))
-        || is_enter_key_or_interoperable_enter_key_combo(key, modifiers)) {
-        dispatch_result = fire_keyboard_event(UIEvents::EventNames::keypress, m_navigable, key, modifiers, code_point, repeat, {}, physical_key);
-        if (dispatch_result != EventResult::Accepted)
-            return dispatch_result;
-    }
-
-    if (native_editing_binding_resolved) {
-        for (auto const& command : editing_commands) {
-            if (m_navigable->active_document().ptr() != native_command_document.ptr() || !native_command_document->is_fully_active())
-                return EventResult::Dropped;
-            auto navigable = m_navigable->page().hosted_focused_navigable();
-            if (!navigable)
-                return EventResult::Dropped;
-            auto result = navigable->event_handler().handle_text_editing_command(command);
-            if (result != EventResult::Handled && result != EventResult::Accepted)
-                return result;
-        }
-        return EventResult::Handled;
-    }
-
-    // The compositor already performed this key's default action. Do not scroll twice, or insert text if focus has
-    // since moved into an editor. DOM keydown/keypress dispatch above is still required.
-    if (async_scroll_performed_default_action)
-        return EventResult::Handled;
-
-    GC::Ref<DOM::Document> document = *m_navigable->active_document();
-
-    if (auto* select = as_if<HTML::HTMLSelectElement>(document->focused_area().ptr())) {
-        // NB: libweb_rust runs the default action of a key for the select element, see
-        //     Rust/src/html/select_rendering.rs. Only these keys, without a modifier key but Shift, move through the
-        //     options of a list box.
-        auto list_box_modifiers = modifiers & ~UIEvents::Mod_Keypad;
-        Optional<DOM::RustFFI::ListBoxKey> list_box_key;
-        if (list_box_modifiers == UIEvents::Mod_None || list_box_modifiers == UIEvents::Mod_Shift) {
-            switch (key) {
-            case UIEvents::KeyCode::Key_Down:
-                list_box_key = DOM::RustFFI::ListBoxKey::Down;
-                break;
-            case UIEvents::KeyCode::Key_Up:
-                list_box_key = DOM::RustFFI::ListBoxKey::Up;
-                break;
-            case UIEvents::KeyCode::Key_Home:
-                list_box_key = DOM::RustFFI::ListBoxKey::Home;
-                break;
-            case UIEvents::KeyCode::Key_End:
-                list_box_key = DOM::RustFFI::ListBoxKey::End;
-                break;
-            default:
-                break;
-            }
-        }
-        auto types_a_character = code_point >= ' ' && !(code_point >= 0x7F && code_point <= 0x9F) && !is_unicode_surrogate(code_point)
-            && !should_ignore_keydown_event(code_point, modifiers, should_insert_text);
-        if ((list_box_key.has_value() || types_a_character)
-            && DOM::RustFFI::rust_html_select_handle_key(select, list_box_key.has_value(), list_box_key.value_or(DOM::RustFFI::ListBoxKey::Down), list_box_modifiers == UIEvents::Mod_Shift, types_a_character, code_point))
-            return EventResult::Handled;
-    }
-
-    // NB: A focused date or time input edits its fields with the keyboard.
-    if (auto* input = as_if<HTML::HTMLInputElement>(document->focused_area().ptr()); input && input->has_date_picker()) {
-        using FieldKey = DOM::RustFFI::DateTimeFieldKey;
-        auto field_key = [&] {
-            switch (key) {
-            case UIEvents::Key_Tab:
-                return FieldKey::Tab;
-            case UIEvents::Key_Left:
-                return FieldKey::Left;
-            case UIEvents::Key_Right:
-                return FieldKey::Right;
-            case UIEvents::Key_Home:
-                return FieldKey::Home;
-            case UIEvents::Key_End:
-                return FieldKey::End;
-            case UIEvents::Key_Up:
-                return FieldKey::Up;
-            case UIEvents::Key_Down:
-                return FieldKey::Down;
-            case UIEvents::Key_Backspace:
-                return FieldKey::Backspace;
-            case UIEvents::Key_Delete:
-                return FieldKey::Delete;
-            default:
-                return FieldKey::Other;
-            }
-        }();
-        auto has_command_modifier = (modifiers & (UIEvents::Mod_Ctrl | UIEvents::Mod_Alt | UIEvents::Mod_Super)) != 0;
-        if (DOM::RustFFI::rust_html_input_handle_date_time_field_key(input, field_key, has_command_modifier, (modifiers & UIEvents::Mod_Shift) != 0, code_point))
-            return EventResult::Handled;
-    }
-
-    // AD-HOC: Like in other engines, the arrow and page keys step the value of a range input.
-    if (auto* input = as_if<HTML::HTMLInputElement>(document->focused_area().ptr()); input && input == focused_area_before_keydown.ptr() && input->handle_range_key(key, modifiers & ~UIEvents::Mod_Keypad))
-        return EventResult::Handled;
-
-    // AD-HOC: The spec leaves keyboard navigation within a radio button group to platform conventions. The arrow keys
-    //         move the focus within the group, and check the radio button they move it to.
-    if (auto* input = as_if<HTML::HTMLInputElement>(document->focused_area().ptr()); input && input == focused_area_before_keydown.ptr() && input->handle_radio_button_key(key, modifiers & ~UIEvents::Mod_Keypad))
-        return EventResult::Handled;
-
-    if (!(modifiers & UIEvents::KeyModifier::Mod_Ctrl)) {
-        if (key == UIEvents::KeyCode::Key_Tab) {
-            auto active_document = m_navigable->active_document();
-            if (!active_document || !active_document->is_fully_active())
-                return EventResult::Dropped;
-            auto direction = modifiers & UIEvents::KeyModifier::Mod_Shift ? DOM::RustFFI::SequentialFocusDirection::Backward : DOM::RustFFI::SequentialFocusDirection::Forward;
-            return DOM::RustFFI::rust_html_navigate_focus_sequentially(active_document.ptr(), direction) ? EventResult::Handled : EventResult::Dropped;
-        }
-    }
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#close-requests
-    // FIXME: Close requests should queue a global task on the user interaction task source, given `document`'s relevant global object.
-    if (key == UIEvents::KeyCode::Key_Escape) {
-        // NB: Exit autoscroll if active before handling other close requests.
-        if (m_middle_button_scroll_handler) {
-            stop_middle_button_scroll();
-            return EventResult::Handled;
-        }
-
-        // AD-HOC: The spec treats any Escape keydown that the page doesn't cancel as a close request. But while a
-        //         writing suggestion shows, Escape only dismisses it, as it does in native text fields — so dismissing
-        //         a suggestion in a modal dialog doesn't also close the dialog.
-        if (document->editing_follows_caret() && DOM::RustFFI::rust_editing_showing_writing_suggestion(document.ptr(), nullptr)) {
-            DOM::RustFFI::rust_editing_dismiss_writing_suggestion(document.ptr());
-            return EventResult::Handled;
-        }
-
-        // 7. Let closedSomething be the result of processing close watchers on document's relevant global object.
-        auto closed_something = DOM::RustFFI::rust_html_process_close_watchers(document->window().ptr());
-
-        // 8. If closedSomething is true, then return.
-        if (closed_something)
-            return EventResult::Handled;
-
-        // 9. Alternative processing: Otherwise, there was nothing watching for a close request. The user agent may
-        //    instead interpret this interaction as some other action, instead of interpreting it as a close request.
-        // https://wicg.github.io/scroll-to-text-fragment/#indicating-the-text-match
-        // The UA should provide to the user some method of dismissing the match, such that the
-        // matched text no longer appears visually indicated.
-        if (!document->text_fragment_ranges().is_empty()) {
-            document->dismiss_text_fragment_indication();
-            document->set_needs_repaint(Badge<EventHandler> {});
-            return EventResult::Handled;
-        }
-    }
-
-    // https://w3c.github.io/clipboard-apis/#clipboard-actions
-    // AD-HOC: These editing action shortcut keys are not specified anywhere, but the combinations are universal.
-    if ((modifiers & UIEvents::Mod_PlatformCtrl) != 0 && (modifiers & (UIEvents::Mod_Shift | UIEvents::Mod_Alt)) == 0) {
-        if (key == UIEvents::KeyCode::Key_A) {
-            m_navigable->select_all();
-            return EventResult::Handled;
-        }
-        if (key == UIEvents::KeyCode::Key_C)
-            return perform_copy_action();
-        if (key == UIEvents::KeyCode::Key_X)
-            return perform_cut_action();
-        if (key == UIEvents::KeyCode::Key_V)
-            return perform_paste_action(Clipboard::PasteMode::AllMimeTypes);
-        if (key == UIEvents::KeyCode::Key_Z) {
-            DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Undo);
-            return EventResult::Handled;
-        }
-#if !defined(AK_OS_MACOS)
-        // INTEROP: Chromium redoes on Ctrl+Y on Windows and Linux; on macOS Cmd+Y is not a redo shortcut.
-        if (key == UIEvents::KeyCode::Key_Y) {
-            DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Redo);
-            return EventResult::Handled;
-        }
-#endif
-    }
-    if ((modifiers & UIEvents::Mod_PlatformCtrl) != 0 && (modifiers & UIEvents::Mod_Shift) != 0 && key == UIEvents::KeyCode::Key_V) {
-#if defined(AK_OS_MACOS)
-        // INTEROP: On macOS the system-wide Paste and Match Style shortcut also holds Option. Gecko accepts it with and
-        //          without Option, and Blink accepts it with Option.
-        return perform_paste_action(Clipboard::PasteMode::PlainTextOnly);
-#else
-        if ((modifiers & UIEvents::Mod_Alt) == 0)
-            return perform_paste_action(Clipboard::PasteMode::PlainTextOnly);
-#endif
-    }
-    if ((modifiers & UIEvents::Mod_PlatformCtrl) != 0 && (modifiers & UIEvents::Mod_Shift) != 0 && (modifiers & UIEvents::Mod_Alt) == 0
-        && key == UIEvents::KeyCode::Key_Z) {
-        DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Redo);
-        return EventResult::Handled;
-    }
-
-    if (auto* target = document->active_input_events_target()) {
-        if (auto delete_result = handle_delete_key(*target); delete_result.has_value())
-            return delete_result.value();
-
-#if defined(AK_OS_MACOS)
-        if ((modifiers & UIEvents::Mod_Super) != 0) {
-            if (key == UIEvents::KeyCode::Key_Left) {
-                key = UIEvents::KeyCode::Key_Home;
-                modifiers &= ~UIEvents::Mod_Super;
-            }
-            if (key == UIEvents::KeyCode::Key_Right) {
-                key = UIEvents::KeyCode::Key_End;
-                modifiers &= ~UIEvents::Mod_Super;
-            }
-            if (key == UIEvents::KeyCode::Key_Up || key == UIEvents::KeyCode::Key_Down) {
-                // On macOS, Command+Up/Down is the editing-host equivalent of document Home/End. Preserve Shift so
-                // the same command extends the selection instead of collapsing it.
-                auto collapse = modifiers & UIEvents::Mod_Shift ? InputEventsTarget::CollapseSelection::No : InputEventsTarget::CollapseSelection::Yes;
-                if (key == UIEvents::KeyCode::Key_Up)
-                    target->move_cursor_to_start_of_document(collapse);
-                else
-                    target->move_cursor_to_end_of_document(collapse);
-                return EventResult::Handled;
-            }
-        }
-#endif
-
-        if (key == UIEvents::KeyCode::Key_Left || key == UIEvents::KeyCode::Key_Right) {
-            auto collapse = modifiers & UIEvents::Mod_Shift ? InputEventsTarget::CollapseSelection::No : InputEventsTarget::CollapseSelection::Yes;
-            if ((modifiers & UIEvents::Mod_PlatformWordJump) == 0) {
-                if (key == UIEvents::KeyCode::Key_Left) {
-                    target->decrement_cursor_position_offset(collapse);
-                } else {
-                    target->increment_cursor_position_offset(collapse);
-                }
-            } else {
-                if (key == UIEvents::KeyCode::Key_Left) {
-                    target->decrement_cursor_position_to_previous_word(collapse);
-                } else {
-                    target->increment_cursor_position_to_next_word(collapse);
-                }
-            }
-            return EventResult::Handled;
-        }
-
-        // AD-HOC: Like in other engines, the up and down arrow keys step the value of a number input.
-        if ((key == UIEvents::KeyCode::Key_Up || key == UIEvents::KeyCode::Key_Down) && (modifiers & ~UIEvents::Mod_Keypad) == UIEvents::Mod_None) {
-            if (auto* input_element = as_if<HTML::HTMLInputElement>(document->focused_area().ptr()); input_element && input_element->type_state() == HTML::HTMLInputElement::TypeAttributeState::Number) {
-                DOM::RustFFI::rust_html_input_step_for_user_interaction(input_element, key == UIEvents::KeyCode::Key_Down, true);
-                return EventResult::Handled;
-            }
-        }
-
-        if (key == UIEvents::KeyCode::Key_Up || key == UIEvents::KeyCode::Key_Down) {
-            auto collapse = modifiers & UIEvents::Mod_Shift ? InputEventsTarget::CollapseSelection::No : InputEventsTarget::CollapseSelection::Yes;
-            if (key == UIEvents::KeyCode::Key_Up) {
-                target->decrement_cursor_position_to_previous_line(collapse);
-            } else {
-                target->increment_cursor_position_to_next_line(collapse);
-            }
-            return EventResult::Handled;
-        }
-
-        if (key == UIEvents::KeyCode::Key_PageUp || key == UIEvents::KeyCode::Key_PageDown) {
-            // Shift+Page Up/Down extends the selection by a page. A plain Page Up/Down moves the cursor by a page too in
-            // multi-line text, except on macOS, where it only scrolls, as it does in the platform's own text views. In a
-            // single-line input, it scrolls the page as if the input weren't focused.
-            Optional<InputEventsTarget::CollapseSelection> collapse;
-            if (modifiers & UIEvents::Mod_Shift)
-                collapse = InputEventsTarget::CollapseSelection::No;
-#if !defined(AK_OS_MACOS)
-            else if ((modifiers & ~UIEvents::Mod_Keypad) == UIEvents::Mod_None && !is<HTML::HTMLInputElement>(document->focused_area().ptr()))
-                collapse = InputEventsTarget::CollapseSelection::Yes;
-#endif
-            if (collapse.has_value()) {
-                if (key == UIEvents::KeyCode::Key_PageUp)
-                    target->move_cursor_to_previous_page(*collapse);
-                else
-                    target->move_cursor_to_next_page(*collapse);
-                return EventResult::Handled;
-            }
-        }
-
-        if (key == UIEvents::KeyCode::Key_Home) {
-            auto collapse = modifiers & UIEvents::Mod_Shift ? InputEventsTarget::CollapseSelection::No : InputEventsTarget::CollapseSelection::Yes;
-            auto const modifiers_without_shift_or_keypad = modifiers & ~(UIEvents::Mod_Shift | UIEvents::Mod_Keypad);
-            if (modifiers_without_shift_or_keypad == UIEvents::Mod_None) {
-                if (auto* textarea_element = as_if<HTML::HTMLTextAreaElement>(document->focused_area().ptr())) {
-                    textarea_element->move_cursor_to_start_of_current_line(collapse);
-                    return EventResult::Handled;
-                }
-            }
-            if (modifiers_without_shift_or_keypad == UIEvents::Mod_Ctrl) {
-                target->move_cursor_to_start_of_document(collapse);
-                return EventResult::Handled;
-            }
-            target->move_cursor_to_start(collapse);
-            return EventResult::Handled;
-        }
-
-        if (key == UIEvents::KeyCode::Key_End) {
-            auto collapse = modifiers & UIEvents::Mod_Shift ? InputEventsTarget::CollapseSelection::No : InputEventsTarget::CollapseSelection::Yes;
-            auto const modifiers_without_shift_or_keypad = modifiers & ~(UIEvents::Mod_Shift | UIEvents::Mod_Keypad);
-            if (modifiers_without_shift_or_keypad == UIEvents::Mod_None) {
-                if (auto* textarea_element = as_if<HTML::HTMLTextAreaElement>(document->focused_area().ptr())) {
-                    textarea_element->move_cursor_to_end_of_current_line(collapse);
-                    return EventResult::Handled;
-                }
-            }
-            if (modifiers_without_shift_or_keypad == UIEvents::Mod_Ctrl) {
-                target->move_cursor_to_end_of_document(collapse);
-                return EventResult::Handled;
-            }
-            target->move_cursor_to_end(collapse);
-            return EventResult::Handled;
-        }
-
-        // Ignore Mod_Keypad when determining behavior - it only indicates key location (numpad vs standard).
-        auto const significant_modifiers = modifiers & ~UIEvents::Mod_Keypad;
-        if (key == UIEvents::KeyCode::Key_Return && (significant_modifiers == UIEvents::Mod_None || significant_modifiers == UIEvents::Mod_Shift)) {
-            auto input_type = significant_modifiers == UIEvents::Mod_Shift ? UIEvents::InputTypes::insertLineBreak : UIEvents::InputTypes::insertParagraph;
-
-            // Form controls always use insertLineBreak rather than insertParagraph.
-            if (is<HTML::FormAssociatedTextControlElement>(target)) {
-                input_type = UIEvents::InputTypes::insertLineBreak;
-            }
-            // If the editing host is contenteditable="plaintext-only", we force a line break.
-            // NB: We check the selection's editing host rather than focused_area because with nested
-            //     contenteditable elements, the focused element may differ from where the selection is.
-            else if (auto selection = document->get_selection(); selection && selection->range()) {
-                if (auto editing_host = selection->range()->start_container()->editing_host(); editing_host
-                    && as<HTML::HTMLElement>(*editing_host).content_editable_state() == HTML::ContentEditableState::PlaintextOnly) {
-                    input_type = UIEvents::InputTypes::insertLineBreak;
-                }
-            }
-
-            FIRE(input_event(UIEvents::EventNames::beforeinput, input_type, m_navigable, code_point));
-            FIRE(fire_text_input_event(m_navigable, "\n"_utf16));
-            if (target->handle_return_key(input_type) != EventResult::Handled)
-                target->handle_insert(input_type, Utf16String::from_code_point(code_point));
-            Editing::replace_word_after_typing(*document, *target, '\n');
-
-            return EventResult::Handled;
-        }
-
-        // FIXME: Text editing shortcut keys (copy/paste etc.) should be handled here.
-        if (!should_ignore_keydown_event(code_point, modifiers, should_insert_text)) {
-            FIRE(input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::insertText, m_navigable, code_point));
-            FIRE(fire_text_input_event(m_navigable, Utf16String::from_code_point(code_point)));
-            target->handle_insert(UIEvents::InputTypes::insertText, Utf16String::from_code_point(code_point));
-            Editing::replace_word_after_typing(*document, *target, code_point);
-            return EventResult::Handled;
-        }
-    } else if (auto selection = document->get_selection(); selection && !selection->is_collapsed()) {
-        if (modifiers & UIEvents::Mod_Shift) {
-            if (key == UIEvents::KeyCode::Key_Right) {
-                if (modifiers & UIEvents::Mod_PlatformWordJump)
-                    selection->move_offset_to_next_word(false);
-                else
-                    selection->move_offset_to_next_character(false);
-                return EventResult::Handled;
-            }
-            if (key == UIEvents::KeyCode::Key_Left) {
-                if (modifiers & UIEvents::Mod_PlatformWordJump)
-                    selection->move_offset_to_previous_word(false);
-                else
-                    selection->move_offset_to_previous_character(false);
-                return EventResult::Handled;
-            }
-        }
-    }
-
+// The default action of a key that scrolls, where nothing else takes the key.
+EventResult EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key, u32 modifiers)
+{
     auto page_scroll_distance = page_scroll_distance_for_key_input();
 
     // The held key keeps the gesture of each box it scrolls in progress until it is released.
@@ -2727,18 +2154,18 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         auto scroll_target = scroll_target_for_key_input();
         if (!scroll_target)
             return false;
-        Layout::ForcedReadScope read { *document };
-        document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
+        Layout::ForcedReadScope read { document };
+        document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
         auto* scroll_target_layout_node = scroll_target->layout_node(read);
         return scroll_target_layout_node && scroll_containing_block_chain_smoothly(*m_navigable, *scroll_target_layout_node, delta, scroll_kind, Compositing::ScrollAnimationKind::SmoothScroll, box_ending_scroll_chain_from(*scroll_target_layout_node, delta));
     };
     auto layout_node_keys_scroll_from = [&](Layout::BegunRead const& read) -> Layout::Node* {
-        document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
+        document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
         Layout::Node* target = nullptr;
         if (auto scroll_target = scroll_target_for_key_input())
             target = scroll_target->layout_node(read);
         if (!target)
-            target = document->layout_node(read);
+            target = document.layout_node(read);
         return target;
     };
     auto scrolling_box_for_key_input = [&](Layout::BegunRead const& read, CSSPixelPoint delta) -> Layout::Node* {
@@ -2749,7 +2176,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     };
     // The viewport is the last scroller a key scrolls. It is not offered a scroll that a box inside it keeps to itself.
     auto viewport_is_in_scroll_chain_for_key_input = [&](CSSPixelPoint delta) {
-        Layout::ForcedReadScope read { *document };
+        Layout::ForcedReadScope read { document };
         auto* target = layout_node_keys_scroll_from(read);
         if (!target)
             return true;
@@ -2757,14 +2184,14 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         return !box_ending_scroll_chain || box_ending_scroll_chain->is_viewport();
     };
     auto perform_scroll_step_for_key_input = [&](CSSPixelPoint delta, Compositing::SnapSelectionStrategy::Type strategy_type) {
-        Layout::ForcedReadScope read { *document };
+        Layout::ForcedReadScope read { document };
         auto* scrolling_box = scrolling_box_for_key_input(read, delta);
         if (!scrolling_box)
             return false;
         return m_navigable->perform_a_scroll_step_for_key_input(*scrolling_box, delta, strategy_type);
     };
     auto perform_snapped_scroll_to_extent_for_key_input = [&](CSSPixelPoint delta) {
-        Layout::ForcedReadScope read { *document };
+        Layout::ForcedReadScope read { document };
         auto* scrolling_box = scrolling_box_for_key_input(read, delta);
         if (!scrolling_box)
             return false;
@@ -2832,7 +2259,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         if ((modifiers_without_keypad & ~UIEvents::KeyModifier::Mod_Shift) != UIEvents::KeyModifier::Mod_None)
             break;
         // NB: Keyboard activation is handled after dispatching the key events.
-        if (focused_area_activates_on_space(document->focused_area().ptr()))
+        if (focused_area_activates_on_space(document.focused_area().ptr()))
             break;
         bool scroll_backward = (modifiers_without_keypad & UIEvents::KeyModifier::Mod_Shift) != UIEvents::KeyModifier::Mod_None;
         scroll_by_for_key_input(0, scroll_backward ? -page_scroll_distance : page_scroll_distance, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
@@ -2862,7 +2289,10 @@ EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32
     if (m_held_scroll_key == key)
         release_held_scroll_key();
 
-    return fire_keyboard_event(UIEvents::EventNames::keyup, m_navigable, key, modifiers, code_point, false, {}, physical_key);
+    // NB: libweb_rust fires the event, see Rust/src/html/key_input.rs.
+    DOM::RustFFI::KeyInputState state;
+    fill_key_input_state(state);
+    return from_rust(DOM::RustFFI::rust_html_handle_keyup(this, &state, to_underlying(key), modifiers, code_point, to_underlying(physical_key)));
 }
 
 EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Vector<HTML::SelectedFile> files)
@@ -3287,7 +2717,7 @@ bool EventHandler::perform_cut_action(ClipboardActionTrigger trigger)
             // 4. Queue tasks to fire any events that should fire due to the modification.
             // INTEROP: Browsers do not fire a beforeinput event for a script-triggered cut.
             if (trigger == ClipboardActionTrigger::User) {
-                if (input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::deleteByCut, m_navigable, 0) == EventResult::Cancelled)
+                if (dispatch_beforeinput_event(DOM::RustFFI::InputType::DeleteByCut, nullptr) == EventResult::Cancelled)
                     return true;
                 if (m_navigable->active_document() != document || !document->is_fully_active())
                     return false;
@@ -3456,7 +2886,7 @@ EventResult EventHandler::insert_pasted_content(Utf16View plain_text, Optional<U
     // newlines like other browsers, so that no raw carriage returns end up in the document.
     auto normalized_text = Infra::normalize_newlines(plain_text);
 
-    FIRE(input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::insertFromPaste, m_navigable, normalized_text));
+    FIRE(dispatch_beforeinput_event(DOM::RustFFI::InputType::InsertFromPaste, &normalized_text));
     target->handle_insert_from_clipboard(UIEvents::InputTypes::insertFromPaste, normalized_text, html);
 
     return EventResult::Handled;
@@ -3477,7 +2907,7 @@ EventResult EventHandler::insert_replacement_text(Utf16String const& text)
 
     // FIXME: For an editing host, data should be null and dataTransfer should hold the text, but InputEvent has no
     //        dataTransfer yet.
-    FIRE(input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::insertReplacementText, m_navigable, text));
+    FIRE(dispatch_beforeinput_event(DOM::RustFFI::InputType::InsertReplacementText, &text));
     target->handle_insert(UIEvents::InputTypes::insertReplacementText, text);
     return EventResult::Handled;
 }
@@ -3520,53 +2950,6 @@ void EventHandler::process_auto_scroll(double frame_timestamp)
         m_middle_button_scroll_handler->perform_tick(frame_timestamp);
 }
 
-static GC::Ptr<DOM::StaticRange> collapsed_delete_target_range_for_input_event(DOM::Document const& document, DOM::Range const& range, Utf16FlyString const& input_type)
-{
-    (void)document;
-    if (!range.start_container()->is_editable_or_editing_host())
-        return nullptr;
-
-    auto* text_node = as_if<DOM::Text>(*range.start_container());
-    if (!text_node)
-        return nullptr;
-
-    auto offset = range.start_offset();
-    if (input_type == UIEvents::InputTypes::deleteContentBackward && offset > 0) {
-        auto start_offset = text_node->grapheme_segmenter().previous_boundary(offset).value_or(offset - 1);
-        start_offset = DOM::RustFFI::rust_editing_backspace_start(text_node, start_offset, offset);
-        return GC::Heap::the().allocate<DOM::StaticRange>(*text_node, start_offset, *text_node, offset);
-    }
-
-    if (input_type == UIEvents::InputTypes::deleteContentForward && offset < text_node->length()) {
-        auto end_offset = text_node->grapheme_segmenter().next_boundary(offset).value_or(offset + 1);
-        return GC::Heap::the().allocate<DOM::StaticRange>(*text_node, offset, *text_node, end_offset);
-    }
-
-    return nullptr;
-}
-
-static GC::RootVector<GC::Ref<DOM::StaticRange>> target_ranges_for_input_event(DOM::Document const& document, Utf16FlyString const& input_type)
-{
-    GC::RootVector<GC::Ref<DOM::StaticRange>> target_ranges;
-    if (auto selection = document.get_selection(); selection) {
-        if (auto range = selection->range()) {
-            if (selection->is_collapsed()) {
-                if (auto delete_target_range = collapsed_delete_target_range_for_input_event(document, *range, input_type)) {
-                    target_ranges.append(*delete_target_range);
-                    return target_ranges;
-                }
-
-                if (input_type != UIEvents::InputTypes::insertText)
-                    return target_ranges;
-            }
-
-            auto static_range = GC::Heap::the().allocate<DOM::StaticRange>(range->start_container(), range->start_offset(), range->end_container(), range->end_offset());
-            target_ranges.append(static_range);
-        }
-    }
-    return target_ranges;
-}
-
 void EventHandler::cancel_keyboard_activation()
 {
     if (m_keyboard_activation_target)
@@ -3574,65 +2957,9 @@ void EventHandler::cancel_keyboard_activation()
     m_keyboard_activation_target = nullptr;
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#activation-behavior
-// When the user triggers an element with a defined activation behavior in a manner other than clicking it,
-// the default action of the interaction event must be to fire a click event at the element.
-EventResult EventHandler::handle_keyboard_activation(Utf16FlyString const& event_name, UIEvents::KeyCode key, u32 modifiers, DOM::Node& target, bool cancelled, bool repeat)
+void EventHandler::key_input_state(EventHandler* handler, DOM::RustFFI::KeyInputState* state)
 {
-    if (key != UIEvents::Key_Return && key != UIEvents::Key_Space)
-        return cancelled ? EventResult::Cancelled : EventResult::Accepted;
-
-    if (key == UIEvents::Key_Return && event_name == UIEvents::EventNames::keyup)
-        return cancelled ? EventResult::Cancelled : EventResult::Accepted;
-
-    if (key == UIEvents::Key_Space && event_name == UIEvents::EventNames::keypress) {
-        if (cancelled)
-            return EventResult::Cancelled;
-        // NB: An activation keypress must not also insert text into an input button or checkbox.
-        return m_keyboard_activation_target ? EventResult::Handled : EventResult::Accepted;
-    }
-
-    if (key == UIEvents::Key_Space && event_name == UIEvents::EventNames::keyup) {
-        GC::Ptr<DOM::Element> activation_target = m_keyboard_activation_target.ptr();
-        cancel_keyboard_activation();
-        if (!cancelled && target.document().is_fully_active() && m_navigable->active_document().ptr() == &target.document() && activation_target && activation_target.ptr() == DOM::RustFFI::rust_html_keyboard_activation_target(&target, true)) {
-            HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, *activation_target, HTML::HTMLElement::NotTrusted::No, modifiers);
-            return EventResult::Handled;
-        }
-        return cancelled ? EventResult::Cancelled : EventResult::Accepted;
-    }
-
-    if (key == UIEvents::Key_Space && event_name == UIEvents::EventNames::keydown && !repeat)
-        cancel_keyboard_activation();
-
-    if (cancelled)
-        return EventResult::Cancelled;
-
-    if (!target.document().is_fully_active() || m_navigable->active_document().ptr() != &target.document())
-        return EventResult::Dropped;
-
-    GC::Ptr activation_target = as_if<DOM::Element>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_keyboard_activation_target(&target, key == UIEvents::Key_Space)));
-    if (!activation_target)
-        return EventResult::Accepted;
-
-    // INTEROP: Buttons, checkboxes, radios, and summaries activate on Space release. Remember the press so that a
-    //          canceled keydown or a focus change cannot cause a click on release, and key repeat only clicks once.
-    if (key == UIEvents::Key_Space && event_name == UIEvents::EventNames::keydown) {
-        m_keyboard_activation_target = activation_target;
-        activation_target->set_being_activated(true);
-    }
-
-    // INTEROP: Like Blink and WebKit, hyperlinks activate on Enter keydown. Other controls activate on keypress,
-    //          allowing either keydown or keypress to cancel their click.
-    if (key == UIEvents::Key_Return) {
-        auto const& activation_event_name = activation_target->creates_a_hyperlink() ? UIEvents::EventNames::keydown : UIEvents::EventNames::keypress;
-        if (event_name != activation_event_name)
-            return EventResult::Accepted;
-        HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, *activation_target, HTML::HTMLElement::NotTrusted::No, modifiers);
-        return EventResult::Handled;
-    }
-
-    return EventResult::Accepted;
+    handler->fill_key_input_state(*state);
 }
 
 // An input method's keydown has the keyCode 229 and is part of a composition, so a page's key handling leaves it alone.
@@ -3644,130 +2971,287 @@ static void set_input_method_key_code(DOM::Event& event, u32 key_code)
         UIEvents::set_keyboard_event_is_composing(event, true);
 }
 
-EventResult EventHandler::fire_keyboard_event(Utf16FlyString const& event_name, HTML::LocalNavigable& navigable, UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, Optional<u32> key_code, UIEvents::KeyCode physical_key)
+static Utf16FlyString const& key_event_name(DOM::RustFFI::KeyEventName name)
 {
-    GC::Ptr<DOM::Document> document = navigable.active_document();
-    if (!document)
-        return EventResult::Dropped;
-    if (!document->is_fully_active())
-        return EventResult::Dropped;
-
-    if (GC::Ptr focused_area = document->focused_area()) {
-        if (is<HTML::NavigableContainer>(*focused_area)) {
-            auto& navigable_container = as<HTML::NavigableContainer>(*focused_area);
-            if (auto content_navigable = navigable_container.content_navigable()) {
-                // FIXME: Route keyboard input to a navigable hosted by another process.
-                auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable);
-                if (!local_navigable)
-                    return EventResult::Dropped;
-                return fire_keyboard_event(event_name, *local_navigable, key, modifiers, code_point, repeat, key_code, physical_key);
-            }
-        }
-
-        auto event = UIEvents::create_keyboard_event_from_platform_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)), event_name, key, modifiers, code_point, repeat, physical_key);
-        if (key_code.has_value())
-            set_input_method_key_code(*event, *key_code);
-        auto cancelled = !focused_area->dispatch_event(event);
-        return navigable.event_handler().handle_keyboard_activation(event_name, key, modifiers, *focused_area, cancelled, repeat);
+    switch (name) {
+    case DOM::RustFFI::KeyEventName::Keydown:
+        return UIEvents::EventNames::keydown;
+    case DOM::RustFFI::KeyEventName::Keypress:
+        return UIEvents::EventNames::keypress;
+    case DOM::RustFFI::KeyEventName::Keyup:
+        return UIEvents::EventNames::keyup;
     }
+    VERIFY_NOT_REACHED();
+}
 
-    // FIXME: De-duplicate this. This is just to prevent wasting a KeyboardEvent allocation when recursing into an (i)frame.
-    auto event = UIEvents::create_keyboard_event_from_platform_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)), event_name, key, modifiers, code_point, repeat, physical_key);
-    if (key_code.has_value())
-        set_input_method_key_code(*event, *key_code);
+bool EventHandler::fire_key_event(DOM::Node* target, DOM::RustFFI::KeyEventDescription const* description, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
+{
+    auto event = UIEvents::create_keyboard_event_from_platform_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(target->document())), key_event_name(description->name), static_cast<UIEvents::KeyCode>(description->key), description->modifiers, description->code_point, description->repeat, static_cast<UIEvents::KeyCode>(description->physical_key));
+    if (description->has_key_code)
+        set_input_method_key_code(*event, description->key_code);
+    auto not_cancelled = target->dispatch_event(event);
+    state_handler->fill_key_input_state(*state);
+    return not_cancelled;
+}
 
-    GC::Ptr target = document->body() ?: &document->root();
-    auto cancelled = !target->dispatch_event(event);
-    return navigable.event_handler().handle_keyboard_activation(event_name, key, modifiers, *target, cancelled, repeat);
+static Optional<Utf16String> input_data_string(DOM::RustFFI::InputData const& data)
+{
+    if (data.string)
+        return Utf16String::from_raw(data.string);
+    if (data.has_code_point)
+        return Utf16String::from_code_point(data.code_point);
+    return {};
 }
 
 // https://w3c.github.io/uievents/#event-type-textInput
-// AD-HOC: The legacy textInput event is deprecated, but all major browsers still fire it between beforeinput and the
-//         actual text insertion, and cancelling it prevents the insertion. React sources its onBeforeInput synthetic
-//         event from textInput whenever the TextEvent interface is exposed, so controlled editors depend on it.
-EventResult EventHandler::fire_text_input_event(HTML::LocalNavigable& navigable, Utf16String const& data)
+bool EventHandler::fire_text_input_event(DOM::Node* target, DOM::RustFFI::InputData const* data, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
 {
-    auto document = navigable.active_document();
-    if (!document)
-        return EventResult::Dropped;
-    if (!document->is_fully_active())
-        return EventResult::Dropped;
-
-    if (auto focused_area = document->focused_area()) {
-        if (is<HTML::NavigableContainer>(*focused_area)) {
-            auto& navigable_container = as<HTML::NavigableContainer>(*focused_area);
-            if (auto content_navigable = navigable_container.content_navigable()) {
-                // FIXME: Route text input to a navigable hosted by another process.
-                auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable);
-                if (!local_navigable)
-                    return EventResult::Dropped;
-                return fire_text_input_event(*local_navigable, data);
-            }
-        }
-
-        UIEvents::UIEventInit event_init {};
-        event_init.bubbles = true;
-        event_init.cancelable = true;
-        event_init.composed = true;
-        event_init.view = navigable.active_window_proxy();
-        auto event = UIEvents::create_text_event(UIEvents::EventNames::textInput, event_init, data, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)));
-        event->set_is_trusted(true);
-        return focused_area->dispatch_event(event) ? EventResult::Accepted : EventResult::Cancelled;
-    }
-
-    return EventResult::Accepted;
+    auto& document = target->document();
+    UIEvents::UIEventInit event_init {};
+    event_init.bubbles = true;
+    event_init.cancelable = true;
+    event_init.composed = true;
+    event_init.view = document.navigable()->active_window_proxy();
+    auto event = UIEvents::create_text_event(UIEvents::EventNames::textInput, event_init, input_data_string(*data).value_or({}), HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)));
+    event->set_is_trusted(true);
+    auto not_cancelled = target->dispatch_event(event);
+    state_handler->fill_key_input_state(*state);
+    return not_cancelled;
 }
 
-EventResult EventHandler::input_event(Utf16FlyString const& event_name, Utf16FlyString const& input_type, HTML::LocalNavigable& navigable, Variant<u32, Utf16String> code_point_or_string, GC::Ptr<DOM::StaticRange> deletion_range)
+static Utf16FlyString const& input_type_name(DOM::RustFFI::InputType input_type)
 {
-    auto document = navigable.active_document();
-    if (!document)
-        return EventResult::Dropped;
-    if (!document->is_fully_active())
-        return EventResult::Dropped;
-
-    GC::Root<DOM::StaticRange> rooted_range { deletion_range };
-    auto target_ranges = target_ranges_for_input_event(*document, input_type);
-    if (deletion_range) {
-        target_ranges.clear();
-        if (!document->focused_area() || !as_if<HTML::FormAssociatedTextControlElement>(*document->focused_area()))
-            target_ranges.append(*deletion_range);
+    using InputType = DOM::RustFFI::InputType;
+    switch (input_type) {
+    case InputType::InsertText:
+        return UIEvents::InputTypes::insertText;
+    case InputType::InsertLineBreak:
+        return UIEvents::InputTypes::insertLineBreak;
+    case InputType::InsertParagraph:
+        return UIEvents::InputTypes::insertParagraph;
+    case InputType::InsertFromPaste:
+        return UIEvents::InputTypes::insertFromPaste;
+    case InputType::InsertReplacementText:
+        return UIEvents::InputTypes::insertReplacementText;
+    case InputType::DeleteContentBackward:
+        return UIEvents::InputTypes::deleteContentBackward;
+    case InputType::DeleteContentForward:
+        return UIEvents::InputTypes::deleteContentForward;
+    case InputType::DeleteWordBackward:
+        return UIEvents::InputTypes::deleteWordBackward;
+    case InputType::DeleteWordForward:
+        return UIEvents::InputTypes::deleteWordForward;
+    case InputType::DeleteHardLineForward:
+        return UIEvents::InputTypes::deleteHardLineForward;
+    case InputType::DeleteByCut:
+        return UIEvents::InputTypes::deleteByCut;
     }
+    VERIFY_NOT_REACHED();
+}
+
+bool EventHandler::fire_beforeinput_event(DOM::Node* target, DOM::RustFFI::BeforeInputEventDescription const* description, EventHandler* state_handler, DOM::RustFFI::KeyInputState* state)
+{
+    GC::RootVector<GC::Ref<DOM::StaticRange>> target_ranges;
+    if (auto const& range = description->target_range; range.start_container)
+        target_ranges.append(GC::Heap::the().allocate<DOM::StaticRange>(*range.start_container, range.start_offset, *range.end_container, range.end_offset));
     UIEvents::InputEventOptions input_event_init;
+    if (auto data = input_data_string(description->data); data.has_value())
+        input_event_init.data = data.release_value();
+    input_event_init.input_type = input_type_name(description->input_type);
+    auto event = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(target->document())));
+    auto not_cancelled = target->dispatch_event(event);
+    state_handler->fill_key_input_state(*state);
+    return not_cancelled;
+}
 
-    code_point_or_string.visit(
-        [&](u32 code_point) {
-            if (!is_unicode_control(code_point))
-                input_event_init.data = Utf16String::from_code_point(code_point);
-        },
-        [&](Utf16String const& string) {
-            input_event_init.data = string;
-        });
+EventResult EventHandler::dispatch_beforeinput_event(DOM::RustFFI::InputType input_type, Utf16String const* data)
+{
+    DOM::RustFFI::KeyInputState state;
+    fill_key_input_state(state);
+    // NB: The string outlives the call, which keeps its reference.
+    DOM::RustFFI::InputData input_data {
+        .string = data ? data->raw_identity() : 0,
+        .code_point = 0,
+        .has_code_point = false,
+    };
+    return from_rust(DOM::RustFFI::rust_html_fire_beforeinput_event(this, &state, input_type, &input_data));
+}
 
-    input_event_init.input_type = input_type;
+static InputEventsTarget& input_events_target_of(DOM::Node& node, DOM::RustFFI::InputEventsTargetKind kind)
+{
+    if (kind == DOM::RustFFI::InputEventsTargetKind::EditingHost)
+        return *as<DOM::Document>(node).editing_host_manager();
+    return as<HTML::FormAssociatedTextControlElement>(node);
+}
 
-    if (auto focused_area = document->focused_area()) {
-        if (is<HTML::NavigableContainer>(*focused_area)) {
-            auto& navigable_container = as<HTML::NavigableContainer>(*focused_area);
-            if (auto content_navigable = navigable_container.content_navigable()) {
-                // FIXME: Route input to a navigable hosted by another process.
-                auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable);
-                if (!local_navigable)
-                    return EventResult::Dropped;
-                return input_event(event_name, input_type, *local_navigable, move(code_point_or_string));
-            }
-        }
-
-        auto event = UIEvents::create_input_event_from_platform_event(event_name, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)));
-        return focused_area->dispatch_event(event) ? EventResult::Accepted : EventResult::Cancelled;
+bool EventHandler::input_events_target_edit(DOM::Node* node, DOM::RustFFI::InputEventsTargetKind kind, DOM::RustFFI::InputEventsTargetEdit edit, DOM::RustFFI::InputType input_type, DOM::RustFFI::InputData const* data, u32 typed_code_point, DOM::RustFFI::TargetRange* range)
+{
+    using Edit = DOM::RustFFI::InputEventsTargetEdit;
+    auto& target = input_events_target_of(*node, kind);
+    auto const& input_type_string = input_type_name(input_type);
+    switch (edit) {
+    case Edit::Insert:
+        target.handle_insert(input_type_string, input_data_string(*data).value_or({}));
+        if (typed_code_point)
+            Editing::replace_word_after_typing(node->document(), target, typed_code_point);
+        return true;
+    case Edit::ReturnKey:
+        return target.handle_return_key(input_type_string) == EventResult::Handled;
+    case Edit::Delete:
+        target.handle_delete(input_type_string);
+        return true;
+    case Edit::ReplaceWordAfterTyping:
+        Editing::replace_word_after_typing(node->document(), target, typed_code_point);
+        return true;
+    case Edit::DeletionTargetRange: {
+        auto deletion_range = target.deletion_target_range(input_type_string);
+        if (!deletion_range)
+            return false;
+        *range = {
+            .start_container = deletion_range->start_container(),
+            .start_offset = static_cast<u32>(deletion_range->start_offset()),
+            .end_container = deletion_range->end_container(),
+            .end_offset = static_cast<u32>(deletion_range->end_offset()),
+        };
+        return true;
     }
+    case Edit::MouseSelectionScope:
+        range->start_container = target.mouse_selection_scope();
+        return range->start_container != nullptr;
+    }
+    VERIFY_NOT_REACHED();
+}
 
-    auto event = UIEvents::create_input_event_from_platform_event(event_name, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)));
+void EventHandler::input_events_target_move(DOM::Node* node, DOM::RustFFI::InputEventsTargetKind kind, DOM::RustFFI::InputEventsTargetMovement movement, bool collapse_selection)
+{
+    using Movement = DOM::RustFFI::InputEventsTargetMovement;
+    auto& target = input_events_target_of(*node, kind);
+    auto collapse = collapse_selection ? InputEventsTarget::CollapseSelection::Yes : InputEventsTarget::CollapseSelection::No;
+    switch (movement) {
+    case Movement::Start:
+        return target.move_cursor_to_start(collapse);
+    case Movement::End:
+        return target.move_cursor_to_end(collapse);
+    case Movement::StartOfCurrentLine:
+        return target.move_cursor_to_start_of_current_line(collapse);
+    case Movement::EndOfCurrentLine:
+        return target.move_cursor_to_end_of_current_line(collapse);
+    case Movement::StartOfParagraph:
+        return target.move_cursor_to_start_of_paragraph(collapse);
+    case Movement::EndOfParagraph:
+        return target.move_cursor_to_end_of_paragraph(collapse);
+    case Movement::LeftEndOfLine:
+        return target.move_cursor_to_physical_line_boundary(true, collapse);
+    case Movement::RightEndOfLine:
+        return target.move_cursor_to_physical_line_boundary(false, collapse);
+    case Movement::StartOfDocument:
+        return target.move_cursor_to_start_of_document(collapse);
+    case Movement::EndOfDocument:
+        return target.move_cursor_to_end_of_document(collapse);
+    case Movement::PreviousPage:
+        return target.move_cursor_to_previous_page(collapse);
+    case Movement::NextPage:
+        return target.move_cursor_to_next_page(collapse);
+    case Movement::NextCharacter:
+        return target.increment_cursor_position_offset(collapse);
+    case Movement::PreviousCharacter:
+        return target.decrement_cursor_position_offset(collapse);
+    case Movement::NextWord:
+        return target.increment_cursor_position_to_next_word(collapse);
+    case Movement::PreviousWord:
+        return target.decrement_cursor_position_to_previous_word(collapse);
+    case Movement::NextLine:
+        return target.increment_cursor_position_to_next_line(collapse);
+    case Movement::PreviousLine:
+        return target.decrement_cursor_position_to_previous_line(collapse);
+    }
+    VERIFY_NOT_REACHED();
+}
 
-    if (auto* body = document->body())
-        return body->dispatch_event(event) ? EventResult::Accepted : EventResult::Cancelled;
+DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DOM::RustFFI::EventHandlerStep step, DOM::Node* document, u32 key, u32 modifiers)
+{
+    using Step = DOM::RustFFI::EventHandlerStep;
+    switch (step) {
+    case Step::ShowKeyboardContextMenu:
+        handler->show_keyboard_context_menu(as<DOM::Document>(*document), modifiers);
+        return DOM::RustFFI::EventResult::Handled;
+    case Step::RequestFullyExitFullscreen:
+        handler->m_navigable->page().client().page_did_request_fully_exit_fullscreen();
+        return DOM::RustFFI::EventResult::Handled;
+    case Step::IsMiddleButtonScrolling:
+        return handler->m_middle_button_scroll_handler ? DOM::RustFFI::EventResult::Handled : DOM::RustFFI::EventResult::Accepted;
+    case Step::StopMiddleButtonScroll:
+        handler->stop_middle_button_scroll();
+        return DOM::RustFFI::EventResult::Handled;
+    case Step::ScrollForKey:
+        return to_rust(handler->scroll_for_key(as<DOM::Document>(*document), static_cast<UIEvents::KeyCode>(key), modifiers));
+    case Step::SelectAll:
+        handler->m_navigable->select_all();
+        return DOM::RustFFI::EventResult::Handled;
+    case Step::Copy:
+        return to_rust(handler->perform_copy_action());
+    case Step::Cut:
+        return to_rust(handler->perform_cut_action());
+    case Step::Paste:
+        return to_rust(handler->perform_paste_action(Clipboard::PasteMode::AllMimeTypes));
+    case Step::PastePlainText:
+        return to_rust(handler->perform_paste_action(Clipboard::PasteMode::PlainTextOnly));
+    case Step::DismissTextFragmentIndication: {
+        auto& active_document = as<DOM::Document>(*document);
+        if (active_document.text_fragment_ranges().is_empty())
+            return DOM::RustFFI::EventResult::Accepted;
+        active_document.dismiss_text_fragment_indication();
+        active_document.set_needs_repaint(Badge<EventHandler> {});
+        return DOM::RustFFI::EventResult::Handled;
+    }
+    }
+    VERIFY_NOT_REACHED();
+}
 
-    return document->root().dispatch_event(event) ? EventResult::Accepted : EventResult::Cancelled;
+bool EventHandler::content_navigable_event_handler(DOM::Node* container, EventHandler** handler)
+{
+    auto content_navigable = as<HTML::NavigableContainer>(*container).content_navigable();
+    if (!content_navigable)
+        return false;
+    if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable))
+        *handler = &local_navigable->event_handler();
+    return true;
+}
+
+EventHandler* EventHandler::hosted_focused_navigable_event_handler(EventHandler* handler)
+{
+    auto navigable = handler->m_navigable->page().hosted_focused_navigable();
+    return navigable ? &navigable->event_handler() : nullptr;
+}
+
+DOM::Node* EventHandler::keyboard_activation_target(EventHandler* handler, DOM::RustFFI::KeyboardActivationStep step, DOM::Node* element)
+{
+    switch (step) {
+    case DOM::RustFFI::KeyboardActivationStep::Get:
+        return handler->m_keyboard_activation_target.ptr().ptr();
+    case DOM::RustFFI::KeyboardActivationStep::Set: {
+        auto& activation_target = as<DOM::Element>(*element);
+        handler->m_keyboard_activation_target = activation_target;
+        activation_target.set_being_activated(true);
+        return nullptr;
+    }
+    case DOM::RustFFI::KeyboardActivationStep::Take: {
+        GC::Ptr<DOM::Element> activation_target = handler->m_keyboard_activation_target.ptr();
+        handler->cancel_keyboard_activation();
+        return activation_target.ptr();
+    }
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void EventHandler::fire_a_trusted_synthetic_click_event(DOM::Node* element, u32 modifiers)
+{
+    HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, as<DOM::Element>(*element), HTML::HTMLElement::NotTrusted::No, modifiers);
+}
+
+void EventHandler::show_the_picker_if_applicable(DOM::Node* input)
+{
+    as<HTML::HTMLInputElement>(*input).show_the_picker_if_applicable();
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation

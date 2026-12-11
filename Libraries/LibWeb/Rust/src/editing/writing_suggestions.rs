@@ -615,43 +615,31 @@ pub unsafe extern "C" fn rust_editing_dismiss_writing_suggestion(document: &Node
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    dismiss(&mut main_thread, document);
+    dismiss_suggestion(&mut main_thread, document);
+}
+
+/// Drops the writing suggestion that shows in `document`, if any.
+pub(crate) fn dismiss_suggestion(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    dismiss(main_thread, document);
     update_follows_caret(document);
 }
 
 /// Whether a writing suggestion shows in `document`, with the caret still where it shows.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_can_accept_writing_suggestion(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    caret_is_at_showing_suggestion(&mut main_thread, document)
+pub(crate) fn can_accept(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    caret_is_at_showing_suggestion(main_thread, document)
 }
 
-/// Drops the writing suggestion that shows in `document`, and answers whether the caret is still where it shows, with
-/// what it would add as a new raw string in `remainder`.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_accept_writing_suggestion(document: &NodeCell, remainder: &mut usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    let accepted = accept(&mut main_thread, document);
+/// Drops the writing suggestion that shows in `document`, and gives what it would add where the caret is still where it
+/// shows.
+pub(crate) fn accept_suggestion(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<Utf16String> {
+    let accepted = accept(main_thread, document);
     update_follows_caret(document);
-    let Some(accepted) = accepted else {
-        return false;
-    };
-    *remainder = accepted.into_raw();
-    true
+    accepted
+}
+
+/// Whether a writing suggestion shows in `document`.
+pub(crate) fn is_showing(document: NodeRef) -> bool {
+    suggestions_of(&document).and_then(showing_of).is_some()
 }
 
 /// Whether a writing suggestion shows in `document`, with what it would add as a new raw string in `remainder` if that
