@@ -30,6 +30,8 @@ public:
 
     void start();
     bool is_running() const { return m_view; }
+    // Whether the page loaded and ran its scripts since it last started.
+    bool has_finished_loading() const { return m_load_finished_at.has_value(); }
 
     static constexpr u32 max_restarts_after_crashes = 3;
     static constexpr u32 max_restarts_in_total = 20;

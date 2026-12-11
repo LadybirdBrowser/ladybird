@@ -18,10 +18,6 @@
     });
     const send = message => browser.runtime.sendMessage({ ...message, page });
 
-    // NB: The background page may still be loading.
-    while ((await describe(send({ kind: "ping" }))) !== JSON.stringify("pong"))
-        await new Promise(resolve => setTimeout(resolve, 10));
-
     report(`echo: ${await describe(send({ kind: "echo", value: { b: 1, a: [2, null] } }))}`);
     report(`promise: ${await describe(send({ kind: "promise" }))}`);
     report(`later: ${await describe(send({ kind: "later" }))}`);
