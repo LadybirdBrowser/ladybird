@@ -20,7 +20,7 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, create
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -411,7 +411,7 @@ fn decode_identifier(
 impl Serializable for CryptoKey {
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -485,7 +485,10 @@ impl Serializable for CryptoKey {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Ref<Self>> {
+    fn deserialization_steps(
+        cx: &BrandedCallContext<'_>,
+        serialized: &mut SerializationReader,
+    ) -> WebIdlResult<Ref<Self>> {
         let for_storage = serialized.is_for_storage();
 
         // 1. Initialize the [[type]] internal slot of value to serialized.[[Type]].

@@ -24,7 +24,7 @@ use crate::bindings::environment_settings_object::{relevant_settings_object, set
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
-use crate::bindings::world::{StoredValue, value_for_world_of_realm};
+use crate::bindings::world::{BrandedCallContext, StoredValue, value_for_world_of_realm};
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::microtask_queue::queue_a_microtask_to_call;
@@ -255,7 +255,7 @@ pub(crate) fn reject_promise_with_exception(vm: &Vm, promise: WebIdlPromise, exc
 }
 
 /// The steps that a reaction to a promise performs given what the reaction captures and the value or the reason.
-pub(crate) type ReactionSteps<C> = fn(&CallContext, C, Value) -> WebIdlResult<Value>;
+pub(crate) type ReactionSteps<C> = fn(&BrandedCallContext<'_>, C, Value) -> WebIdlResult<Value>;
 
 /// What a native function that runs steps given by a plain function captures: the state that the steps are given, and
 /// the steps, which the native function's behaviour itself cannot capture.
@@ -294,7 +294,9 @@ pub(crate) fn react_to_promise<C: Trace + Copy + 'static>(
         // 2. If there is a set of steps to be run if the promise was fulfilled, then let result be the result of
         //    performing them, given value if T is not undefined. Otherwise, let result be value.
         let result = match function.steps {
-            Some(steps) => steps(&cx, captures, value).map_err(|exception| exception.throw(&cx))?,
+            Some(steps) => cx
+                .with_brand(|cx| steps(cx, captures, value))
+                .map_err(|exception| exception.throw(&cx))?,
             None => value,
         };
 
@@ -328,7 +330,9 @@ pub(crate) fn react_to_promise<C: Trace + Copy + 'static>(
         // 2. If there is a set of steps to be run if the promise was rejected, then let result be the result of
         //    performing them, given reason. Otherwise, let result be a promise rejected with reason.
         let result = match function.steps {
-            Some(steps) => steps(&cx, captures, reason).map_err(|exception| exception.throw(&cx))?,
+            Some(steps) => cx
+                .with_brand(|cx| steps(cx, captures, reason))
+                .map_err(|exception| exception.throw(&cx))?,
             None => Value::from_object(create_rejected_promise(vm, realm, reason).promise()),
         };
 

@@ -337,7 +337,7 @@ impl PerformanceObserver {
             callback_options.create_data_property(
                 vm,
                 &PropertyKey::from_utf8("droppedEntriesCount"),
-                dropped_entries_count.to_js(cx)?,
+                cx.with_brand(|cx| dropped_entries_count.to_js(cx))?,
                 None,
                 None,
             )?;

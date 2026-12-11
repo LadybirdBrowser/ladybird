@@ -19,7 +19,7 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, wrap};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
 use crate::indexed_db::internal::function::NoCells;
 use crate::web_locks::abstract_operations::{obtain_lock_manager, queue_web_locks_callback_task, queue_web_locks_task};
@@ -49,7 +49,7 @@ pub(crate) struct LockManagerSnapshot {
 }
 
 impl LockManagerSnapshot {
-    fn into_js(self, cx: &CallContext) -> Value {
+    fn into_js(self, cx: &BrandedCallContext<'_>) -> Value {
         // NB: The generated bindings convert the dictionary, which a build of the crate on its own leaves out.
         #[cfg(web_idl_bindings)]
         return ToJs::to_js(self, cx).expect("a lock manager snapshot converts to a JS value");

@@ -13,10 +13,10 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Trace, Value};
 
 use super::file_system_file_entry::FileSystemFileEntry;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 /// Whether an entry is a file entry or a directory entry.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,7 +92,7 @@ impl Deref for AnyFileSystemEntry {
 }
 
 impl ToJs for AnyFileSystemEntry {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         let wrapper = match self {
             Self::FileSystemFileEntry(entry) => wrap(cx, entry),
         };

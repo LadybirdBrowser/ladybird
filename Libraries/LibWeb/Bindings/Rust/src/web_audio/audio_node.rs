@@ -48,7 +48,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) use libweb_rust::web_audio::rendering::render_node::{ChannelCountMode, ChannelInterpretation};
 
@@ -694,7 +694,7 @@ impl Deref for AnyAudioNode {
 }
 
 impl ToJs for AnyAudioNode {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::AudioNode(node) => node.to_js(cx),
             Self::AudioScheduledSourceNode(node) => node.to_js(cx),

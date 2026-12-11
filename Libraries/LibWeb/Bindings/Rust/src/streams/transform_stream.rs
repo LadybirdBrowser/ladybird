@@ -322,7 +322,11 @@ impl Transferable for TransformStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-steps②
-    fn transfer_steps(this: &Ref<Self>, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataWriter,
+    ) -> WebIdlResult<()> {
         // 1. Let readable be value.[[readable]].
         let readable = this.readable_stream();
 
@@ -359,7 +363,10 @@ impl Transferable for TransformStream {
     }
 
     // https://streams.spec.whatwg.org/#ref-for-transfer-receiving-steps②
-    fn transfer_receiving_steps(cx: &CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
+    fn transfer_receiving_steps(
+        cx: &BrandedCallContext<'_>,
+        data_holder: &mut TransferDataReader,
+    ) -> WebIdlResult<Ref<Self>> {
         let value = allocate(cx.vm(), |_| Self::new(cx.realm()));
 
         // 1. Let readableRecord be ! StructuredDeserializeWithTransfer(dataHolder.[[readable]], the current Realm).
@@ -610,7 +617,7 @@ pub(crate) fn transform_stream_default_sink_abort_algorithm(
     //         get here after that, by aborting the writable side or canceling the readable side. There is nothing left
     //         to run then.
     let cancel_promise = match controller.cancel_algorithm() {
-        Some(cancel_algorithm) => cancel_algorithm.run(&stream.context(vm), reason),
+        Some(cancel_algorithm) => stream.context(vm).with_brand(|cx| cancel_algorithm.run(cx, reason)),
         None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
     };
 
@@ -701,7 +708,7 @@ pub(crate) fn transform_stream_default_sink_close_algorithm(
     // 5. Let flushPromise be the result of performing controller.[[flushAlgorithm]].
     // AD-HOC: As with the abort algorithm, there is nothing left to run once the algorithms are cleared.
     let flush_promise = match controller.flush_algorithm() {
-        Some(flush_algorithm) => flush_algorithm.run(&stream.context(vm)),
+        Some(flush_algorithm) => stream.context(vm).with_brand(|cx| flush_algorithm.run(cx)),
         None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
     };
 
@@ -791,7 +798,7 @@ pub(crate) fn transform_stream_default_source_cancel_algorithm(
     //         get here after that, by aborting the writable side or canceling the readable side. There is nothing left
     //         to run then.
     let cancel_promise = match controller.cancel_algorithm() {
-        Some(cancel_algorithm) => cancel_algorithm.run(&stream.context(vm), reason),
+        Some(cancel_algorithm) => stream.context(vm).with_brand(|cx| cancel_algorithm.run(cx, reason)),
         None => StoredPromise::create_resolved(vm, realm, world::Value::UNDEFINED),
     };
 

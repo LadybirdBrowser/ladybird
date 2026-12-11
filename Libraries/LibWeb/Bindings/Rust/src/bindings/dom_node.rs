@@ -30,6 +30,7 @@ use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{ConstructedCppObject, SecurityCheckType, perform_a_security_check};
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::services::web_bindings_take_hook_exception;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::webidl::promise::{SimpleExceptionType, simple_exception_value};
@@ -260,7 +261,7 @@ impl ConstructedCppObject for DomNode {
 /// https://webidl.spec.whatwg.org/#js-interface
 impl ToJs for DomNode {
     #[inline(always)]
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(wrap_node(cx, self)))
     }
 }

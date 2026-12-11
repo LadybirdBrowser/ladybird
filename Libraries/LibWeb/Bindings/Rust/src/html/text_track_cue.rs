@@ -19,7 +19,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::text_track::TextTrack;
 use crate::web_vtt::vtt_cue::VTTCue;
 
@@ -232,7 +232,7 @@ impl Deref for AnyTextTrackCue {
 }
 
 impl ToJs for AnyTextTrackCue {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(match self {
             Self::TextTrackCue(object) => wrap(cx, object),
             Self::VTTCue(object) => wrap(cx, object),

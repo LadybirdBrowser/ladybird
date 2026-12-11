@@ -93,7 +93,7 @@ impl Deref for AnyBlob {
 
 /// https://webidl.spec.whatwg.org/#js-interface
 impl ToJs for AnyBlob {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::Blob(blob) => blob.to_js(cx),
             Self::File(file) => file.to_js(cx),
@@ -749,7 +749,7 @@ impl Blob {
 impl Serializable for Blob {
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -757,7 +757,7 @@ impl Serializable for Blob {
         Ok(())
     }
 
-    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         Self::deserialize(serialized)
     }
 }

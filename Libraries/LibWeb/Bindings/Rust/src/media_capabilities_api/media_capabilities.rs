@@ -28,7 +28,7 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
 
 unsafe extern "C" {
@@ -156,7 +156,7 @@ pub(crate) struct MediaCapabilitiesDecodingInfo {
 }
 
 impl MediaCapabilitiesDecodingInfo {
-    fn into_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn into_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         // NB: The generated bindings convert the dictionary, which a build of the crate on its own leaves out.
         #[cfg(web_idl_bindings)]
         return ToJs::to_js(self, cx);

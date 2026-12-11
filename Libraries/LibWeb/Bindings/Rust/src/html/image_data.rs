@@ -20,7 +20,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#imagedatasettings
 #[derive(Clone, Copy, Debug, Default)]
@@ -339,7 +339,7 @@ impl Serializable for ImageData {
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#the-imagedata-interface:serialization-steps
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -361,7 +361,7 @@ impl Serializable for ImageData {
     }
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#the-imagedata-interface:deserialization-steps
-    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Initialize value's data attribute to the sub-deserialization of serialized.[[Data]].
         let data_value = serialized.read_value()?;
         let data = data_value

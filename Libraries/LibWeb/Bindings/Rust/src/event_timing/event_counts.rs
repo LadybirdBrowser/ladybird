@@ -12,10 +12,10 @@ use core::ffi::c_void;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Gc, Map, Trace, Value, Vm};
 
-use crate::bindings::CallContext;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::maplike::Maplike;
+use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_event_timing_for_each_event_type_considered_for_event_timing(
@@ -67,7 +67,7 @@ impl EventCounts {
 }
 
 impl Maplike for EventCounts {
-    fn map_entries(&self, cx: &CallContext) -> Gc<Map> {
+    fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map> {
         let map_entries = Map::create(cx.vm(), cx.realm());
         for (key, value) in &*self.entries.borrow() {
             let key = key.clone().to_js(cx).expect("a string converts to a JS value");
@@ -77,7 +77,7 @@ impl Maplike for EventCounts {
         map_entries
     }
 
-    fn map_value(&self, cx: &CallContext, key: &Utf16String) -> Option<Value> {
+    fn map_value(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> Option<Value> {
         let entries = self.entries.borrow();
         let entry = entries.iter().find(|entry| &entry.0 == key)?;
         Some(entry.1.to_js(cx).expect("an unsigned long long converts to a JS value"))

@@ -40,6 +40,7 @@ use crate::bindings::interface::{
 use crate::bindings::structured_data::{
     SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
 };
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -232,7 +233,7 @@ impl TransferablePlatformObject {
     }
 
     // https://html.spec.whatwg.org/multipage/structured-data.html#transfer-steps
-    fn transfer_steps(self, cx: &CallContext, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
+    fn transfer_steps(self, cx: &BrandedCallContext<'_>, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
         match self {
             Self::MessagePort(port) => MessagePort::transfer_steps(&port, cx, data_holder),
             Self::ReadableStream(stream) => ReadableStream::transfer_steps(&stream, cx, data_holder),
@@ -1659,11 +1660,9 @@ impl Deserializer<'_, '_, '_> {
                         let fields = quota_exceeded_error::deserialization_steps(self.serialized)?;
                         Value::from_object(quota_exceeded_error::create(realm, &fields))
                     }
-                    SerializableSteps::Rust => serializable::deserialization_steps(
-                        interface_name,
-                        self.cx,
-                        &mut SerializationReader::new(self),
-                    )?,
+                    SerializableSteps::Rust => self.cx.with_brand(|cx| {
+                        serializable::deserialization_steps(interface_name, cx, &mut SerializationReader::new(self))
+                    })?,
                 };
                 self.memory.set(memory_index, value);
                 return Ok(value);
@@ -1906,7 +1905,7 @@ pub(crate) fn structured_serialize_with_transfer(
             // 5. Perform the appropriate transfer steps for the interface identified by interfaceName, given transferable and dataHolder.
             let steps_cx = CallContext::new(vm, cx.realm());
             let mut writer = TransferDataWriter::new(&data_holder, cx.realm(), Some(&image_bitmap_pixels));
-            platform_object.transfer_steps(&steps_cx, &mut writer)?;
+            steps_cx.with_brand(|cx| platform_object.transfer_steps(cx, &mut writer))?;
 
             // 6. Set transferable.[[Detached]] to true.
             platform_object.set_detached();

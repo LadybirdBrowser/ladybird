@@ -29,10 +29,10 @@ use super::css_style_value::{AnyCSSStyleValue, PerformTypeCheck};
 use super::css_translate::CSSTranslate;
 use super::css_unit_value::CSSUnitValue;
 use super::typed_om;
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
 use crate::geometry::matrix::Matrix4;
@@ -76,7 +76,7 @@ impl Deref for AnyCSSTransformComponent {
 }
 
 impl ToJs for AnyCSSTransformComponent {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(match self {
             Self::CSSTransformComponent(object) => wrap(cx, object),
             Self::CSSMatrixComponent(object) => wrap(cx, object),

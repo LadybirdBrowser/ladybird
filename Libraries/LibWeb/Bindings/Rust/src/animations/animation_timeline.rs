@@ -21,12 +21,12 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_wrappable;
 use core::ops::Deref;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
     Inherits, Interface, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi,
 };
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css_numeric_value::CSSNumberish;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 
@@ -188,7 +188,7 @@ impl Deref for AnyAnimationTimeline {
 }
 
 impl ToJs for AnyAnimationTimeline {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::AnimationTimeline(timeline) => timeline.to_js(cx),
             Self::DocumentTimeline(timeline) => timeline.to_js(cx),

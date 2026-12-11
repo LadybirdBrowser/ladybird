@@ -1088,7 +1088,7 @@ pub(crate) fn request_of(request: AnyIDBRequest) -> Ref<IDBRequest> {
     }
 }
 
-pub(crate) fn idb_cursor_result(cx: &CallContext, cursor: Option<AnyIDBCursor>) -> Value {
+pub(crate) fn idb_cursor_result(cx: &BrandedCallContext<'_>, cursor: Option<AnyIDBCursor>) -> Value {
     match cursor {
         None => Value::NULL,
         Some(cursor) => cursor.to_js(cx).must(),

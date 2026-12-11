@@ -14,7 +14,7 @@ use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::web_rtc::rtc_encoded_video_frame::{
     RTCEncodedFrameMetadata, clone_frame_data, frame_data_bytes, frame_data_for_world_of_call, override_present_field,
 };
@@ -116,7 +116,7 @@ impl Serializable for RTCEncodedAudioFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedAudioFrame-serialization
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -163,7 +163,7 @@ impl Serializable for RTCEncodedAudioFrame {
     }
 
     // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedAudioFrame-serialization
-    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Set value's metadata to the platform object representation of serialized.[[metadata]].
         let synchronization_source = read_optional(serialized, SerializationReader::read_u32)?;
         let payload_type = read_optional(serialized, SerializationReader::read_u8)?;

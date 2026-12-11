@@ -268,7 +268,10 @@ impl ReadableByteStreamController {
             .borrow()
             .clone()
             .expect("a controller that is canceled has a cancel algorithm");
-        let result = cancel_algorithm.run(&this.stream().context(cx.vm()), reason);
+        let result = this
+            .stream()
+            .context(cx.vm())
+            .with_brand(|cx| cancel_algorithm.run(cx, reason));
 
         // 4. Perform ! ReadableByteStreamControllerClearAlgorithms(this).
         readable_byte_stream_controller_clear_algorithms(this);
@@ -404,7 +407,10 @@ pub(crate) fn readable_byte_stream_controller_call_pull_if_needed(
         .borrow()
         .clone()
         .expect("a controller that should pull has a pull algorithm");
-    let pull_promise = pull_algorithm.run(&controller.stream().context(cx.vm()));
+    let pull_promise = controller
+        .stream()
+        .context(cx.vm())
+        .with_brand(|cx| pull_algorithm.run(cx));
 
     pull_promise.react(
         cx.vm(),

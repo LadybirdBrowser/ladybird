@@ -146,7 +146,7 @@ impl AnyCSSStyleValue {
 }
 
 impl ToJs for AnyCSSStyleValue {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(match self {
             Self::CSSStyleValue(object) => Value::from_object(wrap(cx, object)),
             Self::CSSImageValue(object) => Value::from_object(wrap(cx, object)),

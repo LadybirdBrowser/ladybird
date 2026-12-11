@@ -74,7 +74,7 @@ use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
 use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::html::exception_reporting::report_the_exception;
 
@@ -718,7 +718,7 @@ impl Deref for AnyBaseAudioContext {
 }
 
 impl ToJs for AnyBaseAudioContext {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::BaseAudioContext(context) => context.to_js(cx),
             Self::AudioContext(context) => context.to_js(cx),

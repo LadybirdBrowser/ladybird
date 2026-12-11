@@ -299,7 +299,7 @@ impl Deref for AnyCSSRule {
 }
 
 impl ToJs for AnyCSSRule {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(for_each_rule!(self, object => wrap(cx, object))))
     }
 }

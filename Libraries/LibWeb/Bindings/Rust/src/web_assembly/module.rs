@@ -354,7 +354,7 @@ impl Serializable for Module {
     // https://webassembly.github.io/spec/web-api/#ref-for-serialization-steps
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -392,7 +392,7 @@ impl Serializable for Module {
     }
 
     // https://webassembly.github.io/spec/web-api/#ref-for-deserialization-steps
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Let bytes be the sub-deserialization of serialized.[[Bytes]].
         // 2. Set value.[[Bytes]] to bytes.
         let bytes = serialized.read_borrowed_bytes()?;

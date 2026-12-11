@@ -21,6 +21,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise, upon_rejection};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 use crate::html::exception_reporting::{OmitError, report_an_exception, report_an_exception_for_script};
@@ -296,7 +297,7 @@ impl EmbedderValue for ScriptToReportFor {
 /// Step 8 of run a module script, upon rejection of the evaluation promise with reason: reports the exception given by
 /// reason for script.
 fn report_rejection_for_script(
-    cx: &CallContext,
+    cx: &BrandedCallContext<'_>,
     script: Gc<EmbedderCell<ScriptToReportFor>>,
     reason: Value,
 ) -> WebIdlResult<Value> {

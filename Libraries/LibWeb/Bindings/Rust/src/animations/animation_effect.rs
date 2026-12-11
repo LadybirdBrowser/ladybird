@@ -25,7 +25,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::interface::{Inherits, Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_numeric_value::{AnyCSSNumericValue, CSSNumberish};
 use core::ops::Deref;
 use libjs_rust::api::{ThrowCompletionOr, Value, Vm};
@@ -387,7 +387,7 @@ impl Deref for AnyAnimationEffect {
 }
 
 impl ToJs for AnyAnimationEffect {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::AnimationEffect(effect) => effect.to_js(cx),
             Self::KeyframeEffect(effect) => effect.to_js(cx),

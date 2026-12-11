@@ -25,7 +25,7 @@ use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi};
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::audio_track_list::AudioTrackList;
 use crate::html::text_track::{TextTrack, TextTrackMode};
 use crate::html::text_track_list::TextTrackList;
@@ -113,7 +113,7 @@ impl Deref for AnyMediaSource {
 
 /// https://webidl.spec.whatwg.org/#js-interface
 impl ToJs for AnyMediaSource {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         match self {
             Self::MediaSource(media_source) => media_source.to_js(cx),
             Self::ManagedMediaSource(media_source) => media_source.to_js(cx),

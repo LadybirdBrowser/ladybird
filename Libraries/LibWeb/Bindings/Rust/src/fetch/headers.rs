@@ -18,7 +18,7 @@ use crate::bindings::conversions::ByteString;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 
 unsafe extern "C" {
@@ -387,7 +387,7 @@ impl PairIterable for Headers {
     type Value = ByteString;
     type Target = Ref<Headers>;
 
-    fn iteration_target(_: &CallContext, wrapper: Gc<Object>, _: IterationKind) -> Self::Target {
+    fn iteration_target(_: &BrandedCallContext<'_>, wrapper: Gc<Object>, _: IterationKind) -> Self::Target {
         implementation_of(wrapper)
     }
 

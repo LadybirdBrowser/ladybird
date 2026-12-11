@@ -81,7 +81,7 @@ impl Rejection {
 
 /// A new FileSystemFileHandle or FileSystemDirectoryHandle for the locator, in the realm of the context, as a JS
 /// value.
-fn create_handle(cx: &CallContext, locator: FileSystemLocator) -> WebIdlResult<Value> {
+fn create_handle(cx: &BrandedCallContext<'_>, locator: FileSystemLocator) -> WebIdlResult<Value> {
     Ok(match locator.kind {
         FileSystemHandleKind::File => {
             allocate(cx.vm(), |_| FileSystemFileHandle::new(cx.realm(), locator)).to_js(cx)?
@@ -171,7 +171,7 @@ impl FileSystemDirectoryHandle {
 
                 // 12. Resolve result with the result of creating a child FileSystemFileHandle with locator
                 //     and child's name in realm.
-                create_handle(cx, child_locator)
+                cx.with_brand(|cx| create_handle(cx, child_locator))
             },
         );
 
@@ -247,7 +247,7 @@ impl FileSystemDirectoryHandle {
 
                 // 11. Resolve result with the result of creating a child FileSystemDirectoryHandle with locator
                 //     and child's name in realm.
-                create_handle(cx, child_locator)
+                cx.with_brand(|cx| create_handle(cx, child_locator))
             },
         );
 
@@ -344,7 +344,7 @@ impl FileSystemDirectoryHandle {
                     return Ok(Value::NULL);
                 };
                 Ok(sequence_to_js(cx, relative_path, |item| {
-                    UsvString::from_utf8(&item).to_js(cx)
+                    cx.with_brand(|cx| UsvString::from_utf8(&item).to_js(cx))
                 })?)
             },
         );
@@ -386,7 +386,7 @@ impl AsyncIterable for FileSystemDirectoryHandle {
 
     // https://fs.spec.whatwg.org/#filesystemdirectoryhandle-get-the-next-iteration-result
     fn get_the_next_iteration_result(
-        cx: &CallContext,
+        cx: &BrandedCallContext<'_>,
         iterator: &FileSystemDirectoryHandleIteratorState,
     ) -> StoredPromise {
         // 1. Let promise be a new promise.
@@ -435,8 +435,8 @@ impl AsyncIterable for FileSystemDirectoryHandle {
                 // 7. Otherwise:
                 //     1. Let result be the result of creating a child FileSystemDirectoryHandle with handle's locator
                 //        and child's name in handle's relevant Realm.
-                let name = UsvString::from_utf8(&name).to_js(cx)?;
-                let result = create_handle(cx, child_locator)?;
+                let name = cx.with_brand(|cx| UsvString::from_utf8(&name).to_js(cx))?;
+                let result = cx.with_brand(|cx| create_handle(cx, child_locator))?;
 
                 // 8. Resolve promise with (child's name, result).
                 Ok(pair_iteration_result(cx, name, result))
@@ -448,7 +448,7 @@ impl AsyncIterable for FileSystemDirectoryHandle {
     }
 
     fn asynchronous_iterator_return(
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         _: &FileSystemDirectoryHandleIteratorState,
         _: Value,
     ) -> StoredPromise {
@@ -462,7 +462,7 @@ impl AsyncIterable for FileSystemDirectoryHandle {
 impl Serializable for FileSystemDirectoryHandle {
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -470,7 +470,7 @@ impl Serializable for FileSystemDirectoryHandle {
         Ok(())
     }
 
-    fn deserialization_steps(cx: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(cx: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         Ok(Self {
             handle: FileSystemHandle::deserialize(cx, serialized, Some(FileSystemHandleKind::Directory))?,
         })

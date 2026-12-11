@@ -865,7 +865,7 @@ enum AllowCSSConnected {
 }
 
 impl Setlike for FontFaceSet {
-    fn set_entries(&self, cx: &CallContext) -> Gc<Set> {
+    fn set_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Set> {
         self.set_entries.get_or_create(cx, || {
             let set = Set::create(cx.vm(), cx.realm());
             for font_face in self.entries(cx.vm()).values().iter() {

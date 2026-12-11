@@ -12,6 +12,7 @@ use libjs_rust::api::{EmbedderCell, Gc, IteratorRecord, ThrowCompletionOr, Trace
 
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction, TypedCallbackFunction};
 use crate::bindings::interface::Ref;
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise, StoredValue};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::fetching::{CppBodyStreamPullSource, ResponseBodyForwarding};
@@ -110,7 +111,7 @@ pub(crate) enum PullAlgorithm {
 
 impl PullAlgorithm {
     /// Performs the algorithm, with the context of the realm of the stream.
-    pub(crate) fn run(&self, cx: &CallContext) -> StoredPromise {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>) -> StoredPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback {
@@ -184,7 +185,7 @@ pub(crate) enum CancelAlgorithm {
 
 impl CancelAlgorithm {
     /// Performs the algorithm given the reason, with the context of the realm of the stream.
-    pub(crate) fn run(&self, cx: &CallContext, reason: Value) -> StoredPromise {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>, reason: Value) -> StoredPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback { cancel, this_value } => cancel.invoke(cx.vm(), *this_value, (reason,)),
@@ -223,7 +224,7 @@ pub(crate) enum SizeAlgorithm {
 }
 
 impl SizeAlgorithm {
-    pub(crate) fn run(&self, cx: &CallContext, chunk: Value) -> ThrowCompletionOr<Value> {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>, chunk: Value) -> ThrowCompletionOr<Value> {
         match self {
             Self::ReturnsOne => Ok(Value::from_i32(1)),
             Self::Strategy(size) => {
@@ -262,7 +263,7 @@ pub(crate) enum WriteAlgorithm {
 
 impl WriteAlgorithm {
     /// Performs the algorithm given the chunk, with the context of the realm of the stream.
-    pub(crate) fn run(&self, cx: &CallContext, chunk: Value) -> StoredPromise {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>, chunk: Value) -> StoredPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback {
@@ -299,7 +300,7 @@ pub(crate) enum CloseAlgorithm {
 
 impl CloseAlgorithm {
     /// Performs the algorithm, with the context of the realm of the stream.
-    pub(crate) fn run(&self, cx: &CallContext) -> StoredPromise {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>) -> StoredPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback { close, underlying_sink } => close.invoke(cx.vm(), *underlying_sink, ()),
@@ -331,7 +332,7 @@ pub(crate) enum AbortAlgorithm {
 
 impl AbortAlgorithm {
     /// Performs the algorithm given the reason, with the context of the realm of the stream.
-    pub(crate) fn run(&self, cx: &CallContext, reason: Value) -> StoredPromise {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>, reason: Value) -> StoredPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback { abort, underlying_sink } => abort.invoke(cx.vm(), *underlying_sink, (reason,)),
@@ -364,7 +365,7 @@ pub(crate) enum TransformAlgorithm {
 
 impl TransformAlgorithm {
     /// Performs the algorithm given the chunk, with the context of the realm of the stream.
-    pub(crate) fn run(&self, cx: &CallContext, chunk: Value) -> StoredPromise {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>, chunk: Value) -> StoredPromise {
         match self {
             Self::Callback {
                 transform,
@@ -416,7 +417,7 @@ pub(crate) enum FlushAlgorithm {
 
 impl FlushAlgorithm {
     /// Performs the algorithm, with the context of the realm of the stream.
-    pub(crate) fn run(&self, cx: &CallContext) -> StoredPromise {
+    pub(crate) fn run(&self, cx: &BrandedCallContext<'_>) -> StoredPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback {

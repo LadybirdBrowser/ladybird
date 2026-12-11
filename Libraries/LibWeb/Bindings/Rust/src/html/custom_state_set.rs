@@ -12,11 +12,11 @@ use core::ffi::c_void;
 use ak::Utf16FlyString;
 use libjs_rust::api::{Gc, PrimitiveString, Set, Trace, Value, Vm};
 
-use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::setlike::{Setlike, WorldEntries, WritableSetlike};
+use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 
 unsafe extern "C" {
@@ -57,7 +57,7 @@ impl CustomStateSet {
 }
 
 impl Setlike for CustomStateSet {
-    fn set_entries(&self, cx: &CallContext) -> Gc<Set> {
+    fn set_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Set> {
         self.set_entries.get_or_create(cx, || {
             let set = Set::create(cx.vm(), cx.realm());
             for state in self.states.borrow().iter() {
@@ -77,7 +77,7 @@ impl Setlike for CustomStateSet {
 }
 
 impl WritableSetlike for CustomStateSet {
-    fn set_add(&self, cx: &CallContext, value: Value) {
+    fn set_add(&self, cx: &BrandedCallContext<'_>, value: Value) {
         let state = state_of_value(value);
         if !self.has_state(&state) {
             self.states.borrow_mut().push(state);
@@ -87,7 +87,7 @@ impl WritableSetlike for CustomStateSet {
         self.invalidate_style();
     }
 
-    fn set_remove(&self, cx: &CallContext, value: Value) -> bool {
+    fn set_remove(&self, cx: &BrandedCallContext<'_>, value: Value) -> bool {
         let state = state_of_value(value);
         let position = self.states.borrow().iter().position(|existing| *existing == state);
         if let Some(position) = position {
@@ -100,7 +100,7 @@ impl WritableSetlike for CustomStateSet {
         position.is_some()
     }
 
-    fn set_clear(&self, cx: &CallContext) {
+    fn set_clear(&self, cx: &BrandedCallContext<'_>) {
         self.states.borrow_mut().clear();
         self.set_entries.for_each_live(cx.vm(), |set| set.set_clear(cx.vm()));
         self.invalidate_style();

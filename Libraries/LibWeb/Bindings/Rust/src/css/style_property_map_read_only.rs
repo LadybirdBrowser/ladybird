@@ -124,7 +124,7 @@ impl PairIterable for StylePropertyMapReadOnly {
     type Target = Gc<EmbedderCell<ValuePairs>>;
 
     /// INTEROP: Snapshot the entry list when iteration starts, matching Chrome and Safari.
-    fn iteration_target(cx: &CallContext, wrapper: Gc<Object>, kind: IterationKind) -> Self::Target {
+    fn iteration_target(cx: &BrandedCallContext<'_>, wrapper: Gc<Object>, kind: IterationKind) -> Self::Target {
         let pairs = if let Some(map) = implementation_if::<StylePropertyMap>(wrapper) {
             map.parent().value_pairs(cx, kind)
         } else {
@@ -356,7 +356,9 @@ impl StylePropertyMapReadOnly {
 
         // 3. For each prop → value in declarations:
         for name in self.property_names() {
-            let key = name.clone().to_js(cx).expect("a string converts to a JS value");
+            let key = cx
+                .with_brand(|cx| name.clone().to_js(cx))
+                .expect("a string converts to a JS value");
             value_pairs.push(key);
 
             // NB: An iteration over the keys does not read the values.
@@ -375,7 +377,10 @@ impl StylePropertyMapReadOnly {
             // 3. Append prop/objects to value pairs.
             let wrappers = MarkedVec::with_capacity(cx.vm(), objects.len());
             for object in objects.values().iter() {
-                wrappers.push(object.to_js(cx).expect("an object converts to a JS value"));
+                wrappers.push(
+                    cx.with_brand(|cx| object.to_js(cx))
+                        .expect("an object converts to a JS value"),
+                );
             }
             let array = Array::create_from_list(cx.vm(), cx.realm(), &wrappers);
             value_pairs.push(Value::from_object(array.upcast::<Object>()));

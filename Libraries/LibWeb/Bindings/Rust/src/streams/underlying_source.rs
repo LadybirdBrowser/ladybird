@@ -10,11 +10,11 @@
 use libjs_rust::api::{ThrowCompletionOr, Vm};
 use libjs_rust::api::{Trace, Value};
 
-use crate::bindings::CallContext;
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction};
 #[cfg(not(web_idl_bindings))]
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, wrap};
+use crate::bindings::world::BrandedCallContext;
 use crate::streams::readable_byte_stream_controller::ReadableByteStreamController;
 use crate::streams::readable_stream_default_controller::ReadableStreamDefaultController;
 
@@ -51,7 +51,7 @@ pub(crate) enum ReadableStreamController {
 
 impl ReadableStreamController {
     /// The controller converted to a JS value, as the underlying source's callbacks are invoked with it.
-    pub(crate) fn to_js(self, cx: &CallContext) -> Value {
+    pub(crate) fn to_js(self, cx: &BrandedCallContext<'_>) -> Value {
         Value::from_object(match self {
             Self::ReadableStreamDefaultController(controller) => wrap(cx, controller),
             Self::ReadableByteStreamController(controller) => wrap(cx, controller),

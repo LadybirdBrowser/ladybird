@@ -31,7 +31,7 @@ use super::typed_om;
 use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 
 /// The enumeration CSSNumericBaseType of CSS/CSSNumericValue.idl.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -118,7 +118,7 @@ impl Deref for AnyCSSNumericValue {
 }
 
 impl ToJs for AnyCSSNumericValue {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(match self {
             Self::CSSNumericValue(object) => wrap(cx, object),
             Self::CSSMathClamp(object) => wrap(cx, object),

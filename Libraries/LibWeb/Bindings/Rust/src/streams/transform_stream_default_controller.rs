@@ -318,7 +318,10 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
     // AD-HOC: A write that waited for backpressure to go away can get here after terminate() or an error cleared the
     //         algorithms. There is nothing left to run then.
     let transform_promise = match controller.transform_algorithm() {
-        Some(transform_algorithm) => transform_algorithm.run(&controller.stream().context(vm), chunk),
+        Some(transform_algorithm) => controller
+            .stream()
+            .context(vm)
+            .with_brand(|cx| transform_algorithm.run(cx, chunk)),
         None => StoredPromise::create_resolved(vm, cx.realm(), world::Value::UNDEFINED),
     };
 

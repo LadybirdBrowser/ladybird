@@ -12,10 +12,10 @@ use libjs_rust::api::Trace;
 
 pub(crate) use super::dictionaries::DOMRectInit;
 use super::{nan_safe_maximum, nan_safe_minimum};
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, WebIdlResult};
 
 /// An object of DOMRectReadOnly or of DOMRect, which inherits from it.
 #[derive(Clone, Copy, Trace)]
@@ -142,7 +142,7 @@ impl Serializable for DOMRectReadOnly {
     /// https://drafts.fxtf.org/geometry/#structured-serialization
     fn serialization_steps(
         &self,
-        _: &CallContext,
+        _: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
@@ -151,7 +151,7 @@ impl Serializable for DOMRectReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#structured-serialization
-    fn deserialization_steps(_: &CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         deserialize_rect(serialized)
     }
 }

@@ -761,11 +761,11 @@ def implementation_method_signatures(
             "fn value_pairs_to_iterate_over(target: &Self::Target) -> impl Deref<Target = [(Self::Key, Self::Value)]> + '_"
         )
     if members.setlike is not None:
-        signatures.append("impl Setlike: fn set_entries(&self, cx: &CallContext) -> Gc<Set>")
+        signatures.append("impl Setlike: fn set_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Set>")
         if members.setlike.writable_operations:
             signatures.append("impl WritableSetlike: fn set_add, fn set_remove, fn set_clear")
     if members.maplike is not None:
-        signatures.append("impl Maplike: fn map_entries(&self, cx: &CallContext) -> Gc<Map>")
+        signatures.append("impl Maplike: fn map_entries(&self, cx: &BrandedCallContext<'_>) -> Gc<Map>")
         if members.maplike.writable_operations:
             signatures.append("impl WritableMaplike: fn map_set, fn map_remove, fn map_clear")
     if members.async_iterator is not None:
@@ -776,8 +776,8 @@ def implementation_method_signatures(
             "WebIdlResult<<Self as AsyncIterable>::IteratorState>"
         )
         signatures.append(
-            "impl AsyncIterable: fn get_the_next_iteration_result(cx: &CallContext, state: &Self::IteratorState) -> "
-            "WebIdlPromise, fn asynchronous_iterator_return(cx: &CallContext, state: &Self::IteratorState, value: "
+            "impl AsyncIterable: fn get_the_next_iteration_result(cx: &BrandedCallContext<'_>, state: &Self::IteratorState) -> "
+            "WebIdlPromise, fn asynchronous_iterator_return(cx: &BrandedCallContext<'_>, state: &Self::IteratorState, value: "
             "Value) -> WebIdlPromise"
         )
     if members.indexed_property_getter is not None:
@@ -2227,7 +2227,7 @@ def write_rust_stringifier(out: TextIO, function: str, method: str, this: str = 
         let (implementation, cx) = {this}(vm, "toString", SecurityCheckType::Method)?;
         let result = cx.with_brand(|cx| Implementation::{method}(&implementation, cx))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        result.to_js(&cx)
+        cx.with_brand(|cx| result.to_js(cx))
     }}
 """
     )
@@ -2531,7 +2531,7 @@ def write_css_property_accessors(out: TextIO) -> None:
         let (implementation, cx) = this_implementation(vm, property.property_name(), SecurityCheckType::Getter)?;
         let result = cx.with_brand(|cx| Implementation::property_value(&implementation, cx, property))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
-        result.to_js(&cx)
+        cx.with_brand(|cx| result.to_js(cx))
     }
 
     fn property_setter(vm: &Vm, property: &crate::css::css_style_properties::CSSPropertyAccessor) -> ThrowCompletionOr<Value> {
@@ -3103,6 +3103,7 @@ pub(crate) mod definitions {
 
     use crate::bindings::CallContext;
     use crate::bindings::callback::{CallbackFunction, CallbackInterface, PromiseCallbackFunction};
+    use crate::bindings::world::BrandedCallContext;
     use crate::bindings::dom_node::DomNode;
     use libweb_rust::dom::node_class::NodeClassId;
     use crate::bindings::conversions::{

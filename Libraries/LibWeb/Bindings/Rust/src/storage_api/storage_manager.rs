@@ -21,7 +21,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, in_parallel, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_system::entry::{FileSystemHandleKind, FileSystemLocator};
 use crate::file_system::file_system_directory_handle::FileSystemDirectoryHandle;
 use crate::storage_api::storage_bottle::StorageBucketMode;
@@ -275,7 +275,7 @@ fn resolve_promise_with_persisted(vm: &Vm, (promise, persisted): (StoredPromise,
 }
 
 // NB: The generated conversion of StorageEstimate is only built with the bindings, so the dictionary is converted here.
-fn storage_estimate_to_js(cx: &CallContext, dictionary: StorageEstimate) -> Value {
+fn storage_estimate_to_js(cx: &BrandedCallContext<'_>, dictionary: StorageEstimate) -> Value {
     let object = create_dictionary_object(cx);
     let members = [("usage", dictionary.usage), ("quota", dictionary.quota)];
     for (name, value) in members {

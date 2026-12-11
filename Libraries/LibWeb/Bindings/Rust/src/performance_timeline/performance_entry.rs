@@ -123,7 +123,7 @@ macro_rules! for_each_entry {
 }
 
 impl ToJs for AnyPerformanceEntry {
-    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+    fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(for_each_entry!(self, object => wrap(cx, object))))
     }
 }

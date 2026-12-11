@@ -147,7 +147,10 @@ impl WritableStreamDefaultController {
         let abort_algorithm = this
             .abort_algorithm()
             .expect("a controller that aborts has an abort algorithm");
-        let result = abort_algorithm.run(&this.stream().context(cx.vm()), reason);
+        let result = this
+            .stream()
+            .context(cx.vm())
+            .with_brand(|cx| abort_algorithm.run(cx, reason));
 
         // 2. Perform ! WritableStreamDefaultControllerClearAlgorithms(this).
         writable_stream_default_controller_clear_algorithms(this);
@@ -491,7 +494,10 @@ pub(crate) fn writable_stream_default_controller_get_chunk_size(
 
     // 2. Let returnValue be the result of performing controller.[[strategySizeAlgorithm]], passing in chunk, and
     //    interpreting the result as a completion record.
-    let return_value = strategy_size_algorithm.run(&controller.stream().context(cx.vm()), chunk);
+    let return_value = controller
+        .stream()
+        .context(cx.vm())
+        .with_brand(|cx| strategy_size_algorithm.run(cx, chunk));
 
     match return_value {
         // 3. If returnValue is an abrupt completion,
@@ -536,7 +542,7 @@ pub(crate) fn writable_stream_default_controller_process_close(
     let close_algorithm = controller
         .close_algorithm()
         .expect("a controller that closes has a close algorithm");
-    let sink_close_promise = close_algorithm.run(&stream.context(cx.vm()));
+    let sink_close_promise = stream.context(cx.vm()).with_brand(|cx| close_algorithm.run(cx));
 
     // 6. Perform ! WritableStreamDefaultControllerClearAlgorithms(controller).
     writable_stream_default_controller_clear_algorithms(controller);
@@ -577,7 +583,7 @@ pub(crate) fn writable_stream_default_controller_process_write(
     let write_algorithm = controller
         .write_algorithm()
         .expect("a controller that writes has a write algorithm");
-    let sink_write_promise = write_algorithm.run(&stream.context(cx.vm()), chunk);
+    let sink_write_promise = stream.context(cx.vm()).with_brand(|cx| write_algorithm.run(cx, chunk));
 
     sink_write_promise.react(
         cx.vm(),
