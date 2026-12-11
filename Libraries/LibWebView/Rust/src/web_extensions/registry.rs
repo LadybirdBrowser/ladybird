@@ -922,12 +922,12 @@ impl ExtensionRegistry {
             }
             .to_string());
         }
-        Ok(installed::install_prompt(
+        installed::install_prompt(
             &id,
             extension.display_name(),
             &extension.manifest,
             installed.filter(|installed| !installed.removed),
-        ))
+        )
     }
 
     /// Installs the extension of the request if the user accepted it, or drops it. Now is the time in milliseconds
