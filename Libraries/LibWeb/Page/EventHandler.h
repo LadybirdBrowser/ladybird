@@ -53,6 +53,7 @@ enum class InputEventsTargetKind : uint8_t;
 enum class InputEventsTargetMovement : uint8_t;
 enum class InputType : uint8_t;
 enum class KeyEventOutcome : uint8_t;
+enum class KeyScroll : uint8_t;
 enum class SelectedContentsCopy : uint8_t;
 enum class KeyboardActivationStep : uint8_t;
 
@@ -162,12 +163,13 @@ public:
     static DOM::RustFFI::InputEventSequenceOutcome fire_input_event_sequence(DOM::Node* target, DOM::RustFFI::InputEventSequence const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
     static bool input_events_target_edit(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetEdit, DOM::RustFFI::InputType, DOM::RustFFI::InputData const*, u32 typed_code_point, DOM::RustFFI::TargetRange*);
     static void input_events_target_move(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetMovement, bool collapse);
-    static DOM::RustFFI::EventResult key_input_step(EventHandler*, DOM::RustFFI::EventHandlerStep, DOM::Node* document, u32 key, u32 modifiers);
+    static DOM::RustFFI::EventResult key_input_step(EventHandler*, DOM::RustFFI::EventHandlerStep, DOM::Node* document, u32 modifiers);
     static bool content_navigable_event_handler(DOM::Node* container, EventHandler** handler);
     static EventHandler* hosted_focused_navigable_event_handler(EventHandler*);
     static DOM::Node* keyboard_activation_target(EventHandler*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
     static void fire_a_trusted_synthetic_click_event(DOM::Node* element, u32 modifiers);
     static void show_the_picker_if_applicable(DOM::Node* input);
+    static void scroll_for_key(EventHandler*, DOM::Node* document, u32 key, DOM::RustFFI::KeyScroll);
     static bool script_may_access_clipboard(DOM::Node* document);
     static bool fire_clipboard_event(DOM::Node* target, DOM::Node* document, DOM::RustFFI::ClipboardAction, bool may_access_clipboard, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
     static DOM::RustFFI::SelectedContentsCopy copy_selected_contents(EventHandler*, DOM::Node* document, bool leave_selected_contents);
@@ -241,10 +243,10 @@ private:
     int page_scroll_distance_for_key_input() const;
 
     void fill_key_input_state(DOM::RustFFI::KeyInputState&) const;
-    [[nodiscard]] EventResult dispatch_beforeinput_event(DOM::RustFFI::InputType, Utf16String const* data);
-    EventResult scroll_for_key(DOM::Document&, UIEvents::KeyCode, u32 modifiers);
+    EventResult insert_text(DOM::RustFFI::InputType, Utf16String const& text, Utf16String const* html);
+    void scroll_for_key(DOM::Document&, UIEvents::KeyCode, DOM::RustFFI::KeyScroll);
 
-    EventResult insert_pasted_content(Utf16View plain_text, Optional<Utf16View> html);
+    EventResult insert_pasted_content(Utf16View plain_text, Optional<Utf16String> const& html);
 
     struct MouseEventCoordinates {
         CSSPixelPoint page_offset;
