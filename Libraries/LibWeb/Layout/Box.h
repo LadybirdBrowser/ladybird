@@ -7,17 +7,12 @@
 #pragma once
 
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/Layout/Node.h>
 
 namespace Web::Layout {
 
 class WEB_API Box : public NodeWithStyle {
 public:
-    // The image the box shows: that of the generated content it owns the provider of once it is handed it, else its
-    // element's, which a box that owns a provider it has yet to be handed may not have.
-    Optional<HTML::ShownImage> shown_image() const;
-
     Box(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId, RustFFI::NodeKind);
 
 private:

@@ -792,12 +792,8 @@ pub extern "C" fn render_state_set_node_flag(host: &DocumentHost, node: NodeSlot
     queue(host, LayoutChange::SetNodeFlag { node, flag, value });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_owned_image_natural_size(
-    host: &DocumentHost,
-    node: NodeSlotId,
-    natural_size: FfiNaturalSize,
-) {
+/// The image box `node` shows an image of generated content of the natural size `natural_size`.
+pub(crate) fn set_owned_image_natural_size(host: &DocumentHost, node: NodeSlotId, natural_size: FfiNaturalSize) {
     let change = LayoutChange::SetOwnedImageNaturalSize {
         node,
         natural_size: natural_size.into(),

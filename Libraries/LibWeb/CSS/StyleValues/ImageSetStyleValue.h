@@ -31,6 +31,7 @@ public:
 
     AbstractImageStyleValue const* selected_image() const;
     Optional<size_t> selected_option_index() const { return m_selected_option_index; }
+    double selected_resolution() const { return m_selected_resolution; }
 
 private:
     explicit ImageSetStyleValue(StyleValueFFI::StyleValueData const*);

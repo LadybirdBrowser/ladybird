@@ -41,7 +41,9 @@ void publish_element_scroll_offset(DOM::Element const&);
 
 }
 
+// Defined in Bindings/Rust/src/css/image_resources.rs.
+extern "C" u64 web_rust_css_image_resources_create_client_set(void* resources, void* owner, void (*handler)(void* owner, u32 entry, void* image_data, u8 const* url, size_t url_length, u8 flags), u64 previous, u64 const* ids, size_t count, size_t paint_timing_count, void** image_data);
+extern "C" void web_rust_css_image_resources_drop_client_set(void* resources, u64 id);
+
 extern "C" WEB_API void ladybird_layout_node_shell_destroy(void*);
-extern "C" WEB_API void ladybird_layout_owned_image_provider_destroy(void*);
 extern "C" WEB_API void ladybird_layout_image_observers_destroy(void*);
-extern "C" WEB_API void ladybird_layout_owned_image_provider_notify_detach(void*);

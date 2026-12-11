@@ -19,6 +19,7 @@
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
+#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -63,14 +64,28 @@ static CSS::SizeWithAspectRatio natural_size_from(Layout::RustFFI::FfiNaturalSiz
     return result;
 }
 
+static Optional<ShownImage> shown_image_from(void* data, Layout::RustFFI::FfiNaturalSize const& natural_size, bool shows_image)
+{
+    if (!shows_image)
+        return {};
+    return ShownImage { static_cast<DecodedImageData*>(data), natural_size_from(natural_size) };
+}
+
 Optional<ShownImage> shown_image_of(DOM::Element const& element)
 {
     Layout::RustFFI::FfiNaturalSize natural_size {};
     bool shows_image = false;
-    auto* data = static_cast<DecodedImageData*>(Layout::RustFFI::rust_html_element_shown_image(&element, &natural_size, &shows_image));
-    if (!shows_image)
-        return {};
-    return ShownImage { data, natural_size_from(natural_size) };
+    auto* data = Layout::RustFFI::rust_html_element_shown_image(&element, &natural_size, &shows_image);
+    return shown_image_from(data, natural_size, shows_image);
+}
+
+Optional<ShownImage> shown_image_of_box(Layout::Node const& image_box)
+{
+    VERIFY(image_box.kind() == Layout::RustFFI::NodeKind::ImageBox);
+    Layout::RustFFI::FfiNaturalSize natural_size {};
+    bool shows_image = false;
+    auto* data = Layout::RustFFI::rust_layout_box_shown_image(image_box.document_host(), Layout::Node::slot_id(&image_box), as_if<DOM::Element>(image_box.dom_node()), &natural_size, &shows_image);
+    return shown_image_from(data, natural_size, shows_image);
 }
 
 // The size to draw an image at that its caller does not size: its natural size, or nothing where it has none.

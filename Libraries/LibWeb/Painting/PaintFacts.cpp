@@ -18,11 +18,9 @@
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
-#include <LibWeb/Layout/TreeBuilder.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 
 namespace Web::Painting {
 
@@ -242,23 +240,7 @@ static bool paints_replaced_image_from_facts(Layout::Node const& layout_node)
 
 static void queue_box_image_paint_facts(Layout::Node const& layout_node)
 {
-    auto* host = layout_node.document_host();
-    auto slot = Layout::Node::slot_id(&layout_node);
-    if (auto const* owned = Layout::RustFFI::document_host_owned_image_provider(host, slot)) {
-        auto image = Layout::generated_content_shown_image(owned);
-        SVG::PreserveAspectRatio preserve_aspect_ratio;
-        Layout::RustFFI::FfiReplacedImagePaintFacts facts {
-            .natural = natural_size_facts(image.natural_size),
-            .content = {},
-            .preserve_aspect_ratio_align = static_cast<u8>(to_underlying(preserve_aspect_ratio.align)),
-            .preserve_aspect_ratio_meet_or_slice = static_cast<u8>(to_underlying(preserve_aspect_ratio.meet_or_slice)),
-        };
-        Layout::RustFFI::rust_image_data_paint_content(image.data.ptr(), &facts.content);
-        Layout::RustFFI::render_state_set_replaced_image_paint_facts(host, slot, facts);
-        return;
-    }
-    if (auto const* element = as_if<DOM::Element>(layout_node.dom_node()))
-        Layout::RustFFI::render_state_set_row_shown_image_paint_facts(host, slot, element);
+    Layout::RustFFI::render_state_set_row_shown_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), as_if<DOM::Element>(layout_node.dom_node()));
 }
 
 void push_layer_image_paint_facts(Layout::NodeWithStyle& layout_node)

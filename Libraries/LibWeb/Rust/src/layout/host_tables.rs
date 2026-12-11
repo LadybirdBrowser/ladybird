@@ -11,6 +11,7 @@
 
 use super::LayoutNodeArena;
 use super::formatting_context::FfiLayoutHostCallbacks;
+use super::generated_image::GeneratedImage;
 use super::layout_node_arena::{FfiStyleRecordHostCallbacks, ShellFactory};
 use super::node_data::{NodeKind, NodeSlotId};
 use super::trace::DescribeNode;
@@ -44,9 +45,9 @@ pub(crate) struct HostTables {
     pub(crate) paint_preparation_host: Cell<Option<FfiPaintPreparationHostCallbacks>>,
     /// How the host names a node a layout trace mentions, set when tracing begins.
     pub(super) layout_trace_describe_node: Cell<Option<DescribeNode>>,
-    /// The image provider each row whose image comes from its style owns, made for the row and
-    /// destroyed when the row is freed.
-    pub(super) owned_image_providers: RefCell<HashMap<NodeSlotId, *mut c_void>>,
+    /// The image of generated content each row whose image comes from its style owns, made for the
+    /// row and destroyed when the row is freed.
+    pub(super) owned_image_providers: RefCell<HashMap<NodeSlotId, Box<GeneratedImage>>>,
     /// The image observers and cursor values each row's style asks for, for a style that holds an
     /// image, destroyed when the row is freed if the row did not drop them before.
     pub(super) image_observer_sets: RefCell<HashMap<NodeSlotId, *mut c_void>>,
@@ -125,20 +126,33 @@ impl HostTables {
         assert!(previous.is_none(), "a row was given a second layout node");
     }
 
-    /// Gives `slot` the image provider it owns. A row is given one once, while it is built.
-    pub(crate) fn set_owned_image_provider(&self, slot: NodeSlotId, provider: *mut c_void) {
-        assert!(!provider.is_null(), "a row was given a null owned image provider");
-        let previous = self.owned_image_providers.borrow_mut().insert(slot, provider);
+    /// Gives `slot` the image of generated content it owns. A row is given one once, while it is
+    /// built.
+    pub(crate) fn set_owned_image_provider(&self, slot: NodeSlotId, image: Box<GeneratedImage>) {
+        let previous = self.owned_image_providers.borrow_mut().insert(slot, image);
         assert!(previous.is_none(), "a row was given a second owned image provider");
     }
 
-    /// The image provider `slot` owns, or null for a row whose image comes from its DOM element.
-    pub(crate) fn owned_image_provider(&self, slot: NodeSlotId) -> *mut c_void {
-        self.owned_image_providers
+    /// Calls `callback` with the image of generated content `slot` owns, if any, and answers what it answers. The
+    /// callback may read the image data, which can update the style of the document of an SVG image, but it frees no
+    /// row of this document.
+    pub(crate) fn with_owned_image<R>(
+        &self,
+        slot: NodeSlotId,
+        callback: impl FnOnce(&GeneratedImage) -> R,
+    ) -> Option<R> {
+        let image = self
+            .owned_image_providers
             .borrow()
             .get(&slot)
-            .copied()
-            .unwrap_or(std::ptr::null_mut())
+            .map(|image| core::ptr::from_ref::<GeneratedImage>(image));
+        // SAFETY: The row keeps its image until it is freed, which the callback does not do.
+        image.map(|image| callback(unsafe { &*image }))
+    }
+
+    /// Tells the image of generated content `slot` owns, if any, that the row left the layout tree.
+    pub(crate) fn tell_owned_image_provider_of_detach(&self, slot: NodeSlotId) {
+        self.with_owned_image(slot, GeneratedImage::box_was_detached);
     }
 
     /// Gives `slot` the image observer set `observers`, or none, and answers the set it held, or
@@ -251,7 +265,6 @@ mod tests {
         let child = arena.allocate_for_test().slot;
         let kept = arena.allocate_for_test().slot;
         arena.attach_child(root, UnplacedLayoutNode::new(child), NodeSlotId::INVALID);
-        host_tables.set_owned_image_provider(child, object(8));
         host_tables.replace_image_observers(root, object(16));
         host_tables.replace_image_observers(kept, object(24));
 
@@ -259,7 +272,6 @@ mod tests {
             .free_subtree(root)
             .destroy_shells_and_invoke_callbacks(&main_thread);
 
-        assert!(host_tables.owned_image_provider(child).is_null());
         assert!(host_tables.image_observers(root).is_null());
         assert_eq!(host_tables.image_observers(kept), object(24));
         arena

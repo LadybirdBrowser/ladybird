@@ -26,6 +26,7 @@ pub(crate) mod fragment_overflow;
 pub(crate) mod fragment_tree;
 pub(crate) mod fragmentation;
 pub(crate) mod generated_content;
+pub(crate) mod generated_image;
 pub mod geometry;
 pub mod grid_formatting_context;
 mod host_tables;

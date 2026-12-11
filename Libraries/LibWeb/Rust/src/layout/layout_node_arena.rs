@@ -852,10 +852,9 @@ impl FreedSubtree {
             }
             for &slot in &self.rows {
                 host_tables.rows_with_layer_image_paint_facts.borrow_mut().remove(&slot);
-                let provider = host_tables.owned_image_providers.borrow_mut().remove(&slot);
-                if let Some(provider) = provider {
-                    crate::layout::tree_mutation::destroy_owned_image_provider(main_thread, provider);
-                }
+                // NB: The image drops its client set as it goes, which never re-enters the arena.
+                let image = host_tables.owned_image_providers.borrow_mut().remove(&slot);
+                drop(image);
                 let observers = host_tables.replace_image_observers(slot, std::ptr::null_mut());
                 crate::layout::tree_mutation::destroy_image_observers(main_thread, observers);
             }
@@ -7067,10 +7066,7 @@ pub(crate) fn tell_host_of_row_detach(main_thread: &MainThread, row: NodeSlotId,
         crate::layout::tree_mutation::destroy_image_observers(main_thread, observers);
     }
     if kind == NodeKind::ImageBox {
-        crate::layout::tree_mutation::notify_owned_image_provider_of_detach(
-            main_thread,
-            host_tables.owned_image_provider(row),
-        );
+        host_tables.tell_owned_image_provider_of_detach(row);
     }
 }
 
