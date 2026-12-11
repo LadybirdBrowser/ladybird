@@ -933,32 +933,53 @@ pub fn is_valid_extension_id(id: &str) -> bool {
     }
 }
 
-fn read_browser_specific_settings(reader: &Reader<'_>) -> Result<BrowserSpecificSettings> {
+/// The ID that the manifest's JSON object declares, if any, which needs none of its messages.
+pub fn declared_id(object: &Map<String, Value>) -> Result<Option<String>> {
+    read_declared_id(&Reader::new(object, ""))
+}
+
+fn browser_specific_settings_key(reader: &Reader<'_>) -> &'static str {
     // "applications" is the older name of the key.
-    let key = if reader.value("browser_specific_settings").is_some() {
+    if reader.value("browser_specific_settings").is_some() {
         "browser_specific_settings"
     } else {
         "applications"
+    }
+}
+
+// NB: This reads only the ID, as the other keys of the settings are read once the manifest is localized.
+fn read_declared_id(reader: &Reader<'_>) -> Result<Option<String>> {
+    let Some(settings) = reader.object(browser_specific_settings_key(reader))? else {
+        return Ok(None);
     };
+    let Some(gecko) = settings.object("gecko")? else {
+        return Ok(None);
+    };
+    let id = gecko.string("id")?;
+    if let Some(id) = &id
+        && !is_valid_extension_id(id)
+    {
+        return Err(ManifestError::new(
+            gecko.key_path("id"),
+            "Expected an ID such as \"name@example.com\" or a GUID in braces",
+        ));
+    }
+    Ok(id)
+}
+
+fn read_browser_specific_settings(reader: &Reader<'_>) -> Result<BrowserSpecificSettings> {
+    let key = browser_specific_settings_key(reader);
     let Some(settings) = reader.object(key)? else {
         return Ok(BrowserSpecificSettings::default());
     };
     let mut result = BrowserSpecificSettings {
         value: reader.value(key).cloned(),
+        id: read_declared_id(reader)?,
         ..Default::default()
     };
     if let Some(gecko) = settings.object("gecko")? {
-        result.id = gecko.string("id")?;
         result.strict_min_version = gecko.string("strict_min_version")?;
         result.strict_max_version = gecko.string("strict_max_version")?;
-        if let Some(id) = &result.id
-            && !is_valid_extension_id(id)
-        {
-            return Err(ManifestError::new(
-                gecko.key_path("id"),
-                "Expected an ID such as \"name@example.com\" or a GUID in braces",
-            ));
-        }
     }
     Ok(result)
 }
@@ -973,6 +994,15 @@ mod tests {
 
     fn error_of(text: &str) -> ManifestError {
         parse(text).expect_err("the manifest is not valid")
+    }
+
+    #[test]
+    fn only_the_id_is_read_before_localization() {
+        let object = parse_json(
+            r#"{ "browser_specific_settings": { "gecko": { "id": "a@example.com", "strict_min_version": 128 } } }"#,
+        )
+        .unwrap();
+        assert_eq!(declared_id(&object).unwrap().as_deref(), Some("a@example.com"));
     }
 
     #[test]
