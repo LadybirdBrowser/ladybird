@@ -32,6 +32,7 @@ fn options(webgl2: bool) -> ContextOptions {
     ContextOptions {
         webgl2,
         alpha: true,
+        premultiplied_alpha: true,
         depth: true,
         stencil: false,
         antialias: true,

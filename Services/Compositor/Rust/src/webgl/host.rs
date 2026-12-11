@@ -28,6 +28,7 @@ pub struct DefaultBuffers {
 pub struct ContextOptions {
     pub webgl2: bool,
     pub alpha: bool,
+    pub premultiplied_alpha: bool,
     pub depth: bool,
     pub stencil: bool,
     pub antialias: bool,

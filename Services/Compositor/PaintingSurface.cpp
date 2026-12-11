@@ -18,6 +18,7 @@
 #include <core/SkRect.h>
 #include <core/SkSurface.h>
 #include <core/SkSurfaceProps.h>
+#include <effects/SkRuntimeEffect.h>
 #include <gpu/ganesh/GrBackendSurface.h>
 #include <gpu/ganesh/GrDirectContext.h>
 #include <gpu/ganesh/SkSurfaceGanesh.h>
@@ -46,7 +47,35 @@ struct PaintingSurface::Impl {
     bool wraps_shared_image { false };
     Function<void(PaintingSurface&)> on_flush {};
     PixelRange pixel_range { PixelRange::Standard };
+    bool holds_unpremultiplied_pixels { false };
+    // The snapshot of the unpremultiplied pixels with its colors multiplied by their alpha, and the ID of the snapshot
+    // that it was made from.
+    sk_sp<SkImage> premultiplied_snapshot {};
+    u32 premultiplied_snapshot_source_id { 0 };
 };
+
+static sk_sp<SkImage> image_with_colors_multiplied_by_alpha(SkImage& image, SkiaBackendContext* context)
+{
+    static constexpr auto effect_source = R"(
+        half4 main(half4 color) {
+            return half4(color.rgb * color.a, color.a);
+        }
+    )";
+    static auto effect = SkRuntimeEffect::MakeForColorFilter(SkString(effect_source)).effect;
+
+    auto image_info = image.imageInfo().makeAlphaType(kPremul_SkAlphaType);
+    auto surface = context
+        ? SkSurfaces::RenderTarget(context->sk_context(), skgpu::Budgeted::kYes, image_info)
+        : SkSurfaces::Raster(image_info);
+    if (!surface)
+        return nullptr;
+
+    SkPaint paint;
+    paint.setBlendMode(SkBlendMode::kSrc);
+    paint.setColorFilter(effect->makeColorFilter(nullptr));
+    surface->getCanvas()->drawImage(&image, 0, 0, SkSamplingOptions {}, &paint);
+    return surface->makeImageSnapshot();
+}
 
 void PaintingSurface::destroy_impl(void* impl)
 {
@@ -285,6 +314,23 @@ void PaintingSurface::read_into_bitmap(Bitmap& bitmap, IntPoint source_position,
     auto image_info = SkImageInfo::Make(bitmap.width(), bitmap.height(), color_type, alpha_type, skia_color_space_of_pixels(color_space));
     SkPixmap const pixmap(image_info, bitmap.begin(), bitmap.pitch());
 
+    if (impl().holds_unpremultiplied_pixels) {
+        // NB: The surface hands out its pixels as they are when asked for premultiplied ones in its own color space.
+        //     Told that they are unpremultiplied, Skia converts them to what the bitmap asks for.
+        if (bitmap.width() <= 0 || bitmap.height() <= 0)
+            return;
+        auto surface_pixels_info = impl().surface->imageInfo().makeWH(bitmap.width(), bitmap.height());
+        auto surface_pixels = ByteBuffer::create_uninitialized(surface_pixels_info.computeMinByteSize());
+        if (surface_pixels.is_error())
+            return;
+        SkPixmap const surface_pixmap(surface_pixels_info, surface_pixels.value().data(), surface_pixels_info.minRowBytes());
+        if (!impl().surface->readPixels(surface_pixmap, source_position.x(), source_position.y()))
+            return;
+        SkPixmap const unpremultiplied_pixmap(surface_pixels_info.makeAlphaType(kUnpremul_SkAlphaType), surface_pixels.value().data(), surface_pixels_info.minRowBytes());
+        unpremultiplied_pixmap.readPixels(pixmap);
+        return;
+    }
+
     auto surface_color_space = impl().surface->imageInfo().refColorSpace();
     if (SkColorSpace::Equals(surface_color_space.get(), image_info.colorSpace())) {
         impl().surface->readPixels(pixmap, source_position.x(), source_position.y());
@@ -329,6 +375,9 @@ void PaintingSurface::write_from_bitmap(Bitmap const& bitmap, IntPoint destinati
     impl().surface->writePixels(pixmap, destination_position.x(), destination_position.y());
 }
 
+template<>
+sk_sp<SkImage> PaintingSurface::sk_image_snapshot() const;
+
 void PaintingSurface::copy_from_surface(PaintingSurface& source)
 {
     source.flush();
@@ -342,7 +391,7 @@ void PaintingSurface::copy_from_surface(PaintingSurface& source)
         return;
     }
 
-    auto image = source.impl().surface->makeImageSnapshot();
+    auto image = source.sk_image_snapshot<sk_sp<SkImage>>();
     if (!image)
         return;
 
@@ -387,7 +436,23 @@ void PaintingSurface::notify_content_will_change()
 template<>
 sk_sp<SkImage> PaintingSurface::sk_image_snapshot() const
 {
-    return impl().surface->makeImageSnapshot();
+    auto snapshot = impl().surface->makeImageSnapshot();
+    if (!impl().holds_unpremultiplied_pixels || !snapshot)
+        return snapshot;
+
+    // OPTIMIZATION: Skia hands out the same snapshot until the content of the surface changes, so the premultiplied
+    //               image made from it stays good for as long.
+    auto& surface_impl = impl();
+    if (!surface_impl.premultiplied_snapshot || surface_impl.premultiplied_snapshot_source_id != snapshot->uniqueID()) {
+        surface_impl.premultiplied_snapshot = image_with_colors_multiplied_by_alpha(*snapshot, surface_impl.context);
+        surface_impl.premultiplied_snapshot_source_id = snapshot->uniqueID();
+    }
+    return surface_impl.premultiplied_snapshot;
+}
+
+void PaintingSurface::set_holds_unpremultiplied_pixels()
+{
+    impl().holds_unpremultiplied_pixels = true;
 }
 
 RefPtr<SkiaBackendContext> PaintingSurface::skia_backend_context() const

@@ -36,6 +36,8 @@ public:
         bool depth;
         bool stencil;
         bool antialias;
+        // Whether the colors in the drawing buffer are multiplied by their alpha (WebGLContextAttributes.premultipliedAlpha).
+        bool premultiplied_alpha;
     };
 
     static OwnPtr<OpenGLContext> create(RefPtr<Gfx::SkiaBackendContext>, WebGLVersion, DrawingBufferOptions);
