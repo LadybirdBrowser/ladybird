@@ -56,4 +56,3 @@ Libraries/LibWeb/Bindings/Rust/src/web_assembly/memory.rs # WebAssembly objects 
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/promise_integration.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/suspending.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs # WebAssembly objects across worlds
-Libraries/LibWeb/Bindings/Rust/src/web_assembly/web_assembly.rs # WebAssembly objects across worlds

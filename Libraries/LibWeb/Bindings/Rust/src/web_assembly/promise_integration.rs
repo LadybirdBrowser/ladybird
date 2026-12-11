@@ -25,7 +25,7 @@ use libwasm_engine::runtime::{
 };
 use libwasm_engine::types::FuncType;
 
-use crate::bindings::promise::{WebIdlPromise, create_promise, reject_promise, resolve_promise};
+use crate::bindings::world::StoredPromise;
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 use crate::web_assembly::exported_function::{
     allocate_host_function, call_with_webassembly_arguments, coerce_a_javascript_return, coerce_javascript_arguments,
@@ -49,7 +49,7 @@ unsafe impl Trace for PromisingFunction {
 
 /// A call that a promising function started.
 pub(crate) struct PromisingCall {
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     ty: Rc<FuncType>,
     suspended_call: SuspendedCallSlot,
 }
@@ -114,7 +114,7 @@ fn run_a_promising_function(vm: &Vm, function: &PromisingFunction) -> ThrowCompl
     let realm = vm.current_realm().expect("a native function runs in a realm");
 
     // 1. Let promise be a new PromiseCapabilityRecord.
-    let promise = create_promise(vm, realm);
+    let promise = StoredPromise::create(vm, realm);
 
     // 2. Let funcaddr be the value of wasmFunc's [[FunctionAddress]] internal slot.
     // 3. Let runner be a new AbstractClosure with no parameters that captures promise, funcaddr, and arguments and
@@ -123,17 +123,17 @@ fn run_a_promising_function(vm: &Vm, function: &PromisingFunction) -> ThrowCompl
     // 4. Perform ? AsyncFunctionStart(promise, runner).
     // NB: AsyncFunctionStart runs runner at once, until it ends or awaits, and rejects promise with what it throws.
     if let Err(throw) = evaluate_a_promising_function(vm, promise, function) {
-        reject_promise(vm, promise, throw.value());
+        promise.reject(vm, throw.value());
     }
 
     // 5. Return promise.
-    Ok(Value::from_object(promise.promise()))
+    Ok(Value::from_object(promise.raw().promise()))
 }
 
 /// https://webassembly.github.io/js-promise-integration/js-api/#evaluate-a-promising-function
 fn evaluate_a_promising_function(
     vm: &Vm,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
     function: &PromisingFunction,
 ) -> ThrowCompletionOr<()> {
     let agent = Agent::the(vm);
@@ -215,7 +215,7 @@ fn carry_on_evaluating(vm: &Vm, call: Gc<EmbedderCell<PromisingCall>>, progress:
     let js_return_value = results_to_js_value(vm, &result, results)?;
 
     //     6. Resolve promise with jsReturnValue.
-    resolve_promise(vm, call.promise, js_return_value);
+    call.promise.resolve(vm, js_return_value);
 
     // 15. Return UNUSED.
     Ok(())
@@ -229,7 +229,7 @@ fn resume(vm: &Vm, call: Gc<EmbedderCell<PromisingCall>>, with: Result<MarkedVal
 
     // AsyncFunctionStart rejects the promise with what the runner throws after it has awaited, too.
     if let Err(throw) = carry_on_evaluating(vm, call, progress) {
-        reject_promise(vm, call.promise, throw.value());
+        call.promise.reject(vm, throw.value());
     }
 }
 
