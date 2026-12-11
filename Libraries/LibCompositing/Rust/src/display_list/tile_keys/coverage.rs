@@ -239,26 +239,21 @@ impl TileKeyingOfRasterSpace<'_> {
         clear_color: Color,
     ) -> TileCoverage {
         let bound_layer = &tile_keys.bound_layer;
-        if self.list.replays_every_record_into_every_tile || area.is_empty() {
-            return TileCoverage::Unknown;
-        }
-        // Fills are walked in list order, which depth-sorted planes are not replayed in.
-        if self.list.tree_sorts_planes_by_depth
-            && tile
-                .replay_items_in_paint_order
-                .iter()
-                .any(|&item| self.root_of_context_sorting_item_by_depth(bound_layer, item).is_some())
-        {
+        if bound_layer.replays_every_record_into_every_tile || area.is_empty() {
             return TileCoverage::Unknown;
         }
         let area_in_device_pixels = area.to_float();
         let mut known_to_leave_area_unclipped = WhatLeavesAreaOfTileUnclipped::default();
         let mut coverage = TileCoverage::OneColor(clear_color);
-        for &item in &tile.replay_items_in_paint_order {
-            let TileReplayItem::PlacedRecordRange { slot, range_index } = item else {
-                return TileCoverage::Unknown;
-            };
+        for &TileReplayItem { slot, range_index } in &tile.replay_items_in_paint_order {
             let (range, reach) = bound_layer.placed_range_and_reach(slot, range_index);
+            // Fills are walked in list order, which depth-sorted planes are not replayed in.
+            if self
+                .list
+                .run_is_sorted_by_depth(bound_layer.held_chunk(slot).chunk_index, range.run_index)
+            {
+                return TileCoverage::Unknown;
+            }
             if reach.part_of(area).is_empty() {
                 continue;
             }

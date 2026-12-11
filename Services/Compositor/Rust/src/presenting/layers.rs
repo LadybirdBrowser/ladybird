@@ -1994,7 +1994,6 @@ impl ContextPresenting {
         let rect_of_raster_shown = frame
             .rect_of_raster_shown_in(viewport_rect)
             .intersected(extent_of_viewport_space);
-        let tiles_replay_the_whole_list = stack.one_layer_list_cannot_tell_which_records_show_in_tile();
         let effect_geometry_by_raster_space: Vec<EffectGeometrySharedAmongReplays> =
             stack.spaces.iter().map(|_| Default::default()).collect();
         let mut rects_painted_straight = Vec::new();
@@ -2057,13 +2056,11 @@ impl ContextPresenting {
             let replay_tiles =
                 |target: &Rc<PaintingSurface>, tiles_replayed: &[&TileShownInFrame], gain_map_headroom| {
                     let tile_keys = &tile_keys().tile_keys;
-                    let record_spans = (!tiles_replay_the_whole_list).then(|| {
-                        tile_keys.record_spans_of_tiles(
-                            tiles_replayed
-                                .iter()
-                                .map(|tile| tile_keys.tile(tile.coord).expect("a shown tile is keyed")),
-                        )
-                    });
+                    let record_spans = tile_keys.record_spans_of_tiles(
+                        tiles_replayed
+                            .iter()
+                            .map(|tile| tile_keys.tile(tile.coord).expect("a shown tile is keyed")),
+                    );
                     replay(target, record_spans.as_deref(), gain_map_headroom);
                 };
             let rastered = self.layers.tiles.raster_layer(

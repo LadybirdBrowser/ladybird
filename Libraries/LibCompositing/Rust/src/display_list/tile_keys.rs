@@ -216,7 +216,6 @@ pub struct TileKeyingOfList<'a> {
     depth_sorting: OnceCell<Arc<DepthSorting>>,
     filters_of_effects: OnceCell<FiltersOfEffects>,
     filters_inside_composited_effects: OnceCell<FiltersOfEffects>,
-    replays_every_record_into_every_tile: bool,
     tree_sorts_planes_by_depth: bool,
     frame_state_hash: FrameStateHash,
     innermost_composited_effect_by_effect_index: Vec<EffectNodeIndex>,
@@ -252,7 +251,6 @@ impl<'a> TileKeyingOfList<'a> {
             depth_sorting: OnceCell::new(),
             filters_of_effects: OnceCell::new(),
             filters_inside_composited_effects: OnceCell::new(),
-            replays_every_record_into_every_tile: stack.one_layer_list_cannot_tell_which_records_show_in_tile(),
             tree_sorts_planes_by_depth: stack.layering_obstacles.sorts_planes_by_depth,
             frame_state_hash: frame_state_hash_of(display_list, stack, &frame_state),
             innermost_composited_effect_by_effect_index,
@@ -322,6 +320,13 @@ impl<'a> TileKeyingOfList<'a> {
                 false,
             )
         })
+    }
+
+    fn run_is_sorted_by_depth(&self, chunk: ChunkIndexInList, run: RunIndexInChunk) -> bool {
+        self.tree_sorts_planes_by_depth
+            && self
+                .depth_sorting()
+                .run_is_sorted_by_depth(self.display_list.first_run_of_chunk(chunk) + run.0 as usize)
     }
 
     fn compositor_composites(&self, effect: EffectNodeIndex) -> bool {
@@ -648,26 +653,9 @@ impl ContentHashesNearArea {
 struct HeldChunkIndex(u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum TileReplayItem {
-    PlacedRecordRange {
-        slot: HeldChunkIndex,
-        range_index: PlacedRecordRangeIndex,
-    },
-    // The records of a span of a chunk, which every tile replays.
-    RecordSpan {
-        chunk_index: ChunkIndexInList,
-        begin_offset: u32,
-        end_offset: u32,
-    },
-}
-
-impl TileReplayItem {
-    fn chunk_index(self, bound: &LayerBoundToListAndGeometry) -> ChunkIndexInList {
-        match self {
-            TileReplayItem::PlacedRecordRange { slot, .. } => bound.held_chunk(slot).chunk_index,
-            TileReplayItem::RecordSpan { chunk_index, .. } => chunk_index,
-        }
-    }
+struct TileReplayItem {
+    slot: HeldChunkIndex,
+    range_index: PlacedRecordRangeIndex,
 }
 
 /// A tile of a painted layer, with the hash of what it holds, the replay items of the layer replayed into it, and how
@@ -712,7 +700,8 @@ struct LayerBoundToListAndGeometry {
     held_chunks: Vec<ChunkHeldByLayer>,
     runs_replayed_whole: RunsReplayedWhole,
     backdrop_reads: BackdropReadsOfLayer,
-    items_replayed_in_every_tile: Option<Vec<TileReplayItem>>,
+    /// Only a whole-list fallback that sorts planes by depth needs every record in every tile.
+    replays_every_record_into_every_tile: bool,
     replays_records_reading_frame_state_hashed_for_the_list: bool,
 }
 
@@ -745,20 +734,11 @@ impl LayerBoundToListAndGeometry {
     }
 
     fn span_of(&self, item: TileReplayItem) -> ListSpan {
-        let (chunk_index, begin_offset, end_offset) = match item {
-            TileReplayItem::PlacedRecordRange { slot, range_index } => {
-                let range = self.placed_record_range(slot, range_index);
-                (self.held_chunk(slot).chunk_index, range.begin_offset, range.end_offset)
-            }
-            TileReplayItem::RecordSpan {
-                chunk_index,
-                begin_offset,
-                end_offset,
-            } => (chunk_index, begin_offset, end_offset),
-        };
+        let chunk_index = self.held_chunk(item.slot).chunk_index;
+        let range = self.placed_record_range(item.slot, item.range_index);
         ListSpan {
-            begin: ListPosition::new(chunk_index, begin_offset),
-            end: ListPosition::new(chunk_index, end_offset),
+            begin: ListPosition::new(chunk_index, range.begin_offset),
+            end: ListPosition::new(chunk_index, range.end_offset),
         }
     }
 
@@ -768,7 +748,7 @@ impl LayerBoundToListAndGeometry {
             let ranges_of_run = &held_chunk.placement.ranges_of_each_run[run_index.0 as usize];
             if let Some(run_replayed_whole) = self.runs_replayed_whole.get(&(held_chunk.chunk_index, run_index)) {
                 visit(
-                    TileReplayItem::PlacedRecordRange {
+                    TileReplayItem {
                         slot,
                         range_index: ranges_of_run.whole_run_range_index,
                     },
@@ -782,7 +762,7 @@ impl LayerBoundToListAndGeometry {
                 let range = &held_chunk.placement.record_ranges[range_index.0 as usize];
                 let paint_position = ListPosition::new(held_chunk.chunk_index, range.begin_offset);
                 visit(
-                    TileReplayItem::PlacedRecordRange { slot, range_index },
+                    TileReplayItem { slot, range_index },
                     self.backdrop_reads
                         .reach_extended_through_reads(range.reach, paint_position),
                 );
@@ -908,8 +888,12 @@ impl LayerTileKeys {
         entries_within(&self.cells, CellRange::touched_by(rect)).flat_map(|(_, tiles)| tiles)
     }
 
-    pub fn record_spans_of_tiles<'a>(&self, tiles: impl IntoIterator<Item = &'a KeyedTile>) -> Vec<ListSpan> {
+    /// The records to replay for these tiles, or `None` if each tile replays the whole list.
+    pub fn record_spans_of_tiles<'a>(&self, tiles: impl IntoIterator<Item = &'a KeyedTile>) -> Option<Vec<ListSpan>> {
         let bound_layer = &self.bound_layer;
+        if bound_layer.replays_every_record_into_every_tile {
+            return None;
+        }
         let mut spans: Vec<ListSpan> = tiles
             .into_iter()
             .flat_map(|tile| {
@@ -927,7 +911,7 @@ impl LayerTileKeys {
                 _ => merged.push(span),
             }
         }
-        merged
+        Some(merged)
     }
 }
 
@@ -998,18 +982,17 @@ fn coords_to_key(
     }
     // The base layer's space maps to the frame by an offset, so it shows about as many cells as the viewport.
     // The frame's tile budget bounds stacks that show more.
-    let mut ranges_of_content: Vec<CellRange> =
-        if holds_base_layer || bound_layer.items_replayed_in_every_tile.is_some() {
-            vec![shown_cells]
-        } else {
-            let area_of_shown_cells = shown_cells.rect();
-            bound_layer
-                .held_chunks
-                .iter()
-                .map(|held_chunk| CellRange::touched_by(held_chunk.reach_of_held_records.part_of(area_of_shown_cells)))
-                .filter(|range| !range.is_empty())
-                .collect()
-        };
+    let mut ranges_of_content: Vec<CellRange> = if holds_base_layer {
+        vec![shown_cells]
+    } else {
+        let area_of_shown_cells = shown_cells.rect();
+        bound_layer
+            .held_chunks
+            .iter()
+            .map(|held_chunk| CellRange::touched_by(held_chunk.reach_of_held_records.part_of(area_of_shown_cells)))
+            .filter(|range| !range.is_empty())
+            .collect()
+    };
     ranges_of_content.sort_unstable();
     ranges_of_content.dedup();
     let coords_of_content =
@@ -1628,54 +1611,49 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         });
     }
 
-    fn content_hash_of_records_without_frame_state(
-        &self,
-        chunk: &ListChunk,
-        record_indices: std::ops::Range<RecordIndexInChunk>,
-    ) -> ContentHash {
-        let table = chunk.record_table();
+    fn content_hash_of_records_without_frame_state(&self, context: ContextRef, records: &[ChunkRecord]) -> ContentHash {
         let mut hasher = ContentHasher::new();
-        let mut run_index_of_previous_record = RunIndexInChunk(u32::MAX);
-        for record in table.records_in(record_indices) {
-            if record.run_index != run_index_of_previous_record {
-                run_index_of_previous_record = record.run_index;
-                hasher.write_content_hash(self.context_content_hash(
-                    chunk.runs()[record.run_index.0 as usize].context,
-                    EffectHashScope::EffectsDrawnInsideTiles,
-                ));
-            }
+        hasher.write_content_hash(self.context_content_hash(context, EffectHashScope::EffectsDrawnInsideTiles));
+        for record in records {
             hasher.write_content_hash(record.content_hash_of_bytes);
         }
         hasher.finish()
     }
 
-    fn frame_state_hash_of_records(
+    fn with_frame_state_of_records(
         &self,
+        hash: ContentHash,
         chunk: &ListChunk,
-        record_indices: std::ops::Range<RecordIndexInChunk>,
-    ) -> Option<FrameStateHash> {
-        let table = chunk.record_table();
-        let records = table.records_in(record_indices);
+        records: &[ChunkRecord],
+    ) -> FrameStateHash {
         if records.iter().all(|record| record.frame_state_read_flags == 0) {
-            return None;
+            return FrameStateHash {
+                hash,
+                draws_image_with_gain_map: false,
+            };
+        }
+        let mut frame_state = ContentHasher::new();
+        for record in records.iter().filter(|record| record.frame_state_read_flags != 0) {
+            self.write_frame_state_read_by_record(&mut frame_state, chunk, record);
         }
         let mut hasher = ContentHasher::new();
-        for record in records.iter().filter(|record| record.frame_state_read_flags != 0) {
-            self.write_frame_state_read_by_record(&mut hasher, chunk, record);
-        }
-        Some(hasher.finish_frame_state())
+        hasher.write_content_hash(hash);
+        hasher.write_frame_state(frame_state.finish_frame_state());
+        hasher.finish_frame_state()
+    }
+
+    fn content_hash_of_run(&self, chunk: &ListChunk, run_index: RunIndexInChunk) -> FrameStateHash {
+        let table = chunk.record_table();
+        let records = table.records_in(table.record_indices_of_run(run_index));
+        let hash =
+            self.content_hash_of_records_without_frame_state(chunk.runs()[run_index.0 as usize].context, records);
+        self.with_frame_state_of_records(hash, chunk, records)
     }
 
     /// What a media layer draws in the frame. Its record occupies a run of its own.
     pub fn content_hash_of_media(&self, media: &PlacedMedia) -> ContentHash {
         let (chunk, run_index) = media.chunk_and_run(self.list.display_list);
-        let record_indices = chunk.record_table().record_indices_of_run(run_index);
-        let mut hasher = ContentHasher::new();
-        hasher.write_content_hash(self.content_hash_of_records_without_frame_state(chunk, record_indices.clone()));
-        if let Some(frame_state_hash) = self.frame_state_hash_of_records(chunk, record_indices) {
-            hasher.write_frame_state(frame_state_hash);
-        }
-        hasher.finish()
+        self.content_hash_of_run(chunk, run_index).hash
     }
 
     /// The hash of what compositing the layers of a node inside `effect` reads of the effect: its values, where it is,
@@ -1684,88 +1662,57 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         self.effect_content_hash(effect, EffectHashScope::AllEffects)
     }
 
-    fn content_hash_of_replay_item(
+    fn write_depth_sorting(
         &self,
-        bound_layer: &LayerBoundToListAndGeometry,
-        item: TileReplayItem,
-        near_area: Option<&mut ContentHashesNearArea>,
-    ) -> FrameStateHash {
-        let display_list = self.list.display_list;
-        let chunk = display_list.chunk(item.chunk_index(bound_layer));
-        let (content_hash_without_frame_state, record_indices) = match item {
-            TileReplayItem::PlacedRecordRange { slot, range_index } => {
-                let range = bound_layer.placed_record_range(slot, range_index);
-                let record_indices = range.first_record_index..range.end_record_index;
-                let content_hash = match near_area {
-                    Some(near_area) if range.is_spread_by_no_filter => {
-                        self.content_hash_of_placed_range_near_area(chunk, range, near_area)
-                    }
-                    _ => self.content_hash_of_records_without_frame_state(chunk, record_indices.clone()),
-                };
-                (content_hash, record_indices)
-            }
-            TileReplayItem::RecordSpan {
-                begin_offset,
-                end_offset,
-                ..
-            } => {
-                let record_indices = chunk
-                    .record_table()
-                    .record_indices_between_offsets(begin_offset, end_offset);
-                (
-                    self.content_hash_of_records_without_frame_state(chunk, record_indices.clone()),
-                    record_indices,
-                )
-            }
-        };
-        match self.frame_state_hash_of_records(chunk, record_indices) {
-            None => FrameStateHash {
-                hash: content_hash_without_frame_state,
-                draws_image_with_gain_map: false,
-            },
-            Some(frame_state_hash) => {
-                let mut hasher = ContentHasher::new();
-                hasher.write_content_hash(content_hash_without_frame_state);
-                hasher.write_frame_state(frame_state_hash);
-                hasher.finish_frame_state()
-            }
+        hasher: &mut ContentHasher,
+        chunk: ChunkIndexInList,
+        run: RunIndexInChunk,
+        spatial: SpatialNodeIndex,
+    ) {
+        if self.list.run_is_sorted_by_depth(chunk, run) {
+            let root = self
+                .list
+                .depth_sorting()
+                .root_of_context_sorting_planes_by_depth(spatial);
+            hasher.write_u32(1);
+            hasher.write_u32(root.map_or(u32::MAX, |root| root.0));
         }
     }
 
-    fn root_of_context_sorting_item_by_depth(
-        &self,
-        bound_layer: &LayerBoundToListAndGeometry,
-        item: TileReplayItem,
-    ) -> Option<Option<SpatialNodeIndex>> {
-        let chunk_index = item.chunk_index(bound_layer);
-        let first_run_of_chunk = self.list.display_list.first_run_of_chunk(chunk_index);
-        let sorting = self.list.depth_sorting();
-        let root_of_run = |run: RunIndexInChunk, spatial| {
-            sorting
-                .run_is_sorted_by_depth(first_run_of_chunk + run.0 as usize)
-                .then(|| sorting.root_of_context_sorting_planes_by_depth(spatial))
-        };
-        match item {
-            TileReplayItem::PlacedRecordRange { slot, range_index } => {
-                let range = bound_layer.placed_record_range(slot, range_index);
-                root_of_run(range.run_index, range.context.spatial)
-            }
-            TileReplayItem::RecordSpan {
-                begin_offset,
-                end_offset,
-                ..
-            } => {
-                let chunk = self.list.display_list.chunk(chunk_index);
-                let table = chunk.record_table();
-                let records = table.records_in(table.record_indices_between_offsets(begin_offset, end_offset));
-                records.iter().find_map(|record| {
-                    root_of_run(
-                        record.run_index,
-                        chunk.runs()[record.run_index.0 as usize].context.spatial,
-                    )
-                })
+    fn content_hash_of_whole_list(&self) -> FrameStateHash {
+        let mut hasher = ContentHasher::new();
+        for (index, chunk) in self.list.display_list.chunks().iter().enumerate() {
+            let chunk_index = ChunkIndexInList(index as u32);
+            for (index, run) in chunk.runs().iter().enumerate() {
+                let run_index = RunIndexInChunk(index as u32);
+                hasher.write_frame_state(self.content_hash_of_run(chunk, run_index));
+                self.write_depth_sorting(&mut hasher, chunk_index, run_index, run.context.spatial);
             }
         }
+        hasher.finish_frame_state()
+    }
+
+    fn write_replay_item(
+        &self,
+        hasher: &mut ContentHasher,
+        bound_layer: &LayerBoundToListAndGeometry,
+        item: TileReplayItem,
+        near_area: Option<&mut ContentHashesNearArea>,
+    ) {
+        let chunk_index = bound_layer.held_chunk(item.slot).chunk_index;
+        let chunk = self.list.display_list.chunk(chunk_index);
+        let range = bound_layer.placed_record_range(item.slot, item.range_index);
+        let records = chunk
+            .record_table()
+            .records_in(range.first_record_index..range.end_record_index);
+        let hash = match near_area {
+            Some(near_area) if range.is_spread_by_no_filter => {
+                self.content_hash_of_placed_range_near_area(chunk, range, near_area)
+            }
+            _ => self.content_hash_of_records_without_frame_state(range.context, records),
+        };
+        hasher.write_frame_state(self.with_frame_state_of_records(hash, chunk, records));
+        self.write_depth_sorting(hasher, chunk_index, range.run_index, range.context.spatial);
     }
 
     fn bind_layer_to_list_and_geometry(
@@ -1774,11 +1721,21 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         layer_index: LayerIndex,
     ) -> LayerBoundToListAndGeometry {
         let display_list = self.list.display_list;
+        if stack.one_layer_list_cannot_tell_which_records_show_in_tile() {
+            debug_assert_eq!(stack.base_layer, layer_index);
+            return LayerBoundToListAndGeometry {
+                held_chunks: Vec::new(),
+                runs_replayed_whole: HashMap::new(),
+                backdrop_reads: BackdropReadsOfLayer::new(Vec::new()),
+                replays_every_record_into_every_tile: true,
+                replays_records_reading_frame_state_hashed_for_the_list: !display_list
+                    .summary()
+                    .live_content_records
+                    .is_empty(),
+            };
+        }
         let layer = &stack.layer(layer_index);
         let held_offset_ranges_by_chunk = held_offset_ranges_by_chunk(display_list, layer.record_spans);
-        if self.list.replays_every_record_into_every_tile {
-            return self.layer_replaying_every_held_record_in_every_tile(&held_offset_ranges_by_chunk);
-        }
         let held_chunks = self.held_chunks_with_their_placements(held_offset_ranges_by_chunk);
         let backdrop_reads = self.backdrop_reads_of_held_runs(stack, layer_index, &held_chunks);
         let runs_replayed_whole = self.runs_replayed_whole(&held_chunks, &backdrop_reads);
@@ -1793,47 +1750,11 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             held_chunks,
             runs_replayed_whole,
             backdrop_reads,
-            items_replayed_in_every_tile: None,
+            replays_every_record_into_every_tile: false,
             replays_records_reading_frame_state_hashed_for_the_list: held_runs_read_frame_state_hashed_for_the_list,
         };
         bound_layer.work_out_reach_of_held_records(display_list);
         bound_layer
-    }
-
-    fn layer_replaying_every_held_record_in_every_tile(
-        &self,
-        held_offset_ranges_by_chunk: &[(ChunkIndexInList, Vec<(u32, u32)>)],
-    ) -> LayerBoundToListAndGeometry {
-        let list = self.list;
-        let display_list = list.display_list;
-        let items_replayed_in_every_tile: Vec<TileReplayItem> = held_offset_ranges_by_chunk
-            .iter()
-            .flat_map(|(chunk_index, held_offset_ranges)| {
-                held_offset_ranges
-                    .iter()
-                    .map(|&(begin_offset, end_offset)| TileReplayItem::RecordSpan {
-                        chunk_index: *chunk_index,
-                        begin_offset,
-                        end_offset,
-                    })
-            })
-            .collect();
-        let replays_records_reading_frame_state_hashed_for_the_list =
-            held_offset_ranges_by_chunk
-                .iter()
-                .any(|(chunk_index, held_offset_ranges)| {
-                    let chunk = display_list.chunk(*chunk_index);
-                    runs_within_held_offset_ranges(chunk.runs(), held_offset_ranges)
-                        .into_iter()
-                        .any(|run_index| list.run_reads_frame_state_hashed_for_the_list(chunk, run_index))
-                });
-        LayerBoundToListAndGeometry {
-            held_chunks: Vec::new(),
-            runs_replayed_whole: HashMap::new(),
-            backdrop_reads: BackdropReadsOfLayer::new(Vec::new()),
-            items_replayed_in_every_tile: Some(items_replayed_in_every_tile),
-            replays_records_reading_frame_state_hashed_for_the_list,
-        }
     }
 
     fn held_chunks_with_their_placements(
@@ -1998,15 +1919,21 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             raster_settings_hash,
             rect_rasters_of_space_stay_within,
         };
+        // A whole-list replay reads the same records in every cell. Share its hash only for this frame.
+        let whole_list_hash = OnceCell::new();
+        let key_tile = |tile: &mut KeyedTile| {
+            self.key_tile(
+                bound_layer,
+                tile,
+                raster_settings_hash,
+                rect_rasters_of_space_stay_within,
+                &whole_list_hash,
+            );
+        };
         if tile_keys.values_of_frame_tiles_were_keyed_with.replace(values_of_frame) != Some(values_of_frame) {
-            for (coord, tiles) in &mut tile_keys.cells {
-                counts.tiles_keyed += self.key_tile(
-                    bound_layer,
-                    *coord,
-                    tiles.as_mut(),
-                    raster_settings_hash,
-                    rect_rasters_of_space_stay_within,
-                );
+            for tile in tile_keys.cells.values_mut().flatten() {
+                key_tile(tile);
+                counts.tiles_keyed += 1;
             }
         }
 
@@ -2014,14 +1941,11 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             return counts;
         }
         for (coord, mut tiles) in self.bin_new_cells(bound_layer, stack, layer_index, &new_coords) {
-            counts.tiles_keyed += self.key_tile(
-                bound_layer,
-                coord,
-                tiles.as_mut(),
-                raster_settings_hash,
-                rect_rasters_of_space_stay_within,
-            );
-            counts.cells_binned += usize::from(tiles.is_some());
+            if let Some(tile) = &mut tiles {
+                key_tile(tile);
+                counts.tiles_keyed += 1;
+                counts.cells_binned += 1;
+            }
             tile_keys.cells.insert(coord, tiles);
         }
         counts
@@ -2041,12 +1965,18 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 .iter()
                 .fold(IntRect::default(), |cells, coord| cells.united(coord.cell_rect())),
         );
+        let replays_nonempty_list =
+            bound_layer.replays_every_record_into_every_tile && self.list.display_list.run_count() > 0;
         let empty_tile = |coord: TileCoord| KeyedTile {
             coord,
             layer_index,
             content_hash: 0,
             draws_image_with_gain_map: false,
-            content_bounds: IntRect::default(),
+            content_bounds: if replays_nonempty_list {
+                coord.cell_rect()
+            } else {
+                IntRect::default()
+            },
             raster_margin_in_device_pixels: bound_layer.backdrop_reads.raster_margin_of_cell(coord.cell_rect()),
             replay_items_in_paint_order: Vec::new(),
         };
@@ -2067,24 +1997,15 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 tile.replay_items_in_paint_order.push(item);
             });
         };
-        match &bound_layer.items_replayed_in_every_tile {
-            Some(items_replayed_in_every_tile) => {
-                for &item in items_replayed_in_every_tile {
-                    add_to_bins(item, Reach::Anywhere);
-                }
+        for (slot, held_chunk) in bound_layer.held_chunks.iter().enumerate() {
+            if held_chunk
+                .reach_of_held_records
+                .part_of(new_cells_area_with_tile_borders)
+                .is_empty()
+            {
+                continue;
             }
-            None => {
-                for (slot, held_chunk) in bound_layer.held_chunks.iter().enumerate() {
-                    if held_chunk
-                        .reach_of_held_records
-                        .part_of(new_cells_area_with_tile_borders)
-                        .is_empty()
-                    {
-                        continue;
-                    }
-                    bound_layer.for_each_held_item(HeldChunkIndex(slot as u32), &mut add_to_bins);
-                }
-            }
+            bound_layer.for_each_held_item(HeldChunkIndex(slot as u32), &mut add_to_bins);
         }
 
         bins.into_iter().collect()
@@ -2094,12 +2015,12 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
     fn key_tile(
         &self,
         bound_layer: &LayerBoundToListAndGeometry,
-        coord: TileCoord,
-        tile: Option<&mut KeyedTile>,
+        tile: &mut KeyedTile,
         raster_settings_hash: ContentHash,
         rect_rasters_stay_within: Option<IntRect>,
-    ) -> usize {
-        let Some(tile) = tile else { return 0 };
+        whole_list_hash: &OnceCell<FrameStateHash>,
+    ) {
+        let coord = tile.coord;
         let raster_margin_of_cell = tile.raster_margin_in_device_pixels;
         let part_of_rect_rasters_stay_within_that_tiles_of_cell_read =
             rect_rasters_stay_within.and_then(|within| match raster_margin_of_cell {
@@ -2111,31 +2032,28 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 }
                 None => Some(within),
             });
-        let mut near_area = ContentHashesNearArea::of_cell(coord, raster_margin_of_cell);
 
         let mut hasher = ContentHasher::new();
         hasher.write_content_hash(raster_settings_hash);
         hasher.write_i32(coord.column);
         hasher.write_i32(coord.row);
-        hasher.write_bool(self.list.replays_every_record_into_every_tile);
+        hasher.write_bool(bound_layer.replays_every_record_into_every_tile);
         match part_of_rect_rasters_stay_within_that_tiles_of_cell_read {
             Some(part) => hasher.write_int_rect(part),
             None => hasher.write_u32(0),
         }
-        for &item in &tile.replay_items_in_paint_order {
-            hasher.write_frame_state(self.content_hash_of_replay_item(bound_layer, item, near_area.as_mut()));
-            // Depth-sorted planes replay in an order their sorting context decides.
-            if self.list.tree_sorts_planes_by_depth
-                && let Some(root) = self.root_of_context_sorting_item_by_depth(bound_layer, item)
-            {
-                hasher.write_u32(1);
-                hasher.write_u32(root.map_or(u32::MAX, |root| root.0));
+        if bound_layer.replays_every_record_into_every_tile {
+            hasher.write_frame_state(*whole_list_hash.get_or_init(|| self.content_hash_of_whole_list()));
+        } else {
+            let mut near_area = ContentHashesNearArea::of_cell(coord, raster_margin_of_cell);
+            for &item in &tile.replay_items_in_paint_order {
+                self.write_replay_item(&mut hasher, bound_layer, item, near_area.as_mut());
             }
         }
         tile.content_hash = hasher.finish();
         tile.draws_image_with_gain_map = hasher.draws_image_with_gain_map
-            || (self.list.replays_every_record_into_every_tile && self.list.frame_state_hash.draws_image_with_gain_map);
-        1
+            || (bound_layer.replays_every_record_into_every_tile
+                && self.list.frame_state_hash.draws_image_with_gain_map);
     }
 }
 #[cfg(test)]
@@ -2205,7 +2123,9 @@ mod tests {
             let raster_space = TileKeyingOfRasterSpace::new(&list_keying, &geometry);
             let mut tile_keys = raster_space.bind_layer(&stack, layer);
             key_layer(&raster_space, &mut tile_keys, &stack, layer, VIEWPORT);
-            let spans = tile_keys.record_spans_of_tiles(tile_keys.tiles_within(TileCoord::new(0, 0).cell_rect()));
+            let spans = tile_keys
+                .record_spans_of_tiles(tile_keys.tiles_within(TileCoord::new(0, 0).cell_rect()))
+                .unwrap();
             assert!(spans.iter().any(|span| span.contains(foreground_position)));
             assert!(!spans.iter().any(|span| span.contains(declaration_position)));
             assert!(!spans.iter().any(|span| span.contains(background_position)));
@@ -2330,6 +2250,7 @@ mod tests {
                     let tile = keys.tile(TileCoord::new(column, 0));
                     let replays_wide_record = keys
                         .record_spans_of_tiles(tile)
+                        .unwrap()
                         .iter()
                         .any(|span| span.contains(wide_record));
                     assert_eq!(
@@ -3438,6 +3359,7 @@ mod tests {
             assert!(
                 !tile_keys
                     .record_spans_of_tiles([tile_of_masked_box])
+                    .unwrap()
                     .iter()
                     .any(|span| span.contains(declaration_position))
             );
@@ -3481,12 +3403,14 @@ mod tests {
             assert!(
                 !tile_keys
                     .record_spans_of_tiles([tile_of_masked_box])
+                    .unwrap()
                     .iter()
                     .any(|span| span.contains(far_box_position))
             );
             assert!(
                 tile_keys
                     .record_spans_of_tiles([tile_of_far_box])
+                    .unwrap()
                     .iter()
                     .any(|span| span.contains(far_box_position))
             );
