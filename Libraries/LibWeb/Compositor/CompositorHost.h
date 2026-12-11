@@ -201,6 +201,8 @@ protected:
 
     // The connection to the compositor process, while there is one.
     virtual CompositorConnection* compositor_connection() const = 0;
+    // The first connection to the compositor process, waited for while there's never been one, or none if it's late.
+    virtual CompositorConnection* wait_for_first_compositor_connection() { return nullptr; }
     virtual void context_was_destroyed(Web::CompositorContextId) { }
 
 private:

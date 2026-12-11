@@ -24,6 +24,11 @@ private:
         return m_client.compositor_process_connection();
     }
 
+    virtual Web::Compositor::CompositorConnection* wait_for_first_compositor_connection() override
+    {
+        return m_client.wait_for_first_compositor_process_connection();
+    }
+
     virtual void context_was_destroyed(Web::CompositorContextId context_id) override
     {
         m_client.did_destroy_compositor_context(context_id);

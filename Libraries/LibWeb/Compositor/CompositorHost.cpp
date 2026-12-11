@@ -162,6 +162,8 @@ Optional<CompositorHost::Canvas2DTransport> CompositorHost::create_canvas_2d_tra
 {
     auto* connection = compositor_connection();
     if (!connection)
+        connection = wait_for_first_compositor_connection();
+    if (!connection)
         return {};
     connection->ref();
     return Canvas2DTransport { .stream = m_canvas_2d_stream, .connection = connection };

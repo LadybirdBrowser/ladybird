@@ -50,7 +50,7 @@ public:
 
     ConnectionFromClient& client() const { return m_client; }
     void ensure_compositor_host();
-    void compositor_process_reconnected();
+    void compositor_process_reconnected(bool replaced_another_connection);
     void compositor_process_lost();
     void invalidate_user_style();
     Web::Compositor::CompositorHost* compositor_host() { return m_compositor_host.ptr(); }
