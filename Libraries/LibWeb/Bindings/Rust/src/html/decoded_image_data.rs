@@ -24,6 +24,8 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use libcompositing_rust::css_pixels::CssPixels;
+use libgc_api::WeakImpl;
+use libgc_api::capi::GCWeakImpl;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
 use libweb_rust::html::bitmap_image::{self, BitmapImage};
@@ -795,27 +797,62 @@ pub extern "C" fn web_rust_decoded_image_data_set_is_cors_cross_origin(
     data.facts.is_cors_cross_origin.set(value);
 }
 
-/// Registers `client`, an HTML::DecodedImageData::Client, which unregisters before it dies.
+/// Registers the element `client` as a client of `image_data` where there is image data, and remembers in `registered`,
+/// which holds the raw GC::WeakImpl of the image data the element registered with or 0, what it registered with.
 ///
 /// # Safety
 ///
-/// `client` must be a live client.
+/// `client` must be a live element, which unregisters with web_rust_image_client_unregister() before it dies.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_decoded_image_data_register_client(
-    cell: &EmbedderCell<DecodedImageData>,
+pub unsafe extern "C" fn web_rust_image_client_register(
     client: NonNull<c_void>,
+    registered: &Cell<usize>,
+    image_data: Option<&EmbedderCell<DecodedImageData>>,
 ) {
+    let Some(cell) = image_data else {
+        return;
+    };
+    // SAFETY: The cell is live, and the call is made on the main thread, which owns its heap.
+    let weak = unsafe { WeakImpl::for_cell(NonNull::from(cell).cast()) };
+    let previous = registered.replace(weak.into_raw().as_ptr() as usize);
+    if let Some(previous) = NonNull::new(previous as *mut GCWeakImpl) {
+        // SAFETY: The slot owned the reference to the GC::WeakImpl it held.
+        drop(unsafe { WeakImpl::from_raw(previous) });
+    }
+    register_client(cell, client);
+}
+
+/// Unregisters the element `client` from the image data it registered with as `registered` remembers, if that is still
+/// alive, and forgets it. An element unregisters from its finalizer, when its image data may have been collected.
+///
+/// # Safety
+///
+/// `client` must be the element that registered as `registered` remembers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_image_client_unregister(client: NonNull<c_void>, registered: &Cell<usize>) {
+    let Some(raw) = NonNull::new(registered.replace(0) as *mut GCWeakImpl) else {
+        return;
+    };
+    // SAFETY: The slot owned the reference to the GC::WeakImpl it held.
+    let weak = unsafe { WeakImpl::from_raw(raw) };
+    if let Some(cell) = weak.cell() {
+        // SAFETY: The weak reference names a live cell of decoded image data.
+        unregister_client(
+            unsafe { cell.cast::<EmbedderCell<DecodedImageData>>().as_ref() },
+            client,
+        );
+    }
+}
+
+/// Registers `client`, an element or a tagged CSS image resource, as a client of the image data `cell`.
+pub(crate) fn register_client(cell: &EmbedderCell<DecodedImageData>, client: NonNull<c_void>) {
     let (_, data) = lent(cell);
     data.clients.register(client);
     data.update_has_clients();
     data.on_client_registered();
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_decoded_image_data_unregister_client(
-    cell: &EmbedderCell<DecodedImageData>,
-    client: NonNull<c_void>,
-) {
+pub(crate) fn unregister_client(cell: &EmbedderCell<DecodedImageData>, client: NonNull<c_void>) {
     let (_, data) = lent(cell);
     data.clients.unregister(client);
     data.update_has_clients();

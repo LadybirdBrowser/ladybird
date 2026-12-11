@@ -28,6 +28,7 @@
 #include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/CustomElements/CustomStateSet.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
@@ -50,7 +51,6 @@
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/MathML/TagNames.h>
@@ -1492,13 +1492,14 @@ static void set_natural_size_input(StyleEngine& style_engine, StyleNodeID node, 
 }
 
 // An image box's natural size: its image's, or zero while no image is available.
-static void set_image_natural_size_input(StyleEngine& style_engine, StyleNodeID node, Layout::ImageProvider const& image_provider)
+static void set_image_natural_size_input(StyleEngine& style_engine, StyleNodeID node, DOM::Element const& element)
 {
-    if (!image_provider.is_image_available()) {
+    auto image = HTML::shown_image_of(element);
+    if (!image->data) {
         set_natural_size_input(style_engine, node, { 0, 0, {} });
         return;
     }
-    set_natural_size_input(style_engine, node, image_provider.natural_size());
+    set_natural_size_input(style_engine, node, image->natural_size);
 }
 
 // What the element gives the natural size of its replaced content, which layout resolves against the style of the
@@ -1539,7 +1540,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     if (auto const* input = as_if<HTML::HTMLInputElement>(element)) {
         // An image button's box is an image box, which no size attribute sizes.
         if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::ImageButton) {
-            set_image_natural_size_input(style_engine, node, input->image_button_image_provider());
+            set_image_natural_size_input(style_engine, node, *input);
             return;
         }
         if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Range) {
@@ -1578,8 +1579,8 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     if (auto const* image = as_if<SVG::SVGImageElement>(element)) {
         // An SVG <image> takes its image's natural size as the image reports it, and the default object size once
         // something has decoded.
-        set_natural_size_input(style_engine, node, image->natural_size(),
-            image->decoded_image_data() ? Kind::DecodedSvgImage : Kind::NaturalSize);
+        auto shown_image = HTML::shown_image_of(*image);
+        set_natural_size_input(style_engine, node, shown_image->natural_size, shown_image->data ? Kind::DecodedSvgImage : Kind::NaturalSize);
         return;
     }
     if (auto const* canvas = as_if<HTML::HTMLCanvasElement>(element))

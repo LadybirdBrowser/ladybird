@@ -40,6 +40,7 @@ pub(crate) mod gauges;
 pub(crate) mod html_element;
 pub(crate) mod hyperlink;
 pub mod image;
+pub mod image_provider;
 pub(crate) mod inner_text;
 pub(crate) mod input;
 pub(crate) mod input_activation;

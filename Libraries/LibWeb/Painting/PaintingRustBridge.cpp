@@ -34,7 +34,6 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/Box.h>
-#include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/EventHandler.h>
@@ -388,10 +387,10 @@ static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks
             // A recording that lands after its boxes' elements were removed may draw a box whose element is gone.
             if (request->is_replaced_content) {
                 if (layout_node->kind() == Layout::RustFFI::NodeKind::ImageBox) {
-                    if (auto const* image_provider = static_cast<Layout::Box const&>(*layout_node).image_provider_if_any())
-                        decoded_image_data = image_provider->decoded_image_data();
+                    if (auto image = static_cast<Layout::Box const&>(*layout_node).shown_image(); image.has_value())
+                        decoded_image_data = image->data;
                 } else if (auto const* image = as_if<SVG::SVGImageElement>(layout_node->dom_node())) {
-                    decoded_image_data = image->decoded_image_data();
+                    decoded_image_data = HTML::shown_image_of(*image)->data;
                 }
             } else {
                 decoded_image_data = layer_image_data(*layout_node, request->list, request->computed_index);

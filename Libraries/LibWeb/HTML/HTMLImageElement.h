@@ -22,7 +22,6 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/LazyLoadingElement.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/Layout/ImageProvider.h>
 
 namespace Web::HTML {
 
@@ -46,7 +45,6 @@ extern "C" void web_html_image_element_defer_fetch(HTMLImageElement&, DOM::Docum
 class HTMLImageElement final
     : public HTMLElement
     , public LazyLoadingElement<HTMLImageElement>
-    , public Layout::ImageProvider
     , public DOM::ViewportClient {
     WEB_WRAPPABLE(HTMLImageElement, HTMLElement);
     LAZY_LOADING_ELEMENT(HTMLImageElement);
@@ -113,11 +111,13 @@ public:
     Optional<CSSPixels> last_auto_sizes_width() const { return m_last_auto_sizes_width; }
     void set_last_auto_sizes_width(CSSPixels width) const { m_last_auto_sizes_width = width; }
 
-    // ^Layout::ImageProvider
-    virtual bool is_image_pending() const override;
+    bool is_image_pending() const;
+    // https://html.spec.whatwg.org/multipage/rendering.html#images-3
+    // The alt text fallback is only for images that are known not to render (they failed, or there is nothing to load);
+    // while an image is still expected to arrive, the element renders as blank space, matching other engines.
+    bool renders_as_alt_text() const { return !decoded_image_data() && !is_image_pending(); }
 
-    virtual GC::Ptr<DecodedImageData> decoded_image_data() const override;
-    virtual CSS::SizeWithAspectRatio natural_size() const override;
+    GC::Ptr<DecodedImageData> decoded_image_data() const;
 
     virtual void visit_edges(Cell::Visitor&) override;
 
@@ -174,9 +174,6 @@ private:
     void update_alt_text_shadow_tree();
     void set_needs_layout_update_or_repaint_after_image_data_change();
     void record_box_kind();
-
-    // ^Layout::ImageProvider
-    virtual DOM::Element const* element_showing_image() const override { return this; }
 
     DOM::RustFFI::ImageCore m_image_core {};
 

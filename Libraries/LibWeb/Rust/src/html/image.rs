@@ -82,6 +82,8 @@ pub struct ImageCore {
     pub associated_map: NodeMember,
     /// One more than the DOM tree version as of which `associated_map` was found, or 0 where nothing was found.
     pub associated_map_dom_tree_version: Cell<u64>,
+    /// The raw GC::WeakImpl of the decoded image data that the img element registered with as a client, or 0.
+    pub registered_image_data: Cell<usize>,
 }
 
 /// Whether the img element resumed lazy loading once, after which it does not defer a fetch anymore.
@@ -1608,10 +1610,9 @@ fn parse_a_hash_name_reference_to_a_map_element(
 
 /// The img element `img` and its core `core`.
 ///
-/// Where the ImageCore of an img element starts: right after its HTMLElement base and the LazyLoadingElement,
-/// Layout::ImageProvider and DOM::ViewportClient bases of HTMLImageElement, which hold three vtable pointers and two
-/// pointers.
-const IMAGE_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + 5 * size_of::<usize>();
+/// Where the ImageCore of an img element starts: right after its HTMLElement base and the LazyLoadingElement and
+/// DOM::ViewportClient bases of HTMLImageElement, which hold two vtable pointers and a pointer.
+const IMAGE_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + 3 * size_of::<usize>();
 
 /// `img`, an img element, and its core.
 fn image_of(img: NodeRef) -> Image<'static> {
@@ -1626,6 +1627,20 @@ fn image_of(img: NodeRef) -> Image<'static> {
             .as_ref()
     };
     Image { img, core }
+}
+
+/// The decoded image data of the current request of the img element `img`, or none, and the current pixel density of
+/// that request, or 1 where that is not positive.
+pub(crate) fn current_image_data(img: NodeRef) -> (Option<NonNull<c_void>>, f32) {
+    // SAFETY: The core keeps a reference to its current request, which lives as long as the core names it.
+    let Some(request) = (unsafe { image_of(img).core.current_request.get().as_ref() }) else {
+        return (None, 1.0);
+    };
+    let density = request.current_pixel_density.get();
+    (
+        NonNull::new(request.image_data.get()),
+        if density <= 0.0 { 1.0 } else { density },
+    )
 }
 
 /// The state of the crossorigin attribute whose value is `value`, or none for an absent attribute, as C++'s

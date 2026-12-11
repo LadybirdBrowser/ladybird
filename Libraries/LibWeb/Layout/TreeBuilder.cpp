@@ -20,12 +20,13 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Layout/Box.h>
-#include <LibWeb/Layout/ImageProvider.h>
+#include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilder.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/Painting/PaintFacts.h>
 
 namespace Web::Layout {
 
@@ -34,17 +35,17 @@ u64 web_rust_css_image_resources_create_client_set(GC::ForeignCell&, void* owner
 void web_rust_css_image_resources_drop_client_set(GC::ForeignCell&, u64);
 }
 
-class GeneratedContentImageProvider final
-    : public ImageProvider {
+// The provider of the image of generated content that an image box shows, which the box owns.
+class GeneratedContentImageProvider final {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    virtual ~GeneratedContentImageProvider() override
+    ~GeneratedContentImageProvider()
     {
         drop_client_set();
     }
 
-    virtual void layout_node_was_detached() const override
+    void layout_node_was_detached() const
     {
         drop_client_set();
         m_layout_node = nullptr;
@@ -61,12 +62,12 @@ public:
         publish_natural_size();
     }
 
-    virtual GC::Ptr<HTML::DecodedImageData> decoded_image_data() const override
+    GC::Ptr<HTML::DecodedImageData> decoded_image_data() const
     {
         return m_image_data.ptr();
     }
 
-    virtual CSS::SizeWithAspectRatio natural_size() const override
+    CSS::SizeWithAspectRatio natural_size() const
     {
         auto decoded_image_data = this->decoded_image_data();
         if (!decoded_image_data)
@@ -75,9 +76,6 @@ public:
     }
 
 private:
-    // NB: The provider hears of changes to its image through the client set of its image instead.
-    virtual DOM::Element const* element_showing_image() const override { return nullptr; }
-
     GeneratedContentImageProvider(DOM::Document& document, NonnullRefPtr<CSS::AbstractImageStyleValue> image)
         : m_image(move(image))
     {
@@ -117,7 +115,7 @@ private:
     // publishes to the box's row as it is handed over and as its image loads: zero while the image is not available.
     void publish_natural_size() const
     {
-        auto natural_size = is_image_available() ? this->natural_size() : CSS::SizeWithAspectRatio { 0, 0, {} };
+        auto natural_size = decoded_image_data() ? this->natural_size() : CSS::SizeWithAspectRatio { 0, 0, {} };
         RustFFI::FfiNaturalSize published {};
         published.width = natural_size.width;
         published.height = natural_size.height;
@@ -144,7 +142,8 @@ static void attach_owned_image_provider(Box& image_box, CSS::AbstractImageStyleV
     image.load_any_resources(document);
     auto image_provider = GeneratedContentImageProvider::create(document, image);
     auto& image_provider_ref = *image_provider;
-    image_box.set_owned_image_provider(move(image_provider));
+    // The provider belongs to the layout arena's host tables, which delete it with the box's row.
+    RustFFI::document_host_set_owned_image_provider(image_box.document_host(), Node::slot_id(&image_box), image_provider.leak_ptr());
     image_provider_ref.set_layout_node(image_box);
 }
 
@@ -204,7 +203,7 @@ bool attach_owed_style_resources(Layout::BegunRead const& read, DOM::Document& d
     if (owns_content_replacement_image) {
         auto& image_box = as<Box>(*layout_node);
         attach_content_replacement_image(image_box);
-        image_was_available = image_box.image_provider().is_image_available();
+        image_was_available = image_box.shown_image()->data != nullptr;
         if (image_was_available)
             RustFFI::render_state_set_needs_layout_update(image_box.document_host(), Node::slot_id(&image_box));
     }
@@ -232,11 +231,27 @@ bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& d
         return content->as_content().content().values()[generated_image.content_index]->as_abstract_image();
     }();
     attach_owned_image_provider(image_box, const_cast<CSS::AbstractImageStyleValue&>(*image));
-    bool image_was_available = image_box.image_provider().is_image_available();
+    bool image_was_available = image_box.shown_image()->data != nullptr;
     if (image_was_available)
         RustFFI::render_state_set_needs_layout_update(image_box.document_host(), Node::slot_id(&image_box));
     attach_owed_style_images(image_box, images);
     return image_was_available;
 }
 
+HTML::ShownImage generated_content_shown_image(void const* provider)
+{
+    auto const& image_provider = *static_cast<GeneratedContentImageProvider const*>(provider);
+    return { image_provider.decoded_image_data(), image_provider.natural_size() };
+}
+
+}
+
+extern "C" WEB_API void ladybird_layout_owned_image_provider_destroy(void* image_provider)
+{
+    delete static_cast<Web::Layout::GeneratedContentImageProvider*>(image_provider);
+}
+
+extern "C" WEB_API void ladybird_layout_owned_image_provider_notify_detach(void* image_provider)
+{
+    static_cast<Web::Layout::GeneratedContentImageProvider*>(image_provider)->layout_node_was_detached();
 }

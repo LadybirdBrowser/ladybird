@@ -469,7 +469,7 @@ String Internals::decoded_image_frame_size(DOM::Element& element)
     auto* image = as_if<HTML::HTMLImageElement>(element);
     if (!image)
         return {};
-    auto frame = image->current_image_frame();
+    auto frame = HTML::shown_image_of(*image)->current_frame();
     if (!frame.has_value())
         return {};
     return MUST(String::formatted("{}x{}", frame->width(), frame->height()));

@@ -6,28 +6,22 @@
 
 #pragma once
 
-#include <AK/OwnPtr.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/Layout/Node.h>
 
 namespace Web::Layout {
 
 class WEB_API Box : public NodeWithStyle {
 public:
-    ImageProvider const& image_provider() const;
-    // The provider of the image the box shows: the one it owns once it is handed it, else its element's, which a box
-    // that owns a provider it has yet to be handed may not have.
-    ImageProvider const* image_provider_if_any() const;
-    // The provider a box owns belongs to the layout arena's host tables, which delete it with the
-    // box's row.
-    void set_owned_image_provider(NonnullOwnPtr<ImageProvider>);
+    // The image the box shows: that of the generated content it owns the provider of once it is handed it, else its
+    // element's, which a box that owns a provider it has yet to be handed may not have.
+    Optional<HTML::ShownImage> shown_image() const;
 
     Box(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId, RustFFI::NodeKind);
 
 private:
     virtual bool is_box() const final { return true; }
-
-    ImageProvider* owned_image_provider() const;
 };
 
 template<>

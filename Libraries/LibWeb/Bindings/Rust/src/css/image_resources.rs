@@ -31,9 +31,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
-use crate::html::decoded_image_data::{
-    DecodedImageData, web_rust_decoded_image_data_register_client, web_rust_decoded_image_data_unregister_client,
-};
+use crate::html::decoded_image_data::{DecodedImageData, register_client, unregister_client};
 use crate::html::shared_resource_request::{RequestRef, add_callbacks, request_from_cell};
 
 unsafe extern "C" {
@@ -156,7 +154,7 @@ impl ImageDataRegistration {
 impl Drop for ImageDataRegistration {
     fn drop(&mut self) {
         if let Some(image_data) = self.image_data.get() {
-            web_rust_decoded_image_data_unregister_client(&image_data, self.tagged_client());
+            unregister_client(&image_data, self.tagged_client());
         }
     }
 }
@@ -544,8 +542,8 @@ impl CssImageResources {
             }),
             image_data: GcWeak::new(vm.heap(), image_data),
         };
-        // SAFETY: The registration ends before the client goes, see ImageDataRegistration.
-        unsafe { web_rust_decoded_image_data_register_client(&image_data, registration.tagged_client()) };
+        // NB: The registration ends before the client goes, see ImageDataRegistration.
+        register_client(&image_data, registration.tagged_client());
         resource.image_data_registration = Some(registration);
     }
 

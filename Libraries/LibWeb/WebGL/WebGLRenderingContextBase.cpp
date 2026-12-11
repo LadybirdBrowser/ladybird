@@ -157,7 +157,7 @@ Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSour
     switch (source_kind) {
     case TexImageSourceKind::HTMLImageElement:
         // NB: The frame of an animated image that the Compositor moves through has another id than this one.
-        frame = as<HTML::HTMLImageElement>(cell).default_image_frame();
+        frame = HTML::shown_image_of(as<HTML::HTMLImageElement>(cell))->default_frame();
         break;
     case TexImageSourceKind::HTMLCanvasElement:
         frame = as<HTML::HTMLCanvasElement>(cell).get_srgb_frame_from_surface();

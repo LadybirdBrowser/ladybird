@@ -56,7 +56,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 408);
+static_assert(sizeof(HTMLImageElement) == 400);
 #endif
 
 extern "C" {
@@ -86,7 +86,7 @@ void HTMLImageElement::set_needs_layout_update_or_repaint_after_image_data_chang
 {
     CSS::record_element_replaced_content_input(*this);
     update_alt_text_shadow_tree();
-    Painting::push_replaced_image_paint_facts(*this, *this);
+    Painting::push_replaced_image_paint_facts(*this);
     // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
     // in a task beside a frame in flight, which holds the boxes.
     Layout::RustFFI::FfiBoxMarks marks {};
@@ -107,7 +107,7 @@ HTMLImageElement::HTMLImageElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
     // NB: libweb_rust reads the core of an img element at this offset, see IMAGE_CORE_OFFSET in Rust/src/html/image.rs.
-    static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + 5 * sizeof(void*));
+    static_assert(offsetof(HTMLImageElement, m_image_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + 3 * sizeof(void*));
     document().register_viewport_client(*this);
 }
 
@@ -120,7 +120,7 @@ void HTMLImageElement::finalize()
 {
     Base::finalize();
     DOM::RustFFI::rust_html_image_finalize(&m_image_core);
-    unregister_with_decoded_image_data_if_needed();
+    web_rust_image_client_unregister(this, &m_image_core.registered_image_data);
     document().unregister_viewport_client(*this);
 }
 
@@ -443,41 +443,19 @@ GC::Ptr<SharedResourceRequest> HTMLImageElement::current_shared_resource_request
     return static_cast<SharedResourceRequest*>(current_request().shared_resource_request);
 }
 
-static float current_pixel_density_or_default(DOM::RustFFI::ImageRequestFacts const& image_request)
-{
-    auto density = image_request.current_pixel_density;
-    if (density <= 0)
-        return 1.0f;
-    return density;
-}
-
-static Optional<CSSPixels> density_correct_dimension(Optional<CSSPixels> dimension, float density)
-{
-    if (!dimension.has_value())
-        return {};
-    return CSSPixels::nearest_value_for(dimension->to_double() / density);
-}
-
 // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
 CSSPixelSize HTMLImageElement::density_corrected_natural_width_and_height() const
 {
     // 1. Let density be img's current request's current pixel density.
-    auto density = current_pixel_density_or_default(current_request());
-
     // 2. Let dimensions be img's current request's preferred density-corrected dimensions.
     // 3. If dimensions is not null, then return a struct with its width set to dimensions's width divided by density
     //    and its height set to dimensions's height divided by density.
-    // NB: Nothing sets the preferred density-corrected dimensions, which stay null.
-
     // 4. Let intrinsicWidth, intrinsicHeight, and intrinsicRatio be img's intrinsic width, intrinsic height, and
     //    intrinsic aspect ratio, if any, respectively.
-    auto [intrinsic_width, intrinsic_height, intrinsic_ratio] = decoded_image_data() ? decoded_image_data()->natural_size() : CSS::SizeWithAspectRatio {};
-
     // 5. If intrinsicWidth is not absent, then set intrinsicWidth to intrinsicWidth divided by density.
-    intrinsic_width = density_correct_dimension(intrinsic_width, density);
-
     // 6. If intrinsicHeight is not absent, then set intrinsicHeight to intrinsicHeight divided by density.
-    intrinsic_height = density_correct_dimension(intrinsic_height, density);
+    // NB: The image an img element shows is corrected for the current pixel density, see shown_image_of().
+    auto [intrinsic_width, intrinsic_height, intrinsic_ratio] = shown_image_of(*this)->natural_size;
 
     // 7. Return the result of applying the default sizing algorithm with intrinsicWidth, intrinsicHeight, and
     //    intrinsicRatio, using a default object size of 300 by 150.
@@ -730,10 +708,10 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         as<DOM::Document>(*document).prune_image_resource_caches();
         return 0;
     case UnregisterWithDecodedImageData:
-        image.unregister_with_decoded_image_data_if_needed();
+        web_rust_image_client_unregister(&image, &image.m_image_core.registered_image_data);
         return 0;
     case RegisterWithDecodedImageData:
-        image.register_with_decoded_image_data_if_needed();
+        web_rust_image_client_register(&image, &image.m_image_core.registered_image_data, image.decoded_image_data().ptr());
         return 0;
     case RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(image);
@@ -889,17 +867,6 @@ bool HTMLImageElement::is_image_pending() const
             return true;
     }
     return false;
-}
-
-// NB: Nothing sets the preferred density-corrected dimensions of the current request, which stay null.
-CSS::SizeWithAspectRatio HTMLImageElement::natural_size() const
-{
-    auto const& data = decoded_image_data();
-    if (!data)
-        return {};
-    auto natural_size = data->natural_size();
-    auto density = current_pixel_density_or_default(current_request());
-    return { density_correct_dimension(natural_size.width, density), density_correct_dimension(natural_size.height, density), natural_size.aspect_ratio };
 }
 
 }

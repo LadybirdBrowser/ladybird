@@ -50,6 +50,7 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
 HTMLObjectElement::HTMLObjectElement(DOM::RustMadePrefix prefix)
     : NavigableContainer(prefix)
 {
+    static_assert(offsetof(HTMLObjectElement, m_image_provider_core) == DOM::RustFFI::HTML_OBJECT_ELEMENT_IMAGE_PROVIDER_CORE_OFFSET);
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:potentially-delays-the-load-event
     set_potentially_delays_the_load_event(true);
 
@@ -83,13 +84,13 @@ void HTMLObjectElement::initialize_element()
 void HTMLObjectElement::finalize()
 {
     Base::finalize();
-    unregister_with_decoded_image_data_if_needed();
+    web_rust_image_client_unregister(this, &m_image_provider_core.registered_image_data);
 }
 
 void HTMLObjectElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_resource_request);
+    visitor.visit(resource_request());
     visitor.visit(m_document_observer);
     visitor.visit(m_document_of_queued_object_representation_task);
 }
@@ -539,14 +540,14 @@ void HTMLObjectElement::load_image()
 
     m_document_load_event_delayer_for_resource_load.empend(document());
 
-    unregister_with_decoded_image_data_if_needed();
-    m_resource_request = HTML::SharedResourceRequest::get_or_create(document(), *url, HTML::CORSSettingAttribute::NoCORS);
+    web_rust_image_client_unregister(this, &m_image_provider_core.registered_image_data);
+    m_image_provider_core.resource_request = HTML::SharedResourceRequest::get_or_create(document(), *url, HTML::CORSSettingAttribute::NoCORS).ptr();
     // An image representation has a box only once the new request has image data.
     CSS::record_element_box_kind(*this);
     CSS::record_element_replaced_content_input(*this);
-    m_resource_request->add_callbacks(
+    resource_request()->add_callbacks(
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-            self.register_with_decoded_image_data_if_needed();
+            web_rust_image_client_register(&self, &self.m_image_provider_core.registered_image_data, self.image_data().ptr());
             CSS::record_element_replaced_content_input(self);
             self.run_object_representation_completed_steps(Representation::Image);
             self.m_document_load_event_delayer_for_resource_load.take_last();
@@ -559,7 +560,7 @@ void HTMLObjectElement::load_image()
             self.m_document_load_event_delayer_for_resource_load.take_last();
         }));
 
-    if (m_resource_request->needs_fetching()) {
+    if (resource_request()->needs_fetching()) {
         auto request = HTML::create_potential_CORS_request(*url, Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS);
         request->set_client(document().relevant_settings_object().address());
 
@@ -569,7 +570,7 @@ void HTMLObjectElement::load_image()
         // NB: This request stands in for the element's own request, whose destination is "object", so no service
         //     worker handles it either.
         request->set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
-        m_resource_request->fetch_resource(request);
+        resource_request()->fetch_resource(request);
     }
 }
 
@@ -612,17 +613,12 @@ void HTMLObjectElement::set_natural_size_of_content_document(CSS::SizeWithAspect
     set_needs_layout_update(DOM::SetNeedsLayoutReason::EmbeddedDocumentResized);
 }
 
-// NB: An object whose box is not an image box shows its document or its fallback content instead of its image.
-bool HTMLObjectElement::decoded_image_data_may_be_rendered() const
-{
-    return has_layout_box() && box_kind() == CSS::ElementBoxKind::Image;
-}
-
 GC::Ptr<DecodedImageData> HTMLObjectElement::image_data() const
 {
-    if (!m_resource_request)
+    auto request = resource_request();
+    if (!request)
         return nullptr;
-    return m_resource_request->image_data();
+    return request->image_data();
 }
 
 }

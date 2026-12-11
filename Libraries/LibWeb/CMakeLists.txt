@@ -429,7 +429,6 @@ set(SOURCES
     IntersectionObserver/IntersectionObserver.cpp
     LargestContentfulPaint/LargestContentfulPaint.cpp
     Layout/Box.cpp
-    Layout/ImageProvider.cpp
     Layout/LayoutRustBridge.cpp
     Layout/Node.cpp
     Layout/NodeArena.cpp

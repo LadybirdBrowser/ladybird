@@ -118,7 +118,7 @@ static Optional<DragImage> generate_drag_image(DOM::Element& element)
         if (natural_size.is_empty())
             return DragImage {};
         auto device_pixels_per_css_pixel = element.document().page().client().device_pixels_per_css_pixel();
-        return DragImage { image_element->default_image_frame(natural_size.to_type<double>().scaled(device_pixels_per_css_pixel).to_rounded<int>()), natural_size };
+        return DragImage { shown_image_of(*image_element)->default_frame(natural_size.to_type<double>().scaled(device_pixels_per_css_pixel).to_rounded<int>()), natural_size };
     }
 
     if (auto* canvas = as_if<HTMLCanvasElement>(element)) {
