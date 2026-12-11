@@ -10,6 +10,7 @@ from enum import Enum
 from html.parser import HTMLParser
 from http.client import InvalidURL
 from pathlib import Path
+from pathlib import PurePosixPath
 from posixpath import normpath
 from urllib.error import HTTPError
 from urllib.parse import urljoin
@@ -246,7 +247,7 @@ def map_to_path(
 
             file_path = Path(parent_directory, resource)
         # Map to source and destination
-        output_path = wpt_base_url + str(file_path).replace(base_directory, "")
+        output_path = wpt_base_url + "/" + file_path.relative_to(base_directory).as_posix()
 
         filepaths.append(PathMapping(output_path, file_path.absolute()))
 
@@ -269,12 +270,13 @@ def is_crash_test(url_string):
 def modify_sources(files, resources: list[ResourceAndType]) -> None:
     for file in files:
         # Get the distance to the wpt-imports folder
-        folder_index = str(file).find(test_type.input_path)
+        file_path = Path(file).as_posix()
+        folder_index = file_path.find(test_type.input_path)
         if folder_index == -1:
-            folder_index = str(file).find(test_type.expected_path)
-            non_prefixed_path = str(file)[folder_index + len(test_type.expected_path) :]
+            folder_index = file_path.find(test_type.expected_path)
+            non_prefixed_path = file_path[folder_index + len(test_type.expected_path) :]
         else:
-            non_prefixed_path = str(file)[folder_index + len(test_type.input_path) :]
+            non_prefixed_path = file_path[folder_index + len(test_type.input_path) :]
 
         parent_folder_count = len(Path(non_prefixed_path).parent.parts) - 1
         parent_folder_path = "../" * parent_folder_count
@@ -461,7 +463,7 @@ def create_expectation_files(files, skip_existing):
         return
 
     for file in files:
-        new_path = str(file.destination).replace(test_type.input_path, test_type.expected_path)
+        new_path = Path(file.destination).as_posix().replace(test_type.input_path, test_type.expected_path)
         new_path = new_path.rsplit(".", 1)[0] + ".txt"
 
         expected_file = Path(new_path)
@@ -528,7 +530,7 @@ def main():
                 )
             )
         else:
-            reference_path = Path(resource_path).parent.joinpath(raw_reference_path).__str__()
+            reference_path = PurePosixPath(resource_path).parent.joinpath(raw_reference_path).as_posix()
             main_paths.append(
                 PathMapping(
                     normalize_url(wpt_base_url + "/" + reference_path),
