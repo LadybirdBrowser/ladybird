@@ -162,6 +162,8 @@ browser.webRequest.onBeforeRequest.addListener(
         const path = new URL(details.url).pathname;
         if (path.endsWith("/ready") || path.includes("/blocked")) return { cancel: true };
         if (path.endsWith("/redirected")) return { redirectUrl: details.url.replace(/redirected$/, "target") };
+        if (details.method === "PUT" && path.endsWith("/redirected-put"))
+            return { redirectUrl: details.url.replace(/redirected-put$/, "put-target") };
     },
     { urls: ["<all_urls>"] },
     ["blocking"]

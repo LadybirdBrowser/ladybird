@@ -113,6 +113,19 @@
         const beforePut = [await cacheStatus(canceledPut), await cacheStatus(canceledPut)];
         const put = await cacheStatus(canceledPut, {}, "PUT");
         println(`canceled PUT: ${beforePut.join(", ")}, ${put}, ${await cacheStatus(canceledPut)}`);
+
+        // NB: A PUT that a listener redirects before it goes out changes nothing on the server.
+        const redirectedPut = await cacheEcho("/redirected-put", "stored", { "Cache-Control": "max-age=60" }, cacheHeader);
+        await cacheEcho("/put-target", "target", {}, cacheHeader);
+        await server.createEcho("PUT", "/put-target", {
+            status: 204,
+            headers: { "Access-Control-Allow-Origin": "*" },
+        });
+        const beforeRedirectedPut = [await cacheStatus(redirectedPut), await cacheStatus(redirectedPut)];
+        const redirectedPutStatus = await cacheStatus(redirectedPut, {}, "PUT");
+        println(
+            `redirected PUT: ${beforeRedirectedPut.join(", ")}, ${redirectedPutStatus}, ${await cacheStatus(redirectedPut)}`
+        );
         internals.setHttpMemoryCacheEnabled(httpMemoryCacheWasEnabled);
         println(`redirected: ${await describe(await echo("/headers-redirected", "not redirected"))}`);
         println(`redirected to a private file: ${await describe(await echo("/headers-to-private", "not redirected"))}`);
