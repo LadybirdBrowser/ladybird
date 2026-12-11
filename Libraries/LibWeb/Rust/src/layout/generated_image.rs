@@ -22,7 +22,7 @@ use crate::css::css_pixels::CssPixels;
 use crate::dom::hooks::{self, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
-use crate::html::image_provider::natural_size_of_image_data;
+use crate::html::image_provider::natural_size_of_image_data_at;
 use crate::painting::host::FfiNaturalSize;
 use crate::render_state::DocumentHost;
 
@@ -68,15 +68,7 @@ impl GeneratedImage {
             };
         };
         // SAFETY: The image data is live, and the image is only used on the main thread.
-        let mut natural_size = unsafe { natural_size_of_image_data(image_data) };
-        if self.is_image_set_option() {
-            for dimension in [&mut natural_size.width, &mut natural_size.height] {
-                if dimension.has_value {
-                    dimension.value = CssPixels::nearest_value_for(dimension.value.to_double() / self.resolution);
-                }
-            }
-        }
-        natural_size
+        unsafe { natural_size_of_image_data_at(image_data, self.resolution) }
     }
 
     /// The natural size of the image as a box that shows it reads it: absent while the image has no image data.
@@ -91,11 +83,6 @@ impl GeneratedImage {
             aspect_ratio_numerator: CssPixels::default(),
             aspect_ratio_denominator: CssPixels::default(),
         }
-    }
-
-    fn is_image_set_option(&self) -> bool {
-        // NB: A resolution of 0 marks an image that is not an option of an image-set().
-        self.resolution != 0.0
     }
 
     fn host(&self) -> &DocumentHost {
