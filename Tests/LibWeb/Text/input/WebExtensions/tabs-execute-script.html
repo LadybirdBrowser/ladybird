@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Extension pages put scripts and style sheets into the frames of a tab that they have the host permission for,
+    // and the scripts get the API of content scripts. The frame without the permission gets nothing.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its pages with an ID of its own.
+        const id = crypto.randomUUID();
+        const page = async (name, hostname, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/inject-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html>${body}`,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+
+        const frameUrl = await page("frame", "frame.executescript.localhost", "frame");
+        const otherUrl = await page("other", "other.localhost", "other");
+        const topUrl = await page(
+            "top",
+            "top.executescript.localhost",
+            `<title>Injected top</title><script>var pageGlobal = 1; onload = () => opener.postMessage("${id} loaded", "*")<\/script><iframe src="${frameUrl}"></iframe><iframe src="${otherUrl}"></iframe>`
+        );
+
+        const loaded = new Promise(resolve => {
+            addEventListener("message", event => {
+                if (event.data === `${id} loaded`) resolve();
+            });
+        });
+        const popup = window.open(topUrl);
+        await loaded;
+
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/inject-page.html";
+        const lines = new Promise(resolve => {
+            addEventListener("message", event => {
+                if (Array.isArray(event.data)) resolve(event.data);
+            });
+        });
+        iframe.onload = () =>
+            iframe.contentWindow.postMessage({ id, topPattern: `*://top.executescript.localhost/*inject-top-${id}` }, "*");
+        document.body.appendChild(iframe);
+        for (const line of await lines) println(line);
+        popup.close();
+    });
+</script>

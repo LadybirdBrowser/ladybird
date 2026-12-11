@@ -15,6 +15,7 @@
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/RequestServerManager.h>
@@ -406,6 +407,18 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             return;
         }
         page.send_extension_message_to_content_scripts(extension, document_id, sender.active_document_url(), request_id, view->traversable(), action.frame_id, action.string);
+        return;
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
+    case ExtensionTabsAction::Kind::ExecuteScript:
+    case ExtensionTabsAction::Kind::InsertCSS:
+    case ExtensionTabsAction::Kind::RemoveCSS: {
+        auto* view = view_of_tab(action.tab_id);
+        if (!view->has_traversable()) {
+            reject("The tab has no document"_string);
+            return;
+        }
+        ExtensionContentScripts::inject(page, extension, document_id, request_id, view->traversable(), action);
         return;
     }
     }

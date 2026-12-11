@@ -103,6 +103,7 @@
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
+#include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/Strings.h>
@@ -3691,6 +3692,23 @@ void ConnectionFromClient::deliver_extension_event(Web::PageId page_id, Web::HTM
 void ConnectionFromClient::retire_extension_event(Web::PageId, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token)
 {
     Web::WebExtensions::retire_event(document_id, content_script_extension_uuid, token);
+}
+
+void ConnectionFromClient::inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjection injection)
+{
+    auto reply = [weak_this = make_weak_ptr<ConnectionFromClient>(), page_id, document_id, token](bool threw, Optional<String> result_json) {
+        if (weak_this)
+            weak_this->async_did_inject_extension_content(page_id, document_id, token, threw, move(result_json));
+    };
+
+    auto page = this->page(page_id);
+    auto* navigable = page.has_value() ? as_if<Web::HTML::LocalNavigable>(page->page().navigable_with_id(navigable_id).ptr()) : nullptr;
+    auto document = navigable ? navigable->active_document() : nullptr;
+    if (!document || document->id() != document_id) {
+        reply(false, {});
+        return;
+    }
+    Web::WebExtensions::inject_content(*document, move(injection), move(reply));
 }
 
 void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)

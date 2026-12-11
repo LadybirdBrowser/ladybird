@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashTable.h>
+#include <AK/NeverDestroyed.h>
+#include <AK/QuickSort.h>
+#include <AK/StringBuilder.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -55,16 +59,27 @@ void add_to_population(WebContentPage& page, CanonicalDocument const* populated_
     }
 }
 
+// The documents that extensions put scripts into, with the UUIDs of those extensions. A document that went away stays
+// until the next injection.
+static HashMap<Web::HTML::CrossProcessId, HashTable<String>>& injected_documents()
+{
+    static NeverDestroyed<HashMap<Web::HTML::CrossProcessId, HashTable<String>>> documents;
+    return *documents;
+}
+
 // NB: The document has the content scripts that matched the URL it was created with, so that URL decides.
 bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNavigable const& navigable)
 {
     auto const& document = navigable.active_document();
     if (!may_put_content_into(page, document))
         return false;
+    if (auto injected = injected_documents().get(document.id()); injected.has_value() && injected->contains(extension.uuid()))
+        return true;
     return extension.content_scripts_run_in_document(document.creation_url(), principal_url_of(navigable, document.origin()), !navigable.parent());
 }
 
-void for_each_document(Extension const& extension, Function<void(WebContentPage&, CanonicalNavigable const&)> const& callback)
+// Calls the callback for each navigable with an active document that a page of a process that is not private hosts.
+static void for_each_hosted_navigable(Function<void(WebContentPage&, CanonicalNavigable const&)> const& callback)
 {
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (!client.is_open() || client.is_private() == IsPrivate::Yes)
@@ -74,14 +89,205 @@ void for_each_document(Extension const& extension, Function<void(WebContentPage&
             if (!page.is_open() || !page.has_traversable())
                 return IterationDecision::Continue;
             page.for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-                if (run_in(extension, page, navigable))
-                    callback(page, navigable);
+                callback(page, navigable);
                 return IterationDecision::Continue;
             });
             return IterationDecision::Continue;
         });
         return IterationDecision::Continue;
     });
+}
+
+void for_each_document(Extension const& extension, Function<void(WebContentPage&, CanonicalNavigable const&)> const& callback)
+{
+    for_each_hosted_navigable([&](WebContentPage& page, CanonicalNavigable const& navigable) {
+        if (run_in(extension, page, navigable))
+            callback(page, navigable);
+    });
+}
+
+namespace {
+
+// A request of tabs.executeScript(), tabs.insertCSS() or tabs.removeCSS(), which waits for the documents it went to.
+struct PendingInjection {
+    RefPtr<WebContentPage> requester_page;
+    Web::HTML::CrossProcessId requester_document_id;
+    u64 request_id { 0 };
+    bool is_script { false };
+    // The documents that did not do the injection yet, with the page of each and their position in the results.
+    struct AwaitedDocument {
+        RefPtr<WebContentPage> page;
+        size_t index { 0 };
+    };
+    HashMap<Web::HTML::CrossProcessId, AwaitedDocument> awaited_documents;
+    // The JSON of the result of the script in each document, in the order of the frames, if it has one.
+    Vector<Optional<String>> results;
+    bool threw { false };
+};
+
+}
+
+static HashMap<u64, PendingInjection>& pending_injections()
+{
+    static NeverDestroyed<HashMap<u64, PendingInjection>> injections;
+    return *injections;
+}
+
+static void answer(PendingInjection const& injection)
+{
+    if (!injection.requester_page->is_open())
+        return;
+    auto respond = [&](Optional<String> error, Optional<String> result_json) {
+        injection.requester_page->async_deliver_extension_api_response(injection.requester_document_id, {}, injection.request_id, move(error), move(result_json));
+    };
+    if (injection.threw) {
+        respond("The script threw an error"_string, {});
+        return;
+    }
+    if (!injection.is_script) {
+        respond({}, {});
+        return;
+    }
+    // NB: A document that went away before its time came has no result.
+    StringBuilder builder;
+    builder.append('[');
+    bool first = true;
+    for (auto const& result : injection.results) {
+        if (!result.has_value())
+            continue;
+        if (!first)
+            builder.append(',');
+        builder.append(*result);
+        first = false;
+    }
+    builder.append(']');
+    respond({}, builder.to_string_without_validation());
+}
+
+void inject(WebContentPage& requester_page, Extension const& extension, Web::HTML::CrossProcessId requester_document_id, u64 request_id, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
+{
+    auto reject = [&](String error) {
+        requester_page.async_deliver_extension_api_response(requester_document_id, {}, request_id, move(error), {});
+    };
+
+    // NB: The injection goes into the top-level frame, the frame with the ID, or every frame, of those that the
+    //     extension has the host permission for. It fails if the extension lacks it for the frame that it names.
+    struct Target {
+        RefPtr<WebContentPage> page;
+        CanonicalNavigable const* navigable { nullptr };
+    };
+    Vector<Target> targets;
+    bool found_named_frame = false;
+    bool may_inject_into_named_frame = false;
+    for_each_hosted_navigable([&](WebContentPage& page, CanonicalNavigable const& navigable) {
+        if (&page.traversable() != &traversable)
+            return;
+        auto is_named = action.frame_id.has_value() ? navigable.extension_frame_id() == *action.frame_id : !navigable.parent();
+        if (!is_named && !action.all_frames)
+            return;
+        auto const& document = navigable.active_document();
+        auto may_inject = may_put_content_into(page, document) && extension.may_inject_into(document.creation_url(), principal_url_of(navigable, document.origin()), action.match_about_blank);
+        if (is_named) {
+            found_named_frame = true;
+            may_inject_into_named_frame = may_inject;
+        }
+        if (may_inject)
+            targets.append({ page, &navigable });
+    });
+    if (!found_named_frame) {
+        reject(action.frame_id.has_value() ? MUST(String::formatted("Frame not found: {}", *action.frame_id)) : "The tab has no document"_string);
+        return;
+    }
+    if (!may_inject_into_named_frame) {
+        reject("Missing host permission for the tab"_string);
+        return;
+    }
+    // NB: The top-level frame comes first, as the frames of a page come before those of another.
+    quick_sort(targets, [](auto const& a, auto const& b) { return !a.navigable->parent() && b.navigable->parent(); });
+
+    auto is_script = action.kind == ExtensionTabsAction::Kind::ExecuteScript;
+    Web::WebExtensions::ContentInjection injection;
+    injection.kind = is_script                                ? Web::WebExtensions::ContentInjectionKind::Script
+        : action.kind == ExtensionTabsAction::Kind::InsertCSS ? Web::WebExtensions::ContentInjectionKind::InsertStyleSheet
+                                                              : Web::WebExtensions::ContentInjectionKind::RemoveStyleSheet;
+    injection.extension_uuid = extension.uuid();
+    injection.api_bootstrap_json = extension.api_bootstrap_json();
+    injection.url = action.url.has_value() ? action.url->serialize() : extension.base_url().serialize();
+    injection.source = action.string;
+    injection.run_at = action.run_at;
+    injection.is_user_style_sheet = action.is_user_style_sheet;
+
+    if (is_script) {
+        // NB: The documents that went away put nothing in the way of the scripts of the documents that took their IDs.
+        HashTable<Web::HTML::CrossProcessId> live_documents;
+        for_each_hosted_navigable([&](WebContentPage&, CanonicalNavigable const& navigable) {
+            live_documents.set(navigable.active_document().id());
+        });
+        injected_documents().remove_all_matching([&](auto const& id, auto const&) { return !live_documents.contains(id); });
+        for (auto const& target : targets)
+            injected_documents().ensure(target.navigable->active_document().id()).set(extension.uuid());
+    }
+
+    auto token = Extension::allocate_event_token();
+    PendingInjection pending { requester_page, requester_document_id, request_id, is_script, {}, {}, false };
+    pending.results.resize(targets.size());
+    for (size_t index = 0; index < targets.size(); ++index) {
+        auto const& target = targets[index];
+        auto document_id = target.navigable->active_document().id();
+        pending.awaited_documents.set(document_id, { target.page, index });
+        target.page->async_inject_extension_content(target.navigable->id(), document_id, token, injection);
+    }
+    pending_injections().set(token, move(pending));
+}
+
+// NB: The process may be compromised, so the Hub takes the answer only of a document it awaits, from its page, once,
+//     and only a result that is valid JSON of a bounded length.
+void did_inject(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 token, bool threw, Optional<String> result_json)
+{
+    auto it = pending_injections().find(token);
+    if (it == pending_injections().end())
+        return;
+    auto& injection = it->value;
+    auto awaited = injection.awaited_documents.get(document_id);
+    if (!awaited.has_value() || awaited->page != &page)
+        return;
+    auto index = awaited->index;
+    injection.awaited_documents.remove(document_id);
+    injection.threw |= threw;
+    if (injection.is_script && result_json.has_value()) {
+        if (!Extension::message_response_error(*result_json).has_value())
+            injection.results[index] = move(result_json);
+        else
+            injection.results[index] = "null"_string;
+    }
+    if (!injection.awaited_documents.is_empty())
+        return;
+    answer(injection);
+    pending_injections().remove(it);
+}
+
+// Stops waiting for the documents that the predicate matches, and answers the injections that await no more documents.
+static void stop_awaiting_documents(Function<bool(Web::HTML::CrossProcessId, PendingInjection::AwaitedDocument const&)> const& predicate)
+{
+    Vector<u64> answered_tokens;
+    for (auto& [token, injection] : pending_injections()) {
+        if (injection.awaited_documents.remove_all_matching(predicate) && injection.awaited_documents.is_empty())
+            answered_tokens.append(token);
+    }
+    for (auto token : answered_tokens)
+        answer(pending_injections().take(token).release_value());
+}
+
+void page_did_close(WebContentPage& page)
+{
+    stop_awaiting_documents([&](auto, auto const& awaited) { return awaited.page == &page; });
+}
+
+void document_did_go_away(Web::HTML::CrossProcessId document_id)
+{
+    if (pending_injections().is_empty())
+        return;
+    stop_awaiting_documents([&](auto id, auto const&) { return id == document_id; });
 }
 
 }

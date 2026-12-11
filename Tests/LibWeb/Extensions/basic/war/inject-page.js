@@ -1,0 +1,52 @@
+// Puts scripts and style sheets into the tab that the page that embeds this one names, with tabs.executeScript(),
+// tabs.insertCSS() and tabs.removeCSS(), and reports what they did.
+addEventListener("message", async event => {
+    const { id, topPattern } = event.data;
+    const lines = [];
+    const describe = async promise => {
+        try {
+            return JSON.stringify(await promise);
+        } catch (error) {
+            return `error: ${error.message}`;
+        }
+    };
+    const [tab] = await browser.tabs.query({ url: topPattern });
+    const run = (details, tabId = tab.id) => describe(browser.tabs.executeScript(tabId, details));
+
+    lines.push(`code: ${await run({ code: "document.title" })}`);
+    lines.push(`all frames: ${await run({ code: "location.hostname", allFrames: true })}`);
+    lines.push(`frame 0: ${await run({ code: "location.hostname", frameId: 0 })}`);
+    lines.push(`no such frame: ${await run({ code: "1", frameId: 2 ** 53 })}`);
+    lines.push(`not JSON: ${await run({ code: "undefined" })}`);
+    lines.push(`page globals: ${await run({ code: "typeof pageGlobal" })}`);
+
+    const fromInjected = new Promise(resolve => {
+        browser.runtime.onMessage.addListener(message => {
+            if (message?.kind === "injected" && message.id === id) resolve(message.hostname);
+        });
+    });
+    lines.push(`set testId: ${await run({ code: `var testId = ${JSON.stringify(id)};` })}`);
+    lines.push(`file: ${await run({ file: "content/injected.js" })}`);
+    lines.push(`message from the injected script: ${await fromInjected}`);
+    lines.push(`message to the injected script: ${await describe(browser.tabs.sendMessage(tab.id, `ping ${id}`))}`);
+
+    const color = () => run({ code: "getComputedStyle(document.body).color" });
+    const css = { code: "body { color: rgb(1, 2, 3) }" };
+    lines.push(`insertCSS: ${await describe(browser.tabs.insertCSS(tab.id, css))}, color ${await color()}`);
+    lines.push(`removeCSS: ${await describe(browser.tabs.removeCSS(tab.id, css))}, color ${await color()}`);
+
+    lines.push(`throws: ${await run({ code: "throw new Error('thrown')" })}`);
+    lines.push(`code and file: ${await run({ code: "1", file: "content/injected.js" })}`);
+    lines.push(`missing file: ${await run({ file: "content/missing.js" })}`);
+    lines.push(`runAt: ${await run({ code: "1", runAt: "later" })}`);
+    const ownTab = await browser.tabs.getCurrent();
+    lines.push(`tab without host permission: ${ownTab ? await run({ code: "1" }, ownTab.id) : "not in a tab"}`);
+    lines.push(`no tab: ${await run({ code: "1" }, 2 ** 50)}`);
+
+    // NB: document.open() makes the document load again, so a script for when it is idle waits until it goes away.
+    lines.push(`document.open: ${await run({ code: "document.open(); 1" })}`);
+    const waiting = run({ code: "2", runAt: "document_idle" });
+    lines.push(`reload: ${await run({ code: "location.reload()", runAt: "document_start" })}`);
+    lines.push(`waiting when the document went away: ${await waiting}`);
+    event.source.postMessage(lines, "*");
+});

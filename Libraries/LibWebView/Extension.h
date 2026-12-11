@@ -142,6 +142,11 @@ struct ExtensionTabsAction {
         // Sends the message in the string, as JSON, to the content scripts of the extension in the tab, or in its frame
         // with the ID, and resolves with the first answer.
         SendMessage,
+        // Put the script or the style sheet in the string into the frames of the tab, or take the style sheet out of
+        // them, and resolve: with the result of the script in each frame for ExecuteScript.
+        ExecuteScript,
+        InsertCSS,
+        RemoveCSS,
     };
     Kind kind { Kind::Error };
     // The JSON of a Result, the message of an Error, or the JSON of the message of SendMessage.
@@ -152,6 +157,13 @@ struct ExtensionTabsAction {
     bool bypass_cache { false };
     Optional<u64> frame_id;
     Vector<u64> tab_ids;
+    // For ExecuteScript, InsertCSS and RemoveCSS: whether they go into every frame of the tab, and into about:blank
+    // and about:srcdoc frames, when they go in, and whether their style sheet is of the user origin. Their URL is that
+    // of their file, if they have one.
+    bool all_frames { false };
+    bool match_about_blank { false };
+    Web::WebExtensions::ContentInjectionTime run_at { Web::WebExtensions::ContentInjectionTime::DocumentIdle };
+    bool is_user_style_sheet { false };
 };
 
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
@@ -229,6 +241,9 @@ public:
     Optional<Web::WebExtensions::ContentScriptsOfExtension> content_scripts_of_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
     // Whether any content script of the extension goes into the document with the URL.
     bool content_scripts_run_in_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
+    // Whether the extension may put scripts and style sheets into the document with the URL, with the principal URL as
+    // for content_scripts_of_document() if the injection matches about:blank.
+    bool may_inject_into(URL::URL const&, Optional<URL::URL> const& principal_url, bool match_about_blank) const;
 
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();

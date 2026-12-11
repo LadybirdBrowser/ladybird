@@ -15,6 +15,7 @@ use crate::rust_panic::abort_on_panic;
 use super::api;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::extension_files::FileReader;
+use super::manifest::RunAt;
 use super::popup;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
 use super::storage::ExtensionStorage;
@@ -785,6 +786,9 @@ pub enum FfiTabsActionKind {
     Remove,
     Reload,
     SendMessage,
+    ExecuteScript,
+    InsertCss,
+    RemoveCss,
 }
 
 /// A request of the tabs API, as C++ does it.
@@ -803,8 +807,16 @@ pub struct FfiTabsAction {
     /// The tabs that Remove closes.
     pub tab_ids: *const u64,
     pub tab_id_count: usize,
-    /// The JSON of a Result, the message of an Error, or the JSON of the message that SendMessage sends.
+    /// The JSON of a Result, the message of an Error, the JSON of the message that SendMessage sends, or the text of
+    /// the script or the style sheet of ExecuteScript, InsertCss and RemoveCss.
     pub string: FfiBytes,
+    /// Whether ExecuteScript, InsertCss and RemoveCss go into every frame of the tab, and into about:blank and
+    /// about:srcdoc frames, when they go in, and whether their style sheet is of the user origin. Their URL is that of
+    /// their file, or empty for code.
+    pub all_frames: bool,
+    pub match_about_blank: bool,
+    pub run_at: ContentScriptInjection,
+    pub is_user_style_sheet: bool,
 }
 
 /// Runs a request of the tabs API of a page of the extension, see tabs::TabAccess::handle(), given the tabs and the ID
@@ -841,9 +853,19 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             .map(|(tab, strings)| tab.tab(strings))
             .collect();
         let sender_tab = (sender_tab_id != 0).then_some(sender_tab_id);
-        let answer = extension
+        let mut answer = extension
             .tabs
             .handle_request(&function, &arguments_json, &tabs, sender_tab);
+        // NB: The file of an injection is read here, as the Hub does it.
+        let mut file_contents = None;
+        if let Ok(tabs::Action::Inject { injection, .. }) = &answer
+            && let tabs::InjectionSource::File { url, path } = &injection.source
+        {
+            match extension.extension.read_resource(path, ResourceAccess::All) {
+                Ok(resource) => file_contents = Some(String::from_utf8_lossy(&resource.contents).into_owned()),
+                Err(_) => answer = Err(format!("The file {url} could not be read")),
+            }
+        }
         let mut action = FfiTabsAction {
             kind: FfiTabsActionKind::Result,
             tab_id: 0,
@@ -854,6 +876,10 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             tab_ids: std::ptr::null(),
             tab_id_count: 0,
             string: FfiBytes::from_slice(&[]),
+            all_frames: false,
+            match_about_blank: false,
+            run_at: ContentScriptInjection::DocumentIdle,
+            is_user_style_sheet: false,
         };
         let active_of = |active: Option<bool>| active.map_or(-1, i8::from);
         match &answer {
@@ -892,6 +918,30 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.tab_id = *tab_id;
                 action.frame_id = frame_id.map_or(-1, |id| id as i64);
                 action.string = FfiBytes::from_slice(message_json.as_bytes());
+            }
+            Ok(tabs::Action::Inject { tab_id, injection }) => {
+                action.kind = match injection.kind {
+                    tabs::InjectionKind::Script => FfiTabsActionKind::ExecuteScript,
+                    tabs::InjectionKind::InsertStyleSheet => FfiTabsActionKind::InsertCss,
+                    tabs::InjectionKind::RemoveStyleSheet => FfiTabsActionKind::RemoveCss,
+                };
+                action.tab_id = *tab_id;
+                action.frame_id = injection.frame_id.map_or(-1, |id| id as i64);
+                match &injection.source {
+                    tabs::InjectionSource::Code(code) => action.string = FfiBytes::from_slice(code.as_bytes()),
+                    tabs::InjectionSource::File { url, .. } => {
+                        action.url = FfiBytes::from_slice(url.as_bytes());
+                        action.string = FfiBytes::from_slice(file_contents.as_deref().unwrap_or_default().as_bytes());
+                    }
+                }
+                action.all_frames = injection.all_frames;
+                action.match_about_blank = injection.match_about_blank;
+                action.run_at = match injection.run_at {
+                    RunAt::DocumentStart => ContentScriptInjection::DocumentStart,
+                    RunAt::DocumentEnd => ContentScriptInjection::DocumentEnd,
+                    RunAt::DocumentIdle => ContentScriptInjection::DocumentIdle,
+                };
+                action.is_user_style_sheet = injection.is_user_style_sheet;
             }
         }
         // SAFETY: The caller passes a callback for `ctx`.
@@ -1010,6 +1060,26 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_run_in_documen
         extension
             .content_scripts
             .run_in_document(&url, principal_url, is_top_level)
+    })
+}
+
+/// Whether the extension may put scripts and style sheets into the document with the URL, see
+/// tabs::TabAccess::may_inject_into(). An empty `principal_url` is none.
+///
+/// # Safety
+/// `extension` must be live, and the strings must lend their bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_may_inject_into(
+    extension: &FfiExtension,
+    url: FfiBytes,
+    principal_url: FfiBytes,
+    match_about_blank: bool,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (url, principal_url) = unsafe { (url.to_string_lossy(), principal_url.to_string_lossy()) };
+        let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
+        extension.tabs.may_inject_into(&url, principal_url, match_about_blank)
     })
 }
 

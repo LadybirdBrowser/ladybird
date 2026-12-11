@@ -19,3 +19,28 @@ struct Web::WebExtensions::ContentScriptsOfExtension {
     Vector<Web::WebExtensions::ContentScriptFile> document_end_scripts;
     Vector<Web::WebExtensions::ContentScriptFile> document_idle_scripts;
 }
+
+[ExistingCpp]
+enum Web::WebExtensions::ContentInjectionKind : u8 {
+    Script,
+    InsertStyleSheet,
+    RemoveStyleSheet,
+}
+
+[ExistingCpp]
+enum Web::WebExtensions::ContentInjectionTime : u8 {
+    DocumentStart,
+    DocumentEnd,
+    DocumentIdle,
+}
+
+[ExistingCpp]
+struct Web::WebExtensions::ContentInjection {
+    Web::WebExtensions::ContentInjectionKind kind;
+    String extension_uuid;
+    String api_bootstrap_json;
+    String url;
+    String source;
+    Web::WebExtensions::ContentInjectionTime run_at;
+    bool is_user_style_sheet;
+}

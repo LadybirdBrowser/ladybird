@@ -13,7 +13,8 @@
         "webRequest",
         "webRequestBlocking",
         "*://*.webrequest.localhost/*",
-        "http://*/static/Text/input/WebExtensions/*"
+        "http://*/static/Text/input/WebExtensions/*",
+        "*://*.executescript.localhost/*"
     ],
     "background": {
         "scripts": ["background.js"]

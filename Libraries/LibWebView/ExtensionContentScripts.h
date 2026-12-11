@@ -10,12 +10,20 @@
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebView/Forward.h>
 
+namespace WebView {
+
+struct ExtensionTabsAction;
+
+}
+
 // The Hub's side of the content scripts of extensions.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts
 //
 // The Hub matches the content scripts of each loaded extension against the URL of each document that it has a page
 // create, and gives the document the files of those that match, which the page runs in a wrapper world of the
-// extension. Nothing goes into the documents of private sessions.
+// extension. It also has pages put scripts and style sheets into the documents that an extension has the host
+// permission for, when the extension asks with tabs.executeScript() or tabs.insertCSS(). Nothing goes into the
+// documents of private sessions.
 //
 // FIXME: Give content scripts to the initial about:blank documents of frames, which their page creates without the Hub,
 //        and to the documents that a javascript: URL navigation makes, which their page also creates without the Hub,
@@ -25,8 +33,25 @@ namespace WebView::ExtensionContentScripts {
 // Gives the document that the population has the page create the files of the content scripts that go into it.
 void add_to_population(WebContentPage&, CanonicalDocument const* populated_document, Web::HTML::NavigationPopulation&);
 
-// Whether the content scripts of the extension run in the active document of the navigable, which the page hosts.
+// Whether the content scripts of the extension run in the active document of the navigable, which the page hosts, as
+// they do if the manifest has them go into it, or the extension put a script into it.
 bool run_in(Extension const&, WebContentPage const&, CanonicalNavigable const&);
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
+// Does what the action of the request of the document of the extension, which the page hosts, asks for in the frames
+// of the traversable, and answers the request.
+void inject(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, CanonicalTraversable const&, ExtensionTabsAction const&);
+
+// The document, which the page hosts, did the injection with the token, see inject().
+void did_inject(WebContentPage&, Web::HTML::CrossProcessId document_id, u64 token, bool threw, Optional<String> result_json);
+
+// The documents of the page that closes do none of the injections that they did not do yet.
+void page_did_close(WebContentPage&);
+
+// The document is no longer the active document of its navigable, so the injections that await it stop waiting.
+void document_did_go_away(Web::HTML::CrossProcessId);
 
 // Calls the callback for each active document in which the content scripts of the extension run, with the page that
 // hosts it and its navigable.

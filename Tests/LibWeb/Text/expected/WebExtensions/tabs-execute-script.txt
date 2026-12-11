@@ -1,0 +1,21 @@
+code: ["Injected top"]
+all frames: ["top.executescript.localhost","frame.executescript.localhost"]
+frame 0: ["top.executescript.localhost"]
+no such frame: error: Frame not found: 9007199254740992
+not JSON: [null]
+page globals: ["undefined"]
+set testId: [null]
+file: ["top.executescript.localhost: i18n, runtime, storage"]
+message from the injected script: top.executescript.localhost
+message to the injected script: "pong from top.executescript.localhost"
+insertCSS: undefined, color ["rgb(1, 2, 3)"]
+removeCSS: undefined, color ["rgb(0, 0, 0)"]
+throws: error: The script threw an error
+code and file: error: The details must have either code or file
+missing file: error: The file moz-extension://c0ffee00-0000-4000-8000-000000000001/content/missing.js could not be read
+runAt: error: later is not a value of runAt
+tab without host permission: error: Missing host permission for the tab
+no tab: error: Invalid tab ID: 1125899906842624
+document.open: [1]
+reload: [null]
+waiting when the document went away: []

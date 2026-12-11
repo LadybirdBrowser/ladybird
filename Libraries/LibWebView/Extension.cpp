@@ -398,6 +398,15 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::SendMessage:
             action.kind = ExtensionTabsAction::Kind::SendMessage;
             break;
+        case FFI::FfiTabsActionKind::ExecuteScript:
+            action.kind = ExtensionTabsAction::Kind::ExecuteScript;
+            break;
+        case FFI::FfiTabsActionKind::InsertCss:
+            action.kind = ExtensionTabsAction::Kind::InsertCSS;
+            break;
+        case FFI::FfiTabsActionKind::RemoveCss:
+            action.kind = ExtensionTabsAction::Kind::RemoveCSS;
+            break;
         }
         action.string = string_of(ffi_action->string);
         action.tab_id = ffi_action->tab_id;
@@ -411,6 +420,21 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             action.frame_id = static_cast<u64>(ffi_action->frame_id);
         if (ffi_action->tab_id_count > 0)
             action.tab_ids.append(ffi_action->tab_ids, ffi_action->tab_id_count);
+        action.all_frames = ffi_action->all_frames;
+        action.match_about_blank = ffi_action->match_about_blank;
+        switch (ffi_action->run_at) {
+        case FFI::ContentScriptInjection::DocumentStart:
+            action.run_at = Web::WebExtensions::ContentInjectionTime::DocumentStart;
+            break;
+        case FFI::ContentScriptInjection::DocumentEnd:
+            action.run_at = Web::WebExtensions::ContentInjectionTime::DocumentEnd;
+            break;
+        case FFI::ContentScriptInjection::StyleSheet:
+        case FFI::ContentScriptInjection::DocumentIdle:
+            action.run_at = Web::WebExtensions::ContentInjectionTime::DocumentIdle;
+            break;
+        }
+        action.is_user_style_sheet = ffi_action->is_user_style_sheet;
     });
     return action;
 }
@@ -466,6 +490,15 @@ bool Extension::content_scripts_run_in_document(URL::URL const& url, Optional<UR
     auto serialized_url = url.serialize();
     auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
     return FFI::web_extensions_extension_content_scripts_run_in_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level);
+}
+
+bool Extension::may_inject_into(URL::URL const& url, Optional<URL::URL> const& principal_url, bool match_about_blank) const
+{
+    if (!m_extension)
+        return false;
+    auto serialized_url = url.serialize();
+    auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
+    return FFI::web_extensions_extension_may_inject_into(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), match_about_blank);
 }
 
 Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scripts_of_document(URL::URL const& url, Optional<URL::URL> const& principal_url, bool is_top_level) const

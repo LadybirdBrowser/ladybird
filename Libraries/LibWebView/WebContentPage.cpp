@@ -782,6 +782,7 @@ void WebContentPage::close()
     PictureInPictureManager::the().close_window(*this);
     NotificationManager::the().page_did_close(*this);
     forget_extension_message_receivers_of(*this);
+    ExtensionContentScripts::page_did_close(*this);
     ExtensionWebRequests::page_did_close(*this);
     // NB: What the user is being asked for a request of this page goes away with the page.
     // NB: A prompt that goes away can end its request, which takes the request out of the map.
@@ -2214,6 +2215,11 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
         return;
     }
     pending_extension_messages().remove(it);
+}
+
+void WebContentPage::did_inject_extension_content(Web::HTML::CrossProcessId document_id, u64 token, bool threw, Optional<String> result_json)
+{
+    ExtensionContentScripts::did_inject(*this, document_id, token, threw, move(result_json));
 }
 
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read
