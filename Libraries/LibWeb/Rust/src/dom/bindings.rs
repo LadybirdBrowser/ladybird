@@ -406,6 +406,9 @@ pub enum EventState {
     Canceled,
     /// Makes the event one that is dispatched only to the listeners of one wrapper world.
     ForOneWorld,
+    /// Sets or unsets the event's in passive listener flag.
+    /// https://dom.spec.whatwg.org/#in-passive-listener-flag
+    InPassiveListener(bool),
 }
 
 /// Sets the state `which` of `this`, an event.
@@ -424,6 +427,7 @@ pub unsafe fn set_event_state(this: &EventCell, which: EventState) {
         EventState::IsTrusted(is_trusted) => core.set_is_trusted(is_trusted),
         EventState::Canceled => core.set_canceled(),
         EventState::ForOneWorld => core.set_for_one_world(),
+        EventState::InPassiveListener(in_passive_listener) => core.set_in_passive_listener(in_passive_listener),
     }
 }
 
@@ -650,6 +654,35 @@ pub unsafe fn wrappable_is_event_target(wrappable: NonNull<c_void>) -> bool {
     let prefix = unsafe { prefix_of::<WrappablePrefix, _>(wrappable.as_ptr()) };
     // SAFETY: As above.
     prefix.class_id().is_a(NodeClassId::Node) || unsafe { prefix.is_event_target_that_is_no_node() }
+}
+
+/// Whether the event target is a node.
+///
+/// # Safety
+///
+/// The event target must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_target_is_node(this: &EventTargetCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let target = unsafe { event_target(this) };
+    target.as_node().is_some()
+}
+
+/// The Window object that the C++ object a wrapper wraps is, as an event target, if it is one.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
+/// object, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn wrappable_as_window(wrappable: NonNull<c_void>) -> Option<NonNull<EventTargetCell>> {
+    // NB: A Window is an event target whose cell starts where the Window's does, as EventTarget is its primary base
+    //     class, and which has the EVENT_TARGET_IS_WINDOW flag from its construction on.
+    // SAFETY: Guaranteed by the caller.
+    let is_window = unsafe {
+        wrappable_is_event_target(wrappable) && event_target_is_window(wrappable.cast::<EventTargetCell>().as_ref())
+    };
+    is_window.then_some(wrappable.cast())
 }
 
 /// Whether the event target is a Window object.

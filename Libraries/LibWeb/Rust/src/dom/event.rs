@@ -491,6 +491,12 @@ impl EventCore {
         self.is_for_one_world.set(true);
     }
 
+    /// https://dom.spec.whatwg.org/#in-passive-listener-flag
+    #[inline(always)]
+    pub(super) fn set_in_passive_listener(&self, in_passive_listener: bool) {
+        self.in_passive_listener.set(in_passive_listener);
+    }
+
     #[inline(always)]
     pub(super) fn unset_propagation_flags(&self) {
         self.stop_propagation.set(false);

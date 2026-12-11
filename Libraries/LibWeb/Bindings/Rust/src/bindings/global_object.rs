@@ -11,6 +11,8 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm, wrappable_of};
 
+use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::CppEventTarget;
@@ -21,7 +23,6 @@ use crate::event_timing::event_timing::{WindowEventTimingState, WindowEventTimin
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 
 unsafe extern "C" {
-    fn web_bindings_wrappable_as_window(wrappable: *mut c_void) -> *mut c_void;
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
     fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_relevant_settings_object(window: *mut c_void) -> *mut c_void;
@@ -69,30 +70,32 @@ pub(crate) fn relevant_global_object<T: Wrappable>(object: &T) -> Gc<Object> {
         .global_object()
 }
 
+/// The Window that the global object is, if it is one, as the start of its cell, which the global object keeps alive.
+pub(crate) fn window_cell_of_global_object(global_object: Gc<Object>) -> Option<NonNull<EventTargetCell>> {
+    let wrappable = wrappable_of(&global_object)?;
+    // SAFETY: The wrappable slot of a platform object holds a live Bindings::Wrappable, and the bindings run on the
+    //         main thread of the realm's agent.
+    unsafe { dom_bindings::wrappable_as_window(wrappable) }
+}
+
 /// The Window that the global object is, if it is one.
 pub(crate) fn window_from_global_object(global_object: Gc<Object>) -> Option<CppWindow> {
-    // SAFETY: The wrappable is null or live, and LibWeb returns null or the live Window that it is.
-    unsafe {
-        cell_if_not_null(web_bindings_wrappable_as_window(wrappable_of_global_object(
-            global_object,
-        )))
-    }
-    .map(CppWindow)
+    // SAFETY: The global object keeps the Window alive.
+    window_cell_of_global_object(global_object)
+        .map(|window| CppWindow(unsafe { CppCell::from_raw(window.as_ptr().cast()) }))
 }
 
 /// The associated Document of the Window that is the global object of the realm, as the start of its cell.
 pub(crate) fn realm_window_associated_document(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The wrappable is null or live, and LibWeb returns null or the live Window that it is.
-    let window = unsafe { web_bindings_wrappable_as_window(wrappable_of_global_object(realm.global_object())) };
-    assert!(!window.is_null(), "the global object of the realm is a Window");
+    let window =
+        window_cell_of_global_object(realm.global_object()).expect("the global object of the realm is a Window");
     // SAFETY: The Window is live, and LibWeb returns its live associated Document.
-    unsafe { web_bindings_window_associated_document(window) }
+    unsafe { web_bindings_window_associated_document(window.as_ptr().cast()) }
 }
 
 /// Whether the global object is a Window.
 pub(crate) fn global_object_is_window(global_object: Gc<Object>) -> bool {
-    // SAFETY: The wrappable is null or live.
-    !unsafe { web_bindings_wrappable_as_window(wrappable_of_global_object(global_object)) }.is_null()
+    window_cell_of_global_object(global_object).is_some()
 }
 
 /// The WorkerGlobalScope that the global object is, if it is one.
