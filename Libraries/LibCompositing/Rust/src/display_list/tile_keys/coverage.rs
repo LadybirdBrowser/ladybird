@@ -211,14 +211,10 @@ impl TileKeyingOfRasterSpace<'_> {
         area_in_device_pixels: FloatRect,
         known: &mut WhatLeavesAreaOfTileUnclipped,
     ) -> Option<WhatOneFillDoesWithinArea> {
-        let TileReplayItem::PlacedRecordRange {
-            chunk_index,
-            range_index,
-        } = item
-        else {
+        let TileReplayItem::PlacedRecordRange { slot, range_index } = item else {
             return None;
         };
-        let range = bound_layer.placed_record_range(chunk_index, range_index);
+        let range = bound_layer.placed_record_range(slot, range_index);
         let fill = range.device_aligned_fill.as_ref()?;
         // The inner rect's corners curve only within the outer rect's corners.
         let area_is_inside_unfilled_inner_rect = fill.rect.covers(area_in_device_pixels)
@@ -245,7 +241,7 @@ impl TileKeyingOfRasterSpace<'_> {
         bound_layer: &LayerBoundToListAndGeometry,
         item: TileReplayItem,
     ) -> bool {
-        let chunk = self.list.display_list.chunk(item.chunk_index());
+        let chunk = self.list.display_list.chunk(item.chunk_index(bound_layer));
         self.records_of_item(bound_layer, item).iter().any(|record| {
             let context = chunk.runs()[record.run_index.0 as usize].context;
             self.list
