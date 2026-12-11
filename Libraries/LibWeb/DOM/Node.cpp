@@ -5141,6 +5141,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .text_content_of_html_fragment = Editing::RustEditingHooks::text_content_of_html_fragment,
         .text_control_will_fire_user_edit_input_event = HTML::FormAssociatedTextControlElement::will_fire_user_edit_input_event,
         .text_control_did_fire_user_edit_input_event = HTML::FormAssociatedTextControlElement::did_fire_user_edit_input_event,
+        .queue_user_edit_tasks = Editing::RustEditingHooks::queue_user_edit_tasks,
         .finish_editing_command = Editing::RustEditingHooks::finish_editing_command,
         .request_spell_check = Editing::RustEditingHooks::request_spell_check,
         .is_accepted_spelling_word = Editing::RustEditingHooks::is_accepted_spelling_word,

@@ -181,26 +181,15 @@ size_t RustEditingHooks::text_content_of_html_fragment(DOM::Node* document, size
     return move(text).into_raw();
 }
 
-void RustEditingHooks::finish_editing_command(DOM::Node* node, DOM::Node* editing_host, u8 tasks, size_t input_type, size_t data)
+void RustEditingHooks::queue_user_edit_tasks(DOM::Node* document, u8 tasks)
+{
+    Editing::queue_editing_tasks(as<DOM::Document>(*document), tasks);
+}
+
+void RustEditingHooks::finish_editing_command(DOM::Node* node, u8 tasks)
 {
     auto& document = as<DOM::Document>(*node);
-    queue_editing_tasks(document, tasks);
-
-    if (input_type) {
-        UIEvents::InputEventOptions event_init;
-        event_init.input_type = Utf16FlyString::from_raw(input_type);
-        if (data)
-            event_init.data = Utf16String::from_raw(data);
-
-        // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
-        // true if the input event occurs as part of a composition session; that is, after a compositionstart event and
-        // before the corresponding compositionend event.
-        event_init.is_composing = document.is_input_method_composing();
-
-        auto event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)));
-        editing_host->dispatch_event(event);
-    }
-
+    Editing::queue_editing_tasks(document, tasks);
     if (auto selection = document.get_selection())
         selection->scroll_focus_into_view();
 }
