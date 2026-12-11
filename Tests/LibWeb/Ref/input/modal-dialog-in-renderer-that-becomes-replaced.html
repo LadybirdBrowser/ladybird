@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/wpt-import/html/semantics/interactive-elements/the-dialog-element/modal-dialog-in-replaced-renderer-ref.html">
+<style>
+dialog {
+    background: green;
+    border-color: green;
+}
+.replaced {
+    content: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA8AAAAPAQMAAAABGAcJAAAAA1BMVEUAgACc+aWRAAAADElEQVR42mNgIAEAAAAtAAH7KhMqAAAAAElFTkSuQmCC);
+}
+</style>
+<body>
+<p>The test passes if you see a green square near the top of the viewport.
+<div id="holder">
+<dialog id="dialog"></dialog>
+</div>
+<script>
+document.getElementById("dialog").showModal();
+requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+        document.getElementById("holder").classList.add("replaced");
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+});
+</script>
+</body>
+</html>
