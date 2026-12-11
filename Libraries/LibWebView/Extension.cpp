@@ -203,6 +203,11 @@ static ExtensionResource resource_with_contents(Vector<HTTP::Header> response_he
     return ExtensionResource { move(contents), move(response_headers) };
 }
 
+bool Extension::may_load_resource(StringView url_path, ExtensionResourceAccess access, ExtensionResourceRequester const& requester) const
+{
+    return locate_resource(m_extension, m_content_security_policy, url_path, access, requester).has_value();
+}
+
 void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, ExtensionResourceRequester const& requester, Function<void(Optional<ExtensionResource>)> on_complete) const
 {
     auto located = locate_resource(m_extension, m_content_security_policy, url_path, access, requester);

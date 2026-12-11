@@ -369,7 +369,7 @@ private:
     virtual bool page_did_request_record_reported_session_history_for_testing() override;
     virtual String page_did_request_reported_session_history_for_testing() override;
     virtual void request_file(Web::FileRequest) override;
-    virtual void request_extension_resource(URL::URL const&, Optional<Web::HTML::CrossProcessId> client_document_id, ExtensionResourceCallback) override;
+    virtual void request_extension_resource(URL::URL const&, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> const& url_that_redirected, ExtensionResourceCallback) override;
     virtual void page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json) override;
     virtual void page_did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;

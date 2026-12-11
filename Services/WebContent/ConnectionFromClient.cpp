@@ -3659,11 +3659,11 @@ void ConnectionFromClient::handle_file_return(Web::PageId, i32 error, Optional<I
     file_request.value().on_file_request_finish(error != 0 ? Error::from_errno(error) : ErrorOr<Core::Handle> { file->take_handle() });
 }
 
-void ConnectionFromClient::request_extension_resource(Web::PageId page_id, URL::URL const& url, Optional<Web::HTML::CrossProcessId> client_document_id, Web::PageClient::ExtensionResourceCallback on_complete)
+void ConnectionFromClient::request_extension_resource(Web::PageId page_id, URL::URL const& url, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> const& url_that_redirected, Web::PageClient::ExtensionResourceCallback on_complete)
 {
     i32 const id = last_id++;
     m_requested_extension_resources.set(id, { page_id, move(on_complete) });
-    async_did_request_extension_resource(page_id, url, client_document_id, id);
+    async_did_request_extension_resource(page_id, url, client_document_id, url_that_redirected, id);
 }
 
 // The reads that a page started end with it, so that what their callbacks hold does not outlive the page.

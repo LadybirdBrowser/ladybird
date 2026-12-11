@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A navigation that is redirected to a page of an extension loads it only if the page is web-accessible, even if
+    // the navigation started in the browser, as one that an extension opens a tab with does. A load that a redirect
+    // leads to a file of an extension gets only the files that web_accessible_resources gives the origin that
+    // redirected.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its URLs with an ID of its own.
+        const id = crypto.randomUUID();
+        const base = "moz-extension://c0ffee00-0000-4000-8000-000000000001";
+        const page = async (name, location, hostname = "a.webrequest.localhost") => {
+            const headers = { "Cache-Control": "no-store", "Content-Type": "text/html", "Access-Control-Allow-Origin": "*" };
+            if (location) headers.Location = location;
+            const url = new URL(
+                await server.createEcho("GET", `/${name}-${id}`, { status: location ? 302 : 200, headers, body: "" })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+
+        // NB: The files of war/ of the extension of Manifest V3 are for http://localhost/* only, and those of probe/ for
+        //     every page. This page is no page on localhost, so it gets those of war/ through no redirect.
+        const v3 = "moz-extension://c0ffee00-0000-4000-8000-000000000004";
+        const fetches = {
+            "redirected by localhost to a file for localhost": await page("from-localhost", `${v3}/war/resource.js`, "localhost"),
+            "redirected by another host to a file for localhost": await page("from-other", `${v3}/war/resource.js`),
+            "redirected by another host to a file for every page": await page("to-all", `${v3}/probe/probe.js`),
+        };
+        for (const [name, url] of Object.entries(fetches)) {
+            const result = await fetch(url).then(
+                response => `${response.status}`,
+                () => "refused"
+            );
+            println(`fetch ${name}: ${result}`);
+        }
+
+        const urls = {
+            "direct": `${base}/war/redirect-target.html?${id}`,
+            "redirected by a listener to a web-accessible page": await page("to-exposed-page"),
+            "redirected by the server to a web-accessible page": await page("server-to-exposed", `${base}/war/redirect-target.html?${id}`),
+            "redirected by the server to a private page": await page("server-to-private", `${base}/redirect-target.html?${id}`),
+        };
+        const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/redirect-to-extension-page.html";
+        iframe.onload = () => iframe.contentWindow.postMessage({ id, urls }, "*");
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>

@@ -1,0 +1,7 @@
+fetch redirected by localhost to a file for localhost: refused
+fetch redirected by another host to a file for localhost: refused
+fetch redirected by another host to a file for every page: 200
+direct: /war/redirect-target.html
+redirected by a listener to a web-accessible page: nothing
+redirected by the server to a web-accessible page: nothing
+redirected by the server to a private page: nothing

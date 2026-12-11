@@ -272,6 +272,14 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
             break;
         }
     }
+    auto requester = m_extension_access.requester;
+    // INTEROP: A load that a redirect led to, which a server or a webRequest listener of an extension can make, may
+    //          load only the web-accessible files of extensions, whoever started the navigation, and only those that
+    //          web_accessible_resources gives the origin of the URL that redirected.
+    if (access.has_value() && request.url_that_redirected().has_value()) {
+        access = ExtensionResourceAccess::WebAccessibleOnly;
+        requester.origin = request.url_that_redirected()->origin();
+    }
     if (!access.has_value()) {
         Core::deferred_invoke([on_complete = move(on_complete)] {
             on_complete(false, {}, "The extension has no such file"sv, {});
@@ -279,7 +287,7 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
         return;
     }
 
-    extension->read_resource_in_background(url.serialize_path(), *access, m_extension_access.requester, [on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)](Optional<ExtensionResource> resource) {
+    extension->read_resource_in_background(url.serialize_path(), *access, requester, [on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)](Optional<ExtensionResource> resource) {
         if (!resource.has_value()) {
             on_complete(false, {}, "The extension has no such file"sv, {});
             return;
