@@ -5,12 +5,11 @@
     // background page, takes the size of its content within the limits of a popup, and closes when its script asks.
     const extensionId = "basic@extensions.tests.ladybird.org";
 
+    // The state of the popup once the predicate holds for it, which only a change that the browser makes can bring.
     async function popupState(predicate) {
-        for (;;) {
-            const state = JSON.parse(internals.extensionPopupState());
-            if (predicate(state)) return state;
-            await new Promise(resolve => setTimeout(resolve, 10));
-        }
+        let state = internals.extensionPopupState();
+        while (!predicate(JSON.parse(state))) state = await internals.extensionPopupStateChange(state);
+        return JSON.parse(state);
     }
 
     promiseTest(async () => {
@@ -34,13 +33,13 @@
         const relay = await nextMessage("relay ready");
         const send = command => iframe.contentWindow.postMessage({ ...command, token }, "*");
 
-        println(`Refused for an unknown extension: ${internals.openExtensionPopup("nobody@example.org")}`);
-        println(`Refused for a popup outside of its extension: ${internals.openExtensionPopup("outside-popup@extensions.tests.ladybird.org")}`);
+        println(`Refused for an unknown extension: ${await internals.openExtensionPopup("nobody@example.org")}`);
+        println(`Refused for a popup outside of its extension: ${await internals.openExtensionPopup("outside-popup@extensions.tests.ladybird.org")}`);
         println(`Nothing open: ${internals.extensionPopupState()}`);
 
-        println(`Opened: "${internals.openExtensionPopup(extensionId)}"`);
-        // NB: The popup puts a fragment of its own in its URL once it runs.
-        const opened = await popupState(state => state !== null && state.url.includes("#"));
+        println(`Opened: "${await internals.openExtensionPopup(extensionId)}"`);
+        // NB: The popup puts a fragment of its own in its URL as it runs, which is before its page has loaded.
+        const opened = JSON.parse(internals.extensionPopupState());
         const url = new URL(opened.url);
         token = url.hash.substring(1);
         url.hash = "";

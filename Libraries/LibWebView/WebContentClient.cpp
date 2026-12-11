@@ -961,38 +961,75 @@ Messages::WebContentClient::DidRequestNotificationsStateForTestingResponse WebCo
     return "{}"_string;
 }
 
-Messages::WebContentClient::DidRequestOpenExtensionPopupForTestingResponse WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id)
+// The answer to a test's request about the popup of its tab, for the page that asked, if it is still open.
+static Function<void(String)> extension_popup_answer_for_testing(WebContentPage& page, u64 request_id)
+{
+    return [page = NonnullRefPtr { page }, request_id](String answer) {
+        if (page->is_open())
+            page->async_did_answer_extension_popup_request_for_testing(request_id, answer);
+    };
+}
+
+void WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId page_id, u64 request_id, String extension_id)
 {
     // NB: Only the user opens the popup of an extension, with a click on its toolbar button.
     if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
         did_misbehave("did_request_open_extension_popup_for_testing"sv, "not a test"sv);
-        return String {};
+        return;
     }
     auto* page = this->page(page_id);
-    auto* view = page ? page->view_if_exists() : nullptr;
-    if (!view)
-        return "The page has no view"_string;
-    if (auto url = Application::the().extension_popup_url(*view, extension_id); url.is_error())
-        return url.release_error();
+    if (!page)
+        return;
+    auto answer = extension_popup_answer_for_testing(*page, request_id);
+    auto* view = page->view_if_exists();
+    if (!view) {
+        answer("The page has no view"_string);
+        return;
+    }
+    if (auto url = Application::the().extension_popup_url(*view, extension_id); url.is_error()) {
+        answer(url.release_error());
+        return;
+    }
     // NB: The popup's page may go to the process that waits for this answer, so it opens after the answer.
-    Core::deferred_invoke([view_id = view->view_id(), extension_id = move(extension_id)] {
+    Core::deferred_invoke([view_id = view->view_id(), extension_id = move(extension_id), answer = move(answer)] mutable {
         auto view = ViewImplementation::find_view_by_id(view_id);
-        if (!view.has_value())
+        if (!view.has_value()) {
+            answer("The page has no view"_string);
             return;
-        if (auto result = Application::the().open_extension_popup(*view, extension_id); result.is_error())
-            warnln("Unable to open the popup of the extension {}: {}", extension_id, result.error());
+        }
+        if (auto result = Application::the().open_extension_popup(*view, extension_id); result.is_error()) {
+            answer(result.release_error());
+            return;
+        }
+        Application::the().extension_popup_of_tab(view_id)->set_on_load_for_testing(move(answer));
     });
-    return String {};
 }
 
 Messages::WebContentClient::DidRequestExtensionPopupStateForTestingResponse WebContentClient::did_request_extension_popup_state_for_testing(Web::PageId page_id)
 {
     auto* page = this->page(page_id);
     auto* view = page ? page->view_if_exists() : nullptr;
-    auto* popup = view ? Application::the().extension_popup_of_tab(view->view_id()) : nullptr;
-    if (Application::web_content_options().is_test_mode != IsTestMode::Yes || !popup)
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes || !view)
         return "null"_string;
-    return popup->state_for_testing(*view);
+    return Application::the().extension_popup_state_for_testing(*view);
+}
+
+void WebContentClient::did_request_extension_popup_state_change_for_testing(Web::PageId page_id, u64 request_id, String state)
+{
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
+        did_misbehave("did_request_extension_popup_state_change_for_testing"sv, "not a test"sv);
+        return;
+    }
+    auto* page = this->page(page_id);
+    if (!page)
+        return;
+    auto answer = extension_popup_answer_for_testing(*page, request_id);
+    auto* view = page->view_if_exists();
+    if (!view) {
+        answer("null"_string);
+        return;
+    }
+    Application::the().when_extension_popup_state_changes_for_testing(*view, move(state), move(answer));
 }
 
 Messages::WebContentClient::DidRequestIsUserVerifyingPlatformAuthenticatorAvailableResponse WebContentClient::did_request_is_user_verifying_platform_authenticator_available(Web::PageId page_id)

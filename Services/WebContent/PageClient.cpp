@@ -256,6 +256,8 @@ void PageClient::visit_edges(GC::Cell::Visitor& visitor)
         m_webdriver->visit_edges(visitor);
     for (auto& pending_mouse_event : m_pending_webdriver_mouse_events)
         visitor.visit(pending_mouse_event.value);
+    for (auto& on_answer : m_pending_extension_popup_answers_for_testing)
+        visitor.visit(on_answer.value);
     if (m_web_ui)
         m_web_ui->visit_edges(visitor);
 }
@@ -1535,14 +1537,29 @@ String PageClient::page_did_request_notifications_state_for_testing()
     return client().did_request_notifications_state_for_testing(m_id);
 }
 
-String PageClient::page_did_request_open_extension_popup_for_testing(String const& extension_id)
+void PageClient::page_did_request_open_extension_popup_for_testing(String const& extension_id, GC::Ref<GC::Function<void(String)>> on_answer)
 {
-    return client().did_request_open_extension_popup_for_testing(m_id, extension_id);
+    auto request_id = ++m_next_extension_popup_request_id_for_testing;
+    m_pending_extension_popup_answers_for_testing.set(request_id, on_answer);
+    client().async_did_request_open_extension_popup_for_testing(m_id, request_id, extension_id);
 }
 
 String PageClient::page_did_request_extension_popup_state_for_testing()
 {
     return client().did_request_extension_popup_state_for_testing(m_id);
+}
+
+void PageClient::page_did_request_extension_popup_state_change_for_testing(String const& state, GC::Ref<GC::Function<void(String)>> on_answer)
+{
+    auto request_id = ++m_next_extension_popup_request_id_for_testing;
+    m_pending_extension_popup_answers_for_testing.set(request_id, on_answer);
+    client().async_did_request_extension_popup_state_change_for_testing(m_id, request_id, state);
+}
+
+void PageClient::did_answer_extension_popup_request_for_testing(u64 request_id, String const& answer)
+{
+    if (auto on_answer = m_pending_extension_popup_answers_for_testing.take(request_id); on_answer.has_value())
+        on_answer.value()->function()(answer);
 }
 
 void PageClient::page_did_request_click_notification_for_testing(u64 notification_id)

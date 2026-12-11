@@ -115,6 +115,7 @@ public:
     void set_geolocation_emulated_position(WebView::GeolocationPositionData const&, Optional<u16> error_code);
     void geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const&, Optional<u16> error_code);
     void permission_request_completed(u64 request_id, Web::Permissions::EffectiveState);
+    void did_answer_extension_popup_request_for_testing(u64 request_id, String const& answer);
     Optional<URL::URL> generate_text_fragment_url(u64 generation_id);
 
     void alert_closed();
@@ -404,8 +405,9 @@ private:
     virtual void page_did_abandon_notification(u64 notification_id) override;
     virtual void page_did_handle_notification_click(u64 notification_id, bool into_focus) override;
     virtual String page_did_request_notifications_state_for_testing() override;
-    virtual String page_did_request_open_extension_popup_for_testing(String const& extension_id) override;
+    virtual void page_did_request_open_extension_popup_for_testing(String const& extension_id, GC::Ref<GC::Function<void(String)>> on_answer) override;
     virtual String page_did_request_extension_popup_state_for_testing() override;
+    virtual void page_did_request_extension_popup_state_change_for_testing(String const& state, GC::Ref<GC::Function<void(String)>> on_answer) override;
     virtual void page_did_request_click_notification_for_testing(u64 notification_id) override;
     virtual void page_did_request_click_notification_by_id_for_testing(u64 browser_notification_id) override;
     virtual void page_did_request_dismiss_notification_for_testing(u64 notification_id) override;
@@ -522,6 +524,8 @@ private:
     RefPtr<WebDriverConnection> m_webdriver;
     HashMap<u64, GC::Ref<Web::HTML::Navigable>> m_webdriver_input_commands;
     HashMap<u64, GC::Ref<GC::Function<void()>>> m_pending_webdriver_mouse_events;
+    HashMap<u64, GC::Ref<GC::Function<void(String)>>> m_pending_extension_popup_answers_for_testing;
+    u64 m_next_extension_popup_request_id_for_testing { 0 };
     u64 m_next_webdriver_mouse_event_request_id { 0 };
     RefPtr<WebUIConnection> m_web_ui;
 

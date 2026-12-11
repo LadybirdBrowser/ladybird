@@ -138,6 +138,11 @@ public:
     ExtensionPopup* extension_popup_with_view(u64 view_id);
     // Whether the popup that the view shows may show the URL, which only a page of its extension is.
     bool extension_popup_may_show(u64 view_id, URL::URL const&);
+    // For tests: the popup of the tab as JSON, "null" with none open, and a call back once that is no longer the state
+    // given, which a change to the popup checks for.
+    String extension_popup_state_for_testing(ViewImplementation const& owner_view);
+    void when_extension_popup_state_changes_for_testing(ViewImplementation const& owner_view, String state, Function<void(String)>);
+    void extension_popup_state_may_have_changed(u64 owner_view_id);
     void view_will_be_destroyed(u64 view_id);
     JsonValue const& site_compatibility_data() const { return m_site_compatibility_data; }
     bool blocks_pop_ups() const { return m_blocks_pop_ups; }
@@ -721,6 +726,11 @@ private:
     OwnPtr<ExtensionRegistry> m_extension_registry;
     // The popup that each tab has open, by the ID of the tab's view.
     HashMap<u64, NonnullOwnPtr<ExtensionPopup>> m_extension_popups;
+    struct ExtensionPopupStateWaiter {
+        String state;
+        Function<void(String)> on_change;
+    };
+    HashMap<u64, Vector<ExtensionPopupStateWaiter>> m_extension_popup_state_waiters_for_testing;
     Vector<ByteString> m_extension_directories;
     Vector<ByteString> m_extension_ids_to_forget;
 

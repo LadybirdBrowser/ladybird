@@ -2896,14 +2896,35 @@ String Internals::notifications_state_for_testing()
     return page().client().page_did_request_notifications_state_for_testing();
 }
 
-String Internals::open_extension_popup(Utf16String const& extension_id)
+// A promise that the answer of the browser resolves.
+static GC::Ref<WebIDL::Promise> promise_for_extension_popup_answer(HTML::Window& window, Function<void(GC::Ref<GC::Function<void(String)>>)> ask)
 {
-    return page().client().page_did_request_open_extension_popup_for_testing(extension_id.to_utf8());
+    auto promise = WebIDL::create_promise_for(window);
+    auto& settings = window.relevant_settings_object();
+    ask(GC::create_function(window.heap(), GC::captures(settings, promise), [](auto& settings, auto& promise, String answer) {
+        HTML::TemporaryExecutionContext execution_context { settings };
+        WebIDL::resolve_promise(promise, Utf16String::from_utf8(answer));
+    }));
+    return promise;
+}
+
+GC::Ref<WebIDL::Promise> Internals::open_extension_popup(Utf16String const& extension_id)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_open_extension_popup_for_testing(extension_id.to_utf8(), on_answer);
+    });
 }
 
 String Internals::extension_popup_state()
 {
     return page().client().page_did_request_extension_popup_state_for_testing();
+}
+
+GC::Ref<WebIDL::Promise> Internals::extension_popup_state_change(Utf16String const& state)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_popup_state_change_for_testing(state.to_utf8(), on_answer);
+    });
 }
 
 void Internals::click_notification_for_testing(NotificationsAPI::Notification& notification)
