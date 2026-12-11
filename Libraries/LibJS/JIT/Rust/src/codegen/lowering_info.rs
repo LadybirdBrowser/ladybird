@@ -22,6 +22,7 @@ use crate::debug_text::DebugText;
 use crate::ir::BinaryOp;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
+use crate::ir::ElementsKind;
 use crate::ir::Float64UnaryOp;
 use crate::ir::Node;
 use crate::ir::NodeId;
@@ -236,6 +237,15 @@ impl LoweringInfo {
         self
     }
 
+    /// An element access of `kind`, whose last input is the typed array it accesses if it accesses one: no code reads
+    /// it, so it stays wherever it is, where the garbage collector finds it up to the access (see `Op::LoadElementAt`).
+    fn keeping_typed_array_alive(mut self, kind: ElementsKind) -> Self {
+        if let ElementsKind::TypedArray(_) = kind {
+            self.inputs.set(self.inputs.len() - 1, InputConstraint::Anywhere);
+        }
+        self
+    }
+
     /// Shifts by input `index`, which it takes as an immediate if it is a constant.
     fn with_shift_amount(mut self, index: usize) -> Self {
         self.inputs.set(index, InputConstraint::ShiftAmount);
@@ -393,10 +403,10 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::CheckTypedArrayStorage => plain,
         Op::CheckBounds => plain.with_immediate(0).with_immediate(1),
         // The elements or the element address.
-        Op::LoadElementAt { .. } => plain.with_immediate(1).with_temps(1),
+        Op::LoadElementAt { kind } => plain.with_immediate(1).with_temps(1).keeping_typed_array_alive(*kind),
         // The elements or the element address. Stores of integer and tagged constants store immediates.
         Op::StoreElementAt { kind } => {
-            let info = plain.with_immediate(1).with_temps(1);
+            let info = plain.with_immediate(1).with_temps(1).keeping_typed_array_alive(*kind);
             if kind.stored_repr() == Repr::Float64 {
                 info
             } else {
