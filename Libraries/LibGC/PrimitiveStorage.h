@@ -34,6 +34,7 @@ public:
     static constexpr size_t default_cage_size = 4ull * TiB;
     static_assert(is_power_of_two(default_cage_size));
     static constexpr size_t cage_offset_mask = default_cage_size - 1;
+    static constexpr size_t minimum_cage_size = 16ull * GiB;
     // NB: JIT code accesses typed array elements at a masked offset plus a
     //     zero-extended 32-bit index scaled by at most 8, which this keeps in
     //     inaccessible memory past the cage.

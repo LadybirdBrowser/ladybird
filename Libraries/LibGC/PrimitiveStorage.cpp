@@ -72,19 +72,24 @@ ErrorOr<void> PrimitiveStorage::Allocator::ensure_cage()
     if constexpr (sizeof(FlatPtr) < sizeof(u64))
         return Error::from_errno(ENOMEM);
 
-    m_cage_size = PrimitiveStorage::default_cage_size;
-    Checked<size_t> reservation_size = m_cage_size;
-    reservation_size += PrimitiveStorage::cage_guard_size;
-    if (reservation_size.has_overflow())
-        return Error::from_errno(ENOMEM);
-
     // Leave inaccessible memory after the logical cage, so that neither a
     // masked fixed-width access at the top edge nor a JIT access at a masked
     // offset plus a scaled 32-bit index can reach an unrelated mapping.
-    auto mapping = TRY(Core::System::reserve_address_space(reservation_size.value(), Core::System::MemoryTag::GarbageCollector));
-    m_cage_base = static_cast<u8*>(mapping);
-    js_primitive_storage_cage_base = bit_cast<FlatPtr>(m_cage_base);
-    return {};
+    // NB: An address space too small for the whole cage, such as the 512 GiB of a 39-bit one, gets the largest cage that
+    //     fits, down to the minimum. Allocations stay below its size, but a corrupted offset, masked to the whole cage's
+    //     size, can reach past it, into an unrelated mapping.
+    for (size_t cage_size = PrimitiveStorage::default_cage_size;; cage_size /= 2) {
+        auto mapping = Core::System::reserve_address_space(cage_size + PrimitiveStorage::cage_guard_size, Core::System::MemoryTag::GarbageCollector);
+        if (mapping.is_error()) {
+            if (cage_size <= PrimitiveStorage::minimum_cage_size)
+                return mapping.release_error();
+            continue;
+        }
+        m_cage_size = cage_size;
+        m_cage_base = static_cast<u8*>(mapping.value());
+        js_primitive_storage_cage_base = bit_cast<FlatPtr>(m_cage_base);
+        return {};
+    }
 }
 
 ErrorOr<PrimitiveStorage::Allocator::Allocation> PrimitiveStorage::Allocator::allocate(size_t size, size_t capacity, ZeroFillNewBytes zero_fill_new_bytes, size_t guard_size, bool force_large)
