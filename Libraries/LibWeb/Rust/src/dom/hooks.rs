@@ -2044,18 +2044,6 @@ pub enum FocusStep {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusAction {
-    /// Fires a focus event named focus at the node, an element, or where the value is 1, at the relevant global object
-    /// of the node, a document, with the other node as the related target.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
-    FireFocusEvent,
-    /// Fires a focus event named blur, as FireFocusEvent fires one named focus.
-    FireBlurEvent,
-    /// AD-HOC: Fires a focus event named focusin that bubbles, as FireFocusEvent fires one named focus.
-    ///         See: https://github.com/whatwg/html/issues/3514
-    FireFocusinEvent,
-    /// AD-HOC: Fires a focus event named focusout that bubbles, as FireFocusEvent fires one named focus.
-    ///         See: https://github.com/whatwg/html/issues/3514
-    FireFocusoutEvent,
     /// Designates the other node as the focused area of the node, a document, or its viewport where the other node is
     /// null. The focus pseudo-classes are invalidated where the value is 1.
     SetFocusedArea,

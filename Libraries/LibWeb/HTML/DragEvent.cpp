@@ -14,13 +14,16 @@ namespace Web::HTML {
 
 extern "C" {
 
-// Called by Bindings/Rust/src/html/drag_and_drop.rs.
-WindowProxy* web_html_relevant_window_proxy(DOM::Node&);
+// Called by Bindings/Rust/src/html/drag_and_drop.rs and Bindings/Rust/src/ui_events/focus_event.rs.
+WindowProxy* web_html_relevant_window_proxy(DOM::Node&, Window** window);
 }
 
-WindowProxy* web_html_relevant_window_proxy(DOM::Node& node)
+WindowProxy* web_html_relevant_window_proxy(DOM::Node& node, Window** window)
 {
-    return relevant_window(node).window().ptr();
+    auto& relevant = relevant_window(node);
+    if (window)
+        *window = &relevant;
+    return relevant.window().ptr();
 }
 
 }

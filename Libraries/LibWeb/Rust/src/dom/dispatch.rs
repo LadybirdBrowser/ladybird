@@ -46,6 +46,7 @@ use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
+use super::node_ref::RawNullableNodeRef;
 use super::strings::BorrowedString;
 use super::strings::units_equal_ascii;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
@@ -206,6 +207,39 @@ pub struct EventHooks {
     /// `event_type`, and whose bubbles, cancelable and composed attributes are as the EVENT_INIT_* bits `init` say.
     /// Its timeStamp is the current high resolution time of the relevant global object of `target`.
     pub create_event: unsafe extern "C" fn(target: RawNodeRef, event_type: usize, init: u8) -> RawEventRef,
+    /// Creates the trusted FocusEvent of the type `event_type` that is to be fired at `target` or at the relevant
+    /// global object of its node document, a Window, which it writes to `window`. Its relatedTarget is
+    /// `related_target`, its view is that Window's WindowProxy, and it is composed. The Rust bindings create it, in
+    /// Libraries/LibWeb/Bindings/Rust/src/ui_events/focus_event.rs, as for the above.
+    pub create_focus_event: unsafe extern "C" fn(
+        target: RawNodeRef,
+        event_type: FocusEventType,
+        related_target: RawNullableNodeRef,
+        window: &mut RawNullableEventTargetRef,
+    ) -> RawEventRef,
+}
+
+/// The type of a focus event, https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusEventType {
+    /// focus, which does not bubble.
+    Focus,
+    /// blur, which does not bubble.
+    Blur,
+    /// AD-HOC: focusin, which bubbles. See: https://github.com/whatwg/html/issues/3514
+    Focusin,
+    /// AD-HOC: focusout, which bubbles. See: https://github.com/whatwg/html/issues/3514
+    Focusout,
+}
+
+/// What [`fire_focus_event`] fires a focus event at, given a node.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FocusEventAt {
+    /// The node itself, an element.
+    Node,
+    /// The relevant global object of the node, a document.
+    RelevantGlobalObject,
 }
 
 /// The bubbles attribute of an event that [`fire_an_event`] fires is initialized to true.
@@ -326,6 +360,40 @@ pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, e
 
     // FIXME: 7. If recordingTimingAsTask is true: ...
     // 8. Return result.
+}
+
+/// Fires a focus event of the type `event_type` at `node` or at its relevant global object, as `at` says, with
+/// `related_target` as its relatedTarget, the WindowProxy of that relevant global object as its view, and the composed
+/// flag set. https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_focus_event(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    at: FocusEventAt,
+    event_type: FocusEventType,
+    related_target: Option<NodeRef>,
+) {
+    let mut window = NullableEventTargetRef::from(None);
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    // SAFETY: The nodes are live, and the Rust bindings return a live event.
+    let event =
+        unsafe { (hooks(main_thread).create_focus_event)(node, event_type, related_target.into(), &mut window) };
+    let target = match at {
+        FocusEventAt::Node => EventTargetRef::from(node),
+        FocusEventAt::RelevantGlobalObject => {
+            Option::<EventTargetRef>::from(window).expect("the relevant global object of a document is a Window")
+        }
+    };
+    let mut legacy_output_did_listeners_throw = false;
+    dispatch_event(
+        main_thread,
+        event,
+        target,
+        target,
+        || EventKind::Other,
+        &mut legacy_output_did_listeners_throw,
+    );
 }
 
 /// Fires the trusted event `event` of user input, which is no MouseEvent, at `target`, and answers whether its canceled
