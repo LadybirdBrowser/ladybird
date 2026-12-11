@@ -337,6 +337,9 @@ void WebContentClient::set_hosted_extension_uuid(String uuid)
     }
     m_hosted_extension_uuid = move(uuid);
     // NB: The process builds the API of the extension's pages from this, which it gets before any of them is created.
+    //     Extensions load as the browser starts and stay until it ends, so an extension that is not found now is never
+    //     found, and the bootstrap never changes. Unloading or reloading an extension must end the processes that act
+    //     for it.
     if (auto extension = hosted_extension())
         async_set_hosted_extension(*m_hosted_extension_uuid, extension->api_bootstrap_json());
 }
