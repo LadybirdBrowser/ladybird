@@ -6,11 +6,13 @@
 
 //! What the default actions of a press of a pointer button, and of the click it makes, ask of the node it lands on.
 
+use std::collections::HashSet;
+
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
 use crate::dom::queries::flat_tree_parent;
 use crate::html::drag_and_drop::first_draggable_inclusive_ancestor;
 use crate::html::form_controls::is_actually_disabled;
@@ -185,6 +187,63 @@ pub unsafe extern "C" fn rust_html_link_reached_by_click(click_target: &NodeCell
     // SAFETY: The node is live.
     let click_target = unsafe { NodeRef::from_cell(click_target, &main_thread) };
     link_reached_by_click(&main_thread, click_target).map_or(core::ptr::null(), |link| core::ptr::from_ref(link.cell()))
+}
+
+/// The target of the click that a press on `mouse_down_target` and a release on `mouse_up_target` make, where the
+/// pointer was captured by `pointer_capture_target` as the pointerup event fired, if it was.
+fn target_for_click_event(
+    mouse_down_target: Option<NodeRef>,
+    mouse_up_target: NodeRef,
+    pointer_capture_target: Option<NodeRef>,
+) -> Option<NodeRef> {
+    // INTEROP: Blink and Gecko fire no click once the mousedown target has been removed, not even at the pointer
+    //          capture target.
+    let mouse_down_target = mouse_down_target.filter(|target| target.is_connected())?;
+
+    // https://w3c.github.io/pointerevents/#the-click-auxclick-and-contextmenu-events
+    // The target of click and auxclick events is the pointer capture target override of the pointerup event, if the
+    // pointer was captured as it fired, even though lostpointercapture has fired by now.
+    if pointer_capture_target.is_some() {
+        return pointer_capture_target;
+    }
+
+    if mouse_down_target.document() != mouse_up_target.document() {
+        return None;
+    }
+
+    if mouse_down_target == mouse_up_target {
+        return Some(mouse_down_target);
+    }
+
+    // https://www.w3.org/TR/pointerevents3/#event-dispatch
+    // INTEROP: Blink, WebKit, and Gecko find the nearest common inclusive ancestor in the flat tree.
+    let ancestors: HashSet<NodeRef> =
+        core::iter::successors(Some(mouse_down_target), |node| flat_tree_parent(*node)).collect();
+    core::iter::successors(Some(mouse_up_target), |node| flat_tree_parent(*node))
+        .find(|ancestor| ancestors.contains(ancestor))
+}
+
+/// See [`target_for_click_event`], for C++, which answers null for none.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_target_for_click_event(
+    mouse_down_target: Option<&NodeCell>,
+    mouse_up_target: &NodeCell,
+    pointer_capture_target: Option<&NodeCell>,
+) -> RawNullableNodeRef {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    target_for_click_event(
+        mouse_down_target.map(node),
+        node(mouse_up_target),
+        pointer_capture_target.map(node),
+    )
+    .into()
 }
 
 /// The URL-like token around `offset` in the data of the Text node `text`, which a context menu press selects as a
