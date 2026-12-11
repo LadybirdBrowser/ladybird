@@ -22,6 +22,9 @@ use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libipc_rust::wire::{Decoder, Utf16String};
 use libmedia_rust::codec_id::CodecID;
+use libmedia_rust::codec_parameters::ParsedCodec;
+use libmedia_rust::codecs::nal_unit::NALUnitFraming;
+use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
 use libmedia_rust::container_id::{ContainerMimeType, container_mime_type_from_mime_type};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use libmedia_rust::demuxer_registry::is_supported_file_container;
@@ -226,6 +229,48 @@ pub extern "C" fn media_client_is_supported_file_container(
     subtype: ak::Span<'_, u8>,
 ) -> bool {
     container_mime_type_of(r#type, subtype).is_some_and(is_supported_file_container)
+}
+
+// Null for a codec ID that is not one of CodecID's values. The NAL units of H.264 and H.265 frames are in Annex B
+// framing.
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_stream_format_tracker_create(codec_id: u8) -> *mut StreamFormatTracker {
+    let Some(codec_id) = codec_id_of(codec_id) else {
+        return std::ptr::null_mut();
+    };
+    match StreamFormatTracker::create(&ParsedCodec::new(codec_id), &[], NALUnitFraming::AnnexB) {
+        Ok(tracker) => Box::into_raw(tracker),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_stream_format_tracker_destroy(tracker: *mut StreamFormatTracker) {
+    // SAFETY: The caller gives up the tracker that media_client_stream_format_tracker_create() made.
+    drop(unsafe { Box::from_raw(tracker) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_stream_format_tracker_apply_frame_data(
+    tracker: &mut StreamFormatTracker,
+    data: ak::Span<'_, u8>,
+) {
+    let _ = tracker.apply_frame_data(data.as_slice());
+}
+
+// Writes the size and returns true once the headers applied have said it.
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_stream_format_tracker_picture_size(
+    tracker: &StreamFormatTracker,
+    width: &mut i32,
+    height: &mut i32,
+) -> bool {
+    let Some(size) = tracker.picture_size() else {
+        return false;
+    };
+    *width = size.width();
+    *height = size.height();
+    true
 }
 
 #[unsafe(no_mangle)]
