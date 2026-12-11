@@ -1,0 +1,13 @@
+When a box scrolls, Ladybird marks the boxes laid out with position
+options for relayout only at the next layout update or geometry read.
+Blink re-checks them at its ResizeObserver step: LocalFrameView::
+RunResizeObserverSteps() calls StyleEngine::UpdateLastSuccessful-
+PositionFallbacksAndAnchorScrollShift(), whose AnchorPositionScroll-
+Data::UpdateSnapshot() invalidates layout only where the scrollers or
+the fallback would change. Gecko re-checks them as it flushes layout:
+nsPresContext::UpdateContainerQueryStylesAndAnchorPosLayout() calls
+PresShell::UpdateAnchorPosLayout(). WebKit’s AnchorPositionEvaluator::
+updateScrollAdjustments() marks the anchored box for layout as the
+scroll happens, once the offset passes the box’s fallback limits. In
+Chrome 158, Firefox 151, and WebKit 26.5, a script that scrolls and
+then reads geometry right away finds the new option, as in Ladybird.
