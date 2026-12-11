@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::*;
 use crate::decoders::decoder_registrations::audio_decoders;
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::ParsedCodec;
@@ -65,6 +64,7 @@ fn ffmpeg_decoder_capabilities() {
 #[cfg(target_os = "macos")]
 mod audiotoolbox {
     use super::*;
+    use crate::decoder_registrations::install_media_server_decoders;
     use crate::decoders::registry::create_audio_decoder;
     use crate::decoders::registry::tests::lock_installed_decoders_for_test;
     use libaudio_rust::channel_map::ChannelMap;
