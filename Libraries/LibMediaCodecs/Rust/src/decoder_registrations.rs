@@ -6,6 +6,8 @@
 
 #[cfg(windows)]
 use crate::ffmpeg::ffmpeg_d3d12va_video_decoder::FFmpegD3D12VAVideoDecoder;
+#[cfg(target_os = "linux")]
+use crate::ffmpeg::ffmpeg_vaapi_video_decoder::FFmpegVAAPIVideoDecoder;
 use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 #[cfg(target_os = "linux")]
 use crate::ffmpeg::system_ffmpeg_decoders;
@@ -93,6 +95,11 @@ pub fn hardware_video_decoders() -> &'static [VideoDecoderRegistration] {
         VideoDecoderRegistration::Functions {
             capabilities: FFmpegD3D12VAVideoDecoder::capabilities,
             create: FFmpegD3D12VAVideoDecoder::try_create,
+        },
+        #[cfg(target_os = "linux")]
+        VideoDecoderRegistration::Functions {
+            capabilities: FFmpegVAAPIVideoDecoder::capabilities,
+            create: FFmpegVAAPIVideoDecoder::try_create,
         },
     ];
     DECODERS

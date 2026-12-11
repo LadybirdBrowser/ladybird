@@ -12,6 +12,8 @@ use libmedia_rust::color::coding_independent_code_points::{
     transfer_characteristics_from_code_point, video_full_range_flag_from_code_point,
 };
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorOr};
+#[cfg(target_os = "linux")]
+use libmedia_rust::video_surface::LinuxDmaBufHandle;
 use std::ffi::c_void;
 use std::mem::offset_of;
 use std::ptr::NonNull;
@@ -253,7 +255,40 @@ impl FFmpegHardwareResult {
 
 pub enum FFmpegHardwareSurface {
     // An ID3D12Resource, which lives as long as the frame it was exported from.
+    #[cfg(windows)]
     Direct3D12Texture(*mut c_void),
+    #[cfg(target_os = "linux")]
+    DmaBuf { id: u64, dma_buf: LinuxDmaBufHandle },
+}
+
+#[cfg(target_os = "linux")]
+fn dma_buf_from_ffi(surface: &FfiHardwareSurface) -> LinuxDmaBufHandle {
+    use libipc_rust::wire::File;
+    use libmedia_rust::video_surface::LinuxDmaBufPlane;
+    use std::os::fd::{FromRawFd, OwnedFd};
+
+    let object_count = surface.object_count as usize;
+    let plane_count = surface.plane_count as usize;
+    assert!(object_count <= surface.objects.len());
+    assert!(plane_count <= surface.planes.len());
+    let mut dma_buf = LinuxDmaBufHandle {
+        size: libmedia_rust::gfx::IntSize::new(surface.width, surface.height),
+        drm_format: surface.drm_format,
+        modifier: surface.modifier,
+        ..LinuxDmaBufHandle::default()
+    };
+    for &object in &surface.objects[..object_count] {
+        // SAFETY: The shim hands each descriptor of the surface over to this, and nothing else closes it.
+        dma_buf.objects.push(File(unsafe { OwnedFd::from_raw_fd(object) }));
+    }
+    for plane in &surface.planes[..plane_count] {
+        dma_buf.planes.push(LinuxDmaBufPlane {
+            object_index: plane.object_index,
+            offset: plane.offset,
+            pitch: plane.pitch,
+        });
+    }
+    dma_buf
 }
 
 // The part of an acceleration that reaches into FFmpeg's structs, for one library, which stays loaded for as long as
@@ -519,7 +554,13 @@ impl FFmpegHardwareCompletionSide {
         });
         result.into_decoder_error_or()?;
         match surface.kind {
+            #[cfg(windows)]
             0 => Ok(FFmpegHardwareSurface::Direct3D12Texture(surface.texture)),
+            #[cfg(target_os = "linux")]
+            1 => Ok(FFmpegHardwareSurface::DmaBuf {
+                id: surface.id,
+                dma_buf: dma_buf_from_ffi(&surface),
+            }),
             _ => unreachable!(),
         }
     }

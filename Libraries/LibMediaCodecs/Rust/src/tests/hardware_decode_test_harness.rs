@@ -9,6 +9,8 @@ use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::gfx::{IntSize, Size};
+#[cfg(target_os = "linux")]
+use libmedia_rust::test_support::{ExpectedScenePeak, ScenePeakChecker};
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
 use libmedia_rust::video_frame::VideoFrame;
@@ -311,4 +313,35 @@ pub(crate) fn expect_the_high_dynamic_range_metadata_in_the_bitstream(
     if let Some(volume) = color_metadata.mastering_display_color_volume {
         assert!((f64::from(volume.maximum_luminance) - 1000.0).abs() <= 0.000_000_5);
     }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn expect_scene_peaks_of_every_frame(
+    acceleration_name: &str,
+    path: &str,
+    expected_scene_peaks: &[ExpectedScenePeak],
+    create_decoder: HardwareDecoderFactory,
+) {
+    let mut scene_peaks = ScenePeakChecker::new(expected_scene_peaks);
+    let Some(mut decoding) = open_hardware_decoding(acceleration_name, path, CodecID::H265, create_decoder) else {
+        return;
+    };
+
+    let mut frame_count = 0;
+    loop {
+        let frame = match decoding.next_frame() {
+            Ok(frame) => frame,
+            Err(error) => {
+                if skips_frames_the_driver_cannot_export(&decoding, &error) {
+                    return;
+                }
+                assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
+                break;
+            }
+        };
+        scene_peaks.check(frame.timestamp(), frame.color_metadata().maximum_scene_luminance);
+        frame_count += 1;
+    }
+    assert_eq!(frame_count, expected_scene_peaks.len());
+    scene_peaks.expect_every_frame_checked();
 }
