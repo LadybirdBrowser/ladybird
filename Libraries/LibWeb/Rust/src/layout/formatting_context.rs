@@ -2097,18 +2097,38 @@ fn size_block_level_root_ahead_of_its_contents(
     let block_size_is_definite_from_aspect_ratio = root.has_definite_inline_size()
         && facts.has_preferred_aspect_ratio()
         && sizing.box_is_sized_as_replaced_element(sized_root.sized_box(), resolution_space, constraints);
+    let style = StyleValues::for_node(&run.pass, node);
     if facts.has_auto_content_box_size()
         || block_size_is_definite_from_aspect_ratio
-        || (StyleValues::for_node(&run.pass, node).display().is_flex_inside() && flex_self_resolution_space.is_none())
+        || (style.display().is_flex_inside() && flex_self_resolution_space.is_none())
     {
-        sizing.resolve_used_block_size_if_treated_as_auto(sized_root, resolution_space, constraints, None, || {
-            block_formatting_context::automatic_block_size_of_independent_root_ahead_of_its_contents(
-                &sizing,
-                sized_root.sized_box(),
-                root.available_inner_space_or_constraints_from(resolution_space),
-                constraints,
-            )
-        });
+        // INTEROP: Like Chrome and Firefox, a column flex container lays its items out in the block size its content
+        //          gives it, and only grows to fill the html element as a quirks-mode body once they are laid out. So,
+        //          its items don't flex, justify or take auto margins against the grown size.
+        let body_quirk = if style.display().is_flex_inside()
+            && matches!(
+                style.effective_flex_direction(),
+                flex_direction::COLUMN | flex_direction::COLUMN_REVERSE
+            ) {
+            sizing_context::BodyFillsHtmlElementQuirk::Defer
+        } else {
+            sizing_context::BodyFillsHtmlElementQuirk::Apply
+        };
+        sizing.resolve_used_block_size_if_treated_as_auto_with_body_quirk(
+            sized_root,
+            resolution_space,
+            constraints,
+            None,
+            || {
+                block_formatting_context::automatic_block_size_of_independent_root_ahead_of_its_contents(
+                    &sizing,
+                    sized_root.sized_box(),
+                    root.available_inner_space_or_constraints_from(resolution_space),
+                    constraints,
+                )
+            },
+            body_quirk,
+        );
     }
     flex_self_resolution_space
 }
