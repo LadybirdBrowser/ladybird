@@ -33,7 +33,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 // The structures and functions of LibMediaCodecs/DecoderFFI.h, and the registrations of
-// LibMediaCodecs/DecoderRegistrationsFFI.h.
+// LibMediaCodecs/VideoDecoderRegistry.h.
 
 type ReceiveBytes = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);
 

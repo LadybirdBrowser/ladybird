@@ -15,6 +15,7 @@
 #include <LibMediaCodecs/VideoFrame.h>
 
 static_assert(sizeof(LadybirdMediaBytes) == 16);
+static_assert(sizeof(Media::VideoDecoderRegistration) == 16);
 static_assert(sizeof(LadybirdMediaDuration) == 16);
 static_assert(sizeof(LadybirdMediaError) == 24);
 static_assert(sizeof(LadybirdMediaBitstreamMetadata) == 56);
