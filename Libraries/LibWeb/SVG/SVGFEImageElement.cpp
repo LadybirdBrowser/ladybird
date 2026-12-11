@@ -5,11 +5,11 @@
  */
 
 #include "SVGFEImageElement.h"
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Bindings/SVGFEImageElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>

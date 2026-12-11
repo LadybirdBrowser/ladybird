@@ -8,6 +8,7 @@
  */
 
 #include <AK/Diagnostics.h>
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/CSS/Fetch.h>
 #include <LibWeb/CSS/StyleSheetState.h>
@@ -16,7 +17,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 
