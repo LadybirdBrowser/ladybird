@@ -707,6 +707,11 @@ impl CacheEntryReader {
         self.revalidation_type
     }
 
+    /// Whether the entry still has a response to read, which it no longer has once it is closed or deleted.
+    pub fn has_response(&self) -> bool {
+        self.entry.is_open() && !self.entry.is_marked_for_deletion()
+    }
+
     pub fn set_revalidation_type(&mut self, revalidation_type: RevalidationType) {
         self.revalidation_type = revalidation_type;
     }
