@@ -1,0 +1,23 @@
+window:
+    start (loading)
+    page (contentScriptValue: undefined)
+    end (interactive, rgb(0, 128, 0), style sheets: 0, pageValue: undefined, contentScriptValue: number)
+    idle (complete)
+frame:
+    start (loading)
+    page (contentScriptValue: undefined)
+    end (interactive, rgb(0, 128, 0), style sheets: 0, pageValue: undefined, contentScriptValue: number)
+excluded frame:
+    page (contentScriptValue: undefined)
+    end (interactive, rgb(0, 128, 0), style sheets: 0, pageValue: undefined, contentScriptValue: undefined)
+frame of another host:
+    page (contentScriptValue: undefined)
+frame that makes documents:
+    start (loading)
+    page (contentScriptValue: undefined)
+    end (interactive, rgb(0, 128, 0), style sheets: 0, pageValue: undefined, contentScriptValue: number)
+frame with an about:srcdoc frame:
+    end (interactive, rgb(0, 128, 0), style sheets: 0, pageValue: undefined, contentScriptValue: number)
+    page (contentScriptValue: undefined)
+    start (loading)
+    start in about:srcdoc (loading)

@@ -454,4 +454,42 @@ void Extension::did_unload(Badge<ExtensionRegistry>)
         FFI::web_extensions_extension_destroy(exchange(m_extension, nullptr));
 }
 
+Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scripts_of_document(URL::URL const& url, Optional<URL::URL> const& principal_url, bool is_top_level) const
+{
+    if (!m_extension)
+        return {};
+    struct Context {
+        Extension const& extension;
+        Web::WebExtensions::ContentScriptsOfExtension scripts;
+    } context { *this, {} };
+    context.scripts.extension_uuid = m_uuid;
+    auto serialized_url = url.serialize();
+    auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
+    FFI::web_extensions_extension_content_scripts_of_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level, &context, [](void* context_pointer, FFI::ContentScriptInjection injection, FFI::FfiBytes path, FFI::FfiBytes contents) {
+        auto& context = *static_cast<Context*>(context_pointer);
+        Web::WebExtensions::ContentScriptFile file {
+            .url = MUST(String::formatted("{}{}", context.extension.base_url().serialize(), string_view_of(path))),
+            .source = string_of(contents),
+        };
+        switch (injection) {
+        case FFI::ContentScriptInjection::StyleSheet:
+            context.scripts.style_sheets.append(move(file));
+            break;
+        case FFI::ContentScriptInjection::DocumentStart:
+            context.scripts.document_start_scripts.append(move(file));
+            break;
+        case FFI::ContentScriptInjection::DocumentEnd:
+            context.scripts.document_end_scripts.append(move(file));
+            break;
+        case FFI::ContentScriptInjection::DocumentIdle:
+            context.scripts.document_idle_scripts.append(move(file));
+            break;
+        }
+    });
+    auto const& scripts = context.scripts;
+    if (scripts.style_sheets.is_empty() && scripts.document_start_scripts.is_empty() && scripts.document_end_scripts.is_empty() && scripts.document_idle_scripts.is_empty())
+        return {};
+    return move(context.scripts);
+}
+
 }

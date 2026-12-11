@@ -1,0 +1,20 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+#include <LibWebCommon/WebExtensions/ContentScripts.h>
+
+[ExistingCpp]
+struct Web::WebExtensions::ContentScriptFile {
+    String url;
+    String source;
+}
+
+[ExistingCpp]
+struct Web::WebExtensions::ContentScriptsOfExtension {
+    String extension_uuid;
+    Vector<Web::WebExtensions::ContentScriptFile> style_sheets;
+    Vector<Web::WebExtensions::ContentScriptFile> document_start_scripts;
+    Vector<Web::WebExtensions::ContentScriptFile> document_end_scripts;
+    Vector<Web::WebExtensions::ContentScriptFile> document_idle_scripts;
+}

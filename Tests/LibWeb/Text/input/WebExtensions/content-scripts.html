@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The content scripts of the test extension run in the pages and frames they match, at the time that run_at
+    // names, with their style sheet, and share no value of their window with the page's scripts.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its pages with an ID of its own.
+        const id = crypto.randomUUID();
+        const pageScript = `
+            const target = window.opener || window.parent;
+            window.pageValue = 1;
+            target.postMessage({ url: location.href, script: "page", details: \`contentScriptValue: \${typeof window.contentScriptValue}\` }, "*");
+            addEventListener("load", () => target.postMessage({ url: location.href, script: "load" }, "*"));
+        `;
+        const page = async (name, hostname, body = name) => {
+            const url = new URL(
+                await server.createEcho("GET", `/content-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><script>${pageScript}<\/script><body>${body}</body>`,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+
+        // Collects what the scripts in the page with the URL tell, until it loads.
+        const messagesUntilLoad = url =>
+            new Promise(resolve => {
+                const messages = [];
+                addEventListener("message", function listener(event) {
+                    if (event.data?.url !== url) return;
+                    if (event.data.script === "load") {
+                        removeEventListener("message", listener);
+                        resolve(messages);
+                        return;
+                    }
+                    messages.push(
+                        event.data.details ? `${event.data.script} (${event.data.details})` : event.data.script
+                    );
+                });
+            });
+
+        const inWindow = async url => {
+            const messages = messagesUntilLoad(url);
+            const popup = window.open(url);
+            const result = await messages;
+            popup.close();
+            return result;
+        };
+        const inFrame = async url => {
+            const messages = messagesUntilLoad(url);
+            const iframe = document.createElement("iframe");
+            iframe.src = url;
+            document.body.appendChild(iframe);
+            const result = await messages;
+            iframe.remove();
+            return result;
+        };
+
+        const cases = [
+            ["window", inWindow, await page("top", "top.contentscript.localhost")],
+            ["frame", inFrame, await page("frame", "frame.contentscript.localhost")],
+            ["excluded frame", inFrame, await page("excluded", "frame.contentscript.localhost")],
+            ["frame of another host", inFrame, await page("other", "localhost")],
+            // NB: Documents of no browsing context that a matched page makes while it loads get no content scripts.
+            [
+                "frame that makes documents",
+                inFrame,
+                await page(
+                    "documents",
+                    "frame.contentscript.localhost",
+                    `<script>
+                        new DOMParser().parseFromString("<a/>", "text/xml");
+                        document.implementation.createHTMLDocument("");
+                    <\/script>`
+                ),
+            ],
+        ];
+        for (const [name, open, url] of cases) {
+            println(`${name}:`);
+            for (const message of await open(url)) println(`    ${message}`);
+        }
+
+        // NB: The frame of the page loads at no set time, so what the scripts tell is sorted.
+        const srcdocUrl = await page("srcdoc", "frame.contentscript.localhost", `<iframe srcdoc="srcdoc"></iframe>`);
+        println("frame with an about:srcdoc frame:");
+        for (const message of (await inFrame(srcdocUrl)).sort()) println(`    ${message}`);
+    });
+</script>

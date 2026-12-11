@@ -19,6 +19,7 @@
 #include <LibHTTP/Header.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/WebExtensions/ContentScripts.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
@@ -218,6 +219,11 @@ public:
     String tab_json(ExtensionTab const&) const;
     // The JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension sees any of them.
     Optional<String> tab_updated_event_arguments(ExtensionTab const&, ExtensionTabChanges) const;
+    // The files of the extension's content scripts that go into the document with the URL, if any do. The principal URL
+    // is the URL of the document that an about:blank or about:srcdoc document inherits its origin from, if that origin
+    // is not opaque.
+    Optional<Web::WebExtensions::ContentScriptsOfExtension> content_scripts_of_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
+
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();
     // Why the text is not JSON that a page may answer a message with, if it is not.

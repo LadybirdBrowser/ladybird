@@ -9,6 +9,7 @@
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationResponseCodecs.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
+#include <LibWebCommon/WebExtensions/ContentScriptsCodecs.h>
 
 namespace IPC {
 
@@ -151,7 +152,8 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::DocumentInitialization const& 
     TRY(encoder.encode(initialization.navigation_cache_mode));
     TRY(encoder.encode(initialization.text_directive_user_activation));
     TRY(encoder.encode(initialization.browsing_context_group_has_multiple_contexts));
-    return encoder.encode(initialization.redirect_count);
+    TRY(encoder.encode(initialization.redirect_count));
+    return encoder.encode(initialization.content_scripts);
 }
 
 template<>
@@ -208,6 +210,7 @@ ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder& decoder)
         .text_directive_user_activation = TRY(decoder.decode<bool>()),
         .browsing_context_group_has_multiple_contexts = TRY(decoder.decode<bool>()),
         .redirect_count = TRY(decoder.decode<u16>()),
+        .content_scripts = TRY(decoder.decode<Vector<Web::WebExtensions::ContentScriptsOfExtension>>()),
     };
 }
 

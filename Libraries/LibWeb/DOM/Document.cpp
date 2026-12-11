@@ -253,6 +253,7 @@
 #include <LibWeb/UIEvents/Touch.h>
 #include <LibWeb/ViewTransition/ViewTransition.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
+#include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -672,6 +673,9 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
 
     // AD-HOC: A document of a WebExtension's origin gets the extension's API before any script of it runs.
     WebExtensions::document_was_created(*document);
+
+    // AD-HOC: The document gets the content scripts of extensions that the Hub chose for it, which run once it is active.
+    WebExtensions::document_has_content_scripts(*document, navigation_params.initialization.content_scripts);
 
     // 20. If navigationParams's request is non-null:
     //     1. Set document's referrer to the empty string.
@@ -5292,6 +5296,9 @@ void Document::update_readiness(HTML::DocumentReadyState readiness_value)
         return document_observer.document_readiness_observer();
     },
         m_readiness);
+
+    // AD-HOC: The content scripts of extensions that run once the document is interactive, or complete, run now.
+    WebExtensions::run_content_scripts_whose_time_came(*this);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-lastmodified
@@ -6538,6 +6545,7 @@ void Document::destroy()
 {
     // AD-HOC: The WebExtension API of the document stops working when it goes away.
     WebExtensions::document_is_going_away(*this);
+    WebExtensions::document_stopped_being_active(*this);
 
     page().active_media_session_tracker().document_became_inactive(*this);
     page().cancel_web_authentication_requests_of_document(id());
@@ -7136,6 +7144,7 @@ void Document::did_stop_being_active_document_in_navigable()
 
     stop_compositor_animation_timers();
     tear_down_layout_tree();
+    WebExtensions::document_stopped_being_active(*this);
 
     schedule_html_parser_end_check();
 
@@ -8170,6 +8179,10 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
         // 3. If scrollingBlockedInNewDocument is false, try to scroll to the fragment for document.
         if (!scrolling_blocked_in_new_document)
             try_to_scroll_to_the_fragment(allow_text_directive_scroll);
+
+        // AD-HOC: The content scripts of extensions that run at document_start run once the document is active and its
+        //         history entry and navigation API entries are set up, before any script of the document.
+        WebExtensions::run_content_scripts_whose_time_came(*this);
 
         // 4. At this point scripts may run for the newly-created document document.
         set_ready_to_run_scripts();

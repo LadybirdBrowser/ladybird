@@ -1,0 +1,1 @@
+state: {"fromContentScript":true}, entries: 1, current: true

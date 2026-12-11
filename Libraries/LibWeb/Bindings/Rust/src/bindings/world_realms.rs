@@ -179,3 +179,21 @@ pub unsafe extern "C" fn web_bindings_realm_execution_context_of_wrapper_world_f
         .as_non_null()
         .cast()
 }
+
+/// realm_of_world_for_window(), for C++.
+///
+/// # Safety
+///
+/// `window` must be the start of the cell of a live Window, and `wrapper_world` a live Web::Bindings::WrapperWorld
+/// other than the main one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_realm_of_wrapper_world_for_window(
+    window: NonNull<c_void>,
+    wrapper_world: NonNull<c_void>,
+) -> NonNull<c_void> {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { realm_of_world_for_window(vm, WrapperWorld::other_than_main(wrapper_world), window) }
+        .as_non_null()
+        .cast()
+}

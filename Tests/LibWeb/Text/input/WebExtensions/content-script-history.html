@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A content script that runs at document_start can use the History and Navigation APIs of its document.
+    promiseTest(async () => {
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/history-check-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>",
+            })
+        );
+        url.hostname = "top.contentscript.localhost";
+        const message = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data.script === "history") resolve(event.data);
+            })
+        );
+        const popup = window.open(url.href);
+        const { state, entries, current } = await message;
+        println(`state: ${JSON.stringify(state)}, entries: ${entries}, current: ${current}`);
+        popup.close();
+    });
+</script>

@@ -13,6 +13,7 @@ use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
 use super::api;
+use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::extension_files::FileReader;
 use super::popup;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
@@ -35,6 +36,7 @@ pub struct FfiExtension {
     web_requests: Option<WebRequestListeners>,
     /// What the extension may see of tabs and open in them.
     tabs: TabAccess,
+    content_scripts: ContentScripts,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -113,6 +115,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                 });
                 let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
                 let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
+                let content_scripts = ContentScripts::new(&extension.content_scripts);
                 Box::into_raw(Box::new(FfiExtension {
                     extension,
                     base_url,
@@ -120,6 +123,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                     storage,
                     web_requests,
                     tabs,
+                    content_scripts,
                 }))
             }
             Err(error) => {
@@ -928,6 +932,48 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
         if let Some(arguments) = extension.tabs.updated_event_arguments(&tab.tab(&strings), changes) {
             report(ctx, on_arguments, &arguments);
         }
+    });
+}
+
+/// Calls `on_file` with each file of the content scripts of the extension that goes into the document with the URL, with
+/// when it goes in, its path, and its contents, see
+/// content_scripts::ContentScripts::for_each_file_of_document(). An empty `principal_url` is none.
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, and `on_file` must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
+    extension: &FfiExtension,
+    url: FfiBytes,
+    principal_url: FfiBytes,
+    is_top_level: bool,
+    ctx: *mut c_void,
+    on_file: unsafe extern "C" fn(
+        ctx: *mut c_void,
+        injection: ContentScriptInjection,
+        path: FfiBytes,
+        contents: FfiBytes,
+    ),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (url, principal_url) = unsafe { (url.to_string_lossy(), principal_url.to_string_lossy()) };
+        let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
+        extension.content_scripts.for_each_file_of_document(
+            &extension.extension.content_scripts,
+            &url,
+            principal_url,
+            is_top_level,
+            |injection, file| {
+                let (path, contents) = (
+                    FfiBytes::from_slice(file.path.as_bytes()),
+                    FfiBytes::from_slice(file.contents.as_bytes()),
+                );
+                // SAFETY: The caller passes a callback for `ctx`.
+                unsafe { on_file(ctx, injection, path, contents) };
+            },
+        );
     });
 }
 
