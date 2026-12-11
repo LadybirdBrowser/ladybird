@@ -57,7 +57,7 @@ Compositing::RustFFI::NodeSlotId viewport_row_slot(Layout::BegunRead const& read
     return Layout::Node::slot_id(document.unsafe_layout_node(read));
 }
 
-Optional<Layout::RustFFI::PaintableData> committed_row(Layout::Node const& node)
+static Optional<Layout::RustFFI::PaintableData> committed_row(Layout::Node const& node)
 {
     Layout::RustFFI::PaintableData row;
     if (!Layout::RustFFI::render_state_paintable_row(node.document_host(), committed_row_slot(node), &row))
@@ -99,18 +99,6 @@ CSSPixelRect absolute_border_box_rect(Layout::Node const& node)
     CSSPixelRect rect;
     Layout::RustFFI::layout_script_paintable_absolute_border_box_rect(node.document_host(), committed_row_slot(node), &rect);
     return rect;
-}
-
-CSSPixelRect border_box_rect_of_fragments(Layout::Node const& node)
-{
-    CSSPixelRect rect;
-    Layout::RustFFI::layout_script_paintable_border_box_rect_of_fragments(node.document_host(), committed_row_slot(node), &rect);
-    return rect;
-}
-
-size_t box_fragment_count(Layout::Node const& node)
-{
-    return Layout::RustFFI::layout_script_paintable_box_fragment_count(node.document_host(), committed_row_slot(node));
 }
 
 CSSPixelPoint absolute_position(Layout::Node const& node)
@@ -202,17 +190,12 @@ bool is_navigable_container_viewport_paintable(Layout::Node const& node)
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
 }
 
-bool is_viewport_paintable(Layout::Node const& node)
-{
-    return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::Viewport;
-}
-
 static bool is_inline_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && Layout::RustFFI::layout_row_is_fragmented_inline(node.document_host(), Layout::Node::slot_id(&node));
 }
 
-Compositing::ContextRef accumulated_visual_context(Layout::Node const& node)
+static Compositing::ContextRef accumulated_visual_context(Layout::Node const& node)
 {
     auto row = committed_row(node);
     return row.has_value() ? row->accumulated_visual_context : Compositing::ContextRef {};
@@ -247,7 +230,7 @@ CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const& node,
     return CSS::RustStyleValueHandle { static_cast<CSS::StyleValueFFI::StyleValueData const*>(value) };
 }
 
-CSSPixelPoint box_type_agnostic_position(Layout::Node const& node)
+static CSSPixelPoint box_type_agnostic_position(Layout::Node const& node)
 {
     auto row = committed_row(node);
     if (!row.has_value())
@@ -261,7 +244,7 @@ CSSPixelPoint box_type_agnostic_position(Layout::Node const& node)
     return absolute_position(node);
 }
 
-Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const& read, DOM::Node const& node, size_t offset, TextAffinity affinity)
+static Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const& read, DOM::Node const& node, size_t offset, TextAffinity affinity)
 {
     auto const* layout_node = node.unsafe_layout_node(read);
     if (!layout_node)

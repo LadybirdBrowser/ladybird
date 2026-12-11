@@ -32,7 +32,7 @@ namespace Web::ViewTransition {
 static bool has_more_than_one_box_fragment(Layout::BegunRead const& read, DOM::Element const& element)
 {
     auto const* layout_node = element.layout_node(read);
-    return layout_node && Painting::has_committed_box(*layout_node) && Painting::box_fragment_count(*layout_node) > 1;
+    return layout_node && Painting::has_committed_box(*layout_node) && Layout::RustFFI::layout_script_paintable_box_fragment_count(layout_node->document_host(), Layout::Node::slot_id(layout_node)) > 1;
 }
 
 CSS::RustStyleValueHandle make_translation_transform(CSSPixels x, CSSPixels y)

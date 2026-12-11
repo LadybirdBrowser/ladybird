@@ -28,7 +28,6 @@ WEB_API GC::Ptr<SVG::SVGFilterElement> resolve_svg_filter_reference(CSS::Compute
 
 Compositing::RustFFI::NodeSlotId committed_row_slot(Layout::Node const&);
 Compositing::RustFFI::NodeSlotId viewport_row_slot(Layout::BegunRead const&, DOM::Document const&);
-Optional<Layout::RustFFI::PaintableData> committed_row(Layout::Node const&);
 
 WEB_API bool has_committed_box(Layout::Node const&);
 WEB_API Layout::Node* layout_node_for_committed_slot(Layout::BegunRead const&, Layout::NodeArena&, Compositing::RustFFI::NodeSlotId);
@@ -36,8 +35,6 @@ WEB_API Layout::Node* layout_node_for_committed_slot(Layout::BegunRead const&, L
 WEB_API CSSPixelRect absolute_rect(Layout::Node const&);
 WEB_API CSSPixelRect absolute_padding_box_rect(Layout::Node const&);
 WEB_API CSSPixelRect absolute_border_box_rect(Layout::Node const&);
-WEB_API CSSPixelRect border_box_rect_of_fragments(Layout::Node const&);
-WEB_API size_t box_fragment_count(Layout::Node const&);
 WEB_API CSSPixelPoint absolute_position(Layout::Node const&);
 WEB_API CSSPixelSize content_size(Layout::Node const&);
 WEB_API CSSPixels content_width(Layout::Node const&);
@@ -52,7 +49,6 @@ WEB_API bool visible_for_hit_testing(Layout::Node const&);
 WEB_API bool has_stacking_context(Layout::Node const&);
 WEB_API CSS::Display display(Layout::Node const&);
 WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);
-WEB_API bool is_viewport_paintable(Layout::Node const&);
 
 // What maps the CSS-pixel geometry of the document's boxes to and from its viewport: the document's visual context tree,
 // brought up to date, under its scroll offsets, as the host has them where the mapping is used. A document without a
@@ -71,17 +67,12 @@ WEB_API CSSPixelPoint mouse_event_offset(Layout::Node const&, CSSPixelPoint view
 // nothing but identity transforms lies above the box.
 WEB_API CSSPixelPoint presented_scroll_offset(Layout::Node const&, CSSPixelPoint scroll_offset);
 
-WEB_API Compositing::ContextRef accumulated_visual_context(Layout::Node const&);
-
 WEB_API Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const&);
 WEB_API Vector<Layout::RustFFI::FfiSvgTextCharacterCell> svg_text_character_cells(Layout::Node const&);
 WEB_API CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const&, CSS::PropertyID);
 WEB_API Optional<String> grid_layout_json(Layout::Node const&, UniqueNodeID);
 WEB_API Optional<String> flex_layout_json(Layout::Node const&, UniqueNodeID);
 
-WEB_API CSSPixelPoint box_type_agnostic_position(Layout::Node const&);
-// The position `offset` in `node` as layout names it, if `node` has a layout node.
-WEB_API Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const&, DOM::Node const&, size_t offset, TextAffinity);
 // The caret layout gives a cursor position, its viewport rect mapped through `viewport_mapping`.
 WEB_API Layout::RustFFI::FfiCaret caret_at_position(Layout::BegunRead const&, DOM::Position const&, Layout::RustFFI::FfiViewportMapping);
 

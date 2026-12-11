@@ -8808,7 +8808,7 @@ bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, 
                 || layout_node->transform_origin().z.to_px(CSSPixels { 0 }) != CSSPixels { 0 })
                 return false;
         }
-        if (!Painting::committed_row(*layout_node).has_value())
+        if (!Painting::has_committed_box(*layout_node))
             return false;
     }
 
