@@ -97,8 +97,26 @@ fn key_in_range(key: KeyCode, first: KeyCode, last: KeyCode) -> bool {
     (first as u8..=last as u8).contains(&(key as u8))
 }
 
+// https://www.w3.org/TR/uievents/#optionally-fixed-virtual-key-codes
+fn optionally_fixed_key_code(key: KeyCode) -> Option<u32> {
+    match key {
+        KeyCode::Key_Semicolon | KeyCode::Key_Colon => Some(186),
+        KeyCode::Key_Equal | KeyCode::Key_Plus => Some(187),
+        KeyCode::Key_Comma | KeyCode::Key_LessThan => Some(188),
+        KeyCode::Key_Minus | KeyCode::Key_Underscore => Some(189),
+        KeyCode::Key_Period | KeyCode::Key_GreaterThan => Some(190),
+        KeyCode::Key_Slash | KeyCode::Key_QuestionMark => Some(191),
+        KeyCode::Key_Backtick | KeyCode::Key_Tilde => Some(192),
+        KeyCode::Key_LeftBracket | KeyCode::Key_LeftBrace => Some(219),
+        KeyCode::Key_Backslash | KeyCode::Key_Pipe => Some(220),
+        KeyCode::Key_RightBracket | KeyCode::Key_RightBrace => Some(221),
+        KeyCode::Key_Apostrophe | KeyCode::Key_DoubleQuote => Some(222),
+        _ => None,
+    }
+}
+
 // https://www.w3.org/TR/uievents/#determine-keydown-keyup-keyCode
-fn determine_key_code(platform_key: KeyCode, physical_key: KeyCode, code_point: u32) -> u32 {
+fn determine_key_code(platform_key: KeyCode, physical_key: KeyCode, unmodified_key: KeyCode, code_point: u32) -> u32 {
     // If input key when pressed without modifiers would insert a numerical character (0-9), return the ASCII code of that numerical character.
     if is_ascii_digit(code_point) {
         return code_point;
@@ -106,6 +124,12 @@ fn determine_key_code(platform_key: KeyCode, physical_key: KeyCode, code_point: 
     // NB: A digit-row key reports its digit even on a layout that types something else there.
     if key_in_range(physical_key, KeyCode::Key_0, KeyCode::Key_9) {
         return u32::from(physical_key as u8);
+    }
+
+    // NB: A punctuation key reports the code of the character it types without modifiers, so Shift and the period key
+    //     report the period's code even on a layout where that combination types a colon.
+    if let Some(key_code) = optionally_fixed_key_code(unmodified_key) {
+        return key_code;
     }
 
     match platform_key {
@@ -155,19 +179,8 @@ fn determine_key_code(platform_key: KeyCode, physical_key: KeyCode, code_point: 
     }
 
     // https://www.w3.org/TR/uievents/#optionally-fixed-virtual-key-codes
-    match platform_key {
-        KeyCode::Key_Semicolon | KeyCode::Key_Colon => return 186,
-        KeyCode::Key_Equal | KeyCode::Key_Plus => return 187,
-        KeyCode::Key_Comma | KeyCode::Key_LessThan => return 188,
-        KeyCode::Key_Minus | KeyCode::Key_Underscore => return 189,
-        KeyCode::Key_Period | KeyCode::Key_GreaterThan => return 190,
-        KeyCode::Key_Slash | KeyCode::Key_QuestionMark => return 191,
-        KeyCode::Key_Backtick | KeyCode::Key_Tilde => return 192,
-        KeyCode::Key_LeftBracket | KeyCode::Key_LeftBrace => return 219,
-        KeyCode::Key_Backslash | KeyCode::Key_Pipe => return 220,
-        KeyCode::Key_RightBracket | KeyCode::Key_RightBrace => return 221,
-        KeyCode::Key_Apostrophe | KeyCode::Key_DoubleQuote => return 222,
-        _ => {}
+    if let Some(key_code) = optionally_fixed_key_code(platform_key) {
+        return key_code;
     }
 
     // Return the virtual key code from the operating system.
@@ -814,6 +827,7 @@ pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event_from_platform_e
     code_point: u32,
     repeat: bool,
     physical_key: KeyCode,
+    unmodified_key: KeyCode,
 ) {
     let is_keypress = Utf16String::from(event_name.to_utf16_fly_string()) == "keypress";
     initialize_keyboard_event_from_platform_event(
@@ -825,6 +839,7 @@ pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event_from_platform_e
         code_point,
         repeat,
         physical_key,
+        unmodified_key,
     );
 }
 
@@ -836,10 +851,11 @@ pub(crate) extern "C" fn web_dom_create_keyboard_event(
     platform_event: &PlatformKeyboardEvent,
 ) -> NonNull<c_void> {
     // SAFETY: libweb_rust passes the keys that C++ handed it as UIEvents::KeyCode values.
-    let (platform_key, physical_key) = unsafe {
+    let (platform_key, physical_key, unmodified_key) = unsafe {
         (
             core::mem::transmute::<u8, KeyCode>(platform_event.key as u8),
             core::mem::transmute::<u8, KeyCode>(platform_event.physical_key as u8),
+            core::mem::transmute::<u8, KeyCode>(platform_event.unmodified_key as u8),
         )
     };
 
@@ -851,7 +867,7 @@ pub(crate) extern "C" fn web_dom_create_keyboard_event(
         let key_code = if platform_event.has_input_method_key_code {
             platform_event.input_method_key_code
         } else {
-            determine_key_code(platform_key, physical_key, platform_event.code_point)
+            determine_key_code(platform_key, physical_key, unmodified_key, platform_event.code_point)
         };
         key_code != KeyCode::Key_Escape as u32
     };
@@ -874,6 +890,7 @@ pub(crate) extern "C" fn web_dom_create_keyboard_event(
         platform_event.code_point,
         platform_event.repeat,
         physical_key,
+        unmodified_key,
     );
 
     // NB: An input method's keydown has the keyCode 229 and is part of a composition, so a page's key handling leaves
@@ -897,6 +914,7 @@ fn initialize_keyboard_event_from_platform_event(
     code_point: u32,
     repeat: bool,
     physical_key: KeyCode,
+    unmodified_key: KeyCode,
 ) -> Ref<KeyboardEvent> {
     let key = get_event_key(platform_key, code_point, modifiers);
     let code = get_event_code(
@@ -907,7 +925,7 @@ fn initialize_keyboard_event_from_platform_event(
         },
         modifiers,
     );
-    let mut key_code = determine_key_code(platform_key, physical_key, code_point);
+    let mut key_code = determine_key_code(platform_key, physical_key, unmodified_key, code_point);
     let char_code = determine_char_code(is_keypress, code_point);
 
     // For character-producing keypress events, browsers report the character code

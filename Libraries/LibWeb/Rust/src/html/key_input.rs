@@ -253,6 +253,7 @@ struct KeyEventDescription {
     code_point: u32,
     key_code: u32,
     physical_key: u32,
+    unmodified_key: u32,
 }
 
 /// What firing a key event answers.
@@ -503,6 +504,7 @@ pub struct KeyDown {
     modifiers: u32,
     code_point: u32,
     physical_key: u32,
+    unmodified_key: u32,
     repeat: bool,
     should_insert_text: bool,
     async_scroll_performed_default_action: bool,
@@ -1365,6 +1367,7 @@ impl KeyInput<'_, '_> {
             code_point: event.code_point,
             repeat: event.repeat,
             physical_key: event.physical_key,
+            unmodified_key: event.unmodified_key,
             has_input_method_key_code: event.has_key_code,
             input_method_key_code: event.key_code,
         };
@@ -1568,6 +1571,7 @@ impl KeyInput<'_, '_> {
             code_point: input.code_point,
             key_code: key_code.unwrap_or(0),
             physical_key: input.physical_key,
+            unmodified_key: input.unmodified_key,
         }
     }
 
@@ -2566,6 +2570,7 @@ pub unsafe extern "C" fn rust_html_handle_keyup(
     modifiers: u32,
     code_point: u32,
     physical_key: u32,
+    unmodified_key: u32,
 ) -> EventResult {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
@@ -2584,6 +2589,7 @@ pub unsafe extern "C" fn rust_html_handle_keyup(
         code_point,
         key_code: 0,
         physical_key,
+        unmodified_key,
     };
     key_input.fire_keyboard_event(handler, &event)
 }

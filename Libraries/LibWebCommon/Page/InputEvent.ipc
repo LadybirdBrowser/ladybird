@@ -57,6 +57,7 @@ struct Web::KeyEvent {
     Vector<Web::TextEditingCommand> editing_commands;
     bool native_editing_binding_resolved;
     Web::UIEvents::KeyCode physical_key;
+    Web::UIEvents::KeyCode unmodified_key;
 }
 
 [ExistingCpp]

@@ -200,8 +200,12 @@ if (ENABLE_GUI_TARGETS AND NOT ANDROID)
         # The native presentation path uses platform GPU buffer handles directly instead of copying frames through CPU
         # memory.
         list(APPEND LADYBIRD_QT_COMPONENTS GuiPrivate)
-        set(QT_NO_PRIVATE_MODULE_WARNING ON)
+        set(LADYBIRD_QT_OPTIONAL_COMPONENTS)
+    else()
+        # The key mapper tells which key a key event's key types without modifiers, for the legacy keyCode of punctuation.
+        set(LADYBIRD_QT_OPTIONAL_COMPONENTS GuiPrivate)
     endif()
+    set(QT_NO_PRIVATE_MODULE_WARNING ON)
 
     if (LINUX AND "qt" IN_LIST VCPKG_MANIFEST_FEATURES)
         set(vcpkg_qt_package_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
@@ -218,13 +222,13 @@ if (ENABLE_GUI_TARGETS AND NOT ANDROID)
         endforeach()
 
         list(APPEND LADYBIRD_QT_COMPONENTS Svg)
-        find_package(Qt6 6.10 REQUIRED COMPONENTS ${LADYBIRD_QT_COMPONENTS} PATHS "${vcpkg_qt_dir}" NO_DEFAULT_PATH)
+        find_package(Qt6 6.10 REQUIRED COMPONENTS ${LADYBIRD_QT_COMPONENTS} OPTIONAL_COMPONENTS ${LADYBIRD_QT_OPTIONAL_COMPONENTS} PATHS "${vcpkg_qt_dir}" NO_DEFAULT_PATH)
 
         get_target_property(qt_core_type Qt6::Core TYPE)
         if (NOT qt_core_type STREQUAL "SHARED_LIBRARY" OR NOT Qt6_DIR STREQUAL vcpkg_qt_dir)
             message(FATAL_ERROR "The qt feature requires shared Qt from vcpkg.")
         endif()
     else()
-        find_package(Qt6 6.10 REQUIRED COMPONENTS ${LADYBIRD_QT_COMPONENTS})
+        find_package(Qt6 6.10 REQUIRED COMPONENTS ${LADYBIRD_QT_COMPONENTS} OPTIONAL_COMPONENTS ${LADYBIRD_QT_OPTIONAL_COMPONENTS})
     endif()
 endif()

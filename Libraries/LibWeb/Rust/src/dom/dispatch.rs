@@ -278,6 +278,7 @@ pub struct PlatformKeyboardEvent {
     pub code_point: u32,
     pub repeat: bool,
     pub physical_key: u32,
+    pub unmodified_key: u32,
     /// Whether the event gets `input_method_key_code` as its keyCode, which an input method's keydown has.
     pub has_input_method_key_code: bool,
     pub input_method_key_code: u32,

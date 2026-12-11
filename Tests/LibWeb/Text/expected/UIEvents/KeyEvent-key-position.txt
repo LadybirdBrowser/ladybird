@@ -14,3 +14,9 @@ keydown key=z code=KeyY keyCode=90 ctrl=true
 keyup key=z code=KeyY keyCode=90 ctrl=true
 keydown key=а code=KeyF keyCode=70 ctrl=true
 keyup key=а code=KeyF keyCode=70 ctrl=true
+keydown key=: code=Period keyCode=190 ctrl=false
+keyup key=: code=Period keyCode=190 ctrl=false
+keydown key=; code=Comma keyCode=188 ctrl=false
+keyup key=; code=Comma keyCode=188 ctrl=false
+keydown key=@ code=Quote keyCode=222 ctrl=false
+keyup key=@ code=Quote keyCode=222 ctrl=false
