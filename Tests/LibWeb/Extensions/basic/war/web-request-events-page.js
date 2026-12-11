@@ -9,6 +9,7 @@
     lines.push(`calls per 10 minutes: ${browser.webRequest.MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES}`);
 
     const events = {};
+    const requestIds = {};
     const lastEventOf = {};
     const finished = Object.fromEntries(
         Object.keys(urls).map(name => [name, new Promise(resolve => (lastEventOf[name] = resolve))])
@@ -36,6 +37,7 @@
                 const name = nameOf(details.url);
                 if (name === undefined) return;
                 (events[name] ??= []).push(`${event} ${describe[event](details)}`);
+                (requestIds[name] ??= new Set()).add(details.requestId);
                 if (event === "onCompleted" || event === "onErrorOccurred" || event === "onBeforeRedirect")
                     lastEventOf[name]();
                 // NB: A blocking listener of onAuthRequired cannot answer, so this leaves the response alone.
@@ -61,7 +63,11 @@
         if (name === "redirect") await finished.target;
         lines.push(`${name}: ${result}`);
         for (const line of events[name]) lines.push(`    ${line}`);
-        if (name === "redirect") for (const line of events.target) lines.push(`    target: ${line}`);
+        if (name === "redirect") {
+            for (const line of events.target) lines.push(`    target: ${line}`);
+            const ids = new Set([...requestIds.redirect, ...requestIds.target]);
+            lines.push(`    one requestId for both: ${ids.size === 1}`);
+        }
     }
     parent.postMessage(lines, "*");
 })();
