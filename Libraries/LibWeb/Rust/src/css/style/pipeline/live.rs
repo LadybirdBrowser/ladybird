@@ -1308,8 +1308,10 @@ impl Live {
                 }
             }
         }
+        // An element's own declarations change the cascade. Selectors that read the attribute
+        // itself get their own invalidation hints, which may still ask us to rematch.
         for &node in &transaction.declarations {
-            self.hints.add(node, RESTYLE_SELF);
+            self.hints.mark(node, RESTYLE_SELF | RECOMPUTE_SELF);
         }
         for &(node, input) in &transaction.style_inputs {
             // No selector reads a font: an element whose font environment moved, and nothing else

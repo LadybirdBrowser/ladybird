@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    rect[x="20"] { x: 30px; }
+    rect[style] { y: 40px; }
+    g:has(rect[x="20"]) > circle { r: 5px; }
+</style>
+<svg>
+    <g>
+        <rect x="10" y="2" width="10" height="10" />
+        <circle r="1" />
+    </g>
+</svg>
+<script>
+    test(() => {
+        const rect = document.querySelector("rect");
+        const circle = document.querySelector("circle");
+        function read() {
+            const style = getComputedStyle(rect);
+            println([style.x, style.y, style.width, getComputedStyle(circle).r].join(" "));
+        }
+        read();
+        rect.setAttribute("x", "20");
+        rect.style.width = "15px";
+        read();
+        rect.setAttribute("x", "25");
+        rect.style.width = "20px";
+        read();
+        rect.removeAttribute("x");
+        rect.removeAttribute("style");
+        read();
+    });
+</script>

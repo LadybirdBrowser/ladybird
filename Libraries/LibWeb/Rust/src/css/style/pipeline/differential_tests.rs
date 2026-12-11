@@ -1516,6 +1516,43 @@ fn an_input_no_rule_tests_restyles_nothing_and_one_a_rule_tests_restyles() {
 }
 
 #[test]
+fn declaration_changes_reuse_matches_and_still_follow_selector_changes() {
+    use super::super::bridge::FfiElementDeclarationDelta;
+    let (mut engine, nodes) = linear_document();
+    let node = nodes[1];
+    let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+    add_rules(&mut engine, sheet, "div { width: 3px; } .dim { opacity: 0.1; }");
+    let set_opacity = |engine: &mut StyleEngine, value, old_block| {
+        let rules = super::test_support::parse_rules(&format!("div {{ opacity: {value}; }}"));
+        let declarations = rules[0].declarations.properties().iter();
+        engine.set_element_declared_properties(
+            node,
+            ElementDeclarationKind::SvgPresentationAttribute,
+            super::super::specified_value::element_declared_properties(declarations),
+        );
+        engine.record_element_declaration_deltas(&[FfiElementDeclarationDelta {
+            node: node.raw(),
+            old_block,
+            new_block: 1,
+        }]);
+    };
+    set_opacity(&mut engine, 0.5, 0);
+    start_live(&mut engine, nodes[0]);
+    let matched = |engine: &StyleEngine| engine.retained.live_counters.get(StyleCounter::MatchedElements as u32);
+    let before = matched(&engine);
+    set_opacity(&mut engine, 0.7, 1);
+    run_style_update(&mut engine, nodes[0]);
+    assert_eq!(styled_by_a_targeted_pass(&mut engine, nodes[0]), vec![node]);
+    assert_eq!(matched(&engine), before);
+    assert_live_matches_cold(&mut engine, nodes[0]);
+
+    set_opacity(&mut engine, 0.8, 1);
+    add_class(&mut engine, node, "dim");
+    run_style_update(&mut engine, nodes[0]);
+    assert_live_matches_cold(&mut engine, nodes[0]);
+}
+
+#[test]
 fn only_a_transaction_that_hints_an_element_runs_a_pass() {
     let (mut engine, nodes) = linear_document();
     let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
