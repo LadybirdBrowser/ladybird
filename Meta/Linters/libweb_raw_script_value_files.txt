@@ -48,9 +48,7 @@ Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs # the promise infrastructur
 
 # To convert: needs a design decision.
 Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs # the world of the prototype of a definition
-Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_bindings.rs # generated dictionaries that keep ArrayBuffers
 Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_key.rs # a cache for each wrapper that WorldEntries would make weak
-Libraries/LibWeb/Bindings/Rust/src/crypto/subtle_crypto.rs # a generated union that keeps an ArrayBuffer
 Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs # constructors and when-defined promises of worlds
 Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs # byte stream buffers across worlds
 Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream_byob_request.rs # byte stream views across worlds
