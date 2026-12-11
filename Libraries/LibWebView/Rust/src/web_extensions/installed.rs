@@ -46,6 +46,9 @@ pub struct InstalledExtension {
     /// Whether the user removed the extension while it was loaded. Its package and its data are deleted at the next
     /// start, before any extension loads.
     pub removed: bool,
+    /// Whether the extension has not loaded since it was installed, so that it is told it was installed when it first
+    /// loads, even if that is at the next start.
+    pub first_load_pending: bool,
 }
 
 impl InstalledExtension {
@@ -59,6 +62,7 @@ impl InstalledExtension {
             "installTime": self.install_time,
             "updateTime": self.update_time,
             "removed": self.removed,
+            "firstLoadPending": self.first_load_pending,
         })
     }
 
@@ -102,6 +106,7 @@ impl InstalledExtension {
             install_time: field(object, &id, "installTime", Value::as_u64, 0)?,
             update_time: field(object, &id, "updateTime", Value::as_u64, 0)?,
             removed: field(object, &id, "removed", Value::as_bool, false)?,
+            first_load_pending: field(object, &id, "firstLoadPending", Value::as_bool, false)?,
             id,
             uuid,
         })
@@ -481,6 +486,7 @@ impl InstalledExtensions {
                         install_time: now,
                         update_time: now,
                         removed: false,
+                        first_load_pending: true,
                     });
                     entries.last_mut().expect("an entry was just added")
                 }
@@ -526,6 +532,16 @@ impl InstalledExtensions {
                 .find(|entry| entry.id == id && !entry.removed)
                 .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
             entry.enabled = enabled;
+            Ok(())
+        })
+    }
+
+    /// Notes that the installed extension loaded for the first time since it was installed.
+    pub fn did_first_load(&mut self, id: &str) -> Result<(), String> {
+        self.update(|entries| {
+            if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
+                entry.first_load_pending = false;
+            }
             Ok(())
         })
     }
@@ -626,6 +642,7 @@ pub(crate) mod tests {
             install_time: 1,
             update_time: 1,
             removed: false,
+            first_load_pending: false,
         };
         let prompt = install_prompt("t@example.com", "T", &manifest, Some(&installed)).unwrap();
         assert_eq!(prompt.hosts, ["https://c.example/*"]);
