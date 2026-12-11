@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A worker that is terminated while it waits for the file of an extension goes away without the file.
+    asyncTest(async done => {
+        const before = internals.workerAgentCount();
+        const source = `
+            fetch("ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/exposed.txt");
+            postMessage("reading");
+            while (true) {}`;
+        const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+        println(await new Promise(resolve => (worker.onmessage = event => resolve(event.data))));
+        worker.terminate();
+        while (internals.workerAgentCount() > before) await new Promise(resolve => setTimeout(resolve, 10));
+        println("terminated");
+        done();
+    });
+</script>
