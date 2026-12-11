@@ -12,6 +12,7 @@ mod color_space;
 mod coverage;
 pub mod device;
 mod draw;
+mod filter;
 mod flatten;
 mod frame;
 mod gain_map;
@@ -29,12 +30,15 @@ mod shadow_cache;
 mod source_color;
 
 pub use atlas::{Atlas, AtlasFormat, AtlasLocation, AtlasRegion, PageUsage};
+pub use blur::MAX_FILTER_SIGMA;
 pub use clip::{Clip, ClipElement, ClipMode, ClipShape};
 pub use coverage::{Coverage, CoverageOp, CoverageQuad};
 pub use draw::{
-    AlphaType, BlendMode, Color, CornerRadii, CornerRadius, Draw, Filter, IntRect, MaskPlacement, Paint, Pattern, Rect,
-    RoundedRect, RoundedRectRing, Shadow, ShadowClip, ShadowShape, SourceConstraint, TargetPart, Tiling, Transform,
+    AlphaType, BackdropFilter, BackdropTexture, BlendMode, Color, CornerRadii, CornerRadius, Draw, Filter,
+    FilteredTexture, IntRect, MaskKind, MaskPlacement, Paint, Pattern, Rect, RoundedRect, RoundedRectRing, Shadow,
+    ShadowClip, ShadowShape, SourceConstraint, TargetPart, Tiling, Transform,
 };
+pub use filter::{ColorChannel, CropEdge, CssColorFunction, FilterGraph, FilterInput, FilterNode, css_color_matrix};
 pub use frame::FrameCounters;
 pub use gain_map::ImageGainMap;
 pub use gpu::checked_allocation;

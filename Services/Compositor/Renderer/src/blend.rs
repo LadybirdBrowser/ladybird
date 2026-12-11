@@ -194,6 +194,9 @@ impl Output {
 pub(crate) enum Program {
     Fill,
     Texture,
+    /// `Instance`s of texture draws of the results of filter graphs, which can apply a chain of color operations, see
+    /// COLORS in primitives.wgsl.
+    FilteredTexture,
     Quads,
     Image,
     ConvertedImage,
@@ -210,8 +213,8 @@ impl Program {
         match (self, output.reads()) {
             (Self::Fill, false) => "fill_fragment",
             (Self::Fill, true) => "fill_destination_fragment",
-            (Self::Texture, false) => "texture_fragment",
-            (Self::Texture, true) => "texture_destination_fragment",
+            (Self::Texture | Self::FilteredTexture, false) => "texture_fragment",
+            (Self::Texture | Self::FilteredTexture, true) => "texture_destination_fragment",
             (Self::Quads | Self::Image, false) => "fragment_main",
             (Self::Quads | Self::Image, true) => "destination_fragment",
             (Self::ConvertedImage, false) => "converted_fragment",
@@ -232,12 +235,12 @@ impl Program {
         match (self, output.reads()) {
             (Self::PatternFill, _) => Module::PatternFills,
             (Self::PatternQuads, _) => Module::PatternQuads,
-            (Self::Fill | Self::Texture, true) => Module::PrimitivesDestination,
+            (Self::Fill | Self::Texture | Self::FilteredTexture, true) => Module::PrimitivesDestination,
             (Self::Quads, true) => Module::QuadsDestination,
             (Self::Image, true) => Module::ImagesDestination,
             (Self::ConvertedImage, true) => Module::ConvertedImagesDestination,
             (Self::GainImage, true) => Module::GainImagesDestination,
-            (Self::Fill | Self::Texture, false) => Module::Primitives,
+            (Self::Fill | Self::Texture | Self::FilteredTexture, false) => Module::Primitives,
             (Self::Quads, false) => Module::Quads,
             (Self::Image, false) => Module::Images,
             (Self::ConvertedImage, false) => Module::ConvertedImages,

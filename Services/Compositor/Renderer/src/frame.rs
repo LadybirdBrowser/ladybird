@@ -37,6 +37,8 @@ const _: () = {
 pub struct FrameCounters {
     pub submissions: u64,
     pub render_passes: u64,
+    pub filter_memory_waits: u64,
+    pub filters_over_memory_limit: u64,
     pub origin_flushes: u64,
     pub shadow_pressure_retries: u64,
     pub shadow_growth_retries: u64,
