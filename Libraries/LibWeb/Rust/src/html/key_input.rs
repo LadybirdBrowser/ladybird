@@ -22,8 +22,8 @@ use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{
-    PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event, create_keyboard_event,
-    create_text_input_event, fire_user_input_event,
+    DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
+    create_keyboard_event, create_text_input_event, fire_user_input_event,
 };
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
@@ -900,6 +900,14 @@ impl KeyInput<'_, '_> {
         self.state = key_input_state(self.main_thread, self.handler);
     }
 
+    /// Refreshes the state after an event was dispatched, unless the event did not go through its path: then neither
+    /// a listener nor an activation behavior ran, and the state is as it was.
+    fn refresh_state_after(&mut self, outcome: DispatchOutcome) {
+        if outcome.went_through_path {
+            self.refresh_state();
+        }
+    }
+
     // https://html.spec.whatwg.org/multipage/interaction.html#activation-behavior
     // When the user triggers an element with a defined activation behavior in a manner other than clicking it,
     // the default action of the interaction event must be to fire a click event at the element.
@@ -1294,9 +1302,9 @@ impl KeyInput<'_, '_> {
         };
         // NB: The event, and the target, stay on the stack while listeners run, which keeps them alive.
         let key_event = create_keyboard_event(self.main_thread, target, &platform_event);
-        let not_canceled = fire_user_input_event(self.main_thread, key_event, target);
-        self.refresh_state();
-        not_canceled
+        let outcome = fire_user_input_event(self.main_thread, key_event, target);
+        self.refresh_state_after(outcome);
+        outcome.not_canceled
     }
 
     // https://w3c.github.io/uievents/#event-type-textInput
@@ -1305,9 +1313,9 @@ impl KeyInput<'_, '_> {
         let data = data.to_utf16_string();
         // NB: The event, the data and the target stay on the stack while listeners run, which keeps them alive.
         let text_input_event = create_text_input_event(self.main_thread, target, &data);
-        let not_canceled = fire_user_input_event(self.main_thread, text_input_event, target);
-        self.refresh_state();
-        not_canceled
+        let outcome = fire_user_input_event(self.main_thread, text_input_event, target);
+        self.refresh_state_after(outcome);
+        outcome.not_canceled
     }
 
     /// Fires the beforeinput event at `target`, and answers the raw word of the interned name of its input type, which
@@ -1323,9 +1331,9 @@ impl KeyInput<'_, '_> {
         };
         // NB: The event, the data and the target stay on the stack while listeners run, which keeps them alive.
         let beforeinput_event = create_beforeinput_event(self.main_thread, target, &mut platform_event);
-        let not_canceled = fire_user_input_event(self.main_thread, beforeinput_event, target);
-        self.refresh_state();
-        not_canceled.then_some(platform_event.input_type_name)
+        let outcome = fire_user_input_event(self.main_thread, beforeinput_event, target);
+        self.refresh_state_after(outcome);
+        outcome.not_canceled.then_some(platform_event.input_type_name)
     }
 
     fn fire_beforeinput_event(

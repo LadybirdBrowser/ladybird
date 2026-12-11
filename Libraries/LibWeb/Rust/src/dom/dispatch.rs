@@ -282,11 +282,15 @@ pub(crate) fn create_beforeinput_event(
     unsafe { (hooks(main_thread).create_beforeinput_event)(target, event) }
 }
 
-/// Fires the trusted event `event` of user input, which is no MouseEvent, at `target`, and answers false if its
-/// canceled flag is set, and true otherwise.
+/// Fires the trusted event `event` of user input, which is no MouseEvent, at `target`, and answers whether its canceled
+/// flag is unset and whether it went through its path.
 ///
 /// Can run script, allocate and change the tree.
-pub(crate) fn fire_user_input_event(main_thread: &mut MainThread<'_>, event: EventRef, target: NodeRef) -> bool {
+pub(crate) fn fire_user_input_event(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    target: NodeRef,
+) -> DispatchOutcome {
     let target = EventTargetRef::from(target);
     let mut legacy_output_did_listeners_throw = false;
     dispatch_event(
@@ -858,7 +862,7 @@ fn target_is_disabled_form_control(main_thread: &mut MainThread<'_>, target: Eve
 /// Dispatches `event` to `target`, with `target_override`, which is `target` unless the legacy target override flag is
 /// given. `types` are the event's type and legacy type, and their bits in the listener type
 /// summaries of the targets' cores, and `flags` are DISPATCH_* flags. Returns the event's target as its listeners last
-/// saw it, before dispatch may clear it.
+/// saw it, before dispatch may clear it, and whether the event went through its path.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch(
@@ -869,7 +873,7 @@ pub(crate) fn dispatch(
     types: EventTypes,
     flags: u8,
     legacy_output_did_listeners_throw: &mut bool,
-) -> EventTargetRef {
+) -> Dispatched {
     // 1. Set event's dispatch flag.
     event.core().set_dispatch(true);
 
@@ -1271,8 +1275,28 @@ pub(crate) fn dispatch(
     }
 
     // 13. Return false if event's canceled flag is set; otherwise true.
-    // NB: C++ reads the canceled flag.
-    last_target
+    // NB: The caller reads the canceled flag.
+    Dispatched {
+        last_target,
+        went_through_path: should_dispatch,
+    }
+}
+
+/// What dispatching an event did, besides what it left on the event.
+pub(crate) struct Dispatched {
+    /// The event's target as its listeners last saw it, before dispatch may clear it.
+    last_target: EventTargetRef,
+    /// Whether the event went through its path, where its listeners and activation behavior can run. An event that
+    /// did not ran no script, and changed nothing but itself.
+    went_through_path: bool,
+}
+
+/// What dispatching a trusted event answers: whether its canceled flag is unset, and whether it went through its path,
+/// see [`Dispatched`].
+#[derive(Clone, Copy)]
+pub(crate) struct DispatchOutcome {
+    pub not_canceled: bool,
+    pub went_through_path: bool,
 }
 
 /// Whether a target on the path `event` takes from `target` may have a listener for the event, see
@@ -1610,7 +1634,7 @@ pub(crate) fn dispatch_event(
     target_override: EventTargetRef,
     kind: impl FnOnce() -> EventKind,
     legacy_output_did_listeners_throw: &mut bool,
-) -> bool {
+) -> DispatchOutcome {
     let event_type = event.type_raw();
     let is_trusted = event.is_trusted();
 
@@ -1675,7 +1699,10 @@ pub(crate) fn dispatch_event(
         }
     }
 
-    let last_target = dispatch(
+    let Dispatched {
+        last_target,
+        went_through_path,
+    } = dispatch(
         main_thread,
         event,
         target,
@@ -1715,7 +1742,10 @@ pub(crate) fn dispatch_event(
     }
 
     // 13. Return false if event's canceled flag is set; otherwise true.
-    !event.core().canceled()
+    DispatchOutcome {
+        not_canceled: !event.core().canceled(),
+        went_through_path,
+    }
 }
 
 /// Dispatches `event`, whose isTrusted attribute is false, to `target`, as dispatching does without the legacy target
@@ -1799,6 +1829,7 @@ pub unsafe extern "C" fn rust_dom_dispatch(
         || kind,
         legacy_output_did_listeners_throw,
     )
+    .not_canceled
 }
 
 /// Where a target goes in the composed path of an event: before or after the targets it already has.
