@@ -979,6 +979,26 @@ u64 FileDownloader::start_download(IsPrivate is_private, URL::URL const& url, Le
     return download_id;
 }
 
+u64 FileDownloader::add_failed_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, String error)
+{
+    auto download_id = m_next_download_id++;
+
+    m_downloads.append(Download {
+        .id = download_id,
+        .is_private = is_private,
+        .url = url,
+        .destination = move(destination),
+        .total_size = {},
+        .error = {},
+        .bytes_per_second = {},
+        .created_time = UnixDateTime::now(),
+    });
+    notify_download_added(m_downloads.last());
+    fail_download(download_id, move(error));
+
+    return download_id;
+}
+
 bool FileDownloader::has_active_downloads() const
 {
     for (auto const& download : m_downloads) {

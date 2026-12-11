@@ -197,7 +197,11 @@ static bool is_download_in_progress(FileDownloader const& file_downloader, u64 d
     return download.has_value() && download->status == FileDownloader::DownloadStatus::InProgress;
 }
 
-using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDownload, NonnullRefPtr<ServiceWorkerNavigationBody>>;
+struct DownloadFailure {
+    String error;
+};
+
+using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDownload, NonnullRefPtr<ServiceWorkerNavigationBody>, DownloadFailure>;
 
 // https://html.spec.whatwg.org/multipage/links.html#handle-as-a-download
 // Returns whether a download adopted the response body that RequestServer holds.
@@ -230,6 +234,11 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
     }
     auto may_replace_destination = chosen_destination.has_value() ? chosen_destination->may_replace_destination : FileDownloader::MayReplaceDestination::No;
     auto& file_downloader = Application::the().file_downloader();
+    if (auto const* failure = body.get_pointer<DownloadFailure>()) {
+        file_downloader.add_failed_download(is_private, response_url, destination.release_value(), failure->error);
+        report_download_finished(0, nullptr, failure->error);
+        return false;
+    }
     if (auto const* bytes = body.get_pointer<ReadonlyBytes>()) {
         auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), bytes->size(), may_replace_destination);
         if (!is_download_in_progress(file_downloader, download_id)) {
@@ -4482,12 +4491,17 @@ void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::Serial
                 if (!session)
                     return;
                 auto fetch_controller = session->pending_download_fetches.take(pending_download_id);
-                if (!fetch_controller.has_value() || response->is_network_error())
+                if (!fetch_controller.has_value())
                     return;
 
                 // 1. Handle as a download response with subject's node navigable and null.
-                auto internal_response = response->unsafe_response();
                 auto is_private = session->is_private();
+                if (response->is_network_error()) {
+                    auto error = response->network_error_message().value_or("Network error"_string);
+                    handle_as_a_download(is_private, request->url(), *HTTP::HeaderList::create(), DownloadFailure { move(error) }, proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, [](u64, Requests::RequestTimingInfo const*, Optional<StringView>) { });
+                    return;
+                }
+                auto internal_response = response->unsafe_response();
                 auto response_url = internal_response->url().value_or(request->url());
                 auto header_list = internal_response->header_list();
                 auto* bidi = WebDriverBiDi::the();
@@ -4542,7 +4556,7 @@ void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::Serial
                 Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [is_private, response_url, header_list, proposed_filename, chosen_destination, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
                     auto const* bytes = result.get_pointer<ByteBuffer>();
                     if (!bytes) {
-                        report_download_finished(0, nullptr, "Response body could not be read"sv);
+                        handle_as_a_download(is_private, response_url, *header_list, DownloadFailure { "Response body could not be read"_string }, proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
                         return;
                     }
                     handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));

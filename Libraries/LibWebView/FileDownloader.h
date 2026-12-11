@@ -99,6 +99,8 @@ public:
     };
     u64 adopt_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, ResponseFinished = {}, MayReplaceDestination = MayReplaceDestination::No);
     u64 start_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No);
+    // Lists a download that failed before any of it was received.
+    u64 add_failed_download(IsPrivate, URL::URL const&, LexicalPath, String error);
     bool has_active_downloads() const;
     bool has_unresumable_downloads() const;
     void set_cancel_callback(u64 id, Function<void()>);

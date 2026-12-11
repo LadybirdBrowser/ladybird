@@ -843,7 +843,7 @@ void expect_ui_process_enforces_the_source_documents_embedder_policy(Core::Anony
     {
         FinishedDownloadRecorder recorder;
         stub.did_request_hyperlink_download(page.id(), claimed_settings(document_id, page_origin), server.url(true), "unembeddable.bin"sv, Web::ReferrerPolicy::ReferrerPolicy::EmptyString);
-        expect_nothing_downloads("a link to a cross-origin response that does not allow embedding"sv, recorder);
+        EXPECT_EQ(finished_download("a link to a cross-origin response that does not allow embedding"sv, recorder).status, WebView::FileDownloader::DownloadStatus::Failed);
     }
 
     // The policy allows a same-origin response.
