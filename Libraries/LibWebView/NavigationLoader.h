@@ -32,6 +32,7 @@
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationParams.h>
 #include <LibWebView/OngoingNavigation.h>
+#include <LibWebView/PageCoverHold.h>
 #include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/WebContentPage.h>
@@ -194,6 +195,7 @@ private:
     RefPtr<CanonicalDocumentState> m_document_state;
     RefPtr<CanonicalDocument> m_populated_document;
     RefPtr<WebContentPage> m_page_to_populate;
+    RefPtr<PageCoverHold> m_page_cover_hold;
 };
 
 // Reports a violation of a navigation response's policy in the process hosting the navigable's active document.

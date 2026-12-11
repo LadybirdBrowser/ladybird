@@ -202,6 +202,11 @@ void PageHost::tell_hub_which_view_to_show()
     if (view_to_show && view_to_show->is_page_covered_by_overlay())
         view_to_show = nullptr;
 #endif
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    // A covered page is not shown at all, as the Compositor could show it a frame before the cover.
+    if (view_to_show && view_to_show->page_cover_color().has_value())
+        view_to_show = nullptr;
+#endif
     if (view_to_show == m_view_shown_in_hub)
         return;
     m_view_shown_in_hub = view_to_show;

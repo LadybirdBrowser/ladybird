@@ -7,7 +7,9 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/Optional.h>
 #include <AK/kmalloc.h>
+#include <LibURL/URL.h>
 
 #include <QIcon>
 #include <QObject>
@@ -21,12 +23,14 @@ class QMessageBox;
 namespace Ladybird {
 
 class JavaScriptDialog;
+class PageCover;
 class PastePopover;
 class WebContentView;
 
-// The dialogs that a page opens over itself, in whichever window shows it: those of alert(), confirm(), prompt() and
-// beforeunload, the pickers of colors, dates and files, and the questions whether the page may paste and whether it may
-// open another application. As the page may ask the user about it, closing the page goes through here too.
+// The dialogs that a page opens over itself, in whichever window shows it: those of alert(), confirm(), prompt(),
+// beforeunload and HTTP authentication, the pickers of colors, dates and files, and the questions whether the page may
+// paste and whether it may open another application. As the page may ask the user about it, closing the page goes
+// through here too.
 class PageDialogs final : public QObject {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -61,11 +65,23 @@ private:
     void connect_questions();
     void connect_pickers();
     void will_open_javascript_dialog();
+    void show_the_waiting_authentication_request();
+    void update_page_cover();
 
     WebContentView& m_view;
 
+    PageCover* m_page_cover { nullptr };
+    bool m_navigation_covers_page { false };
     JavaScriptDialog* m_javascript_dialog { nullptr };
     Function<void(bool)> m_before_unload_completion;
+
+    struct AuthenticationRequest {
+        u64 id { 0 };
+        URL::URL url;
+        bool navigates_top_level_traversable { false };
+    };
+    Optional<AuthenticationRequest> m_waiting_authentication_request;
+    Optional<u64> m_shown_authentication_request;
     QPointer<QColorDialog> m_color_picker_dialog;
     QPointer<QDialog> m_date_picker_dialog;
     QPointer<QFileDialog> m_file_picker_dialog;

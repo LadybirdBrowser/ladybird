@@ -188,6 +188,8 @@ public:
     void accept_redirect_as_final();
     void abandon_redirect();
     void cancel();
+    // Another fetch of the loader goes on for the requester, so this fetch no longer closes it.
+    void hand_over_requester() { m_network_loader = nullptr; }
 
 private:
     class EventSink;

@@ -1738,6 +1738,7 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
     // NB: Another operation's job for the document this replaced cannot run: destroying the document drops its tasks.
     //     This operation's job has ended already.
     if (&navigable.active_document() != replaced_document) {
+        navigable.active_document().set_page_cover_hold(nullptr);
         if (navigable.is_top_level_traversable())
             operation.has_unactivated_load = false;
         end_history_jobs(navigable);

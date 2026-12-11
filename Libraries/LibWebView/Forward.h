@@ -64,6 +64,7 @@ class NavigationLoader;
 class NavigationParamsCreation;
 class NetworkLoader;
 class OutOfProcessWebView;
+class PageCoverHold;
 class NotificationBackend;
 class NotificationManager;
 class PageHost;

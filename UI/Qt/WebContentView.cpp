@@ -2334,6 +2334,15 @@ void WebContentView::set_page_dim(qreal dim)
 #endif
 }
 
+void WebContentView::set_page_cover_color(Optional<QColor> cover_color)
+{
+    m_page_cover_color = cover_color;
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    if (is_shown_by_page_host())
+        m_page_host->update_page_dim();
+#endif
+}
+
 #ifndef LADYBIRD_HAS_WAYLAND_GPU_QUERY
 bool WebContentView::show_image_over_page(QImage const&, QPoint)
 {

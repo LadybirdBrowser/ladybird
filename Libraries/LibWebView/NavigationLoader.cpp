@@ -268,6 +268,7 @@ void NavigationLoader::did_create_navigation_params(NavigationPopulationResult r
     auto& navigable = *m_navigable;
 
     m_request.history_entry = creation->take_history_entry();
+    m_page_cover_hold = creation->take_page_cover_hold();
     did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(navigable));
 
     if (!acquire_response_body_fetched_through(creation->response_body_client(), creation->response_body_request(), creation->same_site_context())) {
@@ -569,6 +570,7 @@ void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent co
         m_populated_document = placed_or_error.value().document;
         if (!m_document_content->has<Web::HTML::NavigationResponseLoadsADocument>())
             m_populated_document->set_is_the_browsers_own();
+        m_populated_document->set_page_cover_hold(move(m_page_cover_hold));
     }
 
     // Obtaining the page can replace the tab's process, whose change callbacks can cancel the population.
@@ -641,6 +643,7 @@ void NavigationLoader::complete_population(RefPtr<WebContentPage> page)
 void NavigationLoader::cancel()
 {
     m_navigation_params_creation = nullptr;
+    m_page_cover_hold = nullptr;
     if (!m_population_completion_steps)
         return;
     m_population_completion_steps = nullptr;
@@ -649,7 +652,11 @@ void NavigationLoader::cancel()
 
 void NavigationLoader::abandon_populated_document()
 {
-    if (auto document = move(m_populated_document); document && m_navigable)
+    auto document = move(m_populated_document);
+    if (!document)
+        return;
+    document->set_page_cover_hold(nullptr);
+    if (m_navigable)
         m_navigable->abandon_populated_document(*m_document_state, *document);
 }
 

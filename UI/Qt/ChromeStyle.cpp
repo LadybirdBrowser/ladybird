@@ -772,6 +772,10 @@ QWidget#LadybirdJavaScriptDialogOverlay {{
     background: rgba(0, 0, 0, 56);
 }}
 
+QWidget#LadybirdJavaScriptDialogOverlay[dimsPage="false"] {{
+    background: transparent;
+}}
+
 QFrame#LadybirdJavaScriptDialogPanel {{
     color: {0};
     background: {1};

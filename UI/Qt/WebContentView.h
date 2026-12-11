@@ -34,6 +34,7 @@
 #include <UI/Qt/ScreenshotSelectionOverlay.h>
 
 #include <LibWebCommon/Page/QueuedInputEvent.h>
+#include <QColor>
 #include <QCursor>
 #include <QImage>
 #include <QPixmap>
@@ -155,6 +156,9 @@ public:
     // over it.
     void set_page_dim(qreal);
     qreal page_dim() const { return m_page_dim; }
+    // The color that covers the page there, in place of a dim.
+    void set_page_cover_color(Optional<QColor>);
+    Optional<QColor> const& page_cover_color() const { return m_page_cover_color; }
     // A card that floats over the page, such as the find bar. Qt paints it above the page, so whatever presents the
     // page above Qt's painting steps aside while it shows.
     enum class FloatingSurfaceStay : u8 {
@@ -416,6 +420,7 @@ private:
     void did_change_whether_page_host_shows_view();
     PageHost* m_page_host { nullptr };
     qreal m_page_dim { 0 };
+    Optional<QColor> m_page_cover_color;
     OwnPtr<PageHost> m_page_host_of_its_own;
 
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
