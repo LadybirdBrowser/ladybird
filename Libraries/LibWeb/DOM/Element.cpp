@@ -1124,7 +1124,7 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
             RustFFI::rust_html_table_publish_spans(this);
             Layout::ForcedReadScope read { document() };
             if (auto* layout_node = unsafe_layout_node(read))
-                layout_node->synchronize_table_span_data();
+                Layout::RustFFI::render_state_restamp_table_spans(layout_node->document_host(), Layout::Node::slot_id(layout_node));
             // NB: The spans decide which cells of the table's grid are missing, which its boxes fill.
             auto effective_span = [&](Optional<Utf16String> const& attribute_value) {
                 if (local_name == HTML::AttributeNames::colspan)

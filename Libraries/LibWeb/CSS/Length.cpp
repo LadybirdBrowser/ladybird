@@ -63,7 +63,7 @@ static bool query_container_is_eligible_for_axis(DOM::Element const& container, 
     if (display.is_inline_outside() && display.is_flow_inside()) {
         Layout::ForcedReadScope read { container.document() };
         auto const* node = container.unsafe_layout_node(read);
-        if (!node || !node->is_atomic_inline())
+        if (!node || !Layout::RustFFI::layout_row_is_atomic_inline(node->document_host(), Layout::Node::slot_id(node)))
             return false;
     }
 

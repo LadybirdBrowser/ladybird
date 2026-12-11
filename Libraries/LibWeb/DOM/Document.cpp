@@ -2014,11 +2014,11 @@ void Document::tear_down_layout_tree()
         Layout::RustFFI::render_state_pay_flown_round(m_layout_node_arena->host(), read);
     auto* layout_root = layout_root_if_live(read);
     if (layout_root)
-        layout_root->prepare_subtree_for_detach_from_layout_tree();
+        Layout::RustFFI::render_state_prepare_subtree_for_detach(layout_root->document_host(), Layout::Node::slot_id(layout_root));
     m_hit_test_items_on_screen = {};
     m_chrome_widget_registry->clear();
     if (layout_root)
-        layout_node_arena().free_subtree(read, Layout::Node::slot_id(layout_root));
+        Layout::RustFFI::render_state_drop_subtree(layout_node_arena().host(), read, Layout::Node::slot_id(layout_root));
     m_paint_state = nullptr;
     set_needs_full_layout_tree_update();
 }
@@ -8850,7 +8850,7 @@ bool CompositorAnimationUpdatePass::paint_is_offscreen(void* context, Animations
 
     auto visible_bounds = viewport_bounds;
     for (auto const* ancestor = layout_node; ancestor; ancestor = ancestor->parent()) {
-        bool can_move_or_expand_paint = ancestor->has_css_transform() || ancestor->perspective().has_value()
+        bool can_move_or_expand_paint = Layout::RustFFI::layout_row_has_css_transform(ancestor->document_host(), Layout::Node::slot_id(ancestor)) || ancestor->perspective().has_value()
             || ancestor->is_sticky_position() || ancestor->filter().has_filters()
             || query->ancestor_animation_moves_paint(query->context, Layout::Node::slot_id(ancestor), const_cast<Element*>(as_if<Element>(ancestor->dom_node())));
         if (can_move_or_expand_paint) {
@@ -8908,7 +8908,7 @@ bool CompositorAnimationUpdatePass::transform_affects_intersection_observation(v
         if (!layout_node)
             return true;
         for (auto const* ancestor = layout_node->parent(); ancestor; ancestor = ancestor->parent()) {
-            if (ancestor->has_css_transform() && !transform_preserves_horizontal_axis(*ancestor))
+            if (Layout::RustFFI::layout_row_has_css_transform(ancestor->document_host(), Layout::Node::slot_id(ancestor)) && !transform_preserves_horizontal_axis(*ancestor))
                 return true;
             if (!query->transform_animations_preserve_axes(query->context, Layout::Node::slot_id(ancestor)))
                 return true;
