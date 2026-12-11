@@ -9,6 +9,7 @@ read-from-cache: saw 200, null
 request headers changed: 200 not-cached, 200 not-cached
 conditional request headers added: 200 written-to-cache, 304 not-cached
 canceled PUT: 200 written-to-cache, 200 read-from-cache, TypeError, 200 written-to-cache
+redirected PUT: 200 written-to-cache, 200 read-from-cache, 204 null, 200 written-to-cache
 redirected: web-accessible from moz-extension: exposed.txt
 redirected to a private file: not redirected from http: headers-to-private
 redirected with too much: web-accessible from moz-extension: exposed.txt
