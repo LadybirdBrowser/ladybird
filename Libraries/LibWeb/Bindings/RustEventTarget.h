@@ -48,13 +48,17 @@ private:
     EventListenerListChanged m_event_listener_list_changed { nullptr };
 };
 
+// NB: The Rust bindings write the owner of an event as they create it, at the offsets that RustEventTarget.cpp gives
+//     them in web_bindings_rust_event_owner_layout.
 class RustEventOwner {
 public:
-    void set(InterfaceName, RustInterfaceCell&);
     RustInterfaceCell* get(InterfaceName) const;
     RustInterfaceCell* cell() const { return m_cell.ptr(); }
     RustInterfaceCell* owner(InterfaceName&) const;
     void visit_edges(GC::Cell::Visitor&);
+
+    static constexpr size_t interface_name_offset();
+    static constexpr size_t cell_offset();
 
 private:
     InterfaceName m_interface_name { InterfaceName::Unknown };
@@ -69,7 +73,7 @@ class RustEvent final : public DOM::Event {
 public:
     static GC::Ref<RustEvent> create(Utf16FlyString const& type, DOM::EventInit const&, HighResolutionTime::DOMHighResTimeStamp);
 
-    void set_owner(InterfaceName, RustInterfaceCell&);
+    static constexpr size_t owner_offset();
 
     // For the init*Event() operations of its owner.
     using DOM::Event::initialize_event;
@@ -106,8 +110,10 @@ public:
 
     static GC::Ref<RustUIEvent> create(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp, Kind = Kind::UIEvent);
 
-    void set_owner(InterfaceName, RustInterfaceCell&, Which);
     RustInterfaceCell* owner() const { return m_owner.cell(); }
+
+    static constexpr size_t owner_offset();
+    static constexpr size_t which_offset();
 
     // For the init*Event() operations of its owner.
     using DOM::Event::initialize_event;
