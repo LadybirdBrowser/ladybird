@@ -2505,7 +2505,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
 
     /// Whether `node` is a body that fills the html element.
     /// https://quirks.spec.whatwg.org/#the-body-element-fills-the-html-element-quirk
-    fn fills_html_element(&self, node: Node) -> bool {
+    pub(crate) fn fills_html_element(&self, node: Node) -> bool {
         let facts = self.facts(node);
         // 3.7. The body element fills the html element quirk
         // The element body must additionally meet the following conditions:
@@ -2524,7 +2524,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
 
     /// `block_size`, a content block size of `sized`, grown to the size with which it fills the html element where it
     /// is a body that the quirk applies to.
-    fn block_size_grown_to_fill_html_element(
+    pub(crate) fn block_size_grown_to_fill_html_element(
         &self,
         sized: SizedBox<'_>,
         available_space: AvailableSpace,
