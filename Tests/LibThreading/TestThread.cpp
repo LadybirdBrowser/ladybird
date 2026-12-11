@@ -19,6 +19,10 @@
 #    include <sys/qos.h>
 #endif
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#endif
+
 using namespace AK::TimeLiterals;
 
 static void sleep_until_thread_exits(Threading::Thread const& thread)
@@ -103,6 +107,25 @@ TEST_CASE(threads_start_with_the_requested_qos_class)
     utility_thread->start();
     TRY_OR_FAIL(utility_thread->join());
     EXPECT_EQ(utility_thread_qos_class.load(), static_cast<int>(QOS_CLASS_UTILITY));
+}
+#endif
+
+#if defined(AK_OS_WINDOWS)
+TEST_CASE(explicit_stack_size_is_reserved_without_committing_it_all)
+{
+    static constexpr size_t stack_size = 16 * MiB;
+    auto thread = Threading::Thread::construct("StackSizeTest"sv, [] {
+        ULONG_PTR low = 0;
+        ULONG_PTR high = 0;
+        GetCurrentThreadStackLimits(&low, &high);
+        MEMORY_BASIC_INFORMATION info {};
+        VERIFY(VirtualQuery(reinterpret_cast<void*>(low), &info, sizeof(info)));
+        return high - low >= stack_size && info.State == MEM_RESERVE;
+    });
+    thread->set_stack_size(stack_size);
+    thread->start();
+    auto stack_is_reserved = TRY_OR_FAIL(thread->join<bool>());
+    EXPECT(stack_is_reserved);
 }
 #endif
 
