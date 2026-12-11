@@ -607,9 +607,13 @@ static Web::HTML::SerializedTransferRecord decode_queued_message(IPC::Decoder& d
     }
 
     auto shared_buffers = MUST(decoder.decode<Vector<Core::AnonymousBuffer>>());
-    Vector<Core::ImmutableBytes> shared_blob_bytes;
-    for (auto count = MUST(decoder.decode_size()); count > 0; --count)
-        shared_blob_bytes.append(Core::ImmutableBytes::adopt(MUST(decoder.decode<ByteBuffer>())));
+    Vector<Variant<Core::ImmutableBytes, Web::HTML::UnreadableBlobBytes>> shared_blob_bytes;
+    for (auto count = MUST(decoder.decode_size()); count > 0; --count) {
+        if (MUST(decoder.decode<bool>()))
+            shared_blob_bytes.append(Core::ImmutableBytes::adopt(MUST(decoder.decode<ByteBuffer>())));
+        else
+            shared_blob_bytes.append(Web::HTML::UnreadableBlobBytes { MUST(decoder.decode<u64>()) });
+    }
     auto shared_store_lifeline = MUST(decoder.decode<Web::HTML::SharedStoreLifeline>());
     return { move(serialized), move(data_holders), move(shared_buffers), move(shared_blob_bytes), move(shared_store_lifeline) };
 }

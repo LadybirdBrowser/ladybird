@@ -139,8 +139,16 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::SerializedTransferRecord const
 
     TRY(encoder.encode_size(record.shared_blob_bytes.size()));
     for (auto const& bytes : record.shared_blob_bytes) {
-        TRY(encoder.encode_size(bytes.size()));
-        TRY(encoder.append(bytes.bytes().data(), bytes.size()));
+        TRY(bytes.visit(
+            [&](Core::ImmutableBytes const& bytes) -> ErrorOr<void> {
+                TRY(encoder.encode(true));
+                TRY(encoder.encode_size(bytes.size()));
+                return encoder.append(bytes.bytes().data(), bytes.size());
+            },
+            [&](Web::HTML::UnreadableBlobBytes const& bytes) -> ErrorOr<void> {
+                TRY(encoder.encode(false));
+                return encoder.encode(bytes.length);
+            }));
     }
 
     TRY(encoder.encode(record.shared_store_lifeline));
@@ -155,9 +163,13 @@ ErrorOr<Web::HTML::SerializedTransferRecord> decode(Decoder& decoder)
     auto shared_buffers = TRY(decoder.decode<Vector<Core::AnonymousBuffer>>());
 
     auto shared_blob_bytes_count = TRY(decoder.decode_size());
-    Vector<Core::ImmutableBytes> shared_blob_bytes;
-    for (size_t i = 0; i < shared_blob_bytes_count; ++i)
-        TRY(shared_blob_bytes.try_append(Core::ImmutableBytes::adopt(TRY(decoder.decode<ByteBuffer>()))));
+    Vector<Variant<Core::ImmutableBytes, Web::HTML::UnreadableBlobBytes>> shared_blob_bytes;
+    for (size_t i = 0; i < shared_blob_bytes_count; ++i) {
+        if (TRY(decoder.decode<bool>()))
+            TRY(shared_blob_bytes.try_append(Core::ImmutableBytes::adopt(TRY(decoder.decode<ByteBuffer>()))));
+        else
+            TRY(shared_blob_bytes.try_append(Web::HTML::UnreadableBlobBytes { TRY(decoder.decode<u64>()) }));
+    }
 
     auto shared_store_lifeline = TRY(decoder.decode<Web::HTML::SharedStoreLifeline>());
 

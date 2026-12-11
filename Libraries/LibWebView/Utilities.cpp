@@ -30,19 +30,24 @@ namespace WebView {
 
 ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const& file_path)
 {
+    auto file = TRY(Core::File::open(file_path, Core::File::OpenMode::Read));
+    return create_selected_file(file_path, file->leak_handle());
+}
+
+ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const& file_path, Core::Handle file)
+{
     // FIXME: Implement the File and Directory Entries API.
     //        https://wicg.github.io/entries-api/
-    if (FileSystem::is_directory(file_path))
-        return Error::from_string_literal("Only files may currently be selected");
+    if ((TRY(Core::File::fstat(file)).st_mode & S_IFMT) == S_IFDIR)
+        return Error::from_errno(EISDIR);
 
     // https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type=file):concept-input-file-path
     // Filenames must not contain path components, even in the case that a user has selected an entire directory
     // hierarchy or multiple files with the same name from different directories.
     auto name = Utf16String::from_utf8(LexicalPath::basename(file_path));
 
-    auto file = TRY(Core::File::open(file_path, Core::File::OpenMode::Read));
-    auto last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(file->handle());
-    return Web::HTML::SelectedFile { move(name), IPC::File::adopt_file(move(file)), last_modified };
+    auto last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(file);
+    return Web::HTML::SelectedFile { move(name), IPC::File::adopt_handle(move(file)), last_modified };
 }
 
 ErrorOr<IPC::File> open_local_file_for_renderer(ByteString const& path)

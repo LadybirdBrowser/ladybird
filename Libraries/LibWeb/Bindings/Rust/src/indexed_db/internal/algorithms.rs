@@ -2073,7 +2073,7 @@ fn key_path_value_for_blob_or_file(
             clippy::cast_precision_loss,
             reason = "the C++ converted the size to a double as well"
         )]
-        return Some(Value::from_f64(blob.raw_bytes().len() as f64));
+        return Some(Value::from_f64(blob.size_in_bytes() as f64));
     }
     if *identifier == Utf16String::from_utf8("type") {
         return Some(Value::from_string(PrimitiveString::create(

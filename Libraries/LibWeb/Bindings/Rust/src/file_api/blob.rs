@@ -19,15 +19,18 @@ use libjs_rust::api::{
 };
 
 use super::file::File;
+use super::file_range::{FileRange, FileReadError};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{BufferSource, ToJs, UsvString};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::streams::readable_stream::ReadableStream;
-use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
+use crate::streams::readable_stream_default_reader::{
+    ReadAllBytesSteps, ReadableStreamDefaultReader, RustReadAllBytesSteps,
+};
 
 /// The result of get stream on a blob of the bytes in the realm, https://w3c.github.io/FileAPI/#blob-get-stream
 fn web_blob_get_stream_of(realm: Gc<Realm>, bytes: &[u8]) -> Ref<ReadableStream> {
@@ -38,6 +41,22 @@ fn web_blob_get_stream_of(realm: Gc<Realm>, bytes: &[u8]) -> Ref<ReadableStream>
     let settings_object = settings_object_of_realm(vm, realm);
     // SAFETY: The stream and the settings object are live, and LibWeb copies the bytes.
     unsafe { web_blob_set_up_stream(cell_into_abi(stream), settings_object.as_ptr(), ak::Span::new(bytes)) };
+    stream
+}
+
+/// The result of get stream on a blob that refers to the range of a file, in the realm, whose chunks are read from the
+/// file as the stream pulls, https://w3c.github.io/FileAPI/#blob-get-stream
+fn web_blob_get_stream_of_file(realm: Gc<Realm>, range: &FileRange) -> Ref<ReadableStream> {
+    let vm = Vm::of_this_thread();
+    // 1. Let stream be a new ReadableStream created in blob’s relevant Realm.
+    // NB: The realm is that of the call, as for the bytes in memory in web_blob_get_stream_of().
+    let stream = allocate(vm, |_| ReadableStream::new(realm));
+    let settings_object = settings_object_of_realm(vm, realm);
+    let (grant, offset, length) = range.as_abi();
+    // SAFETY: The stream, the settings object and the grant are live, and LibWeb takes its own reference to the grant.
+    unsafe {
+        web_blob_set_up_stream_of_file(cell_into_abi(stream), settings_object.as_ptr(), grant, offset, length);
+    }
     stream
 }
 
@@ -55,6 +74,13 @@ unsafe extern "C" {
     fn web_blob_bytes_contents(owner: *const c_void, out_length: &mut usize) -> *const u8;
     fn web_blob_bytes_holder_count(owner: *const c_void) -> usize;
     fn web_blob_set_up_stream(stream: *mut c_void, settings_object: *mut c_void, bytes: ak::Span<'_, u8>);
+    fn web_blob_set_up_stream_of_file(
+        stream: *mut c_void,
+        settings_object: *mut c_void,
+        grant: *mut c_void,
+        offset: u64,
+        length: u64,
+    );
 }
 
 /// The enumeration EndingType of FileAPI/Blob.idl.
@@ -144,7 +170,7 @@ pub(crate) struct ForeignBytesAbi {
 
 /// Bytes that a C++ Web::FileAPI::BlobBytes owns: those that C++ created the Blob with, or moved into immutable bytes
 /// or shared memory.
-struct ForeignBytes {
+pub(crate) struct ForeignBytes {
     owner: NonNull<c_void>,
     data: *const u8,
     length: usize,
@@ -172,7 +198,7 @@ impl ForeignBytes {
         Self { owner, data, length }
     }
 
-    fn as_slice(&self) -> &[u8] {
+    pub(crate) fn as_slice(&self) -> &[u8] {
         // SAFETY: The owner keeps the bytes alive and unchanged for as long as it lives.
         unsafe { ak::slice_from_raw_parts(self.data, self.length) }
     }
@@ -203,39 +229,120 @@ impl Drop for ForeignBytes {
 enum ByteSequence {
     Owned(Vec<u8>),
     Foreign(ForeignBytes),
+    /// A range of a file that the user chose, which is read whenever the Blob is.
+    File(FileRange),
 }
 
 impl ByteSequence {
-    fn as_slice(&self) -> &[u8] {
+    fn len(&self) -> u64 {
         match self {
-            Self::Owned(bytes) => bytes,
-            Self::Foreign(bytes) => bytes.as_slice(),
+            Self::Owned(bytes) => bytes.len() as u64,
+            Self::Foreign(bytes) => bytes.as_slice().len() as u64,
+            Self::File(range) => range.length(),
+        }
+    }
+
+    fn in_memory(&self) -> Option<&[u8]> {
+        match self {
+            Self::Owned(bytes) => Some(bytes),
+            Self::Foreign(bytes) => Some(bytes.as_slice()),
+            Self::File(_) => None,
+        }
+    }
+
+    /// The span bytes from the start on.
+    fn slice(&self, start: u64, span: u64) -> Self {
+        match self {
+            // A slice of a file refers to its part of the file, which is read only when the slice is.
+            Self::File(range) => Self::File(range.subrange(start, span)),
+            byte_sequence => {
+                let bytes = byte_sequence.in_memory().expect("the bytes are in memory");
+                let (start, span) = (start as usize, span as usize);
+                Self::Owned(bytes[start..start + span].to_vec())
+            }
         }
     }
 }
 
-/// Immutable bytes of a Blob that a message carries to the Blobs it creates, which any thread can own.
-pub(crate) struct SharedBytes(ForeignBytes);
+impl From<SharedBytes> for ByteSequence {
+    fn from(bytes: SharedBytes) -> Self {
+        match bytes {
+            SharedBytes::Memory(bytes) => Self::Foreign(bytes),
+            SharedBytes::File(range) => Self::File(range),
+        }
+    }
+}
 
-// SAFETY: The owner holds a Core::ImmutableBytes, whose storage nothing writes and whose holders are counted atomically,
-//         so any thread can read and destroy it.
+/// The bytes of a Blob as a reader has them: those in memory, or a copy read from the file the Blob refers to.
+pub(crate) enum BlobBytes<'a> {
+    InMemory(CellRef<'a, [u8]>),
+    Read(Vec<u8>),
+}
+
+impl Deref for BlobBytes<'_> {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::InMemory(bytes) => bytes,
+            Self::Read(bytes) => bytes,
+        }
+    }
+}
+
+impl BlobBytes<'_> {
+    pub(crate) fn into_vec(self) -> Vec<u8> {
+        match self {
+            Self::InMemory(bytes) => bytes.to_vec(),
+            Self::Read(bytes) => bytes,
+        }
+    }
+}
+
+/// The bytes of a Blob that a message carries to the Blobs it creates, which any thread can own.
+pub(crate) enum SharedBytes {
+    /// Immutable bytes in memory.
+    Memory(ForeignBytes),
+    /// A range of a file that this process can read, or one that could not be read as the message left another process.
+    File(FileRange),
+}
+
+// SAFETY: The owner of bytes in memory holds a Core::ImmutableBytes, whose storage nothing writes and whose holders are
+//         counted atomically, so any thread can read and destroy it. A file range is Send itself.
 unsafe impl Send for SharedBytes {}
 
 impl SharedBytes {
     /// Immutable bytes with a copy of the bytes, as a message from another process brings them, or None if they cannot
     /// be allocated.
     pub(crate) fn copy_of(bytes: &[u8]) -> Option<Self> {
-        ForeignBytes::to_immutable(core::ptr::null(), bytes).map(Self)
+        ForeignBytes::to_immutable(core::ptr::null(), bytes).map(Self::Memory)
     }
 
-    pub(crate) fn as_slice(&self) -> &[u8] {
-        self.0.as_slice()
+    /// The bytes as they leave the process: those of a file are read through the current realm, the realm of the agent
+    /// that sends the message, and are unreadable if they cannot be.
+    pub(crate) fn leaving_the_process(self) -> Self {
+        self.in_memory_or_unreadable(Vm::of_this_thread().current_realm())
     }
 
-    /// The owner of the bytes, which the caller hands over to C++.
+    /// The bytes in memory: those of a file are read through the realm, and are unreadable if there is none or they
+    /// cannot be read.
+    pub(crate) fn in_memory_or_unreadable(self, realm: Option<Gc<Realm>>) -> Self {
+        let Self::File(range) = self else {
+            return self;
+        };
+        realm
+            .and_then(|realm| range.read(realm).ok())
+            .and_then(|bytes| Self::copy_of(&bytes))
+            .unwrap_or_else(|| Self::File(FileRange::unreadable(range.length())))
+    }
+
+    /// The owner of the bytes in memory, which the caller hands over to C++.
     pub(crate) fn into_owner(self) -> *mut c_void {
-        let owner = self.0.owner.as_ptr();
-        core::mem::forget(self);
+        let Self::Memory(bytes) = self else {
+            panic!("only bytes in memory are handed over to C++");
+        };
+        let owner = bytes.owner.as_ptr();
+        core::mem::forget(bytes);
         owner
     }
 
@@ -245,7 +352,7 @@ impl SharedBytes {
     pub(crate) unsafe fn from_owner(owner: *mut c_void) -> Self {
         let owner = NonNull::new(owner).expect("C++ hands over the owner of the bytes");
         // SAFETY: The caller hands the owner over.
-        Self(unsafe { ForeignBytes::from_owner(owner) })
+        Self::Memory(unsafe { ForeignBytes::from_owner(owner) })
     }
 }
 
@@ -269,6 +376,7 @@ impl Wrappable for Blob {
         match &*self.byte_sequence.borrow() {
             ByteSequence::Owned(bytes) => bytes.capacity(),
             ByteSequence::Foreign(bytes) => bytes.as_slice().len() / bytes.holder_count(),
+            ByteSequence::File(_) => 0,
         }
     }
 
@@ -361,10 +469,32 @@ fn convert_line_endings_to_native(s: &str) -> String {
     result
 }
 
+/// The bytes that processing blob parts results in, or as many bytes as there would be, which no read of succeeds, if
+/// a part that refers to a file could not be read. A lone part that refers to a file results in the range of the file
+/// that it refers to.
+pub(crate) enum ProcessedBlobParts {
+    Bytes(Vec<u8>),
+    Unreadable(u64),
+    File(FileRange),
+}
+
 // https://w3c.github.io/FileAPI/#process-blob-parts
-pub(crate) fn process_blob_parts(blob_parts: &MarkedVec<'_, BlobPart>, options: &BlobPropertyBag) -> Vec<u8> {
+pub(crate) fn process_blob_parts(
+    realm: Gc<Realm>,
+    blob_parts: &MarkedVec<'_, BlobPart>,
+    options: &BlobPropertyBag,
+) -> ProcessedBlobParts {
+    // NB: A lone Blob that refers to a file is referred to rather than read, so that a Blob or File made of a file that
+    //     the user chose does not read the whole file. Reading the result fails where reading that Blob would.
+    if let [BlobPart::Blob(blob)] = &*blob_parts.values()
+        && let Some(range) = blob.file_range()
+    {
+        return ProcessedBlobParts::File(range);
+    }
+
     // 1. Let bytes be an empty sequence of bytes.
     let mut bytes = Vec::new();
+    let mut unreadable_length = None;
 
     // 2. For each element in parts:
     for element in blob_parts.values().iter() {
@@ -388,12 +518,31 @@ pub(crate) fn process_blob_parts(blob_parts: &MarkedVec<'_, BlobPart>, options: 
                 unsafe { buffer_source.with_bytes(|held_bytes| bytes.extend_from_slice(held_bytes)) };
             }
             // 3. If element is a Blob, append the bytes it represents to bytes.
-            BlobPart::Blob(blob) => bytes.extend_from_slice(&blob.raw_bytes()),
+            // AD-HOC: The spec does not say what happens when a Blob cannot be read, which one that refers to a file
+            //         can fail to be. The resulting bytes then cannot be read either: the constructor does not throw,
+            //         and reading the new Blob fails.
+            BlobPart::Blob(blob) => match unreadable_length {
+                Some(ref mut length) => *length = capped_unreadable_length(*length + blob.size_in_bytes()),
+                None => match blob.read_bytes(realm) {
+                    Ok(blob_bytes) => bytes.extend_from_slice(&blob_bytes),
+                    Err(FileReadError) => unreadable_length = Some(blob.size_in_bytes()),
+                },
+            },
         }
     }
 
     // 3. Return bytes.
-    bytes
+    match unreadable_length {
+        Some(length) => ProcessedBlobParts::Unreadable(capped_unreadable_length(bytes.len() as u64 + length)),
+        None => ProcessedBlobParts::Bytes(bytes),
+    }
+}
+
+/// The length of bytes that cannot be read, which take no memory, so that nothing else bounds it. It is capped where
+/// slicing, which takes byte positions as an i64, can still reach its end, as is the size of every Blob, so that adding
+/// two of them cannot overflow.
+fn capped_unreadable_length(length: u64) -> u64 {
+    u64::min(length, i64::MAX as u64)
 }
 
 fn is_basic_latin(string: &Utf16String) -> bool {
@@ -449,14 +598,76 @@ impl Blob {
         }
     }
 
-    pub(crate) fn raw_bytes(&self) -> CellRef<'_, [u8]> {
-        CellRef::map(self.byte_sequence.borrow(), ByteSequence::as_slice)
+    /// A Blob that refers to a range of a file the user chose.
+    pub(crate) fn with_file_range(range: FileRange, r#type: Utf16String) -> Self {
+        Self {
+            byte_sequence: RefCell::new(ByteSequence::File(range)),
+            r#type,
+        }
+    }
+
+    pub(crate) fn of_processed_blob_parts(parts: ProcessedBlobParts, r#type: Utf16String) -> Self {
+        match parts {
+            ProcessedBlobParts::Bytes(bytes) => Self::new(bytes, r#type),
+            ProcessedBlobParts::Unreadable(length) => Self::with_file_range(FileRange::unreadable(length), r#type),
+            ProcessedBlobParts::File(range) => Self::with_file_range(range, r#type),
+        }
+    }
+
+    /// A Blob of the same bytes, with the type, which refers to the file that this one refers to rather than reading
+    /// it.
+    pub(crate) fn with_same_bytes(&self, r#type: Utf16String) -> Self {
+        let byte_sequence = self.byte_sequence.borrow();
+        Self {
+            byte_sequence: RefCell::new(byte_sequence.slice(0, byte_sequence.len())),
+            r#type,
+        }
+    }
+
+    pub(crate) fn size_in_bytes(&self) -> u64 {
+        self.byte_sequence.borrow().len()
+    }
+
+    /// The bytes if they are in memory, which they are unless the Blob refers to a file.
+    pub(crate) fn bytes_in_memory(&self) -> Option<CellRef<'_, [u8]>> {
+        CellRef::filter_map(self.byte_sequence.borrow(), ByteSequence::in_memory).ok()
+    }
+
+    /// The file range that the Blob refers to, if it refers to one.
+    pub(crate) fn file_range(&self) -> Option<FileRange> {
+        match &*self.byte_sequence.borrow() {
+            ByteSequence::File(range) => Some(range.clone()),
+            _ => None,
+        }
+    }
+
+    /// The bytes of the Blob, which are read from the file it refers to, if it refers to one, through the realm.
+    pub(crate) fn read_bytes(&self, realm: Gc<Realm>) -> Result<BlobBytes<'_>, FileReadError> {
+        if let Some(bytes) = self.bytes_in_memory() {
+            return Ok(BlobBytes::InMemory(bytes));
+        }
+        self.read_bytes_for(&settings_object_of_realm(Vm::of_this_thread(), realm))
+    }
+
+    /// The bytes of the Blob, which are read from the file it refers to, if it refers to one, over the connection to
+    /// the Hub of the settings object's agent.
+    pub(crate) fn read_bytes_for(
+        &self,
+        settings_object: &CppEnvironmentSettingsObject,
+    ) -> Result<BlobBytes<'_>, FileReadError> {
+        if let Some(bytes) = self.bytes_in_memory() {
+            return Ok(BlobBytes::InMemory(bytes));
+        }
+        match self.file_range() {
+            Some(range) => range.read_for(settings_object).map(BlobBytes::Read),
+            None => Err(FileReadError),
+        }
     }
 
     pub(crate) fn foreign_bytes_owner(&self) -> *mut c_void {
         match &*self.byte_sequence.borrow() {
-            ByteSequence::Owned(_) => core::ptr::null_mut(),
             ByteSequence::Foreign(bytes) => bytes.owner.as_ptr(),
+            _ => core::ptr::null_mut(),
         }
     }
 
@@ -478,7 +689,7 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#ref-for-dom-blob-blob
     pub(crate) fn construct(
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         blob_parts: Option<MarkedVec<'_, BlobPart>>,
         options: BlobPropertyBag,
     ) -> WebIdlResult<Self> {
@@ -488,7 +699,10 @@ impl Blob {
         //     dictionary.
 
         // 2. Let bytes be the result of processing blob parts given blobParts and options.
-        let bytes = blob_parts.map_or_else(Vec::new, |blob_parts| process_blob_parts(&blob_parts, &options));
+        let bytes = match blob_parts {
+            Some(blob_parts) => process_blob_parts(cx.realm(), &blob_parts, &options),
+            None => ProcessedBlobParts::Bytes(Vec::new()),
+        };
 
         // 3. If the type member of the options argument is not the empty string, run the following sub-steps:
         let r#type = if options.r#type.is_empty() {
@@ -499,12 +713,12 @@ impl Blob {
 
         // 4. Return a Blob object referring to bytes as its associated byte sequence, with its size set to the length
         //    of bytes, and its type set to the value of t from the substeps above.
-        Ok(Self::new(bytes, r#type))
+        Ok(Self::of_processed_blob_parts(bytes, r#type))
     }
 
     // https://w3c.github.io/FileAPI/#dfn-size
     pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        Ok(self.raw_bytes().len() as u64)
+        Ok(self.size_in_bytes())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-type
@@ -532,10 +746,8 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#slice-blob
     pub(crate) fn slice_blob(&self, start: Option<i64>, end: Option<i64>, content_type: Option<&Utf16String>) -> Blob {
-        let bytes = self.raw_bytes();
-
         // 1. Let originalSize be blob’s size.
-        let original_size = i64::try_from(bytes.len()).expect("a Blob has fewer than 2^63 bytes");
+        let original_size = i64::try_from(self.size_in_bytes()).unwrap_or(i64::MAX);
 
         // 2. The start parameter, if non-null, is a value for the start point of a slice blob call, and must be treated
         //    as a byte-order position, with the zeroth position representing the first byte. User agents must normalize
@@ -581,23 +793,31 @@ impl Blob {
         //    byte-order position relativeStart.
         // b. S.size = span.
         // c. S.type = relativeContentType.
-        let relative_start = usize::try_from(relative_start).expect("relativeStart is not negative");
-        let span = usize::try_from(span).expect("span is not negative");
-        Blob::new(
-            bytes[relative_start..relative_start + span].to_vec(),
-            relative_content_type,
-        )
+        let relative_start = u64::try_from(relative_start).expect("relativeStart is not negative");
+        let span = u64::try_from(span).expect("span is not negative");
+        Blob {
+            byte_sequence: RefCell::new(self.byte_sequence.borrow().slice(relative_start, span)),
+            r#type: relative_content_type,
+        }
     }
 
     /// The result of get stream on the blob, in the realm, https://w3c.github.io/FileAPI/#blob-get-stream
     pub(crate) fn get_stream(&self, realm: Gc<Realm>) -> Ref<ReadableStream> {
-        web_blob_get_stream_of(realm, &self.raw_bytes())
+        match self.file_range() {
+            Some(range) => web_blob_get_stream_of_file(realm, &range),
+            None => web_blob_get_stream_of(
+                realm,
+                &self
+                    .bytes_in_memory()
+                    .expect("the bytes of a Blob that is not a file are in memory"),
+            ),
+        }
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-stream
     pub(crate) fn stream(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ReadableStream>> {
         // The stream() method, when invoked, must return the result of calling get stream on this.
-        Ok(web_blob_get_stream_of(cx.realm(), &self.raw_bytes()))
+        Ok(self.get_stream(cx.realm()))
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-text
@@ -675,7 +895,7 @@ impl Blob {
         let (vm, realm) = (cx.vm(), cx.realm());
 
         // NB: Get a stream of the blob, and a reader for it.
-        let stream = web_blob_get_stream_of(realm, &self.raw_bytes());
+        let stream = self.get_stream(realm);
         let reader = match ReadableStream::get_a_reader(stream, vm) {
             Ok(reader) => reader,
             // NB: If getting the reader throws, return a promise rejected with the exception.
@@ -689,7 +909,24 @@ impl Blob {
         promise.react(vm, (), Some(handler), None).load(cx)
     }
 
-    pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) {
+    /// Reads all bytes of a new stream of the blob in the realm, and then runs the steps with what they capture and
+    /// the bytes, or none if reading them failed.
+    pub(crate) fn read_all_bytes_then_run<C: Trace + Clone + 'static>(
+        &self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        captures: C,
+        steps: fn(&Vm, C, Option<Vec<u8>>),
+    ) {
+        let steps = RustReadAllBytesSteps::new(vm, captures, steps);
+        let stream = self.get_stream(realm);
+        let Ok(reader) = ReadableStream::get_a_reader(stream, vm) else {
+            return steps.failure_steps(vm);
+        };
+        ReadableStreamDefaultReader::read_all_bytes(vm, reader, ReadAllBytesSteps::Rust(steps));
+    }
+
+    pub(crate) fn serialize(&self, realm: Gc<Realm>, serialized: &mut SerializationWriter) -> WebIdlResult<()> {
         // FIXME: 1. Set serialized.[[SnapshotState]] to value’s snapshot state.
 
         // NON-STANDARD: FileAPI spec doesn't specify that type should be serialized, although
@@ -697,17 +934,21 @@ impl Blob {
         serialized.write_utf16_string(&self.r#type);
 
         // 2. Set serialized.[[ByteSequence]] to value’s underlying byte sequence.
-        // NB: A message hands the Blobs it creates in this process the same immutable bytes. Its routes out of the
-        //     process copy them.
+        // NB: A message hands the Blobs it creates in this process the same immutable bytes, or the same range of a
+        //     file. Its routes out of the process read them.
         if !serialized.is_for_storage() {
             let shared_bytes = serialized.shares_bytes().then(|| self.share_bytes()).flatten();
             serialized.write_bool(shared_bytes.is_some());
             if let Some(shared_bytes) = shared_bytes {
                 serialized.write_shared_bytes(shared_bytes);
-                return;
+                return Ok(());
             }
         }
-        serialized.write_bytes(&self.raw_bytes());
+        // AD-HOC: Other records keep the bytes themselves rather than a reference to the file, so a file that cannot be
+        //         read, or that changed since the user chose it, cannot be serialized.
+        let bytes = self.read_bytes(realm)?;
+        serialized.write_bytes(&bytes);
+        Ok(())
     }
 
     pub(crate) fn deserialize(serialized: &mut SerializationReader) -> WebIdlResult<Self> {
@@ -719,25 +960,26 @@ impl Blob {
 
         // 2. Set value’s underlying byte sequence to serialized.[[ByteSequence]].
         if !serialized.is_for_storage() && serialized.read_bool()? {
-            let shared_bytes = serialized.read_shared_bytes()?;
             return Ok(Self {
-                byte_sequence: RefCell::new(ByteSequence::Foreign(shared_bytes.0)),
+                byte_sequence: RefCell::new(serialized.read_shared_bytes()?.into()),
                 r#type,
             });
         }
         Ok(Self::new(serialized.read_bytes()?, r#type))
     }
 
-    /// Immutable bytes with the contents of the Blob, which it refers to from then on, for a message to share. None if
-    /// they cannot be allocated.
+    /// The bytes of the Blob for a message to share: the range of the file it refers to, or immutable bytes with its
+    /// contents, which it refers to from then on. None if those cannot be allocated.
     fn share_bytes(&self) -> Option<SharedBytes> {
         let mut byte_sequence = self.byte_sequence.borrow_mut();
         let owner = match &*byte_sequence {
             ByteSequence::Owned(_) => core::ptr::null(),
             ByteSequence::Foreign(bytes) => bytes.owner.as_ptr().cast_const(),
+            ByteSequence::File(range) => return Some(SharedBytes::File(range.clone())),
         };
-        let immutable_bytes = ForeignBytes::to_immutable(owner, byte_sequence.as_slice())?;
-        let shared_bytes = SharedBytes(ForeignBytes::to_immutable(
+        let bytes = byte_sequence.in_memory().expect("the bytes are in memory");
+        let immutable_bytes = ForeignBytes::to_immutable(owner, bytes)?;
+        let shared_bytes = SharedBytes::Memory(ForeignBytes::to_immutable(
             immutable_bytes.owner.as_ptr(),
             immutable_bytes.as_slice(),
         )?);
@@ -749,12 +991,11 @@ impl Blob {
 impl Serializable for Blob {
     fn serialization_steps(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
-        self.serialize(serialized);
-        Ok(())
+        self.serialize(cx.realm(), serialized)
     }
 
     fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {

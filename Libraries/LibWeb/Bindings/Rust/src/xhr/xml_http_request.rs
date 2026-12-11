@@ -1325,7 +1325,7 @@ impl XMLHttpRequest {
                 };
 
                 // 1. Let bodyWithType be the result of safely extracting body.
-                let body_with_type = safely_extract_body(associated_realm, &body_init);
+                let body_with_type = safely_extract_body(associated_realm, &body_init)?;
 
                 // 2. Set this’s request body to bodyWithType’s body.
                 this.request_body.replace(Some(body_with_type.body));

@@ -27,6 +27,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::CanvasImageSourceKind;
+use crate::file_api::file_range::FileReadError;
 use crate::html::canvas_draw_image::CanvasImageSource;
 use crate::html::canvas_pattern::read_back_current_video_frame;
 use crate::html::html_canvas_element::copy_of_bitmap_without_presenting;
@@ -319,31 +320,31 @@ fn create_image_bitmap_steps(
                     decoded: Cell::new(false),
                 }),
             };
+            // 1. Let imageData be the result of reading image's data. If an error occurs during reading of the
+            //    object, then queue a global task, using the bitmap task source, to reject promise with an
+            //    "InvalidStateError" DOMException and abort these steps.
+            // NB: The data of a file that the user chose is read through a stream, so that reading it does not block,
+            //     and its decode begins once it has been read; that of any other Blob is in memory.
+            let blob = decode.blob.clone();
+            if blob.bytes_in_memory().is_none() {
+                blob.read_all_bytes_then_run(vm, p.realm(), decode, |vm, decode, image_data| match image_data {
+                    Some(image_data) => {
+                        begin_image_decode(vm, decode.p);
+                        decode_blob_data(vm, decode, &image_data);
+                    }
+                    None => queue_rejection(vm, decode.p, FileReadError::MESSAGE),
+                });
+                return;
+            }
             // NB: The pending image decode of the rendering stats begins before the decode is deferred, so that the
-            //     stats of the task that calls createImageBitmap() count it. The promise stands for the decode.
-            let settings = settings_object_of_realm(vm, p.realm());
-            // SAFETY: The settings object and the promise are live.
-            unsafe { web_html_begin_image_decode_for_image_bitmap(settings.as_ptr(), p.as_ptr().cast()) };
+            //     stats of the task that calls createImageBitmap() count it.
+            begin_image_decode(vm, p);
             deferred_invoke(vm, decode, |vm, decode| {
-                // 1. Let imageData be the result of reading image's data. If an error occurs during reading of the
-                //    object, then queue a global task, using the bitmap task source, to reject promise with an
-                //    "InvalidStateError" DOMException and abort these steps.
-                // FIXME: I guess this is always fine for us as the data is already read.
-                let (data, size) = {
-                    let image_data = decode.blob.raw_bytes();
-                    (image_data.as_ptr(), image_data.len())
-                };
-
-                // FIXME: 2. Apply the image sniffing rules to determine the file format of imageData, with MIME type
-                //           of image (as given by image's type attribute) giving the official type.
-
-                let token = decode.p.as_ptr().cast();
-                let slot = Rc::as_ptr(&decode.slot);
-                let cell = pending_steps(vm, decode, decoded_blob);
-                // SAFETY: The cell is live and keeps the promise, which is the token, and the blob and so its data
-                //         alive, which the call copies, and the slot lives as long as the cell, which keeps what the
-                //         steps capture.
-                unsafe { web_html_decode_image_for_image_bitmap(data, size, token, slot, cell, run_pending_steps) };
+                let blob = decode.blob.clone();
+                let image_data = blob
+                    .bytes_in_memory()
+                    .expect("the data of a Blob that is not a file is in memory");
+                decode_blob_data(vm, decode, &image_data);
             });
             return;
         }
@@ -504,6 +505,36 @@ struct BlobDecode {
     /// The slot that the decoding writes what came of it to.
     #[gc(untraced)]
     slot: Rc<DecodedFrameSlot>,
+}
+
+/// Begins the pending image decode of the rendering stats for the decode of the data of a Blob, for which the promise
+/// stands.
+fn begin_image_decode(vm: &Vm, p: StoredPromise) {
+    let settings = settings_object_of_realm(vm, p.realm());
+    // SAFETY: The settings object and the promise are live.
+    unsafe { web_html_begin_image_decode_for_image_bitmap(settings.as_ptr(), p.as_ptr().cast()) };
+}
+
+/// Decodes the image data of a Blob, and then runs the steps for it once decoded.
+fn decode_blob_data(vm: &Vm, decode: BlobDecode, image_data: &[u8]) {
+    // FIXME: 2. Apply the image sniffing rules to determine the file format of imageData, with MIME type of image (as
+    //           given by image's type attribute) giving the official type.
+
+    let token = decode.p.as_ptr().cast();
+    let slot = Rc::as_ptr(&decode.slot);
+    let cell = pending_steps(vm, decode, decoded_blob);
+    // SAFETY: The cell is live and keeps the promise, which is the token, alive, the slot lives as long as the cell,
+    //         which keeps what the steps capture, and the call copies the image data.
+    unsafe {
+        web_html_decode_image_for_image_bitmap(
+            image_data.as_ptr(),
+            image_data.len(),
+            token,
+            slot,
+            cell,
+            run_pending_steps,
+        );
+    };
 }
 
 /// The steps for a Blob once its data is decoded.

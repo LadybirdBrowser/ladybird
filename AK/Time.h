@@ -23,6 +23,8 @@ struct timeval {
     long tv_sec { 0 };
     long tv_usec { 0 };
 };
+// Forward declare to avoid pulling Windows.h into every file in existence.
+struct _FILETIME;
 #else
 #    include <sys/time.h>
 #endif
@@ -456,6 +458,10 @@ public:
         return UnixDateTime { Duration::from_timespec(time) };
     }
 
+#ifdef AK_OS_WINDOWS
+    [[nodiscard]] static UnixDateTime from_windows_file_time(_FILETIME const&);
+#endif
+
     // Earliest and latest representable UNIX timestamps.
     [[nodiscard]] constexpr static UnixDateTime earliest() { return UnixDateTime { Duration::min() }; }
     [[nodiscard]] constexpr static UnixDateTime latest() { return UnixDateTime { Duration::max() }; }
@@ -466,6 +472,10 @@ public:
     [[nodiscard]] i64 milliseconds_since_epoch() const { return m_offset.to_floored_milliseconds(); }
     [[nodiscard]] i64 nanoseconds_since_epoch() const { return m_offset.to_nanoseconds(); }
     [[nodiscard]] f64 to_seconds_f64() const { return m_offset.to_seconds_f64(); }
+#ifdef AK_OS_WINDOWS
+    // Clamped to the range of times that Windows accepts in a FILETIME.
+    [[nodiscard]] _FILETIME to_windows_file_time() const;
+#endif
 
     enum class LocalTime {
         Yes,

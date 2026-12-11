@@ -11,16 +11,17 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 
 use libjs_rust::api::{
-    DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, NO_DESCRIPTOR, RawDescriptor, SharedStorePin,
-    Trace, Vm, into_raw_descriptor, lifeline_into_raw_descriptor,
+    DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, NO_DESCRIPTOR, RawDescriptor, Realm,
+    SharedStorePin, Trace, Vm, into_raw_descriptor, lifeline_into_raw_descriptor,
 };
 
 use super::cpp::{OwnedSerializedTransferRecord, SerializedTransferRecord, SharedArrayBufferSideTable};
 use super::message_record::{MessageRecord, SharedMemory};
 use super::transfer_data_holder::TransferPayload;
 use crate::file_api::blob::SharedBytes;
+use crate::file_api::file_range::FileRange;
 use libipc_rust::wire::File;
-use libipc_rust::{DecodeError, Decoder, EncodeError, Encoder};
+use libipc_rust::{DecodeError, Decoder, EncodeError, Encoder, MAX_MESSAGE_PAYLOAD_SIZE};
 use libjs_rust::api::{AsSharedMemory, lifeline_from_raw_descriptor, owned_from_raw_descriptor, raw_descriptor};
 
 unsafe extern "C" {
@@ -36,6 +37,7 @@ unsafe extern "C" {
         holder_count: usize,
     ) -> *mut c_void;
     fn web_structured_serialize_transfer_record_append_shared_blob_bytes(record: *mut c_void, owner: *mut c_void);
+    fn web_structured_serialize_transfer_record_append_unreadable_blob_bytes(record: *mut c_void, length: u64);
     fn web_structured_serialize_transfer_record_take(
         record: *mut c_void,
         context: *mut c_void,
@@ -50,6 +52,7 @@ unsafe extern "C" {
         ),
         append_holder: unsafe extern "C" fn(*mut c_void, *mut c_void),
         append_shared_bytes: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        append_unreadable_bytes: unsafe extern "C" fn(*mut c_void, u64),
     );
 }
 
@@ -64,6 +67,22 @@ fn file_from_raw_descriptor(raw: RawDescriptor) -> File {
         <std::os::windows::io::OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(raw)
     });
     File(descriptor)
+}
+
+/// What the bytes of a Blob take in a port message: a flag, then the bytes with their size.
+fn encoded_size_of_bytes(length: usize) -> usize {
+    length.saturating_add(size_of::<bool>() + size_of::<u32>())
+}
+
+/// What the bytes of a Blob that cannot be read take in a port message: a flag, then their length.
+const ENCODED_SIZE_OF_UNREADABLE_BYTES: usize = size_of::<bool>() + size_of::<u64>();
+
+/// The least that the bytes take in a port message, which is all that they take unless they are those of a file.
+fn least_encoded_size(bytes: &SharedBytes) -> usize {
+    match bytes {
+        SharedBytes::Memory(bytes) => encoded_size_of_bytes(bytes.as_slice().len()),
+        SharedBytes::File(_) => ENCODED_SIZE_OF_UNREADABLE_BYTES,
+    }
 }
 
 #[derive(Trace)]
@@ -103,8 +122,40 @@ impl PortMessage {
             encoder.encode_owned(file_from_raw_descriptor(into_raw_descriptor(memory.descriptor)))?;
         }
         encoder.encode_size(self.shared_bytes.len())?;
-        for bytes in &self.shared_bytes {
-            encoder.encode(bytes.as_slice())?;
+
+        // The bytes of a file that only this process can read leave it as a copy, or as unreadable bytes. A file whose
+        // copy would take the message past what IPC carries is not read, and leaves as unreadable bytes too.
+        let mut room_for_copies = MAX_MESSAGE_PAYLOAD_SIZE
+            .saturating_sub(encoder.encoded_size())
+            .saturating_sub(self.shared_bytes.iter().map(least_encoded_size).sum())
+            .saturating_sub(size_of::<bool>());
+        for bytes in core::mem::take(&mut self.shared_bytes) {
+            let bytes = match bytes {
+                SharedBytes::File(range) => {
+                    let extra_room_for_copy = usize::try_from(range.length())
+                        .ok()
+                        .map(|length| encoded_size_of_bytes(length).saturating_sub(ENCODED_SIZE_OF_UNREADABLE_BYTES))
+                        .filter(|&extra_room| extra_room <= room_for_copies);
+                    match extra_room_for_copy {
+                        Some(extra_room) => {
+                            room_for_copies -= extra_room;
+                            SharedBytes::File(range).leaving_the_process()
+                        }
+                        None => SharedBytes::File(FileRange::unreadable(range.length())),
+                    }
+                }
+                bytes => bytes,
+            };
+            match bytes {
+                SharedBytes::Memory(bytes) => {
+                    encoder.encode(&true)?;
+                    encoder.encode(bytes.as_slice())?;
+                }
+                SharedBytes::File(range) => {
+                    encoder.encode(&false)?;
+                    encoder.encode(&range.length())?;
+                }
+            }
         }
         let shared_store_lifeline = self.shared_store_pin.take().and_then(SharedStorePin::into_lifeline);
         encoder.encode(&shared_store_lifeline.is_some())?;
@@ -155,6 +206,15 @@ impl PortMessage {
         let shared_bytes_count = decoder.decode_size()?;
         let mut shared_bytes = Vec::new();
         for _ in 0..shared_bytes_count {
+            if !decoder.decode::<bool>()? {
+                // A Blob's size is a byte position, which slicing it takes as an i64.
+                let length = decoder.decode::<u64>()?;
+                if i64::try_from(length).is_err() {
+                    return Err(DecodeError::InvalidValue("the size of a Blob is too large"));
+                }
+                shared_bytes.push(SharedBytes::File(FileRange::unreadable(length)));
+                continue;
+            }
             let size = decoder.decode_size()?;
             let bytes = decoder.read_bytes(size)?;
             shared_bytes.push(
@@ -209,9 +269,15 @@ impl TransferRecord {
         })
     }
 
-    pub(crate) fn into_cpp(record: TransferRecordRef, vm: &Vm) -> OwnedSerializedTransferRecord {
+    /// The record as C++ holds it, which carries the bytes of each Blob: those of a file are read through the realm
+    /// first, and go as unreadable bytes if they cannot be.
+    pub(crate) fn into_cpp(record: TransferRecordRef, vm: &Vm, realm: Gc<Realm>) -> OwnedSerializedTransferRecord {
         DeferGc::scope(vm, |_defer_gc| {
             let mut message = record.serialized.replace(None).expect("a record is handed over once");
+            let shared_bytes: Vec<_> = core::mem::take(&mut message.shared_bytes)
+                .into_iter()
+                .map(|bytes| bytes.in_memory_or_unreadable(Some(realm)))
+                .collect();
             let side_table = SharedArrayBufferSideTable::into_raw(&message.shared_array_buffers);
             let (descriptors, sizes): (Vec<_>, Vec<_>) = core::mem::take(&mut message.shared_memory)
                 .into_iter()
@@ -241,10 +307,22 @@ impl TransferRecord {
                     holders.len(),
                 )
             };
-            for bytes in core::mem::take(&mut message.shared_bytes) {
-                // SAFETY: The record is live, and the call takes the owner over.
-                unsafe {
-                    web_structured_serialize_transfer_record_append_shared_blob_bytes(cpp_record, bytes.into_owner());
+            for bytes in shared_bytes {
+                match bytes {
+                    // SAFETY: The record is live, and the call takes the owner over.
+                    SharedBytes::Memory(_) => unsafe {
+                        web_structured_serialize_transfer_record_append_shared_blob_bytes(
+                            cpp_record,
+                            bytes.into_owner(),
+                        );
+                    },
+                    // SAFETY: The record is live.
+                    SharedBytes::File(range) => unsafe {
+                        web_structured_serialize_transfer_record_append_unreadable_blob_bytes(
+                            cpp_record,
+                            range.length(),
+                        );
+                    },
                 }
             }
             // SAFETY: C++ hands the record over.
@@ -352,6 +430,17 @@ impl TransferRecord {
                 .push(bytes);
         }
 
+        unsafe extern "C" fn append_unreadable_bytes(context: *mut c_void, length: u64) {
+            // SAFETY: from_cpp() lends the state.
+            let received = unsafe { &mut *context.cast::<Received<'_>>() };
+            received
+                .message
+                .as_mut()
+                .expect("C++ hands the record over before its shared bytes")
+                .shared_bytes
+                .push(SharedBytes::File(FileRange::unreadable(length)));
+        }
+
         TRANSFER_RECORD_CLASS.allocate(vm, |defer_gc| {
             let mut received = Received {
                 defer_gc,
@@ -366,6 +455,7 @@ impl TransferRecord {
                     receive,
                     append,
                     append_shared_bytes,
+                    append_unreadable_bytes,
                 );
             };
             Self {

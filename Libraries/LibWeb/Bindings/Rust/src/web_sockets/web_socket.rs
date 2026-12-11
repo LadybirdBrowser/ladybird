@@ -431,7 +431,7 @@ impl WebSocket {
     }
 
     // https://websockets.spec.whatwg.org/#dom-websocket-send
-    pub(crate) fn send(&self, _: &BrandedCallContext<'_>, data: BlobPart) -> WebIdlResult<()> {
+    pub(crate) fn send(&self, cx: &BrandedCallContext<'_>, data: BlobPart) -> WebIdlResult<()> {
         // 1. If this's ready state is CONNECTING, then throw an "InvalidStateError" DOMException.
         let state = self.ready_state.get();
         if state == ReadyState::Connecting {
@@ -460,12 +460,17 @@ impl WebSocket {
             }
             // SAFETY: Sending the bytes neither runs script nor allocates a cell.
             BlobPart::BufferSource(buffer_source) => unsafe { buffer_source.with_bytes(|bytes| send(bytes, false)) },
-            BlobPart::Blob(blob) => send(&blob.raw_bytes(), false),
+            // AD-HOC: The spec does not say what happens when a Blob cannot be read, which one that refers to a file can
+            //         fail to be. Sending it throws, before anything of it is sent.
+            BlobPart::Blob(blob) if is_open => send(&blob.read_bytes(cx.realm())?, false),
+            BlobPart::Blob(blob) => blob.size_in_bytes(),
         };
         // TODO: If the data cannot be sent, e.g. because it would need to be buffered but the buffer is full, the user
         //       agent must flag the WebSocket as full and then close the WebSocket connection.
 
-        self.buffered_amount.set(self.buffered_amount.get() + message_size);
+        // NB: The size of a Blob that cannot be read is not bounded by memory, so the sum saturates.
+        self.buffered_amount
+            .set(self.buffered_amount.get().saturating_add(message_size));
         Ok(())
     }
 

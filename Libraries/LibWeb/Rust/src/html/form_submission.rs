@@ -92,9 +92,10 @@ pub enum EntryListSerialization {
 /// See [`EntryListOps::serialize`].
 pub type SerializeEntryList = unsafe fn(
     list: NonNull<c_void>,
+    form: &NodeCell,
     serialization: EntryListSerialization,
     encoding: &Utf16String,
-) -> (Vec<u8>, String);
+) -> Option<(Vec<u8>, String)>;
 
 /// What the Rust bindings do with the entry lists they keep, see the module documentation. Each list is the handle
 /// that `create` or `clone` returns, which `destroy` destroys, unless the caller hands it over.
@@ -115,7 +116,8 @@ pub struct EntryListOps {
     /// A clone of the list.
     pub clone: unsafe fn(list: NonNull<c_void>) -> NonNull<c_void>,
     /// The list serialized as the serialization says, with the encoding, and the multipart/form-data boundary string,
-    /// which is empty for any other serialization.
+    /// which is empty for any other serialization. None if a file that the list holds, which only multipart/form-data
+    /// reads, cannot be read for the form's document.
     pub serialize: SerializeEntryList,
     /// The name of the encoding that the label gets, or of its output encoding where `output` is true, or none where
     /// it gets no encoding.
@@ -192,10 +194,28 @@ impl EntryList {
     }
 
     /// The list serialized as `serialization` says, with `encoding`, and the multipart/form-data boundary string, which
-    /// is empty for any other serialization.
-    fn serialize(&self, serialization: EntryListSerialization, encoding: &Utf16String) -> (Vec<u8>, String) {
+    /// is empty for any other serialization. None if a file that the list holds cannot be read for `form`'s document.
+    fn serialize(
+        &self,
+        form: &NodeRef,
+        serialization: EntryListSerialization,
+        encoding: &Utf16String,
+    ) -> Option<(Vec<u8>, String)> {
         // SAFETY: The list is live.
-        unsafe { (ops().serialize)(self.0, serialization, encoding) }
+        unsafe { (ops().serialize)(self.0, form.cell(), serialization, encoding) }
+    }
+
+    /// The list serialized as `serialization` says, which reads no file, with `encoding`.
+    fn serialize_without_files(
+        &self,
+        form: &NodeRef,
+        serialization: EntryListSerialization,
+        encoding: &Utf16String,
+    ) -> Vec<u8> {
+        let (bytes, _) = self
+            .serialize(form, serialization, encoding)
+            .expect("only multipart/form-data reads the files of a list");
+        bytes
     }
 
     /// The list, as a pointer that the caller hands over to C++ or to the Rust bindings.
@@ -684,9 +704,9 @@ impl Submission<'_> {
         // 1. Let pairs be the result of converting to a list of name-value pairs with entry list.
         // 2. Let query be the result of running the application/x-www-form-urlencoded serializer with pairs and
         //    encoding.
-        let (query, _) = self
-            .entry_list
-            .serialize(EntryListSerialization::UrlEncoded, self.encoding);
+        let query =
+            self.entry_list
+                .serialize_without_files(&self.form, EntryListSerialization::UrlEncoded, self.encoding);
         let query = String::from_utf8(query).expect("the serializer returns an ASCII string");
 
         // 3. Set parsed action's query component to query.
@@ -732,7 +752,11 @@ impl Submission<'_> {
             _ => unreachable!("the enctype is one of its states"),
         };
         // NB: The multipart/form-data boundary string is the directive of the request content-type.
-        let (body, boundary) = self.entry_list.serialize(serialization, self.encoding);
+        // AD-HOC: The spec does not say what happens when a file in the entry list cannot be read, which one that the
+        //         user chose can fail to be. The form is not submitted then.
+        let Some((body, boundary)) = self.entry_list.serialize(&self.form, serialization, self.encoding) else {
+            return;
+        };
         let boundary = (!boundary.is_empty()).then(|| Utf16String::from_ascii(boundary.as_bytes()));
 
         // 3. Plan to navigate to parsed action given a POST resource whose request body is body and request
@@ -758,9 +782,9 @@ impl Submission<'_> {
         // 1. Let pairs be the result of converting to a list of name-value pairs with entry list.
         // 2. Let headers be the result of running the application/x-www-form-urlencoded serializer with pairs and
         //    encoding.
-        let (headers, _) = self
-            .entry_list
-            .serialize(EntryListSerialization::UrlEncoded, self.encoding);
+        let headers =
+            self.entry_list
+                .serialize_without_files(&self.form, EntryListSerialization::UrlEncoded, self.encoding);
         let headers = String::from_utf8(headers).expect("the serializer returns an ASCII string");
 
         // 3. Replace occurrences of U+002B PLUS SIGN characters (+) in headers with the string "%20".
@@ -788,7 +812,9 @@ impl Submission<'_> {
             //    encoding.
             _ => EntryListSerialization::UrlEncoded,
         };
-        let (body, _) = self.entry_list.serialize(serialization, self.encoding);
+        let body = self
+            .entry_list
+            .serialize_without_files(&self.form, serialization, self.encoding);
         let body = String::from_utf8(body).expect("the serializations are ASCII strings");
 
         // 3. If parsed action's query is null, then set it to the empty string.

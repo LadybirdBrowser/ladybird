@@ -22,12 +22,13 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
+use crate::file_api::file_range::FileReadError;
 use crate::media_source_extensions::media_source::AnyMediaSource;
 
 unsafe extern "C" {
-    /// Adds an entry to the blob URL store for the Blob or File whose cell the call borrows, and returns the URL as a
-    /// raw AK::Utf16String that the caller owns.
-    fn web_url_create_object_url_for_blob(blob: *mut c_void) -> usize;
+    /// Adds an entry to the blob URL store for the Blob or File whose cell the call borrows, and gives the URL as a raw
+    /// AK::Utf16String that the caller owns. Fails if the Blob refers to a file that cannot be read.
+    fn web_url_create_object_url_for_blob(blob: *mut c_void, out_url: &mut usize) -> bool;
 
     /// Adds an entry to the blob URL store for the MediaSource whose cell the call borrows, and returns the URL as a
     /// raw AK::Utf16String that the caller owns.
@@ -144,15 +145,21 @@ impl URL {
     pub(crate) fn create_object_url(_: &BrandedCallContext<'_>, obj: BlobOrMediaSource) -> WebIdlResult<Utf16String> {
         // The createObjectURL(obj) static method must return the result of adding an entry to the blob URL store for
         // obj.
-        // SAFETY: The object is live, and LibWeb returns a string that the caller owns.
-        Ok(unsafe {
-            Utf16String::from_raw_owned(match obj {
-                BlobOrMediaSource::Blob(blob) => web_url_create_object_url_for_blob(blob.cell_into_abi()),
-                BlobOrMediaSource::MediaSource(media_source) => {
-                    web_url_create_object_url_for_media_source(media_source.cell_into_abi())
+        // SAFETY: The object is live, and LibWeb gives a string that the caller owns.
+        let url = match obj {
+            BlobOrMediaSource::Blob(blob) => {
+                let mut url = 0;
+                if !unsafe { web_url_create_object_url_for_blob(blob.cell_into_abi(), &mut url) } {
+                    return Err(FileReadError.into());
                 }
-            })
-        })
+                url
+            }
+            BlobOrMediaSource::MediaSource(media_source) => unsafe {
+                web_url_create_object_url_for_media_source(media_source.cell_into_abi())
+            },
+        };
+        // SAFETY: LibWeb gave a string that the caller owns.
+        Ok(unsafe { Utf16String::from_raw_owned(url) })
     }
 
     // https://w3c.github.io/FileAPI/#dfn-revokeObjectURL

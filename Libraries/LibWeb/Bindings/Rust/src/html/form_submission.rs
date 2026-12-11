@@ -25,9 +25,12 @@ use libweb_rust::dom::bindings::{self as dom_bindings, EntryListOps, EntryListSe
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrapped, allocate, cell_into_abi};
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::file_api::exports::any_blob_from_abi;
 use crate::file_api::file::File;
+use crate::file_api::file_range::FileReadError;
 use crate::xhr::exports::EntryAbi;
 use crate::xhr::form_data::{Entry, FormData, FormDataEntryValue, StringOrBlob, create_an_entry, file_property_bag};
 
@@ -251,20 +254,29 @@ pub unsafe extern "C" fn web_html_entry_list_take(
 /// `list` must be a live entry list that libweb_rust lends.
 unsafe fn serialize(
     list: NonNull<c_void>,
+    form: &NodeCell,
     serialization: EntryListSerialization,
     encoding: &Utf16String,
-) -> (Vec<u8>, String) {
+) -> Option<(Vec<u8>, String)> {
     // SAFETY: Guaranteed by the caller.
     let list = unsafe { lent(list) };
     let encoding = encoding_for_byte_serialization(encoding);
     let form_data = list.form_data();
     let entry_list = form_data.entry_list();
-    match serialization {
+    Some(match serialization {
         EntryListSerialization::UrlEncoded => (
             urlencoded_serialize(&convert_to_a_list_of_name_value_pairs(&entry_list), encoding).into_bytes(),
             String::new(),
         ),
-        EntryListSerialization::MultipartFormData => multipart_form_data_encode(&entry_list, encoding),
+        EntryListSerialization::MultipartFormData => {
+            // SAFETY: The form is a live node, and LibWeb returns the live settings object of its document.
+            let settings_object = unsafe {
+                CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
+                    core::ptr::from_ref(form).cast_mut().cast(),
+                ))
+            };
+            multipart_form_data_encode(&entry_list, encoding, &settings_object).ok()?
+        }
         EntryListSerialization::TextPlain => {
             let body = text_plain_encode(&convert_to_a_list_of_name_value_pairs(&entry_list));
             let mut bytes = Vec::new();
@@ -278,7 +290,7 @@ unsafe fn serialize(
                 String::new(),
             )
         }
-    }
+    })
 }
 
 /// The name of the encoding that `label` gets, or of its output encoding where `output` is true, or none where `label`
@@ -438,9 +450,14 @@ fn append_escaping_line_feed_carriage_return_and_double_quote(value: &[u8], outp
 }
 
 /// The result of running the multipart/form-data encoding algorithm with `entry_list` and `encoding`, with the
-/// multipart/form-data boundary string that it generates.
+/// multipart/form-data boundary string that it generates. The files that the user chose are read over the connection to
+/// the Hub of the settings object's agent, which fails if one cannot be read.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart/form-data-encoding-algorithm
-pub(crate) fn multipart_form_data_encode(entry_list: &[Entry], encoding: &'static Encoding) -> (Vec<u8>, String) {
+pub(crate) fn multipart_form_data_encode(
+    entry_list: &[Entry],
+    encoding: &'static Encoding,
+    settings_object: &CppEnvironmentSettingsObject,
+) -> Result<(Vec<u8>, String), FileReadError> {
     // The boundary used by the user agent in generating the return value of this algorithm is the multipart/form-data
     // boundary string.
     let mut random = [0u8; 8];
@@ -492,7 +509,7 @@ pub(crate) fn multipart_form_data_encode(entry_list: &[Entry], encoding: &'stati
                     output.extend_from_slice(to_utf8(blob.type_string().as_units()).as_bytes());
                 }
                 output.extend_from_slice(b"\r\n\r\n");
-                output.extend_from_slice(&blob.raw_bytes());
+                output.extend_from_slice(&blob.read_bytes_for(settings_object)?);
                 output.extend_from_slice(b"\r\n");
             }
             FormDataEntryValue::USVString(string) => {
@@ -511,5 +528,5 @@ pub(crate) fn multipart_form_data_encode(entry_list: &[Entry], encoding: &'stati
 
     // 2. Return the byte sequence resulting from encoding the entry list using the rules described by RFC 7578,
     //    Returning Values from Forms: multipart/form-data, given the following conditions: [RFC7578]
-    (output, boundary)
+    Ok((output, boundary))
 }

@@ -10,6 +10,7 @@
 #include <AK/Time.h>
 
 #ifdef AK_OS_WINDOWS
+#    include <AK/Windows.h>
 #    include <time.h>
 #endif
 
@@ -749,6 +750,41 @@ TEST_CASE(from_unix_time_parts_overflow)
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(2'147'483'647, 12, 255, 255, 255, 255, 65535).offset_to_epoch(), 67767976253733620, 535'000'000);
     EXPECT_DURATION(UnixDateTime::from_unix_time_parts(2'147'483'647, 255, 255, 255, 255, 255, 65535).offset_to_epoch(), 67767976202930420, 535'000'000);
 }
+
+#ifdef AK_OS_WINDOWS
+static FILETIME file_time_of(u64 hundreds_of_nanoseconds)
+{
+    return { .dwLowDateTime = static_cast<DWORD>(hundreds_of_nanoseconds), .dwHighDateTime = static_cast<DWORD>(hundreds_of_nanoseconds >> 32) };
+}
+
+static u64 hundreds_of_nanoseconds_in(FILETIME time)
+{
+    return (static_cast<u64>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+}
+
+TEST_CASE(from_windows_file_time)
+{
+    EXPECT_DURATION(UnixDateTime::from_windows_file_time(file_time_of(0)), -11'644'473'600, 0);
+    EXPECT_DURATION(UnixDateTime::from_windows_file_time(file_time_of(116'444'736'000'000'000)), 0, 0);
+    EXPECT_DURATION(UnixDateTime::from_windows_file_time(file_time_of(133'444'736'001'234'567)), 1'700'000'000, 123'456'700);
+
+    // Later than nanoseconds since the epoch in an i64 can count.
+    EXPECT_DURATION(UnixDateTime::from_windows_file_time(file_time_of(NumericLimits<i64>::max())), 910'692'730'085, 477'580'700);
+}
+
+TEST_CASE(to_windows_file_time)
+{
+    EXPECT_EQ(hundreds_of_nanoseconds_in(UnixDateTime::epoch().to_windows_file_time()), 116'444'736'000'000'000u);
+    EXPECT_EQ(hundreds_of_nanoseconds_in(UnixDateTime::from_nanoseconds_since_epoch(1'700'000'000'123'456'789).to_windows_file_time()), 133'444'736'001'234'567u);
+    EXPECT_EQ(hundreds_of_nanoseconds_in(UnixDateTime::from_seconds_since_epoch(910'692'730'085).to_windows_file_time()), 9'223'372'036'850'000'000u);
+
+    // Clamped to the range of times that Windows accepts in a FILETIME.
+    EXPECT_EQ(hundreds_of_nanoseconds_in(UnixDateTime::from_seconds_since_epoch(-11'644'473'601).to_windows_file_time()), 0u);
+    EXPECT_EQ(hundreds_of_nanoseconds_in(UnixDateTime::earliest().to_windows_file_time()), 0u);
+    EXPECT_EQ(hundreds_of_nanoseconds_in(UnixDateTime::from_seconds_since_epoch(910'692'730'086).to_windows_file_time()), static_cast<u64>(NumericLimits<i64>::max()));
+    EXPECT_EQ(hundreds_of_nanoseconds_in(UnixDateTime::latest().to_windows_file_time()), static_cast<u64>(NumericLimits<i64>::max()));
+}
+#endif
 
 TEST_CASE(time_to_string)
 {

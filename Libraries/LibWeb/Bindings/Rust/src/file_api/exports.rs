@@ -16,6 +16,7 @@ use libjs_rust::api::Vm;
 use super::blob::{AnyBlob, Blob, BlobPropertyBag, EndingType, ForeignBytesAbi};
 use super::file::{File, FilePropertyBag};
 use super::file_list::FileList;
+use super::file_range::FileRange;
 use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
 
 /// The Blob or File whose cell C++ lends, as a Blob.
@@ -48,12 +49,38 @@ pub unsafe extern "C" fn web_blob_create(bytes: ForeignBytesAbi, r#type: Utf16St
 }
 
 /// The byte sequence of the Blob or File, which lives until the object dies or C++ moves its bytes into immutable
-/// bytes or shared memory.
+/// bytes or shared memory. Null, with a length of 0, if the bytes are not in memory, as those of a file the user chose
+/// are not.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_blob_byte_sequence(cell: &InterfaceCell, out_length: &mut usize) -> *const u8 {
-    let bytes = blob_from_abi(cell).raw_bytes();
+    let Some(bytes) = blob_from_abi(cell).bytes_in_memory() else {
+        *out_length = 0;
+        return core::ptr::null();
+    };
     *out_length = bytes.len();
     bytes.as_ptr()
+}
+
+/// The size of the Blob or File, https://w3c.github.io/FileAPI/#dfn-size
+#[unsafe(no_mangle)]
+pub extern "C" fn web_blob_size(cell: &InterfaceCell) -> u64 {
+    blob_from_abi(cell).size_in_bytes()
+}
+
+/// Whether the Blob or File refers to a range of a file the user chose, and if so, the grant of the file, which the
+/// object keeps alive, and where the range lies in it.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_blob_file_range(
+    cell: &InterfaceCell,
+    out_grant: &mut *mut c_void,
+    out_offset: &mut u64,
+    out_length: &mut u64,
+) -> bool {
+    let Some(range) = blob_from_abi(cell).file_range() else {
+        return false;
+    };
+    (*out_grant, *out_offset, *out_length) = range.as_abi();
+    true
 }
 
 /// The owner of the bytes of the Blob or File if C++ handed them over, or null.
@@ -130,6 +157,34 @@ pub extern "C" fn web_file_create(
         last_modified: has_last_modified.then_some(last_modified),
     };
     let file = File::create(bytes.as_slice().to_vec(), file_name, &options);
+    cell_into_abi(allocate(vm, |_| file))
+}
+
+/// A new File that refers to the whole of a file the user chose, whose grant C++ hands over, with the file name and the
+/// type, which are raw AK::Utf16Strings that C++ hands over, and the last modified date if `has_last_modified`.
+///
+/// # Safety
+///
+/// `grant` must be a reference to a live FileGrant that C++ hands over.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_file_create_with_grant(
+    grant: *mut c_void,
+    file_name: Utf16String,
+    r#type: Utf16String,
+    has_last_modified: bool,
+    last_modified: i64,
+) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    let options = FilePropertyBag {
+        parent: BlobPropertyBag {
+            endings: EndingType::Transparent,
+            r#type,
+        },
+        last_modified: has_last_modified.then_some(last_modified),
+    };
+    // SAFETY: The caller hands the grant over.
+    let range = unsafe { FileRange::of_whole_file(grant) };
+    let file = File::create_with_file_range(range, file_name, &options);
     cell_into_abi(allocate(vm, |_| file))
 }
 

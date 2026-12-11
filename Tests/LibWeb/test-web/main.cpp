@@ -18,6 +18,7 @@
 #include "TestWebView.h"
 #include "Variants.h"
 
+#include <AK/AnyOf.h>
 #include <AK/ByteBuffer.h>
 #include <AK/Enumerate.h>
 #include <AK/Function.h>
@@ -1111,75 +1112,191 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
     view.load_from_browser_ui(URL::about_blank());
 }
 
+// The directory of the files on disk that test-web picks and drops, which it removes once the tests have run. Its name
+// is random, so that no other user can make it first in a shared temporary directory, and only this user may enter it.
+// Each file is in a directory of its own, since names repeat and views run in parallel.
+static LexicalPath const& files_on_disk_directory()
+{
+    static LexicalPath const directory = [] {
+        auto directory = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("ladybird-test-web-{:016x}", get_random<u64>()));
+        MUST(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700));
+        return directory;
+    }();
+    return directory;
+}
+
+// The files that test-web picks or drops for a page, chosen by extension.
+struct TestFiles {
+    // Changes the files that change once the page has them, which it then cannot read: one is appended to, and the
+    // other is rewritten in place, at the same length and with another modification time.
+    void change_files_handed_over() const
+    {
+        if (file_to_change.has_value()) {
+            auto file = MUST(Core::File::open(*file_to_change, Core::File::OpenMode::Write | Core::File::OpenMode::Append));
+            MUST(file->write_until_depleted(" and after it"sv.bytes()));
+        }
+        if (file_to_rewrite.has_value()) {
+            auto file = MUST(Core::File::open(*file_to_rewrite, Core::File::OpenMode::ReadWrite));
+            MUST(file->write_until_depleted("Contents after the rewrite!"sv.bytes()));
+            file->close();
+            MUST(FileSystem::set_modification_time(*file_to_rewrite, UnixDateTime::from_seconds_since_epoch(1'000'000'000)));
+        }
+    }
+
+    Vector<Web::HTML::SelectedFile> files;
+    Optional<ByteString> file_to_change;
+    Optional<ByteString> file_to_rewrite;
+    Optional<ByteString> file_to_rewrite_on_request;
+};
+
+// The large file that each view picked last, which a picker that accepts ".rewrite" rewrites while the page reads it.
+static HashMap<WebView::ViewImplementation const*, ByteString> s_file_to_rewrite_on_request_by_view;
+
+// Rewrites the file in place, at the same length and with another modification time, so that its bytes from before and
+// after the rewrite differ.
+static void rewrite_file_in_place(ByteString const& path)
+{
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::ReadWrite));
+    auto size = MUST(file->size());
+    auto contents = MUST(ByteBuffer::create_uninitialized(size));
+    for (size_t i = 0; i < contents.size(); ++i)
+        contents[i] = static_cast<u8>(i % 241);
+    MUST(file->write_until_depleted(contents));
+    file->close();
+    MUST(FileSystem::set_modification_time(path, UnixDateTime::from_seconds_since_epoch(1'000'000'000)));
+}
+
+static TestFiles create_test_files(Vector<String> const& extensions, Web::HTML::AllowMultipleFiles allow_multiple_files)
+{
+    auto wants = [&](StringView extension) {
+        return any_of(extensions, [&](auto const& wanted) { return wanted == extension; });
+    };
+
+    TestFiles test_files;
+    auto& files = test_files.files;
+
+    if (wants("txt"sv)) {
+        files.empend("file1.txt"_utf16, MUST(ByteBuffer::copy("Contents for file1"sv.bytes())));
+
+        if (allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes) {
+            files.empend("file2.txt"_utf16, MUST(ByteBuffer::copy("Contents for file2"sv.bytes())));
+            files.empend("file3.txt"_utf16, MUST(ByteBuffer::copy("Contents for file3"sv.bytes())));
+            files.empend("file4.txt"_utf16, MUST(ByteBuffer::copy("Contents for file4"sv.bytes())));
+        }
+    }
+
+    if (wants("cpp"sv)) {
+        files.empend("file1.cpp"_utf16, MUST(ByteBuffer::copy("int main() {{ return 1; }}"sv.bytes())));
+
+        if (allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes) {
+            files.empend("file2.cpp"_utf16, MUST(ByteBuffer::copy("int main() {{ return 2; }}"sv.bytes())));
+        }
+    }
+
+    if (wants("svg"sv))
+        files.empend("icon.svg"_utf16, MUST(ByteBuffer::copy(R"(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="green"/></svg>)"sv.bytes())));
+
+    auto add_file_on_disk = [&](StringView name, ReadonlyBytes contents, Optional<UnixDateTime> modification_time = {}, Optional<u64> size = {}) {
+        static size_t file_count = 0;
+        auto directory = LexicalPath::join(files_on_disk_directory().string(), ByteString::number(++file_count));
+        MUST(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
+        auto path = LexicalPath::join(directory.string(), name).string();
+
+        auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew));
+        MUST(file->write_until_depleted(contents));
+        if (size.has_value())
+            MUST(file->truncate(*size));
+        file->close();
+        if (modification_time.has_value())
+            MUST(FileSystem::set_modification_time(path, *modification_time));
+
+        files.append(MUST(WebView::create_selected_file(path)));
+        return path;
+    };
+
+    // A file on disk, for its modification time.
+    if (wants("bin"sv))
+        add_file_on_disk("old.bin"sv, "\x81\x00\x44\xfe"sv.bytes(), UnixDateTime::from_milliseconds_since_epoch(1443210987123));
+    // A file on disk, which the page reads only as it reads the File.
+    if (wants("ondisk"sv))
+        add_file_on_disk("on-disk.ondisk"sv, "Contents of a file on disk"sv.bytes());
+    if (wants("changed"sv))
+        test_files.file_to_change = add_file_on_disk("changed.changed"sv, "Contents before the change"sv.bytes());
+    if (wants("touched"sv))
+        test_files.file_to_rewrite = add_file_on_disk("touched.touched"sv, "Contents before the rewrite"sv.bytes());
+    // A file on disk of a few megabytes, each byte its offset modulo 251, which a stream reads in several chunks.
+    if (wants("chunked"sv)) {
+        auto contents = MUST(ByteBuffer::create_uninitialized(2 * MiB + 1029));
+        for (size_t i = 0; i < contents.size(); ++i)
+            contents[i] = static_cast<u8>(i % 251);
+        test_files.file_to_rewrite_on_request = add_file_on_disk("large.chunked"sv, contents);
+    }
+    // A file on disk of zeros only, too large for a copy of it to go in one message to another process. It takes no
+    // room on a disk that can leave a file's zeros out.
+    if (wants("huge"sv))
+        add_file_on_disk("huge.huge"sv, {}, {}, 4 * GiB + 1);
+    // A PNG on disk, 3 by 2 pixels.
+    if (wants("png"sv))
+        add_file_on_disk("image.png"sv, "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x03\x00\x00\x00\x02\x08\x06\x00\x00\x00\x9d\x74\x66\x1a\x00\x00\x00\x10\x49\x44\x41\x54\x78\xda\x63\x60\x68\x60\xf8\x0f\xc7\xc8\x1c\x00\x6d\x55\x08\xfb\xe7\xba\xaf\x4e\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82"sv.bytes());
+
+    return test_files;
+}
+
 static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& context, TestRunCapture& test_run_capture)
 {
     view.on_request_file_picker = [&](auto const& accepted_file_types, auto allow_multiple_files) {
-        // Create some dummy files for tests.
-        Vector<Web::HTML::SelectedFile> selected_files;
-
-        bool add_txt_files = accepted_file_types.filters.is_empty();
-        bool add_cpp_files = false;
-        bool add_svg_files = false;
-        [[maybe_unused]] bool add_bin_files = false;
-
+        // Files of the types that the input accepts, and some text files if it accepts any.
+        Vector<String> extensions;
+        if (accepted_file_types.filters.is_empty())
+            extensions.append("txt"_string);
         for (auto const& filter : accepted_file_types.filters) {
             filter.visit(
                 [](Web::HTML::FileFilter::FileType) { },
                 [&](Web::HTML::FileFilter::MimeType const& mime_type) {
                     if (mime_type.value == "text/plain"sv)
-                        add_txt_files = true;
+                        extensions.append("txt"_string);
                     if (mime_type.value == "image/svg+xml"sv)
-                        add_svg_files = true;
+                        extensions.append("svg"_string);
                 },
                 [&](Web::HTML::FileFilter::Extension const& extension) {
-                    if (extension.value == "cpp"sv)
-                        add_cpp_files = true;
-                    if (extension.value == "bin"sv)
-                        add_bin_files = true;
+                    extensions.append(extension.value.to_utf8());
                 });
         }
 
-        if (add_txt_files) {
-            selected_files.empend("file1.txt"_utf16, MUST(ByteBuffer::copy("Contents for file1"sv.bytes())));
-
-            if (allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes) {
-                selected_files.empend("file2.txt"_utf16, MUST(ByteBuffer::copy("Contents for file2"sv.bytes())));
-                selected_files.empend("file3.txt"_utf16, MUST(ByteBuffer::copy("Contents for file3"sv.bytes())));
-                selected_files.empend("file4.txt"_utf16, MUST(ByteBuffer::copy("Contents for file4"sv.bytes())));
-            }
+        // NB: A picker that accepts ".rewrite" picks nothing, and rewrites the large file the view picked last, which
+        //     the page reads on either side of it.
+        if (extensions.contains_slow("rewrite"sv)) {
+            if (auto path = s_file_to_rewrite_on_request_by_view.take(&view); path.has_value())
+                rewrite_file_in_place(*path);
         }
 
-        if (add_cpp_files) {
-            selected_files.empend("file1.cpp"_utf16, MUST(ByteBuffer::copy("int main() {{ return 1; }}"sv.bytes())));
+        auto test_files = create_test_files(extensions, allow_multiple_files);
+        if (test_files.file_to_rewrite_on_request.has_value())
+            s_file_to_rewrite_on_request_by_view.set(&view, *test_files.file_to_rewrite_on_request);
+        view.file_picker_closed(move(test_files.files));
+        test_files.change_files_handed_over();
+    };
 
-            if (allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes) {
-                selected_files.empend("file2.cpp"_utf16, MUST(ByteBuffer::copy("int main() {{ return 2; }}"sv.bytes())));
-            }
+    view.on_request_file_drop_for_testing = [&](Web::DevicePixelPoint position, Vector<String> const& extensions) {
+        // As the UI process sends a drop from outside the page: the files come with the start of the drag, and the drop
+        // follows a move.
+        auto test_files = create_test_files(extensions, Web::HTML::AllowMultipleFiles::Yes);
+        for (auto type : { Web::DragEvent::Type::DragStart, Web::DragEvent::Type::DragMove, Web::DragEvent::Type::Drop }) {
+            Web::DragEvent event {};
+            event.type = type;
+            event.position = position;
+            event.screen_position = position;
+            event.button = Web::UIEvents::MouseButton::Primary;
+            event.buttons = Web::UIEvents::MouseButton::Primary;
+            if (type == Web::DragEvent::Type::DragStart)
+                event.files = move(test_files.files);
+            view.enqueue_input_event(move(event));
         }
 
-        if (add_svg_files)
-            selected_files.empend("icon.svg"_utf16, MUST(ByteBuffer::copy(R"(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="green"/></svg>)"sv.bytes())));
-
-#if !defined(AK_OS_WINDOWS)
-        // A file on disk, for its modification time, and a new one for each pick, since views run in parallel.
-        if (add_bin_files) {
-            static size_t pick_count = 0;
-            auto directory = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("ladybird-test-web-{}-{}", Core::System::getpid(), ++pick_count));
-            MUST(Core::System::mkdir(directory.string(), 0700));
-            auto path = LexicalPath::join(directory.string(), "old.bin"sv);
-            auto file = MUST(Core::File::open(path.string(), Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew));
-            MUST(file->write_until_depleted("\x81\x00\x44\xfe"sv.bytes()));
-            file->close();
-
-            struct timespec times[2] = { { 1443210987, 123'000'000 }, { 1443210987, 123'000'000 } };
-            MUST(Core::System::utimensat(AT_FDCWD, path.string(), times, 0));
-            selected_files.append(MUST(WebView::create_selected_file(path.string())));
-            MUST(Core::System::unlink(path.string()));
-            MUST(Core::System::rmdir(path.dirname()));
-        }
-#endif
-
-        view.file_picker_closed(move(selected_files));
+        // NB: Each event is sent to the page as it is queued, which grants the files first, so they change after they are
+        //     granted. The page reads the start of each to sniff its type as it handles the drag's start, which asks the
+        //     UI process for the file and so waits for this to return; it then finds that the changed files changed.
+        test_files.change_files_handed_over();
     };
 
     view.on_request_color_picker = [&](auto) {
@@ -1652,5 +1769,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     TRY(app->load_test_extensions());
     TRY(app->create_service_worker_store());
 
-    return TestWeb::run_tests(theme, window_size);
+    auto result = TestWeb::run_tests(theme, window_size);
+    (void)FileSystem::remove(TestWeb::files_on_disk_directory().string(), FileSystem::RecursionMode::Allowed);
+    return result;
 }

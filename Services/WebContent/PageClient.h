@@ -64,7 +64,7 @@ public:
 
     WebDriverConnection& ensure_webdriver_session();
     void run_webdriver_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId>);
-    void request_file_for_webdriver(u64 command_id, Web::FileRequest);
+    void request_file_for_webdriver(u64 command_id, ByteString path, Function<void(ErrorOr<Web::HTML::SelectedFile>)> on_file_selected);
     void webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id);
     void did_handle_webdriver_mouse_event(u64 request_id);
     bool prepare_webdriver_input_command(u64, Optional<Web::HTML::CrossProcessId>, JsonValue&);
@@ -241,6 +241,7 @@ private:
     virtual void stop_loading_through_ui_process_for_testing() override;
     virtual void reload_through_ui_process_for_testing(bool bypass_cache) override;
     virtual void traverse_history_by_delta_through_ui_process_for_testing(i32 delta) override;
+    virtual void drop_files_through_ui_process_for_testing(Web::DevicePixelPoint, Vector<String> const& extensions) override;
     virtual void send_bad_ipc_message_for_testing(StringView kind, URL::URL const& active_document_url) override;
     virtual Gfx::Palette palette() const override;
     virtual Web::DevicePixelRect screen_rect() const override { return m_all_screen_rects[m_main_screen_index]; }
@@ -375,6 +376,8 @@ private:
     virtual void page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const&, Vector<Utf16String> const& urls) override;
     virtual void page_did_retain_blob_url_token(Web::HTML::CrossProcessId navigable_id, URL::BlobURLEntry::Token) override;
     virtual Optional<Web::FileAPI::SerializedBlobURLEntry> page_did_request_blob_url_entry(Utf16String const& url, Optional<URL::BlobURLEntry::Token> token) override;
+    virtual Optional<IPC::File> page_did_request_granted_file(u64 granted_file_id) override;
+    virtual void page_did_request_granted_file_asynchronously(u64 granted_file_id, Function<void(Optional<IPC::File>)> on_file) override;
     virtual void page_did_request_color_picker(Color current_color) override;
     virtual void page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
     virtual void page_did_request_file_picker(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles) override;

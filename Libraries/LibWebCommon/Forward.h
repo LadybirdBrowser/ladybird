@@ -69,6 +69,13 @@ struct ConnectionTimingInfo;
 
 }
 
+namespace Web::FileAPI {
+
+class FileGrant;
+class FileGrantReleaser;
+
+}
+
 namespace Web::HTML {
 
 enum class AllowMultipleFiles;
@@ -90,6 +97,7 @@ struct ReplicatedContainerState;
 enum class ResponseBodyAdopted : bool;
 enum class SandboxingFlagSet : u32;
 class SelectedFile;
+struct GrantedFile;
 struct SerializedPolicyContainer;
 struct SerializedTransferRecord;
 struct SessionHistoryEntryDescriptor;

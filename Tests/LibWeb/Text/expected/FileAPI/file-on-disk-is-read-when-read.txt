@@ -1,0 +1,18 @@
+on-disk.ondisk: size 26
+text(): Contents of a file on disk
+slice(9, 15).text(): of a f
+slice(9, 15).slice(-2).text():  f
+slice(5, 5).text(): ""
+bytes(): 26 bytes
+stream(): Contents of a file on disk
+FileReader: Contents of a file on disk
+new Blob([file]): <Contents of a file on disk>
+new Response(file): Contents of a file on disk
+structuredClone(file): Contents of a file on disk
+Blob URL: Contents of a file on disk
+FormData renames it: renamed.ondisk, Contents of a file on disk
+FormData body holds it: true
+Worker: Contents of a file on disk | a file on disk
+createImageBitmap(): 3 by 2
+clipboard.write(): Contents of a file on disk
+FileSystemWritableFileStream: of a fts of a file on disk

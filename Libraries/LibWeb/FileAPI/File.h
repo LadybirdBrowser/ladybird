@@ -21,6 +21,8 @@ public:
     // https://w3c.github.io/FileAPI/#ref-for-dom-file-file, given the bytes as the one part of fileBits, and options
     // with the type and, if it has a value, the last modified date.
     static GC::Ref<File> create(ReadonlyBytes, Utf16String file_name, Utf16String type, Optional<i64> last_modified = {});
+    // A File that refers to the whole of a file that the user chose, which it reads only when it is read.
+    static GC::Ref<File> create(NonnullRefPtr<FileGrant>, Utf16String file_name, Utf16String type, Optional<i64> last_modified = {});
 
     // https://w3c.github.io/FileAPI/#dfn-name
     Utf16String name() const;

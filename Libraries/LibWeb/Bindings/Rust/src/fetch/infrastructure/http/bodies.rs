@@ -56,7 +56,13 @@ impl CppBody {
     pub(crate) fn create(stream: Ref<ReadableStream>, source: Option<&BodySource<'_>>, length: Option<u64>) -> Self {
         let (blob_source, byte_sequence_source) = match source {
             None => (core::ptr::null_mut(), None),
-            Some(BodySource::Blob(blob)) => ((*blob).clone().cell_into_abi(), None),
+            Some(BodySource::Blob(blob)) => {
+                assert!(
+                    blob.bytes_in_memory().is_some(),
+                    "a body of a Blob that refers to a file is one of its bytes"
+                );
+                ((*blob).clone().cell_into_abi(), None)
+            }
             Some(BodySource::ByteSequence(bytes)) => (core::ptr::null_mut(), Some(ak::Span::new(bytes))),
         };
         // SAFETY: The stream and the blob are live, LibWeb copies the bytes, and it returns a live body.

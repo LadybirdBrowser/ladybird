@@ -1,0 +1,10 @@
+types: Files
+on-disk.ondisk: type text/plain, size 26
+large.chunked: type application/octet-stream, size 2098181
+image.png: type image/png, size 73
+on-disk.ondisk: text(): Contents of a file on disk
+large.chunked: bytes(): 2098181 bytes, which match: true
+image.png: createImageBitmap(): 3 by 2
+on-disk.ondisk: file().text(): Contents of a file on disk
+on-disk.ondisk: type text/plain, size 26, text(): read "Contents of a file on disk"
+changed.changed: type application/octet-stream, size 26, text(): rejected with NotReadableError

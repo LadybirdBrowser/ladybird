@@ -76,7 +76,7 @@ pub(crate) fn construct<'w>(
         Some(transfer) => structured_serialize_with_transfer(cx, options, &transfer.values())?,
         None => structured_serialize_with_transfer(cx, options, &[] as &[StoredValue])?,
     };
-    let serialized_options = TransferRecord::into_cpp(serialized_options, cx.vm());
+    let serialized_options = TransferRecord::into_cpp(serialized_options, cx.vm(), cx.realm());
 
     // SAFETY: The worker is live, and C++ takes over the record.
     let transform = unsafe {

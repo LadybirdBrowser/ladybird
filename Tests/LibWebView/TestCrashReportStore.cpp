@@ -30,17 +30,10 @@
 #if defined(AK_OS_WINDOWS)
 static constexpr int crash_signal = static_cast<int>(EXCEPTION_ACCESS_VIOLATION);
 static constexpr auto crash_termination = "Termination exception: EXCEPTION_ACCESS_VIOLATION\nTermination exception code: 0xc0000005\n"sv;
-static constexpr i64 windows_epoch_offset_in_100_nanoseconds = 116'444'736'000'000'000;
-
-static FILETIME file_time_from(UnixDateTime time)
-{
-    auto ticks = static_cast<u64>(time.nanoseconds_since_epoch() / 100 + windows_epoch_offset_in_100_nanoseconds);
-    return { static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32) };
-}
 
 static void set_modified_time(Core::Handle const& file, UnixDateTime modified)
 {
-    auto time = file_time_from(modified);
+    auto time = modified.to_windows_file_time();
     VERIFY(SetFileTime(file.native(), nullptr, nullptr, &time));
 }
 

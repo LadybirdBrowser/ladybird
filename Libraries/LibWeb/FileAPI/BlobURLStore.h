@@ -27,6 +27,10 @@ struct BlobURLEntry {
     // The token the user agent's blob URL store gave this entry.
     URL::BlobURLEntry::Token token { 0 };
 
+    // The bytes of a Blob as the user agent's blob URL store holds them, which resolving the URL hands out, rather than
+    // reading again the file that the Blob may refer to.
+    Optional<Core::AnonymousBuffer> blob_bytes {};
+
     void visit_edges(GC::Cell::Visitor&) const;
 };
 

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<div id="target" style="width: 200px; height: 200px"></div>
+<script src="../include.js"></script>
+<script>
+    const target = document.getElementById("target");
+    target.addEventListener("dragenter", event => event.preventDefault());
+    target.addEventListener("dragover", event => event.preventDefault());
+
+    // Drops files of the extensions on the target as the user drops files from outside the page, and resolves with what
+    // the drop carries, which the page can only read while it handles the drop.
+    function dropFiles(extensions) {
+        return new Promise(resolve => {
+            target.addEventListener(
+                "drop",
+                event => {
+                    event.preventDefault();
+                    const items = [...event.dataTransfer.items];
+                    resolve({
+                        types: event.dataTransfer.types,
+                        files: [...event.dataTransfer.files],
+                        entries: items.map(item => item.webkitGetAsEntry()),
+                    });
+                },
+                { once: true }
+            );
+            internals.dropFilesThroughUIProcess(100, 100, extensions);
+        });
+    }
+
+    // Each byte of the large file is its offset modulo 251.
+    function holdsTheBytesFrom(bytes, offset) {
+        for (let i = 0; i < bytes.length; ++i) {
+            if (bytes[i] !== (offset + i) % 251)
+                return false;
+        }
+        return true;
+    }
+
+    promiseTest(async () => {
+        const drop = await dropFiles(["ondisk", "chunked", "png"]);
+        println(`types: ${drop.types}`);
+        for (const file of drop.files)
+            println(`${file.name}: type ${file.type}, size ${file.size}`);
+
+        const [onDisk, large, image] = drop.files;
+        println(`${onDisk.name}: text(): ${await onDisk.text()}`);
+
+        const bytes = await large.bytes();
+        println(`${large.name}: bytes(): ${bytes.length} bytes, which match: ${holdsTheBytesFrom(bytes, 0)}`);
+
+        const bitmap = await createImageBitmap(image);
+        println(`${image.name}: createImageBitmap(): ${bitmap.width} by ${bitmap.height}`);
+
+        const entry = drop.entries[0];
+        const fileOfEntry = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        println(`${entry.name}: file().text(): ${await fileOfEntry.text()}`);
+
+        // The changed file changes before the page reads the start of it to learn its type, so its type is unknown, and
+        // reading it fails.
+        const dropWithChangedFile = await dropFiles(["ondisk", "changed"]);
+        for (const file of dropWithChangedFile.files) {
+            const text = await file.text().then(
+                text => `read "${text}"`,
+                error => `rejected with ${error.name}`
+            );
+            println(`${file.name}: type ${file.type}, size ${file.size}, text(): ${text}`);
+        }
+    });
+</script>

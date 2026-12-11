@@ -23,6 +23,8 @@ public:
 
     static ThreadPool& the();
     static ThreadPool& for_name_resolution();
+    // For reads of files that can block for long on slow storage, kept off the pool that the() is.
+    static ThreadPool& for_file_reads();
 
     size_t worker_count() const { return m_threads.size(); }
 

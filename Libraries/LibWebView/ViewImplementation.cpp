@@ -1762,6 +1762,7 @@ void ViewImplementation::send_input_event(size_t index)
         [&](Web::DragEvent& event) {
             auto cloned_event = event.clone_without_browser_data();
             cloned_event.files = move(event.files);
+            pending.endpoint->grant_selected_files(cloned_event.files);
 
             pending.endpoint->async_drag_event(cloned_event);
         },
@@ -3788,6 +3789,7 @@ void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> sele
 {
     NonnullRefPtr<WebContentPage> target = m_file_picker_page ? *m_file_picker_page : page();
     m_file_picker_page.clear();
+    target->grant_selected_files(selected_files);
     target->async_file_picker_closed(move(selected_files));
 }
 
@@ -3849,6 +3851,7 @@ void ViewImplementation::paste_from_clipboard(Web::Clipboard::PasteMode paste_mo
             system_clipboard_data.append(move(item));
 
         host->give_user_activation();
+        host->grant_selected_files(system_clipboard_data);
         host->async_paste_from_clipboard(move(system_clipboard_data));
     });
 }
@@ -4584,10 +4587,12 @@ void ViewImplementation::run_webdriver_commands_waiting_for_a_document(Badge<Can
         dispatch_webdriver_content_command(command_id, command.navigable_id, command.name, move(command.payload), move(command.arguments), command.protocol);
 }
 
-bool ViewImplementation::is_running_webdriver_command_to_select_file(WebContentPage const& page, u64 command_id, StringView path) const
+bool ViewImplementation::take_webdriver_file_to_select(WebContentPage const& page, u64 command_id, StringView path)
 {
-    auto command = m_pending_webdriver_commands.get(command_id);
-    return command.has_value() && command->page.ptr() == &page && command->files_to_select.contains_slow(path);
+    auto command = m_pending_webdriver_commands.find(command_id);
+    if (command == m_pending_webdriver_commands.end() || command->value.page.ptr() != &page)
+        return false;
+    return command->value.files_to_select.remove_first_matching([&](auto const& file) { return file == path; });
 }
 
 // NB: An input command dispatches its input in the page it runs in, until any navigation it started takes that page
