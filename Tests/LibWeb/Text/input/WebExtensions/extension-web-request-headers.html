@@ -107,6 +107,9 @@
         internals.setHttpMemoryCacheEnabled(httpMemoryCacheWasEnabled);
         println(`redirected: ${await describe(await echo("/headers-redirected", "not redirected"))}`);
         println(`redirected to a private file: ${await describe(await echo("/headers-to-private", "not redirected"))}`);
+        println(`redirected with too much: ${await describe(await echo("/headers-redirected-with-too-much", "not redirected"))}`);
+        const firstValid = await fetch(await echo("/headers-first-valid", "first valid"));
+        println(`first valid response headers: ${firstValid.headers.get("X-Extension")}`);
 
         // A request with credentials follows the redirect that a listener asked for, as its origin passes the CORS
         // check of the redirect.

@@ -229,6 +229,14 @@ browser.webRequest.onHeadersReceived.addListener(
         if (path.endsWith("/headers-blocked")) return { cancel: true };
         if (details.method === "PUT" && path.endsWith("/headers-canceled-put")) return { cancel: true };
         if (path.endsWith("/headers-redirected")) return { redirectUrl: browser.runtime.getURL("war/exposed.txt") };
+        // NB: The headers are more than the Hub reads, and are left out, but not the redirect.
+        if (path.endsWith("/headers-redirected-with-too-much"))
+            return {
+                redirectUrl: browser.runtime.getURL("war/exposed.txt"),
+                responseHeaders: [{ name: "X-Too-Long", value: "x".repeat(5 * 1024 * 1024) }],
+            };
+        // NB: The headers are not valid, so those of the next listener replace them.
+        if (path.endsWith("/headers-first-valid")) return { responseHeaders: [{ name: "X Invalid", value: "1" }] };
         if (path.endsWith("/headers-to-private")) return { redirectUrl: browser.runtime.getURL("private.txt") };
         if (path.includes("/headers-changed")) {
             const headers = details.responseHeaders.filter(header => header.name.toLowerCase() !== "x-remove");
@@ -239,6 +247,16 @@ browser.webRequest.onHeadersReceived.addListener(
             });
             return { responseHeaders: headers };
         }
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking", "responseHeaders"]
+);
+browser.webRequest.onHeadersReceived.addListener(
+    details => {
+        if (!details.url.endsWith("/headers-first-valid")) return;
+        const headers = [...details.responseHeaders, { name: "X-Extension", value: "valid" }];
+        headers.push({ name: "Access-Control-Expose-Headers", value: "X-Extension" });
+        return { responseHeaders: headers };
     },
     { urls: ["<all_urls>"] },
     ["blocking", "responseHeaders"]
