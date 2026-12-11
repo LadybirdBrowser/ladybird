@@ -1642,7 +1642,7 @@ void Node::inserted()
     // OPTIMIZATION: Most nodes are in no shadow tree, which their root tells before the focused area is asked about.
     if (auto* shadow_root = as_if<ShadowRoot>(root())) {
         if (auto focused_area = document().focused_area(); focused_area && shadow_root->host() == focused_area.ptr() && is<HTML::FormAssociatedTextControlElement>(*focused_area))
-            Layout::publish_is_in_focused_text_control(*this);
+            RustFFI::rust_html_publish_is_in_focused_text_control(this, true);
     }
 }
 

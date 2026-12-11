@@ -690,11 +690,8 @@ pub extern "C" fn render_state_set_pseudo_element_scroll_offset(
     queue(host, change);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_identity_in_focused_text_control(host: &DocumentHost, node: u32, value: bool) {
-    let Some(node) = StyleNodeID::from_raw(node) else {
-        return;
-    };
+/// Publishes whether the rows built for the node `node` sit in the user agent shadow tree of the focused text control.
+pub(crate) fn set_identity_in_focused_text_control(host: &DocumentHost, node: StyleNodeID, value: bool) {
     queue(host, LayoutChange::SetIdentityInFocusedTextControl { node, value });
 }
 

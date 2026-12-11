@@ -2327,3 +2327,34 @@ pub unsafe extern "C" fn rust_html_run_focus_fixup_rule(document: &NodeCell) {
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
     run_focus_fixup_rule(&mut main_thread, document);
 }
+
+/// Publishes whether the rows built for `node`, a node of the user agent shadow tree of a text control, sit in the
+/// focused text control, which is what a caret is painted inside. The overflow pass reserves a pixel for the caret, so
+/// it reads the published answer rather than asking the document who has focus.
+///
+/// The answer moves only when the focused area does, or when a node arrives in the focused control's shadow tree, and a
+/// node in no user agent shadow tree never holds it, so the published set holds one control's shadow tree at a time.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_publish_is_in_focused_text_control(
+    node: &NodeCell,
+    is_in_focused_text_control: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let read = node.read(&main_thread);
+    let (Some(style_node), Some(host)) = (read.core().style_node_id(), read.document_core().style_engine_host()) else {
+        return;
+    };
+    // A node that is not in the focused text control is published as such only once a layout tree exists, before which
+    // nothing has published that it is.
+    if !is_in_focused_text_control && !host.host_tables().has_layout_arena() {
+        return;
+    }
+    crate::layout::layout_changes::set_identity_in_focused_text_control(host, style_node, is_in_focused_text_control);
+}

@@ -860,7 +860,7 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
         // As is being in the shadow tree of the focused text control.
         if (focused_text_control) {
             if (auto* shadow_root = as_if<DOM::ShadowRoot>(node->root()); shadow_root && shadow_root->host() == focused_text_control)
-                Layout::publish_is_in_focused_text_control(*node);
+                DOM::RustFFI::rust_html_publish_is_in_focused_text_control(node.ptr(), true);
         }
     }
 
