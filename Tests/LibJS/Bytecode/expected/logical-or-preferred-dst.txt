@@ -13,9 +13,9 @@ block0:
   [  14] End value:reg5
 
 
-blocked$913118e4 logical-or-preferred-dst.js:5:14
+blocked$e15d57f5 logical-or-preferred-dst.js:5:14
   Registers: 7
-  Blocks:    8
+  Blocks:    7
   Constants:
     [0] = Undefined
 
@@ -27,19 +27,16 @@ block1:
   [   4] JumpTrue condition:reg5, target:block3
 
 block2:
-  [   a] GreaterThanRhsInt32 arith_feedback:0, dst:reg5, lhs:arg0, rhs:0
+  [   a] JumpGreaterThanRhsInt32 arith_feedback:0, lhs:arg0, rhs:0, true_target:block3, false_target:block4
 
 block3:
-  [  13] JumpFalse condition:reg5, target:block5
+  [  1a] Jump target:block5
 
 block4:
-  [  19] Jump target:block6
+  [  1f] Jump target:block6
 
 block5:
-  [  1e] Jump target:block7
+  [  24] JumpLoop target:block1
 
 block6:
-  [  23] JumpLoop target:block1
-
-block7:
-  [  28] End value:Undefined
+  [  29] End value:Undefined
