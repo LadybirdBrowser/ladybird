@@ -727,20 +727,23 @@ impl LayerBoundToListAndGeometry {
         &self.held_chunk(slot).placement.record_ranges[range_index.0 as usize]
     }
 
-    fn reach_of_item(&self, item: TileReplayItem) -> Reach<IntRect> {
-        let TileReplayItem::PlacedRecordRange { slot, range_index } = item else {
-            return Reach::Nothing;
-        };
+    fn placed_range_and_reach(
+        &self,
+        slot: HeldChunkIndex,
+        range_index: PlacedRecordRangeIndex,
+    ) -> (&PlacedRecordRange, Reach<IntRect>) {
         let held_chunk = self.held_chunk(slot);
         let chunk_index = held_chunk.chunk_index;
         let range = &held_chunk.placement.record_ranges[range_index.0 as usize];
-        if let Some(run_replayed_whole) = self.runs_replayed_whole.get(&(chunk_index, range.run_index))
+        let reach = if let Some(run_replayed_whole) = self.runs_replayed_whole.get(&(chunk_index, range.run_index))
             && held_chunk.placement.ranges_of_each_run[range.run_index.0 as usize].whole_run_range_index == range_index
         {
-            return run_replayed_whole.reach;
-        }
-        self.backdrop_reads
-            .reach_extended_through_reads(range.reach, ListPosition::new(chunk_index, range.begin_offset))
+            run_replayed_whole.reach
+        } else {
+            self.backdrop_reads
+                .reach_extended_through_reads(range.reach, ListPosition::new(chunk_index, range.begin_offset))
+        };
+        (range, reach)
     }
 
     fn span_of(&self, item: TileReplayItem) -> ListSpan {
@@ -1753,44 +1756,40 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         }
     }
 
-    fn records_of_item(&self, bound_layer: &LayerBoundToListAndGeometry, item: TileReplayItem) -> &[ChunkRecord] {
-        let table = self
-            .list
-            .display_list
-            .chunk(item.chunk_index(bound_layer))
-            .record_table();
-        let record_indices = match item {
-            TileReplayItem::PlacedRecordRange { slot, range_index } => {
-                let range = bound_layer.placed_record_range(slot, range_index);
-                range.first_record_index..range.end_record_index
-            }
-            TileReplayItem::RecordSpan {
-                begin_offset,
-                end_offset,
-                ..
-            } => table.record_indices_between_offsets(begin_offset, end_offset),
-        };
-        table.records_in(record_indices)
-    }
-
     fn root_of_context_sorting_item_by_depth(
         &self,
         bound_layer: &LayerBoundToListAndGeometry,
         item: TileReplayItem,
     ) -> Option<Option<SpatialNodeIndex>> {
         let chunk_index = item.chunk_index(bound_layer);
-        let chunk = self.list.display_list.chunk(chunk_index);
         let first_run_of_chunk = self.list.display_list.first_run_of_chunk(chunk_index);
-        self.records_of_item(bound_layer, item).iter().find_map(|record| {
-            self.list
-                .depth_sorting()
-                .run_is_sorted_by_depth(first_run_of_chunk + record.run_index.0 as usize)
-                .then(|| {
-                    self.list.depth_sorting().root_of_context_sorting_planes_by_depth(
+        let sorting = self.list.depth_sorting();
+        let root_of_run = |run: RunIndexInChunk, spatial| {
+            sorting
+                .run_is_sorted_by_depth(first_run_of_chunk + run.0 as usize)
+                .then(|| sorting.root_of_context_sorting_planes_by_depth(spatial))
+        };
+        match item {
+            TileReplayItem::PlacedRecordRange { slot, range_index } => {
+                let range = bound_layer.placed_record_range(slot, range_index);
+                root_of_run(range.run_index, range.context.spatial)
+            }
+            TileReplayItem::RecordSpan {
+                begin_offset,
+                end_offset,
+                ..
+            } => {
+                let chunk = self.list.display_list.chunk(chunk_index);
+                let table = chunk.record_table();
+                let records = table.records_in(table.record_indices_between_offsets(begin_offset, end_offset));
+                records.iter().find_map(|record| {
+                    root_of_run(
+                        record.run_index,
                         chunk.runs()[record.run_index.0 as usize].context.spatial,
                     )
                 })
-        })
+            }
+        }
     }
 
     fn bind_layer_to_list_and_geometry(

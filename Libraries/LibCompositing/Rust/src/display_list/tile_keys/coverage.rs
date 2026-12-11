@@ -6,9 +6,7 @@
 
 //! Works out what a tile holds over a part of its cell from its records, without rastering it.
 
-use super::{
-    KeyedTile, LayerBoundToListAndGeometry, LayerTileKeys, TileKeyingOfList, TileKeyingOfRasterSpace, TileReplayItem,
-};
+use super::{KeyedTile, LayerTileKeys, PlacedRecordRange, TileKeyingOfList, TileKeyingOfRasterSpace, TileReplayItem};
 use crate::display_list::commands::{ClipMode, ClipNodeIndex, ContextRef, EffectNodeIndex};
 use crate::display_list::effect_geometry::nearest_effects_at_or_above_where;
 use crate::display_list::window_server_placement::RoundedRect;
@@ -206,15 +204,10 @@ impl TileKeyingOfRasterSpace<'_> {
 
     fn what_one_fill_item_does_within_area(
         &self,
-        bound_layer: &LayerBoundToListAndGeometry,
-        item: TileReplayItem,
+        range: &PlacedRecordRange,
         area_in_device_pixels: FloatRect,
         known: &mut WhatLeavesAreaOfTileUnclipped,
     ) -> Option<WhatOneFillDoesWithinArea> {
-        let TileReplayItem::PlacedRecordRange { slot, range_index } = item else {
-            return None;
-        };
-        let range = bound_layer.placed_record_range(slot, range_index);
         let fill = range.device_aligned_fill.as_ref()?;
         // The inner rect's corners curve only within the outer rect's corners.
         let area_is_inside_unfilled_inner_rect = fill.rect.covers(area_in_device_pixels)
@@ -234,19 +227,6 @@ impl TileKeyingOfRasterSpace<'_> {
             && fill.draws_recorded_color_with_source_over
             && self.context_applies_no_clip_or_effect_within(range.context, area_in_device_pixels, known))
         .then_some(WhatOneFillDoesWithinArea::CoversItWith(fill.color))
-    }
-
-    fn item_can_lower_destination_alpha(
-        &self,
-        bound_layer: &LayerBoundToListAndGeometry,
-        item: TileReplayItem,
-    ) -> bool {
-        let chunk = self.list.display_list.chunk(item.chunk_index(bound_layer));
-        self.records_of_item(bound_layer, item).iter().any(|record| {
-            let context = chunk.runs()[record.run_index.0 as usize].context;
-            self.list
-                .effects_applied_in_tiles_can_lower_destination_alpha(context.effect)
-        })
     }
 
     /// What a raster of `tile` holds over `area` of its cell, in the device pixels of the space, as its replay items
@@ -275,21 +255,24 @@ impl TileKeyingOfRasterSpace<'_> {
         let mut known_to_leave_area_unclipped = WhatLeavesAreaOfTileUnclipped::default();
         let mut coverage = TileCoverage::OneColor(clear_color);
         for &item in &tile.replay_items_in_paint_order {
-            if matches!(item, TileReplayItem::PlacedRecordRange { .. })
-                && bound_layer.reach_of_item(item).part_of(area).is_empty()
-            {
+            let TileReplayItem::PlacedRecordRange { slot, range_index } = item else {
+                return TileCoverage::Unknown;
+            };
+            let (range, reach) = bound_layer.placed_range_and_reach(slot, range_index);
+            if reach.part_of(area).is_empty() {
                 continue;
             }
             coverage = match self.what_one_fill_item_does_within_area(
-                bound_layer,
-                item,
+                range,
                 area_in_device_pixels,
                 &mut known_to_leave_area_unclipped,
             ) {
                 Some(WhatOneFillDoesWithinArea::DrawsNothing) => coverage,
                 Some(WhatOneFillDoesWithinArea::CoversItWith(color)) => coverage.under_plain_fill_of(color),
-                None => coverage
-                    .under_content_other_than_plain_fill(self.item_can_lower_destination_alpha(bound_layer, item)),
+                None => coverage.under_content_other_than_plain_fill(
+                    self.list
+                        .effects_applied_in_tiles_can_lower_destination_alpha(range.context.effect),
+                ),
             };
             if coverage == TileCoverage::Unknown {
                 break;
