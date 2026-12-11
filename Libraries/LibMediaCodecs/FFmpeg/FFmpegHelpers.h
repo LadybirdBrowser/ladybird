@@ -12,7 +12,6 @@
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
-#include <LibMediaCodecs/FFmpeg/VideoFramesAwaitingOutput.h>
 #include <LibMediaCodecs/Forward.h>
 #include <LibMediaCodecs/TrackType.h>
 
