@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Array.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
@@ -16,38 +15,24 @@
 #include <LibCore/System.h>
 #include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
-#include <LibIPC/SingleServer.h>
 #include <LibMain/Main.h>
+#include <LibMediaCodecs/DecoderRegistrationsFFI.h>
 #include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/MallocTuning.h>
 #include <LibMediaCodecs/HardwareVideoDecoders.h>
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
-#include <LibMediaCodecs/VideoDecoderRegistry.h>
 #include <LibMediaCodecs/Vulkan/VulkanVideoDevice.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
-#include <VideoDecoderServer/ControlConnection.h>
 #include <VideoDecoderServer/Sandbox.h>
 
 #if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 #    include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #endif
 
-static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_software_video_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data)
-{
-    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data)) };
-}
-
-// Software decoders belong in the MediaServer, away from the GPU access this process will have. These are only for
-// exercising the path through this process where no hardware decoder is available, as in tests.
-static ReadonlySpan<Media::VideoDecoderRegistration> software_video_decoders_for_testing()
-{
-    static Array const decoders {
-        Media::VideoDecoderRegistration { Media::FFmpeg::FFmpegVideoDecoder::capabilities, create_software_video_decoder },
-    };
-    return decoders;
-}
+// Serves the connections of the process on the event loop of this thread, which runs once this returns 0. The hardware
+// decoders are hosted for as long as the process runs.
+extern "C" int video_decoder_server_initialize(ReadonlyBytes mach_server_name, LadybirdMediaVideoDecoderRegistrations hardware_decoders, bool host_software_decoders);
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -154,20 +139,15 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     }
 #endif
 
-    Vector<Media::VideoDecoderRegistration> hosted_decoders;
     auto hardware_decoders = Media::hardware_video_decoders();
-    hosted_decoders.append(hardware_decoders.data(), hardware_decoders.size());
-    if (host_software_decoders) {
-        auto software_decoders = software_video_decoders_for_testing();
-        hosted_decoders.append(software_decoders.data(), software_decoders.size());
-    }
 
     Core::CrashHandler::refresh_loaded_images();
 
     if (!disable_sandbox)
         TRY(VideoDecoderServer::apply_sandbox(mach_server_name));
 
-    auto client = TRY(IPC::take_over_accepted_client_from_system_server<VideoDecoderServer::ControlConnection>(mach_server_name, hosted_decoders));
+    if (auto result = video_decoder_server_initialize(mach_server_name.bytes(), { hardware_decoders.data(), hardware_decoders.size() }, host_software_decoders); result != 0)
+        return result;
 
     if (stats_log)
         stats_log->start_sampling();
