@@ -28,6 +28,7 @@
 #include <ports/SkFontMgr_empty.h>
 
 #if defined(USE_FONTCONFIG)
+#    include <LibCore/Environment.h>
 #    include <LibGfx/Font/GlobalFontConfig.h>
 #endif
 
@@ -285,9 +286,28 @@ void use_test_font_rendering()
 }
 
 #if defined(USE_FONTCONFIG)
+// Fontconfig's LCD settings can depend on the desktop, which helper processes are not told.
+// LADYBIRD_LCD_TEXT_WITHOUT_WINDOW supplies the subpixel order where fontconfig gives none.
+static Gfx::FontSubpixelOrder subpixel_order_without_window()
+{
+    static auto const order = [] {
+        auto value = Core::Environment::get("LADYBIRD_LCD_TEXT_WITHOUT_WINDOW"sv);
+        if (!value.has_value() || value->is_empty() || *value == "0"sv)
+            return Gfx::FontSubpixelOrder::None;
+        if (*value == "bgr"sv)
+            return Gfx::FontSubpixelOrder::BGR;
+        if (*value == "vrgb"sv)
+            return Gfx::FontSubpixelOrder::VerticalRGB;
+        if (*value == "vbgr"sv)
+            return Gfx::FontSubpixelOrder::VerticalBGR;
+        return Gfx::FontSubpixelOrder::RGB;
+    }();
+    return order;
+}
+
 bool font_draws_lcd_text(Gfx::Font const& font, float scale)
 {
-    return font_rendering_options(font, scale).allows_lcd_text;
+    return font_rendering_options(font, scale).allows_lcd_text || subpixel_order_without_window() != Gfx::FontSubpixelOrder::None;
 }
 #endif
 
@@ -296,7 +316,10 @@ Gfx::FontSubpixelOrder lcd_subpixel_order()
 {
     if (s_use_test_font_rendering)
         return Gfx::FontSubpixelOrder::None;
-    static auto const order = Gfx::GlobalFontConfig::the().subpixel_order();
+    static auto const order = [] {
+        auto order = Gfx::GlobalFontConfig::the().subpixel_order();
+        return order == Gfx::FontSubpixelOrder::None ? subpixel_order_without_window() : order;
+    }();
     return order;
 }
 #endif
