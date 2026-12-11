@@ -348,12 +348,12 @@ impl BlockPool {
         };
         let run = run.unwrap_or_else(|| region().take_unused_run(count));
         let size = count * BLOCK_SIZE;
-        sanitizer::unpoison(run, size);
-        sanitizer::register_root_region(run, size);
         if needs_reuse {
             // SAFETY: The blocks were discarded or returned to the system after they were freed.
             unsafe { os::reuse(block_pointer(run), size) };
         }
+        sanitizer::unpoison(run, size);
+        sanitizer::register_root_region(run, size);
         run
     }
 

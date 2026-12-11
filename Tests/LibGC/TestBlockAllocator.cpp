@@ -13,6 +13,10 @@
 #include <LibGC/HeapRegion.h>
 #include <LibTest/TestCase.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#endif
+
 TEST_CASE(all_blocks_share_one_reserved_region)
 {
     GC::BlockAllocator first_allocator;
@@ -81,6 +85,12 @@ TEST_CASE(decommitted_block_can_be_reused)
     while (allocator.block_count() == block_count_before_free && MonotonicTime::now() < deadline)
         (void)Core::System::sleep_ms(10);
     EXPECT_EQ(allocator.block_count(), block_count_before_free + 1);
+
+#if defined(AK_OS_WINDOWS)
+    MEMORY_BASIC_INFORMATION info {};
+    VERIFY(VirtualQuery(block, &info, sizeof(info)));
+    EXPECT_EQ(info.State, static_cast<DWORD>(MEM_RESERVE));
+#endif
 
     auto* reused_block = static_cast<u8*>(allocator.allocate_block("decommit"));
     EXPECT_EQ(reused_block, block);
