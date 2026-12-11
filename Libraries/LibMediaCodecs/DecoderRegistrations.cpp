@@ -7,7 +7,6 @@
 #include <AK/Array.h>
 #include <LibMediaCodecs/DecoderRegistrations.h>
 #ifdef AK_OS_WINDOWS
-#    include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
 #    include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.h>
 #endif
 
@@ -37,23 +36,9 @@ ReadonlySpan<VideoDecoderRegistration> platform_software_video_decoders()
 #endif
 }
 
-#ifdef AK_OS_WINDOWS
-static DecoderErrorOr<NonnullOwnPtr<AudioDecoder>> create_windows_media_foundation_audio_decoder(CodecID codec_id, Audio::SampleSpecification const& sample_specification, ReadonlyBytes codec_initialization_data)
-{
-    return NonnullOwnPtr<AudioDecoder> { TRY(WindowsMediaFoundation::WindowsMediaFoundationAudioDecoder::try_create(codec_id, sample_specification, codec_initialization_data)) };
-}
-#endif
-
 ReadonlySpan<AudioDecoderRegistration> audio_decoders()
 {
-#ifdef AK_OS_WINDOWS
-    static constexpr Array decoders {
-        AudioDecoderRegistration { WindowsMediaFoundation::WindowsMediaFoundationAudioDecoder::capabilities, create_windows_media_foundation_audio_decoder },
-    };
-    return decoders;
-#else
     return {};
-#endif
 }
 
 }

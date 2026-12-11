@@ -25,3 +25,5 @@ pub mod video_bitstream_analysis;
 pub mod video_surface_budget;
 #[cfg(target_os = "macos")]
 pub mod video_toolbox;
+#[cfg(windows)]
+pub mod windows_media_foundation;
