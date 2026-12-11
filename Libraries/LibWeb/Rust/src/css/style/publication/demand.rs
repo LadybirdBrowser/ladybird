@@ -22,6 +22,15 @@ pub(crate) enum RecordDemand {
 }
 
 impl RecordDemand {
+    /// Whether the demand reads a starting style, which the host makes as it installs the update's records.
+    pub(crate) fn is_starting_style(self) -> bool {
+        matches!(
+            self,
+            Self::Element(bridge::FfiRecordDemand::ElementStartingStyle)
+                | Self::PseudoElement(bridge::FfiPseudoElementRecordDemand::StartingStyle, _, _)
+        )
+    }
+
     /// Whether the demand leaves the engine as it was, its record only for the host to read.
     pub(crate) fn is_read_only(self) -> bool {
         use bridge::{FfiPseudoElementRecordDemand as Pseudo, FfiRecordDemand as Element};
@@ -32,7 +41,7 @@ impl RecordDemand {
                     | Element::ElementReadWithoutInlineStyle
                     | Element::ElementReadAgainstParent
                     | Element::ElementStartingStyle
-            ) | Self::PseudoElement(Pseudo::ReadOnly, _, _)
+            ) | Self::PseudoElement(Pseudo::ReadOnly | Pseudo::StartingStyle, _, _)
         )
     }
 }

@@ -972,8 +972,8 @@ RequiredInvalidationAfterStyleChange StyleComputer::run_transition_step_for_inst
     if (starts_from_starting_style)
         before_change = starting_style(read, abstract_element);
 
-    // The engine holds the starting style it answered until the step has read it.
-    bool const holds_starting_style = starts_from_starting_style && before_change;
+    // The engine holds the starting style it answered for an element until the step has read it.
+    bool const holds_starting_style = starts_from_starting_style && before_change && !pseudo_element.has_value();
     ScopeGuard release_starting_style = [&] {
         if (holds_starting_style)
             StyleEngineFFI::style_engine_release_starting_style(m_style_engine.host(), element.style_node_id());
@@ -1170,10 +1170,6 @@ RefPtr<ComputedStyleWorkingSet> StyleComputer::start_needed_transitions(Layout::
 // parent's after-change style, as the after-change style does.
 InstalledStyle StyleComputer::starting_style(Layout::BegunRead const& read, DOM::AbstractElement abstract_element) const
 {
-    // FIXME: Compute the starting style of pseudo-elements.
-    if (abstract_element.pseudo_element().has_value())
-        return {};
-
     // An element that is not rendered after the change has no starting style.
     if (has_flag(abstract_element.installed_style().dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
         return {};
@@ -1183,7 +1179,16 @@ InstalledStyle StyleComputer::starting_style(Layout::BegunRead const& read, DOM:
     // FIXME: Size container queries inside @starting-style read the containers as the last layout sized them. Where
     //        this update resizes a container, a later pass of the epoch should start the transitions again from the
     //        starting style the new size gives.
-    auto answer = m_style_engine.answer_record_demand(read, abstract_element.element().style_node_id(), StyleEngine::RecordDemand::ElementStartingStyle);
+    auto const node = abstract_element.element().style_node_id();
+    if (auto pseudo_element = abstract_element.pseudo_element(); pseudo_element.has_value()) {
+        auto demanded = StyleEngine::demanded_pseudo_element(*pseudo_element);
+        if (!demanded.has_value())
+            return {};
+        // The engine holds the pseudo-element's starting style until its next read of the pseudo-element.
+        auto answer = StyleEngineFFI::style_engine_answer_pseudo_element_record_demand(m_style_engine.host(), &read, node.value(), to_underlying(StyleEngine::PseudoElementRecordDemand::StartingStyle), to_underlying(*demanded), 0);
+        return InstalledStyle { answer.record.host_record };
+    }
+    auto answer = m_style_engine.answer_record_demand(read, node, StyleEngine::RecordDemand::ElementStartingStyle);
     return InstalledStyle { answer.record.host_record };
 }
 
