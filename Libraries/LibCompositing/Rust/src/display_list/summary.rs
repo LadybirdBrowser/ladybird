@@ -195,7 +195,6 @@ fn note_referenced_ids(command_type: DisplayListCommandType, payload: &[u8], ids
         | T::DrawEllipse
         | T::DrawLine
         | T::BackdropFilterRegion
-        | T::DrawRect
         | T::DeclareMaskContent
         | T::CompositorWheelHitTestTarget
         | T::CompositorWheelHitTestTargetWithCornerRadii
@@ -389,7 +388,6 @@ fn destination_blend(command_type: DisplayListCommandType, payload: &[u8]) -> Op
         | T::DrawEllipse
         | T::DrawLine
         | T::BackdropFilterRegion
-        | T::DrawRect
         | T::PaintVectorImage
         | T::DeclareMaskContent
         | T::CompositorWheelHitTestTarget
