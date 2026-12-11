@@ -82,6 +82,8 @@ struct ExtensionWebRequest {
     // The status code and the headers of the response, for onHeadersReceived.
     Optional<u32> status_code;
     Vector<HTTP::Header> response_headers;
+    // The tab that the request is for, if any.
+    Optional<u64> tab_id;
 };
 
 // What a blocking webRequest listener asked for.

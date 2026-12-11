@@ -2,6 +2,8 @@ getCurrent: tab number, url hidden
 create: number, number, number
 loaded: ID first
 onCreated: seen
+request: main_frame, tab of the tab
+fetch: xmlhttprequest, tab of this page
 get: true, ID first, complete
 query: by URL 1, by title true
 update: true

@@ -309,6 +309,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .status_code = request.status_code.value_or(0),
         .response_headers = response_headers.data(),
         .response_header_count = response_headers.size(),
+        .tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1,
     };
     FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);

@@ -63,9 +63,9 @@ public:
     using DecideWebRequest = Function<void(WebRequestDecision)>;
     // A request that the webRequest listeners of extensions may see is about to start, or the headers of its response
     // arrived. The request waits until the callback is called once with what the listeners decided.
-    Function<void(int client_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, DecideWebRequest)> on_web_request_will_start;
-    Function<void(int client_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Vector<HTTP::Header> const& request_headers, DecideWebRequest)> on_web_request_will_send_headers;
-    Function<void(int client_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, u32 status_code, Vector<HTTP::Header> const& response_headers, DecideWebRequest)> on_web_request_headers_received;
+    Function<void(int client_id, Optional<u64> page_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, DecideWebRequest)> on_web_request_will_start;
+    Function<void(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Vector<HTTP::Header> const& request_headers, DecideWebRequest)> on_web_request_will_send_headers;
+    Function<void(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, u32 status_code, Vector<HTTP::Header> const& response_headers, DecideWebRequest)> on_web_request_headers_received;
 
 private:
     virtual void die() override;
@@ -75,9 +75,9 @@ private:
     virtual void client_disconnected(int client_id) override;
     virtual void retrieve_http_cookie(int client_id, u64 request_id, RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context) override;
     virtual void look_up_known_hsts_host(int client_id, u64 lookup_id, String host) override;
-    virtual void web_request_will_start(int client_id, u64 web_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url) override;
-    virtual void web_request_will_send_headers(int client_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Vector<HTTP::Header> request_headers) override;
-    virtual void web_request_headers_received(int client_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, u32 status_code, Vector<HTTP::Header> response_headers) override;
+    virtual void web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url) override;
+    virtual void web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Vector<HTTP::Header> request_headers) override;
+    virtual void web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, u32 status_code, Vector<HTTP::Header> response_headers) override;
     DecideWebRequest decide_web_request(u64 web_request_id);
     virtual void store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy) override;
     virtual void estimated_cache_size(u64 cache_size_estimation_id, CacheSizes sizes) override;

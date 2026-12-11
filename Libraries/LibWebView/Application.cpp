@@ -2794,17 +2794,20 @@ void Application::configure_request_server_control_client(Requests::RequestContr
         return cookie;
     };
 
-    control_client.on_web_request_will_start = [](int client_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Requests::RequestControlClient::DecideWebRequest decide) {
+    control_client.on_web_request_will_start = [](int client_id, Optional<u64> page_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Requests::RequestControlClient::DecideWebRequest decide) {
         auto session = the().session_for_request_server_client(client_id);
-        ExtensionWebRequests::will_start_request(session, { .url = url, .method = method, .resource_type = resource_type, .document_url = ExtensionWebRequests::document_url_of_request(client_id, document_url), .request_headers = {}, .status_code = {}, .response_headers = {} }, move(decide));
+        auto tab_id = ExtensionTabs::tab_of_request(client_id, page_id);
+        ExtensionWebRequests::will_start_request(session, { .url = url, .method = method, .resource_type = resource_type, .document_url = ExtensionWebRequests::document_url_of_request(client_id, document_url), .request_headers = {}, .status_code = {}, .response_headers = {}, .tab_id = tab_id }, move(decide));
     };
-    control_client.on_web_request_will_send_headers = [](int client_id, u64 extension_request_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Vector<HTTP::Header> const& request_headers, Requests::RequestControlClient::DecideWebRequest decide) {
+    control_client.on_web_request_will_send_headers = [](int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Vector<HTTP::Header> const& request_headers, Requests::RequestControlClient::DecideWebRequest decide) {
         auto session = the().session_for_request_server_client(client_id);
-        ExtensionWebRequests::will_send_headers(session, { .id = extension_request_id, .url = url, .method = method, .resource_type = resource_type, .document_url = ExtensionWebRequests::document_url_of_request(client_id, document_url), .request_headers = request_headers, .status_code = {}, .response_headers = {} }, move(decide));
+        auto tab_id = ExtensionTabs::tab_of_request(client_id, page_id);
+        ExtensionWebRequests::will_send_headers(session, { .id = extension_request_id, .url = url, .method = method, .resource_type = resource_type, .document_url = ExtensionWebRequests::document_url_of_request(client_id, document_url), .request_headers = request_headers, .status_code = {}, .response_headers = {}, .tab_id = tab_id }, move(decide));
     };
-    control_client.on_web_request_headers_received = [](int client_id, u64 extension_request_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, u32 status_code, Vector<HTTP::Header> const& response_headers, Requests::RequestControlClient::DecideWebRequest decide) {
+    control_client.on_web_request_headers_received = [](int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL const& url, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, u32 status_code, Vector<HTTP::Header> const& response_headers, Requests::RequestControlClient::DecideWebRequest decide) {
         auto session = the().session_for_request_server_client(client_id);
-        ExtensionWebRequests::headers_received(session, { .id = extension_request_id, .url = url, .method = method, .resource_type = resource_type, .document_url = ExtensionWebRequests::document_url_of_request(client_id, document_url), .request_headers = {}, .status_code = status_code, .response_headers = response_headers }, move(decide));
+        auto tab_id = ExtensionTabs::tab_of_request(client_id, page_id);
+        ExtensionWebRequests::headers_received(session, { .id = extension_request_id, .url = url, .method = method, .resource_type = resource_type, .document_url = ExtensionWebRequests::document_url_of_request(client_id, document_url), .request_headers = {}, .status_code = status_code, .response_headers = response_headers, .tab_id = tab_id }, move(decide));
     };
 
     TabPerformanceMonitor::configure(control_client);

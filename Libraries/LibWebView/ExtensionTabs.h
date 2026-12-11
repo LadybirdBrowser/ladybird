@@ -24,6 +24,10 @@ namespace WebView::ExtensionTabs {
 // Whether extensions see the view as a tab.
 bool is_tab(ViewImplementation const&);
 
+// The tab of the page with the ID, in the process of the RequestServer client, or the tab that the client loads
+// navigations for.
+Optional<u64> tab_of_request(int client_id, Optional<u64> page_id);
+
 // An extension loaded, whose documents may listen to the events of tabs.
 void extension_did_load();
 

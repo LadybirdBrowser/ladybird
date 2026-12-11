@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // An extension page opens, loads, reloads and closes tabs, sees their events, and sees the URL
+    // An extension page opens, loads, reloads and closes tabs, sees their events and their requests, and sees the URL
     // and the title of a tab only if it has the host permission for the tab's URL.
     promiseTest(async () => {
         const server = httpTestServer();
