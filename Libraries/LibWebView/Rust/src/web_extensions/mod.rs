@@ -17,3 +17,4 @@ pub mod registry;
 pub mod resource_path;
 pub mod ui_text;
 pub mod web_accessible_resources;
+pub mod zip_archive;
