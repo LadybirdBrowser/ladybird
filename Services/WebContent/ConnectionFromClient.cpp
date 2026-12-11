@@ -149,6 +149,24 @@ Web::Compositor::CompositorConnection* ConnectionFromClient::compositor_process_
     return m_compositor_connection.ptr();
 }
 
+// How long a canvas waits for the first Compositor process, which the Browser can hold back until the system probe
+// reports — or gives up, after 4 seconds.
+static constexpr auto first_compositor_connection_timeout = AK::Duration::from_seconds(5);
+
+Web::Compositor::CompositorConnection* ConnectionFromClient::wait_for_first_compositor_process_connection()
+{
+    if (m_compositor_connection || m_gave_up_waiting_for_first_compositor_connection)
+        return compositor_process_connection();
+
+    auto message = wait_for_specific_endpoint_message_until<Messages::WebContentServer::ConnectToCompositorProcess>(MonotonicTime::now() + first_compositor_connection_timeout);
+    if (!message) {
+        m_gave_up_waiting_for_first_compositor_connection = true;
+        return nullptr;
+    }
+    connect_to_compositor_process(message->take_handle(), message->take_render_clock_handle());
+    return compositor_process_connection();
+}
+
 void ConnectionFromClient::did_destroy_compositor_context(Web::CompositorContextId context_id)
 {
     async_did_destroy_compositor_context(context_id);
@@ -576,6 +594,7 @@ void ConnectionFromClient::disconnect_from_image_decoder()
 void ConnectionFromClient::connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle)
 {
     auto transport = MUST(handle.create_transport());
+    m_compositor_connection_replaced_another = !m_compositor_connection.is_null();
     m_compositor_connection = adopt_ref(*new Web::Compositor::CompositorConnection(move(transport)));
     m_compositor_connection->on_mouse_event = [this](Web::PageId page_id, Web::MouseEvent event) {
         mouse_event(page_id, move(event));
@@ -599,7 +618,7 @@ void ConnectionFromClient::connect_to_compositor_process(IPC::TransportHandle ha
 
 void ConnectionFromClient::compositor_process_reconnected()
 {
-    m_page_host->compositor_process_reconnected();
+    m_page_host->compositor_process_reconnected(m_compositor_connection_replaced_another);
 }
 
 void ConnectionFromClient::connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site)

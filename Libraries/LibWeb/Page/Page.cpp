@@ -2267,9 +2267,14 @@ void Page::prepare_canvas_contexts_for_compositing()
         offscreen_canvas->commit_to_placeholder();
 }
 
-void Page::notify_all_canvas_elements_of_lost_backing_storage()
+void Page::restore_lost_webgl_contexts()
 {
     web_webgl_restore_contexts_of_this_thread();
+}
+
+void Page::notify_all_canvas_elements_of_lost_backing_storage()
+{
+    restore_lost_webgl_contexts();
     for_each_canvas_element([](auto& canvas_element) {
         canvas_element.notify_compositor_backing_storage_lost();
     });
