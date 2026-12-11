@@ -20,12 +20,21 @@ pub const SMALL_ARGUMENTS_LENGTH: usize = 4 * 1024;
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
 
+/// The browser, as extensions see it.
+pub struct BrowserInfo<'a> {
+    pub name: &'a str,
+    pub version: &'a str,
+}
+
 /// What the pages of the extension need from their start, as JSON, from which the renderer builds their API: the
-/// extension's ID, the base of its URLs, its manifest, and its messages in the user's locale.
-pub fn bootstrap(extension: &Extension, base_url: &str) -> String {
+/// extension's ID, the base of its URLs, its manifest, its messages in the user's locale, and what the browser is.
+pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -> String {
     json!({
         "id": extension.id,
         "baseURL": base_url,
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
+        // NB: The browser has no build ID to give.
+        "browserInfo": { "name": browser.name, "vendor": browser.name, "version": browser.version },
         "manifest": extension.manifest_json,
         "messages": extension.messages.bootstrap_catalog(),
         "uiLanguage": extension.messages.ui_locale(),

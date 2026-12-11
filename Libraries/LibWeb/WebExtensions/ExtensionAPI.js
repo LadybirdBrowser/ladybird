@@ -315,6 +315,16 @@
             enumerable: true,
             configurable: true,
         });
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
+        // NB: Only the browser namespace has it, as in the browsers that have it at all.
+        if (!takesCallbacks) {
+            runtime.getBrowserInfo = () => {
+                const info = bootstrap.browserInfo;
+                return new PromiseConstructor(resolve =>
+                    resolve({ name: info.name, vendor: info.vendor, version: info.version })
+                );
+            };
+        }
         const i18n = {
             getMessage,
             getUILanguage() {
