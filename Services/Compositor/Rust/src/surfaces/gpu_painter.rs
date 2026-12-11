@@ -22,26 +22,28 @@ use crate::surfaces::image_draws::{self, ImageDraw, ImageShape};
 use crate::surfaces::image_textures::{GainMapOutcome, ImageFallback, ImageKey, ImagePart};
 use crate::surfaces::native_clips::{self, ChainClip, ClipFallback, NativeClip, Placement};
 use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::shadow_draws::{self, ShadowDraw, ShadowDrawShape};
 use crate::surfaces::shape_draws::{self, ShapeContext, ShapeDraw, Shapes, to_gpu_float_rect, to_gpu_int_rect};
 use crate::surfaces::tile_rasters::TileRasterKey;
 use compositor_renderer::{
-    BackdropFilter, BackdropTexture, BlendMode, Clip, Color as GpuColor, Draw, EXTENDED_TEXTURE_FORMAT, Filter,
-    FilterGraph, FilteredTexture, MaskKind, MaskPlacement, Pattern, Rect, RoundedRect, SourceConstraint,
-    TEXTURE_FORMAT, TargetPart, Texture, Tiling, Transform, wgpu,
+    Atlas, BackdropFilter, BackdropTexture, BlendMode, Clip, Color as GpuColor, Draw, EXTENDED_TEXTURE_FORMAT, Filter,
+    FilterGraph, FilteredTexture, MaskKind, MaskPlacement, Pattern, Rect, RoundedRect, Shadow as RendererShadow,
+    SourceConstraint, TEXTURE_FORMAT, TargetPart, Texture, Tiling, Transform, wgpu,
 };
 use libcompositing_rust::display_list::builder::read_command;
 use libcompositing_rust::display_list::commands::{
     ClipMode, DisplayListCommand, DisplayListCommandType, DrawCanvas, DrawEllipse, DrawGlyphRun, DrawLine,
     DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame, FillPath,
-    FillRoundedRectRing, PaintCaret, PaintConicGradient, PaintLinearGradient, PaintRadialGradient, ReplayClip,
-    ReplayLayer, StrokePath,
+    FillRoundedRectRing, PaintCaret, PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow,
+    PaintPathBoxShadow, PaintRadialGradient, PaintTextShadow, ReplayClip, ReplayLayer, StrokePath, TextShadowLayer,
 };
 use libcompositing_rust::display_list::paint_data::{ClipShape, Item, ItemDraw, Offscreen, OffscreenKind, PaintData};
 use libcompositing_rust::display_list::tiles::TILE_BORDER_IN_DEVICE_PIXELS;
 use libcompositing_rust::host::{CanvasAtStart, CompositedContextDraw, ResolvedFillRect, SurfaceDraw};
 use libgfx_rust::filter::Filter as GfxFilter;
 use libgfx_rust::{
-    AffineTransform, CompositingAndBlendingOperator, FloatMatrix4x4, FloatRect, GlyphRunOrientation, IntRect, IntSize,
+    AffineTransform, CompositingAndBlendingOperator, FloatMatrix4x4, FloatRect, GlyphRunOrientation, IntPoint, IntRect,
+    IntSize,
 };
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -142,6 +144,7 @@ pub(super) struct DrawList {
     glyph_masks: Vec<PlacedMask>,
     images: Vec<ImageDraw>,
     shapes: Vec<ShapeDraw>,
+    shadow_draws: Vec<ShadowDraw>,
     filter_draws: Vec<FilterDraw>,
     used: ListBudget,
     /// Textures of native layers that the draws read. They go back to the spares when the list goes into the queue.
@@ -164,6 +167,7 @@ impl DrawList {
             glyph_masks: Vec::new(),
             images: Vec::new(),
             shapes: Vec::new(),
+            shadow_draws: Vec::new(),
             filter_draws: Vec::new(),
             used: ListBudget::default(),
             textures_to_release: Vec::new(),
@@ -206,7 +210,7 @@ impl DrawList {
         let source_over = |blend_mode: BlendMode| blend_mode == BlendMode::SourceOver;
         let movable = self.draws.iter().enumerate().all(|(index, draw)| match draw {
             ListedDraw::Clear => index == 0,
-            ListedDraw::Scissor(_) | ListedDraw::Clip(_) => true,
+            ListedDraw::Scissor(_) | ListedDraw::Clip(_) | ListedDraw::Shadows(_) => true,
             ListedDraw::MaskedTexture(_) => true,
             ListedDraw::Texture(draw) => source_over(draw.blend_mode),
             ListedDraw::Images(range) => self.images[range.clone()]
@@ -271,6 +275,13 @@ impl DrawList {
                         clip: clip.clone(),
                     };
                     parent.push_shapes(&placed, &self.shapes[range]);
+                }
+                ListedDraw::Shadows(range) => {
+                    let placed = Placement {
+                        scissor,
+                        clip: clip.clone(),
+                    };
+                    parent.push_shadows(&placed, &self.shadow_draws[range]);
                 }
                 draw @ (ListedDraw::Texture(_) | ListedDraw::MaskedTexture(_)) => {
                     let placed = Placement {
@@ -363,6 +374,24 @@ impl DrawList {
         self.push(placement, ListedDraw::Filter(self.filter_draws.len() - 1));
     }
 
+    fn push_shadows(&mut self, placement: &Placement, shadows: &[ShadowDraw]) {
+        let start = self.shadow_draws.len();
+        for shadow in shadows {
+            self.used.coverage_bytes += shadow.coverage_bytes();
+            self.used.shadow_texels += shadow.region_texels(placement.scissor);
+            self.used.gradient_texels += shadow_draws::CACHED_SHADOW_DATA_TEXELS;
+            self.shadow_draws.push(shadow.clone());
+        }
+        self.push(placement, ListedDraw::Shadows(start..self.shadow_draws.len()));
+    }
+
+    pub fn renderer_shadows<'a>(&'a self, glyph_atlas: &'a Atlas) -> Vec<RendererShadow<'a>> {
+        self.shadow_draws
+            .iter()
+            .map(|shadow| shadow.as_shadow(glyph_atlas))
+            .collect()
+    }
+
     pub fn renderer_filter_graphs(&self) -> Vec<FilterGraph<'_>> {
         self.filter_draws.iter().map(|draw| draw.graph.graph()).collect()
     }
@@ -380,11 +409,13 @@ impl DrawList {
     }
 
     /// The draws for the renderer, which borrow the textures of the list, the atlases of glyph masks, the clips that
-    /// `clips()` lent, the filters that `renderer_filters()` lent and the patterns that `renderer_patterns()` lent.
+    /// `clips()` lent, the shadows that `renderer_shadows()` lent, the filters that `renderer_filters()` lent and the
+    /// patterns that `renderer_patterns()` lent.
     pub fn draws<'a>(
         &'a self,
         glyphs: &'a GlyphCache,
         clips: &'a [Clip<'a>],
+        shadows: &'a [RendererShadow<'a>],
         filters: &'a [RendererFilter<'a>],
         patterns: &'a [Option<Pattern<'a>>],
     ) -> Vec<Draw<'a>> {
@@ -392,6 +423,11 @@ impl DrawList {
         for draw in &self.draws {
             match draw {
                 ListedDraw::Clip(index) => draws.push(Draw::SetClip(index.map(|index| &clips[index]))),
+                ListedDraw::Shadows(range) => {
+                    for (draw, shadow) in self.shadow_draws[range.clone()].iter().zip(&shadows[range.clone()]) {
+                        draw.push_draws(shadow, glyphs.atlas(), &mut draws);
+                    }
+                }
                 ListedDraw::Shapes(range) => draws.extend(
                     self.shapes[range.clone()]
                         .iter()
@@ -432,6 +468,7 @@ impl DrawList {
         self.glyph_masks.clear();
         self.images.clear();
         self.shapes.clear();
+        self.shadow_draws.clear();
         self.filter_draws.clear();
         self.used = ListBudget::default();
         std::mem::take(&mut self.textures_to_release)
@@ -451,6 +488,7 @@ enum ListedDraw {
         masks: std::ops::Range<usize>,
     },
     Images(std::ops::Range<usize>),
+    Shadows(std::ops::Range<usize>),
     Filter(usize),
     /// Boxed, as the handles of the textures make it much larger than the other draws.
     MaskedTexture(Box<MaskedTextureDraw>),
@@ -576,9 +614,14 @@ impl ListedDraw {
                 blend_mode: draw.blend_mode,
                 opaque: draw.opaque,
             },
-            Self::Glyphs { .. } | Self::Images(_) | Self::Shapes(_) | Self::Filter(_) | Self::Clip(_) => {
+            Self::Glyphs { .. }
+            | Self::Images(_)
+            | Self::Shapes(_)
+            | Self::Shadows(_)
+            | Self::Filter(_)
+            | Self::Clip(_) => {
                 unreachable!(
-                    "DrawList::draws() draws the masks of glyph runs, the images, the shapes, the filters \
+                    "DrawList::draws() draws the masks of glyph runs, the images, the shapes, the shadows, the filters \
                      and the clips"
                 )
             }
@@ -591,6 +634,7 @@ enum NativeDraw {
     Glyphs(GpuColor),
     Images,
     Shapes,
+    Shadows,
 }
 
 pub(super) struct PagePaintOptions {
@@ -874,6 +918,9 @@ const MOST_NESTED_LEVELS_WITHOUT_STACK_BOUNDS: u32 = 128;
 pub enum LeafFallback {
     /// A glyph has no mask that the atlas can hold.
     TextMask,
+    /// The blur of the shadow needs a region larger than the renderer makes, or its regions take more than one render
+    /// holds, also in the smallest part of the clip, see `GpuPainter::leaf_in_parts()`.
+    ShadowTooLarge,
     /// The rasterizer of paths refused the path.
     PathRefused,
     /// The coverage of the shape takes more than one render holds, also in the smallest part of the clip, see
@@ -949,6 +996,8 @@ pub struct PainterCounters {
     /// renderer.
     pub draws_by_clip: [u64; 3],
     pub layers_through_clips: u64,
+    /// Box and text shadows that the renderer draws, one for each layer of a text shadow.
+    pub shadow_draws: u64,
     /// Lists of a painter that went into the queue early, as a list held what one render can hold.
     pub early_renders: u64,
     /// Rasters of tiles that the GPU painted, and those that came from the cache instead.
@@ -1029,6 +1078,8 @@ pub struct GpuPainter<'a> {
     image_draws: Vec<ImageDraw>,
     /// The draws of the shape command that is drawn now.
     shapes: Shapes,
+    /// The box or text shadows of the shadow command that is drawn now.
+    shadow_draws: Vec<ShadowDraw>,
     leaf_part: Option<IntRect>,
     /// The raster of a tile that the GPU painted, which the command that is drawn now draws.
     next_tile: Option<NativeTile>,
@@ -1126,6 +1177,7 @@ impl<'a> GpuPainter<'a> {
             glyph_masks: Vec::new(),
             image_draws: Vec::new(),
             shapes: Shapes::default(),
+            shadow_draws: Vec::new(),
             leaf_part: None,
             next_tile: None,
             next_tile_skipped: false,
@@ -1562,7 +1614,7 @@ impl<'a> GpuPainter<'a> {
             self.note_opaque_text_background(fill);
         }
         if let Ok(placement) = self.native_placement() {
-            let drawn = self.native_draw(&item.draw, placement);
+            let drawn = self.native_draw(&item.draw, placement, None);
             match drawn {
                 Ok(Some((placement, draw))) => {
                     self.count_native(row, 1);
@@ -1570,6 +1622,7 @@ impl<'a> GpuPainter<'a> {
                 }
                 Ok(None) => self.count_native(row, 1),
                 Err(LeafFallback::InvalidCommand) => self.counters.invalid_page_commands += 1,
+                Err(LeafFallback::ShadowTooLarge) => self.leaf_in_parts(data, item, base, level, row),
                 Err(LeafFallback::FlatPlane) => self.counters.invalid_page_geometry += 1,
                 Err(LeafFallback::PathRefused | LeafFallback::CoverageTooLarge) => {
                     self.leaf_in_parts(data, item, base, level, row);
@@ -1584,7 +1637,10 @@ impl<'a> GpuPainter<'a> {
     }
 
     fn draws_in_parts(reason: LeafFallback) -> bool {
-        matches!(reason, LeafFallback::CoverageTooLarge | LeafFallback::PathRefused)
+        matches!(
+            reason,
+            LeafFallback::ShadowTooLarge | LeafFallback::CoverageTooLarge | LeafFallback::PathRefused
+        )
     }
 
     fn clip_part_can_split(part: Edges, reason: ClipFallback) -> bool {
@@ -1603,6 +1659,7 @@ impl<'a> GpuPainter<'a> {
     /// A part that does not fit is split in two along its longer side. The parts do not overlap.
     fn leaf_in_parts(&mut self, data: &PaintData<'_>, item: &Item<'_>, base: u32, level: &Level, row: usize) {
         let elements = self.chain_elements(data, item.clip, base, level);
+        let shadow_clip = self.clip.placement.as_ref().ok().map(|placement| placement.scissor);
         let mut parts = vec![self.clip.bounds];
         while let Some(part) = parts.pop() {
             self.clip = native_clips::chain_clip(
@@ -1627,7 +1684,7 @@ impl<'a> GpuPainter<'a> {
                 }
             };
             self.leaf_part = Some(part.to_int_rect());
-            let drawn = self.native_draw(&item.draw, placement);
+            let drawn = self.native_draw(&item.draw, placement, shadow_clip);
             self.leaf_part = None;
             match drawn {
                 Ok(Some((placement, draw))) => {
@@ -1655,7 +1712,7 @@ impl<'a> GpuPainter<'a> {
                     parts.extend([second, first]);
                 }
                 Err(LeafFallback::PathRefused) => self.counters.paths_omitted_after_raster_refusal += 1,
-                Err(LeafFallback::CoverageTooLarge) => {
+                Err(LeafFallback::ShadowTooLarge | LeafFallback::CoverageTooLarge) => {
                     self.counters.page_geometry_omitted_under_pressure += 1;
                 }
                 Err(LeafFallback::TextMask) => self.composition.count_unavailable_small_glyph_masks(),
@@ -2314,13 +2371,13 @@ impl<'a> GpuPainter<'a> {
     }
 
     fn push_native(&mut self, placement: &Placement, draw: NativeDraw) {
-        let more = self.budget_of(&draw);
+        let more = self.budget_of(placement, &draw);
         let mut with_clip = more;
         if let Some(clip) = &placement.clip {
             with_clip.add_clip(clip);
         }
-        let may_split =
-            matches!(draw, NativeDraw::Shapes) || (matches!(draw, NativeDraw::Images) && more.gradient_texels != 0);
+        let may_split = matches!(draw, NativeDraw::Shadows | NativeDraw::Shapes)
+            || (matches!(draw, NativeDraw::Images) && more.gradient_texels != 0);
         let split_batch = may_split && !with_clip.fits(&self.composition.list_budget());
         if !split_batch {
             self.make_room_for(placement, &more);
@@ -2333,6 +2390,17 @@ impl<'a> GpuPainter<'a> {
             1
         };
         self.counters.draws_by_clip[kind] += 1;
+        if split_batch && matches!(draw, NativeDraw::Shadows) {
+            let shadows = std::mem::take(&mut self.shadow_draws);
+            for shadow in &shadows {
+                let more = Self::shadow_budget(shadow, placement);
+                self.make_room_for(placement, &more);
+                current(&mut self.lists).push_shadows(placement, std::slice::from_ref(shadow));
+            }
+            self.counters.shadow_draws += shadows.len() as u64;
+            self.shadow_draws = shadows;
+            return;
+        }
         if split_batch && matches!(draw, NativeDraw::Shapes) {
             let shapes = std::mem::take(&mut self.shapes.draws);
             for shape in &shapes {
@@ -2362,6 +2430,10 @@ impl<'a> GpuPainter<'a> {
             NativeDraw::Glyphs(color) => list.push_glyphs(placement, color, &self.glyph_masks),
             NativeDraw::Images => list.push_images(placement, &self.image_draws),
             NativeDraw::Shapes => list.push_shapes(placement, &self.shapes.draws),
+            NativeDraw::Shadows => {
+                list.push_shadows(placement, &self.shadow_draws);
+                self.counters.shadow_draws += self.shadow_draws.len() as u64;
+            }
         }
     }
 
@@ -2379,7 +2451,7 @@ impl<'a> GpuPainter<'a> {
         }
     }
 
-    fn budget_of(&self, draw: &NativeDraw) -> ListBudget {
+    fn budget_of(&self, placement: &Placement, draw: &NativeDraw) -> ListBudget {
         let mut budget = ListBudget::default();
         match draw {
             NativeDraw::Images => {
@@ -2394,6 +2466,11 @@ impl<'a> GpuPainter<'a> {
                     budget.add(&Self::shape_budget(draw));
                 }
             }
+            NativeDraw::Shadows => {
+                for shadow in &self.shadow_draws {
+                    budget.add(&Self::shadow_budget(shadow, placement));
+                }
+            }
             _ => {}
         }
         budget
@@ -2403,6 +2480,15 @@ impl<'a> GpuPainter<'a> {
         ListBudget {
             coverage_bytes: shape.coverage_bytes(),
             gradient_texels: shape.gradient_texels(),
+            ..ListBudget::default()
+        }
+    }
+
+    fn shadow_budget(shadow: &ShadowDraw, placement: &Placement) -> ListBudget {
+        ListBudget {
+            coverage_bytes: shadow.coverage_bytes(),
+            shadow_texels: shadow.region_texels(placement.scissor),
+            gradient_texels: shadow_draws::CACHED_SHADOW_DATA_TEXELS,
             ..ListBudget::default()
         }
     }
@@ -2425,6 +2511,7 @@ impl<'a> GpuPainter<'a> {
         &mut self,
         draw: &ItemDraw<'_>,
         placement: Placement,
+        shadow_clip: Option<IntRect>,
     ) -> Result<Option<(Placement, NativeDraw)>, LeafFallback> {
         let call = draw;
         if let ItemDraw::Command {
@@ -2488,6 +2575,15 @@ impl<'a> GpuPainter<'a> {
                     drawn => Ok(drawn?.map(|(scissor, draw)| (place(scissor), draw))),
                 }
             }
+            &ItemDraw::Command {
+                command_type:
+                    command_type @ (DisplayListCommandType::PaintOuterBoxShadow
+                    | DisplayListCommandType::PaintInnerBoxShadow
+                    | DisplayListCommandType::PaintPathBoxShadow
+                    | DisplayListCommandType::PaintTextShadow),
+                payload,
+                ..
+            } => self.native_shadows(call, command_type, payload, &placement, &state, shadow_clip),
             &ItemDraw::Command {
                 command_type, payload, ..
             } => self.native_shape_command(call, command_type, payload, &placement),
@@ -2647,10 +2743,260 @@ impl<'a> GpuPainter<'a> {
         }
     }
 
+    fn native_shadows(
+        &mut self,
+        call: &ItemDraw<'_>,
+        command_type: DisplayListCommandType,
+        payload: &[u8],
+        placement: &Placement,
+        state: &FfiCanvasState,
+        shadow_clip: Option<IntRect>,
+    ) -> Result<Option<(Placement, NativeDraw)>, LeafFallback> {
+        use DisplayListCommandType as T;
+        if placement.scissor.is_empty() {
+            return Ok(None);
+        }
+        self.shadow_draws.clear();
+        match command_type {
+            T::PaintOuterBoxShadow => {
+                let shadow = command::<PaintOuterBoxShadow>(call).ok_or(LeafFallback::InvalidCommand)?;
+                if shadow_draws::is_unblurred(shadow.blur_radius) {
+                    return self.native_shapes(placement, |context, out| {
+                        shadow_draws::unblurred_outer_box_shadow(context, &shadow, out)
+                    });
+                }
+                self.with_shape_context(placement, |context, _, out| {
+                    shadow_draws::outer_box_shadow(context, &shadow, out);
+                });
+            }
+            T::PaintInnerBoxShadow => {
+                let shadow = command::<PaintInnerBoxShadow>(call).ok_or(LeafFallback::InvalidCommand)?;
+                self.shapes.clear();
+                self.with_shape_context(placement, |context, shapes, out| {
+                    shadow_draws::inner_box_shadow(context, &shadow, shapes, out)
+                })?;
+                if !self.shapes.draws.is_empty() {
+                    return self.finish_shapes(placement);
+                }
+            }
+            T::PaintPathBoxShadow => {
+                let shadow = command::<PaintPathBoxShadow>(call).ok_or(LeafFallback::InvalidCommand)?;
+                self.with_shape_context(placement, |context, _, out| {
+                    context.scissor = shadow_clip.unwrap_or(context.scissor);
+                    shadow_draws::path_box_shadow(context, &shadow, payload, out)
+                })?;
+            }
+            _ => {
+                let shadow = command::<PaintTextShadow>(call).ok_or(LeafFallback::InvalidCommand)?;
+                let state = FfiCanvasState {
+                    device_clip: shadow_clip.unwrap_or(state.device_clip),
+                    ..*state
+                };
+                self.native_text_shadow(&shadow, payload, &state)?;
+            }
+        }
+        if self.shadow_draws.is_empty() {
+            return Ok(None);
+        }
+        let budget = self.composition.list_budget();
+        let glyphs = self.composition.glyphs();
+        let clip = placement.scissor;
+        for draw in &mut self.shadow_draws {
+            let Some(requirements) = compositor_renderer::shadow_cache_requirements(
+                &draw.as_shadow(glyphs.atlas()),
+                shape_draws::to_gpu_int_rect(clip),
+                self.composition.max_texture_side(),
+                budget.coverage_bytes,
+            ) else {
+                continue;
+            };
+            if !requirements.fits {
+                return Err(LeafFallback::ShadowTooLarge);
+            }
+            draw.cache_cost = Some((requirements.upload_bytes, requirements.region_texels()));
+        }
+        for shadow in &self.shadow_draws {
+            let mut used = Self::shadow_budget(shadow, placement);
+            if let Some(clip) = &placement.clip {
+                used.add_clip(clip);
+            }
+            if !used.fits(&budget) {
+                return Err(LeafFallback::ShadowTooLarge);
+            }
+        }
+        Ok(Some((placement.clone(), NativeDraw::Shadows)))
+    }
+
+    fn native_text_shadow(
+        &mut self,
+        command: &PaintTextShadow,
+        payload: &[u8],
+        state: &FfiCanvasState,
+    ) -> Result<(), LeafFallback> {
+        let glyphs = shape_draws::span_bytes(payload, command.glyphs)?;
+        if !glyphs.len().is_multiple_of(GLYPH_RECORD_SIZE) {
+            return Err(LeafFallback::InvalidCommand);
+        }
+        if glyphs.is_empty() {
+            return Ok(());
+        }
+        if glyphs.len() / GLYPH_RECORD_SIZE > MOST_GLYPHS_OF_A_RUN {
+            return Ok(());
+        }
+        let layers: Vec<TextShadowLayer> = shape_draws::span_bytes(payload, command.layers)?
+            .as_chunks::<{ size_of::<TextShadowLayer>() }>()
+            .0
+            .iter()
+            .map(|layer| libcompositing_rust::display_list::builder::read_command::<TextShadowLayer>(layer))
+            .collect();
+        // The masks are made under the whole matrix. The blur uses its mean scale.
+        let canvas = self.run_matrix(None)?;
+        let upright = state.is_scale_translate && state.scale_x > 0.0 && state.scale_y > 0.0;
+        let matrix_of_layer = |rounded_offset| {
+            let turned = matrix_of_shadow_layer(command, &canvas, rounded_offset);
+            if upright { turned } else { turned.or(Some(canvas)) }
+        };
+        let strike = matrix_of_layer(IntPoint { x: 0, y: 0 }).unwrap_or(canvas);
+        // NB: Text shadows are gray.
+        let request = self
+            .glyph_request(command.font_id.0, command.scale, command.font_smoothing)
+            .with_matrix(strike.a, strike.d, strike.c, strike.b);
+        let composition = self.composition;
+        let scale = shadow_draws::scale_of(&self.matrix);
+        let clip = state.device_clip;
+        let mut omissions = 0;
+        let mut small_runs = 0;
+        let drawn = self.with_shape_context(&Placement::rect(clip), |context, _, shadows| {
+            let mut place = |translation, rounded_offset, color, reach| {
+                let state = FfiCanvasState {
+                    device_clip: clip.inflated(reach, reach),
+                    ..*state
+                };
+                let run = RunToPlace {
+                    glyphs,
+                    scale: command.scale,
+                    translation,
+                    color,
+                    state: &state,
+                    matrix: matrix_of_layer(rounded_offset),
+                    alpha_of_color: true,
+                    snaps_baseline: true,
+                };
+                let mut placed = Vec::new();
+                match composition.place_page_glyph_run(&request, &run, &mut placed) {
+                    Ok(false) => Ok(None),
+                    Ok(true) => Ok((!placed.is_empty()).then(|| {
+                        ShadowDrawShape::Masks(
+                            placed
+                                .iter()
+                                .map(|mask| MaskPlacement {
+                                    location: mask.location,
+                                    x: mask.x,
+                                    y: mask.y,
+                                })
+                                .collect(),
+                        )
+                    })),
+                    Err(_) => {
+                        if composition.has_color_glyphs(&request) {
+                            let (masks, transform) = match Self::place_upright_masks(
+                                composition,
+                                &run,
+                                &request,
+                                run.matrix.unwrap_or(canvas),
+                            ) {
+                                Ok(Some(placed)) => placed,
+                                Ok(None) => return Ok(None),
+                                Err(LeafFallback::TextMask) => {
+                                    omissions += 1;
+                                    return Ok(None);
+                                }
+                                Err(reason) => return Err(reason),
+                            };
+                            let region = context
+                                .target
+                                .inflated(2 * reach, 2 * reach)
+                                .intersected(state.device_clip.inflated(reach, reach));
+                            let area = i64::from(region.width) * i64::from(region.height);
+                            if region.width.max(region.height) > compositor_renderer::MAX_CLIP_SIZE || area > 16 << 20 {
+                                return Err(LeafFallback::ShadowTooLarge);
+                            }
+                            let glyphs = composition.glyphs();
+                            let masks: Vec<_> = masks
+                                .into_iter()
+                                .map(|mask| MaskPlacement {
+                                    location: mask.location,
+                                    x: mask.x,
+                                    y: mask.y,
+                                })
+                                .collect();
+                            let coverage = compositor_renderer::Coverage::from_resampled_masks(
+                                glyphs.atlas(),
+                                &masks,
+                                transform,
+                                to_gpu_int_rect(region),
+                            );
+                            if let Some(coverage) = coverage {
+                                return Ok(Some(ShadowDrawShape::Coverage(Rc::new(coverage))));
+                            }
+                            omissions += 1;
+                            return Ok(None);
+                        }
+                        let turn = RunMatrix::of_orientation(
+                            command.rect.translated(rounded_offset.x, rounded_offset.y),
+                            command.orientation,
+                        );
+                        let Some(outlines) = composition.glyph_outlines(&request, glyphs, b'h', |x, y, ascent| {
+                            glyph_outline_transform(command.scale, translation, turn, x, y, ascent)
+                        }) else {
+                            composition.count_missing_font();
+                            return Ok(None);
+                        };
+                        if !outlines.without_outlines.is_empty() {
+                            let region = context
+                                .target
+                                .inflated(2 * reach, 2 * reach)
+                                .intersected(state.device_clip);
+                            if let Some(coverage) = Self::coverage_without_outlines(
+                                composition,
+                                &run,
+                                &request,
+                                run.matrix.unwrap_or(canvas),
+                                &outlines.without_outlines,
+                                region,
+                            )
+                            .map_err(|reason| {
+                                if reason == LeafFallback::CoverageTooLarge {
+                                    LeafFallback::ShadowTooLarge
+                                } else {
+                                    reason
+                                }
+                            })? {
+                                small_runs += 1;
+                                return Ok(Some(ShadowDrawShape::Coverage(coverage)));
+                            }
+                        }
+                        let bold = if outlines.facts.has_synthetic_bold {
+                            synthetic_bold_growth(outlines.facts.pixel_size * command.scale)
+                        } else {
+                            0.0
+                        };
+                        shape_draws::glyph_coverage(context, &outlines.path, &outlines.key, bold, reach)
+                            .map(|coverage| coverage.map(ShadowDrawShape::Coverage))
+                    }
+                }
+            };
+            shadow_draws::text_shadow(command, &layers, scale, &mut place, shadows)
+        });
+        self.counters.color_glyph_runs_omitted_under_pressure += omissions;
+        self.counters.glyph_runs_drawn_from_small_masks += small_runs;
+        drawn
+    }
+
     fn with_shape_context<R>(
         &mut self,
         placement: &Placement,
-        work: impl FnOnce(&mut ShapeContext<'_>, &mut Shapes) -> R,
+        work: impl FnOnce(&mut ShapeContext<'_>, &mut Shapes, &mut Vec<ShadowDraw>) -> R,
     ) -> R {
         let composition = self.composition;
         let mut coverages = composition.coverages().borrow_mut();
@@ -2683,7 +3029,7 @@ impl<'a> GpuPainter<'a> {
                 .filter(|tile| tile.part.is_none())
                 .map(|tile| tile.texture.clone()),
         };
-        let result = work(&mut context, &mut self.shapes);
+        let result = work(&mut context, &mut self.shapes, &mut self.shadow_draws);
         self.counters.tile_raster_sources_missing +=
             u64::from(std::mem::take(&mut self.shapes.missing_pattern) && !self.next_tile_skipped);
         result
@@ -2698,7 +3044,7 @@ impl<'a> GpuPainter<'a> {
             return Ok(None);
         }
         self.shapes.clear();
-        self.with_shape_context(placement, |context, shapes| build(context, shapes))?;
+        self.with_shape_context(placement, |context, shapes, _| build(context, shapes))?;
         self.finish_shapes(placement)
     }
 
@@ -3324,7 +3670,7 @@ impl<'a> GpuPainter<'a> {
                     clip: placement.clip.clone(),
                 }
             };
-            self.make_room_for(&placement, &self.budget_of(&NativeDraw::Images));
+            self.make_room_for(&placement, &self.budget_of(&placement, &NativeDraw::Images));
             let parent = current(&mut self.lists);
             parent.push_filter(
                 &placement,
@@ -5853,6 +6199,18 @@ fn glyph_outline_transform(
     }
 }
 
+fn matrix_of_shadow_layer(
+    command: &PaintTextShadow,
+    canvas: &RunMatrix,
+    rounded_offset: IntPoint,
+) -> Option<RunMatrix> {
+    RunMatrix::of_orientation(
+        command.rect.translated(rounded_offset.x, rounded_offset.y),
+        command.orientation,
+    )
+    .map(|turn| canvas.after(&turn))
+}
+
 pub(super) fn split_bounds(bounds: Edges) -> (Edges, Edges) {
     let (width, height) = (bounds.right - bounds.left, bounds.bottom - bounds.top);
     if width >= height {
@@ -6025,6 +6383,10 @@ fn draws_natively(command_type: DisplayListCommandType) -> bool {
             | T::StrokePath
             | T::DrawEllipse
             | T::DrawLine
+            | T::PaintOuterBoxShadow
+            | T::PaintInnerBoxShadow
+            | T::PaintPathBoxShadow
+            | T::PaintTextShadow
             | T::FillPath
             | T::PaintLinearGradient
             | T::PaintRadialGradient
@@ -6062,10 +6424,6 @@ fn draws_natively(command_type: DisplayListCommandType) -> bool {
         | T::Canvas2DClearCanvas
         | T::Canvas2DPutImageFrame
         | T::Canvas2DPutPixels
-        | T::DrawVideoFrame
-        | T::PaintOuterBoxShadow
-        | T::PaintInnerBoxShadow
-        | T::PaintPathBoxShadow
-        | T::PaintTextShadow => false,
+        | T::DrawVideoFrame => false,
     }
 }
