@@ -4198,6 +4198,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         .export
         .rename
         .insert("NodeCell".to_string(), "Web::DOM::Node".to_string());
+    // A recording reads the ranges of the document's text fragment directives, which C++ hands over as the cells it
+    // allocates.
+    layout_config.export.exclude.push("RangeCell".to_string());
+    layout_config
+        .export
+        .rename
+        .insert("RangeCell".to_string(), "Web::DOM::AbstractRange".to_string());
+    layout_config.export.exclude.push("RangeRef".to_string());
+    layout_config
+        .export
+        .rename
+        .insert("RangeRef".to_string(), "GC::Ref<Web::DOM::Range>".to_string());
     // A shape element whose geometry the DOM measures crosses as the cell C++ allocates it.
     layout_config.includes.push("LibGC/Ptr.h".to_string());
     layout_config.export.exclude.push("NodeRef".to_string());

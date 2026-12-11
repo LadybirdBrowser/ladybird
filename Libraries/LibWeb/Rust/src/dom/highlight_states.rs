@@ -11,15 +11,18 @@ use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
-use super::range::{RangeCell, range_contains_node};
+use super::range::{RangeCell, boundary_points_intersect_node, range_boundary_points, range_contains_node};
+use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::user_select::box_user_select_used_value;
 use crate::css::css_enums::user_select;
 use crate::css::style::host_atoms::intern;
 use crate::editing::spelling::for_each_spelling_marked_text;
-use crate::html::focus::is_inert;
+use crate::html::focus::{focused_area, is_inert};
+use crate::html::text_control::{is_text_control, text_control_core, text_node};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::row_reads::{RowIdentities, RowSnapshot};
 use crate::painting::ffi::render_state_has_paintable_row;
+use crate::painting::host::FfiTextFragmentIndicationRange;
 use crate::painting::paint_changes::{
     apply_custom_highlights, apply_search_text, apply_selection, apply_spelling_errors, clear_selection,
     render_state_clear_custom_highlights,
@@ -28,6 +31,7 @@ use crate::painting::paintable_data::{
     FfiCustomHighlightReplacedEntry, FfiCustomHighlightTextEntry, FfiSearchTextRange, FfiSelectionEntry,
     FfiSpellingError, SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
 };
+use crate::painting::record::inputs::FocusedTextControlSelection;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use std::rc::Rc;
@@ -440,4 +444,77 @@ pub unsafe extern "C" fn rust_paint_custom_highlight_states(
         text_entries.into(),
         replaced_entries.into(),
     );
+}
+
+/// What a recording of `document` paints of its focused text control's selection and of its text fragment directives,
+/// which it reads off the document rather than the boxes.
+pub(crate) struct DocumentRecordingFacts {
+    pub focused_text_control: Option<FocusedTextControlSelection>,
+    pub text_fragment_indications: Box<[FfiTextFragmentIndicationRange]>,
+}
+
+/// The facts a recording of `document` reads off it, where `text_fragment_ranges` are the ranges of its text fragment
+/// directives. Runs no script.
+pub(crate) fn document_recording_facts(
+    main_thread: &mut MainThread<'_>,
+    document: &NodeCell,
+    host: &DocumentHost,
+    read: &BegunRead,
+    text_fragment_ranges: &[super::range::RangeRef],
+) -> DocumentRecordingFacts {
+    // SAFETY: The document is live.
+    let document = unsafe { NodeRef::from_cell(document, main_thread) };
+    let focused_area = focused_area(main_thread, document);
+    let reads = HighlightReads {
+        main_thread,
+        host,
+        document,
+        identities: host.row_identities(read),
+    };
+    let focused_text_control = focused_area.filter(is_text_control).and_then(|text_control| {
+        let text_node = text_node(&text_control)?;
+        let core = text_control_core(&text_control);
+        let (start, end) = (core.selection_start(), core.selection_end());
+        if start == end {
+            return None;
+        }
+        Some(FocusedTextControlSelection {
+            text_node: reads.row_of(text_node)?,
+            start: start as usize,
+            end: end as usize,
+        })
+    });
+    let mut text_fragment_indications = Vec::new();
+    if !text_fragment_ranges.is_empty() {
+        for_each_shadow_including_inclusive_descendant(document, &mut |node| {
+            if !is_text(node) {
+                return;
+            }
+            let Some(text_node) = reads.row_of(node).filter(|&row| {
+                reads
+                    .identities
+                    .shell_facts(row)
+                    .is_some_and(|facts| matches!(facts.kind, NodeKind::TextNode | NodeKind::GeneratedTextNode))
+            }) else {
+                return;
+            };
+            let main_thread = &*reads.main_thread;
+            let text = node.read(main_thread);
+            for range in text_fragment_ranges {
+                let (start, end) = range_boundary_points(main_thread, range.cell());
+                if !boundary_points_intersect_node(start, end, text) {
+                    continue;
+                }
+                let start = if start.0 == text { start.1 as usize } else { 0 };
+                let end = if end.0 == text { end.1 as usize } else { text.length() };
+                if start < end {
+                    text_fragment_indications.push(FfiTextFragmentIndicationRange { text_node, start, end });
+                }
+            }
+        });
+    }
+    DocumentRecordingFacts {
+        focused_text_control,
+        text_fragment_indications: text_fragment_indications.into(),
+    }
 }

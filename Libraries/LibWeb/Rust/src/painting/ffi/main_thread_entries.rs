@@ -791,19 +791,33 @@ fn frame_inputs(
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread. Input arrays and byte buffers must be valid and
-/// immutable for this call; fonts for enabled overlays must be live `Gfx::Font`s.
+/// `host` must be the live document host of the live document `document`, on its document's thread, and the text
+/// fragment ranges must be live. Input arrays and byte buffers must be valid and immutable for this call; fonts for
+/// enabled overlays must be live `Gfx::Font`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_record_display_list(
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
+    text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
 ) -> FfiRecordingStart {
+    let document_facts = {
+        // SAFETY: Guaranteed by the caller.
+        let mut main_thread = unsafe { main_thread(host) };
+        crate::dom::highlight_states::document_recording_facts(
+            &mut main_thread,
+            document,
+            host,
+            read,
+            text_fragment_ranges.as_slice(),
+        )
+    };
     let recorder = take_recorder_for_recording(host, read);
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
     // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-    let inputs = unsafe { inputs.recording_inputs() };
+    let inputs = unsafe { inputs.recording_inputs(document_facts) };
     let Some(frame) = read_arena(
         host,
         read,
@@ -837,10 +851,12 @@ pub unsafe extern "C" fn render_state_rasterize_element(
     connection: libipc_rust::cpp_connection::FfiConnection,
     poster: libipc_rust::cpp_connection::FfiThreadSafeMessagePoster,
     token: u64,
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
+    text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
     subtree: NodeSlotId,
     publish: crate::painting::host::FfiRecordingPublishCallbacks,
     maximum_size: Option<&crate::layout::used_values::FfiCssPixelSize>,
@@ -865,11 +881,18 @@ pub unsafe extern "C" fn render_state_rasterize_element(
         )
     };
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let mut main_thread = unsafe { main_thread(host) };
+    let document_facts = crate::dom::highlight_states::document_recording_facts(
+        &mut main_thread,
+        document,
+        host,
+        read,
+        text_fragment_ranges.as_slice(),
+    );
     let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
     // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-    let inputs = unsafe { inputs.recording_inputs() };
+    let inputs = unsafe { inputs.recording_inputs(document_facts) };
     let Some(frozen) = read_arena(
         host,
         read,
@@ -1057,19 +1080,33 @@ unsafe fn commit_frame(
 ///
 /// As for [`render_state_record_display_list`], and `seal` must be as [`commit_frame`] takes it.
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn render_state_commit_recorded_frame(
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
+    text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
     timestamp: f64,
     seal: &crate::painting::presentation::FfiSeal,
 ) {
+    let document_facts = {
+        // SAFETY: Guaranteed by the caller.
+        let mut main_thread = unsafe { main_thread(host) };
+        crate::dom::highlight_states::document_recording_facts(
+            &mut main_thread,
+            document,
+            host,
+            read,
+            text_fragment_ranges.as_slice(),
+        )
+    };
     let recorder = take_recorder_for_recording(host, read);
     let content = crate::render_state::CommittedContent::Recording {
         frame_inputs: frame_inputs(viewport, &inputs, &recorder),
         // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-        inputs: unsafe { inputs.recording_inputs() },
+        inputs: unsafe { inputs.recording_inputs(document_facts) },
     };
     let held_for_testing = crate::painting::recording_slot::take_recording_hold_for_testing();
     // SAFETY: Guaranteed by the caller.
