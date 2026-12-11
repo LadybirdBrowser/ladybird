@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::box_build::{
-    AnchorScrollShiftResolver, BoxBuildEnvironment, PaintableVisualContextAssignment, build_box_visual_context_nodes,
-};
+use super::box_build::{BoxBuildEnvironment, build_box_visual_context_nodes};
 use super::delta::VisualContextTreeDelta;
 use super::dirty::{BoxDirtyBits, VisualContextBoxDirtyKind, VisualContextDirtySet, VisualContextUpdateScope};
 use super::reconcile::BoxNodeWriter;
@@ -34,13 +32,8 @@ impl ChildCascade {
     }
 }
 
-pub(crate) struct IncrementalUpdateOutcome {
-    pub delta: VisualContextTreeDelta,
-    pub assignments: Vec<PaintableVisualContextAssignment>,
-}
-
 pub(crate) enum IncrementalUpdateResult {
-    Applied(Box<IncrementalUpdateOutcome>),
+    Applied(VisualContextTreeDelta),
     NeedsFullBuild(VisualContextUpdateScope),
 }
 
@@ -585,35 +578,6 @@ struct DeferredAnchorPositionedBox {
     anchor: NodeSlotId,
 }
 
-struct WalkAnchorScrollShiftResolver<'a, Arena> {
-    layout_arena: &'a Arena,
-    assignments: &'a [PaintableVisualContextAssignment],
-    assignment_index_by_slot: &'a HashMap<NodeSlotId, usize>,
-}
-
-impl<Arena: PaintableRowsRead> AnchorScrollShiftResolver for WalkAnchorScrollShiftResolver<'_, Arena> {
-    fn default_scroll_shift_anchor(&self, slot: NodeSlotId) -> NodeSlotId {
-        self.layout_arena.default_scroll_shift_anchor(slot)
-    }
-
-    fn spatial_node_index(&self, slot: NodeSlotId) -> SpatialNodeIndex {
-        if let Some(&index) = self.assignment_index_by_slot.get(&slot) {
-            return self.assignments[index].accumulated_visual_context.spatial;
-        }
-        // A box this pass has not rebuilt keeps the record of the tree being updated. A fresh
-        // tree dropped every record; a box reached there before its own build is only reachable
-        // through a malformed anchor chain and contributes no scroll shift.
-        if self.layout_arena.paintable_visual_context_record(slot).is_some() {
-            self.layout_arena
-                .paintable_data(slot)
-                .accumulated_visual_context
-                .spatial
-        } else {
-            VISUAL_VIEWPORT_NODE_INDEX
-        }
-    }
-}
-
 fn anchor_is_awaiting_build(
     layout_arena: &impl PaintableRowsRead,
     anchor_node: NodeSlotId,
@@ -728,14 +692,6 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
         std::sync::Arc::make_mut(tree)
             .set_visual_viewport_transform(super::node_values::visual_viewport_transform_data(&tree_inputs));
     }
-    let every_box_capacity = if scope.rebuilds_every_box() {
-        layout_arena.paintable_row_count()
-    } else {
-        0
-    };
-    let mut assignments: Vec<PaintableVisualContextAssignment> = Vec::with_capacity(every_box_capacity);
-    let mut assignment_index_by_slot: HashMap<NodeSlotId, usize> =
-        HashMap::with_capacity_and_hasher(every_box_capacity, Default::default());
     let mut stack: Vec<PendingBox> = Vec::new();
     let push_children = |layout_arena: &Arena,
                          stack: &mut Vec<PendingBox>,
@@ -849,11 +805,6 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                 slot,
                 input,
                 &mut state.positioned_descendants,
-                &WalkAnchorScrollShiftResolver {
-                    layout_arena: &*layout_arena,
-                    assignments: &assignments,
-                    assignment_index_by_slot: &assignment_index_by_slot,
-                },
             );
             let (handles, reconcile) = writer.finish();
             if keeps_no_node {
@@ -947,23 +898,18 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             if assignment.record.subtree_may_own_geometry_dependent_nodes {
                 let mut ancestor = paint_order::paint_parent(&*layout_arena, slot);
                 while let Some(current) = ancestor {
-                    let ancestor_was_flagged = if let Some(&index) = assignment_index_by_slot.get(&current) {
-                        let flagged = assignments[index].record.subtree_may_own_geometry_dependent_nodes;
-                        assignments[index].record.subtree_may_own_geometry_dependent_nodes = true;
-                        flagged
-                    } else {
-                        layout_arena
-                            .mark_paintable_subtree_may_own_geometry_dependent_nodes(current)
-                            .unwrap_or(true)
-                    };
+                    let ancestor_was_flagged = layout_arena
+                        .mark_paintable_subtree_may_own_geometry_dependent_nodes(current)
+                        .unwrap_or(true);
                     if ancestor_was_flagged {
                         break;
                     }
                     ancestor = paint_order::paint_parent(&*layout_arena, current);
                 }
             }
-            assignment_index_by_slot.insert(slot, assignments.len());
-            assignments.push(assignment);
+            // Parents and scroll-shift anchors precede their dependents. Publish each box
+            // as we go so the rest of the walk can read the current contexts from its row.
+            assignment.apply(layout_arena);
             let cascade = ChildCascade {
                 input_changed: previous_output != Some(new_output),
                 clip_reparented: pending.cascade.clip_reparented
@@ -1023,7 +969,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
     }
     state.scroll_state = scroll_state;
     state.needs_to_refresh_scroll_state = true;
-    IncrementalUpdateResult::Applied(Box::new(IncrementalUpdateOutcome { delta, assignments }))
+    IncrementalUpdateResult::Applied(delta)
 }
 
 #[cfg(debug_assertions)]

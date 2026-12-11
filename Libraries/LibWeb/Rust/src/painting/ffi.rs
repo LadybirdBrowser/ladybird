@@ -357,16 +357,6 @@ pub(crate) fn background_color_can_be_compositor_animated(
     })
 }
 
-pub(super) fn apply_walk_assignments(
-    arena: &mut crate::layout::LayoutNodeArena,
-    outcome: &mut crate::painting::visual_context::incremental::IncrementalUpdateOutcome,
-) {
-    let mut paintable_rows = arena.paintable_rows_mut();
-    for assignment in std::mem::take(&mut outcome.assignments) {
-        assignment.apply(&mut paintable_rows);
-    }
-}
-
 /// Marks the entry the event loop calls between two tasks to take a finished recording in.
 pub(crate) struct TakesFinishedRecordingIn {
     _private: (),

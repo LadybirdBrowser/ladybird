@@ -720,8 +720,7 @@ pub(crate) fn update_accumulated_visual_contexts(
     while scope != VisualContextUpdateScope::FreshTree {
         let result = update_visual_context_tree(&mut arena.paintable_rows_mut(), viewport, inputs, scope, &mut state);
         match result {
-            IncrementalUpdateResult::Applied(mut outcome) => {
-                super::ffi::apply_walk_assignments(arena, &mut outcome);
+            IncrementalUpdateResult::Applied(delta) => {
                 arena.resort_stacking_context_entries_flagged_for_resort();
                 crate::painting::fragment_ownership::assign_fragment_ownership_for_pending_line_roots(arena);
                 let performed_full_build = scope == VisualContextUpdateScope::EveryBox;
@@ -735,14 +734,14 @@ pub(crate) fn update_accumulated_visual_contexts(
                 state.dirty_boxes.clear();
                 state.last_tree_inputs = Some(inputs);
                 if let (Some(trace), Some(header)) = (state.trace.as_mut(), trace_header) {
-                    trace.finish_update(header, asked_scope, scope, &outcome.delta, |slot| {
+                    trace.finish_update(header, asked_scope, scope, &delta, |slot| {
                         (arena.node_style_node(slot), slot == viewport)
                     });
                 }
                 let outcome = VisualContextUpdateOutcome {
                     performed_full_build,
-                    structural_epoch_changed: outcome.delta.structural_epoch_changed,
-                    requires_display_list_recording: outcome.delta.requires_display_list_recording,
+                    structural_epoch_changed: delta.structural_epoch_changed,
+                    requires_display_list_recording: delta.requires_display_list_recording,
                     values_may_have_changed,
                 };
                 arena.paint_state_mut().visual_context = state;
@@ -790,20 +789,19 @@ fn fresh_visual_context_tree_build(
     }
     state.tree = Some(std::sync::Arc::new(fresh_tree.tree));
     state.dirty_boxes.clear();
-    let mut outcome = match update_visual_context_tree(
+    match update_visual_context_tree(
         &mut arena.paintable_rows_mut(),
         viewport,
         inputs,
         VisualContextUpdateScope::FreshTree,
         state,
     ) {
-        IncrementalUpdateResult::Applied(outcome) => *outcome,
+        IncrementalUpdateResult::Applied(_) => {}
         IncrementalUpdateResult::NeedsFullBuild(_) => {
             unreachable!("a fresh tree walk has a tree and a viewport record")
         }
     };
     arena.note_everything_paints_anew();
-    super::ffi::apply_walk_assignments(arena, &mut outcome);
     arena.rebuild_all_stacking_context_entries_from_records(viewport);
     arena.take_line_roots_needing_fragment_ownership();
     crate::painting::fragment_ownership::assign_fragment_ownership(&mut arena.paintable_rows_mut(), viewport);
