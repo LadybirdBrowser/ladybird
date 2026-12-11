@@ -110,8 +110,6 @@ private:
     virtual void view_did_show_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request) override;
     virtual void view_did_choose_permission_prompt_device(u64 view_id, WebView::PermissionPromptRequest request, ByteString device_id) override;
     virtual void view_load_navigation(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation) override;
-    virtual void view_open_navigation_in_new_tab(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab) override;
-    virtual void view_open_navigation_in_new_window(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private) override;
     virtual void view_traverse_the_history_to_step(u64 view_id, i32 step) override;
     virtual void view_set_reports_session_history(u64 view_id, bool reports_session_history) override;
     virtual void view_set_compositor_layer_hidden(u64 view_id, u64 layer_id, bool hidden) override;
@@ -220,11 +218,11 @@ private:
     virtual void view_show_original(u64 view_id) override;
     virtual void view_download_translation_languages(u64 view_id, String target_language) override;
     virtual void view_prefer_higher_quality_translation(u64 view_id, bool prefers_higher_quality) override;
-    virtual void view_download_url(u64 view_id, URL::URL url, bool prompt_for_path, Optional<String> image_mime_type) override;
     virtual void view_inspect_context_menu_element(u64 view_id) override;
     virtual void view_replace_context_menu_misspelling(u64 view_id, Utf16String replacement) override;
     virtual void view_ignore_misspelling(u64 view_id, Utf16String word) override;
     virtual void view_learn_misspelling(u64 view_id, Utf16String word) override;
+    virtual void view_do_context_menu_navigation_action(u64 view_id, u64 context_menu_id, WebView::ContextMenuNavigationTarget target, WebView::ContextMenuNavigationAction action) override;
     virtual void view_do_context_menu_media_action(u64 view_id, WebView::ContextMenuMediaAction action) override;
     virtual void view_copy_context_menu_image(u64 view_id) override;
     virtual void view_set_context_menu_media_playback_rate(u64 view_id, double playback_rate) override;

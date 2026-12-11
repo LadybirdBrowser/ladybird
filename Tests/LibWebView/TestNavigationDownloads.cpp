@@ -18,6 +18,7 @@
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -852,6 +853,74 @@ void expect_ui_process_enforces_the_source_documents_embedder_policy(Core::Anony
     }
 }
 
+WebView::ContextMenuRequest open_context_menu(WebView::HeadlessWebView& view, Web::DevicePixelPoint position)
+{
+    Optional<WebView::ContextMenuRequest> request;
+    view.on_request_context_menu = [&](WebView::ContextMenuRequest const& menu) { request = menu; };
+    view.enqueue_input_event(Web::MouseEvent {
+        .type = Web::MouseEvent::Type::MouseDown,
+        .position = position,
+        .screen_position = position,
+        .button = Web::UIEvents::MouseButton::Secondary,
+        .buttons = Web::UIEvents::MouseButton::Secondary,
+        .browser_data = nullptr,
+    });
+    view.enqueue_input_event(Web::MouseEvent {
+        .type = Web::MouseEvent::Type::MouseUp,
+        .position = position,
+        .screen_position = position,
+        .button = Web::UIEvents::MouseButton::Secondary,
+        .browser_data = nullptr,
+    });
+
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return request.has_value() || !deadline->is_active(); });
+    view.on_request_context_menu = nullptr;
+    if (!request.has_value()) {
+        warnln("FAIL: the page did not ask for a context menu within 30 seconds");
+        VERIFY_NOT_REACHED();
+    }
+    return request.release_value();
+}
+
+void expect_context_menu_actions_take_the_navigations_of_their_menu(Core::AnonymousBuffer const& theme)
+{
+    auto first_body = make_body(100);
+    auto second_body = make_body(200);
+    TestHttpServer first_server { "Content-Type: application/octet-stream\r\n"sv, first_body, {} };
+    TestHttpServer second_server { "Content-Type: application/octet-stream\r\n"sv, second_body, {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*view, first_server.page_url());
+    view->run_javascript(MUST(String::formatted(R"({{
+        for (const [href, top] of [["{}", 0], ["{}", 200]]) {{
+            const link = document.createElement("a");
+            link.href = href;
+            link.style = `position: absolute; left: 0; top: ${{top}}px; width: 100px; height: 100px; display: block`;
+            document.body.append(link);
+        }}
+    }})",
+        first_server.url(), second_server.url())));
+
+    auto first_menu = open_context_menu(*view, { 50, 50 });
+    EXPECT(first_menu.link_url == first_server.url());
+    auto second_menu = open_context_menu(*view, { 50, 250 });
+    EXPECT(second_menu.link_url == second_server.url());
+
+    // An action from a menu that a later menu has replaced does nothing.
+    {
+        FinishedDownloadRecorder recorder;
+        view->do_context_menu_navigation_action(first_menu.id, WebView::ContextMenuNavigationTarget::Link, WebView::ContextMenuNavigationAction::Download);
+        expect_nothing_downloads("an action from a replaced context menu"sv, recorder);
+    }
+
+    {
+        FinishedDownloadRecorder recorder;
+        view->do_context_menu_navigation_action(second_menu.id, WebView::ContextMenuNavigationTarget::Link, WebView::ContextMenuNavigationAction::Download);
+        expect_download_holds_body("a link downloaded from its context menu"sv, finished_download("a link downloaded from its context menu"sv, recorder), second_body);
+    }
+}
+
 void expect_navigation_renders_sniffed_html(Core::AnonymousBuffer const& theme)
 {
     // The bytes that identify the document as HTML arrive in two parts, a second apart.
@@ -925,6 +994,7 @@ TEST_CASE(navigation_downloads)
     expect_sandboxed_frame_does_not_download_hyperlink(theme);
     expect_ui_process_decides_what_a_hyperlink_download_is(theme);
     expect_ui_process_enforces_the_source_documents_embedder_policy(theme);
+    expect_context_menu_actions_take_the_navigations_of_their_menu(theme);
 
     outln("PASS: navigation responses and hyperlinks download byte for byte");
 }

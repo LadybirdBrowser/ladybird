@@ -6244,10 +6244,19 @@ ErrorOr<LexicalPath> ViewImplementation::dump_gc_graph()
     return path;
 }
 
-void ViewImplementation::send_context_menu_request(ContextMenuRequest request, Gfx::IntPoint content_position)
+void ViewImplementation::send_context_menu_request(ContextMenuRequest request, Gfx::IntPoint content_position, PendingContextMenu pending_menu)
 {
     request.widget_position = to_widget_position(content_position);
     request.can_inspect_element = static_cast<bool>(on_inspect_element_request);
+
+    pending_menu.id = m_context_menu_request_id;
+    request.id = pending_menu.id;
+    if (pending_menu.link_navigation.has_value())
+        request.link_url = pending_menu.link_navigation->url;
+    if (pending_menu.resource_navigation.has_value())
+        request.resource_url = pending_menu.resource_navigation->url;
+    m_pending_context_menu = move(pending_menu);
+
     did_request_context_menu(move(request));
 }
 
@@ -6269,6 +6278,44 @@ void ViewImplementation::copy_context_menu_image()
 {
     if (m_image_context_menu_page && m_image_context_menu_page->is_open())
         m_image_context_menu_page->async_copy_context_menu_image();
+}
+
+void ViewImplementation::do_context_menu_navigation_action(u64 context_menu_id, ContextMenuNavigationTarget target, ContextMenuNavigationAction action)
+{
+    // NB: A later menu may have replaced the one that offered the action.
+    if (!m_pending_context_menu.has_value() || m_pending_context_menu->id != context_menu_id)
+        return;
+
+    // NB: A navigation's ID names one navigation, so a menu's navigations are used for one action.
+    auto menu = m_pending_context_menu.release_value();
+    auto navigation = target == ContextMenuNavigationTarget::Link ? move(menu.link_navigation) : move(menu.resource_navigation);
+    if (!navigation.has_value())
+        return;
+
+    switch (action) {
+    case ContextMenuNavigationAction::Open:
+        load(navigation.release_value());
+        break;
+    case ContextMenuNavigationAction::OpenInNewTab:
+        open_navigation_in_new_tab(navigation.release_value(), Web::HTML::ActivateTab::No);
+        break;
+    case ContextMenuNavigationAction::OpenInNewWindow:
+        if (is_private() == IsPrivate::No)
+            open_navigation_in_new_window(navigation.release_value(), IsPrivate::No);
+        break;
+    case ContextMenuNavigationAction::OpenInPrivateWindow:
+        // NB: A private window's navigation keeps the page as its initiator, but sends no referrer.
+        navigation->referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::NoReferrer;
+        open_navigation_in_new_window(navigation.release_value(), IsPrivate::Yes);
+        break;
+    case ContextMenuNavigationAction::Download:
+    case ContextMenuNavigationAction::SaveAs: {
+        auto prompt_for_path = action == ContextMenuNavigationAction::SaveAs ? PromptForPath::Yes : PromptForPath::No;
+        auto image_mime_type = target == ContextMenuNavigationTarget::Resource ? menu.image_mime_type : Optional<String> {};
+        download_url(navigation->url, prompt_for_path, image_mime_type);
+        break;
+    }
+    }
 }
 
 void ViewImplementation::do_context_menu_media_action(ContextMenuMediaAction action)
@@ -6570,7 +6617,7 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
                 request.misspelled_word = weak_this->m_context_menu_misspelled_word;
                 request.spelling_guesses = weak_this->m_spelling_guesses;
                 request.makes_link_to_highlight = makes_link_to_highlight;
-                weak_this->send_context_menu_request(move(request), content_position);
+                weak_this->send_context_menu_request(move(request), content_position, {});
             };
 
             if (lookup.has_value()) {
@@ -6593,9 +6640,8 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, Gf
 
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Link;
-    request.link_navigation = move(navigation);
     request.makes_link_to_highlight = text_fragment_generation_id.has_value();
-    send_context_menu_request(move(request), content_position);
+    send_context_menu_request(move(request), content_position, { .link_navigation = move(navigation) });
 }
 
 void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_for_path, Optional<String> const& image_mime_type)
@@ -6630,11 +6676,8 @@ void ViewImplementation::did_request_image_context_menu(Badge<WebContentPage>, W
 
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Image;
-    request.navigation = move(navigation);
     request.image_can_be_copied = image_can_be_copied;
-    request.link_navigation = move(link_navigation);
-    request.image_mime_type = move(image_mime_type);
-    send_context_menu_request(move(request), content_position);
+    send_context_menu_request(move(request), content_position, { .link_navigation = move(link_navigation), .resource_navigation = move(navigation), .image_mime_type = move(image_mime_type) });
 }
 
 void ViewImplementation::did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu media, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
@@ -6647,8 +6690,7 @@ void ViewImplementation::did_request_media_context_menu(Badge<WebContentPage>, W
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Media;
     request.media = move(media);
-    request.navigation = move(navigation);
-    send_context_menu_request(move(request), content_position);
+    send_context_menu_request(move(request), content_position, { .resource_navigation = move(navigation) });
 }
 
 u64 ViewImplementation::add_navigation_listener(NavigationListener listener)
