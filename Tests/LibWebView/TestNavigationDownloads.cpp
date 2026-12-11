@@ -7,6 +7,7 @@
 #include "HeadlessTest.h"
 #include <AK/Array.h>
 #include <AK/Atomic.h>
+#include <AK/Base64.h>
 #include <AK/LexicalPath.h>
 #include <AK/Mutex.h>
 #include <AK/StringBuilder.h>
@@ -921,6 +922,153 @@ void expect_context_menu_actions_take_the_navigations_of_their_menu(Core::Anonym
     }
 }
 
+constexpr auto png_base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="sv;
+
+void kill_page_process(WebView::HeadlessWebView& view)
+{
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool crashed = false;
+    view.on_web_content_crashed = [&](auto) { crashed = true; };
+    MUST(Core::System::kill(view.page().client().pid(), SIGKILL));
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return crashed || !deadline->is_active(); });
+    view.on_web_content_crashed = nullptr;
+    if (!crashed) {
+        warnln("FAIL: the page's process did not exit within 30 seconds");
+        VERIFY_NOT_REACHED();
+    }
+}
+
+// Shows an image in the top-left corner of the view. The script sets the source of `image`.
+void show_image(WebView::HeadlessWebView& view, StringView set_source)
+{
+    // NB: Each image announces its own title, as the view may still have the title of the image before it.
+    static u64 s_next_image_id = 0;
+    auto loaded_title = ByteString::formatted("image {} loaded", s_next_image_id++);
+    view.run_javascript(MUST(String::formatted(R"({{
+        const image = document.createElement("img");
+        image.style = "position: absolute; left: 0; top: 0; width: 100px; height: 100px";
+        image.onload = () => {{ document.title = "{}"; }};
+        document.body.replaceChildren(image);
+        {}
+    }})",
+        loaded_title, set_source)));
+
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return view.title() == loaded_title.view() || !deadline->is_active(); });
+    if (view.title() != loaded_title.view()) {
+        warnln("FAIL: the image did not load within 30 seconds");
+        VERIFY_NOT_REACHED();
+    }
+}
+
+void expect_context_menu_saves_local_images(Core::AnonymousBuffer const& theme)
+{
+    auto png = MUST(decode_base64(png_base64));
+    TestHttpServer server { {}, {}, {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*view, server.page_url());
+
+    auto save_image = [&](WebView::ContextMenuRequest const& menu, StringView what) {
+        EXPECT(menu.kind == WebView::ContextMenuKind::Image);
+        FinishedDownloadRecorder recorder;
+        view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Resource, WebView::ContextMenuNavigationAction::Download);
+        auto download = finished_download(what, recorder);
+        expect_download_holds_body(what, download, png);
+        EXPECT_EQ(download.destination.extension(), "png"sv);
+    };
+
+    auto show_data_image = MUST(String::formatted("image.src = \"data:image/png;base64,{}\";", png_base64));
+    show_image(*view, show_data_image);
+    save_image(open_context_menu(*view, { 50, 50 }), "a data: image saved from its context menu"sv);
+
+    auto show_blob_image = MUST(String::formatted("fetch(\"data:image/png;base64,{}\").then(response => response.blob()).then(blob => {{ image.src = URL.createObjectURL(blob); }});", png_base64));
+    show_image(*view, show_blob_image);
+    auto menu = open_context_menu(*view, { 50, 50 });
+    view->run_javascript("URL.revokeObjectURL(document.querySelector('img').src); document.title = 'revoked';"_string);
+    Core::EventLoop::current().spin_until([&] { return view->title() == "revoked"sv; });
+    save_image(menu, "a blob: image revoked while its context menu was open"sv);
+
+    // Both images are still saved after the process that showed them has exited.
+    show_image(*view, show_data_image);
+    menu = open_context_menu(*view, { 50, 50 });
+    kill_page_process(*view);
+    save_image(menu, "a data: image saved from its context menu after its process exited"sv);
+
+    load_page(*view, server.page_url());
+    show_image(*view, show_blob_image);
+    menu = open_context_menu(*view, { 50, 50 });
+    kill_page_process(*view);
+    save_image(menu, "a blob: image saved from its context menu after its process exited"sv);
+}
+
+void expect_context_menu_saves_images_as_their_elements_fetch_them(Core::AnonymousBuffer const& theme)
+{
+    // The two servers' origins differ only in their port, which cookies do not tell apart.
+    auto png = MUST(decode_base64(png_base64));
+    TestHttpServer page_server { {}, {}, {} };
+    TestHttpServer image_server { "Content-Type: image/png\r\nAccess-Control-Allow-Origin: *\r\n"sv, png, {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*view, page_server.page_url());
+    view->run_javascript("document.cookie = 'visited=yes'"_string);
+
+    auto request_to_save_image = [&](StringView set_attributes, StringView what) {
+        show_image(*view, MUST(String::formatted("{} image.src = \"{}\";", set_attributes, image_server.url())));
+        auto menu = open_context_menu(*view, { 50, 50 });
+        auto request_count = image_server.request_count();
+        FinishedDownloadRecorder recorder;
+        view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Resource, WebView::ContextMenuNavigationAction::Download);
+        expect_download_holds_body(what, finished_download(what, recorder), png);
+        EXPECT_EQ(image_server.request_count(), request_count + 1);
+        return image_server.last_request();
+    };
+
+    auto request = request_to_save_image({}, "a cross-origin image without crossorigin or referrerpolicy attributes"sv);
+    if (!request.contains("Cookie:"sv, CaseSensitivity::CaseInsensitive) || !request.contains("Referer:"sv, CaseSensitivity::CaseInsensitive)) {
+        warnln("FAIL: saving a cross-origin image without crossorigin or referrerpolicy attributes sent no cookies or no referrer");
+        VERIFY_NOT_REACHED();
+    }
+    if (request_to_save_image("image.crossOrigin = \"anonymous\";"sv, "a cross-origin image with crossorigin=anonymous"sv).contains("Cookie:"sv, CaseSensitivity::CaseInsensitive)) {
+        warnln("FAIL: saving a cross-origin image with crossorigin=anonymous sent cookies");
+        VERIFY_NOT_REACHED();
+    }
+    if (request_to_save_image("image.referrerPolicy = \"no-referrer\";"sv, "a cross-origin image with referrerpolicy=no-referrer"sv).contains("Referer:"sv, CaseSensitivity::CaseInsensitive)) {
+        warnln("FAIL: saving a cross-origin image with referrerpolicy=no-referrer sent a referrer");
+        VERIFY_NOT_REACHED();
+    }
+}
+
+// Shows a link in the top-left corner of the view. The script sets other attributes of `link`.
+void show_link(WebView::HeadlessWebView& view, URL::URL const& url, StringView set_attributes = {})
+{
+    view.run_javascript(MUST(String::formatted(R"({{
+        const link = document.createElement("a");
+        link.href = "{}";
+        link.style = "position: absolute; left: 0; top: 0; width: 100px; height: 100px; display: block";
+        {}
+        document.body.append(link);
+    }})",
+        url, set_attributes)));
+}
+
+void expect_context_menu_saves_a_link_under_its_download_name(Core::AnonymousBuffer const& theme)
+{
+    TestHttpServer server { "Content-Type: application/octet-stream\r\n"sv, make_body(100), {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*view, server.page_url());
+    show_link(*view, server.url(), "link.download = \"statement.bin\";"sv);
+
+    auto name_after = [&](WebView::ContextMenuNavigationAction action) {
+        auto menu = open_context_menu(*view, { 50, 50 });
+        FinishedDownloadRecorder recorder;
+        view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Link, action);
+        return name_of_download("a same-origin link with a download attribute saved from its context menu"sv, recorder);
+    };
+    EXPECT_EQ(name_after(WebView::ContextMenuNavigationAction::Download), "statement.bin"sv);
+    EXPECT_EQ(name_after(WebView::ContextMenuNavigationAction::SaveAs), "statement (1).bin"sv);
+}
+
 void expect_navigation_renders_sniffed_html(Core::AnonymousBuffer const& theme)
 {
     // The bytes that identify the document as HTML arrive in two parts, a second apart.
@@ -995,6 +1143,9 @@ TEST_CASE(navigation_downloads)
     expect_ui_process_decides_what_a_hyperlink_download_is(theme);
     expect_ui_process_enforces_the_source_documents_embedder_policy(theme);
     expect_context_menu_actions_take_the_navigations_of_their_menu(theme);
+    expect_context_menu_saves_local_images(theme);
+    expect_context_menu_saves_images_as_their_elements_fetch_them(theme);
+    expect_context_menu_saves_a_link_under_its_download_name(theme);
 
     outln("PASS: navigation responses and hyperlinks download byte for byte");
 }

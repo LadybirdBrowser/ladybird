@@ -835,6 +835,15 @@ Optional<CSSPixels> HTMLImageElement::concrete_object_size_width_if_rendered() c
     return Painting::content_width(*layout_node);
 }
 
+ResourceRequestSettings HTMLImageElement::request_settings() const
+{
+    return {
+        .cors_setting = cors_setting(),
+        .referrer_policy = ReferrerPolicy::from_string(attribute(HTML::AttributeNames::referrerpolicy).value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString),
+        .uses_srcset_or_picture = DOM::RustFFI::rust_html_image_uses_srcset_or_picture(this),
+    };
+}
+
 bool HTMLImageElement::allows_auto_sizes() const
 {
     return DOM::RustFFI::rust_html_image_allows_auto_sizes(this);

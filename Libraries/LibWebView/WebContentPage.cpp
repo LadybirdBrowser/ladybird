@@ -201,7 +201,7 @@ using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDow
 
 // https://html.spec.whatwg.org/multipage/links.html#handle-as-a-download
 // Returns whether a download adopted the response body that RequestServer holds.
-static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_url, HTTP::HeaderList const& header_list, DownloadBody const& body, Optional<ByteString> const& proposed_filename, Optional<URL::Origin> const& interface_origin, FileDownloader::MayIssueOwnRequests may_issue_own_requests, FileDownloader::ResponseFinished report_download_finished)
+static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_url, HTTP::HeaderList const& header_list, DownloadBody const& body, Optional<ByteString> const& proposed_filename, Optional<WebContentPage::ChosenDownloadDestination> const& chosen_destination, Optional<URL::Origin> const& interface_origin, FileDownloader::MayIssueOwnRequests may_issue_own_requests, FileDownloader::ResponseFinished report_download_finished)
 {
     // 1. Let suggestedFilename be the result of getting the suggested filename for response.
     auto suggested_filename = Web::suggested_download_filename(response_url, header_list, proposed_filename, interface_origin);
@@ -220,14 +220,18 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
     //    1. Run implementation-defined steps to save response for later use. If destinationFolder is not null, the user
     //       agent should save the file to that path. If the user agent needs a filename, the user agent should use the
     //       suggestedFilename.
-    auto destination = choose_download_destination_or_report_error(response_url, suggested_filename);
+    // NB: A download the user started from the browser's UI saves where the user chose before it was fetched.
+    auto destination = chosen_destination.has_value()
+        ? Optional<LexicalPath> { chosen_destination->path }
+        : choose_download_destination_or_report_error(response_url, suggested_filename);
     if (!destination.has_value()) {
         report_download_finished(0, nullptr, "Download destination was not selected"sv);
         return false;
     }
+    auto may_replace_destination = chosen_destination.has_value() ? chosen_destination->may_replace_destination : FileDownloader::MayReplaceDestination::No;
     auto& file_downloader = Application::the().file_downloader();
     if (auto const* bytes = body.get_pointer<ReadonlyBytes>()) {
-        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), bytes->size());
+        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), bytes->size(), may_replace_destination);
         if (!is_download_in_progress(file_downloader, download_id)) {
             report_download_finished(0, nullptr, "Download failed"sv);
             return false;
@@ -243,7 +247,7 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
         return false;
     }
     if (auto const* service_worker_body = body.get_pointer<NonnullRefPtr<ServiceWorkerNavigationBody>>()) {
-        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list));
+        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), may_replace_destination);
         if (!is_download_in_progress(file_downloader, download_id)) {
             report_download_finished(0, nullptr, "Download failed"sv);
             return false;
@@ -273,7 +277,7 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
         return false;
     }
     auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
-    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, move(report_download_finished));
+    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, move(report_download_finished), may_replace_destination);
     return is_download_in_progress(file_downloader, download_id);
 }
 
@@ -1202,7 +1206,7 @@ static bool may_navigate_to_a_local_file(WebContentClient& requesting_client)
 
 // A navigation a page asked the browser's UI to start for it, with the initiator origin the UI process takes from the
 // fetch client — as it does for a navigation the page starts itself, so a process names only a source it hosts.
-static Optional<Web::HTML::PreparedNavigationDescriptor> navigation_from_page(WebContentClient& requesting_client, Web::HTML::PreparedNavigationDescriptor navigation)
+static Optional<WebContentPage::NavigationFromPage> navigation_from_page(WebContentClient& requesting_client, Web::HTML::PreparedNavigationDescriptor navigation)
 {
     // A page's own click or context menu names a document the page's process hosts, so only that process vouches for it.
     if (!navigation.source_snapshot_params.fetch_client.has_value())
@@ -1214,20 +1218,22 @@ static Optional<Web::HTML::PreparedNavigationDescriptor> navigation_from_page(We
         return {};
     navigation.initiator_origin_snapshot = source->client_context->origin;
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
-    navigation.source_snapshot_params.allows_downloading = source->allows_downloading;
+    navigation.source_snapshot_params.allows_downloading = source->allows_downloading();
     navigation.source_page_id = source->page->id();
-    return navigation;
+    auto blob_url = BlobURLHandle::for_url(requesting_client.session().blob_url_store.ptr(), navigation.url);
+    return WebContentPage::NavigationFromPage { move(navigation), source.release_value(), move(blob_url) };
 }
 
 void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString target, unsigned modifiers)
 {
-    auto verified_navigation = navigation_from_page(client(), move(navigation));
-    if (!verified_navigation.has_value())
+    auto from_page = navigation_from_page(client(), move(navigation));
+    if (!from_page.has_value())
         return;
+    auto& verified_navigation = from_page->descriptor;
     // NB: A link the browser does not handle itself is an external application's. The page asking to open it is not
     //     the browser's UI, so the request takes the page's path, which honors only input the UI process saw.
-    if (!is_url_handled_internally(verified_navigation->url)) {
-        view().handle_external_url({}, verified_navigation->url, verified_navigation->initiator_origin_snapshot, verified_navigation->source_snapshot_params.has_transient_activation && has_transient_user_activation());
+    if (!is_url_handled_internally(verified_navigation.url)) {
+        view().handle_external_url({}, verified_navigation.url, verified_navigation.initiator_origin_snapshot, verified_navigation.source_snapshot_params.has_transient_activation && has_transient_user_activation());
         return;
     }
     auto open_in_background = modifiers == Web::UIEvents::Mod_PlatformCtrl;
@@ -1238,28 +1244,29 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
         //     click handler opened.
         if (!view().take_input_to_open_link_in_new_tab({}, *this))
             return;
-        view().open_navigation_in_new_tab(verified_navigation.release_value(), open_in_background ? Web::HTML::ActivateTab::No : Web::HTML::ActivateTab::Yes);
+        view().open_navigation_in_new_tab(move(verified_navigation), open_in_background ? Web::HTML::ActivateTab::No : Web::HTML::ActivateTab::Yes);
     } else {
-        view().load(verified_navigation.release_value());
+        view().load(move(verified_navigation));
     }
 }
 
 void WebContentPage::did_middle_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned)
 {
-    auto verified_navigation = navigation_from_page(client(), move(navigation));
-    if (!verified_navigation.has_value())
+    auto from_page = navigation_from_page(client(), move(navigation));
+    if (!from_page.has_value())
         return;
+    auto& verified_navigation = from_page->descriptor;
     // NB: A link the browser does not handle itself is an external application's. The page asking to open it is not
     //     the browser's UI, so the request takes the page's path, which honors only input the UI process saw.
-    if (!is_url_handled_internally(verified_navigation->url)) {
-        view().handle_external_url({}, verified_navigation->url, verified_navigation->initiator_origin_snapshot, verified_navigation->source_snapshot_params.has_transient_activation && has_transient_user_activation());
+    if (!is_url_handled_internally(verified_navigation.url)) {
+        view().handle_external_url({}, verified_navigation.url, verified_navigation.initiator_origin_snapshot, verified_navigation.source_snapshot_params.has_transient_activation && has_transient_user_activation());
         return;
     }
     // NB: The renderer sends a link to open in a new tab only for the user's own click, which the view delivered.
     //     That click opens the link whatever activation the page used up for other things.
     if (!view().take_input_to_open_link_in_new_tab({}, *this))
         return;
-    view().open_navigation_in_new_tab(verified_navigation.release_value(), Web::HTML::ActivateTab::No);
+    view().open_navigation_in_new_tab(move(verified_navigation), Web::HTML::ActivateTab::No);
 }
 
 void WebContentPage::handle_external_url_from_navigation(URL::URL const& url, URL::Origin const& initiator_origin, bool has_transient_activation)
@@ -3935,7 +3942,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     }
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     if (source.has_value())
-        start_request->source_snapshot_params.allows_downloading = source->allows_downloading;
+        start_request->source_snapshot_params.allows_downloading = source->allows_downloading();
     // NB: Population takes the start request's URL and navigation ID, so they must be the ones this check names.
     if (start_request.has_value() && (start_request->url != url || start_request->navigation_id != navigation_id)) {
         client().did_misbehave("did_request_navigation_start"sv, "start request names another URL or navigation"sv);
@@ -4003,8 +4010,10 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
     return SourceOfNavigation {
         .page = page,
         .client_context = navigation_source_client_context(navigable, fetch_client),
-        .allows_downloading = navigable.active_document().allows_downloading(),
+        .active_sandboxing_flag_set = navigable.active_document().active_sandboxing_flag_set(),
         .embedder_policy = navigable.active_document().embedder_policy(),
+        .session = page.client().session().make_weak_ptr(),
+        .may_read_local_file = page.client().may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No,
     };
 }
 
@@ -4072,22 +4081,6 @@ void WebContentPage::release_held_source_of_navigation(Utf16String const& naviga
     held_sources_of_navigation().remove(navigation_id);
 }
 
-NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalFile may_read_local_file)
-{
-    auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
-    auto* performance_view = view_if_exists();
-    auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
-    auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(client().session(), performance_owner), content_blocking, may_read_local_file);
-    if (Application::web_content_options().proxy_autoconfig_url.has_value())
-        network_loader->set_uses_proxy_autoconfig();
-    if (auto* view = view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
-        network_loader->set_disk_cache_enabled_for_testing();
-    if (auto const& data = client().site_compatibility_data_for_testing())
-        network_loader->set_site_compatibility_data_for_testing(*data);
-    network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
-    return network_loader;
-}
-
 // A navigation the user starts in the browser's UI may load every file of every extension, a traversal to an entry
 // whose document was an extension's page every file of that extension, and a navigation that an extension's page starts
 // every file of that extension. The others may load only web-accessible files. The process that hosts the source
@@ -4118,7 +4111,9 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
 
     auto& session = client().session();
-    auto network_loader = create_network_loader(may_read_local_file);
+    auto network_loader = NetworkLoader::create(session, view_if_exists(), may_read_local_file);
+    if (auto const& data = client().site_compatibility_data_for_testing())
+        network_loader->set_site_compatibility_data_for_testing(*data);
     network_loader->set_extension_access(extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
@@ -4424,41 +4419,65 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
 
     // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag
     //    set, then return.
-    if (!source->allows_downloading)
+    if (has_flag(source->active_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedDownloads))
         return;
 
     // 8. Optionally, the user agent may return, if it believes doing so would safeguard the user from a potentially
     //    hostile download.
 
+    fetch_hyperlink_download(source.release_value(), fetch_client, move(url), move(proposed_filename), referrer_policy, {});
+}
+
+// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
+// NB: These are steps 9 and 10.
+void WebContentPage::fetch_hyperlink_download(SourceOfNavigation source, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client, URL::URL url, Optional<ByteString> proposed_filename, Web::ReferrerPolicy::ReferrerPolicy referrer_policy, Optional<ChosenDownloadDestination> chosen_destination)
+{
     // 9. Let request be a new request whose URL is urlString, client is entry settings object, initiator is "download",
     //    destination is the empty string, referrer policy is referrerPolicy, and whose use-URL-credentials flag is set.
     // AD-HOC: The entry settings object may be empty when a hyperlink is activated by the user, so the node
     //         document's relevant settings object is used as the request client instead.
     auto request = Web::Fetch::Infrastructure::Request::create();
     request->set_url(move(url));
-    request->set_client(Web::HTML::RemoteEnvironmentSettings::create(fetch_client));
-    request->set_client_snapshot(source->client_context);
     request->set_initiator(Web::Fetch::Infrastructure::Request::Initiator::Download);
     request->set_referrer_policy(referrer_policy);
     request->set_use_url_credentials(true);
 
+    fetch_download(move(source), fetch_client, move(request), move(proposed_filename), move(chosen_destination));
+}
+
+// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
+// NB: This is step 10.
+void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, Optional<ByteString> proposed_filename, Optional<ChosenDownloadDestination> chosen_destination)
+{
+    request->set_client(Web::HTML::RemoteEnvironmentSettings::create(fetch_client));
+    request->set_client_snapshot(source.client_context);
+
     // NB: Populating the request from its client cannot read these from a client another process hosts.
     auto policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(fetch_client.policy_container);
     // NB: The UI process holds the source document's embedder policy.
-    policy_container->embedder_policy = source->embedder_policy;
+    policy_container->embedder_policy = source.embedder_policy;
     request->set_policy_container(move(policy_container));
-    request->set_traversable_for_user_prompts(source->page->traversable().id());
+    request->set_traversable_for_user_prompts(*source.client_context->top_level_traversable_id);
 
     // 10. Fetch request, with processResponse set to the following steps given response response:
     // AD-HOC: The browsing session holds the download's fetch, so nothing its document does stops it.
-    auto& session = client().session();
-    auto may_read_local_file = client().may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No;
+    // NB: A download ends with its browsing session.
+    auto session = source.session.strong_ref();
+    if (!session)
+        return;
+    auto const& navigable_id = *source.client_context->navigable_id;
+    ViewImplementation const* view = nullptr;
+    Optional<String> webdriver_bidi_context;
+    if (auto* traversable = CanonicalTraversable::traversable_containing(navigable_id)) {
+        view = traversable->view().ptr();
+        webdriver_bidi_context = traversable->find(navigable_id).map([](auto const& navigable) { return WebDriverBiDi::navigable_id(navigable); });
+    }
     static u64 s_next_pending_download_id = 0;
     auto pending_download_id = s_next_pending_download_id++;
-    auto webdriver_bidi_context = source->page->traversable().find(*source->client_context->navigable_id).map([](auto const& navigable) { return WebDriverBiDi::navigable_id(navigable); });
-    auto fetch_controller = WebView::fetch(session, request, create_network_loader(may_read_local_file), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
+    auto network_loader = NetworkLoader::create(*session, view, source.may_read_local_file);
+    auto fetch_controller = WebView::fetch(*session, request, move(network_loader), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
         {
-            .process_response = [weak_session = session.make_weak_ptr(), pending_download_id, request, proposed_filename = move(proposed_filename), interface_origin = source->client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
+            .process_response = [weak_session = session->make_weak_ptr(), pending_download_id, request, proposed_filename = move(proposed_filename), chosen_destination = move(chosen_destination), interface_origin = source.client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
                 auto session = weak_session.strong_ref();
                 if (!session)
                     return;
@@ -4505,7 +4524,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                             }
                             report(decoded_size, timing, error);
                         };
-                        if (!handle_as_a_download(is_private, response_url, *header_list, lease_body, proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(stop_source_and_report))) {
+                        if (!handle_as_a_download(is_private, response_url, *header_list, lease_body, proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(stop_source_and_report))) {
                             handle->release_transfer_lease();
                             handle->stop();
                         }
@@ -4515,21 +4534,21 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
 
                 auto const& delivered_body = body.get<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
                 if (auto const* bytes = delivered_body.handle().get_pointer<Core::ImmutableBytes>()) {
-                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
+                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
                     return;
                 }
                 auto const& channel = delivered_body.handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
                 auto length = internal_response->body().has_value() ? internal_response->body()->length() : Optional<u64> {};
-                Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [is_private, response_url, header_list, proposed_filename, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+                Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [is_private, response_url, header_list, proposed_filename, chosen_destination, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
                     auto const* bytes = result.get_pointer<ByteBuffer>();
                     if (!bytes) {
                         report_download_finished(0, nullptr, "Response body could not be read"sv);
                         return;
                     }
-                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
+                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
                 }); },
             // NB: Main fetch checks the request against its client's connect-src.
-            .on_violation = [source_page = source->page, environment_id = fetch_client.id](Web::ContentSecurityPolicy::RequestViolation violation) {
+            .on_violation = [source_page = source.page, environment_id = fetch_client.id](Web::ContentSecurityPolicy::RequestViolation violation) {
                 auto const* client = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::RemoteClient>();
                 if (!client || violation.effective_directive != "connect-src"sv)
                     return;
@@ -4538,7 +4557,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                 source_page->async_report_violation_of_environment(environment_id, client->policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective::ConnectSrc, violation.resource); },
             .on_transport_activity = {},
         });
-    session.pending_download_fetches.set(pending_download_id, move(fetch_controller));
+    session->pending_download_fetches.set(pending_download_id, move(fetch_controller));
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
@@ -4581,11 +4600,11 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
 
     //          1. Handle as a download navigationParams's response with navigable and navigationId.
     if (auto const* bytes = navigation_params.response_body.get_pointer<ByteBuffer>()) {
-        handle_as_a_download(client().is_private(), response_url, *header_list, bytes->bytes(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
+        handle_as_a_download(client().is_private(), response_url, *header_list, bytes->bytes(), {}, {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
         return;
     }
     if (auto body = navigation_params.service_worker_response_body) {
-        handle_as_a_download(client().is_private(), response_url, *header_list, body.release_nonnull(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
+        handle_as_a_download(client().is_private(), response_url, *header_list, body.release_nonnull(), {}, {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
         return;
     }
 
@@ -4603,7 +4622,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         report(decoded_size, timing, error);
     };
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
-    if (handle_as_a_download(client().is_private(), response_url, *header_list, body.release_value(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(stop_source_and_report)))
+    if (handle_as_a_download(client().is_private(), response_url, *header_list, body.release_value(), {}, {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(stop_source_and_report)))
         loader.did_hand_response_body_to_a_download();
 
     //       6. Set saveExtraDocumentState to false.
@@ -4735,13 +4754,13 @@ void WebContentPage::did_request_page_translation_for_testing(String target_lang
     view().page_translation().translate_for_testing({}, move(target_language));
 }
 
-void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, Optional<u64> text_fragment_generation_id)
+void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, Optional<u64> text_fragment_generation_id, Optional<ByteString> download_filename)
 {
     auto verified_navigation = navigation_from_page(client(), move(navigation));
     if (!verified_navigation.has_value())
         return;
     if (auto target = view_position(local_root_id, content_position); target.has_value())
-        target->view.did_request_link_context_menu({}, target->position, verified_navigation.release_value(), text_fragment_generation_id);
+        target->view.did_request_link_context_menu({}, target->position, verified_navigation.release_value(), move(download_filename), text_fragment_generation_id);
 }
 
 void WebContentPage::did_generate_text_fragment_url(u64 request_id, Optional<URL::URL> url)
@@ -4749,29 +4768,29 @@ void WebContentPage::did_generate_text_fragment_url(u64 request_id, Optional<URL
     view().did_generate_text_fragment_url(request_id, move(url));
 }
 
-void WebContentPage::did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type)
+void WebContentPage::did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings request_settings)
 {
     auto verified_navigation = navigation_from_page(client(), move(navigation));
     if (!verified_navigation.has_value())
         return;
     // NB: A link the page may not navigate to takes only its own actions out of the menu, the image's stay.
-    Optional<Web::HTML::PreparedNavigationDescriptor> verified_link_navigation;
+    Optional<NavigationFromPage> verified_link_navigation;
     if (link_navigation.has_value())
         verified_link_navigation = navigation_from_page(client(), link_navigation.release_value());
     if (auto target = view_position(local_root_id, content_position); target.has_value())
-        target->view.did_request_image_context_menu({}, *this, target->position, verified_navigation.release_value(), image_can_be_copied, move(verified_link_navigation), move(image_mime_type));
+        target->view.did_request_image_context_menu({}, *this, target->position, verified_navigation.release_value(), image_can_be_copied, move(verified_link_navigation), move(link_download_filename), move(image_mime_type), request_settings);
 }
 
-void WebContentPage::did_request_media_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, ByteString, unsigned, Web::MediaContextMenu menu, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
+void WebContentPage::did_request_media_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, ByteString, unsigned, Web::MediaContextMenu menu, Optional<Web::HTML::PreparedNavigationDescriptor> navigation, Web::HTML::ResourceRequestSettings request_settings)
 {
-    Optional<Web::HTML::PreparedNavigationDescriptor> verified_navigation;
+    Optional<NavigationFromPage> verified_navigation;
     if (navigation.has_value()) {
         verified_navigation = navigation_from_page(client(), navigation.release_value());
         if (!verified_navigation.has_value())
             return;
     }
     if (auto target = view_position(local_root_id, content_position); target.has_value())
-        target->view.did_request_media_context_menu({}, *this, target->position, move(menu), move(verified_navigation));
+        target->view.did_request_media_context_menu({}, *this, target->position, move(menu), move(verified_navigation), request_settings);
 }
 
 void WebContentPage::did_get_highlighted_source(String html)

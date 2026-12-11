@@ -1,0 +1,10 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/ResourceRequestSettings.h>
+
+[ExistingCpp]
+struct Web::HTML::ResourceRequestSettings {
+    Web::HTML::CORSSettingAttribute cors_setting;
+    Web::ReferrerPolicy::ReferrerPolicy referrer_policy;
+    bool uses_srcset_or_picture;
+}

@@ -22,6 +22,7 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/LazyLoadingElement.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
+#include <LibWebCommon/HTML/ResourceRequestSettings.h>
 
 namespace Web::HTML {
 
@@ -122,6 +123,8 @@ public:
     GC::Ptr<DecodedImageData> decoded_image_data() const;
 
     virtual void visit_edges(Cell::Visitor&) override;
+
+    ResourceRequestSettings request_settings() const;
 
 private:
     friend void web_html_image_element_decode_facts(HTMLImageElement const&, ImageDecodeFacts*);
