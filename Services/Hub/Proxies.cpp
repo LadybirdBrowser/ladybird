@@ -62,6 +62,32 @@ void PictureInPictureWindowInUI::set_video_size(Gfx::IntSize video_size)
         ui->async_pip_set_video_size(m_view_id, video_size);
 }
 
+// The UI shows the popup under the toolbar button of the extension, in the window of the tab that it is part of. The
+// popup takes no input until the UI says that it shows it.
+ExtensionPopupInUI::ExtensionPopupInUI(View& view, u64 owner_view_id, String extension_id)
+    : ExtensionPopup(owner_view_id, move(extension_id))
+    , m_view(view)
+    , m_view_id(view.view_id())
+{
+    attach_to_view();
+    m_view.set_accepts_input(false);
+    if (auto* ui = ConnectionFromUI::the())
+        ui->async_extension_popup_open(m_view_id, owner_view_id, this->extension_id(), size());
+}
+
+ExtensionPopupInUI::~ExtensionPopupInUI()
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->async_extension_popup_close(m_view_id);
+    Application::the().destroy_view(m_view_id);
+}
+
+void ExtensionPopupInUI::did_resize(Gfx::IntSize size)
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->async_extension_popup_resize(m_view_id, size);
+}
+
 void MediaSessionPlatformBackendInUI::update(Optional<WebView::NowPlayingState> const& state)
 {
     if (auto* ui = ConnectionFromUI::the())

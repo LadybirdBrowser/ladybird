@@ -43,6 +43,10 @@ private:
     virtual void crash_reports_changed() override;
 
     static View* find_view(u64 view_id);
+    // The view, for input and actions of the user that reach its page. A view that does not accept input, such as an
+    // extension popup that the UI has not shown yet, gets none of them. Answers to dialogs and pickers that the page
+    // opened itself still arrive, as the page waits for them.
+    static View* find_view_accepting_input(u64 view_id);
 
     // The requests that the UI has asked us to make, as it has no network of its own.
     HashMap<u64, NonnullRefPtr<Requests::Request>> m_requests;
@@ -127,6 +131,9 @@ private:
     virtual void finish_prepared_close(u64 close_id) override;
     virtual void pip_did_resize(u64 view_id, Gfx::IntSize size) override;
     virtual void pip_did_close(u64 view_id, bool video_keeps_playing) override;
+    virtual void extension_action_clicked(u64 owner_view_id, String extension_id) override;
+    virtual void extension_popup_did_show(u64 view_id) override;
+    virtual void extension_popup_dismissed(u64 view_id) override;
     virtual void notification_shown(u64 id) override;
     virtual void notification_failed(u64 id) override;
     virtual void notification_clicked(u64 id) override;

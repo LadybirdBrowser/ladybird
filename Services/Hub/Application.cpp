@@ -14,6 +14,8 @@
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Decoder.h>
 #include <LibURL/URL.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -96,6 +98,12 @@ void Application::set_ui_info(Hub::UIInfo info)
     }
 }
 
+Application::~Application()
+{
+    // NB: The popup of an extension destroys its view here, which must happen while the views are.
+    close_all_extension_popups();
+}
+
 View& Application::create_view(View::InitialState initial_state, WebView::CanonicalTraversable& traversable)
 {
     auto view = make<View>(move(initial_state));
@@ -138,6 +146,30 @@ void Application::ui_did_start()
     m_webdriver_windows_awaiting_ui.clear();
     if (m_openssl_mismatch_awaiting_ui.has_value())
         display_openssl_mismatch(m_openssl_mismatch_awaiting_ui.release_value());
+    send_extension_actions_to_ui();
+}
+
+void Application::extensions_did_change()
+{
+    send_extension_actions_to_ui();
+}
+
+void Application::send_extension_actions_to_ui()
+{
+    auto* ui = ConnectionFromUI::the();
+    if (!ui || !m_ui_did_start)
+        return;
+    Vector<ExtensionAction> actions;
+    for (auto const& extension : extension_registry().extensions()) {
+        if (!extension->is_loaded() || !extension->has_browser_action())
+            continue;
+        actions.append({
+            .extension_id = extension->id(),
+            .display_name = extension->name(),
+            .has_popup = !extension->popup_url().is_error(),
+        });
+    }
+    ui->async_extension_actions_changed(move(actions));
 }
 
 void Application::set_active_view(Optional<u64> view_id)
@@ -389,7 +421,18 @@ void Application::quit_for_signal()
 
 void Application::destroy_view(u64 view_id)
 {
+    // NB: The popup of an extension destroys its view as it closes, and has no view before then.
+    if (auto* popup = extension_popup_with_view(view_id)) {
+        close_extension_popup(popup->owner_view_id());
+        return;
+    }
     m_views.remove(view_id);
+}
+
+void Application::destroy_all_views()
+{
+    close_all_extension_popups();
+    m_views.clear();
 }
 
 Core::EventLoop& Application::create_platform_event_loop()
@@ -516,6 +559,26 @@ OwnPtr<WebView::PictureInPictureWindow> Application::create_picture_in_picture_w
     auto screen_size = owner_view.screen_size();
     auto& view = create_view(move(initial_state), traversable);
     return make<PictureInPictureWindowInUI>(view, owner_view.view_id(), video_size, WebView::PictureInPictureWindow::initial_size(video_size, screen_size));
+}
+
+OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::ViewImplementation& owner_view, String extension_id)
+{
+    if (!ConnectionFromUI::the())
+        return WebView::Application::create_extension_popup(owner_view, move(extension_id));
+
+    auto& owner = static_cast<View&>(owner_view);
+    auto initial_state = owner.initial_state_for_related_view();
+    initial_state.owner_view_id = owner.view_id();
+    initial_state.is_tab = false;
+    initial_state.is_extension_popup = true;
+    auto device_pixel_ratio = initial_state.device_pixel_ratio;
+    auto* view = create_view_for_new_tab(move(initial_state));
+    if (!view)
+        return {};
+    // NB: The page is laid out at the popup's size until the UI shows it.
+    auto size = WebView::ExtensionPopup::minimum_size.to_type<double>() * device_pixel_ratio;
+    view->set_viewport(size.to_rounded<int>().to_type<Web::DevicePixels>(), device_pixel_ratio);
+    return make<ExtensionPopupInUI>(*view, owner.view_id(), move(extension_id));
 }
 
 void Application::focus_page_from_notification(WebView::WebContentPage& page)

@@ -29,6 +29,7 @@ public:
         // The view of a tab can open others and ask the user about things, unlike that of a Picture-in-Picture window.
         bool is_tab { true };
         bool scales_frames_to_fit { false };
+        bool is_extension_popup { false };
     };
 
     explicit View(InitialState);
@@ -53,6 +54,9 @@ public:
     void set_screen_rects(ScreenRects);
     void set_wants_frame_notifications(bool wants_frame_notifications) { m_wants_frame_notifications = wants_frame_notifications; }
     void did_install_backing_stores_in_ui();
+
+    // Whether the view is that of a tab, rather than of a window that is part of one.
+    bool is_tab() const { return m_is_tab; }
 
     using ViewImplementation::rect_fitting_frame;
     using ViewImplementation::set_page_background_color_to_system_canvas;

@@ -102,6 +102,7 @@ View::View(InitialState initial_state)
     , m_is_tab(initial_state.is_tab)
 {
     m_device_pixel_ratio = initial_state.device_pixel_ratio;
+    m_is_extension_popup = initial_state.is_extension_popup;
     m_maximum_frames_per_second = initial_state.maximum_frames_per_second;
     m_display_id = initial_state.display_id;
     m_high_dynamic_range_headroom = initial_state.high_dynamic_range_headroom;

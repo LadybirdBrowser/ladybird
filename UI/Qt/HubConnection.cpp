@@ -471,6 +471,23 @@ void HubConnection::pip_close(u64 view_id)
     Application::the().close_picture_in_picture_window(view_id);
 }
 
+// FIXME: Show the toolbar buttons of extensions, and their popups.
+void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction>)
+{
+}
+
+void HubConnection::extension_popup_open(u64, u64, String, Gfx::IntSize)
+{
+}
+
+void HubConnection::extension_popup_resize(u64, Gfx::IntSize)
+{
+}
+
+void HubConnection::extension_popup_close(u64)
+{
+}
+
 void HubConnection::media_session_update(Optional<Web::MediaSession::MediaSessionState> state)
 {
     if (auto* backend = Application::the().media_session_platform_backend())

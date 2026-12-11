@@ -123,6 +123,13 @@ struct Hub::DownloadState {
     Vector<WebView::FileDownloader::SegmentProgress> segments;
 }
 
+// The toolbar button of an extension, with the extension's name as the UI may show it.
+struct Hub::ExtensionAction {
+    String extension_id;
+    String display_name;
+    bool has_popup;
+}
+
 // What only the UI can tell, which the Hub needs from the start.
 struct Hub::UIInfo {
     Optional<String> ui_font_family;
@@ -269,6 +276,10 @@ endpoint HubClient
     pip_hide(u64 view_id) =|
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
+    extension_actions_changed(Vector<Hub::ExtensionAction> actions) =|
+    extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size) =|
+    extension_popup_resize(u64 view_id, Gfx::IntSize size) =|
+    extension_popup_close(u64 view_id) =|
     notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon) =|
     notification_close(u64 id) =|
     media_session_update(Optional<Web::MediaSession::MediaSessionState> state) =|
