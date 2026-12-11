@@ -130,8 +130,11 @@ struct Items {
     bytes_in_use: usize,
 }
 
+/// The size of an item, for the quotas and getBytesInUse(): the length of its key and of the JSON of its value, in bytes
+/// of UTF-8.
+// INTEROP: The key counts without the quotes and escapes that it has in JSON, as in other browsers.
 fn item_size(key: &str, value_json: &str) -> usize {
-    json_string(key).len() + value_json.len()
+    key.len() + value_json.len()
 }
 
 impl Items {
@@ -296,8 +299,10 @@ impl Area {
             self.items = None;
             let items = match stamp {
                 None => Items::default(),
-                // NB: The file has its items, a ":" and a "," for each, and braces.
-                Some(_) => match resource_path::read_at_most(&file, (3 * self.largest_quota_bytes + 2) as u64) {
+                // NB: The file has its items, a ":" and a "," for each, and braces. A key takes up to 6 bytes in JSON
+                //     for each of its bytes, and 2 for its quotes, and a value at least 1 byte, so an item takes up to
+                //     6 times its size in the file.
+                Some(_) => match resource_path::read_at_most(&file, (6 * self.largest_quota_bytes + 2) as u64) {
                     Ok(text) => match Items::parse(&text) {
                         Some(items) => items,
                         None => {
@@ -601,7 +606,7 @@ mod tests {
         assert_eq!(get(&mut storage, local, r#"["a","x"],{}"#), r#"{"a":1}"#);
         assert_eq!(
             call(&mut storage, local, "getBytesInUse", r#"[["a","a"]]"#),
-            Ok(Outcome::Result("4".to_owned()))
+            Ok(Outcome::Result("2".to_owned()))
         );
         assert_eq!(
             call(&mut storage, local, "remove", r#"[["a","x"]]"#),
@@ -644,10 +649,10 @@ mod tests {
         let mut storage = ExtensionStorage::new(None, false);
         let sync = AreaName::Sync;
         let item = |length: usize| format!(r#"[{{"k":"{}"}}]"#, "x".repeat(length));
-        // NB: The key takes 3 bytes and the quotes of the value 2.
-        assert!(call(&mut storage, sync, "set", &item(8192 - 5)).is_ok());
+        // NB: The key takes 1 byte and the quotes of the value 2.
+        assert!(call(&mut storage, sync, "set", &item(8192 - 3)).is_ok());
         assert_eq!(
-            call(&mut storage, sync, "set", &item(8192 - 4)),
+            call(&mut storage, sync, "set", &item(8192 - 2)),
             Err("QUOTA_BYTES_PER_ITEM quota exceeded".to_owned())
         );
         let many: Map<String, Value> = (0..512).map(|index| (format!("{index}"), json!(0))).collect();
@@ -756,7 +761,7 @@ mod tests {
         else {
             panic!("getBytesInUse() fails");
         };
-        assert_eq!(bytes, "8");
+        assert_eq!(bytes, "6");
         let Ok(Outcome::Changed(Some(changes))) = call(&mut storage, AreaName::Local, "remove", &format!("[{keys}]"))
         else {
             panic!("remove() changes nothing");
