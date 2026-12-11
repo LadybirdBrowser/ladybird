@@ -811,7 +811,7 @@ mod tests {
         };
         let profile = TemporaryDirectory::new("extension-uuids-failed-load");
         let uuids_path = profile.path.join("uuids.json");
-        let broken = extension_directory(&manifest(3));
+        let broken = extension_directory(&manifest(4));
         let fixed = extension_directory(&manifest(2));
 
         let mut registry = ExtensionRegistry::new(Some(&uuids_path), "en-US");
@@ -906,6 +906,36 @@ mod tests {
                 .read_resource(GENERATED_BACKGROUND_PAGE_PATH, web)
                 .unwrap_err(),
             ResourcePathError::NotFound
+        );
+    }
+
+    #[test]
+    fn manifest_v3_web_accessible_files_are_only_for_the_origins_that_match() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 3, "name": "T", "version": "1",
+                 "web_accessible_resources": [{ "resources": ["public/*"], "matches": ["https://example.com/*"] }] }"#,
+        );
+        directory.write("public/war.txt", "war");
+        let extension = registry().load(&directory.path).unwrap();
+        let page = |origin: &str| Requester::Origin {
+            url: liburl_rust::basic_parse(origin, liburl_rust::BasicParseOptions::new()).unwrap(),
+            extension_id: None,
+        };
+        let web = ResourceAccess::WebAccessibleOnly;
+        assert!(
+            extension
+                .locate_resource_for("/public/war.txt", web, &page("https://example.com/"))
+                .is_ok()
+        );
+        assert!(matches!(
+            extension.locate_resource_for("/public/war.txt", web, &page("https://example.org/")),
+            Err(ResourcePathError::NotFound)
+        ));
+        assert!(extension.locate_resource("/public/war.txt", web).is_err());
+        assert!(
+            extension
+                .locate_resource("/public/war.txt", ResourceAccess::All)
+                .is_ok()
         );
     }
 
@@ -1185,7 +1215,7 @@ mod tests {
         ));
         directory.write(
             "manifest.json",
-            r#"{ "manifest_version": 3, "name": "T", "version": "1" }"#,
+            r#"{ "manifest_version": 4, "name": "T", "version": "1" }"#,
         );
         assert!(matches!(
             registry.load(&directory.path).unwrap_err(),

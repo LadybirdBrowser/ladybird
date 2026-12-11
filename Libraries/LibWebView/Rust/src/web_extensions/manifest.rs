@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The manifest.json of a WebExtension, Manifest V2.
+//! The manifest.json of a WebExtension, Manifest V2 or V3. Manifest V3 is read as the format of extensions that run as
+//! the ones of moz-extension: URLs do: the background is a page, made from `background.scripts` if it names no page,
+//! and never a service worker.
 //!
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json
 
@@ -83,7 +85,9 @@ impl Background {
     }
 }
 
+/// The toolbar button of an extension: browser_action in Manifest V2, and action in Manifest V3.
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_action
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/action
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct BrowserAction {
     pub default_icon: Option<Icon>,
@@ -127,7 +131,9 @@ pub struct ContentScriptEntry {
     pub match_about_blank: bool,
 }
 
+/// The options page: options_ui, or options_page, which always opens in a tab.
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/options_ui
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/options_page
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OptionsUi {
     pub page: String,
@@ -135,8 +141,10 @@ pub struct OptionsUi {
     pub browser_style: Option<bool>,
 }
 
-/// The permissions of permissions or optional_permissions: the names of APIs, and the match patterns of hosts.
+/// The permissions of permissions or optional_permissions: the names of APIs, and the match patterns of hosts. In
+/// Manifest V3, the hosts are those of host_permissions or optional_host_permissions.
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/permissions
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/host_permissions
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Permissions {
     pub api: Vec<String>,
@@ -174,6 +182,13 @@ pub struct WebAccessibleResourcesRequesters {
 /// The default Content Security Policy of the pages of a Manifest V2 extension.
 pub const DEFAULT_CONTENT_SECURITY_POLICY: &str = "script-src 'self'; object-src 'self';";
 
+/// The default Content Security Policy of the pages of a Manifest V3 extension.
+pub const DEFAULT_CONTENT_SECURITY_POLICY_V3: &str = "script-src 'self'; upgrade-insecure-requests;";
+
+/// The policy that the pages of a Manifest V3 extension run under besides their own, so that, whatever their own
+/// allows, they run no inline script, and no script from outside the extension.
+pub const BASE_CONTENT_SECURITY_POLICY_V3: &str = "script-src 'self' 'wasm-unsafe-eval';";
+
 // The directives that decide where scripts come from: a custom policy must keep each of them to the extension's own
 // files.
 const SCRIPT_DIRECTIVES: &[&str] = &[
@@ -185,7 +200,8 @@ const SCRIPT_DIRECTIVES: &[&str] = &[
     "child-src",
 ];
 
-/// Checks a custom `content_security_policy` of a Manifest V2 extension, and says what is wrong with it.
+/// Checks a custom `content_security_policy` of a Manifest V2 extension, or `content_security_policy.extension_pages`
+/// of a Manifest V3 one, and says what is wrong with it.
 ///
 /// The policy must have a `script-src` or `default-src` directive, `script-src` must allow 'self', and no directive
 /// that decides where scripts come from may allow anything but the extension's own files: only the keywords 'self',
@@ -196,7 +212,9 @@ const SCRIPT_DIRECTIVES: &[&str] = &[
 ///
 /// So the policy that the extension's pages run under never lets them run scripts or load plugin content from outside
 /// the extension's package: a custom policy without `script-src` or `object-src` gets the default directive for it.
-pub fn check_content_security_policy(policy: &str) -> std::result::Result<(), String> {
+///
+/// A Manifest V3 extension may not allow 'unsafe-eval' either.
+pub fn check_content_security_policy(policy: &str, manifest_version: u64) -> std::result::Result<(), String> {
     // NB: A comma separates policies, and a line break could end the header that carries the policy.
     if policy
         .chars()
@@ -236,6 +254,12 @@ pub fn check_content_security_policy(policy: &str) -> std::result::Result<(), St
             let lowercase = source.to_ascii_lowercase();
             match lowercase.as_str() {
                 "'self'" => allows_self = true,
+                "'unsafe-eval'" if manifest_version >= 3 => {
+                    return Err(format!(
+                        "'{name}' must not allow 'unsafe-eval' in Manifest V3: only 'self', 'none', \
+                         'wasm-unsafe-eval' and hash sources are allowed"
+                    ));
+                }
                 "'none'" | "'unsafe-eval'" | "'wasm-unsafe-eval'" => {}
                 _ if is_hash_source(&lowercase) => {}
                 _ => {
@@ -365,11 +389,15 @@ const MODELED_KEYS: &[&str] = &[
     "icons",
     "background",
     "browser_action",
+    "action",
     "commands",
     "content_scripts",
     "options_ui",
+    "options_page",
     "permissions",
     "optional_permissions",
+    "host_permissions",
+    "optional_host_permissions",
     "web_accessible_resources",
     "browser_specific_settings",
     "applications",
@@ -598,14 +626,45 @@ impl Manifest {
                 .as_u64()
                 .ok_or_else(|| ManifestError::new("manifest_version", "Expected an integer"))?,
         };
-        if manifest_version != 2 {
+        if manifest_version != 2 && manifest_version != 3 {
             return Err(ManifestError::new(
                 "manifest_version",
-                format!("Manifest version {manifest_version} is not supported, only version 2 is"),
+                format!("Manifest version {manifest_version} is not supported, only versions 2 and 3 are"),
             ));
         }
 
         let mut warnings = Vec::new();
+        // INTEROP: A key of the other manifest version is not used, with a warning, rather than make the manifest
+        //          invalid.
+        let keys_of_other_version: &[&str] = if manifest_version >= 3 {
+            &["browser_action", "applications"]
+        } else {
+            &["action", "host_permissions", "optional_host_permissions"]
+        };
+        for key in keys_of_other_version {
+            if reader.value(key).is_some() {
+                warnings.push(format!("{key}: Is not used in Manifest V{manifest_version}"));
+            }
+        }
+
+        let mut permissions = read_permissions(&reader, "permissions")?;
+        let mut optional_permissions = read_permissions(&reader, "optional_permissions")?;
+        if manifest_version >= 3 {
+            // NB: In Manifest V3, hosts go in host_permissions. A host in permissions is not a permission.
+            for host in permissions.hosts.drain(..) {
+                warnings.push(format!(
+                    "permissions: \"{host}\" is not used: hosts go in host_permissions in Manifest V3"
+                ));
+            }
+            // FIXME: Manifest V3 lets the user decide which hosts an extension has, which needs a prompt that asks.
+            //        Until there is one, the hosts of host_permissions are granted as those of permissions in Manifest
+            //        V2 are.
+            permissions.hosts = reader.string_list("host_permissions")?.unwrap_or_default();
+            optional_permissions
+                .hosts
+                .extend(reader.string_list("optional_host_permissions")?.unwrap_or_default());
+        }
+
         let mut manifest = Manifest {
             manifest_version,
             name: reader.required_string("name")?,
@@ -615,14 +674,14 @@ impl Manifest {
             author: reader.string("author")?,
             default_locale: default_locale(object)?,
             icons: reader.icon_sizes("icons")?.unwrap_or_default(),
-            background: read_background(&reader)?,
-            browser_action: read_browser_action(&reader)?,
+            background: read_background(&reader, manifest_version, &mut warnings)?,
+            browser_action: read_browser_action(&reader, manifest_version)?,
             commands: read_commands(&reader)?,
             content_scripts: read_content_scripts(&reader, &mut warnings)?,
             options_ui: read_options_ui(&reader)?,
-            permissions: read_permissions(&reader, "permissions")?,
-            optional_permissions: read_permissions(&reader, "optional_permissions")?,
-            web_accessible_resources: read_web_accessible_resources(&reader)?,
+            permissions,
+            optional_permissions,
+            web_accessible_resources: read_web_accessible_resources(&reader, manifest_version)?,
             browser_specific_settings: read_browser_specific_settings(&reader)?,
             content_security_policy: None,
             content_security_policy_error: None,
@@ -651,17 +710,25 @@ impl Manifest {
 
         // A custom policy that would let the extension run code from outside its package is not used: the extension
         // loads, under the default policy, and the error says why.
-        if let Some(policy) = reader.string("content_security_policy")? {
-            match check_content_security_policy(&policy) {
+        if let Some(policy) = read_content_security_policy(&reader, manifest_version)? {
+            match check_content_security_policy(&policy, manifest_version) {
                 Ok(()) => manifest.content_security_policy = Some(policy),
                 Err(error) => manifest.content_security_policy_error = Some(error),
             }
         }
-        manifest.extension_pages_content_security_policy =
+        manifest.extension_pages_content_security_policy = if manifest_version >= 3 {
+            // NB: The base policy applies as well, as a second policy of the same header.
+            let policy = match &manifest.content_security_policy {
+                Some(policy) => with_default_directives(policy),
+                None => DEFAULT_CONTENT_SECURITY_POLICY_V3.to_owned(),
+            };
+            format!("{policy}, {BASE_CONTENT_SECURITY_POLICY_V3}")
+        } else {
             extension_pages_content_security_policy(&match &manifest.content_security_policy {
                 Some(policy) => with_default_directives(policy),
                 None => DEFAULT_CONTENT_SECURITY_POLICY.to_owned(),
-            });
+            })
+        };
 
         manifest.drop_invalid_host_permissions();
         manifest.check_match_patterns()?;
@@ -699,7 +766,16 @@ impl Manifest {
                     + entry.exclude_globs.as_ref().map_or(0, Vec::len)
             })
             .sum();
-        let count = content_script_patterns + self.permissions.hosts.len() + self.optional_permissions.hosts.len();
+        let web_accessible_resources_patterns: usize = self
+            .web_accessible_resources
+            .iter()
+            .filter_map(|entry| entry.allowed.as_ref())
+            .map(|allowed| allowed.matches.len())
+            .sum();
+        let count = content_script_patterns
+            + web_accessible_resources_patterns
+            + self.permissions.hosts.len()
+            + self.optional_permissions.hosts.len();
         if count > MAX_MATCH_PATTERNS {
             return Err(ManifestError::new(
                 "",
@@ -729,9 +805,14 @@ impl Manifest {
     //          since extensions carry permissions for other browsers too. It does not make the manifest invalid.
     fn drop_invalid_host_permissions(&mut self) {
         let warnings = &mut self.warnings;
+        let (key, optional_key) = if self.manifest_version >= 3 {
+            ("host_permissions", "optional_permissions or optional_host_permissions")
+        } else {
+            ("permissions", "optional_permissions")
+        };
         for (key, permissions) in [
-            ("permissions", &mut self.permissions),
-            ("optional_permissions", &mut self.optional_permissions),
+            (key, &mut self.permissions),
+            (optional_key, &mut self.optional_permissions),
         ] {
             permissions.hosts.retain(|host| match MatchPattern::parse(host) {
                 Ok(_) => true,
@@ -757,11 +838,23 @@ fn is_valid_version(version: &str) -> bool {
         })
 }
 
-fn read_background(reader: &Reader<'_>) -> Result<Option<Background>> {
+fn read_background(
+    reader: &Reader<'_>,
+    manifest_version: u64,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Background>> {
     let Some(background) = reader.object("background")? else {
         return Ok(None);
     };
-    let persistent = background.boolean("persistent")?.unwrap_or(true);
+    // NB: In Manifest V3, the background page is started and stopped as events need it, whatever the manifest says.
+    let persistent = if manifest_version >= 3 {
+        if background.value("persistent").is_some() {
+            warnings.push("background.persistent: Is not used in Manifest V3".to_owned());
+        }
+        false
+    } else {
+        background.boolean("persistent")?.unwrap_or(true)
+    };
     let page = background.string("page")?;
     let scripts = background.string_list("scripts")?;
     let is_module = match background.string("type")?.as_deref() {
@@ -774,6 +867,15 @@ fn read_background(reader: &Reader<'_>) -> Result<Option<Background>> {
             ));
         }
     };
+    let has_service_worker = background.value("service_worker").is_some();
+    // INTEROP: A background with a page or scripts as well as a service worker runs the page, so that one manifest can
+    //          serve browsers that have service worker backgrounds and those that do not.
+    if has_service_worker && (page.is_some() || scripts.is_some()) {
+        warnings.push(format!(
+            "{}: Is not used, as the background has \"page\" or \"scripts\"",
+            background.key_path("service_worker")
+        ));
+    }
     match (page, scripts) {
         (Some(_), Some(_)) => Err(ManifestError::new(
             "background",
@@ -785,9 +887,9 @@ fn read_background(reader: &Reader<'_>) -> Result<Option<Background>> {
             is_module,
             persistent,
         })),
-        (None, None) if background.value("service_worker").is_some() => Err(ManifestError::new(
+        (None, None) if has_service_worker => Err(ManifestError::new(
             background.key_path("service_worker"),
-            "A background service worker is not supported",
+            "Background service workers are not supported: the background needs \"scripts\" or \"page\"",
         )),
         (None, None) => Err(ManifestError::new("background", "Expected \"page\" or \"scripts\"")),
     }
@@ -805,8 +907,13 @@ fn read_icon(reader: &Reader<'_>, key: &str) -> Result<Option<Icon>> {
     }
 }
 
-fn read_browser_action(reader: &Reader<'_>) -> Result<Option<BrowserAction>> {
-    let Some(action) = reader.object("browser_action")? else {
+fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Option<BrowserAction>> {
+    let key = if manifest_version >= 3 {
+        "action"
+    } else {
+        "browser_action"
+    };
+    let Some(action) = reader.object(key)? else {
         return Ok(None);
     };
     Ok(Some(BrowserAction {
@@ -868,6 +975,22 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
                     ));
                 }
             };
+            match entry.string("world")?.as_deref() {
+                None | Some("ISOLATED") => {}
+                // FIXME: Run the scripts of an entry that asks for the page's own world there, rather than leave it out.
+                Some("MAIN") => {
+                    warnings.push(format!(
+                        "{path}: Runs in the world of the page, which is not supported, so it is not used"
+                    ));
+                    continue;
+                }
+                Some(_) => {
+                    return Err(ManifestError::new(
+                        entry.key_path("world"),
+                        "Expected \"ISOLATED\" or \"MAIN\"",
+                    ));
+                }
+            }
             let content_script = ContentScriptEntry {
                 matches,
                 exclude_matches: entry.string_list("exclude_matches")?.unwrap_or_default(),
@@ -890,9 +1013,17 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
     Ok(content_scripts)
 }
 
+// NB: options_page names the page only if options_ui does not.
+// FIXME: Check that the path of the page names a file of the extension, as the path of the popup is, once there is an
+//        options page to open.
 fn read_options_ui(reader: &Reader<'_>) -> Result<Option<OptionsUi>> {
+    let options_page = reader.string("options_page")?;
     let Some(options) = reader.object("options_ui")? else {
-        return Ok(None);
+        return Ok(options_page.map(|page| OptionsUi {
+            page,
+            open_in_tab: true,
+            browser_style: None,
+        }));
     };
     Ok(Some(OptionsUi {
         page: options.required_string("page")?,
@@ -918,19 +1049,99 @@ fn read_permissions(reader: &Reader<'_>, key: &str) -> Result<Permissions> {
     Ok(permissions)
 }
 
-fn read_web_accessible_resources(reader: &Reader<'_>) -> Result<Vec<WebAccessibleResourcesEntry>> {
-    match reader.string_list("web_accessible_resources") {
-        Ok(resources) => Ok(resources
-            .map(|resources| {
-                vec![WebAccessibleResourcesEntry {
-                    resources,
-                    allowed: None,
-                }]
-            })
-            .unwrap_or_default()),
-        Err(_) => Err(ManifestError::new(
-            "web_accessible_resources",
-            "Expected an array of paths, as in Manifest V2",
+fn read_web_accessible_resources(
+    reader: &Reader<'_>,
+    manifest_version: u64,
+) -> Result<Vec<WebAccessibleResourcesEntry>> {
+    const KEY: &str = "web_accessible_resources";
+    if manifest_version < 3 {
+        return match reader.string_list(KEY) {
+            Ok(resources) => Ok(resources
+                .map(|resources| {
+                    vec![WebAccessibleResourcesEntry {
+                        resources,
+                        allowed: None,
+                    }]
+                })
+                .unwrap_or_default()),
+            Err(_) => Err(ManifestError::new(KEY, "Expected an array of paths, as in Manifest V2")),
+        };
+    }
+    let Some(value) = reader.value(KEY) else {
+        return Ok(Vec::new());
+    };
+    let Value::Array(entries) = value else {
+        return Err(ManifestError::new(
+            KEY,
+            "Expected an array of objects, as in Manifest V3",
+        ));
+    };
+    let mut result = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let path = format!("{KEY}[{index}]");
+        let Value::Object(object) = entry else {
+            return Err(ManifestError::new(path, "Expected an object, as in Manifest V3"));
+        };
+        let entry = Reader::new(object, &path);
+        let resources = entry
+            .string_list("resources")?
+            .ok_or_else(|| ManifestError::new(entry.key_path("resources"), "Required, but missing"))?;
+        let matches = entry.string_list("matches")?;
+        let extension_ids = entry.string_list("extension_ids")?;
+        // NB: An entry that names no one who may load its files is a mistake, not one that lets anyone load them.
+        if matches.is_none() && extension_ids.is_none() {
+            return Err(ManifestError::new(
+                path,
+                "Requires one of \"matches\" or \"extension_ids\"",
+            ));
+        }
+        let matches = matches.unwrap_or_default();
+        for (pattern_index, pattern) in matches.iter().enumerate() {
+            MatchPattern::parse(pattern).map_err(|error| {
+                ManifestError::new(
+                    format!("{}[{pattern_index}]", entry.key_path("matches")),
+                    error.to_string(),
+                )
+            })?;
+        }
+        let extension_ids = extension_ids.unwrap_or_default();
+        if let Some(id_index) = extension_ids
+            .iter()
+            .position(|id| id != "*" && !is_valid_extension_id(id))
+        {
+            return Err(ManifestError::new(
+                format!("{}[{id_index}]", entry.key_path("extension_ids")),
+                "Expected an extension ID or \"*\"",
+            ));
+        }
+        result.push(WebAccessibleResourcesEntry {
+            resources,
+            allowed: Some(WebAccessibleResourcesRequesters { matches, extension_ids }),
+        });
+    }
+    Ok(result)
+}
+
+// The custom policy of the extension's pages: content_security_policy in Manifest V2, and its extension_pages in
+// Manifest V3. A policy of the form of the other version is not used, and neither are the policies of sandboxed pages,
+// as the browser has none.
+fn read_content_security_policy(reader: &Reader<'_>, manifest_version: u64) -> Result<Option<String>> {
+    const KEY: &str = "content_security_policy";
+    if manifest_version < 3 {
+        return reader.string(KEY);
+    }
+    match reader.value(KEY) {
+        None => Ok(None),
+        Some(Value::Object(_)) => {
+            let Some(policies) = reader.object(KEY)? else {
+                return Ok(None);
+            };
+            policies.string("sandbox")?;
+            policies.string("extension_pages")
+        }
+        Some(_) => Err(ManifestError::new(
+            KEY,
+            "Expected an object with \"extension_pages\", as in Manifest V3",
         )),
     }
 }
@@ -967,8 +1178,9 @@ pub fn declared_id(object: &Map<String, Value>) -> Result<Option<String>> {
 }
 
 fn browser_specific_settings_key(reader: &Reader<'_>) -> &'static str {
-    // "applications" is the older name of the key.
-    if reader.value("browser_specific_settings").is_some() {
+    // "applications" is the older name of the key, which Manifest V3 does not have.
+    let is_manifest_version_3 = reader.value("manifest_version").and_then(Value::as_u64) == Some(3);
+    if reader.value("browser_specific_settings").is_some() || is_manifest_version_3 {
         "browser_specific_settings"
     } else {
         "applications"
@@ -1304,15 +1516,247 @@ mod tests {
     }
 
     #[test]
-    fn only_manifest_version_2_is_supported() {
+    fn only_manifest_versions_2_and_3_are_supported() {
         assert_eq!(
-            error_of(r#"{ "manifest_version": 3, "name": "T", "version": "1" }"#).key,
+            error_of(r#"{ "manifest_version": 4, "name": "T", "version": "1" }"#).key,
+            "manifest_version"
+        );
+        assert_eq!(
+            error_of(r#"{ "manifest_version": 1, "name": "T", "version": "1" }"#).key,
             "manifest_version"
         );
         assert_eq!(error_of(r#"{ "name": "T", "version": "1" }"#).key, "manifest_version");
         assert_eq!(
             error_of(r#"{ "manifest_version": "2", "name": "T", "version": "1" }"#).key,
             "manifest_version"
+        );
+        assert_eq!(
+            parse(r#"{ "manifest_version": 3, "name": "T", "version": "1" }"#)
+                .unwrap()
+                .manifest_version,
+            3
+        );
+    }
+
+    fn manifest_v3(keys: &str) -> Result<Manifest> {
+        let separator = if keys.is_empty() { "" } else { "," };
+        parse(&format!(
+            r#"{{ "manifest_version": 3, "name": "T", "version": "1"{separator} {keys} }}"#
+        ))
+    }
+
+    #[test]
+    fn manifest_v3_hosts_come_from_host_permissions() {
+        let manifest = manifest_v3(
+            r#""permissions": ["storage", "https://in-permissions.example/*", "<all_urls>"],
+               "host_permissions": ["https://example.com/*", "not a pattern"],
+               "optional_permissions": ["tabs", "https://optional.example/*"],
+               "optional_host_permissions": ["https://optional-host.example/*"]"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.permissions.api, ["storage"]);
+        assert_eq!(manifest.permissions.hosts, ["https://example.com/*"]);
+        assert_eq!(manifest.optional_permissions.api, ["tabs"]);
+        assert_eq!(
+            manifest.optional_permissions.hosts,
+            ["https://optional.example/*", "https://optional-host.example/*"]
+        );
+        assert_eq!(manifest.warnings.len(), 3, "{:?}", manifest.warnings);
+
+        // Manifest V2 has no host_permissions.
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["https://example.com/*"],
+                 "host_permissions": ["https://other.example/*"] }"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.permissions.hosts, ["https://example.com/*"]);
+        assert_eq!(manifest.warnings, ["host_permissions: Is not used in Manifest V2"]);
+    }
+
+    #[test]
+    fn the_toolbar_button_is_the_action_of_the_manifest_version() {
+        let manifest = manifest_v3(
+            r#""action": { "default_popup": "popup.html", "default_title": "Title", "default_icon": "icon.png" },
+               "browser_action": { "default_popup": "other.html" }"#,
+        )
+        .unwrap();
+        let action = manifest.browser_action.unwrap();
+        assert_eq!(action.default_popup.as_deref(), Some("popup.html"));
+        assert_eq!(action.default_title.as_deref(), Some("Title"));
+        assert_eq!(action.default_icon, Some(Icon::Any("icon.png".to_owned())));
+        assert_eq!(manifest.warnings, ["browser_action: Is not used in Manifest V3"]);
+
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "action": { "default_popup": "popup.html" } }"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.browser_action, None);
+        assert_eq!(manifest.warnings, ["action: Is not used in Manifest V2"]);
+    }
+
+    #[test]
+    fn manifest_v3_backgrounds_are_pages() {
+        let manifest =
+            manifest_v3(r#""background": { "scripts": ["a.js"], "type": "module", "persistent": true }"#).unwrap();
+        assert_eq!(
+            manifest.background,
+            Some(Background::Scripts {
+                scripts: vec!["a.js".to_owned()],
+                is_module: true,
+                persistent: false
+            })
+        );
+        assert_eq!(manifest.warnings, ["background.persistent: Is not used in Manifest V3"]);
+
+        let manifest = manifest_v3(r#""background": { "scripts": ["a.js"], "service_worker": "worker.js" }"#).unwrap();
+        assert!(matches!(manifest.background, Some(Background::Scripts { .. })));
+        assert_eq!(manifest.warnings.len(), 1);
+
+        let error = manifest_v3(r#""background": { "service_worker": "worker.js" }"#).unwrap_err();
+        assert_eq!(error.key, "background.service_worker");
+        assert!(error.message.contains("service workers are not supported"), "{error}");
+    }
+
+    #[test]
+    fn manifest_v3_policies_are_stricter() {
+        let manifest = manifest_v3("").unwrap();
+        assert_eq!(
+            manifest.content_security_policy(),
+            "script-src 'self'; upgrade-insecure-requests;, script-src 'self' 'wasm-unsafe-eval';"
+        );
+
+        let manifest =
+            manifest_v3(r#""content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'" }"#)
+                .unwrap();
+        assert_eq!(manifest.content_security_policy_error, None);
+        assert_eq!(
+            manifest.content_security_policy(),
+            "script-src 'self' 'wasm-unsafe-eval'; object-src 'self', script-src 'self' 'wasm-unsafe-eval';"
+        );
+
+        // 'unsafe-eval' and code from elsewhere are not allowed, so the default policy applies.
+        for policy in [
+            "script-src 'self' 'unsafe-eval'",
+            "script-src 'self' https://example.com",
+        ] {
+            let manifest = manifest_v3(&format!(
+                r#""content_security_policy": {{ "extension_pages": "{policy}" }}"#
+            ))
+            .unwrap();
+            assert!(manifest.content_security_policy_error.is_some(), "{policy}");
+            assert!(
+                manifest
+                    .content_security_policy()
+                    .starts_with(DEFAULT_CONTENT_SECURITY_POLICY_V3)
+            );
+        }
+
+        // The policy of Manifest V2 is a string, which Manifest V3 does not take.
+        assert_eq!(
+            manifest_v3(r#""content_security_policy": "script-src 'self'""#)
+                .unwrap_err()
+                .key,
+            "content_security_policy"
+        );
+    }
+
+    #[test]
+    fn manifest_v3_web_accessible_resources_name_who_may_load_them() {
+        let manifest = manifest_v3(
+            r#""web_accessible_resources": [
+                { "resources": ["a/*"], "matches": ["https://example.com/*"] },
+                { "resources": ["b.png"], "extension_ids": ["friend@example.com", "*"] }
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            manifest.web_accessible_resources,
+            [
+                WebAccessibleResourcesEntry {
+                    resources: vec!["a/*".to_owned()],
+                    allowed: Some(WebAccessibleResourcesRequesters {
+                        matches: vec!["https://example.com/*".to_owned()],
+                        extension_ids: Vec::new()
+                    })
+                },
+                WebAccessibleResourcesEntry {
+                    resources: vec!["b.png".to_owned()],
+                    allowed: Some(WebAccessibleResourcesRequesters {
+                        matches: Vec::new(),
+                        extension_ids: vec!["friend@example.com".to_owned(), "*".to_owned()]
+                    })
+                }
+            ]
+        );
+
+        for (keys, key) in [
+            (
+                r#""web_accessible_resources": [{ "resources": ["a"] }]"#,
+                "web_accessible_resources[0]",
+            ),
+            (
+                r#""web_accessible_resources": [{ "resources": ["a"], "matches": ["not a pattern"] }]"#,
+                "web_accessible_resources[0].matches[0]",
+            ),
+            (
+                r#""web_accessible_resources": [{ "resources": ["a"], "extension_ids": ["not an ID"] }]"#,
+                "web_accessible_resources[0].extension_ids[0]",
+            ),
+            (r#""web_accessible_resources": ["a"]"#, "web_accessible_resources[0]"),
+            (
+                r#""web_accessible_resources": [{ "matches": ["<all_urls>"] }]"#,
+                "web_accessible_resources[0].resources",
+            ),
+        ] {
+            assert_eq!(manifest_v3(keys).unwrap_err().key, key, "{keys}");
+        }
+    }
+
+    #[test]
+    fn the_options_page_comes_from_options_ui_or_options_page() {
+        let manifest = manifest_v3(r#""options_page": "options.html""#).unwrap();
+        assert_eq!(
+            manifest.options_ui,
+            Some(OptionsUi {
+                page: "options.html".to_owned(),
+                open_in_tab: true,
+                browser_style: None
+            })
+        );
+        let manifest =
+            manifest_v3(r#""options_page": "other.html", "options_ui": { "page": "options.html" }"#).unwrap();
+        assert_eq!(manifest.options_ui.unwrap().page, "options.html");
+    }
+
+    #[test]
+    fn content_scripts_for_the_world_of_the_page_are_left_out() {
+        let manifest = manifest_v3(
+            r#""content_scripts": [
+                { "matches": ["<all_urls>"], "js": ["isolated.js"], "world": "ISOLATED" },
+                { "matches": ["<all_urls>"], "js": ["main.js"], "world": "MAIN" }
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.content_scripts.len(), 1);
+        assert_eq!(manifest.content_scripts[0].js, ["isolated.js"]);
+        assert_eq!(manifest.warnings.len(), 1);
+        assert_eq!(
+            manifest_v3(r#""content_scripts": [{ "matches": ["<all_urls>"], "js": ["a.js"], "world": "OTHER" }]"#)
+                .unwrap_err()
+                .key,
+            "content_scripts[0].world"
+        );
+    }
+
+    #[test]
+    fn manifest_v3_has_no_applications_key() {
+        let manifest = manifest_v3(r#""applications": { "gecko": { "id": "old@example.com" } }"#).unwrap();
+        assert_eq!(manifest.browser_specific_settings.id, None);
+        assert_eq!(manifest.warnings, ["applications: Is not used in Manifest V3"]);
+        let manifest = manifest_v3(r#""browser_specific_settings": { "gecko": { "id": "new@example.com" } }"#).unwrap();
+        assert_eq!(
+            manifest.browser_specific_settings.id.as_deref(),
+            Some("new@example.com")
         );
     }
 
