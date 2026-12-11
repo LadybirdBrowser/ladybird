@@ -138,6 +138,31 @@ FontSubpixelOrder GlobalFontConfig::subpixel_order() const
     return subpixel_order_of(pattern);
 }
 
+FontLcdFilter GlobalFontConfig::lcd_filter() const
+{
+    auto* query = FcPatternCreate();
+    if (!query)
+        return FontLcdFilter::Default;
+    auto* pattern = resolve_rendering_pattern(m_config, query);
+    FcPatternDestroy(query);
+    if (!pattern)
+        return FontLcdFilter::Default;
+    ScopeGuard destroy_pattern = [&] { FcPatternDestroy(pattern); };
+
+    int filter = FC_LCD_DEFAULT;
+    FcPatternGetInteger(pattern, FC_LCD_FILTER, 0, &filter);
+    switch (filter) {
+    case FC_LCD_NONE:
+        return FontLcdFilter::None;
+    case FC_LCD_LIGHT:
+        return FontLcdFilter::Light;
+    case FC_LCD_LEGACY:
+        return FontLcdFilter::Legacy;
+    default:
+        return FontLcdFilter::Default;
+    }
+}
+
 GlobalFontConfig::~GlobalFontConfig()
 {
     FcConfigDestroy(m_config);

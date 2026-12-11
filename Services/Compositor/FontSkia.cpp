@@ -375,6 +375,11 @@ Optional<SkFont> skia_font(Gfx::Font const& font, float scale, [[maybe_unused]] 
     return sk_font;
 }
 
+bool uses_test_font_rendering()
+{
+    return s_use_test_font_rendering;
+}
+
 #if defined(USE_FONTCONFIG)
 Gfx::FontRenderingOptions font_rendering_options(Gfx::Font const& font, float scale)
 {
