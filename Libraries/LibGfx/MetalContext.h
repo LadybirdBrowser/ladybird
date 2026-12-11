@@ -52,5 +52,7 @@ public:
 };
 
 RefPtr<MetalContext> get_metal_context();
+// Keeps a reference to the device and command queue that another API made.
+NonnullRefPtr<MetalContext> create_metal_context_over(void* device, void* queue);
 
 }

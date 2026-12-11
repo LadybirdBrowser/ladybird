@@ -140,4 +140,12 @@ RefPtr<MetalContext> get_metal_context()
     return adopt_ref(*new MetalContextImpl(device, queue));
 }
 
+NonnullRefPtr<MetalContext> create_metal_context_over(void* device, void* queue)
+{
+    // NB: The context releases both when it is destroyed.
+    id<MTLDevice> metal_device = [static_cast<id<MTLDevice>>(device) retain];
+    id<MTLCommandQueue> metal_queue = [static_cast<id<MTLCommandQueue>>(queue) retain];
+    return adopt_ref(*new MetalContextImpl(metal_device, metal_queue));
+}
+
 }

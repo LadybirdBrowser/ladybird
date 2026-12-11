@@ -171,6 +171,31 @@ pub extern "C" fn compositor_renderer_gpu_device_vulkan_device(
     true
 }
 
+/// The objects live as long as the device.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+pub struct FfiRendererMetalDevice {
+    pub device: *mut c_void,
+    pub queue: *mut c_void,
+}
+
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_metal_device(
+    device: &RendererGpuDevice,
+    metal_device: &mut FfiRendererMetalDevice,
+) -> bool {
+    let Some(written) = device
+        .shared_textures
+        .as_ref()
+        .and_then(|shared_textures| shared_textures.metal_device(&device.device))
+    else {
+        return false;
+    };
+    *metal_device = written;
+    true
+}
+
 /// Calls `callback` from a later `compositor_renderer_gpu_device_poll()`, after submitted work finishes.
 /// # Safety
 /// `callback` must take `argument` on the main thread.

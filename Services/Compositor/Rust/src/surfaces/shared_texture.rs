@@ -11,7 +11,15 @@
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
 pub use vulkan::{FrameSignal, SharedTexture, SharedTextures};
 
-#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
+#[cfg(target_os = "macos")]
+pub use metal::{FrameSignal, SharedTexture, SharedTextures};
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "android",
+    target_os = "macos"
+)))]
 pub use unsupported::{FrameSignal, SharedTexture, SharedTextures};
 
 /// A file that becomes readable once the GPU is done with the submission of a frame. Its owner closes it.
@@ -429,7 +437,183 @@ mod vulkan {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
+#[cfg(target_os = "macos")]
+mod metal {
+    use crate::backing_stores::RendererImage;
+    use crate::ffi::{FfiRendererMetalDevice, FfiRendererVulkanDevice};
+    use compositor_renderer::device::GpuDevice;
+    use compositor_renderer::{Renderer, TEXTURE_FORMAT, Texture, wgpu};
+    use libgfx_rust::IntSize;
+    use objc2::rc::Retained;
+    use objc2::runtime::ProtocolObject;
+    use objc2_metal::{MTLPixelFormat, MTLTexture, MTLTextureType};
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Clone)]
+    pub struct SharedTextures;
+
+    /// The release of a C++ image, which wgpu runs when it destroys the texture over the image.
+    struct ReleaseWhenDestroyed(RendererImage);
+
+    // SAFETY: Nothing but the texture holds the image. wgpu destroys textures on the thread that drops the last handle,
+    //         polls the device or submits work, which in the Compositor is always the main thread.
+    unsafe impl Send for ReleaseWhenDestroyed {}
+    // SAFETY: As for Send. The release is only run once, by value.
+    unsafe impl Sync for ReleaseWhenDestroyed {}
+
+    impl ReleaseWhenDestroyed {
+        fn run(self) {
+            drop(self.0);
+        }
+    }
+
+    pub struct SharedTexture {
+        is_handed_off: bool,
+    }
+
+    impl SharedTexture {
+        pub fn is_handed_off(&self) -> bool {
+            self.is_handed_off
+        }
+
+        /// The surface paints into the memory of the IOSurface that the texture is over.
+        pub fn memory_is_texture(&self) -> bool {
+            true
+        }
+    }
+
+    impl SharedTextures {
+        pub fn new(_: &GpuDevice, _: bool) -> Option<Self> {
+            Some(Self)
+        }
+
+        pub fn makes_gpu_images(&self) -> bool {
+            false
+        }
+
+        pub fn vulkan_device(&self, _: &GpuDevice) -> Option<FfiRendererVulkanDevice> {
+            None
+        }
+
+        pub fn metal_device(&self, device: &GpuDevice) -> Option<FfiRendererMetalDevice> {
+            metal_device_of(device)
+        }
+
+        pub fn wrap(
+            &self,
+            device: &wgpu::Device,
+            renderer: &Renderer,
+            image: RendererImage,
+            size: IntSize,
+        ) -> Result<(Texture, SharedTexture), String> {
+            let (Ok(width), Ok(height)) = (u32::try_from(size.width), u32::try_from(size.height)) else {
+                return Err("The size of the image is negative".to_string());
+            };
+            let raw_texture = image.image as usize as *mut ProtocolObject<dyn MTLTexture>;
+            // SAFETY: C++ made the image as an `id<MTLTexture>` that it keeps alive while the image lives. wgpu takes a
+            //         reference of its own, so the image can go once this returns.
+            let raw_texture = unsafe { Retained::retain(raw_texture) }.ok_or("The image has no Metal texture")?;
+            drop(image);
+            if raw_texture.width() != width as usize
+                || raw_texture.height() != height as usize
+                || raw_texture.pixelFormat() != MTLPixelFormat::BGRA8Unorm
+                || raw_texture.textureType() != MTLTextureType::Type2D
+            {
+                return Err("The Metal texture of the store is not 2D BGRA of the size of the store".to_string());
+            }
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            // SAFETY: C++ made the texture on the device of the renderer, to be a render target and to be sampled. It is
+            //         2D B8G8R8A8_UNORM of the size, with one level and one layer, as checked above. Metal needs no usage
+            //         for copies. The texture keeps the IOSurface that it is over alive.
+            let hal_texture = unsafe {
+                wgpu::hal::metal::Device::texture_from_raw(
+                    raw_texture,
+                    TEXTURE_FORMAT,
+                    MTLTextureType::Type2D,
+                    1,
+                    1,
+                    wgpu::hal::CopyExtent {
+                        width,
+                        height,
+                        depth: 1,
+                    },
+                    None,
+                )
+            };
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            // SAFETY: The texture is of this device and fits the descriptor. Nothing of wgpu used it yet, so wgpu can
+            //         take its contents to be undefined.
+            let texture = unsafe {
+                device.create_texture_from_hal::<wgpu::hal::api::Metal>(
+                    hal_texture,
+                    &wgpu::TextureDescriptor {
+                        label: Some("Shared store"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: TEXTURE_FORMAT,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC
+                            | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                    },
+                    wgpu::TextureUses::UNINITIALIZED,
+                )
+            };
+            match std::pin::pin!(scope.pop()).poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(None) => {}
+                Poll::Ready(Some(error)) => return Err(error.to_string()),
+                Poll::Pending => return Err("wgpu did not answer at once".to_string()),
+            }
+            let texture = renderer.wrap_texture(texture).ok_or("too many live textures")?;
+            Ok((texture, SharedTexture { is_handed_off: false }))
+        }
+
+        /// Hands the texture to the presentation. Metal needs no command for it: the caller submits the GPU work that
+        /// waits, and whoever shows the store waits until the GPU is done with it.
+        pub fn hand_off(
+            &self,
+            _: &wgpu::Device,
+            _: &mut Renderer,
+            _: &Texture,
+            shared: &mut SharedTexture,
+        ) -> Vec<wgpu::CommandBuffer> {
+            shared.is_handed_off = true;
+            Vec::new()
+        }
+
+        pub fn take_back(&self, _: &wgpu::Device, shared: &mut SharedTexture) -> Option<wgpu::CommandBuffer> {
+            shared.is_handed_off = false;
+            None
+        }
+
+        /// Frames are not signaled through files on Metal. The device reports completion when polled.
+        pub fn frame_signal(&self, _: &wgpu::Device) -> Option<FrameSignal> {
+            None
+        }
+    }
+
+    pub enum FrameSignal {}
+
+    impl FrameSignal {
+        pub fn submit_with_signal(&self, _: &wgpu::Queue, _: impl FnOnce()) -> Option<super::WorkDoneFile> {
+            match *self {}
+        }
+    }
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "android",
+    target_os = "macos"
+)))]
 mod unsupported {
     use crate::backing_stores::RendererImage;
     use crate::ffi::FfiRendererVulkanDevice;

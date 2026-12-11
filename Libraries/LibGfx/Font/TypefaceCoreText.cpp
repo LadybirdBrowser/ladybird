@@ -271,14 +271,17 @@ CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBackin
     auto* face = hb_face_create(blob, ttc_index);
     ScopeGuard destroy_face = [&] { hb_face_destroy(face); };
 
-    auto name = face_name(face, HB_OT_NAME_ID_POSTSCRIPT_NAME);
-    if (!name.has_value())
-        return nullptr;
-    auto name_bytes = name->bytes();
-    auto postscript_name = CFStringCreateWithBytes(kCFAllocatorDefault, name_bytes.data(), static_cast<CFIndex>(name_bytes.size()), kCFStringEncodingUTF8, false);
-    if (!postscript_name)
-        return nullptr;
-    ScopeGuard release_name = [&] { CFRelease(postscript_name); };
+    CFStringRef postscript_name = nullptr;
+    if (auto name = face_name(face, HB_OT_NAME_ID_POSTSCRIPT_NAME); name.has_value() && !name->is_empty()) {
+        auto name_bytes = name->bytes();
+        postscript_name = CFStringCreateWithBytes(kCFAllocatorDefault, name_bytes.data(), static_cast<CFIndex>(name_bytes.size()), kCFStringEncodingUTF8, false);
+        if (!postscript_name)
+            return nullptr;
+    }
+    ScopeGuard release_name = [&] {
+        if (postscript_name)
+            CFRelease(postscript_name);
+    };
 
     auto data = create_core_text_data(move(backing), bytes);
     if (!data)
@@ -292,7 +295,7 @@ CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBackin
     // CoreText also lists the named instances of the faces, so the PostScript name of the face finds its descriptor,
     // and the position of a descriptor in the list is not a face index.
     CTFontDescriptorRef descriptor = nullptr;
-    for (CFIndex index = 0; index < CFArrayGetCount(descriptors); ++index) {
+    for (CFIndex index = 0; postscript_name && index < CFArrayGetCount(descriptors); ++index) {
         auto candidate = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descriptors, index));
         auto candidate_name = CTFontDescriptorCopyAttribute(candidate, kCTFontNameAttribute);
         if (!candidate_name)
@@ -303,9 +306,16 @@ CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBackin
             break;
         }
     }
-    if (!descriptor)
-        return nullptr;
-    auto font = CTFontCreateWithFontDescriptor(descriptor, 0, nullptr);
+    CTFontRef font = nullptr;
+    if (descriptor) {
+        font = CTFontCreateWithFontDescriptor(descriptor, 0, nullptr);
+    } else if (ttc_index == 0) {
+        // Name lookup fails if the face lacks a PostScript name or the descriptor omits it. The API gives a descriptor only for the first face.
+        if (auto first_face = CTFontManagerCreateFontDescriptorFromData(data)) {
+            font = CTFontCreateWithFontDescriptor(first_face, 0, nullptr);
+            CFRelease(first_face);
+        }
+    }
     if (!font)
         return nullptr;
 

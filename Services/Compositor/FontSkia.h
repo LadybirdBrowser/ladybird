@@ -31,6 +31,7 @@ enum class FontRasterizer {
 
 // Call this before any text is drawn.
 void set_font_rasterizer(FontRasterizer);
+FontRasterizer font_rasterizer();
 
 // Keep the font rendering settings used by the test baselines.
 void use_test_font_rendering();
