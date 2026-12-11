@@ -30,11 +30,17 @@ pub(super) enum MegamorphicKey {
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Branches to `found` if cache entry `candidate` applies to objects of
-    /// the shape in `shape`.
-    pub(super) fn branch_if_entry_shape(&mut self, candidate: Gpr, shape: Gpr, found: Label) {
+    /// the shape in `shape` and, for keyed accesses, the key.
+    pub(super) fn branch_if_entry_matches(&mut self, candidate: Gpr, shape: Gpr, key: MegamorphicKey, found: Label) {
+        let next = self.masm.new_label();
+        if let MegamorphicKey::Keyed { key } = key {
+            let entry_key = Address::new(candidate, self.runtime.layout.property_lookup_cache_entry_key as i32);
+            self.masm.branch64_memory(Condition::NotEqual, &entry_key, key, next);
+        }
         let candidate_shape = Address::new(candidate, self.runtime.layout.property_lookup_cache_entry_shape as i32);
         self.masm
             .branch64_memory(Condition::Equal, &candidate_shape, shape, found);
+        self.masm.bind(next);
     }
 
     /// Looks up the entry for the shape in `shape` (and the key, if keyed)
