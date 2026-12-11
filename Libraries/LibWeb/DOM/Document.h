@@ -1874,6 +1874,9 @@ public:
     GC::Ptr<HTML::DOMStringList> ancestor_origins_list() { return m_ancestor_origins_list; }
     void set_ancestor_origins_list(GC::Ptr<HTML::DOMStringList> list) { m_ancestor_origins_list = move(list); }
 
+    // AD-HOC: The WebExtension APIs of the document, which it keeps for as long as it lives.
+    Vector<GC::Ref<GC::Cell>>& web_extension_contexts() { return m_web_extension_contexts; }
+
 protected:
     virtual void visit_edges(Cell::Visitor&) override;
 
@@ -2663,6 +2666,8 @@ private:
 
     // https://dom.spec.whatwg.org/#document-custom-element-registry
     GC::Ptr<HTML::CustomElementRegistry> m_custom_element_registry;
+
+    Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     Optional<Vector<URL::Origin>> m_internal_ancestor_origin_objects_list;

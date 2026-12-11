@@ -8,7 +8,7 @@
 #include <AK/HashTable.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
-#include <LibGC/Root.h>
+#include <LibGC/Weak.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
@@ -91,11 +91,22 @@ static Optional<HostedExtension>& hosted_extension()
     return *extension;
 }
 
-// NB: The contexts live until their document goes away, or until a document that takes over its Window replaces it.
-static HashMap<HTML::CrossProcessId, GC::Root<ExtensionContext>>& contexts()
+// The context of each document that has one, until the document goes away, or until a document that takes over its
+// Window replaces it.
+// NB: The document keeps its context alive, so that a document that never becomes active or never goes away leaks
+//     nothing here.
+static HashMap<HTML::CrossProcessId, GC::Weak<ExtensionContext>>& contexts()
 {
-    static NeverDestroyed<HashMap<HTML::CrossProcessId, GC::Root<ExtensionContext>>> contexts;
+    static NeverDestroyed<HashMap<HTML::CrossProcessId, GC::Weak<ExtensionContext>>> contexts;
     return *contexts;
+}
+
+static GC::Ptr<ExtensionContext> find_context(HTML::CrossProcessId document_id)
+{
+    auto context = contexts().get(document_id);
+    if (!context.has_value())
+        return nullptr;
+    return context->ptr();
 }
 
 extern "C" {
@@ -155,6 +166,8 @@ void document_was_created(DOM::Document& document)
     // NB: A document that takes over the Window of the initial about:blank document replaces that document's context,
     //     as the surface script replaces its API objects.
     contexts().remove_all_matching([&](auto const&, auto const& context) {
+        if (!context)
+            return true;
         if (context->document().window() != window)
             return false;
         context->tear_down();
@@ -162,7 +175,8 @@ void document_was_created(DOM::Document& document)
     });
 
     auto context = document.heap().allocate<ExtensionContext>(document);
-    contexts().set(document.id(), GC::make_root(context));
+    document.web_extension_contexts().append(context);
+    contexts().set(document.id(), context);
 
     auto& settings = document.relevant_settings_object();
     HTML::TemporaryExecutionContext execution_context { settings };
@@ -175,6 +189,8 @@ void document_is_going_away(DOM::Document& document)
     if (contexts().is_empty())
         return;
     contexts().remove_all_matching([&](auto const&, auto const& context) {
+        if (!context)
+            return true;
         if (&context->document() != &document)
             return false;
         context->tear_down();
@@ -184,10 +200,10 @@ void document_is_going_away(DOM::Document& document)
 
 void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json)
 {
-    auto context = contexts().get(document_id);
-    if (!context.has_value())
+    auto context = find_context(document_id);
+    if (!context)
         return;
-    auto handler = (*context)->handler();
+    auto handler = context->handler();
     if (!handler)
         return;
     auto raw = [](Optional<String> const& string) -> FlatPtr { return string.has_value() ? Utf16String::from_utf8(*string).into_raw() : 0; };
@@ -196,12 +212,12 @@ void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional
 
 bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json)
 {
-    auto context = contexts().get(document_id);
-    if (!context.has_value() || !(*context)->handler())
+    auto context = find_context(document_id);
+    if (!context || !context->handler())
         return false;
-    (*context)->did_receive_event(token);
+    context->did_receive_event(token);
     auto raw = [](String const& string) { return Utf16String::from_utf8(string).into_raw(); };
-    web_extensions_call_handler(*(*context)->handler(), "event"_utf16.into_raw(), static_cast<double>(token), raw(event_name), raw(arguments_json));
+    web_extensions_call_handler(*context->handler(), "event"_utf16.into_raw(), static_cast<double>(token), raw(event_name), raw(arguments_json));
     return true;
 }
 
