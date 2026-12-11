@@ -1307,6 +1307,13 @@ bool HTMLMediaElement::fetch_source_candidate()
     return true;
 }
 
+Optional<URL::URL const&> HTMLMediaElement::fetched_url() const
+{
+    if (!m_remote_fetch_data)
+        return {};
+    return m_remote_fetch_data->url_record;
+}
+
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
 void HTMLMediaElement::load_url_resource(URL::URL const& url_record, GC::Ref<GC::Function<void(Utf16String)>> failure_callback)
 {

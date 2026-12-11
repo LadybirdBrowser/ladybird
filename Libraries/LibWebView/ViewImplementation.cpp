@@ -19,14 +19,17 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/SharedImageBuffer.h>
+#include <LibHTTP/HeaderList.h>
 #include <LibURL/InternalURLs.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
+#include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebCommon/WebDriver/Input.h>
 #include <LibWebCommon/WebDriver/Screenshot.h>
@@ -60,6 +63,27 @@
 #include <math.h>
 
 namespace WebView {
+
+// The context menu that a page last asked for.
+struct ViewImplementation::PendingContextMenu {
+    AK_ALLOC_WITH_KMALLOC;
+
+    struct Link {
+        WebContentPage::NavigationFromPage navigation;
+        Optional<ByteString> download_filename;
+    };
+
+    struct Resource {
+        WebContentPage::NavigationFromPage navigation;
+        Web::Fetch::Infrastructure::Request::Destination destination;
+        Web::HTML::ResourceRequestSettings request_settings;
+        Optional<String> image_mime_type;
+    };
+
+    u64 id { 0 };
+    Optional<Link> link;
+    Optional<Resource> resource;
+};
 
 static HashMap<u64, ViewImplementation*>& all_views()
 {
@@ -6544,11 +6568,11 @@ void ViewImplementation::send_context_menu_request(ContextMenuRequest request, G
     request.can_inspect_element = static_cast<bool>(on_inspect_element_request);
 
     request.id = m_context_menu_request_id;
-    if (m_pending_context_menu.has_value()) {
-        if (m_pending_context_menu->link_navigation.has_value())
-            request.link_url = m_pending_context_menu->link_navigation->url;
-        if (m_pending_context_menu->resource_navigation.has_value())
-            request.resource_url = m_pending_context_menu->resource_navigation->url;
+    if (m_pending_context_menu) {
+        if (m_pending_context_menu->link.has_value())
+            request.link_url = m_pending_context_menu->link->navigation.descriptor.url;
+        if (m_pending_context_menu->resource.has_value())
+            request.resource_url = m_pending_context_menu->resource->navigation.descriptor.url;
     }
 
     request.extension_menus = ExtensionMenus::menus_for(*this, request, selected_text, selection_page);
@@ -6578,36 +6602,40 @@ void ViewImplementation::copy_context_menu_image()
 void ViewImplementation::do_context_menu_navigation_action(u64 context_menu_id, ContextMenuNavigationTarget target, ContextMenuNavigationAction action)
 {
     // NB: A later menu may have replaced the one that offered the action.
-    if (!m_pending_context_menu.has_value() || m_pending_context_menu->id != context_menu_id)
+    if (!m_pending_context_menu || m_pending_context_menu->id != context_menu_id)
         return;
 
     // NB: A navigation's ID names one navigation, so a menu's navigations are used for one action.
-    auto menu = m_pending_context_menu.release_value();
-    auto navigation = target == ContextMenuNavigationTarget::Link ? move(menu.link_navigation) : move(menu.resource_navigation);
-    if (!navigation.has_value())
+    auto menu = m_pending_context_menu.release_nonnull();
+    auto& link = menu->link;
+    auto& resource = menu->resource;
+    if (target == ContextMenuNavigationTarget::Link ? !link.has_value() : !resource.has_value())
         return;
+    auto& navigation = target == ContextMenuNavigationTarget::Link ? link->navigation : resource->navigation;
 
     switch (action) {
     case ContextMenuNavigationAction::Open:
-        load(navigation.release_value());
+        load(move(navigation.descriptor));
         break;
     case ContextMenuNavigationAction::OpenInNewTab:
-        open_navigation_in_new_tab(navigation.release_value(), Web::HTML::ActivateTab::No);
+        open_navigation_in_new_tab(move(navigation.descriptor), Web::HTML::ActivateTab::No);
         break;
     case ContextMenuNavigationAction::OpenInNewWindow:
         if (is_private() == IsPrivate::No)
-            open_navigation_in_new_window(navigation.release_value(), IsPrivate::No);
+            open_navigation_in_new_window(move(navigation.descriptor), IsPrivate::No);
         break;
     case ContextMenuNavigationAction::OpenInPrivateWindow:
         // NB: A private window's navigation keeps the page as its initiator, but sends no referrer.
-        navigation->referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::NoReferrer;
-        open_navigation_in_new_window(navigation.release_value(), IsPrivate::Yes);
+        navigation.descriptor.referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::NoReferrer;
+        open_navigation_in_new_window(move(navigation.descriptor), IsPrivate::Yes);
         break;
     case ContextMenuNavigationAction::Download:
     case ContextMenuNavigationAction::SaveAs: {
         auto prompt_for_path = action == ContextMenuNavigationAction::SaveAs ? PromptForPath::Yes : PromptForPath::No;
-        auto image_mime_type = target == ContextMenuNavigationTarget::Resource ? menu.image_mime_type : Optional<String> {};
-        download_url(navigation->url, prompt_for_path, image_mime_type);
+        if (target == ContextMenuNavigationTarget::Link)
+            download_hyperlink(move(link->navigation), move(link->download_filename), prompt_for_path);
+        else
+            save_resource(move(resource->navigation), resource->destination, resource->request_settings, resource->image_mime_type, prompt_for_path);
         break;
     }
     }
@@ -6885,7 +6913,7 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
     m_spelling_context_menu_page = requesting_page;
 
     auto request_id = ++m_context_menu_request_id;
-    m_pending_context_menu = {};
+    m_pending_context_menu = nullptr;
     auto weak_this = make_weak_ptr();
     auto makes_link_to_highlight = text_fragment_generation_id.has_value();
     // NB: The menu lists the guesses for a misspelled word, so it waits for them.
@@ -6931,13 +6959,15 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
     });
 }
 
-void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, Optional<u64> text_fragment_generation_id)
+void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage navigation, Optional<ByteString> download_filename, Optional<u64> text_fragment_generation_id)
 {
     request_text_fragment_url(text_fragment_generation_id);
     prepare_inspect_element(content_position);
 
     auto request_id = ++m_context_menu_request_id;
-    m_pending_context_menu = PendingContextMenu { .id = request_id, .link_navigation = move(navigation) };
+    m_pending_context_menu = make<PendingContextMenu>();
+    m_pending_context_menu->id = request_id;
+    m_pending_context_menu->link = PendingContextMenu::Link { move(navigation), move(download_filename) };
 
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Link;
@@ -6959,42 +6989,98 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, We
         .when_rejected([open_menu](auto&) mutable { open_menu({}); });
 }
 
-void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_for_path, Optional<String> const& image_mime_type)
+static void choose_download_destination(BrowsingSession& session, ByteString const& suggested_filename, Function<void(WebContentPage::ChosenDownloadDestination)> on_chosen)
 {
-    if (!session().may_start_download())
-        return;
-
-    // URLs with an opaque path, such as data: URLs, do not contain a usable filename, so the default filename is
-    // used instead.
-    auto suggested_filename = url.has_an_opaque_path() ? ByteString {} : url.basename();
-    if (image_mime_type.has_value())
-        suggested_filename = image_filename_with_extension(move(suggested_filename), *image_mime_type);
-
-    if (prompt_for_path == PromptForPath::No) {
-        if (auto download_path = Application::the().default_path_for_downloaded_file(suggested_filename); !download_path.is_error())
-            Application::the().file_downloader().download_file(session(), url, download_path.release_value(), FileDownloader::MayReplaceDestination::No);
-        return;
-    }
-
-    Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([weak_session = session().make_weak_ptr(), url](auto const& download_path) {
+    Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([weak_session = session.make_weak_ptr(), on_chosen = move(on_chosen)](auto const& path) {
         auto session = weak_session.strong_ref();
         if (!session || !session->may_start_download()) {
             Application::the().display_error_dialog("The download was canceled because the private browsing session ended."sv);
             return;
         }
         // NB: A file at a path the user chose was there when the user chose to replace it, as saving asks before replacing.
-        auto may_replace_destination = FileSystem::exists(download_path.string())
+        auto may_replace_destination = FileSystem::exists(path.string())
             ? FileDownloader::MayReplaceDestination::Yes
             : FileDownloader::MayReplaceDestination::No;
-        Application::the().file_downloader().download_file(*session, url, download_path, may_replace_destination);
+        on_chosen({ path, may_replace_destination });
     });
 }
 
-void ViewImplementation::did_request_image_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type)
+// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
+// NB: The page ran steps 3 to 6 when it prepared the context menu's navigation.
+void ViewImplementation::download_hyperlink(WebContentPage::NavigationFromPage navigation, Optional<ByteString> proposed_filename, PromptForPath prompt_for_path)
+{
+    if (!session().may_start_download())
+        return;
+
+    // 1. If subject cannot navigate, then return.
+    // NB: The page checked this when it asked for the menu, and the UI process verified the navigation's source then.
+
+    // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag
+    //    set, then return.
+    if (has_flag(navigation.source.active_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedDownloads))
+        return;
+
+    // 7. If userInvolvement is not "browser UI":
+    // NB: userInvolvement is "browser UI".
+
+    // 8. Optionally, the user agent may return, if it believes doing so would safeguard the user from a potentially
+    //    hostile download.
+
+    // NB: The remaining steps fetch the hyperlink once the user has chosen where to save it.
+    auto suggested_filename = Web::suggested_download_filename(navigation.descriptor.url, *HTTP::HeaderList::create(), proposed_filename, navigation.source.client_context->origin);
+    auto fetch_and_save = [navigation = move(navigation), proposed_filename = move(proposed_filename)](Optional<WebContentPage::ChosenDownloadDestination> chosen_destination) mutable {
+        auto& descriptor = navigation.descriptor;
+        WebContentPage::fetch_hyperlink_download(move(navigation.source), *descriptor.source_snapshot_params.fetch_client, move(descriptor.url), move(proposed_filename), descriptor.referrer_policy, StartedInBrowserUI::Yes, move(chosen_destination));
+    };
+
+    if (prompt_for_path == PromptForPath::No)
+        fetch_and_save({});
+    else
+        choose_download_destination(session(), suggested_filename, move(fetch_and_save));
+}
+
+// Saves an image or media with the request its element makes.
+void ViewImplementation::save_resource(WebContentPage::NavigationFromPage navigation, Web::Fetch::Infrastructure::Request::Destination destination, Web::HTML::ResourceRequestSettings const& request_settings, Optional<String> const& image_mime_type, PromptForPath prompt_for_path)
+{
+    if (!navigation.source.allows_downloading() || !session().may_start_download())
+        return;
+
+    // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
+    auto request = Web::HTML::create_potential_CORS_request(navigation.descriptor.url, destination, request_settings.cors_setting);
+
+    // If element uses srcset or picture, set request's initiator to "imageset".
+    if (request_settings.uses_srcset_or_picture)
+        request->set_initiator(Web::Fetch::Infrastructure::Request::Initiator::ImageSet);
+
+    // Set request's referrer policy to the current state of element's referrerpolicy attribute.
+    request->set_referrer_policy(request_settings.referrer_policy);
+
+    auto suggested_filename = Web::suggested_download_filename(navigation.descriptor.url, *HTTP::HeaderList::create(), {}, navigation.source.client_context->origin);
+    if (image_mime_type.has_value())
+        suggested_filename = image_filename_with_extension(move(suggested_filename), *image_mime_type);
+
+    auto names_file_after_response = !image_mime_type.has_value();
+    auto fetch_and_save = [navigation = move(navigation), request = move(request)](Optional<WebContentPage::ChosenDownloadDestination> chosen_destination) mutable {
+        WebContentPage::fetch_download(move(navigation.source), *navigation.descriptor.source_snapshot_params.fetch_client, move(request), {}, StartedInBrowserUI::Yes, move(chosen_destination));
+    };
+
+    if (prompt_for_path == PromptForPath::Yes) {
+        choose_download_destination(session(), suggested_filename, move(fetch_and_save));
+    } else if (names_file_after_response) {
+        fetch_and_save({});
+    } else if (auto path = Application::the().default_path_for_downloaded_file(suggested_filename); !path.is_error()) {
+        fetch_and_save(WebContentPage::ChosenDownloadDestination { path.release_value(), FileDownloader::MayReplaceDestination::No });
+    }
+}
+
+void ViewImplementation::did_request_image_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage navigation, bool image_can_be_copied, Optional<WebContentPage::NavigationFromPage> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings const& request_settings)
 {
     prepare_inspect_element(content_position);
-    auto request_id = ++m_context_menu_request_id;
-    m_pending_context_menu = PendingContextMenu { .id = request_id, .link_navigation = move(link_navigation), .resource_navigation = move(navigation), .image_mime_type = move(image_mime_type) };
+    m_pending_context_menu = make<PendingContextMenu>();
+    m_pending_context_menu->id = ++m_context_menu_request_id;
+    if (link_navigation.has_value())
+        m_pending_context_menu->link = PendingContextMenu::Link { link_navigation.release_value(), move(link_download_filename) };
+    m_pending_context_menu->resource = PendingContextMenu::Resource { move(navigation), Web::Fetch::Infrastructure::Request::Destination::Image, request_settings, move(image_mime_type) };
 
     m_image_context_menu_page = requesting_page;
 
@@ -7004,11 +7090,15 @@ void ViewImplementation::did_request_image_context_menu(Badge<WebContentPage>, W
     send_context_menu_request(move(request), content_position);
 }
 
-void ViewImplementation::did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu media, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
+void ViewImplementation::did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu media, Optional<WebContentPage::NavigationFromPage> navigation, Web::HTML::ResourceRequestSettings const& request_settings)
 {
     prepare_inspect_element(content_position);
-    auto request_id = ++m_context_menu_request_id;
-    m_pending_context_menu = PendingContextMenu { .id = request_id, .resource_navigation = move(navigation) };
+    m_pending_context_menu = make<PendingContextMenu>();
+    m_pending_context_menu->id = ++m_context_menu_request_id;
+    if (navigation.has_value()) {
+        auto destination = media.is_video ? Web::Fetch::Infrastructure::Request::Destination::Video : Web::Fetch::Infrastructure::Request::Destination::Audio;
+        m_pending_context_menu->resource = PendingContextMenu::Resource { navigation.release_value(), destination, request_settings, {} };
+    }
 
     m_media_context_menu_page = requesting_page;
 
