@@ -592,6 +592,7 @@ set(SOURCES
     WebDriver/JSON.cpp
     WebDriver/Screenshot.cpp
     WebDriver/UserPrompt.cpp
+    WebExtensions/ContentScripts.cpp
     WebExtensions/ExtensionAPI.cpp
     WebGL/WebGLRenderingContextBase.cpp
     WebIDL/AbstractOperations.cpp

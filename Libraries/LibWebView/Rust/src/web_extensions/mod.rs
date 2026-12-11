@@ -7,6 +7,7 @@
 //! WebExtensions, as the browser loads them.
 
 pub mod api;
+pub mod content_scripts;
 pub mod extension_files;
 pub mod extension_uuids;
 pub mod ffi;

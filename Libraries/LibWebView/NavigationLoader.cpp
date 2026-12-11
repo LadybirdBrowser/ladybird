@@ -547,8 +547,11 @@ void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent co
     }
     m_document_state = m_entry->document_state;
     auto placed_or_error = navigable.place_document(*m_document_state, choose_the_document(move(content), is_navigation_failure), population_page);
-    if (!placed_or_error.is_error())
+    if (!placed_or_error.is_error()) {
         m_populated_document = placed_or_error.value().document;
+        if (!m_document_content->has<Web::HTML::NavigationResponseLoadsADocument>())
+            m_populated_document->set_is_the_browsers_own();
+    }
 
     // Obtaining the page can replace the tab's process, whose change callbacks can cancel the population.
     if (!m_population_completion_steps) {

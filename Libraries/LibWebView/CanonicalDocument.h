@@ -130,6 +130,10 @@ public:
     // the UI process.
     Optional<String> const& web_ui_host() const { return m_web_ui_host; }
 
+    // Whether the browser made the document's content, as it does for an error page or the PDF viewer.
+    bool is_the_browsers_own() const { return m_is_the_browsers_own; }
+    void set_is_the_browsers_own() { m_is_the_browsers_own = true; }
+
     // The UUID of the WebExtension whose page this is, if its origin is that of an extension: a document created from
     // one of its URLs, or one that inherited the origin of such a document.
     Optional<String> const& extension_uuid() const { return m_extension_uuid; }
@@ -155,6 +159,7 @@ private:
     bool m_completely_loaded { false };
     u32 m_unload_counter { 0 };
     bool m_is_local_file_content { false };
+    bool m_is_the_browsers_own { false };
     Optional<String> m_web_ui_host;
     Optional<String> m_extension_uuid;
     RefPtr<WebContentPage> m_host;

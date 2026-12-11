@@ -22,5 +22,31 @@
         "default_title": "Basic",
         "default_popup": "popup/popup.html?from=manifest"
     },
-    "web_accessible_resources": ["war/*"]
+    "web_accessible_resources": ["war/*"],
+    "content_scripts": [
+        {
+            "matches": ["*://*.contentscript.localhost/*"],
+            "exclude_globs": ["*excluded*"],
+            "js": ["content/start.js"],
+            "run_at": "document_start",
+            "all_frames": true,
+            "match_about_blank": true
+        },
+        {
+            "matches": ["*://*.contentscript.localhost/*"],
+            "js": ["content/end.js"],
+            "css": ["content/style.css"],
+            "run_at": "document_end",
+            "all_frames": true
+        },
+        {
+            "matches": ["*://top.contentscript.localhost/*"],
+            "js": ["content/idle.js"]
+        },
+        {
+            "matches": ["*://*.contentscript.localhost/*history-check*"],
+            "js": ["content/history.js"],
+            "run_at": "document_start"
+        }
+    ]
 }
