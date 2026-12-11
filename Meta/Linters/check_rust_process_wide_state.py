@@ -2,11 +2,9 @@
 """Keeps process-wide state out of the Rust crates that are compiled into more than one library.
 
 A Rust crate that another Rust crate depends on is compiled into both of their libraries, and so
-is every `static` in it. A dynamic linker with a flat namespace binds most calls to one of the
-copies and the duplication never shows; one with two-level namespaces, as macOS has, gives each
-library its own copy of the state, and a library that hides its symbols has its own copy
-everywhere. A counter one library increments is then not the counter the other reads, and nothing
-about the Rust says so.
+is every `static` in it. Each library keeps its own copy of the state on every platform, so a
+counter one library increments is not the counter the other reads, and nothing about the Rust says
+so.
 
 So state that has to be shared lives on the C++ side, in a library there is only one of, and the
 crate reaches it through `extern "C"` accessors (see Libraries/LibGfx/RustProcessState.cpp).

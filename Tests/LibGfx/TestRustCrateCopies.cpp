@@ -10,13 +10,11 @@
 #include <dlfcn.h>
 
 // `libgfx_rust` is compiled into more than one library: LibGfx links it, and LibWeb's Rust crate
-// depends on it. A linker with a flat namespace, as Linux has, binds every call to one of the
-// copies and the duplication never shows; one with two-level namespaces, as macOS has, gives each
-// library its own copy of every `static` in the crate, and a counter one library increments is not
-// the counter the other reads.
+// depends on it. Each library keeps its own copy of every `static` in the crate on every platform,
+// so a counter one library increments is not the counter the other reads.
 //
-// This test makes Linux answer the macOS question. It reaches each library's own copy of the crate
-// by name, checks that they really are two, and then checks that the state they share is one.
+// This test reaches each library's own copy of the crate by name, checks that they really are two,
+// and then checks that the state they share is one.
 TEST_CASE(the_graphics_crate_is_compiled_twice_and_its_process_state_once)
 {
 #ifdef AK_OS_MACOS
