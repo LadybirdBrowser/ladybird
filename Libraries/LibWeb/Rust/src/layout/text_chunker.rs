@@ -405,19 +405,18 @@ mod unicode_test_stubs {
     }
 
     #[unsafe(no_mangle)]
-    extern "C" fn ladybird_layout_code_point_category_facts(
-        code_point: u32,
-    ) -> crate::layout::tree_builder::FfiCodePointCategoryFacts {
+    extern "C" fn unicode_layout_general_category(code_point: u32) -> u8 {
         let code_point = u8::try_from(code_point).expect("unit tests only match ASCII first-letter text");
         assert!(code_point.is_ascii_alphanumeric() || code_point.is_ascii_whitespace());
-        crate::layout::tree_builder::FfiCodePointCategoryFacts {
-            is_space_separator: code_point == b' ',
-            is_punctuation: false,
-            is_letter: code_point.is_ascii_alphabetic(),
-            is_number: code_point.is_ascii_digit(),
-            is_symbol: false,
-            is_open_punctuation: false,
-            is_dash_punctuation: false,
+        // NB: The values of ICU's UCharCategory for letters, digits and spaces.
+        if code_point.is_ascii_alphabetic() {
+            1
+        } else if code_point.is_ascii_digit() {
+            9
+        } else if code_point == b' ' {
+            12
+        } else {
+            0
         }
     }
 
@@ -1157,7 +1156,7 @@ impl<'text> LineBreaker<'text> {
                 //     letter unit too.
                 let keeps_together = |code_point| match line_break_class(code_point) {
                     ALPHABETIC | NUMERIC | AMBIGUOUS | IDEOGRAPHIC | CONDITIONAL_JAPANESE_STARTER | HANGUL_JAMO => true,
-                    OTHER => super::tree_builder::ladybird_layout_code_point_category_facts(code_point).is_letter,
+                    OTHER => super::tree_builder::code_point_category_facts(code_point).is_letter,
                     _ => false,
                 };
                 if let Some(previous_code_point) = get_previous_code_point()
