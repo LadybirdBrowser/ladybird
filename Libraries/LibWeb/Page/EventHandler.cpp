@@ -312,10 +312,10 @@ static CSS::UserSelect user_select_used_value_for_caret_position(Layout::BegunRe
         VERIFY(staleness != DOM::KnownLayoutStaleness::LayoutOutOfDate);
         VERIFY(staleness != DOM::KnownLayoutStaleness::LayoutTreeNeedsBuild);
         VERIFY(document.layout_is_up_to_date());
-        return layout_node->user_select_used_value();
+        return static_cast<CSS::UserSelect>(DOM::RustFFI::rust_layout_user_select_used_value(&layout_node->document(), layout_node->document_host(), &read, Layout::Node::slot_id(layout_node)));
     }
     if (auto* layout_node = caret_position.layout_node(read))
-        return layout_node->user_select_used_value();
+        return static_cast<CSS::UserSelect>(DOM::RustFFI::rust_layout_user_select_used_value(&layout_node->document(), layout_node->document_host(), &read, Layout::Node::slot_id(layout_node)));
     return CSS::UserSelect::Auto;
 }
 
@@ -3208,7 +3208,7 @@ void EventHandler::move_caret_for_context_menu_press(Layout::BegunRead const& re
         return;
 
     // The caret position may lie in selectable text beside a node that is not selectable itself.
-    if (auto const* hit_layout_node = hit_node.layout_node(read); hit_layout_node && !hit_node.is_editable_or_editing_host() && hit_layout_node->user_select_used_value() == CSS::UserSelect::None)
+    if (auto const* hit_layout_node = hit_node.layout_node(read); hit_layout_node && !hit_node.is_editable_or_editing_host() && static_cast<CSS::UserSelect>(DOM::RustFFI::rust_layout_user_select_used_value(&hit_layout_node->document(), hit_layout_node->document_host(), &read, Layout::Node::slot_id(hit_layout_node))) == CSS::UserSelect::None)
         return;
 
     auto caret_position = caret_position_for_mouse_selection(read, document, visual_viewport_position, hit_node, editing_host);
@@ -4168,7 +4168,7 @@ void EventHandler::apply_mouse_selection(Layout::BegunRead const& read, CSSPixel
     //         https://drafts.csswg.org/css-ui/#valdef-user-select-none
     if (!constraint_scope) {
         if (auto hit = document.hit_test(read, visual_viewport_position); hit.has_value() && !hit->is_text_fragment) {
-            if (auto const* hit_box = as_if<Layout::NodeWithStyle>(hit->layout_node(read)); hit_box && (hit_box->is_absolutely_positioned() || hit_box->is_fixed_position()) && hit_box->user_select_used_value() == CSS::UserSelect::None)
+            if (auto const* hit_box = as_if<Layout::NodeWithStyle>(hit->layout_node(read)); hit_box && (hit_box->is_absolutely_positioned() || hit_box->is_fixed_position()) && static_cast<CSS::UserSelect>(DOM::RustFFI::rust_layout_user_select_used_value(&hit_box->document(), hit_box->document_host(), &read, Layout::Node::slot_id(hit_box))) == CSS::UserSelect::None)
                 return;
         }
     }
@@ -5677,7 +5677,7 @@ void EventHandler::update_cursor(Layout::BegunRead const& read, Layout::Node con
             auto* host_node_with_style = host_layout_node ? as_if<Layout::NodeWithStyle>(*host_layout_node) : nullptr;
             auto is_selectable_text_fragment = hit_text_fragment
                 && host_layout_node
-                && host_layout_node->user_select_used_value() != CSS::UserSelect::None;
+                && static_cast<CSS::UserSelect>(DOM::RustFFI::rust_layout_user_select_used_value(&host_layout_node->document(), host_layout_node->document_host(), &read, Layout::Node::slot_id(host_layout_node))) != CSS::UserSelect::None;
 
             if (is_selectable_text_fragment || host_element->is_editable_or_editing_host() || is_over_text_control(*host_element)) {
                 if (host_node_with_style)

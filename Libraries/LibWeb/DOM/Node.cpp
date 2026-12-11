@@ -71,7 +71,6 @@
 #include <LibWeb/DOM/StaticNodeList.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/DOM/UserSelect.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
@@ -240,50 +239,6 @@ Node::Node(RustMadePrefix prefix)
 //     in Rust/src/dom/prefix.rs). A member added to Node, or to a class it derives from, with anything to release must
 //     be added to that check.
 Node::~Node() = default;
-
-// https://drafts.csswg.org/css-ui/#propdef-user-select
-CSS::UserSelect Node::user_select_used_value() const
-{
-    // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
-    // NB: The user can't select the text of inert nodes. The inert flags of HTML elements tell inertness, which a
-    //     modal dialog escapes, so it doesn't pass down to children the way user-select: none does.
-    if (is_inert())
-        return CSS::UserSelect::None;
-
-    auto const* element = as_if<Element>(*this);
-    if (!element) {
-        if (!is_text())
-            return CSS::UserSelect::Text;
-        element = flat_tree_parent_element();
-    }
-
-    return element ? used_user_select_for_element(*element) : CSS::UserSelect::None;
-}
-
-CSS::UserSelect used_user_select_for_element(Element const& element, UsedUserSelect inherited)
-{
-    auto const* values = element.style_group<CSS::ComputedValues::MiscInteractionValues>();
-    if (!values)
-        return CSS::UserSelect::None;
-
-    // The used value is the same as the computed value, except:
-    auto computed_value = static_cast<CSS::UserSelect>(values->user_select);
-
-    auto* form_control = as_if<HTML::FormAssociatedTextControlElement>(element);
-    if (element.is_editing_host() || (form_control && form_control->text_control_to_html_element().is_mutable()))
-        return CSS::UserSelect::Contain;
-
-    if (computed_value != CSS::UserSelect::Auto)
-        return computed_value;
-
-    if (auto parent_element = element.element_to_inherit_style_from({})) {
-        auto parent_used_value = parent_element == inherited.element ? inherited.value : used_user_select_for_element(*parent_element);
-        if (parent_used_value == CSS::UserSelect::All || parent_used_value == CSS::UserSelect::None)
-            return parent_used_value;
-    }
-
-    return CSS::UserSelect::Text;
-}
 
 Node::RareData::~RareData()
 {
