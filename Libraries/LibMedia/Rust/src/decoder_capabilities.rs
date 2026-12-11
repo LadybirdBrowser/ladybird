@@ -9,6 +9,7 @@ use libipc_rust::wire::{Decode, Encode};
 use std::cell::OnceCell;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+#[repr(C)]
 pub struct DecoderCapabilities {
     pub smooth: bool,
     pub power_efficient: bool,

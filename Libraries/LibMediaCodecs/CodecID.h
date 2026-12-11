@@ -9,37 +9,9 @@
 #include <AK/Array.h>
 #include <AK/Format.h>
 #include <LibMediaCodecs/TrackType.h>
+#include <LibMediaCodecs/VocabularyRustFFI.h>
 
 namespace Media {
-
-enum class CodecID : u8 {
-    Unknown,
-    // On2 / Google
-    VP8,
-    VP9,
-    // MPEG
-    H264,
-    H265,
-    MP3,
-    AAC,
-    // AOMedia
-    AV1,
-    // Xiph
-    Theora,
-    Vorbis,
-    Opus,
-    FLAC,
-    // PCM
-    U8,
-    S16LE,
-    S24LE,
-    S32LE,
-    F32LE,
-    ALaw,
-    MuLaw,
-    // Uncompressed video
-    RawYUV,
-};
 
 constexpr Array all_codec_ids {
     CodecID::VP8,
