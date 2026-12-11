@@ -155,7 +155,7 @@ static void fire(Event event, String const& event_name, Function<Optional<String
             if (!arguments.has_value())
                 arguments = arguments_of(*extension);
             if (arguments->has_value())
-                page.async_deliver_extension_event(document_id, 0, event_name, arguments->value());
+                page.async_deliver_extension_event(document_id, {}, 0, event_name, arguments->value());
         });
     }
 }
@@ -244,6 +244,16 @@ void view_will_close(ViewImplementation const& view)
     });
 }
 
+Optional<String> tab_json_of_page(Extension const& extension, WebContentPage const& page)
+{
+    if (!page.has_traversable())
+        return {};
+    auto view = page.traversable().view();
+    if (!view.has_value() || !is_tab(*view))
+        return {};
+    return extension.tab_json(tab_of(*view));
+}
+
 Optional<u64> tab_of_request(int client_id, Optional<u64> page_id)
 {
     Optional<u64> view_id;
@@ -309,10 +319,10 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, bool 
 void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String error) {
-        page.async_deliver_extension_api_response(document_id, request_id, move(error), {});
+        page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
     };
     auto resolve = [&](Optional<String> json) {
-        page.async_deliver_extension_api_response(document_id, request_id, {}, move(json));
+        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(json));
     };
 
     if (function_name.is_one_of("addListener"sv, "removeListener"sv)) {
@@ -388,6 +398,16 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         view_of_tab(action.tab_id)->reload(action.bypass_cache ? BypassCache::Yes : BypassCache::No);
         resolve({});
         return;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
+    case ExtensionTabsAction::Kind::SendMessage: {
+        auto* view = view_of_tab(action.tab_id);
+        if (!view->has_traversable()) {
+            reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
+            return;
+        }
+        page.send_extension_message_to_content_scripts(extension, document_id, sender.active_document_url(), request_id, view->traversable(), action.frame_id, action.string);
+        return;
+    }
     }
     VERIFY_NOT_REACHED();
 }

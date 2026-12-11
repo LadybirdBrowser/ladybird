@@ -139,14 +139,18 @@ struct ExtensionTabsAction {
         // Closes the tabs.
         Remove,
         Reload,
+        // Sends the message in the string, as JSON, to the content scripts of the extension in the tab, or in its frame
+        // with the ID, and resolves with the first answer.
+        SendMessage,
     };
     Kind kind { Kind::Error };
-    // The JSON of a Result, or the message of an Error.
+    // The JSON of a Result, the message of an Error, or the JSON of the message of SendMessage.
     String string;
     u64 tab_id { 0 };
     Optional<URL::URL> url;
     Optional<bool> active;
     bool bypass_cache { false };
+    Optional<u64> frame_id;
     Vector<u64> tab_ids;
 };
 
@@ -223,6 +227,8 @@ public:
     // is the URL of the document that an about:blank or about:srcdoc document inherits its origin from, if that origin
     // is not opaque.
     Optional<Web::WebExtensions::ContentScriptsOfExtension> content_scripts_of_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
+    // Whether any content script of the extension goes into the document with the URL.
+    bool content_scripts_run_in_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
 
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();

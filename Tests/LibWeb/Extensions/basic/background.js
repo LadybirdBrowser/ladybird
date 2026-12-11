@@ -84,6 +84,12 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     throw new Error("message");
                 },
             });
+        case "setSessionThenLocal":
+            return browser.storage.session
+                .set({ [message.key]: 1 })
+                .then(() => browser.storage.local.set({ [message.key]: 1 }))
+                .then(() => browser.storage.session.remove(message.key))
+                .then(() => browser.storage.local.remove(message.key));
         case "storageChanges":
             sendResponse(storageChanges.get(message.page) ?? []);
             storageChanges.delete(message.page);

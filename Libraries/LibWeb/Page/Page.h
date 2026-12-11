@@ -1133,11 +1133,12 @@ public:
     using ExtensionResourceCallback = Function<void(Optional<ByteBuffer>, Vector<HTTP::Header>)>;
     // NB: The navigable of the Window that asks lets the browser decide which files of an extension it may load.
     virtual void request_extension_resource(URL::URL const&, Optional<HTML::CrossProcessId> /* client_document_id */, ExtensionResourceCallback on_complete) { on_complete({}, {}); }
-    // Sends a request that a page of the WebExtension whose pages this process hosts made through its API to the Hub,
-    // which answers it with WebExtensions::deliver_response().
-    virtual void page_did_send_extension_api_request([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] u64 request_id, [[maybe_unused]] String namespace_name, [[maybe_unused]] String function_name, [[maybe_unused]] String arguments_json) { }
+    // Sends a request that a page of the WebExtension whose pages this process hosts, or the content scripts of the
+    // extension with the UUID in a document, made through its API to the Hub, which answers it with
+    // WebExtensions::deliver_response().
+    virtual void page_did_send_extension_api_request([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] Optional<String> content_script_extension_uuid, [[maybe_unused]] u64 request_id, [[maybe_unused]] String namespace_name, [[maybe_unused]] String function_name, [[maybe_unused]] String arguments_json) { }
     // Answers an event of the WebExtension API that the Hub gave a document of this process, which it waits for.
-    virtual void page_did_reply_to_extension_event([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] u64 token, [[maybe_unused]] bool has_listeners, [[maybe_unused]] bool has_response, [[maybe_unused]] Optional<String> response_json, [[maybe_unused]] Optional<String> error) { }
+    virtual void page_did_reply_to_extension_event([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] Optional<String> content_script_extension_uuid, [[maybe_unused]] u64 token, [[maybe_unused]] bool has_listeners, [[maybe_unused]] bool has_response, [[maybe_unused]] Optional<String> response_json, [[maybe_unused]] Optional<String> error) { }
 
     // https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
     virtual void page_did_request_color_picker([[maybe_unused]] Color current_color) { }

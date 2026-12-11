@@ -2413,14 +2413,14 @@ void PageClient::request_extension_resource(URL::URL const& url, Optional<Web::H
     client().request_extension_resource(m_id, url, client_document_id, move(on_complete));
 }
 
-void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json)
+void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json)
 {
-    client().async_did_send_extension_api_request(m_id, document_id, request_id, move(namespace_name), move(function_name), move(arguments_json));
+    client().async_did_send_extension_api_request(m_id, document_id, move(content_script_extension_uuid), request_id, move(namespace_name), move(function_name), move(arguments_json));
 }
 
-void PageClient::page_did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
+void PageClient::page_did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
 {
-    client().async_did_reply_to_extension_event(m_id, document_id, token, has_listeners, has_response, move(response_json), move(error));
+    client().async_did_reply_to_extension_event(m_id, document_id, move(content_script_extension_uuid), token, has_listeners, has_response, move(response_json), move(error));
 }
 
 void PageClient::request_file_for_webdriver(u64 command_id, Web::FileRequest file_request)

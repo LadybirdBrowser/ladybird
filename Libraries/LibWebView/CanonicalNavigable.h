@@ -69,6 +69,10 @@ public:
 
     Web::HTML::CrossProcessId id() const { return m_id; }
     void set_id(Web::HTML::CrossProcessId id) { m_id = id; }
+    // The ID of the frame that the extension APIs give the navigable: 0 for a top-level traversable, and a number that
+    // no other navigable has for any other.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender
+    u64 extension_frame_id() const { return is_top_level_traversable() ? 0 : m_extension_frame_id; }
 
     // The page whose document tree contains this frame: the page hosting its container document. When the frame is
     // local, this page also hosts the frame's active document.
@@ -282,6 +286,7 @@ private:
     void send_completely_finished_loading_to_container() const;
 
     Web::HTML::CrossProcessId m_id;
+    u64 m_extension_frame_id { 0 };
     CanonicalNavigable* m_parent { nullptr };
     u64 m_last_focus_order { 0 };
     RefPtr<CanonicalDocument> m_container_document;

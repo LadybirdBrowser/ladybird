@@ -8,6 +8,7 @@
 
 #include <AK/Function.h>
 #include <AK/Optional.h>
+#include <AK/String.h>
 #include <AK/StringView.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Forward.h>
@@ -23,6 +24,9 @@ namespace WebView::ExtensionTabs {
 
 // Whether extensions see the view as a tab.
 bool is_tab(ViewImplementation const&);
+
+// The JSON of the tab that the page is part of, as the extension sees it, if the page is part of a tab.
+Optional<String> tab_json_of_page(Extension const&, WebContentPage const&);
 
 // The tab of the page with the ID, in the process of the RequestServer client, or the tab that the client loads
 // navigations for.

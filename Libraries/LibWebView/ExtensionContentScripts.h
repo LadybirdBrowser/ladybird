@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Function.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebView/Forward.h>
 
@@ -23,5 +24,12 @@ namespace WebView::ExtensionContentScripts {
 
 // Gives the document that the population has the page create the files of the content scripts that go into it.
 void add_to_population(WebContentPage&, CanonicalDocument const* populated_document, Web::HTML::NavigationPopulation&);
+
+// Whether the content scripts of the extension run in the active document of the navigable, which the page hosts.
+bool run_in(Extension const&, WebContentPage const&, CanonicalNavigable const&);
+
+// Calls the callback for each active document in which the content scripts of the extension run, with the page that
+// hosts it and its navigable.
+void for_each_document(Extension const&, Function<void(WebContentPage&, CanonicalNavigable const&)> const&);
 
 }

@@ -8,7 +8,11 @@
 // same reason, it uses no iterators, spread or destructuring of arrays, and no regular expressions.
 // It gets the global object itself, as globalThis can be the WindowProxy of the document before this one while the
 // document is created.
-(function (send, reply, setHandler, bootstrapJSON, globalObject) {
+//
+// For content scripts, it runs in the realm of the extension's wrapper world instead, and builds only the API of
+// content scripts.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
+(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript) {
     "use strict";
 
     const ArrayIsArray = Array.isArray;
@@ -528,6 +532,9 @@
         const storage = { onChanged: onStorageChanged.event };
         for (let i = 0; i < storageAreaNames.length; ++i) {
             const areaName = storageAreaNames[i];
+            // NB: storage.session holds what an extension keeps from the processes of web pages, where content scripts
+            //     run, so content scripts do not get it.
+            if (isContentScript && areaName === "session") continue;
             const namespaceName = `storage.${areaName}`;
             const area = {
                 get: asyncFunction(namespaceName, "get", takesCallbacks, normalizeStorageGetArguments),
@@ -593,13 +600,13 @@
                 if (call(StringPrototypeStartsWith, path, "/")) path = call(StringPrototypeSlice, path, 1);
                 return new URLConstructor(bootstrap.baseURL + path).href;
             },
-            getManifest() {
-                return JSONParse(manifestJSON);
-            },
-            getPlatformInfo: asyncFunction("runtime", "getPlatformInfo", takesCallbacks),
             sendMessage: asyncFunction("runtime", "sendMessage", takesCallbacks, normalizeSendMessageArguments),
             onMessage: onMessage.event,
+            getManifest: () => JSONParse(manifestJSON),
         };
+        if (!isContentScript) {
+            runtime.getPlatformInfo = asyncFunction("runtime", "getPlatformInfo", takesCallbacks);
+        }
         ObjectDefineProperty(runtime, "lastError", {
             get() {
                 lastErrorWasChecked = true;
@@ -609,8 +616,8 @@
             configurable: true,
         });
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
-        // NB: Only the browser namespace has it, as in the browsers that have it at all.
-        if (!takesCallbacks) {
+        // NB: Only the browser namespace of extension pages has it, as in the browsers that have it at all.
+        if (!takesCallbacks && !isContentScript) {
             runtime.getBrowserInfo = () => {
                 const info = bootstrap.browserInfo;
                 return new PromiseConstructor(resolve =>
@@ -633,12 +640,20 @@
             update: asyncFunction("tabs", "update", takesCallbacks, normalizeTabArguments),
             remove: asyncFunction("tabs", "remove", takesCallbacks, args => [args[0] ?? null]),
             reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
+            sendMessage: asyncFunction("tabs", "sendMessage", takesCallbacks, args => [
+                args[0] ?? null,
+                args[1],
+                args[2] ?? null,
+            ]),
         };
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;
-        const api = { runtime, i18n, tabs };
+        const api = { runtime, i18n };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
+        if (isContentScript) return api;
+        api.tabs = tabs;
         // NB: Only an extension with the webRequest permission has the webRequest API.
         if (bootstrap.webRequest !== null) {
             const resourceTypes = {};

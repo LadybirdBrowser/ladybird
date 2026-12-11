@@ -117,9 +117,10 @@ fn set_handler(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     Ok(Value::UNDEFINED)
 }
 
-/// Runs the surface script, an HTML::ClassicScript of the realm of the running execution context, and calls the
-/// function that it evaluates to with the native functions of the context, the bootstrap data, which the caller gives
-/// up, and the global object.
+/// Runs the surface script, an HTML::ClassicScript of the realm of the running execution context, or of the realm of a
+/// wrapper world for content scripts, and calls the function that it evaluates to with the native functions of the
+/// context, the bootstrap data, which the caller gives up, the global object of that realm, and whether it builds the
+/// API of content scripts.
 ///
 /// # Safety
 ///
@@ -129,12 +130,15 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
     script: NonNull<c_void>,
     context: NonNull<c_void>,
     bootstrap_json: usize,
+    is_content_script: bool,
 ) {
     let vm = Vm::of_this_thread();
-    let realm = vm.current_realm().expect("the caller runs the script in a realm");
+    let state = javascript_state_of(script);
+    let realm = state
+        .world_realm()
+        .unwrap_or_else(|| vm.current_realm().expect("the caller runs the script in a realm"));
     // SAFETY: The caller gives the string up.
     let bootstrap_json = unsafe { Utf16String::from_raw_owned(bootstrap_json) };
-    let state = javascript_state_of(script);
     let Some(record) = state.script_record() else {
         report_the_exception(vm, state.parse_error(), realm);
         return;
@@ -178,6 +182,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_object(set_handler.upcast::<Object>()));
         arguments.push(Value::from_string(PrimitiveString::create(vm, bootstrap_json)));
         arguments.push(Value::from_object(realm.global_object()));
+        arguments.push(Value::from_bool(is_content_script));
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {

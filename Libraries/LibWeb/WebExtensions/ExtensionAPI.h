@@ -8,6 +8,7 @@
 
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <LibGC/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -22,6 +23,9 @@
 // - setHandler(handler): the function that gets what the Hub sends, as handler("response", requestId, error,
 //   resultJSON) and handler("event", token, "namespace.event", argumentsJSON).
 // Values cross as JSON, which the surface script makes and reads. The Hub checks every request.
+//
+// The content scripts of an extension get the API of content scripts, a few of the functions of the API, which the
+// surface script builds in the realm of the extension's wrapper world, so that the scripts of the page see none of it.
 namespace Web::WebExtensions {
 
 // The process hosts the pages of the extension with the UUID. Documents of its origin get its API, built from the
@@ -33,12 +37,17 @@ WEB_API void document_was_created(DOM::Document&);
 // The document is being destroyed, and its API stops working.
 WEB_API void document_is_going_away(DOM::Document&);
 
-// The Hub's response to a request of the document.
-WEB_API void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json);
-// An event of the API for the document, which it answers with the token, unless the token is 0. Returns false if the
-// document has no API to give it to, which leaves the answer to the caller.
-WEB_API bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json);
+// Gives the content scripts of the extension with the UUID in the document the API of content scripts, in the realm
+// that the document's Window has in the extension's wrapper world, built from the extension's bootstrap data.
+WEB_API void create_content_script_context(DOM::Document&, String const& extension_uuid, String const& bootstrap_json, GC::Cell& world_realm);
+
+// The Hub's response to a request of the document, or of the content scripts of the extension with the UUID in it.
+WEB_API void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json);
+// An event of the API for the document, or for the content scripts of the extension with the UUID in it, which it
+// answers with the token, unless the token is 0. Returns false if there is no API to give it to, which leaves the
+// answer to the caller.
+WEB_API bool deliver_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token, String event_name, String arguments_json);
 // The Hub needs no answer to the event with the token any more, as another document answered it.
-WEB_API void retire_event(HTML::CrossProcessId document_id, u64 token);
+WEB_API void retire_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token);
 
 }

@@ -122,7 +122,7 @@ static void decide(u64 token)
     // NB: The documents that did not answer wait for nothing any more.
     for (auto const& [document_id, awaited] : pending.awaited_documents) {
         if (awaited.page->is_open())
-            awaited.page->async_retire_extension_event(document_id, token);
+            awaited.page->async_retire_extension_event(document_id, {}, token);
     }
     // NB: A cancel overrides the rest.
     if (pending.decision.cancel)
@@ -156,7 +156,7 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
                 auto& awaited = pending->awaited_documents.ensure(document_id, [&] { return AwaitedDocument { *page, extension, 0 }; });
                 ++awaited.unanswered_deliveries;
             }
-            (*page)->async_deliver_extension_event(document_id, blocking ? token : 0, event_type, move(arguments_json));
+            (*page)->async_deliver_extension_event(document_id, {}, blocking ? token : 0, event_type, move(arguments_json));
         });
     }
     // NB: Finding the recipients forgot the listeners of the documents that went away.
