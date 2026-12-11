@@ -29,6 +29,19 @@ use crate::runtime::string_object::StringObject;
 use crate::runtime::typed_array::{ContentType, TypedArrayBase};
 use crate::utf16::{has_fly_string_storage, to_utf16_fly_string};
 
+/// The key snapshot of a for-in loop, where the receiver's shape already has one.
+#[jit_abi]
+pub extern "C" fn libjs_jit_open_property_iteration(_vm: &Vm, receiver: u64) -> u64 {
+    use crate::interpreter::slow_paths::property_access::cached_property_iterator_for_shape;
+    let receiver = Value::from_bits(receiver);
+    if receiver.is_object()
+        && let Some(keys) = cached_property_iterator_for_shape(receiver.as_object())
+    {
+        return Value::with_cell_tag(libjs_abi::value::IS_CELL_BIT, keys).0;
+    }
+    Value::EMPTY.0
+}
+
 /// The packed-array path of Array.prototype.splice, without coercions or
 /// calls of species constructors. All checks precede its observable work.
 ///

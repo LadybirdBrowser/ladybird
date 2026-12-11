@@ -1254,6 +1254,9 @@ define_ops! {
         /// the empty value. It saves the registers the call clobbers and restores
         /// them afterwards, so it is no call for the register allocator.
         OpenArrayIteration,
+        /// The cached keys of the object in tagged input 0, or empty on a
+        /// miss. Saves registers across the call like `OpenArrayIteration`.
+        OpenPropertyIteration,
         /// The `[[IteratedArrayLike]]` of the array iterator at the
         /// `Repr::Pointer` input 0, as a tagged value: the array, or `undefined`
         /// once the iterator is done.

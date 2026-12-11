@@ -89,3 +89,19 @@ print(out.length);
 let hash = 0;
 for (const c of out.join("|")) hash = (hash * 31 + c.charCodeAt(0)) | 0;
 print(hash);
+
+// A new loop must see changes to the indexed properties and the prototype chain
+// even when the receiver still has the shape the previous loop enumerated.
+const receiver = Object.create(proto);
+receiver.own = 42;
+for (let i = 0; i < 100; ++i) inherited(receiver);
+print(inherited(receiver));
+receiver[0] = 5;
+print(inherited(receiver));
+proto[1] = 6;
+print(inherited(receiver));
+delete proto[1];
+delete receiver[0];
+proto.extra = 7;
+print(inherited(receiver));
+print(inherited("abc"));

@@ -520,7 +520,9 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::LoadElementsLength => plain,
         // The object's elements.
         Op::LoadElementsCapacity | Op::AppendElement => plain.with_temps(1),
-        Op::CallArrayPush | Op::CallStoreHoleyElement | Op::OpenArrayIteration => plain.saving_registers(),
+        Op::CallArrayPush | Op::CallStoreHoleyElement | Op::OpenArrayIteration | Op::OpenPropertyIteration => {
+            plain.saving_registers()
+        }
         Op::LoadArrayIteratorArray | Op::LoadArrayIteratorIndex => plain,
         Op::StoreArrayIteratorIndex | Op::FinishArrayIterator => plain,
         Op::LoadGeneratorCompletionType | Op::LoadGeneratorCompletionValue => plain,

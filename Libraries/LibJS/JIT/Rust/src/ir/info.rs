@@ -608,6 +608,7 @@ impl Op<'_> {
                 OpInfo::pure(I::POINTER_INT32).with_properties(P::writing(Locations::ITERATORS))
             }
             Op::FinishArrayIterator => OpInfo::pure(I::POINTER).with_properties(P::writing(Locations::ITERATORS)),
+            Op::OpenPropertyIteration => OpInfo::pure(I::TAGGED).with_properties(P::reading(Locations::ALL)),
             // NB: The keys of a cache never change.
             Op::LoadPropertyIteratorKeyCount => OpInfo::pure(I::TAGGED),
             Op::LoadPropertyIteratorKey => OpInfo::pure(I::Exactly(&[Repr::Tagged, Repr::Int32])),

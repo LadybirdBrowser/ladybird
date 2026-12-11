@@ -1299,6 +1299,9 @@ pub struct RuntimeInfo {
     /// iterator method is `%Array.prototype.values%` and whose iterators have
     /// the builtin `next` method; the empty value otherwise.
     pub open_array_iteration: u64,
+    /// `u64 libjs_jit_open_property_iteration(VM*, u64 receiver)`: the
+    /// receiver's cached key snapshot or the empty value.
+    pub open_property_iteration: u64,
     /// The builtin `%ArrayIteratorPrototype%.next` of the realm of the
     /// compiled code, if `%ArrayIteratorPrototype%` holds it. Code that
     /// embeds it must list it in `CompiledCode::embedded_cells`.

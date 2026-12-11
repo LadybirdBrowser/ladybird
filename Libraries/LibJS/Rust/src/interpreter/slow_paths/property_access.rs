@@ -1221,6 +1221,13 @@ fn try_get_fast_property_name_iterator_data(
     Ok(Some(make_result(properties)))
 }
 
+pub(crate) fn cached_property_iterator_for_shape(object: Gc<Object>) -> Option<Gc<ObjectPropertyIteratorCacheData>> {
+    object
+        .shape()
+        .property_iterator_cache()
+        .filter(|cache| object_property_iterator_cache_matches(object, cache))
+}
+
 // 14.7.5.9 EnumerateObjectProperties ( O ), https://tc39.es/ecma262/#sec-enumerate-object-properties
 fn get_object_property_iterator_impl(
     vm: &Vm,
@@ -1255,9 +1262,7 @@ fn get_object_property_iterator_impl(
 
     // Keep a snapshot on the shape so sites that alternate between shapes can reuse
     // previously collected keys instead of rebuilding the list each time.
-    if let Some(shape_cache) = object.shape().property_iterator_cache()
-        && object_property_iterator_cache_matches(object, &shape_cache)
-    {
+    if let Some(shape_cache) = cached_property_iterator_for_shape(object) {
         if let Some(cache) = cache {
             cache.data.set(Some(shape_cache));
         }
