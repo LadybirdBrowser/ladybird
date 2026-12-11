@@ -1670,7 +1670,7 @@ impl ContextPresenting {
     fn allows_lcd_text(&self, frame_inputs: &FrameInputs) -> bool {
         let tree = &frame_inputs.visual_context_tree;
         // LCD coverage follows the physical pixel grid.
-        self.backing_stores.publication() == StorePublication::Published
+        (self.backing_stores.publication() == StorePublication::Published || lcd_text_without_window())
             && !self.scales_frames_to_fit
             // A pinch from zoom 1 keeps the tiles it starts with, scaled, until it rasters at another scale.
             && frame_inputs.raster_scale == 1
@@ -1710,6 +1710,14 @@ impl ContextPresenting {
     pub fn take_description_of_layers_to_publish(&mut self, now: MonotonicTime) -> Option<CompositorLayersDescription> {
         self.layer_overlay.overlay_mut()?.take_description_to_publish(now)
     }
+}
+
+/// With `LADYBIRD_LCD_TEXT_WITHOUT_WINDOW` set, frames whose stores no window shows, as in a headless run, allow LCD text.
+fn lcd_text_without_window() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("LADYBIRD_LCD_TEXT_WITHOUT_WINDOW").is_some_and(|value| !value.is_empty() && value != "0")
+    })
 }
 
 pub(crate) fn replay_into(
