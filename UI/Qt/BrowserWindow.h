@@ -344,6 +344,7 @@ private:
     QMargins maximized_window_overhang() const;
 #endif
     bool should_draw_window_border() const;
+    QColor window_background() const;
     void update_window_border();
     void report_session_window_geometry();
 
