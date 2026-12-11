@@ -22,6 +22,7 @@ use super::validate::validate_tape;
 use crate::visual_context::VisualContextTree;
 use libipc_rust::wire::{Decode, Encode};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 // Room for the spaces a chunk shows in and those of a moment before, which a scroll that comes back needs again.
@@ -341,6 +342,24 @@ impl DisplayListStorage {
             ChunkIndexInList(chunk_index as u32),
             run_index - self.first_run_index_of_each_chunk_then_run_count[chunk_index] as usize,
         )
+    }
+
+    /// Split a range of list runs into the nonempty ranges it holds in successive chunks.
+    pub(super) fn parts_of_run_range(
+        &self,
+        runs: Range<usize>,
+    ) -> impl Iterator<Item = (ChunkIndexInList, Range<u32>)> + '_ {
+        let (first_chunk, _) = self.chunk_of_run(runs.start);
+        self.first_run_index_of_each_chunk_then_run_count
+            .windows(2)
+            .enumerate()
+            .skip(first_chunk.0 as usize)
+            .take_while(move |(_, bounds)| (bounds[0] as usize) < runs.end)
+            .filter_map(move |(index, bounds)| {
+                let start = (runs.start as u32).saturating_sub(bounds[0]);
+                let end = (runs.end as u32).min(bounds[1]) - bounds[0];
+                (start < end).then_some((ChunkIndexInList(index as u32), start..end))
+            })
     }
 
     pub fn run(&self, run_index: usize) -> &DisplayListCommandRun {
@@ -840,7 +859,7 @@ mod tests {
 
         let stack = LayerStack::one_layer_replaying_whole_list(
             VIEWPORT,
-            storage.whole_span(),
+            storage.run_count(),
             None,
             LayeringObstacles::default(),
         );

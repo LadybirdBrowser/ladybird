@@ -387,7 +387,7 @@ impl StackOfFrames {
             .zip(&self.tile_keys)
             .enumerate()
             .filter_map(|(index, (layer, keys))| {
-                (matches!(layer.content, LayerContent::Painted) && keys.is_none()).then_some(LayerIndex(index))
+                (matches!(layer.content, LayerContent::Painted(_)) && keys.is_none()).then_some(LayerIndex(index))
             })
     }
 
@@ -622,7 +622,7 @@ impl ContextLayers {
         };
         LayerStack::one_layer_replaying_whole_list(
             viewport_rect,
-            display_list.storage().whole_span(),
+            display_list.storage().run_count(),
             Some(WhyListIsOneLayer::PlanShowsTooManyTiles),
             obstacles,
         )
@@ -895,7 +895,7 @@ fn hide_tiles_covered_by_opaque_tiles_above(
         }
         let layer_index = compositing.layer_index;
         let layer = &stack.layer(layer_index);
-        if !matches!(layer.content, LayerContent::Painted) {
+        if !matches!(layer.content, LayerContent::Painted(_)) {
             continue;
         }
         let shown = &mut shown_tiles_by_layer[layer_index.0];
@@ -1440,7 +1440,7 @@ impl ContextPresenting {
             (0..stack.layers().len()).map(|_| Vec::new()).collect();
         let mut frame_shows_too_many_tiles = false;
         for (position, layer) in stack.layers().enumerate() {
-            if !matches!(layer.content, LayerContent::Painted) {
+            if !matches!(layer.content, LayerContent::Painted(_)) {
                 continue;
             }
             let layer_index = LayerIndex(position);
@@ -1701,7 +1701,7 @@ impl ContextPresenting {
                 let layer_index = compositing.layer_index;
                 let layer = &stack.layer(layer_index);
                 let content = match &layer.content {
-                    LayerContent::Painted => ModelLayerContent::Painted {
+                    LayerContent::Painted(_) => ModelLayerContent::Painted {
                         tiles: self.layers.tiles.model_tiles_of(&compositing.identity),
                         presentation: if !window_server_shows_layers || compositing.is_held_by_frame() {
                             let why = match why_context_shows_no_media {
@@ -2404,7 +2404,7 @@ mod tests {
     fn one_layer_of(display_list: &Rc<DisplayList>, viewport_rect: IntRect) -> LayerStack {
         LayerStack::one_layer_replaying_whole_list(
             viewport_rect,
-            display_list.storage().whole_span(),
+            display_list.storage().run_count(),
             None,
             LayeringObstacles::default(),
         )

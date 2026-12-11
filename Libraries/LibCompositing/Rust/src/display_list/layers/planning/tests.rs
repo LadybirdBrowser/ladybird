@@ -22,7 +22,6 @@ use crate::display_list::layers::{
     WindowServerCompositing, WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::placement::{RasterSpaceAnchorKind, RasterSpaceIndex, RasterSpaces, raster_space_anchors};
-use crate::display_list::storage::ListSpan;
 use crate::display_list::summary::LiveContent;
 use crate::display_list::test_fixtures::{
     GREEN, ListOfOneChunk, VIEWPORT, animation_of, box_sticking_to_top_of_document, canvas, caret, chunk_of, effects,
@@ -94,8 +93,7 @@ fn a_fixed_header_painted_after_a_scrolling_document_leaves_the_base_layer_in_th
         .with(fill(IntRect::new(0, 0, 800, 50), GREEN), viewport);
     let planned = list.planned(&tree, &[]);
     assert_eq!(layer_kinds(&planned.stack), ["base document", "painted viewport"]);
-    let storage = DisplayListStorage::of_builder(&list.builder);
-    assert!(planned.layer_of_record(storage.span_of_run(1).begin).is_some());
+    assert!(planned.stack.layer_of_run(1).is_some());
 }
 
 #[test]
@@ -297,7 +295,6 @@ fn a_raster_only_filter_flattens_its_children_and_keeps_a_sibling_canvas() {
         .with(canvas(ELEMENT, 1), scrolled)
         .with(fill(ELEMENT, GREEN), glass)
         .with(canvas(ELEMENT, 2), document);
-    let storage = list.storage();
     let planned = list.planned(&tree, &[]);
     assert_eq!(planned.stack.why_list_is_one_layer, None);
     assert_eq!(media_with_layers(&planned), [LiveContent::Canvas(CanvasId(2))]);
@@ -307,10 +304,7 @@ fn a_raster_only_filter_flattens_its_children_and_keeps_a_sibling_canvas() {
             planned.placement.runs[run].location.raster_space_index,
             RasterSpaceIndex::VIEWPORT
         );
-        assert_eq!(
-            planned.layer_of_record(storage.span_of_run(run).begin),
-            Some(planned.stack.base_layer)
-        );
+        assert_eq!(planned.stack.layer_of_run(run), Some(planned.stack.base_layer));
     }
     assert_eq!(
         planned.placement.runs[3].location.raster_space_index,
@@ -1085,16 +1079,9 @@ fn a_disjoint_run_after_a_canvas_returns_to_the_base_layer() {
         .with(fill(IntRect::new(20, 250, 100, 40), GREEN), fade);
     let stack = list.stack(&tree, &[]);
     assert_eq!(layer_kinds(&stack), ["base document", "canvas #0 document"]);
-    let storage = list.storage();
     assert_eq!(
-        stack.layer(stack.base_layer).record_spans,
-        &[
-            storage.span_of_run(0),
-            ListSpan {
-                begin: storage.span_of_run(2).begin,
-                end: storage.span_of_run(3).end
-            }
-        ]
+        stack.layer(stack.base_layer).content,
+        LayerContent::Painted(&[0..1, 2..4])
     );
 }
 
@@ -1133,13 +1120,10 @@ fn a_still_canvas_gets_no_layer_and_does_not_split_the_content_around_it() {
         layer_kinds(&planned.stack),
         ["base document", "canvas #0 document", "painted document"]
     );
-    assert_eq!(
-        planned.stack.layer(planned.stack.base_layer).record_spans,
-        &[ListSpan {
-            begin: storage.span_of_run(0).begin,
-            end: storage.span_of_run(2).end
-        }]
-    );
+    assert!(matches!(
+        planned.stack.layer(planned.stack.base_layer).content,
+        LayerContent::Painted([runs]) if *runs == (0..3)
+    ));
 
     let inputs_with_every_canvas_still = InputsOfLayerPlan::new(storage, tree, Arc::default(), &[], VIEWPORT)
         .with_still_canvases([CanvasId(1), CanvasId(2)].into());
@@ -1954,11 +1938,10 @@ fn a_depth_sorted_reader_replays_atomically_with_its_backdrop() {
         let planned = list.planned(&tree, &[]);
         assert_eq!(planned.stack.why_list_is_one_layer, None);
         assert!(planned.stack.groups().next().is_none());
-        let storage = DisplayListStorage::of_builder(&list.builder);
-        assert_eq!(
-            planned.stack.layer(planned.stack.base_layer).record_spans,
-            &[storage.whole_span()]
-        );
+        assert!(matches!(
+            planned.stack.layer(planned.stack.base_layer).content,
+            LayerContent::Painted([runs]) if *runs == (0..list.storage().run_count())
+        ));
     }
 }
 
@@ -2000,14 +1983,10 @@ fn a_canvas_replayed_with_a_backdrop_leaves_the_first_foreign_layer_at_ordinal_z
             WhyMediaHasNoLayer::ReplayedWithBackdrop
         )]
     );
-    let storage = list.storage();
-    assert_eq!(
-        planned.stack.layer(planned.stack.base_layer).record_spans,
-        &[ListSpan {
-            begin: storage.span_of_run(0).begin,
-            end: storage.span_of_run(2).end,
-        }]
-    );
+    assert!(matches!(
+        planned.stack.layer(planned.stack.base_layer).content,
+        LayerContent::Painted([runs]) if *runs == (0..3)
+    ));
 }
 
 #[test]
@@ -2202,9 +2181,7 @@ fn content_painted_after_a_sticky_toolbar_covers_a_spinner_in_it() {
             "animated@s3 in sticky@s2 in document"
         ]
     );
-    let storage = DisplayListStorage::of_builder(&list.builder);
-    let card_position = storage.span_of_run(3).begin;
-    let layer_of_card = planned.layer_of_record(card_position).unwrap();
+    let layer_of_card = planned.stack.layer_of_run(3).unwrap();
     assert_ne!(layer_of_card, planned.stack.base_layer);
 }
 
@@ -2224,7 +2201,9 @@ fn raster_scale_preserves_run_ownership_and_scales_offsets() {
         assert_eq!(stack.layers().len(), stack_at_scale.layers().len());
         for (original, scaled) in stack.layers().zip(stack_at_scale.layers()) {
             assert_eq!(original.identity, scaled.identity);
-            assert_eq!(original.record_spans, scaled.record_spans);
+        }
+        for run in 0..3 {
+            assert_eq!(stack.layer_of_run(run), stack_at_scale.layer_of_run(run));
         }
         let composite_offsets_at_scale: Vec<libgfx_rust::IntPoint> = composite_offsets_of_plan
             .iter()

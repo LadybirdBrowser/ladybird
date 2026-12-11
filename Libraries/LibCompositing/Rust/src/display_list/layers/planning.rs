@@ -131,7 +131,7 @@ fn one_layer(
     PlannedLayers {
         stack: LayerStack::one_layer_replaying_whole_list(
             inputs.viewport_rect,
-            inputs.list.whole_span(),
+            inputs.list.run_count(),
             Some(why_list_is_one_layer),
             layering_obstacles,
         ),

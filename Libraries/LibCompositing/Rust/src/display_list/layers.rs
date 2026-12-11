@@ -17,7 +17,7 @@ use crate::display_list::placement::{
     EXTENT_LIMIT_IN_DEVICE_PIXELS, enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::{DisplayListStorage, ListSpan};
+use crate::display_list::storage::DisplayListStorage;
 use crate::display_list::summary::LiveContent;
 
 use crate::display_list::window_server_placement::{
@@ -31,6 +31,7 @@ use crate::visual_context::{
 use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
+use std::ops::Range;
 use std::sync::Arc;
 
 pub mod planning;
@@ -265,7 +266,8 @@ pub struct LayerPlacement {
 pub struct PaintedLayer {
     pub placement: LayerPlacement,
     pub reach: IntRect,
-    pub runs: Vec<ListSpan>,
+    /// Disjoint ranges of runs in list order.
+    pub runs: Vec<Range<usize>>,
 }
 
 /// Child lists are indexed in the compositing tree arena.
@@ -340,7 +342,7 @@ pub struct EffectGroup<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LayerContent<'a> {
-    Painted,
+    Painted(&'a [Range<usize>]),
     Media(&'a PlacedMedia),
     OwnSurface(&'a PlacedMedia),
 }
@@ -349,7 +351,7 @@ impl<'a> LayerContent<'a> {
     pub fn placed_media(self) -> Option<&'a PlacedMedia> {
         match self {
             Self::Media(media) | Self::OwnSurface(media) => Some(media),
-            Self::Painted => None,
+            Self::Painted(_) => None,
         }
     }
 }
@@ -362,7 +364,6 @@ pub struct Layer<'a> {
     pub group: Option<GroupIndex>,
     pub reach: IntRect,
     pub content: LayerContent<'a>,
-    pub record_spans: &'a [ListSpan],
 }
 
 /// Where content whose pixels an animation of the tree changes can show, in the raster coordinates of a space. Content
@@ -657,7 +658,7 @@ pub struct LayeredPlan {
 impl LayerStack {
     pub fn one_layer_replaying_whole_list(
         viewport_rect: IntRect,
-        whole_list_span: ListSpan,
+        run_count: usize,
         why_list_is_one_layer: Option<WhyListIsOneLayer>,
         layering_obstacles: LayeringObstacles,
     ) -> Self {
@@ -671,7 +672,7 @@ impl LayerStack {
             tree: vec![GroupChildren(vec![CompositingNode::Painted(PaintedLayer {
                 placement,
                 reach: viewport_rect,
-                runs: vec![whole_list_span],
+                runs: std::iter::once(0..run_count).collect(),
             })])],
             leaves: vec![LeafLookup {
                 address: NodeAddress::default(),
@@ -828,15 +829,15 @@ impl LayerStack {
     pub fn layer(&self, index: LayerIndex) -> Layer<'_> {
         let LeafLookup { address, identity } = self.leaves[index.0];
         let node = &self.tree[address.group.0].0[address.position];
-        let (reach, content, record_spans) = match node {
-            CompositingNode::Painted(layer) => (layer.reach, LayerContent::Painted, layer.runs.as_slice()),
+        let (reach, content) = match node {
+            CompositingNode::Painted(layer) => (layer.reach, LayerContent::Painted(&layer.runs)),
             CompositingNode::Foreign { media, .. } => {
                 let content = if media.content.is_shown_from_surface_of_its_layer() {
                     LayerContent::OwnSurface(media)
                 } else {
                     LayerContent::Media(media)
                 };
-                (media.reach, content, std::slice::from_ref(&media.record_span))
+                (media.reach, content)
             }
             CompositingNode::EffectGroup { .. } => unreachable!("a leaf index refers to a layer"),
         };
@@ -846,12 +847,23 @@ impl LayerStack {
             group: (address.group.0 != 0).then_some(address.group),
             reach,
             content,
-            record_spans,
         }
     }
 
     pub fn layers(&self) -> impl ExactSizeIterator<Item = Layer<'_>> + DoubleEndedIterator + '_ {
         (0..self.leaves.len()).map(|index| self.layer(LayerIndex(index)))
+    }
+
+    /// The unique owner of a run that was placed.
+    pub fn layer_of_run(&self, run_index: usize) -> Option<LayerIndex> {
+        self.layers()
+            .position(|layer| match layer.content {
+                LayerContent::Painted(runs) => runs
+                    .get(runs.partition_point(|range| range.end <= run_index))
+                    .is_some_and(|range| range.contains(&run_index)),
+                LayerContent::Media(media) | LayerContent::OwnSurface(media) => media.run_index.0 as usize == run_index,
+            })
+            .map(LayerIndex)
     }
 
     /// The stack as frames that raster its spaces at `factor` raster pixels per device pixel of the plan draw it, where
@@ -1219,13 +1231,13 @@ impl LayerStack {
         let why_window_server_cannot_show_content = match self.layer(layer_index).content {
             // The window server shows a caret, a scroll bar or a nested context from a surface of its own as it shows
             // a tile, and it clips tiles to rects only.
-            LayerContent::Painted | LayerContent::OwnSurface(_) if is_composited_within_a_path => {
+            LayerContent::Painted(_) | LayerContent::OwnSurface(_) if is_composited_within_a_path => {
                 Some(WhyFrameHoldsLayer::CompositedWithinAPath)
             }
             LayerContent::OwnSurface(_) if self.nested_context_reaches_farther_than_own_surface_holds(layer_index) => {
                 Some(WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds)
             }
-            LayerContent::Painted | LayerContent::OwnSurface(_) => None,
+            LayerContent::Painted(_) | LayerContent::OwnSurface(_) => None,
             // The window server places a canvas or a video within the clips of the tree by itself.
             LayerContent::Media(_) => (!(window_server.can_show_media_of_layer)(layer_index))
                 .then_some(WhyFrameHoldsLayer::WindowServerCannotShowItsContent),

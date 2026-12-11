@@ -8,7 +8,6 @@
 
 use super::*;
 use crate::display_list::layers::{CompositingNode, GroupIndex, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, PaintedLayer};
-use crate::display_list::storage::ListSpan;
 
 struct OpenGroup<'a> {
     index: GroupIndex,
@@ -25,7 +24,7 @@ fn empty_painted_layer(placement: LayerPlacement) -> CompositingNode {
 }
 
 impl GroupChildren {
-    fn paint(&mut self, slot: usize, location: LayerPlacement, reach: IntRect, span: ListSpan) {
+    fn paint(&mut self, slot: usize, location: LayerPlacement, reach: IntRect, runs: Range<usize>) {
         if slot == self.0.len() {
             self.0.push(empty_painted_layer(location));
         } else {
@@ -39,11 +38,11 @@ impl GroupChildren {
         }
         layer.reach = layer.reach.united(reach);
         if let Some(last) = layer.runs.last_mut()
-            && last.end == span.begin
+            && last.end == runs.start
         {
-            last.end = span.end;
+            last.end = runs.end;
         } else {
-            layer.runs.push(span);
+            layer.runs.push(runs);
         }
     }
 }
@@ -151,15 +150,7 @@ impl ScenePlacement<'_, '_> {
                 {
                     self.result.moving_tiles[location.raster_space_index.0] = true;
                 }
-                siblings.paint(
-                    slot,
-                    location,
-                    reach,
-                    ListSpan {
-                        begin: self.placing.list.span_of_run(runs.start).begin,
-                        end: self.placing.list.span_of_run(runs.end - 1).end,
-                    },
-                );
+                siblings.paint(slot, location, reach, runs);
             }
         }
 

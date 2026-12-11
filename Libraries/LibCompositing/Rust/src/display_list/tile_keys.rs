@@ -14,15 +14,15 @@
 
 use super::builder::{HEADER_SIZE, read_command};
 use super::commands::{
-    ClipNodeIndex, ContextRef, DisplayListCommandRun, DisplayListCommandType, DrawCompositedContext, EffectNodeIndex,
-    PaintCaret, PaintScrollBar, SpatialNodeIndex,
+    ClipNodeIndex, ContextRef, DisplayListCommandType, DrawCompositedContext, EffectNodeIndex, PaintCaret,
+    PaintScrollBar, SpatialNodeIndex,
 };
 use super::effect_geometry::{
     FiltersOfEffects, LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS, backdrop_filter_read_reach,
     filter_read_reach_in_device_pixels, nearest_effects_at_or_above_where, spreading_filter_of,
 };
 use super::layers::planning::PlacedMedia;
-use super::layers::{LayerIndex, LayerStack};
+use super::layers::{LayerContent, LayerIndex, LayerStack};
 use super::nested_records::for_each_command_including_nested;
 use super::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, DepthSorting, FiltersAndClipsOfList, RasterSpaceGeometry,
@@ -44,6 +44,7 @@ use libgfx_rust::{Color, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, Int
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, Hasher};
+use std::ops::Range;
 use std::sync::Arc;
 
 mod chunk_placement;
@@ -922,49 +923,6 @@ impl LayerTileKeys {
 /// nearest to the middle of the shown rect, and shows nothing in the others.
 pub const MAXIMUM_CELLS_ONE_LAYER_KEYS_IN_A_FRAME: usize = 4096;
 
-/// Per chunk that `record_spans` hold records of, in the order of the chunks, the offset ranges they hold there, joined
-/// where they touch.
-fn held_offset_ranges_by_chunk(
-    display_list: &DisplayListStorage,
-    record_spans: &[ListSpan],
-) -> Vec<(ChunkIndexInList, Vec<(u32, u32)>)> {
-    let mut held_offset_ranges_by_chunk: Vec<(ChunkIndexInList, Vec<(u32, u32)>)> = Vec::new();
-    for span in record_spans {
-        for (chunk_index, begin, end) in display_list.parts_of_span(*span) {
-            match held_offset_ranges_by_chunk.last_mut() {
-                Some((last_chunk_index, held_offset_ranges)) if *last_chunk_index == chunk_index => {
-                    match held_offset_ranges.last_mut() {
-                        Some(last) if last.1 == begin => last.1 = end,
-                        _ => held_offset_ranges.push((begin, end)),
-                    }
-                }
-                _ => held_offset_ranges_by_chunk.push((chunk_index, vec![(begin, end)])),
-            }
-        }
-    }
-    held_offset_ranges_by_chunk
-}
-
-/// The runs of a chunk that `held_offset_ranges`, which are in order and of whole runs, hold.
-fn runs_within_held_offset_ranges(
-    runs: &[DisplayListCommandRun],
-    held_offset_ranges: &[(u32, u32)],
-) -> Vec<RunIndexInChunk> {
-    let mut held_runs = Vec::new();
-    for &(begin, end) in held_offset_ranges {
-        let first_run_index = runs.partition_point(|run| run.offset < begin);
-        let end_run_index = runs.partition_point(|run| run.offset < end);
-        debug_assert!(
-            first_run_index < end_run_index
-                && runs[first_run_index].offset == begin
-                && runs[end_run_index - 1].offset + runs[end_run_index - 1].size == end,
-            "the checks of a plan take only layers whose spans are of whole runs"
-        );
-        held_runs.extend((first_run_index..end_run_index).map(|run_index| RunIndexInChunk(run_index as u32)));
-    }
-    held_runs
-}
-
 /// The cells of `shown_rect` that a layer keys in a frame: those where it can hold something and holds no tiles yet.
 /// The layer can hold the base layer and items replayed into every tile at every cell, and the records of a held chunk
 /// where the chunk reaches. Where those are more than `MAXIMUM_CELLS_ONE_LAYER_KEYS_IN_A_FRAME` cells, the layer keys
@@ -1734,9 +1692,10 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                     .is_empty(),
             };
         }
-        let layer = &stack.layer(layer_index);
-        let held_offset_ranges_by_chunk = held_offset_ranges_by_chunk(display_list, layer.record_spans);
-        let held_chunks = self.held_chunks_with_their_placements(held_offset_ranges_by_chunk);
+        let LayerContent::Painted(runs) = stack.layer(layer_index).content else {
+            unreachable!("only painted layers are bound to tiles");
+        };
+        let held_chunks = self.held_chunks_with_their_placements(runs);
         let backdrop_reads = self.backdrop_reads_of_held_runs(stack, layer_index, &held_chunks);
         let runs_replayed_whole = self.runs_replayed_whole(&held_chunks, &backdrop_reads);
         let held_runs_read_frame_state_hashed_for_the_list = held_chunks.iter().any(|held_chunk| {
@@ -1757,15 +1716,18 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         bound_layer
     }
 
-    fn held_chunks_with_their_placements(
-        &self,
-        held_offset_ranges_by_chunk: Vec<(ChunkIndexInList, Vec<(u32, u32)>)>,
-    ) -> Vec<ChunkHeldByLayer> {
-        let display_list = self.list.display_list;
-        let mut held_chunks: Vec<ChunkHeldByLayer> = Vec::with_capacity(held_offset_ranges_by_chunk.len());
-        for (chunk_index, held_offset_ranges) in held_offset_ranges_by_chunk {
-            let held_run_indices =
-                runs_within_held_offset_ranges(display_list.chunk(chunk_index).runs(), &held_offset_ranges);
+    fn held_chunks_with_their_placements(&self, ranges: &[Range<usize>]) -> Vec<ChunkHeldByLayer> {
+        let mut parts = ranges
+            .iter()
+            .flat_map(|runs| self.list.display_list.parts_of_run_range(runs.clone()))
+            .peekable();
+        let mut held_chunks = Vec::new();
+        while let Some((chunk_index, runs)) = parts.next() {
+            let mut held_run_indices: Vec<_> = runs.map(RunIndexInChunk).collect();
+            // The layer can skip runs inside this chunk, for example around a canvas.
+            while let Some((_, runs)) = parts.next_if(|(chunk, _)| *chunk == chunk_index) {
+                held_run_indices.extend(runs.map(RunIndexInChunk));
+            }
             let placement = self.placement_of_runs_of_chunk(chunk_index, &held_run_indices);
             held_chunks.push(ChunkHeldByLayer {
                 chunk_index,
@@ -1774,12 +1736,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 reach_of_held_records: Reach::Nothing,
             });
         }
-        debug_assert!(
-            held_chunks
-                .windows(2)
-                .all(|pair| pair[0].chunk_index < pair[1].chunk_index),
-            "the checks of a plan take only layers whose spans are in paint order"
-        );
         held_chunks
     }
 
@@ -2117,7 +2073,7 @@ mod tests {
             let display_list = list.storage();
             let stack = stack_of(&display_list, &tree.with_visual_animation_samples(0));
             assert!(stack.groups().any(|composited| composited.effect == masked.effect));
-            let layer = layer_holding(&stack, foreground_position);
+            let layer = stack.layer_of_run(display_list.run_count() - 1).unwrap();
             let list_keying = TileKeyingOfList::new(&display_list, &tree, &stack, NO_FRAME_STATE);
             let geometry = geometry_of_space(&tree, &stack, RasterSpaceIndex::VIEWPORT);
             let raster_space = TileKeyingOfRasterSpace::new(&list_keying, &geometry);
@@ -2156,18 +2112,9 @@ mod tests {
     fn one_layer_replaying_whole_list_within(viewport: IntRect, display_list: &DisplayListStorage) -> LayerStack {
         LayerStack::one_layer_replaying_whole_list(
             viewport,
-            display_list.whole_span(),
+            display_list.run_count(),
             None,
             LayeringObstacles::default(),
-        )
-    }
-
-    fn layer_holding(stack: &LayerStack, position: ListPosition) -> LayerIndex {
-        LayerIndex(
-            stack
-                .layers()
-                .position(|layer| layer.record_spans.iter().any(|span| span.contains(position)))
-                .expect("a layer holds the record"),
         )
     }
 
@@ -2449,8 +2396,7 @@ mod tests {
     ) -> Vec<(usize, Vec<(TileCoord, LayerIndex, ContentHash)>)> {
         let display_list = DisplayListStorage::of_builder(&list.builder);
         let stack = stack_of(&display_list, tree);
-        let position = display_list.span_of_run(run_index).begin;
-        let layer_index = layer_holding(&stack, position);
+        let layer_index = stack.layer_of_run(run_index).unwrap();
         let raster_space_index = stack.space_of_layer(layer_index);
         let geometry = geometry_of_space(tree, &stack, raster_space_index);
         let mut tile_keys_bound_in_first_frame = None;
@@ -2500,8 +2446,7 @@ mod tests {
                 .any(|layer| layer.identity == LayerIdentity::Media { content, ordinal: 0 })
         };
         assert!(has_layer_of(LiveContent::Caret) && !has_layer_of(LiveContent::Canvas(CanvasId(1))));
-        let canvas_position = display_list.span_of_run(1).begin;
-        let layer_index = layer_holding(&stack, canvas_position);
+        let layer_index = stack.layer_of_run(1).unwrap();
         let raster_space_index = stack.space_of_layer(layer_index);
         let geometry = geometry_of_space(&tree, &stack, raster_space_index);
         let live_content = CanvasesAtGeneration(0);
@@ -2773,8 +2718,7 @@ mod tests {
                 .groups()
                 .all(|composited| composited.effect != effect_without_layer)
         );
-        let position_of_box_without_layer = ListPosition::new(ChunkIndexInList(faded.len() as u32), 0);
-        let layer_of_box_without_layer = layer_holding(&stack, position_of_box_without_layer);
+        let layer_of_box_without_layer = stack.layer_of_run(faded.len()).unwrap();
         ListWithBoxWhoseAnimatedOpacityHasNoLayer {
             display_list,
             stack,
@@ -2915,7 +2859,7 @@ mod tests {
             .storage();
         let stack = LayerStack::one_layer_replaying_whole_list(
             VIEWPORT,
-            display_list.whole_span(),
+            display_list.run_count(),
             Some(WhyListIsOneLayer::PlanShowsTooManyTiles),
             LayeringObstacles::of(&tree),
         );
@@ -3007,37 +2951,6 @@ mod tests {
         let (tree, root) = tree_with_root_isolation_effect(1.0);
         let display_list = DisplayListStorage::of_chunks(vec![chunk_of(fill(VIEWPORT, GREEN), root)]).unwrap();
         (tree, display_list)
-    }
-
-    // A run that the held ranges skip, and a held range over several runs.
-    #[test]
-    fn held_runs_are_found_by_binary_search_of_the_held_ranges() {
-        let run = |offset: u32, size: u32| DisplayListCommandRun {
-            offset,
-            size,
-            ..DisplayListCommandRun::default()
-        };
-        let runs = [
-            run(0, 16),
-            run(16, 32),
-            run(48, 16),
-            run(64, 16),
-            run(80, 16),
-            run(96, 16),
-        ];
-        let held_offset_ranges = [(16, 48), (64, 112)];
-        let overlap =
-            |run: &DisplayListCommandRun, &(begin, end): &(u32, u32)| begin < run.offset + run.size && run.offset < end;
-        let held_runs_one_by_one: Vec<RunIndexInChunk> = runs
-            .iter()
-            .enumerate()
-            .filter(|(_, run)| held_offset_ranges.iter().any(|range| overlap(run, range)))
-            .map(|(run_index, _)| RunIndexInChunk(run_index as u32))
-            .collect();
-        assert_eq!(
-            runs_within_held_offset_ranges(&runs, &held_offset_ranges),
-            held_runs_one_by_one
-        );
     }
 
     // A tree from another process can chain clips and effects as deep as it holds nodes.
@@ -3229,8 +3142,7 @@ mod tests {
         .unwrap();
         let tree = tree.with_visual_animation_samples(0);
         let stack = stack_of(&display_list, &tree);
-        let position_of_box = ListPosition::new(ChunkIndexInList(1), 0);
-        let layer_of_box = layer_holding(&stack, position_of_box);
+        let layer_of_box = stack.layer_of_run(1).unwrap();
         assert_ne!(layer_of_box, stack.base_layer);
         let scrolled_by_200 = VIEWPORT.translated(0, 200);
         assert_eq!(CellRange::touched_by(scrolled_by_200), CellRange::touched_by(VIEWPORT));
@@ -3340,14 +3252,10 @@ mod tests {
             ])
             .unwrap();
             let mut masked_box_alone = one_layer_replaying_whole_list_within(VIEWPORT, &display_list);
-            let chunk_of_masked_box = ChunkIndexInList(1);
             let CompositingNode::Painted(base) = &mut masked_box_alone.tree[0].0[0] else {
                 unreachable!()
             };
-            base.runs = vec![ListSpan {
-                begin: ListPosition::new(chunk_of_masked_box, 0),
-                end: display_list.whole_span().end,
-            }];
+            base.runs[0].start = display_list.first_run_of_chunk(ChunkIndexInList(1));
             let (tile_keys, _) = tile_keys_after_frames_showing(
                 (&display_list, &tree, &masked_box_alone),
                 RasterSpaceIndex::VIEWPORT,

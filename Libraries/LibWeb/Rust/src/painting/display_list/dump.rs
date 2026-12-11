@@ -20,7 +20,7 @@ use super::nested_records::{
 };
 use super::record_fields::visit_command_fields;
 use super::recorder::{RecordNotes, RecordOrigin};
-use super::storage::{ChunkIndexInList, DisplayListStorage, ListPosition};
+use super::storage::{ChunkIndexInList, DisplayListStorage};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::dump::{push_affine_transform, push_float_rect};
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn painting_dump(
     let layer_records = LayerRecords::of(
         &display_list,
         planned_layers.stack.layers().len(),
-        |header, position| layer_labelling_top_level_record(&planned_layers, header, position),
+        |header, run| layer_labelling_top_level_record(&planned_layers, header, run),
         options.record_ids,
         &gain_map_sizes,
     );
@@ -730,7 +730,7 @@ fn dump_layers(
         .map(|(layer, mut line)| {
             if let Some(layer) = layer
                 && layer_records.layers_with_gain_maps.contains(&layer)
-                && matches!(planned_layers.stack.layer(layer).content, LayerContent::Painted)
+                && matches!(planned_layers.stack.layer(layer).content, LayerContent::Painted(_))
             {
                 write!(
                     line,
@@ -774,16 +774,34 @@ impl VisualContextNodeNamer for DumpNodeNamer<'_> {
     }
 }
 
+fn for_each_top_level_record_in_chunk(
+    display_list: &DisplayListStorage,
+    chunk_index: usize,
+    mut visit: impl FnMut(usize, ContextRef, &DisplayListCommandHeader, &[u8]),
+) {
+    let chunk_index = ChunkIndexInList(chunk_index as u32);
+    let chunk = display_list.chunk(chunk_index);
+    let first_run = display_list.first_run_of_chunk(chunk_index);
+    for (index, run) in chunk.runs().iter().enumerate() {
+        let bytes = &chunk.records()[run.offset as usize..(run.offset + run.size) as usize];
+        for_each_command(bytes, |header, offset, payload| {
+            let record = &bytes[offset..offset + HEADER_SIZE + payload.len()];
+            visit(first_run + index, run.context, header, record);
+        });
+    }
+}
+
 fn layer_labelling_top_level_record(
     planned_layers: &PlannedLayers,
     header: &DisplayListCommandHeader,
-    position: ListPosition,
+    run_index: usize,
 ) -> LayerIndex {
     if header.command_type.is_compositor_metadata() {
         return planned_layers.stack.base_layer;
     }
     planned_layers
-        .layer_of_record(position)
+        .stack
+        .layer_of_run(run_index)
         .unwrap_or(planned_layers.stack.base_layer)
 }
 
@@ -800,7 +818,7 @@ impl LayerRecords {
     fn of(
         display_list: &DisplayListStorage,
         layer_count: usize,
-        layer_of_record: impl Fn(&DisplayListCommandHeader, ListPosition) -> LayerIndex,
+        layer_of_record: impl Fn(&DisplayListCommandHeader, usize) -> LayerIndex,
         print_record_ids: bool,
         gain_map_sizes: &HashMap<u64, IntSize>,
     ) -> Self {
@@ -810,11 +828,10 @@ impl LayerRecords {
         } else if gain_map_sizes.is_empty() {
             return records;
         }
-        for (index, chunk) in display_list.chunks().iter().enumerate() {
-            for_each_command(chunk.records(), |header, offset, payload| {
+        for index in 0..display_list.chunks().len() {
+            for_each_top_level_record_in_chunk(display_list, index, |run, _, header, bytes| {
                 let first_id = records.record_count + 1;
                 let mut draws_gain_map = false;
-                let bytes = &chunk.records()[offset..offset + HEADER_SIZE + payload.len()];
                 for_each_command_including_nested(bytes, &mut |command_type, _, payload| {
                     records.record_count += 1;
                     draws_gain_map |= gain_map_size_of_command(gain_map_sizes, command_type, payload).is_some();
@@ -822,8 +839,7 @@ impl LayerRecords {
                 if !print_record_ids && !draws_gain_map {
                     return;
                 }
-                let position = ListPosition::new(ChunkIndexInList(index as u32), offset as u32);
-                let layer = layer_of_record(header, position);
+                let layer = layer_of_record(header, run);
                 if draws_gain_map {
                     records.layers_with_gain_maps.insert(layer);
                 }
@@ -1063,41 +1079,33 @@ impl RecordDump<'_> {
         self.current_chunk = Some(chunk.name.clone());
     }
 
-    // A top-level command can be drawn into several layers, one per tile, where a canvas, video or another space sits
-    // between it and what is painted before it. Its nested records draw into the same layers.
     fn dump_top_level_commands_with_their_layers(
         &mut self,
         display_list: &DisplayListStorage,
         planned_layers: &PlannedLayers,
     ) {
-        for (chunk_index, chunk) in display_list.chunks().iter().enumerate() {
-            self.mark_chunk_start(chunk_index);
-            for run in chunk.runs() {
-                let run_bytes = &chunk.records()[run.offset as usize..(run.offset + run.size) as usize];
-                for_each_command(run_bytes, |header, offset_in_run, payload| {
-                    let position =
-                        ListPosition::new(ChunkIndexInList(chunk_index as u32), run.offset + offset_in_run as u32);
-                    let layer = layer_labelling_top_level_record(planned_layers, header, position);
-                    self.layer_label_of_current_top_level_record = format!("L{}", layer.0);
-                    let record_bytes = &run_bytes[offset_in_run..offset_in_run + HEADER_SIZE + payload.len()];
-                    if self.jsonl {
-                        self.dump_command_bytes(record_bytes, run.context, RecordPlace::TOP_LEVEL);
-                        return;
+        for index in 0..display_list.chunks().len() {
+            self.mark_chunk_start(index);
+            for_each_top_level_record_in_chunk(display_list, index, |run, context, header, record_bytes| {
+                let layer = layer_labelling_top_level_record(planned_layers, header, run);
+                self.layer_label_of_current_top_level_record = format!("L{}", layer.0);
+                if self.jsonl {
+                    self.dump_command_bytes(record_bytes, context, RecordPlace::TOP_LEVEL);
+                    return;
+                }
+                let layer_label = format!("{} ", self.layer_label_of_current_top_level_record);
+                let record_dump_start = self.output.len();
+                self.dump_command_bytes(record_bytes, context, RecordPlace::TOP_LEVEL);
+                let record_dump = self.output.split_off(record_dump_start);
+                for (line_index, line) in record_dump.split_inclusive('\n').enumerate() {
+                    if line_index == 0 {
+                        self.output.push_str(&layer_label);
+                    } else {
+                        self.output.extend(std::iter::repeat_n(' ', layer_label.len()));
                     }
-                    let layer_label = format!("{} ", self.layer_label_of_current_top_level_record);
-                    let record_dump_start = self.output.len();
-                    self.dump_command_bytes(record_bytes, run.context, RecordPlace::TOP_LEVEL);
-                    let record_dump = self.output.split_off(record_dump_start);
-                    for (line_index, line) in record_dump.split_inclusive('\n').enumerate() {
-                        if line_index == 0 {
-                            self.output.push_str(&layer_label);
-                        } else {
-                            self.output.extend(std::iter::repeat_n(' ', layer_label.len()));
-                        }
-                        self.output.push_str(line);
-                    }
-                });
-            }
+                    self.output.push_str(line);
+                }
+            });
         }
     }
 

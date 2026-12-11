@@ -12,7 +12,6 @@ use crate::display_list::layers::{
     WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::ListPosition;
 use libgfx_rust::{CornerRadii, IntRect};
 
 // The most note lines a plan holds, and the most bytes a line holds. A plan holds only the first lines, each cut to that
@@ -221,19 +220,6 @@ impl PlannedLayers {
                 .map(|line| (None, line)),
         );
         lines
-    }
-
-    /// The unique owner of a record that was placed.
-    pub fn layer_of_record(&self, position: ListPosition) -> Option<LayerIndex> {
-        self.stack
-            .layers()
-            .position(|layer| {
-                let spans = layer.record_spans;
-                spans
-                    .get(spans.partition_point(|span| span.end <= position))
-                    .is_some_and(|span| span.contains(position))
-            })
-            .map(LayerIndex)
     }
 }
 
