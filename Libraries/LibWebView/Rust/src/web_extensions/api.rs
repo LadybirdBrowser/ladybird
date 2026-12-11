@@ -9,6 +9,7 @@
 
 use serde_json::{Value, json};
 
+use super::alarms::{self, ExtensionAlarms};
 use super::registry::Extension;
 use super::storage::{self, AreaName, ExtensionStorage, Outcome};
 use super::web_request::{self, DocumentKey, WebRequestListeners};
@@ -27,6 +28,9 @@ const MAX_TABS_URL_ARGUMENTS_LENGTH: usize = 8 * 1024 * 1024;
 
 /// The longest JSON of the arguments of tabs.remove(), which takes many tab IDs.
 const MAX_TABS_REMOVE_ARGUMENTS_LENGTH: usize = 64 * 1024;
+
+/// The longest JSON of the arguments of the functions of the alarms API that take the name of an alarm.
+const MAX_ALARMS_ARGUMENTS_LENGTH: usize = 16 * 1024;
 
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
@@ -67,6 +71,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
         "webRequest": web_request,
+        "alarms": has_permission(extension, "alarms"),
     })
     .to_string()
 }
@@ -96,6 +101,7 @@ pub struct Context<'a> {
     pub document: DocumentKey,
     pub storage: Option<&'a mut ExtensionStorage>,
     pub web_requests: Option<&'a mut WebRequestListeners>,
+    pub alarms: Option<&'a mut ExtensionAlarms>,
 }
 
 /// Runs the function of the namespace that a page of the extension called, with the arguments, a JSON array.
@@ -106,6 +112,15 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
     };
     if let Some(area) = namespace.strip_prefix("storage.") {
         return storage_request(context.storage, area, function, &arguments).unwrap_or_else(Answer::Error);
+    }
+    if namespace == "alarms" {
+        let Some(extension_alarms) = context.alarms else {
+            return Answer::Error("The extension does not have the alarms permission".to_owned());
+        };
+        return match extension_alarms.handle(function, &arguments, alarms::now()) {
+            Ok(result) => Answer::Result(result.to_string()),
+            Err(error) => Answer::Error(error),
+        };
     }
     if namespace == "webRequest" {
         let Some(web_requests) = context.web_requests else {
@@ -141,6 +156,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The URLs of tabs, and the patterns of a query, may be long.
         ("tabs", "query" | "create" | "update") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),
         ("tabs", "remove") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
+        // NB: The names of alarms have up to 1024 characters.
+        ("alarms", "create" | "get" | "clear") => Some(MAX_ALARMS_ARGUMENTS_LENGTH),
+        ("alarms", "getAll" | "clearAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("tabs", "get" | "getCurrent" | "reload" | "addListener" | "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
         _ => None,
@@ -269,6 +287,7 @@ mod tests {
             document: (1, 1),
             storage,
             web_requests: None,
+            alarms: None,
         }
     }
 
@@ -336,6 +355,21 @@ mod tests {
             "sendMessage",
             "[null,1,2]"
         )));
+    }
+
+    #[test]
+    fn alarms_need_the_permission() {
+        assert_eq!(
+            handle_request(context(None), "alarms", "getAll", "[]"),
+            Answer::Error("The extension does not have the alarms permission".to_owned())
+        );
+        let mut alarms = ExtensionAlarms::default();
+        let mut context = context(None);
+        context.alarms = Some(&mut alarms);
+        assert_eq!(
+            handle_request(context, "alarms", "getAll", "[]"),
+            Answer::Result("[]".to_owned())
+        );
     }
 
     #[test]

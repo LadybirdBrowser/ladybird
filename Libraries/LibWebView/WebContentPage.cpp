@@ -1904,6 +1904,8 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     auto answer = extension->handle_api_request(document_id, namespace_name, function_name, arguments_json);
     if (namespace_name == "webRequest"sv)
         ExtensionWebRequests::listeners_may_have_changed();
+    if (namespace_name == "alarms"sv)
+        extension->schedule_alarms();
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
         async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));
@@ -2005,6 +2007,17 @@ void WebContentPage::fire_storage_changed(Extension const& extension, IsPrivate 
     ExtensionContentScripts::for_each_document(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable) {
         page.async_deliver_extension_event(navigable.active_document().id(), extension.uuid(), 0, "storage.onChanged"_string, changes_json);
     });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/alarms/onAlarm
+// NB: The alarms belong to the extension, not to a page or a session, so the event fires in all its pages.
+void WebContentPage::fire_alarm(Extension const& extension, String const& arguments_json)
+{
+    for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
+        for_each_extension_document(extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
+            page.async_deliver_extension_event(id, {}, 0, "alarms.onAlarm"_string, arguments_json);
+        });
+    }
 }
 
 void WebContentPage::for_each_extension_document(Extension const& extension, IsPrivate is_private, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback)
