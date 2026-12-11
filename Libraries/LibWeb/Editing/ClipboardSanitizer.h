@@ -9,10 +9,10 @@
 #include <AK/Utf16View.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::Editing {
 
-WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> sanitize_clipboard_html(DOM::Range&, Utf16View);
+// NB: Null if parsing the markup threw.
+GC::Ptr<DOM::DocumentFragment> sanitize_clipboard_html(DOM::Range&, Utf16View);
 
 }

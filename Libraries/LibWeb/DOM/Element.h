@@ -34,7 +34,6 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
-#include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/ScrollOptions.h>
 #include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
@@ -532,16 +531,13 @@ public:
 
     CSS::StyleScope& document_or_shadow_root_style_scope();
 
-    static WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> parse_fragment(Variant<GC::Ref<Element>, GC::Ref<DocumentFragment>> target, Utf16View markup, HTML::ParserScriptingMode = HTML::ParserScriptingMode::Inert, HTML::FragmentFastPath = HTML::FragmentFastPath::Allow, GC::Ptr<TrustedTypes::TrustedHTMLParserOptions> = nullptr);
-
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
     WebIDL::ExceptionOr<Utf16String> inner_html() const;
-    WebIDL::ExceptionOr<void> set_inner_html(Utf16View html, GC::Ptr<TrustedTypes::TrustedHTMLParserOptions> = nullptr);
+    // NB: False if the steps threw.
+    bool set_inner_html(Utf16String const& html);
 
     WebIDL::ExceptionOr<Utf16String> get_html(HTMLSerializationOptions const&) const;
-
-    WebIDL::ExceptionOr<void> insert_adjacent_html(String const& position, StringView html, GC::Ptr<TrustedTypes::TrustedHTMLParserOptions> = nullptr);
 
     enum class FullscreenRequester {
         Bindings,
@@ -560,7 +556,8 @@ public:
     bool is_picture_in_picture_element() const;
 
     WebIDL::ExceptionOr<Utf16String> outer_html() const;
-    WebIDL::ExceptionOr<void> set_outer_html(StringView html, GC::Ptr<TrustedTypes::TrustedHTMLParserOptions> = nullptr);
+    // NB: False if the steps threw.
+    bool set_outer_html(Utf16String const& html);
 
     bool is_focused() const;
     bool is_the_active_element() const;

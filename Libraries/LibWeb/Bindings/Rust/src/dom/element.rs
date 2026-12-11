@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
+use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Utf16View};
 use libweb_rust::dom::cssom_view::{ElementScroll, LayoutMetric, element_scroll};
 
 use super::document::CppDocument;
@@ -30,7 +30,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
-    DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
+    DomNode, check_validity, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi, cell_into_abi};
@@ -52,24 +52,30 @@ use crate::geometry::dom_rect_list::DOMRectList;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::environments::realm_execution_context_of_raw_settings_object;
 use crate::html::html_insertion::{
-    FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_set_html,
-    get_trusted_type_compliant_input_for_legacy_sink, target_for_html_insertion, trusted_options_for_cpp,
+    FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, filter_and_pre_insert_html,
+    filter_and_set_html, filter_and_set_html_with_fast_path, fragment_parsing_algorithm_steps,
+    get_trusted_type_compliant_input_for_legacy_sink, insert, is_in_xml_document, replace_all_with_fast_parsed_html,
+    target_for_html_insertion,
 };
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
 use crate::trusted_types::trusted_html::{TrustedHTML, TrustedHTMLOrDOMString};
-use crate::trusted_types::trusted_html_parser_options::SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions;
+use crate::trusted_types::trusted_html_parser_options::{
+    SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions, TrustedHTMLParserOptions,
+};
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_script_url::TrustedScriptURL;
 use crate::trusted_types::trusted_type_policy::{
     DocumentType, SCRIPT_SINK_GROUP, TrustedType, TrustedTypeOrString, get_trusted_type_compliant_input,
     get_trusted_types_compliant_attribute_value,
 };
+use crate::trusted_types::trusted_type_policy_factory::HTML_NAMESPACE;
 use libweb_rust::dom::attributes;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, ElementNamePart, HookException, SetAnAttributeResult, SetAttributeNsError, TreeLink,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::qualified_name;
 
 /// https://dom.spec.whatwg.org/#concept-element
@@ -735,26 +741,7 @@ enum PointerCapture {
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
     fn web_dom_element_inner_html(exception: *mut HookException, element: *mut c_void, result: *mut usize) -> bool;
-    fn web_dom_element_set_inner_html(
-        exception: *mut HookException,
-        element: *mut c_void,
-        html: usize,
-        trusted_options: *mut c_void,
-    ) -> bool;
     fn web_dom_element_outer_html(exception: *mut HookException, element: *mut c_void, result: *mut usize) -> bool;
-    fn web_dom_element_set_outer_html(
-        exception: *mut HookException,
-        element: *mut c_void,
-        html: usize,
-        trusted_options: *mut c_void,
-    ) -> bool;
-    fn web_dom_element_insert_adjacent_html(
-        exception: *mut HookException,
-        element: *mut c_void,
-        position: usize,
-        html: usize,
-        trusted_options: *mut c_void,
-    ) -> bool;
     fn web_dom_element_matches(
         exception: *mut HookException,
         element: *mut c_void,
@@ -1404,24 +1391,34 @@ pub(crate) fn set_inner_html(
     let (compliant_string, trusted_options) =
         get_trusted_type_compliant_input_for_legacy_sink(cx.vm(), this, value, "Element innerHTML", false)?;
 
+    set_inner_html_to_compliant_input(this, &compliant_string, trusted_options)
+}
+
+/// The innerHTML setter steps of Element that follow the get trusted type compliant input algorithm.
+fn set_inner_html_to_compliant_input(
+    this: &DomNode,
+    compliant_string: &Utf16String,
+    trusted_options: Option<Ref<TrustedHTMLParserOptions>>,
+) -> WebIdlResult<()> {
     // 2. Let target be the target for HTML insertion given this.
-    // 3. Filter and set HTML given target, compliantString, compliantOptions, and Legacy.
-    // NB: C++ runs these steps, which other C++ code also uses, see Element::set_inner_html().
-    let mut exception = HookException::new();
-    // SAFETY: The node is a live element, the options are live, the slot holds no exception, and the bindings run on
-    //         the main thread.
-    let completed_normally = unsafe {
-        web_dom_element_set_inner_html(
-            &raw mut exception,
-            this.as_ptr(),
-            compliant_string.raw_identity(),
-            trusted_options_for_cpp(trusted_options.as_ref()),
-        )
+    let target = target_for_html_insertion(this);
+
+    // NB: Where target is this and no Trusted Types default policy gave options, LibWeb first tries to insert the nodes
+    //     that the fast fragment parser parses, and the fragment parser then skips its own fast path.
+    let fast_path = match trusted_options {
+        Some(_) => FragmentFastPath::Allow,
+        None if target == *this && replace_all_with_fast_parsed_html(this, compliant_string) => return Ok(()),
+        None => FragmentFastPath::Skip,
     };
-    if !completed_normally {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(())
+
+    // 3. Filter and set HTML given target, compliantString, compliantOptions, and Legacy.
+    filter_and_set_html_with_fast_path(
+        &target,
+        compliant_string,
+        InsertionOptions::legacy(trusted_options, false),
+        FragmentParserMode::Legacy,
+        fast_path,
+    )
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
@@ -1452,22 +1449,70 @@ pub(crate) fn set_outer_html(
     let (compliant_string, trusted_options) =
         get_trusted_type_compliant_input_for_legacy_sink(cx.vm(), this, value, "Element outerHTML", false)?;
 
-    // NB: C++ runs the remaining steps, which other C++ code also uses, see Element::set_outer_html().
-    let mut exception = HookException::new();
-    // SAFETY: The node is a live element, the options are live, the slot holds no exception, and the bindings run on
-    //         the main thread.
-    let completed_normally = unsafe {
-        web_dom_element_set_outer_html(
-            &raw mut exception,
-            this.as_ptr(),
-            compliant_string.raw_identity(),
-            trusted_options_for_cpp(trusted_options.as_ref()),
-        )
+    set_outer_html_to_compliant_input(this, &compliant_string, trusted_options)
+}
+
+fn parent_of(node: &DomNode) -> Option<DomNode> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    unsafe { dom_bindings::tree_link(node.cell(), TreeLink::Parent) }.map(node_of)
+}
+
+fn node_is_a(node: &DomNode, class: NodeClassId) -> bool {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    unsafe { dom_bindings::node_is_a(node.cell(), class) }
+}
+
+/// The outerHTML setter steps that follow the get trusted type compliant input algorithm.
+fn set_outer_html_to_compliant_input(
+    this: &DomNode,
+    compliant_string: &Utf16String,
+    trusted_options: Option<Ref<TrustedHTMLParserOptions>>,
+) -> WebIdlResult<()> {
+    // 2. Let parent be this's parent.
+    // 3. If parent is null, return. There would be no way to obtain a reference to the nodes created even if the
+    //    remaining steps were run.
+    let Some(mut parent) = parent_of(this) else {
+        return Ok(());
     };
-    if !completed_normally {
-        return Err(hook_exception(cx.vm(), &mut exception));
+
+    // 4. If parent is a Document, throw a "NoModificationAllowedError" DOMException.
+    if node_is_a(&parent, NodeClassId::Document) {
+        return Err(dom_exception(
+            "NoModificationAllowedError",
+            "Cannot set outer HTML on document",
+        ));
     }
+
+    // 5. If parent is a DocumentFragment, set parent to the result of creating an element given this's node document,
+    //    "body", and the HTML namespace.
+    if node_is_a(&parent, NodeClassId::DocumentFragment) {
+        parent = create_body_element(this)?;
+    }
+
+    // 6. Let fragment be the result of invoking the fragment parsing algorithm steps given parent, compliantString,
+    //    compliantOptions, and Legacy.
+    let fragment = fragment_parsing_algorithm_steps(
+        &parent,
+        compliant_string,
+        InsertionOptions::legacy(trusted_options, false),
+        FragmentParserMode::Legacy,
+        FragmentFastPath::Allow,
+    )?;
+
+    // 7. Replace this with fragment within this's parent.
+    let parent = parent_of(this).expect("parsing a fragment does not remove this");
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    check_validity(unsafe { dom_bindings::replace_child(parent.cell(), fragment.cell(), this.cell()) })?;
     Ok(())
+}
+
+/// The positions of insertAdjacentHTML().
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdjacentPosition {
+    BeforeBegin,
+    AfterBegin,
+    BeforeEnd,
+    AfterEnd,
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-insertadjacenthtml
@@ -1483,21 +1528,136 @@ pub(crate) fn insert_adjacent_html(
     let (compliant_string, trusted_options) =
         get_trusted_type_compliant_input_for_legacy_sink(cx.vm(), this, string, "Element insertAdjacentHTML", false)?;
 
-    // NB: C++ runs the remaining steps, see Element::insert_adjacent_html().
-    let mut exception = HookException::new();
-    // SAFETY: The node is a live element, the options are live, the slot holds no exception, and the bindings run on
-    //         the main thread.
-    let completed_normally = unsafe {
-        web_dom_element_insert_adjacent_html(
-            &raw mut exception,
-            this.as_ptr(),
-            position.raw_identity(),
-            compliant_string.raw_identity(),
-            trusted_options_for_cpp(trusted_options.as_ref()),
-        )
+    // 2. Let context be null.
+    // 3. Use the first matching item from this list:
+    let position = Utf16View::of_string(&position);
+    let position = if position.equals_ignoring_ascii_case(Utf16View::Ascii(b"beforebegin")) {
+        AdjacentPosition::BeforeBegin
+    } else if position.equals_ignoring_ascii_case(Utf16View::Ascii(b"afterend")) {
+        AdjacentPosition::AfterEnd
+    } else if position.equals_ignoring_ascii_case(Utf16View::Ascii(b"afterbegin")) {
+        AdjacentPosition::AfterBegin
+    } else if position.equals_ignoring_ascii_case(Utf16View::Ascii(b"beforeend")) {
+        AdjacentPosition::BeforeEnd
+    } else {
+        // -> Otherwise
+        //    Throw a "SyntaxError" DOMException.
+        return Err(dom_exception(
+            "SyntaxError",
+            "insertAdjacentHTML: invalid position argument",
+        ));
     };
-    if !completed_normally {
-        return Err(hook_exception(cx.vm(), &mut exception));
+    let mut context = match position {
+        // -> If position is an ASCII case-insensitive match for the string "beforebegin"
+        // -> If position is an ASCII case-insensitive match for the string "afterend"
+        AdjacentPosition::BeforeBegin | AdjacentPosition::AfterEnd => {
+            // 1. Set context to this's parent.
+            let context = parent_of(this);
+
+            // 2. If context is null or a Document, throw a "NoModificationAllowedError" DOMException.
+            match context {
+                Some(context) if !node_is_a(&context, NodeClassId::Document) => context,
+                _ => {
+                    return Err(dom_exception(
+                        "NoModificationAllowedError",
+                        "insertAdjacentHTML: context is null or a Document",
+                    ));
+                }
+            }
+        }
+        // -> If position is an ASCII case-insensitive match for the string "afterbegin"
+        // -> If position is an ASCII case-insensitive match for the string "beforeend"
+        //    Set context to this.
+        AdjacentPosition::AfterBegin | AdjacentPosition::BeforeEnd => *this,
+    };
+
+    // 4. If context is not an Element or all of the following are true:
+    //    - context's node document is an HTML document;
+    //    - context's local name is "html"; and
+    //    - context's namespace is the HTML namespace,
+    //    then set context to the result of creating an element given this's node document, "body", and the HTML
+    //    namespace.
+    if !node_is_a(&context, NodeClassId::Element) || is_html_element_of_html_document(&context) {
+        context = create_body_element(this)?;
+    }
+
+    // 5. Let fragment be the result of invoking the fragment parsing algorithm steps given context, compliantString,
+    //    compliantOptions, and Legacy.
+    let fragment = fragment_parsing_algorithm_steps(
+        &context,
+        &compliant_string,
+        InsertionOptions::legacy(trusted_options, false),
+        FragmentParserMode::Legacy,
+        FragmentFastPath::Allow,
+    )?;
+
+    // 6. Use the first matching item from this list:
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    let tree_link = |link| unsafe { dom_bindings::tree_link(this.cell(), link) }.map(node_of);
+    match position {
+        // -> If position is an ASCII case-insensitive match for the string "beforebegin"
+        //    Insert fragment into this's parent before this.
+        AdjacentPosition::BeforeBegin => insert(
+            &fragment,
+            &parent_of(this).expect("parsing a fragment does not remove this"),
+            Some(this),
+        ),
+        // -> If position is an ASCII case-insensitive match for the string "afterbegin"
+        //    Insert fragment into this before its first child.
+        AdjacentPosition::AfterBegin => insert(&fragment, this, tree_link(TreeLink::FirstChild).as_ref()),
+        // -> If position is an ASCII case-insensitive match for the string "beforeend"
+        //    Append fragment to this.
+        // SAFETY: The nodes are live, and the bindings run on the main thread.
+        AdjacentPosition::BeforeEnd => {
+            check_validity(unsafe { dom_bindings::pre_insert(this.cell(), fragment.cell(), None) })?;
+        }
+        // -> If position is an ASCII case-insensitive match for the string "afterend"
+        //    Insert fragment into this's parent before this's next sibling.
+        AdjacentPosition::AfterEnd => insert(
+            &fragment,
+            &parent_of(this).expect("parsing a fragment does not remove this"),
+            tree_link(TreeLink::NextSibling).as_ref(),
+        ),
     }
     Ok(())
+}
+
+/// Whether the element's node document is an HTML document, its local name is "html", and its namespace is the HTML
+/// namespace.
+fn is_html_element_of_html_document(element: &DomNode) -> bool {
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    let (local_name, namespace) = unsafe {
+        (
+            dom_bindings::element_name_part(element.cell(), ElementNamePart::LocalName)
+                .expect("an element has a local name"),
+            dom_bindings::element_name_part(element.cell(), ElementNamePart::Namespace),
+        )
+    };
+    !is_in_xml_document(element)
+        && Utf16View::of_fly_string(&local_name) == "html"
+        && namespace.is_some_and(|namespace| Utf16View::of_fly_string(&namespace) == HTML_NAMESPACE)
+}
+
+/// Sets the innerHTML of the element for C++, which has no Trusted Types step: false if the steps threw.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_dom_element_set_inner_html(element: &NodeCell, html: usize) -> bool {
+    // SAFETY: C++ gives its reference to the string.
+    let html = unsafe { Utf16String::from_raw_owned(html) };
+    set_inner_html_to_compliant_input(&node_of(element), &html, None).is_ok()
+}
+
+/// Sets the outerHTML of the element for C++, which has no Trusted Types step: false if the steps threw.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_dom_element_set_outer_html(element: &NodeCell, html: usize) -> bool {
+    // SAFETY: C++ gives its reference to the string.
+    let html = unsafe { Utf16String::from_raw_owned(html) };
+    set_outer_html_to_compliant_input(&node_of(element), &html, None).is_ok()
 }

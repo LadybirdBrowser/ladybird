@@ -42,12 +42,4 @@ WEB_API bool sanitizer_config_allows_comments(SanitizerConfiguration const&);
 WEB_API SanitizerAction sanitizer_action_for_element_name(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_, SanitizerConfiguration const&);
 WEB_API bool sanitizer_config_allows_attribute(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_, Utf16View const& value, Utf16FlyString const& element_local_name, Optional<Utf16FlyString> const& element_namespace, SanitizerConfiguration const&);
 
-enum class SanitizerSafety : u8 {
-    Unsafe,
-    Safe,
-};
-
-// NB: The legacy HTML sinks, the only C++ that gets a sanitizer config, pass only TrustedHTMLParserOptions.
-WEB_API WebIDL::ExceptionOr<Optional<SanitizerConfiguration>> get_a_sanitizer_config_from_options(GC::Ref<TrustedTypes::TrustedHTMLParserOptions>, SanitizerSafety);
-
 }

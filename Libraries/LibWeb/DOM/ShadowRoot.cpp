@@ -31,7 +31,6 @@ extern "C" {
 
 // Called by Bindings/Rust/src/dom/shadow_root.rs.
 bool web_dom_shadow_root_inner_html(RustFFI::HookException*, ShadowRoot*, FlatPtr* result);
-bool web_dom_shadow_root_set_inner_html(RustFFI::HookException*, ShadowRoot*, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions*);
 }
 
 bool web_dom_shadow_root_inner_html(RustFFI::HookException* exception, ShadowRoot* shadow_root, FlatPtr* result)
@@ -42,11 +41,6 @@ bool web_dom_shadow_root_inner_html(RustFFI::HookException* exception, ShadowRoo
         return false;
     *result = html.release_value().into_raw();
     return true;
-}
-
-bool web_dom_shadow_root_set_inner_html(RustFFI::HookException* exception, ShadowRoot* shadow_root, FlatPtr html, TrustedTypes::TrustedHTMLParserOptions* trusted_options)
-{
-    return completed_normally(*exception, shadow_root->set_inner_html(Utf16String::from_raw(html), trusted_options));
 }
 
 GC::Ref<ShadowRoot> ShadowRoot::create(Document& document, Element& host, ShadowRootMode mode)
@@ -160,25 +154,6 @@ GC::Ptr<Element> ShadowRoot::retargeted_picture_in_picture_element() const
 WebIDL::ExceptionOr<Utf16String> ShadowRoot::inner_html() const
 {
     return TRY(serialize_fragment(HTML::RequireWellFormed::Yes));
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-innerhtml
-WebIDL::ExceptionOr<void> ShadowRoot::set_inner_html(Utf16View html, GC::Ptr<TrustedTypes::TrustedHTMLParserOptions> trusted_options)
-{
-    // 2. Let context be this's host.
-    auto context = this->host();
-    VERIFY(context);
-
-    // 3. Let fragment be the result of invoking the fragment parsing algorithm steps with context and compliantString.
-    // Keep the shadow root as the fragment parsing target so custom element
-    // creation uses this shadow tree's registry. The host is still used as
-    // the parser context by the fragment parsing algorithm.
-    auto fragment = TRY(Element::parse_fragment(Variant<GC::Ref<Element>, GC::Ref<DocumentFragment>> { *this }, html, HTML::ParserScriptingMode::Inert, HTML::FragmentFastPath::Allow, trusted_options));
-
-    // 4. Replace all with fragment within this.
-    this->replace_all(fragment);
-
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-gethtml

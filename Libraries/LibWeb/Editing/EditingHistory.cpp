@@ -134,10 +134,7 @@ DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* rang
 {
     auto& live_range = static_cast<DOM::Range&>(*range);
     ProxyMutationScope mutation_scope { *live_range.start_container() };
-    auto result = live_range.create_contextual_fragment(Utf16String::from_raw(html).to_utf8_but_should_be_ported_to_utf16());
-    if (result.is_exception())
-        return nullptr;
-    return result.release_value().ptr();
+    return live_range.create_contextual_fragment(Utf16String::from_raw(html)).ptr();
 }
 
 // NB: A page may edit for the user, such as with execCommand("insertText") from a keydown handler, or from the click
