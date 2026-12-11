@@ -1,0 +1,25 @@
+Harness status: OK
+
+Found 19 tests
+
+17 Pass
+2 Fail
+Pass	idl_test setup
+Pass	idl_test validation
+Fail	Partial interface TransitionEvent: original interface defined
+Fail	Partial dictionary TransitionEventInit: original dictionary defined
+Pass	CSSStartingStyleRule interface: existence and properties of interface object
+Pass	CSSStartingStyleRule interface object length
+Pass	CSSStartingStyleRule interface object name
+Pass	CSSStartingStyleRule interface: existence and properties of interface prototype object
+Pass	CSSStartingStyleRule interface: existence and properties of interface prototype object's "constructor" property
+Pass	CSSStartingStyleRule interface: existence and properties of interface prototype object's @@unscopables property
+Pass	CSSStartingStyleRule must be primary interface of sheet.cssRules[0]
+Pass	Stringification of sheet.cssRules[0]
+Pass	CSSTransition interface: existence and properties of interface object
+Pass	CSSTransition interface object length
+Pass	CSSTransition interface object name
+Pass	CSSTransition interface: existence and properties of interface prototype object
+Pass	CSSTransition interface: existence and properties of interface prototype object's "constructor" property
+Pass	CSSTransition interface: existence and properties of interface prototype object's @@unscopables property
+Pass	CSSTransition interface: attribute transitionProperty
