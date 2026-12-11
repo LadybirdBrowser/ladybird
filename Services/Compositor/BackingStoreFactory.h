@@ -17,7 +17,6 @@
 #include <Compositor/PresentableSurface.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/SharedImage.h>
-#include <LibGfx/SharedImageBuffer.h>
 #include <LibGfx/Size.h>
 
 namespace Compositor {
@@ -28,7 +27,6 @@ namespace Compositor {
 struct NewBackingStore {
     NonnullRefPtr<Gfx::PaintingSurface> surface;
     RefPtr<PresentableSurface> window_server_surface;
-    OwnPtr<Gfx::SharedImageBuffer> shared_image_buffer;
     Optional<Gfx::SharedImage> shared_image;
 };
 
@@ -37,9 +35,5 @@ struct NewBackingStore {
 void set_presentation_drm_format_modifiers(Vector<u64>);
 
 ErrorOr<NewBackingStore> create_backing_store(RustFFI::StoreKind, Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
-
-// Whether something other than the compositor still holds the memory of a store, such as the window server, or the
-// presentation that has yet to import it.
-bool shared_image_buffer_is_in_use(Gfx::SharedImageBuffer const&);
 
 }

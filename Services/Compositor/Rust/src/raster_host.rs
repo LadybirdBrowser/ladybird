@@ -54,7 +54,7 @@ pub enum SurfaceSampling {
 }
 
 /// Whose resources a painting draws with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PaintingResources {
     Page,
@@ -231,7 +231,6 @@ pub struct FfiRasterHost {
         *mut FfiRasterPainter,
     ),
     pub end_painting: unsafe extern "C" fn(*mut c_void),
-
     /// Makes a store of the context, writing what it made. Answers false where none could be made.
     /// Arguments: the context, the kind and size of the store, and where the store is written.
     pub create_store: unsafe extern "C" fn(*mut c_void, u64, StoreKind, IntSize, *mut FfiNewStore) -> bool,
@@ -548,6 +547,7 @@ impl RasterHost {
         inherits_lcd_text: bool,
         pixel_range: PixelRange,
     ) -> Option<Rc<PaintingSurface>> {
+        let draws_lcd_text = inherits_lcd_text && like.is_some_and(|surface| surface.target_state().draws_lcd_text);
         let like = like.map_or(std::ptr::null(), Rc::as_ptr);
         // SAFETY: The host outlives this, and hands over a new surface or null.
         unsafe {
@@ -555,7 +555,7 @@ impl RasterHost {
                 self.host(),
                 size,
                 like,
-                inherits_lcd_text,
+                draws_lcd_text,
                 pixel_range,
             ))
         }

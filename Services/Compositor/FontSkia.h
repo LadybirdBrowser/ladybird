@@ -12,6 +12,14 @@
 class SkFont;
 class SkSurfaceProps;
 
+#if defined(USE_FONTCONFIG)
+namespace Gfx {
+
+enum class FontSubpixelOrder;
+
+}
+#endif
+
 namespace Compositor {
 
 enum class FontRasterizer {
@@ -25,6 +33,11 @@ void set_font_rasterizer(FontRasterizer);
 
 // Keep the font rendering settings used by the test baselines.
 void use_test_font_rendering();
+
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+// The order of the parts of a pixel in surfaces that allow LCD text. None where they draw no LCD text.
+Gfx::FontSubpixelOrder lcd_subpixel_order();
+#endif
 
 SkSurfaceProps skia_text_surface_properties(u32 flags, bool allows_lcd_text);
 

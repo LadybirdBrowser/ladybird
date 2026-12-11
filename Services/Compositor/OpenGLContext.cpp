@@ -772,10 +772,7 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
 #ifdef ENABLE_WEBGL
 void OpenGLContext::allocate_cpu_painting_surface(ColorBuffer& color_buffer)
 {
-    color_buffer.painting_surface = Gfx::PaintingSurface::create_with_size(
-        m_size,
-        Gfx::BitmapFormat::BGRA8888,
-        Gfx::AlphaType::Premultiplied);
+    color_buffer.painting_surface = MUST(Gfx::PaintingSurface::try_create_with_size(m_size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, {}, {}, Gfx::PaintingSurface::TextAntialiasing::Grayscale, Gfx::PixelRange::Standard, Gfx::PaintingSurface::HostView::Deferred));
 
     eglMakeCurrent(m_impl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_impl->context);
 
@@ -877,7 +874,7 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
     if (m_webgl_version == WebGLVersion::WebGL2)
         glReadBuffer(original_read_buffer);
 
-    painting_surface->write_from_bitmap(*bitmap);
+    painting_surface->write_host_pixels(*bitmap);
 }
 #endif
 
@@ -1216,7 +1213,7 @@ bool OpenGLContext::copy_image_into_bound_texture([[maybe_unused]] SkImage const
         m_impl->upload_color_buffer_size = size;
     }
 
-    auto& canvas = upload_color_buffer.painting_surface->canvas();
+    auto& canvas = upload_color_buffer.painting_surface->host_canvas();
     canvas.clear(SK_ColorTRANSPARENT);
     canvas.drawImageRect(&image, SkRect::MakeIWH(source_size.width(), source_size.height()), SkRect::MakeIWH(size.width(), size.height()), Gfx::to_skia_sampling_options(Gfx::ScalingMode::Bilinear), nullptr, SkCanvas::kStrict_SrcRectConstraint);
     m_skia_backend_context->flush_and_submit(*upload_color_buffer.painting_surface);

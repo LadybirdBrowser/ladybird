@@ -6,13 +6,13 @@
 
 //! A surface the Compositor paints into, which the core and the C++ around it share by reference counting: a pointer to
 //! a `Gfx::PaintingSurface` is the `PaintingSurface` of an `Rc`. The Skia part of the surface is C++, and the surface
-//! owns it. Only the Compositor's main thread may retain, release or read a surface.
+//! owns it. Only the Compositor's main thread may retain, release or read a surface. GPU textures are optional.
 
+use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::surfaces::canvas_state::{Edges, round_to_int};
 use libgfx_rust::{FloatPoint, FloatSize, IntRect, IntSize};
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::rc::Rc;
 
 #[repr(u8)]
@@ -22,7 +22,7 @@ pub enum PixelRange {
     Extended,
 }
 
-/// What is drawn into a surface starts with: a scale and then a translation, and a clip in pixels of the surface.
+/// The initial scale and translation of a paint, with a clip in target pixels.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TargetState {
@@ -31,20 +31,21 @@ pub struct TargetState {
     pub translate_x: f32,
     pub translate_y: f32,
     pub device_clip: IntRect,
+    pub draws_lcd_text: bool,
 }
 
 impl TargetState {
-    pub fn new(size: IntSize) -> Self {
+    pub fn new(size: IntSize, draws_lcd_text: bool) -> Self {
         Self {
             scale_x: 1.0,
             scale_y: 1.0,
             translate_x: 0.0,
             translate_y: 0.0,
             device_clip: IntRect::new(0, 0, size.width, size.height),
+            draws_lcd_text,
         }
     }
 
-    /// What is drawn next is scaled and then translated, before what the state already does to it.
     pub fn transformed(mut self, scale: FloatSize, translation: FloatPoint) -> Self {
         self.translate_x += self.scale_x * translation.x;
         self.translate_y += self.scale_y * translation.y;
@@ -63,8 +64,6 @@ impl TargetState {
         )
     }
 
-    /// Cuts the clip to `rect`, which the scale and the translation of the state map into pixels of the surface. Its
-    /// edges then go to the nearest whole pixels, as those of a clip without antialiasing do.
     pub fn clipped(mut self, rect: IntRect) -> Self {
         if self.scale_x == 1.0 && self.scale_y == 1.0 && self.translate_x == 0.0 && self.translate_y == 0.0 {
             self.device_clip = self.device_clip.intersected(rect);
@@ -90,22 +89,44 @@ impl TargetState {
     }
 }
 
+#[repr(C)]
+pub struct SurfaceDesc {
+    pub size: IntSize,
+    pub pixel_range: PixelRange,
+    pub gpu_backend_context: *const c_void,
+    pub draws_lcd_text: bool,
+}
+
+struct SharedBuffer {
+    lease: CppObject,
+    is_in_use: unsafe extern "C" fn(*mut c_void) -> bool,
+}
+
+struct Backing {
+    lease: CppObject,
+    // The shared buffer outlives the GPU view of it.
+    shared_buffer: OnceCell<SharedBuffer>,
+}
+
+#[repr(u8)]
+pub enum SurfaceAccess {
+    Inspect,
+    Draw,
+    Read,
+    Write,
+}
+
 pub struct PaintingSurface {
-    size: IntSize,
-    pixel_range: PixelRange,
-    gpu_backend_context: *const c_void,
-    skia_surface: NonNull<c_void>,
-    destroy_skia_surface: unsafe extern "C" fn(*mut c_void),
+    pub(super) desc: SurfaceDesc,
+    backing: Backing,
     target_state: Cell<TargetState>,
 }
 
 impl PaintingSurface {
-    /// What a painting, a clear or a draw into the surface starts with now.
     pub fn target_state(&self) -> TargetState {
         self.target_state.get()
     }
 
-    /// Has what `run` draws into the surface start with `state`.
     pub fn with_target_state<T>(&self, state: TargetState, run: impl FnOnce() -> T) -> T {
         let previous = self.target_state.replace(state);
         let _restore = ak::ScopeGuard::new(|| self.target_state.set(previous));
@@ -113,20 +134,31 @@ impl PaintingSurface {
     }
 
     pub fn size(&self) -> IntSize {
-        self.size
+        self.desc.size
     }
 
     pub fn pixel_range(&self) -> PixelRange {
-        self.pixel_range
+        self.desc.pixel_range
     }
 
     pub fn shares_backend_with(&self, other: &PaintingSurface) -> bool {
-        self.gpu_backend_context == other.gpu_backend_context
+        self.gpu_backend_context() == other.gpu_backend_context()
     }
 
     /// Null for a surface in memory.
     pub fn gpu_backend_context(&self) -> *const c_void {
-        self.gpu_backend_context
+        self.desc.gpu_backend_context
+    }
+
+    pub fn has_shared_buffer(&self) -> bool {
+        self.backing.shared_buffer.get().is_some()
+    }
+
+    pub fn shared_buffer_is_in_use(&self) -> bool {
+        self.backing.shared_buffer.get().is_some_and(|bitmap| {
+            // SAFETY: The lease keeps the bitmap alive.
+            unsafe { (bitmap.is_in_use)(bitmap.lease.as_ptr()) }
+        })
     }
 
     pub fn as_ffi(self: &Rc<Self>) -> *const PaintingSurface {
@@ -161,37 +193,46 @@ impl PaintingSurface {
     }
 }
 
-impl Drop for PaintingSurface {
-    fn drop(&mut self) {
-        // SAFETY: The surface owns its Skia part, which nothing uses once the last reference is gone.
-        unsafe { (self.destroy_skia_surface)(self.skia_surface.as_ptr()) };
-    }
-}
-
-/// A new surface whose one reference the caller owns and gives up with `compositor_painting_surface_release()`. It
-/// takes over the Skia part, which it destroys with `destroy_skia_surface` once the last reference is gone. A GPU
-/// surface names the backend context it renders with, which surfaces that can be drawn into each other share.
-///
 /// # Safety
 ///
-/// `skia_surface` must be a live Skia part that `destroy_skia_surface` destroys.
+/// `lease` owns the backing and keeps the descriptor's pixels and color bytes
+/// live until it is destroyed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn compositor_painting_surface_create(
-    size: IntSize,
-    gpu_backend_context: *const c_void,
-    pixel_range: PixelRange,
-    skia_surface: *mut c_void,
-    destroy_skia_surface: unsafe extern "C" fn(*mut c_void),
+    desc: SurfaceDesc,
+    lease: FfiCppObject,
 ) -> *const PaintingSurface {
-    let skia_surface = NonNull::new(skia_surface).expect("the C++ side passes the Skia part of the surface");
+    // SAFETY: The caller transfers the live backing lease with its destructor.
+    let lease = unsafe { CppObject::adopt(lease) }.expect("a surface has a backing");
+    let target_state = Cell::new(TargetState::new(desc.size, desc.draws_lcd_text));
     PaintingSurface::into_ffi(Rc::new(PaintingSurface {
-        size,
-        pixel_range,
-        gpu_backend_context,
-        skia_surface,
-        destroy_skia_surface,
-        target_state: Cell::new(TargetState::new(size)),
+        desc,
+        backing: Backing {
+            lease,
+            shared_buffer: OnceCell::new(),
+        },
+        target_state,
     }))
+}
+
+/// # Safety
+///
+/// The caller transfers the live buffer and its destructor. The use check reads only that buffer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn compositor_painting_surface_adopt_shared_buffer(
+    surface: &PaintingSurface,
+    buffer: FfiCppObject,
+    is_in_use: unsafe extern "C" fn(*mut c_void) -> bool,
+) {
+    // SAFETY: The caller transfers ownership with the destructor.
+    let lease = unsafe { CppObject::adopt(buffer) }.expect("a shared buffer has a lease");
+    assert!(
+        surface
+            .backing
+            .shared_buffer
+            .set(SharedBuffer { lease, is_in_use })
+            .is_ok()
+    );
 }
 
 /// # Safety
@@ -215,14 +256,19 @@ pub unsafe extern "C" fn compositor_painting_surface_release(surface: *const Pai
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_painting_surface_skia_surface(surface: &PaintingSurface) -> *mut c_void {
-    surface.skia_surface.as_ptr()
+pub extern "C" fn compositor_painting_surface_backing(surface: &PaintingSurface, access: SurfaceAccess) -> *mut c_void {
+    match access {
+        SurfaceAccess::Inspect => return surface.backing.lease.as_ptr(),
+        SurfaceAccess::Draw => {}
+        SurfaceAccess::Read => {}
+        SurfaceAccess::Write => {}
+    }
+    surface.backing.lease.as_ptr()
 }
 
-/// NB: A C++ function returns Gfx::IntSize in memory rather than in a register on Windows, so the size is written.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_painting_surface_size(surface: &PaintingSurface, size: &mut IntSize) {
-    *size = surface.size;
+pub extern "C" fn compositor_painting_surface_description(surface: &PaintingSurface) -> *const SurfaceDesc {
+    &raw const surface.desc
 }
 
 #[cfg(test)]
@@ -242,11 +288,16 @@ pub mod testing {
         // SAFETY: The Skia part is a dangling pointer that only the counting destroy function sees.
         let surface = unsafe {
             compositor_painting_surface_create(
-                size,
-                gpu_backend_context as *const c_void,
-                PixelRange::Standard,
-                NonNull::<u8>::dangling().as_ptr().cast(),
-                count_destroyed_skia_surface,
+                SurfaceDesc {
+                    size,
+                    gpu_backend_context: gpu_backend_context as *const c_void,
+                    pixel_range: PixelRange::Standard,
+                    draws_lcd_text: false,
+                },
+                FfiCppObject {
+                    object: std::ptr::dangling_mut::<u8>().cast(),
+                    destroy: Some(count_destroyed_skia_surface),
+                },
             )
         };
         // SAFETY: The surface was just made with one reference, which this takes over.
