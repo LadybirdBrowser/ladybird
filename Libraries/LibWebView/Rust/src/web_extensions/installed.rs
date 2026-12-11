@@ -231,20 +231,6 @@ impl InstalledExtensions {
         if let Err(error) = &entries {
             warnings.push(format!("No installed extension loads: {error}"));
         }
-        if let Some(directory) = directory
-            && let Ok(packages) = std::fs::read_dir(directory.join(PACKAGES_DIRECTORY_NAME))
-        {
-            for package in packages.flatten() {
-                if package
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(PENDING_PACKAGE_PREFIX)
-                {
-                    // NB: Another one is made for the next install, so a package that stays changes nothing.
-                    std::fs::remove_file(package.path()).ok();
-                }
-            }
-        }
         let installed = Self {
             directory: directory.map(Path::to_path_buf),
             entries,
@@ -252,6 +238,27 @@ impl InstalledExtensions {
             fail_list_writes: false,
         };
         (installed, warnings)
+    }
+
+    /// Deletes the packages that waited for an answer that never came, as the browser stopped before. Only the browser
+    /// that owns the profile does this, as another one may wait for an answer right then.
+    pub fn delete_pending_packages(&self) {
+        let Some(directory) = &self.directory else {
+            return;
+        };
+        let Ok(packages) = std::fs::read_dir(directory.join(PACKAGES_DIRECTORY_NAME)) else {
+            return;
+        };
+        for package in packages.flatten() {
+            if package
+                .file_name()
+                .to_string_lossy()
+                .starts_with(PENDING_PACKAGE_PREFIX)
+            {
+                // NB: Another one is made for the next install, so a package that stays changes nothing.
+                std::fs::remove_file(package.path()).ok();
+            }
+        }
     }
 
     fn list_path(directory: &Path) -> PathBuf {
@@ -629,6 +636,8 @@ pub(crate) mod tests {
         let staged = installed.stage_package(b"package").unwrap();
         assert!(staged.exists());
         let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
+        assert!(staged.exists());
+        reopened.delete_pending_packages();
         assert!(!staged.exists());
         assert!(reopened.entries().is_empty());
         assert!(!profile.path.join(LIST_FILE_NAME).exists());

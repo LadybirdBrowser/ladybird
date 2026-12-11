@@ -77,14 +77,14 @@ Vector<String> ExtensionRegistry::take_installed_warnings()
     return warnings;
 }
 
-Vector<String> ExtensionRegistry::prepare_installed_for_start(Vector<String>& warnings)
+Vector<String> ExtensionRegistry::prepare_installed_for_start(ProfileOwnership ownership, Vector<String>& warnings)
 {
     struct Lists {
         Vector<String> ids;
         Vector<String>& warnings;
     } lists { {}, warnings };
     FFI::web_extensions_registry_prepare_installed_for_start(
-        m_registry, &lists,
+        m_registry, ownership == ProfileOwnership::Owner, &lists,
         [](void* context, FFI::FfiBytes id) { append_string(&static_cast<Lists*>(context)->ids, id); },
         [](void* context, FFI::FfiBytes warning) { append_string(&static_cast<Lists*>(context)->warnings, warning); });
     return move(lists.ids);

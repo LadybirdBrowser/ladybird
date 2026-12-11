@@ -19,7 +19,9 @@ use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
 use super::manifest::RunAt;
 use super::popup;
-use super::registry::{Extension, ExtensionRegistry, InstalledChange, ResourceAccess, ResourceSource};
+use super::registry::{
+    Extension, ExtensionRegistry, InstalledChange, ProfileOwnership, ResourceAccess, ResourceSource,
+};
 use super::storage::ExtensionStorage;
 use super::tabs::{self, TabAccess};
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
@@ -208,12 +210,18 @@ pub unsafe extern "C" fn web_extensions_registry_take_installed_warnings(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_prepare_installed_for_start(
     registry: &mut ExtensionRegistry,
+    owns_profile: bool,
     ctx: *mut c_void,
     on_id: OnString,
     on_warning: OnString,
 ) {
     abort_on_panic(|| {
-        let (ids, warnings) = registry.prepare_installed_for_start();
+        let ownership = if owns_profile {
+            ProfileOwnership::Owner
+        } else {
+            ProfileOwnership::NotOwner
+        };
+        let (ids, warnings) = registry.prepare_installed_for_start(ownership);
         for warning in warnings {
             report(ctx, on_warning, &terminal_text(&warning));
         }

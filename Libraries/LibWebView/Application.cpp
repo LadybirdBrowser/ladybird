@@ -851,13 +851,15 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 #endif
 
     initialize_page_options();
-    initialize_extensions();
+    // NB: A browser that does not coordinate with the others of its profile, as a headless one, may run next to the one
+    //     that owns the profile.
+    initialize_extensions(coordinate_browser_process ? ProfileOwnership::Owner : ProfileOwnership::NotOwner);
 
     return {};
 }
 
 // NB: Extensions are loaded before any tab opens, so that they are there for the first document of every tab.
-void Application::initialize_extensions()
+void Application::initialize_extensions(ProfileOwnership ownership)
 {
     auto ui_locale = m_settings->languages().is_empty() ? "en-US"_string : m_settings->languages().first();
     auto uuids_path = LexicalPath::join(profile().paths().data, "Extensions"sv, "ExtensionUUIDs.json"sv).string();
@@ -868,7 +870,7 @@ void Application::initialize_extensions()
     for (auto const& warning : m_extension_registry->take_installed_warnings())
         warnln("\033[31;1mInstalled extensions:\033[0m {}", warning);
     Vector<String> warnings;
-    auto installed_ids = m_extension_registry->prepare_installed_for_start(warnings);
+    auto installed_ids = m_extension_registry->prepare_installed_for_start(ownership, warnings);
     for (auto const& warning : warnings)
         warnln("\033[31;1mInstalled extensions:\033[0m {}", warning);
 

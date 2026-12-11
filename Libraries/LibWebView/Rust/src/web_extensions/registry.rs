@@ -649,12 +649,22 @@ pub struct ExtensionRegistry {
     /// The installs that wait for the user's answer, by request ID.
     pending_installs: HashMap<u64, PendingInstall>,
     next_install_request: u64,
+    /// Whether this browser owns the profile, which prepare_installed_for_start() is told. Until then, it does not.
+    ownership: ProfileOwnership,
 }
 
 #[derive(Debug)]
 struct PendingInstall {
     staged_package: PathBuf,
     prompt: InstallPrompt,
+}
+
+/// Whether a browser owns its profile, as the one browser of the profile that runs with a UI does, rather than running
+/// next to that one, as a headless browser may.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProfileOwnership {
+    Owner,
+    NotOwner,
 }
 
 /// What happened to an extension that the user installed, enabled or removed.
@@ -710,6 +720,7 @@ impl ExtensionRegistry {
             installed_warnings,
             pending_installs: HashMap::new(),
             next_install_request: 1,
+            ownership: ProfileOwnership::NotOwner,
         }
     }
 
@@ -769,21 +780,17 @@ impl ExtensionRegistry {
             .collect()
     }
 
-    /// Deletes the installed extensions that the user removed while they were loaded, and gives the IDs of the enabled
-    /// ones, which load_installed() loads. Returns the warnings about what is skipped.
-    pub fn prepare_installed_for_start(&mut self) -> (Vec<String>, Vec<String>) {
+    /// Gives the IDs of the enabled installed extensions, which load_installed() loads, and the warnings about what is
+    /// skipped. The browser that owns the profile first finishes what is left of installs and removals from before, as
+    /// for the extensions the user removed while they were loaded. Another browser of the profile, which runs next to
+    /// it, as a headless one may, leaves that alone, as the browser that owns the profile may still use it. Such a
+    /// browser installs nothing, and only marks what the user removes, for the browser that owns the profile to remove
+    /// at its next start.
+    pub fn prepare_installed_for_start(&mut self, ownership: ProfileOwnership) -> (Vec<String>, Vec<String>) {
+        self.ownership = ownership;
         let mut warnings = Vec::new();
-        let removed: Vec<(String, String)> = self
-            .installed
-            .entries()
-            .iter()
-            .filter(|extension| extension.removed)
-            .map(|extension| (extension.id.clone(), extension.uuid.clone()))
-            .collect();
-        for (id, uuid) in removed {
-            if let Err(error) = self.remove_installed_now(&id, Some(&uuid)) {
-                warnings.push(format!("Could not remove the extension {id}: {error}"));
-            }
+        if ownership == ProfileOwnership::Owner {
+            self.finish_earlier_changes(&mut warnings);
         }
         let mut ids = Vec::new();
         for extension in self.installed.entries() {
@@ -799,6 +806,22 @@ impl ExtensionRegistry {
             }
         }
         (ids, warnings)
+    }
+
+    fn finish_earlier_changes(&mut self, warnings: &mut Vec<String>) {
+        self.installed.delete_pending_packages();
+        let removed: Vec<(String, String)> = self
+            .installed
+            .entries()
+            .iter()
+            .filter(|extension| extension.removed)
+            .map(|extension| (extension.id.clone(), extension.uuid.clone()))
+            .collect();
+        for (id, uuid) in removed {
+            if let Err(error) = self.remove_installed_now(&id, Some(&uuid)) {
+                warnings.push(format!("Could not remove the extension {id}: {error}"));
+            }
+        }
     }
 
     /// Loads the installed extension with the ID from its package in the profile.
@@ -821,6 +844,14 @@ impl ExtensionRegistry {
     /// the request ID that answer_install() takes, and what to ask the user. Nothing is installed or loaded until the
     /// user accepts.
     pub fn begin_install(&mut self, source: &Path) -> Result<(u64, InstallPrompt), String> {
+        // NB: A package that waits for the user's answer is deleted when the browser that owns the profile starts, so
+        //     another browser of the profile would lose it.
+        if self.ownership != ProfileOwnership::Owner {
+            return Err(
+                "Extensions can be installed only in the browser that owns this profile, not in one that runs next to it"
+                    .to_owned(),
+            );
+        }
         if source.is_dir() {
             return Err("Only a packed extension, such as an .xpi file, can be installed".to_owned());
         }
@@ -938,12 +969,13 @@ impl ExtensionRegistry {
     }
 
     /// Removes the installed extension with the ID, with its package, its storage and its UUID. One that is loaded is
-    /// removed at the next start, before any extension loads.
+    /// removed at the next start, before any extension loads. So is any that a browser which does not own the profile
+    /// removes, as the browser that owns it may run the extension.
     pub fn remove_installed(&mut self, id: &str) -> Result<InstalledChange, String> {
         if self.installed.find(id).is_none() {
             return Err(format!("No extension with the ID {id} is installed"));
         }
-        if self.loaded_ids.contains(id) {
+        if self.loaded_ids.contains(id) || self.ownership != ProfileOwnership::Owner {
             self.installed.mark_removed(id)?;
             return Ok(InstalledChange::AtNextStart);
         }
@@ -1622,8 +1654,11 @@ mod tests {
         "browser_specific_settings": { "gecko": { "id": "installed@example.com" } },
         "permissions": ["storage"] }"#;
 
+    // NB: The registry owns the profile, as the browser does that runs with a UI, until it is prepared otherwise.
     fn profile_registry(profile: &TemporaryDirectory) -> ExtensionRegistry {
-        ExtensionRegistry::new(Some(&profile.path.join("Extensions/ExtensionUUIDs.json")), "en-US")
+        let mut registry = ExtensionRegistry::new(Some(&profile.path.join("Extensions/ExtensionUUIDs.json")), "en-US");
+        registry.ownership = ProfileOwnership::Owner;
+        registry
     }
 
     #[test]
@@ -1678,7 +1713,7 @@ mod tests {
 
         let mut restarted = profile_registry(&profile);
         assert!(restarted.take_installed_warnings().is_empty());
-        let (ids, warnings) = restarted.prepare_installed_for_start();
+        let (ids, warnings) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(warnings.is_empty());
         assert_eq!(ids, ["installed@example.com"]);
         let updated = restarted.load_installed(&ids[0]).unwrap();
@@ -1705,7 +1740,12 @@ mod tests {
             InstalledChange::AtNextStart
         );
         let mut restarted = profile_registry(&profile);
-        assert!(restarted.prepare_installed_for_start().0.is_empty());
+        assert!(
+            restarted
+                .prepare_installed_for_start(ProfileOwnership::Owner)
+                .0
+                .is_empty()
+        );
         assert!(!restarted.installed()[0].is_loaded);
         assert_eq!(
             restarted.set_installed_enabled("installed@example.com", true).unwrap(),
@@ -1720,7 +1760,7 @@ mod tests {
         );
         assert!(storage.exists());
         let mut restarted = profile_registry(&profile);
-        let (ids, warnings) = restarted.prepare_installed_for_start();
+        let (ids, warnings) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(ids.is_empty() && warnings.is_empty());
         assert!(restarted.installed().is_empty());
         assert!(!storage.exists());
@@ -1796,7 +1836,7 @@ mod tests {
 
             // Each keeps its own ID at the next start.
             let mut restarted = profile_registry(&profile);
-            let (ids, warnings) = restarted.prepare_installed_for_start();
+            let (ids, warnings) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
             assert!(warnings.is_empty());
             for (id, uuid, storage) in &installs {
                 assert!(ids.contains(id));
@@ -1828,7 +1868,7 @@ mod tests {
         );
         assert!(!registry.installed()[0].extension.removed);
         let mut restarted = profile_registry(&profile);
-        assert_eq!(restarted.prepare_installed_for_start().0, [id]);
+        assert_eq!(restarted.prepare_installed_for_start(ProfileOwnership::Owner).0, [id]);
     }
 
     #[test]
@@ -1845,7 +1885,7 @@ mod tests {
         std::fs::remove_file(registry.installed.package_path(&entry).unwrap()).unwrap();
 
         let mut restarted = profile_registry(&profile);
-        let (ids, warnings) = restarted.prepare_installed_for_start();
+        let (ids, warnings) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(ids.is_empty() && warnings.len() == 1);
         let (request, prompt) = restarted
             .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
@@ -1874,7 +1914,7 @@ mod tests {
 
         let mut restarted = profile_registry(&profile);
         restarted.loaded_ids.insert(id.clone());
-        let (ids, warnings) = restarted.prepare_installed_for_start();
+        let (ids, warnings) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(ids.is_empty() && warnings.is_empty());
         assert!(restarted.installed().is_empty());
         assert!(storage.exists());
@@ -1902,6 +1942,51 @@ mod tests {
         // The other extension's ID is bound to nothing, so it still loads from where it is developed.
         let development = extension_directory(other);
         assert_eq!(restarted.load(&development.path).unwrap().id, "other@example.com");
+    }
+
+    #[test]
+    fn only_the_browser_that_owns_the_profile_finishes_earlier_changes() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut owner = profile_registry(&profile);
+        let (request, _) = owner
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = owner.answer_install(request, true, 1).unwrap().unwrap();
+        let extension = owner.load_installed(&id).unwrap();
+        let storage = owner.storage_directory(&extension.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        assert_eq!(owner.remove_installed(&id).unwrap(), InstalledChange::AtNextStart);
+        let (_, prompt) = owner
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        assert_eq!(prompt.installed_version, None);
+
+        // A headless browser of the same profile starts while the owner still asks and still has the extension loaded.
+        let mut headless = profile_registry(&profile);
+        let (ids, warnings) = headless.prepare_installed_for_start(ProfileOwnership::NotOwner);
+        assert!(ids.is_empty() && warnings.is_empty());
+        assert!(storage.exists());
+        assert!(headless.installed()[0].extension.removed);
+        let packages = profile.path.join("Extensions").join(installed::PACKAGES_DIRECTORY_NAME);
+        assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 2);
+
+        // It installs nothing, and what it removes is only marked, as the owner may run it.
+        assert!(
+            headless
+                .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+                .is_err()
+        );
+        assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 2);
+        assert_eq!(headless.remove_installed(&id).unwrap(), InstalledChange::AtNextStart);
+        assert!(storage.exists());
+        assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 2);
+
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        assert!(!storage.exists());
+        assert!(restarted.installed().is_empty());
+        assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 0);
     }
 
     #[test]
