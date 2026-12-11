@@ -194,16 +194,16 @@ pub unsafe extern "C" fn web_extensions_extension_for_each_warning(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    unsafe extern "C" fn record_error(ctx: *mut c_void, string: FfiBytes) {
-        // SAFETY: The test passes a String for `ctx`, and lends the bytes for the call.
-        unsafe { *(ctx as *mut String) = string.to_string_lossy() };
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_directory_that_is_not_utf8_fails_to_load() {
+        use super::*;
+
+        unsafe extern "C" fn record_error(ctx: *mut c_void, string: FfiBytes) {
+            // SAFETY: The test passes a String for `ctx`, and lends the bytes for the call.
+            unsafe { *(ctx as *mut String) = string.to_string_lossy() };
+        }
+
         let mut registry = ExtensionRegistry::new(None, "en-US");
         let mut error = String::new();
         let directory = b"/nonexistent/\xff\xfe";
