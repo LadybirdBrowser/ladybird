@@ -306,6 +306,16 @@ bool Extension::has_web_request_listeners(StringView event_name) const
     return m_extension && FFI::web_extensions_extension_has_web_request_listeners(m_extension, bytes_of(event_name));
 }
 
+Vector<String> Extension::web_request_url_patterns() const
+{
+    Vector<String> patterns;
+    if (!m_extension)
+        return patterns;
+    auto on_pattern = [](void* patterns, FFI::FfiBytes pattern) { static_cast<Vector<String>*>(patterns)->append(string_of(pattern)); };
+    FFI::web_extensions_extension_web_request_url_patterns(m_extension, &patterns, on_pattern);
+    return patterns;
+}
+
 void Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
 {
     // NB: An extension that is unloaded has no listeners.

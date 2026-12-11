@@ -3492,6 +3492,11 @@ void ConnectionFromClient::set_content_blockers(Core::AnonymousBuffer patterns_b
         m_page_host->invalidate_user_style();
 }
 
+void ConnectionFromClient::set_urls_that_extensions_observe(Vector<String> patterns)
+{
+    Web::Fetch::Fetching::set_urls_that_extensions_observe(patterns);
+}
+
 void ConnectionFromClient::set_force_dark_settings(Web::PageId page_id, bool enabled, HashMap<String, bool> per_host)
 {
     if (auto page = this->page(page_id); page.has_value() && page->page().has_local_traversable())

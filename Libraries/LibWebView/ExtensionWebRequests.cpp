@@ -7,6 +7,7 @@
 #include <AK/Array.h>
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/QuickSort.h>
 #include <LibCore/Timer.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
@@ -95,8 +96,45 @@ ObservedEvents observed_events(IsPrivate is_private)
     return s_listened_events;
 }
 
+static Vector<String>& observed_urls()
+{
+    static NeverDestroyed<Vector<String>> urls;
+    return *urls;
+}
+
+ReadonlySpan<String> urls_that_extensions_observe(IsPrivate is_private)
+{
+    // FIXME: Let extensions run in private sessions once the user can allow them to.
+    if (is_private == IsPrivate::Yes)
+        return {};
+    return observed_urls();
+}
+
+static void observed_urls_may_have_changed()
+{
+    Vector<String> urls;
+    for (auto const& extension : Application::extension_registry().extensions())
+        urls.extend(extension->web_request_url_patterns());
+    quick_sort(urls);
+    Vector<String> unique_urls;
+    for (auto& url : urls) {
+        if (unique_urls.is_empty() || unique_urls.last() != url)
+            unique_urls.append(move(url));
+    }
+    if (unique_urls == observed_urls())
+        return;
+    observed_urls() = move(unique_urls);
+    WebContentClient::for_each_client([](WebContentClient& client) {
+        if (client.is_private() == IsPrivate::No)
+            client.async_set_urls_that_extensions_observe(observed_urls());
+        return IterationDecision::Continue;
+    });
+}
+
 void listeners_may_have_changed()
 {
+    observed_urls_may_have_changed();
+
     ObservedEvents listened_events;
     for (auto const& extension : Application::extension_registry().extensions()) {
         listened_events.before_request |= extension->has_web_request_listeners("onBeforeRequest"sv);

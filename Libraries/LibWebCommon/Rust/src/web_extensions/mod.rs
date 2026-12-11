@@ -10,6 +10,7 @@
 //! are matched against parsed URLs, never against strings.
 
 pub mod content_script;
+pub mod ffi;
 pub mod glob;
 pub mod match_pattern;
 mod matching_url;

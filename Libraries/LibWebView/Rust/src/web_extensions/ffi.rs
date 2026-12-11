@@ -1199,6 +1199,27 @@ pub unsafe extern "C" fn web_extensions_extension_has_web_request_listeners(
     })
 }
 
+/// Calls `on_pattern` with each match pattern of the URLs whose requests a webRequest listener of the extension may see,
+/// or of more URLs.
+///
+/// # Safety
+/// `extension` must be live, and `on_pattern` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_web_request_url_patterns(
+    extension: &FfiExtension,
+    ctx: *mut c_void,
+    on_pattern: OnString,
+) {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_ref() else {
+            return;
+        };
+        for pattern in web_requests.observed_url_patterns() {
+            report(ctx, on_pattern, &pattern);
+        }
+    });
+}
+
 /// Calls `on_recipient` for each document of the extension whose listeners the event of the request goes to, with
 /// whether those listeners block it and the JSON of the event's arguments. The documents, as pairs of the parts of
 /// their IDs, are those of the extension that are active, and the listeners of any other are forgotten.

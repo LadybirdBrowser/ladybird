@@ -81,6 +81,8 @@ void append_user_agent_client_hints_for_request(Infrastructure::Request&);
 FETCH_API Utf16String network_request_failed_error_message(Optional<StringView> error_message);
 
 FETCH_API void set_http_memory_cache_enabled(bool enabled);
+// Sets the match patterns of the URLs whose requests a webRequest listener of an extension may see.
+FETCH_API void set_urls_that_extensions_observe(ReadonlySpan<String> patterns);
 FETCH_API bool http_memory_cache_enabled();
 FETCH_API void clear_http_memory_cache_entries();
 FETCH_API size_t http_memory_cache_partition_count_for_testing();
