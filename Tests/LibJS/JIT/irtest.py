@@ -12,7 +12,6 @@ manner of LLVM's FileCheck.
 Directives, in // comments:
   OPTIONS: <LIBJS_JIT options>  added to "on,sync,dump-passes,verify-ir"
   REQUIRES: inline-allocation   skip the test in builds whose JIT code cannot allocate cells itself (AddressSanitizer)
-  REQUIRES: native-calls        skip the test where JIT code leaves calls of native functions to the runtime
   CHECK-FUNCTION: <name>        the checks below are about the last code compiled for the function of that name
   CHECK-PASS: <pass>[#N]        ...in its IR after that pass (the Nth time it ran; "graph building" is before any)
   CHECK: <pattern>              a line matches, after the line the previous check matched
@@ -28,7 +27,6 @@ Usage: irtest.py [--build Build/release] [-f FILTER] [--dump]
 
 import argparse
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -76,7 +74,7 @@ def parse_test(path: Path) -> Tuple[str, List[Section]]:
         if kind == "OPTIONS":
             options = argument
         elif kind == "REQUIRES":
-            if argument not in ("inline-allocation", "native-calls"):
+            if argument != "inline-allocation":
                 raise ValueError(f"{path}:{number}: unknown requirement {argument}")
         elif kind == "CHECK-FUNCTION":
             function = argument
@@ -103,14 +101,6 @@ def has_inline_allocation(build: Path) -> bool:
     except OSError:
         return True
     return re.search(r"^ENABLE_ADDRESS_SANITIZER:BOOL=ON$", cache, re.MULTILINE) is None
-
-
-def has_native_calls() -> bool:
-    """Whether JIT code calls native functions itself: it does where they return their completion in two registers,
-    see RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS in Libraries/LibJS/Rust/src/jit/runtime_info.rs."""
-    if sys.platform == "win32":
-        return False
-    return not (sys.platform == "darwin" and platform.machine() == "x86_64")
 
 
 def compile_pattern(pattern: str, variables: Dict[str, str]) -> Tuple[re.Pattern, List[str]]:
@@ -269,14 +259,9 @@ def main() -> int:
     failed = 0
     skipped = 0
     inline_allocation = has_inline_allocation(arguments.build)
-    native_calls = has_native_calls()
     for path in tests:
         if not inline_allocation and requires(path, "inline-allocation"):
             print(f"SKIP {path.relative_to(SOURCE_DIR)}: JIT code of this build cannot allocate cells")
-            skipped += 1
-            continue
-        if not native_calls and requires(path, "native-calls"):
-            print(f"SKIP {path.relative_to(SOURCE_DIR)}: JIT code of this build does not call native functions")
             skipped += 1
             continue
         if arguments.dump:

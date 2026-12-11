@@ -1078,6 +1078,23 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.call_label_indirect(label);
     }
 
+    fn call_with_result_pointer(&mut self, target: Gpr, argument: Gpr) {
+        // NB: The Windows calling convention has its own argument registers, and has the caller leave 32 bytes of
+        //     stack above the return address for the callee to use.
+        let (registers, home) = if cfg!(windows) {
+            ([RCX, RDX], 32)
+        } else {
+            ([RDI, RSI], 0)
+        };
+        self.allocate_stack(i64::from(home) + 16);
+        self.assembler.lea(W64, registers[0], &Address::new(RSP, home));
+        self.assembler.mov_rr(W64, registers[1], argument);
+        self.assembler.call_r(target);
+        self.assembler.mov_rm(W64, RAX, &Address::new(RSP, home));
+        self.assembler.mov_rm(W64, RDX, &Address::new(RSP, home + 8));
+        self.assembler.add_ri(W64, RSP, home + 16);
+    }
+
     fn ret(&mut self) {
         self.assembler.ret();
     }

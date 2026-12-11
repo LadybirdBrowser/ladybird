@@ -58,6 +58,7 @@ use crate::snapshot::DirectGetterFields;
 use crate::snapshot::EnvironmentTemplateSnapshot;
 use crate::snapshot::InlinedFunctionSnapshot;
 use crate::snapshot::NativeCallTarget;
+use crate::snapshot::RawNativeResult;
 use crate::snapshot::RuntimeOffsets;
 
 /// A field JIT code stores a constant into: its offset, its size in bytes, and its value (in the low `size` bytes).
@@ -1701,8 +1702,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // the value or exception in the first return register and whether it
         // is an exception in the low byte of the second.
         self.masm.move_imm64(scratch, entry.get());
-        self.masm.move64(registers[0], vm);
-        self.masm.call_register(scratch);
+        self.emit_raw_native_call(scratch);
         let [value_register, variant] = [M::RETURN_GPRS[0], M::RETURN_GPRS[1]];
         let threw = self.masm.new_label();
         self.masm.branch_test32(Condition::NonZero, variant, 0xFF, threw);
@@ -1740,6 +1740,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         self.masm.jump(check);
         Ok(())
+    }
+
+    /// Calls the raw native function at the address in the callee-saved register `target` with the VM, and leaves its
+    /// `ThrowCompletionOr<Value>` in the return registers, however the function gives it (see `RawNativeResult`).
+    pub(super) fn emit_raw_native_call(&mut self, target: Gpr) {
+        let vm = self.pinned.vm;
+        match self.runtime.raw_native_result {
+            RawNativeResult::Registers => {
+                self.masm.move64(M::ARGUMENT_GPRS[0], vm);
+                self.masm.call_register(target);
+            }
+            RawNativeResult::Memory => self.masm.call_with_result_pointer(target, vm),
+        }
     }
 
     /// Stores the header fields of a new frame at `new_frame` (allocated on

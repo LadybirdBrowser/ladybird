@@ -1,5 +1,4 @@
 // OPTIONS: inline-depth=1
-// REQUIRES: native-calls
 
 // A length read through a native getter in an inlined callee calls the getter directly, without the frames of the
 // inlined calls it is in, rather than through the generic GetLength slow path.

@@ -4675,10 +4675,33 @@ mod direct_calls {
             }
         }
 
+        /// `fake_native()` as a raw native function that gives its result through a pointer, by the C calling
+        /// convention of the host.
+        extern "C" fn fake_native_through_pointer(result: *mut JitResult, vm: *mut u64) {
+            // SAFETY: The caller passes room for the result.
+            unsafe { result.write(fake_native(vm)) };
+        }
+
         #[test]
         fn dynamic_calls_call_raw_native_functions_in_their_frame() {
+            use crate::snapshot::RawNativeResult;
+
             const RAW_NATIVE_FLAG: u16 = 1 << 7;
-            for through_call in [false, true] {
+            let cases = [false, true].into_iter().flat_map(|through_call| {
+                [
+                    (
+                        through_call,
+                        RawNativeResult::Registers,
+                        fake_native as *const () as u64,
+                    ),
+                    (
+                        through_call,
+                        RawNativeResult::Memory,
+                        fake_native_through_pointer as *const () as u64,
+                    ),
+                ]
+            });
+            for (through_call, raw_native_result, native_entry) in cases {
                 let mut callee = DynamicCallee::new(0, 0);
                 let realm = fake_heap::cell(&[0]).as_ptr() as u64;
                 let shape = fake_heap::cell(&[fake_heap::compressed(realm)]);
@@ -4688,7 +4711,7 @@ mod direct_calls {
                     u64::from(RAW_NATIVE_FLAG),
                     0x1_0001,
                 ]);
-                let table = vec![0, 0, fake_native as *const () as u64, 0];
+                let table = vec![0, 0, native_entry, 0];
                 let native_value = (u64::from(value::OBJECT_TAG) << 48) | native.as_ptr() as u64;
                 let call_function = fake_heap::object_value(call_function_cell());
                 // `a0.call(a2, a1, 10)`: with Function.prototype.call in a0,
@@ -4701,6 +4724,7 @@ mod direct_calls {
                 let (snapshot, compiled) = compile_program_with(&caller(), caller_layout(), &[], |snapshot| {
                     dynamic_runtime(&mut snapshot.runtime, &callee);
                     snapshot.runtime.raw_native_exception = 1;
+                    snapshot.runtime.raw_native_result = raw_native_result;
                     let layout = &mut snapshot.runtime.dynamic_calls;
                     layout.object_flag_is_raw_native_function = RAW_NATIVE_FLAG;
                     layout.raw_native_function_index = 16;

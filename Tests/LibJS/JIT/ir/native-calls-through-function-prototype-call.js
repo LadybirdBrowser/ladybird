@@ -1,5 +1,4 @@
 // OPTIONS: inline-depth=1
-// REQUIRES: native-calls
 
 // A call through Function.prototype.call that forwarded every call to one native function calls that function
 // directly, with the arguments call passes it, behind checks of the callee and of its `this` value.

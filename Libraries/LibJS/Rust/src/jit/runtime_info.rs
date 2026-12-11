@@ -15,8 +15,8 @@ use libjs_abi::value as nan_box;
 use libjs_jit::bytecode::OpCode;
 use libjs_jit::codegen::slow_path_symbol;
 use libjs_jit::snapshot::{
-    CellId, DynamicCallLayout, Float64FunctionAddresses, HelperCallAddresses, IntrinsicHelpers, RuntimeInfo,
-    RuntimeLayout, RuntimeOffsets, TypeofStrings,
+    CellId, DynamicCallLayout, Float64FunctionAddresses, HelperCallAddresses, IntrinsicHelpers, RawNativeResult,
+    RuntimeInfo, RuntimeLayout, RuntimeOffsets, TypeofStrings,
 };
 use libjs_runtime_macros::jit_function_address;
 
@@ -113,11 +113,7 @@ impl RuntimeFunctionAddresses {
             }),
             try_get_by_id_cache: address("asm_try_get_by_id_cache"),
             try_put_by_id_cache: address("asm_try_put_by_id_cache"),
-            raw_native_exception: if RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS {
-                address("asm_helper_handle_raw_native_exception")
-            } else {
-                0
-            },
+            raw_native_exception: address("asm_helper_handle_raw_native_exception"),
             to_boolean: address("asm_helper_to_boolean"),
         }
     }
@@ -542,11 +538,8 @@ pub fn runtime_info(
         raw_native_exception: addresses.raw_native_exception,
         push_inlined_call_frames: jit_function_address!(super::entry_exit::libjs_jit_push_inlined_call_frames),
         finish_inlined_direct_call: jit_function_address!(super::entry_exit::libjs_jit_finish_inlined_direct_call),
-        inlined_raw_native_exception: if RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS {
-            jit_function_address!(super::entry_exit::libjs_jit_inlined_raw_native_exception)
-        } else {
-            0
-        },
+        raw_native_result: RAW_NATIVE_RESULT,
+        inlined_raw_native_exception: jit_function_address!(super::entry_exit::libjs_jit_inlined_raw_native_exception),
         array_push: jit_function_address!(super::calls::libjs_jit_array_push),
         array_splice: jit_function_address!(super::intrinsics::libjs_jit_array_splice),
         store_holey_element: jit_function_address!(super::calls::libjs_jit_store_holey_element),
@@ -594,12 +587,16 @@ pub fn runtime_info(
     info
 }
 
-/// Whether raw native functions return their completion in two registers, the way JIT code calls them. Elsewhere they
-/// return it through a pointer, and JIT code leaves calls of them to the runtime.
-pub const RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS: bool = !cfg!(any(
+/// How raw native functions give their completion to JIT code that calls them: in two registers on most targets, and
+/// through a pointer where a RawNativeFunctionPointer takes one.
+const RAW_NATIVE_RESULT: RawNativeResult = if cfg!(any(
     all(target_arch = "x86_64", target_vendor = "apple"),
     target_os = "windows"
-));
+)) {
+    RawNativeResult::Memory
+} else {
+    RawNativeResult::Registers
+};
 
 fn dynamic_call_layout(vm: &Vm) -> DynamicCallLayout {
     let entry_table = vm
@@ -626,11 +623,7 @@ fn dynamic_call_layout(vm: &Vm) -> DynamicCallLayout {
             registers_and_locals_and_constants_count
         )),
         shape_realm: offset(offset_of!(Shape, realm)),
-        object_flag_is_raw_native_function: if RAW_NATIVE_FUNCTIONS_RETURN_IN_REGISTERS {
-            object_flag::IS_RAW_NATIVE_FUNCTION
-        } else {
-            0
-        },
+        object_flag_is_raw_native_function: object_flag::IS_RAW_NATIVE_FUNCTION,
         raw_native_function_index: offset(offset_of!(NativeFunction, raw_native_function_index)),
         vm_native_function_table: offset(offset_of!(VmHead, native_function_table_data)),
         native_function_table_index_mask: NATIVE_FUNCTION_TABLE_INDEX_MASK,
