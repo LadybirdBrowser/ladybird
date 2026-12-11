@@ -492,12 +492,6 @@ void hub_view_prefer_higher_quality_translation(View* view, bool prefers_higher_
     view->page_translation().prefer_higher_quality_models(prefers_higher_quality);
 }
 
-void hub_view_download_url(View* view, Arguments::ViewDownloadUrl& arguments)
-{
-    auto& [url, prompt_for_path, image_mime_type] = arguments;
-    view->download_url(url, prompt_for_path ? WebView::ViewImplementation::PromptForPath::Yes : WebView::ViewImplementation::PromptForPath::No, image_mime_type);
-}
-
 void hub_view_click_extension_menu_item(View* view, u64 item_id, u32 modifiers)
 {
     WebView::ExtensionMenus::click(*view, item_id, modifiers);

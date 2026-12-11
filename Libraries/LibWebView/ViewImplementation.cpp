@@ -6542,6 +6542,15 @@ void ViewImplementation::send_context_menu_request(ContextMenuRequest request, G
 {
     request.widget_position = to_widget_position(content_position);
     request.can_inspect_element = static_cast<bool>(on_inspect_element_request);
+
+    request.id = m_context_menu_request_id;
+    if (m_pending_context_menu.has_value()) {
+        if (m_pending_context_menu->link_navigation.has_value())
+            request.link_url = m_pending_context_menu->link_navigation->url;
+        if (m_pending_context_menu->resource_navigation.has_value())
+            request.resource_url = m_pending_context_menu->resource_navigation->url;
+    }
+
     request.extension_menus = ExtensionMenus::menus_for(*this, request, selected_text, selection_page);
     did_request_context_menu(move(request));
 }
@@ -6564,6 +6573,44 @@ void ViewImplementation::copy_context_menu_image()
 {
     if (m_image_context_menu_page && m_image_context_menu_page->is_open())
         m_image_context_menu_page->async_copy_context_menu_image();
+}
+
+void ViewImplementation::do_context_menu_navigation_action(u64 context_menu_id, ContextMenuNavigationTarget target, ContextMenuNavigationAction action)
+{
+    // NB: A later menu may have replaced the one that offered the action.
+    if (!m_pending_context_menu.has_value() || m_pending_context_menu->id != context_menu_id)
+        return;
+
+    // NB: A navigation's ID names one navigation, so a menu's navigations are used for one action.
+    auto menu = m_pending_context_menu.release_value();
+    auto navigation = target == ContextMenuNavigationTarget::Link ? move(menu.link_navigation) : move(menu.resource_navigation);
+    if (!navigation.has_value())
+        return;
+
+    switch (action) {
+    case ContextMenuNavigationAction::Open:
+        load(navigation.release_value());
+        break;
+    case ContextMenuNavigationAction::OpenInNewTab:
+        open_navigation_in_new_tab(navigation.release_value(), Web::HTML::ActivateTab::No);
+        break;
+    case ContextMenuNavigationAction::OpenInNewWindow:
+        if (is_private() == IsPrivate::No)
+            open_navigation_in_new_window(navigation.release_value(), IsPrivate::No);
+        break;
+    case ContextMenuNavigationAction::OpenInPrivateWindow:
+        // NB: A private window's navigation keeps the page as its initiator, but sends no referrer.
+        navigation->referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::NoReferrer;
+        open_navigation_in_new_window(navigation.release_value(), IsPrivate::Yes);
+        break;
+    case ContextMenuNavigationAction::Download:
+    case ContextMenuNavigationAction::SaveAs: {
+        auto prompt_for_path = action == ContextMenuNavigationAction::SaveAs ? PromptForPath::Yes : PromptForPath::No;
+        auto image_mime_type = target == ContextMenuNavigationTarget::Resource ? menu.image_mime_type : Optional<String> {};
+        download_url(navigation->url, prompt_for_path, image_mime_type);
+        break;
+    }
+    }
 }
 
 void ViewImplementation::do_context_menu_media_action(ContextMenuMediaAction action)
@@ -6838,6 +6885,7 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
     m_spelling_context_menu_page = requesting_page;
 
     auto request_id = ++m_context_menu_request_id;
+    m_pending_context_menu = {};
     auto weak_this = make_weak_ptr();
     auto makes_link_to_highlight = text_fragment_generation_id.has_value();
     // NB: The menu lists the guesses for a misspelled word, so it waits for them.
@@ -6889,10 +6937,10 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, We
     prepare_inspect_element(content_position);
 
     auto request_id = ++m_context_menu_request_id;
+    m_pending_context_menu = PendingContextMenu { .id = request_id, .link_navigation = move(navigation) };
 
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Link;
-    request.link_navigation = move(navigation);
     request.makes_link_to_highlight = text_fragment_generation_id.has_value();
     // NB: Extensions see the text that is selected in a link too, while the menu of the link itself does not offer it.
     //     The menu waits for it only if an extension may show an item for it, and only from the page that asked for the
@@ -6945,30 +6993,28 @@ void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_
 void ViewImplementation::did_request_image_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type)
 {
     prepare_inspect_element(content_position);
-    ++m_context_menu_request_id;
+    auto request_id = ++m_context_menu_request_id;
+    m_pending_context_menu = PendingContextMenu { .id = request_id, .link_navigation = move(link_navigation), .resource_navigation = move(navigation), .image_mime_type = move(image_mime_type) };
 
     m_image_context_menu_page = requesting_page;
 
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Image;
-    request.navigation = move(navigation);
     request.image_can_be_copied = image_can_be_copied;
-    request.link_navigation = move(link_navigation);
-    request.image_mime_type = move(image_mime_type);
     send_context_menu_request(move(request), content_position);
 }
 
 void ViewImplementation::did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu media, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
 {
     prepare_inspect_element(content_position);
-    ++m_context_menu_request_id;
+    auto request_id = ++m_context_menu_request_id;
+    m_pending_context_menu = PendingContextMenu { .id = request_id, .resource_navigation = move(navigation) };
 
     m_media_context_menu_page = requesting_page;
 
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Media;
     request.media = move(media);
-    request.navigation = move(navigation);
     send_context_menu_request(move(request), content_position);
 }
 

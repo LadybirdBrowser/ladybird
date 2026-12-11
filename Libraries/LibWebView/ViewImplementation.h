@@ -961,6 +961,7 @@ public:
     void replace_context_menu_misspelling(Utf16String const&);
     void ignore_misspelling(Utf16String const&);
     void learn_misspelling(Utf16String const&);
+    void do_context_menu_navigation_action(u64 context_menu_id, ContextMenuNavigationTarget, ContextMenuNavigationAction);
     void do_context_menu_media_action(ContextMenuMediaAction);
     void copy_context_menu_image();
     void set_context_menu_media_playback_rate(double);
@@ -1129,6 +1130,13 @@ protected:
     virtual void global_privacy_control_changed() override;
     virtual void config_variable_changed(ConfigVariableID) override;
 
+    // The context menu that a page last asked for.
+    struct PendingContextMenu {
+        u64 id { 0 };
+        Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation {};
+        Optional<Web::HTML::PreparedNavigationDescriptor> resource_navigation {};
+        Optional<String> image_mime_type {};
+    };
     void send_context_menu_request(ContextMenuRequest, Gfx::IntPoint content_position, Optional<String> const& selected_text = {}, Optional<Web::PageId> selection_page = {});
     void handle_external_url(URL::URL, URL::Origin, bool has_transient_activation);
     void handle_external_url_from_user_input(URL::URL const&);
@@ -1192,6 +1200,7 @@ protected:
     u64 m_context_menu_request_id { 0 };
     RefPtr<WebContentPage> m_media_context_menu_page;
     RefPtr<WebContentPage> m_image_context_menu_page;
+    Optional<PendingContextMenu> m_pending_context_menu;
 
     SpellChecker::DocumentTag spell_document_tag();
     Optional<SpellChecker::DocumentTag> m_spell_document_tag;

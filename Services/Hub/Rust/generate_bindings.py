@@ -145,7 +145,6 @@ CUSTOM_VIEW_CALLS = {
     "show_original",
     "download_translation_languages",
     "prefer_higher_quality_translation",
-    "download_url",
     "click_extension_menu_item",
     "dump_gc_graph",
     "paste",
