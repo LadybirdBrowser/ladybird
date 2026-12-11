@@ -3940,8 +3940,7 @@ void EventHandler::show_keyboard_context_menu(DOM::Document& document, unsigned 
 
 static Painting::BoundaryIdentity choose_caret_boundary_for_selection_focus(DOM::Document& document, Painting::CaretPosition const& caret_position, DOM::BoundaryPoint anchor)
 {
-    // Atomic and replaced boxes expose both DOM edges as possible caret positions. When extending a selection,
-    // use the edge that keeps the new focus on the side of the box away from the existing anchor.
+    // Atomic and replaced boxes expose both DOM edges as possible caret positions.
     if (!caret_position.secondary_boundary.has_value())
         return caret_position.boundary;
 
@@ -3949,20 +3948,9 @@ static Painting::BoundaryIdentity choose_caret_boundary_for_selection_focus(DOM:
     auto secondary_boundary = caret_position.secondary_boundary->resolve(document);
     if (!primary_boundary.has_value() || !secondary_boundary.has_value())
         return caret_position.boundary;
-    if (&anchor.node->shadow_including_root() != &primary_boundary->node->shadow_including_root()
-        || &anchor.node->shadow_including_root() != &secondary_boundary->node->shadow_including_root())
-        return caret_position.boundary;
-
-    auto anchor_to_primary = DOM::position_of_boundary_point_relative_to_other_boundary_point(anchor, *primary_boundary);
-    auto anchor_to_secondary = DOM::position_of_boundary_point_relative_to_other_boundary_point(anchor, *secondary_boundary);
-    auto primary_to_secondary = DOM::position_of_boundary_point_relative_to_other_boundary_point(*primary_boundary, *secondary_boundary);
-
-    if (anchor_to_primary == DOM::RelativeBoundaryPointPosition::Before && anchor_to_secondary == DOM::RelativeBoundaryPointPosition::Before)
-        return primary_to_secondary == DOM::RelativeBoundaryPointPosition::Before ? *caret_position.secondary_boundary : caret_position.boundary;
-
-    if (anchor_to_primary == DOM::RelativeBoundaryPointPosition::After && anchor_to_secondary == DOM::RelativeBoundaryPointPosition::After)
-        return primary_to_secondary == DOM::RelativeBoundaryPointPosition::Before ? caret_position.boundary : *caret_position.secondary_boundary;
-
+    // NB: libweb_rust picks the edge, see Rust/src/selection/user_selection.rs.
+    if (DOM::RustFFI::rust_selection_focus_takes_secondary_boundary(anchor.node.ptr(), anchor.offset, primary_boundary->node.ptr(), primary_boundary->offset, secondary_boundary->node.ptr(), secondary_boundary->offset))
+        return *caret_position.secondary_boundary;
     return caret_position.boundary;
 }
 
