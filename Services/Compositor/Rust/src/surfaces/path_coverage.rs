@@ -245,6 +245,15 @@ impl PathCoverages {
         })
     }
 
+    /// The same key must always make the same coverage.
+    pub fn made_coverage(
+        &mut self,
+        fill: &PathFill<'_>,
+        make: impl FnOnce(&mut Fills<'_>) -> Result<Coverage, CoverageFailure>,
+    ) -> Result<Rc<Coverage>, CoverageFailure> {
+        self.made_coverage_with_parts(fill, false, make)
+    }
+
     pub(super) fn made_coverage_with_parts(
         &mut self,
         fill: &PathFill<'_>,

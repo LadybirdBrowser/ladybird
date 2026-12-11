@@ -516,6 +516,25 @@ pub(super) fn path_coverage<I: IntoIterator<Item = PathElement>>(
     })
 }
 
+/// Area coverage adds the contributions of coincident edges, so a path with those edges uses supersampling.
+pub(super) fn path_coverage_sampled_where_edges_coincide(
+    context: &mut ShapeContext<'_>,
+    key: &[u8],
+    fill_rule: FillRule,
+    local: [f32; 4],
+    path: &Path,
+) -> Result<Option<Rc<Coverage>>, LeafFallback> {
+    sampled_path_coverage(context, key, fill_rule, local, 0, || {
+        let elements = path_elements(path.verbs().iter().copied(), path.points(), path.conic_weights());
+        let sampling = if has_coinciding_edges(path) {
+            Sampling::Supersampled
+        } else {
+            Sampling::Area
+        };
+        Some((elements, sampling))
+    })
+}
+
 /// The most segments of a path that `has_coinciding_edges()` looks at. A path with more counts as without.
 const MOST_SEGMENTS_TO_MATCH: usize = 1 << 16;
 

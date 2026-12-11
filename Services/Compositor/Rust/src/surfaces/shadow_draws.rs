@@ -25,6 +25,8 @@ use libgfx_rust::path::{Path, StrokeStyle};
 use libgfx_rust::{CapStyle, Color, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, JoinStyle, WindingRule};
 use std::rc::Rc;
 
+const LONGEST_REGION_SIDE: i64 = 4096;
+
 #[derive(Clone, Debug)]
 pub enum ShadowDrawShape {
     RoundedRect(RoundedRect),
@@ -124,6 +126,18 @@ impl ShadowDraw {
             let staging = matches!(self.shape, ShadowDrawShape::Coverage(_) | ShadowDrawShape::Masks(_)) && scale > 1;
             let level = (width / scale + 1) * (height / scale + 1);
             (2 * level + if staging { width * height } else { 0 }) as u64
+        })
+    }
+
+    fn fits(&self, scissor: IntRect) -> bool {
+        self.region(scissor).is_none_or(|(width, height, scale)| {
+            let staging = matches!(self.shape, ShadowDrawShape::Coverage(_) | ShadowDrawShape::Masks(_));
+            let longest = if staging {
+                width.max(height)
+            } else {
+                width.max(height) / scale
+            };
+            longest < LONGEST_REGION_SIDE
         })
     }
 
@@ -295,6 +309,13 @@ fn mask_sigmas(transform: &Transform, sigma: f32, middle: (f64, f64)) -> (f32, f
     } else {
         (0.0, 0.0)
     }
+}
+
+pub(super) fn renderer_draws(draw: &ShadowDraw, scissor: IntRect) -> Result<(), ()> {
+    if draw.device_sigma.is_nan() || draw.device_sigma > LARGEST_SIGMA || !draw.fits(scissor) {
+        return Err(());
+    }
+    Ok(())
 }
 
 /// A box shadow without a blur, see the module comment.

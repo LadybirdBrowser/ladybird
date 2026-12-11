@@ -68,6 +68,21 @@ pub(super) struct ImagePart {
     pub scale: [f32; 2],
 }
 
+#[derive(Clone)]
+pub(super) struct SampledImage {
+    pub texture: Texture,
+    pub texels_per_pixel: [f32; 2],
+}
+
+impl From<Texture> for SampledImage {
+    fn from(texture: Texture) -> Self {
+        Self {
+            texture,
+            texels_per_pixel: [1.0; 2],
+        }
+    }
+}
+
 struct ImageEntry {
     /// The identity of the pixels that the texture holds, or that could not go into a texture.
     pixels_id: u64,
@@ -257,6 +272,79 @@ impl ImageTextures {
         self.entries
             .get(&key)
             .map_or_else(Vec::new, |entry| entry.parts.clone())
+    }
+
+    /// The texture that samples the parts of a wide or tall frame as one image.
+    pub(super) fn packed(
+        &mut self,
+        key: ImageKey,
+        renderer: &RefCell<Renderer>,
+        device: &wgpu::Device,
+        run_waiting_draws: &dyn Fn(),
+        retire_memory: &dyn Fn(),
+    ) -> Option<SampledImage> {
+        let entry = self.entries.get(&key)?;
+        let first = entry.parts.first()?;
+        let texels_per_pixel = first.scale;
+        if let Some(texture) = &entry.packed {
+            return Some(SampledImage {
+                texture: texture.clone(),
+                texels_per_pixel,
+            });
+        }
+        if entry.parts.len() == 1 {
+            return Some(SampledImage {
+                texture: first.texture.clone(),
+                texels_per_pixel,
+            });
+        }
+        let last = entry.parts.last()?;
+        let horizontal = last.rect.x != 0;
+        if horizontal && last.rect.y != 0 {
+            return None;
+        }
+        let length_across = if horizontal {
+            first.rect.height
+        } else {
+            first.rect.width
+        };
+        if length_across as usize * entry.parts.len() > renderer.borrow().max_texture_size() as usize {
+            return None;
+        }
+        let packed_bytes = first.rect.width as u64 * first.rect.height as u64 * entry.parts.len() as u64 * 4;
+        let parts = entry.parts.clone();
+        let strips: Vec<_> = parts
+            .iter()
+            .map(|part| {
+                let rect = compositor_renderer::IntRect::new(
+                    part.inset[0] as i32,
+                    part.inset[1] as i32,
+                    part.rect.width,
+                    part.rect.height,
+                );
+                (&part.texture, rect)
+            })
+            .collect();
+        if self.make_room(packed_bytes, 1, Some(key), run_waiting_draws) {
+            retire_memory();
+        }
+        let pack = || {
+            let (packed, created) = compositor_renderer::checked_allocation(device, || {
+                renderer.borrow_mut().pack_image_strips(&strips, horizontal)
+            });
+            packed.filter(|_| created)
+        };
+        let texture = pack().or_else(|| {
+            run_waiting_draws();
+            self.release(|candidate, _| candidate != key);
+            retire_memory();
+            pack()
+        })?;
+        self.entries.get_mut(&key)?.packed = Some(texture.clone());
+        Some(SampledImage {
+            texture,
+            texels_per_pixel,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

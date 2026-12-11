@@ -17,7 +17,7 @@ use compositor_renderer::{
     ChromaSiting, ColorSpace, ImageError, ParametricCurve, Plane, Renderer, Texture, ToneMap, TransferFunction,
     VideoFrame, VideoPlanes, YuvMatrix, wgpu,
 };
-use libgfx_rust::IntRect;
+use libgfx_rust::{IntRect, IntSize};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasherDefault;
@@ -50,6 +50,7 @@ pub(super) struct VideoKey {
 struct VideoEntry {
     /// The identity of the frame that the texture holds, or that could not go into a texture.
     frame_id: u64,
+    source_size: IntSize,
     texture: Result<Texture, VideoFallback>,
     parts: Option<Rc<[ImagePart]>>,
     /// The color space of the texels, which draws convert to sRGB: that of the frame, or sRGB after a tone map.
@@ -101,6 +102,15 @@ impl VideoTextures {
             .get(&VideoKey { context_id, sink })
             .and_then(|entry| entry.parts.as_deref())
             .map_or_else(Vec::new, <[ImagePart]>::to_vec)
+    }
+
+    pub(super) fn sampling_of(&self, texture: &Texture) -> Option<(ColorSpace, IntSize)> {
+        self.entries.values().find_map(|entry| match &entry.texture {
+            Ok(held) if held.wgpu_texture() == texture.wgpu_texture() => {
+                Some((entry.color_space.clone(), entry.source_size))
+            }
+            _ => None,
+        })
     }
 
     pub fn drop_unused(&mut self, drops: impl Fn(u64) -> bool, unused_for: Duration) {
@@ -180,6 +190,7 @@ impl VideoTextures {
             key,
             VideoEntry {
                 frame_id: frame.frame_id,
+                source_size: frame.size,
                 texture: texture.clone(),
                 parts: (!parts.is_empty()).then(|| parts.into()),
                 color_space: match color {
