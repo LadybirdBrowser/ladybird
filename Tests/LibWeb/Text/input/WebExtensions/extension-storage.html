@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension page uses each storage area, and sees the changes in storage.onChanged, as the background page
+    // does.
+    promiseTest(async () => {
+        const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/storage-page.html";
+        document.body.appendChild(iframe);
+        for (const line of await report)
+            println(line);
+    });
+</script>

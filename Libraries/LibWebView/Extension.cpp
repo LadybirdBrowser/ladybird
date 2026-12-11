@@ -220,6 +220,9 @@ ExtensionAPIAnswer Extension::handle_api_request(StringView namespace_name, Stri
         case FFI::FfiAnswerKind::SendMessage:
             answer.kind = ExtensionAPIAnswer::Kind::SendMessage;
             break;
+        case FFI::FfiAnswerKind::StorageChanged:
+            answer.kind = ExtensionAPIAnswer::Kind::StorageChanged;
+            break;
         }
         answer.value = string_of(string);
     });

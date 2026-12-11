@@ -3678,7 +3678,7 @@ void ConnectionFromClient::deliver_extension_api_response(Web::PageId, Web::HTML
 
 void ConnectionFromClient::deliver_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json)
 {
-    if (!Web::WebExtensions::deliver_event(document_id, token, move(event_name), move(arguments_json)))
+    if (!Web::WebExtensions::deliver_event(document_id, token, move(event_name), move(arguments_json)) && token != 0)
         async_did_reply_to_extension_event(page_id, document_id, token, false, false, {}, {});
 }
 

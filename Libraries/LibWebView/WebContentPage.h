@@ -347,6 +347,7 @@ private:
     virtual void did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json) override;
     virtual void did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error) override;
     void send_extension_message(Extension const&, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, u64 request_id, String const& message_json);
+    static void for_each_extension_document(Extension const&, IsPrivate, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const&);
     virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id) override;
     virtual void did_request_color_picker(Color current_color) override;
     virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;

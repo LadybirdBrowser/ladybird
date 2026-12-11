@@ -567,6 +567,8 @@ pub struct ExtensionRegistry {
     uuids: Result<ExtensionUuids, String>,
     loaded_ids: HashSet<String>,
     ui_locale: String,
+    /// The directory with the storage of each extension, by UUID, next to the file of UUIDs.
+    storage_root: Option<PathBuf>,
 }
 
 impl ExtensionRegistry {
@@ -575,7 +577,13 @@ impl ExtensionRegistry {
             uuids: ExtensionUuids::load(uuids_path),
             loaded_ids: HashSet::new(),
             ui_locale: ui_locale.to_owned(),
+            storage_root: uuids_path.and_then(Path::parent).map(|parent| parent.join("Storage")),
         }
+    }
+
+    /// The directory that keeps the storage of the extension with the UUID, if the registry keeps its UUIDs in a file.
+    pub fn storage_directory(&self, uuid: &str) -> Option<PathBuf> {
+        self.storage_root.as_ref().map(|root| root.join(uuid))
     }
 
     pub fn pin_uuid(&mut self, id: &str, uuid: &str) -> Result<(), String> {
@@ -603,7 +611,23 @@ impl ExtensionRegistry {
         if self.loaded_ids.contains(id) {
             return Err(format!("The extension with the ID {id} is loaded"));
         }
-        self.uuids.as_mut().map_err(|error| error.clone())?.forget(id)
+        let uuids = self.uuids.as_mut().map_err(|error| error.clone())?;
+        let Some(uuid) = uuids.bound_uuid(id)? else {
+            return Ok(false);
+        };
+        // NB: The UUID is forgotten only once what was kept for it is deleted, so that a failure leaves it for the next
+        //     attempt to find.
+        if let Some(root) = &self.storage_root {
+            let directory = root.join(&uuid);
+            match std::fs::remove_dir_all(&directory) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("Could not delete {}: {error}", directory.display()));
+                }
+                _ => {}
+            }
+        }
+        uuids.forget(id)?;
+        Ok(true)
     }
 }
 
@@ -688,6 +712,35 @@ mod tests {
         );
         registry.did_unload("test@example.com");
         registry.load(&directory.path).unwrap();
+    }
+
+    #[test]
+    fn forgetting_an_extension_deletes_its_storage() {
+        let profile = TemporaryDirectory::new("profile");
+        let installed = extension_directory(r#"{ "manifest_version": 2, "name": "T", "version": "1" }"#);
+        let mut registry = ExtensionRegistry::new(Some(&profile.path.join("Extensions/UUIDs.json")), "en-US");
+        let extension = registry.load(&installed.path).unwrap();
+        let storage = registry.storage_directory(&extension.uuid).unwrap();
+        assert_eq!(storage, profile.path.join("Extensions/Storage").join(&extension.uuid));
+        std::fs::create_dir_all(&storage).unwrap();
+        std::fs::write(storage.join("local.json"), "{}").unwrap();
+
+        registry.did_unload(&extension.id);
+        // NB: What cannot be deleted keeps the UUID, so that forgetting it can be tried again.
+        std::fs::remove_dir_all(&storage).unwrap();
+        std::fs::write(&storage, "").unwrap();
+        assert!(registry.forget(&extension.id).is_err());
+        std::fs::remove_file(&storage).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        std::fs::write(storage.join("local.json"), "{}").unwrap();
+        assert_eq!(registry.forget(&extension.id), Ok(true));
+        assert!(!storage.exists());
+        assert_eq!(registry.forget(&extension.id), Ok(false));
+        assert!(
+            ExtensionRegistry::new(None, "en-US")
+                .storage_directory(&extension.uuid)
+                .is_none()
+        );
     }
 
     #[test]

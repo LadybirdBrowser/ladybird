@@ -22,6 +22,7 @@
     const MapPrototypeGetSize = Object.getOwnPropertyDescriptor(Map.prototype, "size").get;
     const MapPrototypeHas = Map.prototype.has;
     const MapPrototypeSet = Map.prototype.set;
+    const ObjectCreate = Object.create;
     const ObjectDefineProperty = Object.defineProperty;
     const ObjectEntries = Object.entries;
     const ObjectFreeze = Object.freeze;
@@ -114,6 +115,28 @@
     }
 
     const onMessage = makeEvent();
+    const onStorageChanged = makeEvent();
+    const storageAreaNames = ["local", "sync", "session"];
+    const onStorageAreaChanged = new MapConstructor();
+    for (let i = 0; i < storageAreaNames.length; ++i)
+        call(MapPrototypeSet, onStorageAreaChanged, storageAreaNames[i], makeEvent());
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/onChanged
+    function dispatchStorageChange(changes, areaName) {
+        const areaEvent = call(MapPrototypeGet, onStorageAreaChanged, areaName);
+        // NB: The listeners are those that there are as the dispatch starts.
+        const listeners = onStorageChanged.snapshot();
+        const areaListeners = areaEvent === undefined ? new MapConstructor() : areaEvent.snapshot();
+        const run = (listener, args) => {
+            try {
+                ReflectApply(listener, undefined, args);
+            } catch (exception) {
+                report(exception);
+            }
+        };
+        call(MapPrototypeForEach, listeners, (value, listener) => run(listener, [changes, areaName]));
+        call(MapPrototypeForEach, areaListeners, (value, listener) => run(listener, [changes]));
+    }
 
     // NB: The error may come from the page, whose getters can throw.
     function errorMessage(error) {
@@ -184,6 +207,11 @@
             return;
         }
         if (kind !== "event") return;
+        if (text === "storage.onChanged") {
+            const changesAndAreaName = JSONParse(json);
+            dispatchStorageChange(changesAndAreaName[0], changesAndAreaName[1]);
+            return;
+        }
         if (text !== "runtime.onMessage") {
             reply(id, false, false, null, null);
             return;
@@ -254,6 +282,52 @@
         }
         if (args.length === 3) return args;
         throw new TypeErrorConstructor("runtime.sendMessage() takes one to three arguments");
+    }
+
+    // The keys of storage.*.get() and storage.*.getBytesInUse(): a key, a list of keys, an object of keys with their
+    // defaults, or nothing for every key.
+    function normalizeStorageKeysArguments(args) {
+        return [args.length === 0 || args[0] === undefined ? null : args[0]];
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/set
+    // NB: An item whose value is undefined is left out, as JSON leaves it out of an object.
+    function normalizeStorageSetArguments(args) {
+        const items = args[0];
+        if (items === null || typeof items !== "object" || ArrayIsArray(items))
+            throw new TypeErrorConstructor("The items must be an object");
+        const copy = ObjectCreate(null);
+        const entries = ObjectEntries(items);
+        for (let i = 0; i < entries.length; ++i) {
+            const value = entries[i][1];
+            if (value !== undefined) copy[entries[i][0]] = value;
+        }
+        return [copy];
+    }
+
+    function buildStorage(takesCallbacks) {
+        const storage = { onChanged: onStorageChanged.event };
+        for (let i = 0; i < storageAreaNames.length; ++i) {
+            const areaName = storageAreaNames[i];
+            const namespaceName = `storage.${areaName}`;
+            const area = {
+                get: asyncFunction(namespaceName, "get", takesCallbacks, normalizeStorageKeysArguments),
+                getBytesInUse: asyncFunction(
+                    namespaceName,
+                    "getBytesInUse",
+                    takesCallbacks,
+                    normalizeStorageKeysArguments
+                ),
+                set: asyncFunction(namespaceName, "set", takesCallbacks, normalizeStorageSetArguments),
+                remove: asyncFunction(namespaceName, "remove", takesCallbacks, args => [args[0]]),
+                clear: asyncFunction(namespaceName, "clear", takesCallbacks, () => []),
+                onChanged: call(MapPrototypeGet, onStorageAreaChanged, areaName).event,
+            };
+            const constants = ObjectEntries(bootstrap.storage[areaName]);
+            for (let j = 0; j < constants.length; ++j) area[constants[j][0]] = constants[j][1];
+            storage[areaName] = area;
+        }
+        return storage;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getMessage
@@ -331,7 +405,10 @@
                 return bootstrap.uiLanguage;
             },
         };
-        return { runtime, i18n };
+        const api = { runtime, i18n };
+        // NB: Only an extension with the storage permission has the storage API.
+        if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
+        return api;
     }
 
     const namespaces = [

@@ -1,0 +1,29 @@
+onChanged in local: {"a":{"newValue":1},"b":{"newValue":{"c":[true]}}}
+local.onChanged: {"a":{"newValue":1},"b":{"newValue":{"c":[true]}}}
+set: undefined
+set without a change: undefined
+get(): {"a":1,"b":{"c":[true]}}
+get("a"): {"a":1}
+get(["a", "x"]): {"a":1}
+get({ a: 5, x: 6 }): {"a":1,"x":6}
+getBytesInUse("a"): 41
+onChanged in local: {"a":{"oldValue":1}}
+local.onChanged: {"a":{"oldValue":1}}
+remove("a"): undefined
+get() after remove: {"b":{"c":[true]}}
+set a function: error: A function cannot be sent
+set(1): TypeError
+sync quotas: 102400 8192
+sync item too large: error: QUOTA_BYTES_PER_ITEM quota exceeded
+onChanged in sync: {"s":{"newValue":"sync"}}
+sync set: undefined
+onChanged in session: {"s":{"newValue":"session"}}
+session set: undefined
+local after the other areas: {"b":{"c":[true]}}
+chrome callback: {"b":{"c":[true]}}, lastError: undefined
+onChanged in local: {"b":{"oldValue":{"c":[true]}}}
+local.onChanged: {"b":{"oldValue":{"c":[true]}}}
+remove the rest: undefined
+onChanged in sync: {"s":{"oldValue":"sync"}}
+onChanged in session: {"s":{"oldValue":"session"}}
+background page saw: ["local: a, b","local: a","sync: s","session: s","local: b","sync: s","session: s"]

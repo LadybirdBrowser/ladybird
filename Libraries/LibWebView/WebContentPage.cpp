@@ -1870,6 +1870,12 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    // NB: Extensions keep nothing from private sessions.
+    if (client().is_private() == IsPrivate::Yes && namespace_name.starts_with_bytes("storage."sv)) {
+        async_deliver_extension_api_response(document_id, request_id, "Storage is not available in private browsing"_string, {});
+        return;
+    }
+
     auto answer = extension->handle_api_request(namespace_name, function_name, arguments_json);
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
@@ -1881,7 +1887,41 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::SendMessage:
         send_extension_message(*extension, document_id, sender->active_document_url(), request_id, answer.value);
         break;
+    case ExtensionAPIAnswer::Kind::StorageChanged:
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/onChanged
+        // NB: The event fires in every page of the extension, the one that made the change too, before the call
+        //     resolves. Nothing answers it.
+        if (!answer.value.is_empty()) {
+            for_each_extension_document(*extension, client().is_private(), [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
+                page.async_deliver_extension_event(id, 0, "storage.onChanged"_string, answer.value);
+            });
+        }
+        async_deliver_extension_api_response(document_id, request_id, {}, {});
+        break;
     }
+}
+
+// Calls the callback for each active document of the extension's origin, in a process of the private-ness that hosts
+// the extension's pages.
+void WebContentPage::for_each_extension_document(Extension const& extension, IsPrivate is_private, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback)
+{
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.is_open() || client.is_private() != is_private || client.hosted_extension_uuid() != extension.uuid())
+            return IterationDecision::Continue;
+        client.for_each_page([&](WebContentPage& page) {
+            // NB: A page that is not open never answers.
+            if (!page.is_open())
+                return IterationDecision::Continue;
+            page.for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
+                auto const& document = navigable.active_document();
+                if (document.extension_uuid() == extension.uuid())
+                    callback(page, document.id());
+                return IterationDecision::Continue;
+            });
+            return IterationDecision::Continue;
+        });
+        return IterationDecision::Continue;
+    });
 }
 
 // A message that an extension page sent with runtime.sendMessage(), which waits for the answer of the pages it went to.
@@ -1987,24 +2027,11 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
     PendingExtensionMessage message { this, sender_document_id, request_id, {}, false };
-    WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (!client.is_open() || client.is_private() != this->client().is_private() || client.hosted_extension_uuid() != extension.uuid())
-            return IterationDecision::Continue;
-        client.for_each_page([&](WebContentPage& page) {
-            // NB: A page that is not open never answers.
-            if (!page.is_open())
-                return IterationDecision::Continue;
-            page.for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-                auto const& document = navigable.active_document();
-                if (document.id() != sender_document_id && document.extension_uuid() == extension.uuid()) {
-                    message.awaited_documents.set(document.id(), page);
-                    page.async_deliver_extension_event(document.id(), token, "runtime.onMessage"_string, arguments_json);
-                }
-                return IterationDecision::Continue;
-            });
-            return IterationDecision::Continue;
-        });
-        return IterationDecision::Continue;
+    for_each_extension_document(extension, client().is_private(), [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+        if (document_id == sender_document_id)
+            return;
+        message.awaited_documents.set(document_id, page);
+        page.async_deliver_extension_event(document_id, token, "runtime.onMessage"_string, arguments_json);
     });
 
     if (message.awaited_documents.is_empty()) {

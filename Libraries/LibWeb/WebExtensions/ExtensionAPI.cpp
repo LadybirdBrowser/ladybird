@@ -216,7 +216,8 @@ bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_nam
     auto context = find_context(document_id);
     if (!context || !context->handler())
         return false;
-    context->did_receive_event(token);
+    if (token != 0)
+        context->did_receive_event(token);
     auto raw = [](String const& string) { return Utf16String::from_utf8(string).into_raw(); };
     web_extensions_call_handler(*context->handler(), "event"_utf16.into_raw(), static_cast<double>(token), raw(event_name), raw(arguments_json));
     return true;

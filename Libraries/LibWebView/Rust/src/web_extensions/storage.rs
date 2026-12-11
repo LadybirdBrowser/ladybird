@@ -1,0 +1,703 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The storage areas of an extension, which the Hub keeps: storage.local and storage.sync in files of the profile, and
+//! storage.session in memory, for as long as the extension is loaded.
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage
+//!
+//! Each value is kept as the JSON that the page sent. An item takes up the length of its key as a JSON string and of
+//! its value as JSON, which is what the quotas count.
+//!
+//! Another process of the profile can change an area's file, so a change takes the file's lock and works on what the
+//! file holds right then, and a read reads the file again once it was replaced.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use super::profile_files;
+use super::resource_path::{self, ResourcePathError};
+
+/// The quotas of a storage area, which the page sees as the constants of the area's object.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Quotas {
+    bytes: usize,
+    bytes_per_item: Option<usize>,
+    items: Option<usize>,
+}
+
+// https://developer.chrome.com/docs/extensions/reference/api/storage#property-local
+const LOCAL_QUOTA_BYTES: usize = 10 * 1024 * 1024;
+// https://developer.chrome.com/docs/extensions/reference/api/storage#property-sync
+const SYNC_QUOTAS: Quotas = Quotas {
+    bytes: 100 * 1024,
+    bytes_per_item: Some(8 * 1024),
+    items: Some(512),
+};
+// https://developer.chrome.com/docs/extensions/reference/api/storage#property-session
+const SESSION_QUOTA_BYTES: usize = 10 * 1024 * 1024;
+/// How much an extension with the unlimitedStorage permission may keep in storage.local.
+// FIXME: Write only the items that change, and not on the event loop, so that a large area does not cost a rewrite of
+//        its file on each change. Until then, the area stays small enough for that to take little time.
+const UNLIMITED_STORAGE_BYTES: usize = 32 * 1024 * 1024;
+
+/// A storage area of the API.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AreaName {
+    Local,
+    Sync,
+    Session,
+}
+
+impl AreaName {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "local" => Some(Self::Local),
+            "sync" => Some(Self::Sync),
+            "session" => Some(Self::Session),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Sync => "sync",
+            Self::Session => "session",
+        }
+    }
+
+    fn quotas(self) -> Quotas {
+        match self {
+            Self::Local => Quotas {
+                bytes: LOCAL_QUOTA_BYTES,
+                bytes_per_item: None,
+                items: None,
+            },
+            // NB: storage.sync keeps its items on this device only, as storage.local does, under the quotas that
+            //     extensions expect of it.
+            Self::Sync => SYNC_QUOTAS,
+            Self::Session => Quotas {
+                bytes: SESSION_QUOTA_BYTES,
+                bytes_per_item: None,
+                items: None,
+            },
+        }
+    }
+}
+
+/// The constants of each storage area's object, as JSON for the pages of the extension.
+pub fn quota_constants() -> Value {
+    let mut constants = Map::new();
+    for area in [AreaName::Local, AreaName::Sync, AreaName::Session] {
+        let quotas = area.quotas();
+        let mut object = Map::new();
+        object.insert("QUOTA_BYTES".to_owned(), json!(quotas.bytes));
+        if let Some(bytes_per_item) = quotas.bytes_per_item {
+            object.insert("QUOTA_BYTES_PER_ITEM".to_owned(), json!(bytes_per_item));
+        }
+        if let Some(items) = quotas.items {
+            object.insert("MAX_ITEMS".to_owned(), json!(items));
+        }
+        constants.insert(area.as_str().to_owned(), Value::Object(object));
+    }
+    Value::Object(constants)
+}
+
+/// What a request to a storage area did.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    /// The call resolves with the JSON.
+    Result(String),
+    /// The call resolves with nothing. If items changed, storage.onChanged fires with these arguments, as JSON.
+    Changed(Option<String>),
+}
+
+fn json_string(text: &str) -> String {
+    Value::String(text.to_owned()).to_string()
+}
+
+#[derive(Debug, Default)]
+struct Items {
+    /// The JSON of each value, by key.
+    values: BTreeMap<String, String>,
+    bytes_in_use: usize,
+}
+
+fn item_size(key: &str, value_json: &str) -> usize {
+    json_string(key).len() + value_json.len()
+}
+
+impl Items {
+    fn parse(text: &[u8]) -> Option<Self> {
+        let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(text) else {
+            return None;
+        };
+        let mut items = Self::default();
+        for (key, value) in object {
+            let value_json = value.to_string();
+            items.bytes_in_use += item_size(&key, &value_json);
+            items.values.insert(key, value_json);
+        }
+        Some(items)
+    }
+
+    fn serialize(&self) -> String {
+        let mut text = String::from("{");
+        for (index, (key, value_json)) in self.values.iter().enumerate() {
+            if index > 0 {
+                text.push(',');
+            }
+            text.push_str(&json_string(key));
+            text.push(':');
+            text.push_str(value_json);
+        }
+        text.push('}');
+        text
+    }
+
+    /// Sets the value of the key, or removes the key, and returns the JSON of what it had.
+    fn replace(&mut self, key: &str, value_json: Option<String>) -> Option<String> {
+        if let Some(value_json) = &value_json {
+            self.bytes_in_use += item_size(key, value_json);
+        }
+        let old_value = match value_json {
+            Some(value_json) => self.values.insert(key.to_owned(), value_json),
+            None => self.values.remove(key),
+        };
+        if let Some(old_value) = &old_value {
+            self.bytes_in_use -= item_size(key, old_value);
+        }
+        old_value
+    }
+}
+
+/// A change of an item: its key, the JSON of what it had, and the JSON of what it has.
+type Change = (String, Option<String>, Option<String>);
+
+fn changes_json(changes: &[Change], area: AreaName) -> Option<String> {
+    if changes.is_empty() {
+        return None;
+    }
+    let mut text = String::from("[{");
+    for (index, (key, old_value, new_value)) in changes.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push_str(&json_string(key));
+        text.push_str(":{");
+        if let Some(old_value) = old_value {
+            text.push_str("\"oldValue\":");
+            text.push_str(old_value);
+        }
+        if let Some(new_value) = new_value {
+            if old_value.is_some() {
+                text.push(',');
+            }
+            text.push_str("\"newValue\":");
+            text.push_str(new_value);
+        }
+        text.push('}');
+    }
+    text.push_str("},");
+    text.push_str(&json_string(area.as_str()));
+    text.push(']');
+    Some(text)
+}
+
+/// The keys of a request, which can be a key, a list of keys, or null for every key.
+fn keys_of<'a>(keys: &'a Value, items: &'a Items) -> Result<Vec<&'a str>, String> {
+    match keys {
+        Value::Null => Ok(items.values.keys().map(String::as_str).collect()),
+        Value::String(key) => Ok(vec![key.as_str()]),
+        Value::Array(keys) => keys
+            .iter()
+            .map(|key| key.as_str().ok_or_else(|| "A key is not a string".to_owned()))
+            .collect(),
+        _ => Err("The keys are not valid".to_owned()),
+    }
+}
+
+/// What tells whether a file was replaced since it was read.
+#[derive(Clone, Debug, PartialEq)]
+struct FileStamp {
+    length: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    inode: (u64, u64),
+}
+
+fn file_stamp(path: &Path) -> std::io::Result<Option<FileStamp>> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Ok(Some(FileStamp {
+        length: metadata.len(),
+        modified: metadata.modified().ok(),
+        #[cfg(unix)]
+        inode: (metadata.dev(), metadata.ino()),
+    }))
+}
+
+struct Area {
+    name: AreaName,
+    quotas: Quotas,
+    /// The largest quota that the area can have had when its file was written, as before the extension lost the
+    /// unlimitedStorage permission, which bounds what is read of the file.
+    largest_quota_bytes: usize,
+    /// The file that keeps the items, if they outlive the extension's loading.
+    file: Option<PathBuf>,
+    /// The items, once they were read, and the stamp of the file they were read from.
+    items: Option<(Items, Option<FileStamp>)>,
+}
+
+impl Area {
+    fn new(name: AreaName, quotas: Quotas, largest_quota_bytes: usize, file: Option<PathBuf>) -> Self {
+        Self {
+            name,
+            quotas,
+            largest_quota_bytes,
+            file,
+            items: None,
+        }
+    }
+
+    /// The items, which are read from the file if it was replaced since they last were. A file that cannot be read
+    /// fails the call, and the next call tries again. A file that is not valid, which the browser never writes, is
+    /// kept aside under another name, so that nothing is ever written over what it may still hold, and the area goes
+    /// on without its items.
+    fn items(&mut self) -> Result<&mut Items, String> {
+        let Some(file) = self.file.clone() else {
+            return Ok(&mut self.items.get_or_insert_with(|| (Items::default(), None)).0);
+        };
+        let read_error = |error: std::io::Error| format!("{} could not be read: {error}", file.display());
+        let stamp = file_stamp(&file).map_err(read_error)?;
+        if self.items.as_ref().is_none_or(|(_, read_stamp)| *read_stamp != stamp) {
+            self.items = None;
+            let items = match stamp {
+                None => Items::default(),
+                // NB: The file has its items, a ":" and a "," for each, and braces.
+                Some(_) => match resource_path::read_at_most(&file, (3 * self.largest_quota_bytes + 2) as u64) {
+                    Ok(text) => match Items::parse(&text) {
+                        Some(items) => items,
+                        None => {
+                            keep_aside(&file)?;
+                            Items::default()
+                        }
+                    },
+                    Err(ResourcePathError::TooLarge) => {
+                        keep_aside(&file)?;
+                        Items::default()
+                    }
+                    Err(ResourcePathError::NotFound) if !file.exists() => Items::default(),
+                    Err(_) => return Err(format!("{} could not be read", file.display())),
+                },
+            };
+            let stamp = file_stamp(&file).map_err(read_error)?;
+            self.items = Some((items, stamp));
+        }
+        Ok(&mut self.items.as_mut().expect("the items were read").0)
+    }
+
+    fn save(&mut self) -> Result<(), String> {
+        let Some(file) = self.file.clone() else {
+            return Ok(());
+        };
+        let text = self.items()?.serialize();
+        profile_files::replace(&file, text.as_bytes())
+            .map_err(|error| format!("Could not write {}: {error}", file.display()))?;
+        // NB: The items are read again if the file cannot be told apart from another, which is never the case on a
+        //     platform where each write makes a new file.
+        match (file_stamp(&file), &mut self.items) {
+            (Ok(stamp), Some((_, read_stamp))) => *read_stamp = stamp,
+            _ => self.items = None,
+        }
+        Ok(())
+    }
+
+    // Makes the changes, if the area can keep them, and writes them to the file. Nothing changes if that fails. A quota
+    // fails only a change that adds bytes or items, so that an area over its quota, as one that lost the
+    // unlimitedStorage permission, can still be made smaller.
+    fn change(&mut self, changes: Vec<(String, Option<String>)>) -> Result<Outcome, String> {
+        let _lock = match &self.file {
+            Some(file) => Some(profile_files::lock(&file.with_extension("json.lock"))?),
+            None => None,
+        };
+        let quotas = self.quotas;
+        let items = self.items()?;
+        let (bytes_before, items_before) = (items.bytes_in_use, items.values.len());
+        let mut made: Vec<Change> = Vec::new();
+        for (key, value_json) in changes {
+            if let (Some(value_json), Some(bytes_per_item)) = (&value_json, quotas.bytes_per_item)
+                && item_size(&key, value_json) > bytes_per_item
+            {
+                undo(items, made);
+                return Err("QUOTA_BYTES_PER_ITEM quota exceeded".to_owned());
+            }
+            if items.values.get(&key) == value_json.as_ref() {
+                continue;
+            }
+            let old_value = items.replace(&key, value_json.clone());
+            made.push((key, old_value, value_json));
+        }
+        let error = if items.bytes_in_use > bytes_before && items.bytes_in_use > quotas.bytes {
+            Some("QUOTA_BYTES quota exceeded".to_owned())
+        } else if items.values.len() > items_before
+            && quotas.items.is_some_and(|max_items| items.values.len() > max_items)
+        {
+            Some("MAX_ITEMS quota exceeded".to_owned())
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            undo(items, made);
+            return Err(error);
+        }
+        if !made.is_empty()
+            && let Err(error) = self.save()
+        {
+            if let Some((items, _)) = &mut self.items {
+                undo(items, made);
+            }
+            return Err(error);
+        }
+        Ok(Outcome::Changed(changes_json(&made, self.name)))
+    }
+
+    fn handle(&mut self, function: &str, arguments: &[Value]) -> Result<Outcome, String> {
+        let argument = |count: usize| -> Result<&Value, String> {
+            if arguments.len() != count {
+                return Err("Wrong number of arguments".to_owned());
+            }
+            Ok(arguments.first().unwrap_or(&Value::Null))
+        };
+        match function {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/get
+            "get" => {
+                let keys = argument(1)?;
+                let items = self.items()?;
+                let mut result = Map::new();
+                if let Value::Object(defaults) = keys {
+                    for (key, default) in defaults {
+                        let value = match items.values.get(key) {
+                            Some(value_json) => serde_json::from_str(value_json).map_err(|error| error.to_string())?,
+                            None => default.clone(),
+                        };
+                        result.insert(key.clone(), value);
+                    }
+                } else {
+                    for key in keys_of(keys, items)? {
+                        if let Some(value_json) = items.values.get(key) {
+                            let value = serde_json::from_str(value_json).map_err(|error| error.to_string())?;
+                            result.insert(key.to_owned(), value);
+                        }
+                    }
+                }
+                Ok(Outcome::Result(Value::Object(result).to_string()))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/getBytesInUse
+            "getBytesInUse" => {
+                let keys = argument(1)?;
+                let items = self.items()?;
+                let bytes = match keys {
+                    Value::Null => items.bytes_in_use,
+                    _ => {
+                        let mut keys = keys_of(keys, items)?;
+                        keys.sort_unstable();
+                        keys.dedup();
+                        keys.iter()
+                            .filter_map(|key| items.values.get(*key).map(|value_json| item_size(key, value_json)))
+                            .sum()
+                    }
+                };
+                Ok(Outcome::Result(bytes.to_string()))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/set
+            "set" => {
+                let Value::Object(values) = argument(1)? else {
+                    return Err("The items are not an object".to_owned());
+                };
+                let changes = values
+                    .iter()
+                    .map(|(key, value)| (key.clone(), Some(value.to_string())))
+                    .collect();
+                self.change(changes)
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/remove
+            "remove" => {
+                let keys = argument(1)?;
+                if keys.is_null() {
+                    return Err("The keys are not valid".to_owned());
+                }
+                let items = self.items()?;
+                let changes = keys_of(keys, items)?
+                    .into_iter()
+                    .map(|key| (key.to_owned(), None))
+                    .collect();
+                self.change(changes)
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/clear
+            "clear" => {
+                argument(0)?;
+                let items = self.items()?;
+                let changes = items.values.keys().map(|key| (key.clone(), None)).collect();
+                self.change(changes)
+            }
+            _ => Err(format!("storage.{}.{function}() is not supported", self.name.as_str())),
+        }
+    }
+}
+
+/// Renames the file that is not valid to one that no other has, next to it.
+fn keep_aside(file: &Path) -> Result<(), String> {
+    for number in 1..1000 {
+        let mut name = file.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".corrupt-{number}"));
+        let aside = file.with_file_name(name);
+        if aside.exists() {
+            continue;
+        }
+        return std::fs::rename(file, &aside)
+            .map_err(|error| format!("{} is not valid, and could not be kept aside: {error}", file.display()));
+    }
+    Err(format!("{} is not valid, and could not be kept aside", file.display()))
+}
+
+fn undo(items: &mut Items, made: Vec<Change>) {
+    for (key, old_value, _) in made.into_iter().rev() {
+        items.replace(&key, old_value);
+    }
+}
+
+/// The storage areas of an extension.
+pub struct ExtensionStorage {
+    local: Area,
+    sync: Area,
+    session: Area,
+}
+
+impl ExtensionStorage {
+    /// Storage whose local and sync areas are files in the directory, or only in memory if there is none.
+    pub fn new(directory: Option<PathBuf>, has_unlimited_storage: bool) -> Self {
+        let file = |name: &str| {
+            directory
+                .as_ref()
+                .map(|directory| directory.join(format!("{name}.json")))
+        };
+        let mut local_quotas = AreaName::Local.quotas();
+        if has_unlimited_storage {
+            local_quotas.bytes = UNLIMITED_STORAGE_BYTES;
+        }
+        let largest_local_quota = LOCAL_QUOTA_BYTES.max(UNLIMITED_STORAGE_BYTES);
+        Self {
+            local: Area::new(AreaName::Local, local_quotas, largest_local_quota, file("local")),
+            sync: Area::new(AreaName::Sync, SYNC_QUOTAS, SYNC_QUOTAS.bytes, file("sync")),
+            session: Area::new(AreaName::Session, AreaName::Session.quotas(), SESSION_QUOTA_BYTES, None),
+        }
+    }
+
+    /// Runs the function of the storage area, with its arguments.
+    pub fn handle(&mut self, area: AreaName, function: &str, arguments: &[Value]) -> Result<Outcome, String> {
+        match area {
+            AreaName::Local => &mut self.local,
+            AreaName::Sync => &mut self.sync,
+            AreaName::Session => &mut self.session,
+        }
+        .handle(function, arguments)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::resource_path::tests::TemporaryDirectory;
+    use super::*;
+
+    fn call(
+        storage: &mut ExtensionStorage,
+        area: AreaName,
+        function: &str,
+        arguments: &str,
+    ) -> Result<Outcome, String> {
+        let Value::Array(arguments) = serde_json::from_str(arguments).unwrap() else {
+            panic!("the arguments are not a list");
+        };
+        storage.handle(area, function, &arguments)
+    }
+
+    fn get(storage: &mut ExtensionStorage, area: AreaName, keys: &str) -> String {
+        let Ok(Outcome::Result(json)) = call(storage, area, "get", &format!("[{keys}]")) else {
+            panic!("get() fails");
+        };
+        json
+    }
+
+    #[test]
+    fn items_are_set_read_and_removed() {
+        let mut storage = ExtensionStorage::new(None, false);
+        let local = AreaName::Local;
+        assert_eq!(
+            call(&mut storage, local, "set", r#"[{"a":1,"b":{"c":[true]}}]"#),
+            Ok(Outcome::Changed(Some(
+                r#"[{"a":{"newValue":1},"b":{"newValue":{"c":[true]}}},"local"]"#.to_owned()
+            )))
+        );
+        assert_eq!(
+            call(&mut storage, local, "set", r#"[{"a":1}]"#),
+            Ok(Outcome::Changed(None))
+        );
+        assert_eq!(get(&mut storage, local, "null"), r#"{"a":1,"b":{"c":[true]}}"#);
+        assert_eq!(get(&mut storage, local, r#""a""#), r#"{"a":1}"#);
+        assert_eq!(get(&mut storage, local, r#"["b","x"]"#), r#"{"b":{"c":[true]}}"#);
+        assert_eq!(get(&mut storage, local, r#"{"a":5,"x":6}"#), r#"{"a":1,"x":6}"#);
+        assert_eq!(
+            call(&mut storage, local, "getBytesInUse", r#"[["a","a"]]"#),
+            Ok(Outcome::Result("4".to_owned()))
+        );
+        assert_eq!(
+            call(&mut storage, local, "remove", r#"[["a","x"]]"#),
+            Ok(Outcome::Changed(Some(r#"[{"a":{"oldValue":1}},"local"]"#.to_owned())))
+        );
+        assert_eq!(get(&mut storage, AreaName::Sync, "null"), "{}");
+        assert_eq!(
+            call(&mut storage, local, "clear", "[]"),
+            Ok(Outcome::Changed(Some(
+                r#"[{"b":{"oldValue":{"c":[true]}}},"local"]"#.to_owned()
+            )))
+        );
+        assert_eq!(
+            call(&mut storage, local, "getBytesInUse", "[null]"),
+            Ok(Outcome::Result("0".to_owned()))
+        );
+    }
+
+    #[test]
+    fn requests_that_are_not_valid_fail() {
+        let mut storage = ExtensionStorage::new(None, false);
+        for (function, arguments) in [
+            ("set", "[[1]]"),
+            ("set", "[]"),
+            ("get", "[1]"),
+            ("get", "[[1]]"),
+            ("remove", "[null]"),
+            ("clear", "[null]"),
+            ("nothing", "[]"),
+        ] {
+            assert!(call(&mut storage, AreaName::Session, function, arguments).is_err());
+        }
+    }
+
+    #[test]
+    fn quotas_are_kept() {
+        let mut storage = ExtensionStorage::new(None, false);
+        let sync = AreaName::Sync;
+        let item = |length: usize| format!(r#"[{{"k":"{}"}}]"#, "x".repeat(length));
+        // NB: The key takes 3 bytes and the quotes of the value 2.
+        assert!(call(&mut storage, sync, "set", &item(8192 - 5)).is_ok());
+        assert_eq!(
+            call(&mut storage, sync, "set", &item(8192 - 4)),
+            Err("QUOTA_BYTES_PER_ITEM quota exceeded".to_owned())
+        );
+        let many: Map<String, Value> = (0..512).map(|index| (format!("{index}"), json!(0))).collect();
+        assert_eq!(
+            call(&mut storage, sync, "set", &format!("[{}]", Value::Object(many))),
+            Err("MAX_ITEMS quota exceeded".to_owned())
+        );
+        assert_eq!(
+            call(&mut storage, sync, "getBytesInUse", "[null]"),
+            Ok(Outcome::Result("8192".to_owned()))
+        );
+
+        let large = format!(r#"[{{"k":"{}"}}]"#, "x".repeat(LOCAL_QUOTA_BYTES));
+        assert_eq!(
+            call(&mut storage, AreaName::Local, "set", &large),
+            Err("QUOTA_BYTES quota exceeded".to_owned())
+        );
+        let mut unlimited = ExtensionStorage::new(None, true);
+        assert!(call(&mut unlimited, AreaName::Local, "set", &large).is_ok());
+    }
+
+    #[test]
+    fn local_and_sync_items_are_kept_in_files() {
+        let directory = TemporaryDirectory::new("storage");
+        let storage_directory = directory.path.join("Storage").join("uuid");
+        let mut storage = ExtensionStorage::new(Some(storage_directory.clone()), false);
+        for area in [AreaName::Local, AreaName::Sync, AreaName::Session] {
+            let arguments = format!(r#"[{{"area":"{}"}}]"#, area.as_str());
+            assert!(call(&mut storage, area, "set", &arguments).is_ok());
+        }
+        assert!(!storage_directory.join("session.json").exists());
+
+        let mut storage = ExtensionStorage::new(Some(storage_directory.clone()), false);
+        assert_eq!(get(&mut storage, AreaName::Local, "null"), r#"{"area":"local"}"#);
+        assert_eq!(get(&mut storage, AreaName::Sync, "null"), r#"{"area":"sync"}"#);
+        assert_eq!(get(&mut storage, AreaName::Session, "null"), "{}");
+
+        // A file that is not valid is kept aside, and the area goes on without its items.
+        std::fs::write(storage_directory.join("local.json"), "[").unwrap();
+        std::fs::write(storage_directory.join("local.json.corrupt-1"), "]").unwrap();
+        let mut storage = ExtensionStorage::new(Some(storage_directory.clone()), false);
+        assert_eq!(get(&mut storage, AreaName::Local, "null"), "{}");
+        assert!(call(&mut storage, AreaName::Local, "set", r#"[{"a":1}]"#).is_ok());
+        let read = |name: &str| std::fs::read_to_string(storage_directory.join(name)).unwrap();
+        assert_eq!(read("local.json.corrupt-1"), "]");
+        assert_eq!(read("local.json.corrupt-2"), "[");
+        assert_eq!(read("local.json"), r#"{"a":1}"#);
+    }
+
+    #[test]
+    fn an_area_over_its_quota_can_be_made_smaller() {
+        let directory = TemporaryDirectory::new("storage-over-quota");
+        let large = format!(
+            r#"[{{"a":"{}","b":"{}"}}]"#,
+            "x".repeat(LOCAL_QUOTA_BYTES / 2),
+            "x".repeat(LOCAL_QUOTA_BYTES / 2)
+        );
+        let mut unlimited = ExtensionStorage::new(Some(directory.path.clone()), true);
+        assert!(call(&mut unlimited, AreaName::Local, "set", &large).is_ok());
+
+        // NB: As once the extension lost the unlimitedStorage permission.
+        let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(
+            call(&mut storage, AreaName::Local, "set", r#"[{"c":1}]"#),
+            Err("QUOTA_BYTES quota exceeded".to_owned())
+        );
+        assert!(call(&mut storage, AreaName::Local, "set", r#"[{"a":1}]"#).is_ok());
+        assert!(call(&mut storage, AreaName::Local, "remove", r#"["b"]"#).is_ok());
+        assert_eq!(get(&mut storage, AreaName::Local, "null"), r#"{"a":1}"#);
+
+        std::fs::write(
+            directory.path.join("sync.json"),
+            Value::Object((0..600).map(|index| (format!("{index}"), json!(0))).collect()).to_string(),
+        )
+        .unwrap();
+        let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(
+            call(&mut storage, AreaName::Sync, "set", r#"[{"new":0}]"#),
+            Err("MAX_ITEMS quota exceeded".to_owned())
+        );
+        assert!(call(&mut storage, AreaName::Sync, "remove", r#"["1"]"#).is_ok());
+        assert!(call(&mut storage, AreaName::Sync, "clear", "[]").is_ok());
+    }
+
+    #[test]
+    fn two_processes_of_a_profile_see_each_others_changes() {
+        let directory = TemporaryDirectory::new("storage-two-processes");
+        let mut first = ExtensionStorage::new(Some(directory.path.clone()), false);
+        let mut second = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(get(&mut first, AreaName::Local, "null"), "{}");
+        assert_eq!(get(&mut second, AreaName::Local, "null"), "{}");
+        assert!(call(&mut first, AreaName::Local, "set", r#"[{"a":1}]"#).is_ok());
+        assert!(call(&mut second, AreaName::Local, "set", r#"[{"b":2}]"#).is_ok());
+        assert_eq!(get(&mut first, AreaName::Local, "null"), r#"{"a":1,"b":2}"#);
+        assert!(call(&mut first, AreaName::Local, "remove", r#"["b"]"#).is_ok());
+        assert_eq!(get(&mut second, AreaName::Local, "null"), r#"{"a":1}"#);
+    }
+}

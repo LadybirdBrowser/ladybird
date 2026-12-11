@@ -15,6 +15,7 @@ use crate::rust_panic::abort_on_panic;
 use super::api;
 use super::extension_files::FileReader;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
+use super::storage::ExtensionStorage;
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
@@ -24,6 +25,8 @@ pub struct FfiExtension {
     extension: Extension,
     base_url: String,
     background_page_url_path: Option<String>,
+    /// The storage of the extension, if it may use storage.
+    storage: Option<ExtensionStorage>,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -94,10 +97,17 @@ pub unsafe extern "C" fn web_extensions_registry_load(
             Ok(extension) => {
                 let background_page_url_path = extension.background_page_url_path();
                 let base_url = extension.base_url();
+                let storage = api::has_permission(&extension, "storage").then(|| {
+                    ExtensionStorage::new(
+                        registry.storage_directory(&extension.uuid),
+                        api::has_permission(&extension, "unlimitedStorage"),
+                    )
+                });
                 Box::into_raw(Box::new(FfiExtension {
                     extension,
                     base_url,
                     background_page_url_path,
+                    storage,
                 }))
             }
             Err(error) => {
@@ -379,16 +389,17 @@ pub enum FfiAnswerKind {
     Result,
     Error,
     SendMessage,
+    StorageChanged,
 }
 
 /// Runs a request of a page of the extension, see api::handle_request(), and calls `on_answer` with what to do.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
-/// `ctx`.
+/// `ctx`. A StorageChanged answer has no bytes if nothing changed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
-    extension: &FfiExtension,
+    extension: &mut FfiExtension,
     namespace: FfiBytes,
     function: FfiBytes,
     arguments_json: FfiBytes,
@@ -404,11 +415,20 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
                 arguments_json.to_string_lossy(),
             )
         };
-        let (kind, string) = match api::handle_request(&extension.extension.id, &namespace, &function, &arguments_json)
-        {
+        let answer = api::handle_request(
+            &extension.extension.id,
+            extension.storage.as_mut(),
+            &namespace,
+            &function,
+            &arguments_json,
+        );
+        let (kind, string) = match answer {
             api::Answer::Result(json) => (FfiAnswerKind::Result, json),
             api::Answer::Error(message) => (FfiAnswerKind::Error, message),
             api::Answer::SendMessage(json) => (FfiAnswerKind::SendMessage, json),
+            api::Answer::StorageChanged(event_arguments) => {
+                (FfiAnswerKind::StorageChanged, event_arguments.unwrap_or_default())
+            }
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, kind, FfiBytes::from_slice(string.as_bytes())) };
