@@ -25,16 +25,9 @@ enum class FragmentParserMode : u8 {
 
 using HTMLInsertionTarget = Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>>;
 
-// NB: The legacy sinks, which C++ implements, run these steps. The Rust bindings run them for the other sinks, see
+// NB: The legacy sinks, which C++ implements, run these steps when a Trusted Types default policy gave them
+//     TrustedHTMLParserOptions. The Rust bindings run them for the other sinks, see
 //     Bindings/Rust/src/html/html_insertion.rs.
-WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> fragment_parsing_algorithm_steps(HTMLInsertionTarget, Utf16View markup, SanitizerOptions const&, FragmentParserMode);
-
-template<typename Options>
-SanitizerOptions to_sanitizer_options(Variant<Options, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    return options.visit(
-        [](Options const& dictionary) -> SanitizerOptions { return &dictionary; },
-        [](GC::Ref<TrustedTypes::TrustedHTMLParserOptions> trusted_options) -> SanitizerOptions { return trusted_options; });
-}
+WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> fragment_parsing_algorithm_steps(HTMLInsertionTarget, Utf16View markup, GC::Ref<TrustedTypes::TrustedHTMLParserOptions> options, FragmentParserMode);
 
 }

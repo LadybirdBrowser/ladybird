@@ -69,10 +69,6 @@ not change the realm of the static operations that still have it.
 Current `[NeedsSettingsObject]` members, each with what the settings object is
 used for:
 
-- `Document.parseHTMLUnsafe()` and `Document.parseHTML()`: the Window whose
-  associated Document the new Document is created for.
-- `DOMParser.parseFromString()`: the Trusted Types check of its global object,
-  and the associated Document of that Window, for the new Document.
 - The `FontFace` constructor: the environment of the new font face, which
   creates its status promise in the principal realm.
 - The `OffscreenCanvas` constructor: the global object the canvas belongs to.

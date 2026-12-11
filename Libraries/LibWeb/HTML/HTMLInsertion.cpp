@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
@@ -33,7 +32,7 @@ static GC::Ref<DOM::Node> target_node(HTMLInsertionTarget const& target)
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parsing-algorithm-steps
-WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> fragment_parsing_algorithm_steps(HTMLInsertionTarget target, Utf16View markup, SanitizerOptions const& options, FragmentParserMode mode)
+WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> fragment_parsing_algorithm_steps(HTMLInsertionTarget target, Utf16View markup, GC::Ref<TrustedTypes::TrustedHTMLParserOptions> options, FragmentParserMode mode)
 {
     // 1. If mode is Legacy and target's node document is an XML document, then return the result of invoking the XML
     //    fragment parsing algorithm given target and markup.
@@ -52,9 +51,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> fragment_parsing_algorithm_s
 
     // 5. Let runScripts be options's runScripts if options is a TrustedHTMLParserOptions; otherwise
     //    options["runScripts"] with default false.
-    bool run_scripts = options.visit(
-        [](GC::Ref<TrustedTypes::TrustedHTMLParserOptions> trusted_options) { return trusted_options->run_scripts(); },
-        [](auto const*) { return false; });
+    bool run_scripts = options->run_scripts();
 
     // 6. If runScripts is true:
     if (run_scripts) {

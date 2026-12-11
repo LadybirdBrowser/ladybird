@@ -8,14 +8,6 @@
 
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/TrustedTypes/TrustedHTML.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
-
-namespace Web::Bindings {
-
-enum class DOMParserSupportedType : u8;
-
-}
 
 namespace Web::HTML {
 
@@ -28,8 +20,6 @@ public:
     static GC::Ref<DOMParser> create();
 
     virtual ~DOMParser() override;
-
-    WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_from_string(EnvironmentSettingsObject& relevant_settings_object, TrustedTypes::TrustedHTMLOrString, Bindings::DOMParserSupportedType);
 
 private:
     DOMParser() = default;

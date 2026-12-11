@@ -8,6 +8,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::sync::Arc;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
@@ -43,6 +44,7 @@ use crate::bindings::dom_node::{
     wrapped_cpp_object,
 };
 use crate::bindings::dom_range::DomRange;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::{CppEvent, UIEventKind, current_high_resolution_time_of_node_document};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
@@ -60,13 +62,21 @@ use crate::html::hash_change_event::create_hash_change_event_for_create_event;
 use crate::html::message_event::MessageEvent;
 use crate::html::navigable::CppNavigable;
 use crate::html::navigator::maximum_touch_points;
+use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
+use crate::html::sanitizer_configuration::{
+    SanitizerConfiguration, SanitizerOptions, get_a_sanitizer_config_from_options,
+};
 use crate::html::visibility_state::VisibilityState;
 use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::selection::selection::Selection;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
+use crate::trusted_types::trusted_html_parser_options::{
+    SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions, TrustedHTMLParserOptions,
+};
 use crate::trusted_types::trusted_type_policy::{
-    TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string_for_script,
+    DocumentType, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_input,
+    get_trusted_type_compliant_string_for_script,
 };
 use crate::ui_events::composition_event::initialize_composition_event_for_create_event;
 use crate::ui_events::focus_event::initialize_focus_event;
@@ -81,6 +91,10 @@ use crate::x_path::{self, XPathNSResolver};
 
 unsafe extern "C" {
     fn web_dom_document_create_for_constructor(window: *mut c_void) -> *mut c_void;
+    fn web_dom_document_create_for_parse_html(settings_object: *mut c_void) -> NonNull<NodeCell>;
+    fn web_dom_document_set_origin_for_parse_html(document: &NodeCell, settings_object: *mut c_void);
+    /// `configuration` is a reference to a sanitizer configuration that C++ takes, or null.
+    fn web_dom_document_parse_html_from_a_string(document: &NodeCell, html: usize, configuration: *const c_void);
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -1619,4 +1633,132 @@ pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
     let document = unsafe { web_dom_document_create_for_constructor(window.as_ptr()) };
     // SAFETY: LibWeb returns a live Document.
     Ok(unsafe { DomNode::from_ptr(document) }.expect("LibWeb creates the document"))
+}
+
+/// (ParseHTMLUnsafeOptions or TrustedHTMLParserOptions), which the IDL of Document.parseHTMLUnsafe() names without a
+/// typedef.
+pub(crate) enum ParseHTMLUnsafeOptionsOrTrustedHTMLParserOptions {
+    ParseHTMLUnsafeOptions(ParseHTMLUnsafeOptions),
+    TrustedHTMLParserOptions(Ref<TrustedHTMLParserOptions>),
+}
+
+/// A new Document for parseHTML() and parseHTMLUnsafe(), whose content type is "text/html" and whose allow
+/// declarative shadow roots is true.
+fn create_document_for_parse_html(settings_object: &CppEnvironmentSettingsObject) -> DomNode {
+    // SAFETY: The settings object is live, and the bindings run on the main thread.
+    let document = unsafe { web_dom_document_create_for_parse_html(settings_object.as_ptr()) };
+    // SAFETY: LibWeb returns a new live Document.
+    node_of(unsafe { document.as_ref() })
+}
+
+fn set_origin_for_parse_html(document: &DomNode, settings_object: &CppEnvironmentSettingsObject) {
+    // SAFETY: The document and the settings object are live, and the bindings run on the main thread.
+    unsafe { web_dom_document_set_origin_for_parse_html(document.cell(), settings_object.as_ptr()) }
+}
+
+// https://html.spec.whatwg.org/multipage/parsing.html#parse-html-from-a-string
+fn parse_html_from_a_string(document: &DomNode, html: &Utf16String, sanitizer_config: Option<SanitizerConfiguration>) {
+    let configuration = sanitizer_config.map_or(core::ptr::null(), |configuration| {
+        Arc::into_raw(Arc::new(configuration)).cast()
+    });
+    // SAFETY: The document is live, C++ takes the reference to the configuration, and the bindings run on the main
+    //         thread.
+    unsafe { web_dom_document_parse_html_from_a_string(document.cell(), html.raw_identity(), configuration) }
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsehtmlunsafe
+pub(crate) fn parse_html_unsafe(
+    cx: &BrandedCallContext<'_>,
+    html: TrustedHTMLOrDOMString,
+    options: ParseHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+) -> WebIdlResult<DomNode> {
+    // NB: The realm of the call is the current realm, and the global object of its settings object is the current
+    //     global object, in the principal realm.
+    let settings_object = relevant_settings_object(cx.realm().global_object());
+    let global = settings_object.global_object();
+
+    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
+    //    with the current global object, html, options, and "Document parseHTMLUnsafe".
+    // NB: A ParseHTMLUnsafeOptions has no runScripts member, which these algorithms read with default false.
+    let options = match options {
+        ParseHTMLUnsafeOptionsOrTrustedHTMLParserOptions::ParseHTMLUnsafeOptions(options) => {
+            SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::SetHTMLUnsafeOptions(SetHTMLUnsafeOptions {
+                sanitizer: options.sanitizer,
+                run_scripts: false,
+            })
+        }
+        ParseHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(trusted_options) => {
+            SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(trusted_options)
+        }
+    };
+    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
+        cx.vm(),
+        global,
+        html,
+        options,
+        "Document parseHTMLUnsafe",
+        DocumentType::Html,
+        true,
+    )?;
+
+    // 2. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
+    //    object's associated Document's origin.
+    // NOTE: Since document does not have a browsing context, scripting is disabled.
+    // 3. Set document's allow declarative shadow roots to true.
+    // NB: This sets the origin after parsing, as LibWeb always has.
+    let document = create_document_for_parse_html(&settings_object);
+
+    // 4. Let sanitizerConfig be the result of getting a sanitizer config from options given compliantOptions and
+    //    false.
+    let sanitizer_options = match compliant_options {
+        SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::SetHTMLUnsafeOptions(options) => {
+            SanitizerOptions::Dictionary(options.sanitizer)
+        }
+        SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(trusted_options) => {
+            SanitizerOptions::Trusted(trusted_options)
+        }
+    };
+    let sanitizer_config = get_a_sanitizer_config_from_options(&sanitizer_options, false)?;
+
+    // 5. Parse HTML from a string given document, compliantHTML, and sanitizerConfig.
+    parse_html_from_a_string(&document, &compliant_html, sanitizer_config);
+
+    set_origin_for_parse_html(&document, &settings_object);
+
+    // 6. Return document.
+    Ok(document)
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsehtml
+pub(crate) fn parse_html(
+    cx: &BrandedCallContext<'_>,
+    html: Utf16String,
+    options: SetHTMLOptions,
+) -> WebIdlResult<DomNode> {
+    // NB: The global object of the realm of the call is this's relevant global object.
+    let settings_object = relevant_settings_object(cx.realm().global_object());
+
+    // 1. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
+    //    object's associated Document's origin.
+    // NOTE: Since document does not have a browsing context, scripting is disabled.
+    // 2. Set document's allow declarative shadow roots to true.
+    let document = create_document_for_parse_html(&settings_object);
+    set_origin_for_parse_html(&document, &settings_object);
+
+    // 3. Let sanitizerConfig be the result of getting a sanitizer config from options given options and true.
+    let sanitizer_config =
+        get_a_sanitizer_config_from_options(&SanitizerOptions::Dictionary(Some(options.sanitizer)), true)?;
+
+    // 4. Assert: sanitizerConfig is non-null.
+    // NOTE: The sanitizer member of SetHTMLOptions defaults to "default".
+    assert!(
+        sanitizer_config.is_some(),
+        "a SetHTMLOptions always has a sanitizer config"
+    );
+
+    // 5. Parse HTML from a string given document, html, and sanitizerConfig.
+    parse_html_from_a_string(&document, &html, sanitizer_config);
+
+    // 6. Return document.
+    Ok(document)
 }

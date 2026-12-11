@@ -11,5 +11,5 @@ enum DOMParserSupportedType {
 interface DOMParser {
     [ImplementedIn=Rust] constructor();
 
-    [NeedsSettingsObject] Document parseFromString((TrustedHTML or DOMString) string, DOMParserSupportedType type);
+    [ImplementedIn=Rust] Document parseFromString((TrustedHTML or DOMString) string, DOMParserSupportedType type);
 };

@@ -30,7 +30,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::html::sanitizer::SetHTMLUnsafeOptions;
 use crate::html::sanitizer_configuration::{
-    SanitizerConfiguration, SanitizerInput, SanitizerInputKind, get_a_sanitizer_from_sanitizer_input, input_from_abi,
+    SanitizerConfiguration, SanitizerInput, get_a_sanitizer_from_sanitizer_input,
 };
 use crate::html::window_or_worker_global_scope::trusted_types;
 use crate::trusted_types::require_trusted_types_for_directive::{
@@ -1041,68 +1041,5 @@ pub extern "C" fn web_rust_trusted_types_process_value_with_a_default_policy(
             true
         }
         Err(_) => unreachable!("process value with a default policy throws only what the policy throws"),
-    }
-}
-
-/// The parser options that C++ lends: the runScripts and the sanitizer input of a SetHTMLUnsafeOptions or
-/// ParseHTMLUnsafeOptions dictionary.
-#[repr(C)]
-pub(crate) struct ParserOptionsInputAbi {
-    run_scripts: bool,
-    sanitizer_kind: SanitizerInputKind,
-    sanitizer: *const c_void,
-}
-
-// NB: CompliantParserOptionsResult in TrustedTypePolicy.cpp matches this.
-#[repr(u8)]
-pub(crate) enum CompliantParserOptionsResultAbi {
-    Input,
-    TrustedHTMLParserOptions,
-    Thrown,
-    TypeError,
-}
-
-/// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options
-///
-/// # Safety
-///
-/// What `input` points to must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_parser_options(
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    input: &ParserOptionsInputAbi,
-    throw_if_missing: bool,
-    sink: Utf16String,
-    options_from_author: bool,
-    options: &mut *mut c_void,
-    message: &mut usize,
-) -> CompliantParserOptionsResultAbi {
-    let vm = global_settings_object.vm();
-    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
-    let sanitizer = match input.sanitizer_kind {
-        SanitizerInputKind::None => None,
-        // SAFETY: C++ lends the sanitizer input of the kind for the call.
-        kind => Some(unsafe { input_from_abi(kind, input.sanitizer) }),
-    };
-    // NB: A ParseHTMLUnsafeOptions has no runScripts member, which these algorithms read with default false.
-    let input = SetHTMLUnsafeOptions {
-        sanitizer,
-        run_scripts: input.run_scripts,
-    };
-    match get_trusted_type_compliant_parser_options(vm, global, &input, throw_if_missing, &sink, options_from_author) {
-        Ok(None) => CompliantParserOptionsResultAbi::Input,
-        Ok(Some(trusted_options)) => {
-            *options = cell_into_abi(trusted_options);
-            CompliantParserOptionsResultAbi::TrustedHTMLParserOptions
-        }
-        Err(Exception::Thrown(throw)) => {
-            set_pending_exception(throw.value());
-            CompliantParserOptionsResultAbi::Thrown
-        }
-        Err(Exception::TypeError(type_error)) => {
-            *message = type_error.into_raw();
-            CompliantParserOptionsResultAbi::TypeError
-        }
-        Err(_) => unreachable!("the Trusted Types algorithms throw only TypeErrors"),
     }
 }
