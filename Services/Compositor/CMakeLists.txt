@@ -106,6 +106,12 @@ if (WIN32)
     target_link_libraries(compositorservice PRIVATE dwrite)
     target_link_libraries(compositorservice PRIVATE LibThreading dxgi)
     ladybird_windows_bin(Compositor CONSOLE)
+
+    # wgpu loads DXC from the directory of the Compositor to compile the shaders of Direct3D 12. This version of DXC
+    # signs the shaders itself, so it needs no dxil.dll.
+    add_custom_command(TARGET Compositor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Microsoft::DirectXShaderCompiler>" "$<TARGET_FILE_DIR:Compositor>"
+    )
 endif()
 
 set_target_properties(Compositor PROPERTIES OUTPUT_NAME ladybird-gpu)
