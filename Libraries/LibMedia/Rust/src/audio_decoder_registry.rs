@@ -13,31 +13,18 @@ use libaudio_rust::sample_specification::SampleSpecification;
 
 pub type AudioDecoderFactory = fn(CodecID, &SampleSpecification, &[u8]) -> DecoderErrorOr<Box<dyn AudioDecoder>>;
 
-// A decoder that is registered as an object.
-pub trait AudioDecoderRegistrationObject: Sync {
-    fn capabilities(&self, codec: &CodecQuery<'_>) -> Option<DecoderCapabilities>;
-    fn create(
-        &self,
-        codec_id: CodecID,
-        sample_specification: &SampleSpecification,
-        codec_initialization_data: &[u8],
-    ) -> DecoderErrorOr<Box<dyn AudioDecoder>>;
-}
-
 #[derive(Clone, Copy)]
 pub enum AudioDecoderRegistration {
     Functions {
         capabilities: DecoderCapabilitiesFunction,
         create: AudioDecoderFactory,
     },
-    Object(&'static dyn AudioDecoderRegistrationObject),
 }
 
 impl AudioDecoderRegistration {
     pub fn capabilities(&self, codec: &CodecQuery<'_>) -> Option<DecoderCapabilities> {
         match self {
             Self::Functions { capabilities, .. } => capabilities(codec.codec()),
-            Self::Object(registration) => registration.capabilities(codec),
         }
     }
 
@@ -49,9 +36,6 @@ impl AudioDecoderRegistration {
     ) -> DecoderErrorOr<Box<dyn AudioDecoder>> {
         match self {
             Self::Functions { create, .. } => create(codec_id, sample_specification, codec_initialization_data),
-            Self::Object(registration) => {
-                registration.create(codec_id, sample_specification, codec_initialization_data)
-            }
         }
     }
 }

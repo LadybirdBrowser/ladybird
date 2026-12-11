@@ -17,15 +17,8 @@ struct LadybirdMediaVideoDecoderRegistrations {
     size_t size;
 };
 
-struct LadybirdMediaAudioDecoderRegistrations {
-    Media::AudioDecoderRegistration const* data;
-    size_t size;
-};
-
 static_assert(sizeof(Media::VideoDecoderRegistration) == 16);
-static_assert(sizeof(Media::AudioDecoderRegistration) == 16);
 
-// Each returns the set that the function it is named after returns.
+// Returns the set that the function it is named after returns.
 MEDIACODECS_API LadybirdMediaVideoDecoderRegistrations ladybird_media_platform_software_video_decoders();
-MEDIACODECS_API LadybirdMediaAudioDecoderRegistrations ladybird_media_audio_decoders();
 }
