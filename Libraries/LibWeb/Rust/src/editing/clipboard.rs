@@ -146,7 +146,7 @@ impl Default for UsedUserSelect {
 }
 
 /// https://drafts.csswg.org/css-ui/#propdef-user-select
-fn used_user_select_of_node(main_thread: &MainThread<'_>, node: NodeRef) -> u8 {
+pub(crate) fn used_user_select_of_node(main_thread: &MainThread<'_>, node: NodeRef) -> u8 {
     // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
     // NB: The user can't select the text of inert nodes. The inert flags of HTML elements tell inertness, which a
     //     modal dialog escapes, so it doesn't pass down to children the way user-select: none does.

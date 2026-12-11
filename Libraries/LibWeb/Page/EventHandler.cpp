@@ -4179,145 +4179,6 @@ bool EventHandler::maybe_request_paste_for_middle_click(Layout::BegunRead const&
     return true;
 }
 
-// https://drafts.csswg.org/css-ui/#propdef-user-select
-static void set_user_selection(GC::Ptr<DOM::Node> anchor_node, size_t anchor_offset, GC::Ptr<DOM::Node> focus_node, size_t focus_offset, GC::Ptr<Selection::Selection> selection, CSS::UserSelect user_select)
-{
-    auto move_focus_before_node = [&](GC::Ref<DOM::Node> node) -> bool {
-        if (!node->parent())
-            return false;
-        focus_node = *node->parent();
-        focus_offset = node->index();
-        return true;
-    };
-
-    auto move_focus_after_node = [&](GC::Ref<DOM::Node> node) -> bool {
-        if (!node->parent())
-            return false;
-        focus_node = *node->parent();
-        focus_offset = node->index() + 1;
-        return true;
-    };
-
-    // https://drafts.csswg.org/css-ui/#valdef-user-select-contain
-    // NB: This is clamping the focus node to any node with user-select: contain that stands between it and the anchor node.
-    if (focus_node != anchor_node) {
-        // UAs must not allow a selection which is started in this element to be extended outside of this element.
-        auto potential_contain_node = anchor_node;
-
-        // NB: The way we do this is searching up the tree from the anchor, to find 'this element', i.e. its nearest
-        //     contain ancestor. We stop the search early when we reach an element that contains both the anchor and the
-        //     focus node, as this means they are inside the same contain element, or not in a contain element at all.
-        //     This takes care of the "selection trying to escape from a contain" case.
-        while (
-            (!potential_contain_node->is_element() || potential_contain_node->user_select_used_value() != CSS::UserSelect::Contain) && potential_contain_node->parent() && !potential_contain_node->is_inclusive_ancestor_of(*focus_node)) {
-            potential_contain_node = potential_contain_node->parent();
-        }
-
-        if (
-            potential_contain_node->is_element() && potential_contain_node->user_select_used_value() == CSS::UserSelect::Contain && !potential_contain_node->is_inclusive_ancestor_of(*focus_node)) {
-            if (focus_node->is_before(*potential_contain_node)) {
-                focus_offset = 0;
-            } else {
-                focus_offset = potential_contain_node->length();
-            }
-            focus_node = potential_contain_node;
-            // NB: Prevents this from being handled again further down
-            user_select = CSS::UserSelect::Contain;
-        } else {
-            // A selection started outside of this element must not end in this element. If the user attempts to create
-            // such a selection, the UA must instead end the selection range at the element boundary.
-
-            // NB: This branch takes care of the "selection trying to intrude into a contain" case. This is done by
-            //     searching up the tree from the focus node, to see if there is a contain element between it and the
-            //     common ancestor that also includes the anchor. We stop once reaching target_node, which is the common
-            //     ancestor identified in step 1. If target_node wasn't a common ancestor, we would not be here.
-            auto target_node = potential_contain_node;
-            potential_contain_node = focus_node;
-            while (
-                (!potential_contain_node->is_element() || potential_contain_node->user_select_used_value() != CSS::UserSelect::Contain) && potential_contain_node->parent() && potential_contain_node != target_node) {
-                potential_contain_node = potential_contain_node->parent();
-            }
-            if (
-                potential_contain_node->is_element() && potential_contain_node->user_select_used_value() == CSS::UserSelect::Contain && !potential_contain_node->is_inclusive_ancestor_of(*anchor_node)) {
-                if (potential_contain_node->is_before(*anchor_node)) {
-                    if (!move_focus_after_node(*potential_contain_node))
-                        return;
-                } else {
-                    if (!move_focus_before_node(*potential_contain_node))
-                        return;
-                }
-                // NB: Prevents this from being handled again further down
-                user_select = CSS::UserSelect::Contain;
-            }
-        }
-    }
-
-    switch (user_select) {
-    case CSS::UserSelect::None:
-        // https://drafts.csswg.org/css-ui/#valdef-user-select-none
-
-        // The UA must not allow selections to be started in this element.
-        if (anchor_node == focus_node) {
-            return;
-        }
-
-        // A selection started outside of this element must not end in this element. If the user attempts to create such
-        // a selection, the UA must instead end the selection range at the element boundary.
-        while (focus_node->parent() && focus_node->parent()->user_select_used_value() == CSS::UserSelect::None) {
-            focus_node = focus_node->parent();
-        }
-        if (focus_node->is_before(*anchor_node)) {
-            auto none_element = focus_node;
-            if (!move_focus_after_node(*none_element))
-                return;
-        } else {
-            if (!move_focus_before_node(*focus_node))
-                return;
-        }
-        break;
-    case CSS::UserSelect::All:
-        // https://drafts.csswg.org/css-ui/#valdef-user-select-all
-
-        // The content of the element must be selected atomically: If a selection would contain part of the element,
-        // then the selection must contain the entire element including all its descendants. If the element is selected
-        // and the used value of 'user-select' on its parent is 'all', then the parent must be included in the selection,
-        // recursively.
-        while (focus_node->parent() && focus_node->parent()->user_select_used_value() == CSS::UserSelect::All) {
-            if (anchor_node == focus_node) {
-                anchor_node = focus_node->parent();
-            }
-            focus_node = focus_node->parent();
-        }
-
-        if (focus_node == anchor_node) {
-            if (anchor_offset > focus_offset) {
-                anchor_offset = focus_node->length();
-                focus_offset = 0;
-            } else {
-                anchor_offset = 0;
-                focus_offset = focus_node->length();
-            }
-        } else if (focus_node->is_before(*anchor_node)) {
-            focus_offset = 0;
-        } else {
-            focus_offset = focus_node->length();
-        }
-        break;
-    case CSS::UserSelect::Contain:
-        // NB: This is handled at the start of this function
-        break;
-    case CSS::UserSelect::Text:
-        // https://drafts.csswg.org/css-ui/#valdef-user-select-text
-        // The element imposes no constraint on the selection.
-        break;
-    case CSS::UserSelect::Auto:
-        VERIFY_NOT_REACHED();
-        break;
-    }
-
-    (void)selection->set_base_and_extent(*anchor_node, anchor_offset, *focus_node, focus_offset);
-}
-
 bool EventHandler::initiate_character_selection(DOM::Document& document, Painting::CaretPosition const& caret_position, CSS::UserSelect user_select, bool shift_held)
 {
     auto hit_node = caret_position.boundary_node();
@@ -4337,9 +4198,9 @@ bool EventHandler::initiate_character_selection(DOM::Document& document, Paintin
 
         if (auto selection = document.get_selection()) {
             if (auto anchor_node = selection->anchor_node(); anchor_node && shift_held)
-                set_user_selection(*anchor_node, selection->anchor_offset(), *hit_node, index, selection, user_select);
+                DOM::RustFFI::rust_selection_set_user_selection(&document, anchor_node.ptr(), selection->anchor_offset(), hit_node.ptr(), index, to_underlying(user_select));
             else
-                set_user_selection(*hit_node, index, *hit_node, index, selection, user_select);
+                DOM::RustFFI::rust_selection_set_user_selection(&document, hit_node.ptr(), index, hit_node.ptr(), index, to_underlying(user_select));
         }
     }
 
@@ -4426,7 +4287,7 @@ bool EventHandler::initiate_word_selection(Layout::BegunRead const& read, DOM::D
         target->set_selection_focus(word.end_node, word.end_offset);
     } else if (auto selection = document.get_selection()) {
         m_mouse_selection_target = nullptr;
-        set_user_selection(word.start_node, word.start_offset, word.end_node, word.end_offset, selection, user_select);
+        DOM::RustFFI::rust_selection_set_user_selection(&document, word.start_node.ptr(), word.start_offset, word.end_node.ptr(), word.end_offset, to_underlying(user_select));
     }
 
     m_selection_mode = SelectionMode::Word;
@@ -4515,7 +4376,7 @@ bool EventHandler::initiate_paragraph_selection(DOM::Document& document, Paintin
         m_selection_mode = SelectionMode::Paragraph;
         m_mouse_selection_target = nullptr;
 
-        set_user_selection(m_selection_origin->start_container(), m_selection_origin->start_offset(), *m_selection_origin->end_container(), m_selection_origin->end_offset(), selection, user_select);
+        DOM::RustFFI::rust_selection_set_user_selection(&document, m_selection_origin->start_container().ptr(), m_selection_origin->start_offset(), m_selection_origin->end_container().ptr(), m_selection_origin->end_offset(), to_underlying(user_select));
     }
 
     m_selection_mode = SelectionMode::Paragraph;
@@ -4548,7 +4409,7 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
             return false;
 
         if (auto selection = document.get_selection())
-            set_user_selection(link_element, 0, link_element, link_element->child_count(), selection, user_select);
+            DOM::RustFFI::rust_selection_set_user_selection(&document, link_element.ptr(), 0, link_element.ptr(), link_element->child_count(), to_underlying(user_select));
         stop_updating_selection();
         return true;
     }
@@ -4581,7 +4442,7 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
         target->set_selection_anchor(*hit_node, range->start_offset());
         target->set_selection_focus(*hit_node, range->end_offset());
     } else if (auto selection = document.get_selection()) {
-        set_user_selection(hit_node, range->start_offset(), hit_node, range->end_offset(), selection, user_select);
+        DOM::RustFFI::rust_selection_set_user_selection(&document, hit_node, range->start_offset(), hit_node, range->end_offset(), to_underlying(user_select));
     }
     stop_updating_selection();
     return true;
@@ -4760,10 +4621,10 @@ void EventHandler::apply_mouse_selection(Layout::BegunRead const& read, CSSPixel
             if (selection_anchor_node) {
                 if (&selection_anchor_node->root() == &focus_node->root()) {
                     auto selection_anchor_offset = anchor_offset.has_value() ? anchor_offset.value() : selection->anchor_offset();
-                    set_user_selection(*selection_anchor_node, selection_anchor_offset, *focus_node, focus_index, selection, user_select_used_value_for_caret_position(read, *caret_position));
+                    DOM::RustFFI::rust_selection_set_user_selection(&document, selection_anchor_node.ptr(), selection_anchor_offset, focus_node.ptr(), focus_index, to_underlying(user_select_used_value_for_caret_position(read, *caret_position)));
                 }
             } else {
-                set_user_selection(*focus_node, focus_index, *focus_node, focus_index, selection, user_select_used_value_for_caret_position(read, *caret_position));
+                DOM::RustFFI::rust_selection_set_user_selection(&document, focus_node.ptr(), focus_index, focus_node.ptr(), focus_index, to_underlying(user_select_used_value_for_caret_position(read, *caret_position)));
             }
 
             document.set_needs_repaint(Badge<EventHandler> {}, InvalidateDisplayList::PaintCommands);
