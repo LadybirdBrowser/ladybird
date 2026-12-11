@@ -45,6 +45,9 @@ public:
 
     // The popup as JSON, for tests: its URL, its size, whether it takes input, and whether the view is its owner.
     String state_for_testing(ViewImplementation const& view);
+    // For tests: called with the empty string once the popup's page has loaded, or with why it did not if the popup
+    // closes first.
+    void set_on_load_for_testing(Function<void(String)> on_load) { m_on_load_for_testing = move(on_load); }
 
 protected:
     ExtensionPopup(u64 owner_view_id, String extension_id);
@@ -62,6 +65,7 @@ private:
     Gfx::IntSize m_pending_size { minimum_size };
     Optional<URL::Origin> m_origin;
     RefPtr<Core::Timer> m_resize_timer;
+    Function<void(String)> m_on_load_for_testing;
 };
 
 }

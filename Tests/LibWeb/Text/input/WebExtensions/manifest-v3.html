@@ -18,16 +18,17 @@
     }
 
     promiseTest(async () => {
+        // The popup of the action opens, tells the background page that it ran, and closes itself.
+        println(`action popup opened: "${await internals.openExtensionPopup("manifest-v3@extensions.tests.ladybird.org")}"`);
+        let popupState = internals.extensionPopupState();
+        while (popupState !== "null") popupState = await internals.extensionPopupStateChange(popupState);
+        println("action popup closed");
+
         const probe = await loadInFrame(`${base}/probe/probe.html`);
         println(`manifest_version: ${probe.manifestVersion}`);
         println(`host_permissions: ${JSON.stringify(probe.hostPermissions)}`);
         println(`action popup: ${probe.popup}`);
         println(`background: ${JSON.stringify(probe.background)}`);
-
-        // The popup of the action opens, and closes itself.
-        println(`action popup opened: "${internals.openExtensionPopup("manifest-v3@extensions.tests.ladybird.org")}"`);
-        while (internals.extensionPopupState() !== "null") await new Promise(resolve => setTimeout(resolve, 10));
-        println("action popup closed");
 
         // A web page loads the file with a script element, and says whether it loaded and ran. So does a srcdoc
         // document, which has the origin of the page that it is in.

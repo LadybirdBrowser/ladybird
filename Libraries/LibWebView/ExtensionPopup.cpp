@@ -37,6 +37,8 @@ ExtensionPopup::~ExtensionPopup()
 {
     if (m_resize_timer)
         m_resize_timer->stop();
+    if (auto on_load = move(m_on_load_for_testing))
+        on_load("The popup closed before its page loaded"_string);
 }
 
 void ExtensionPopup::attach_to_view()
@@ -59,6 +61,16 @@ void ExtensionPopup::attach_to_view()
     view.on_request_confirm = [&view](auto const&) { view.confirm_closed(false); };
     view.on_request_prompt = [&view](auto const&, auto const&) { view.prompt_closed({}); };
     view.on_request_before_unload = [](auto const&, auto on_complete) { on_complete(true); };
+
+    ViewImplementation::NavigationListener listener;
+    listener.on_load_finish = [weak_this = make_weak_ptr()](URL::URL const&) {
+        if (!weak_this)
+            return;
+        if (auto on_load = move(weak_this->m_on_load_for_testing))
+            on_load(String {});
+        Application::the().extension_popup_state_may_have_changed(weak_this->owner_view_id());
+    };
+    view.add_navigation_listener(move(listener));
 }
 
 void ExtensionPopup::load(URL::URL const& url)
@@ -82,6 +94,7 @@ void ExtensionPopup::did_change_preferred_size(Gfx::IntSize size)
                 return;
             m_size = m_pending_size;
             did_resize(m_size);
+            Application::the().extension_popup_state_may_have_changed(m_owner_view_id);
         });
     }
     // NB: A page whose size changes all the time still resizes the popup once in a while.
@@ -189,13 +202,53 @@ ErrorOr<void, String> Application::open_extension_popup(ViewImplementation& owne
     auto& opened_popup = *popup;
     m_extension_popups.set(owner_view.view_id(), popup.release_nonnull());
     opened_popup.load(url);
+    extension_popup_state_may_have_changed(owner_view.view_id());
     return {};
 }
 
 // NB: A popup's view may call back as it goes away, so the popup is no longer one that is open by then.
 void Application::close_extension_popup(u64 owner_view_id)
 {
-    auto popup = m_extension_popups.take(owner_view_id);
+    if (!m_extension_popups.take(owner_view_id).has_value())
+        return;
+    extension_popup_state_may_have_changed(owner_view_id);
+}
+
+String Application::extension_popup_state_for_testing(ViewImplementation const& owner_view)
+{
+    auto* popup = extension_popup_of_tab(owner_view.view_id());
+    return popup ? popup->state_for_testing(owner_view) : "null"_string;
+}
+
+void Application::when_extension_popup_state_changes_for_testing(ViewImplementation const& owner_view, String state, Function<void(String)> on_change)
+{
+    auto current_state = extension_popup_state_for_testing(owner_view);
+    if (current_state != state) {
+        on_change(move(current_state));
+        return;
+    }
+    m_extension_popup_state_waiters_for_testing.ensure(owner_view.view_id()).append({ move(state), move(on_change) });
+}
+
+void Application::extension_popup_state_may_have_changed(u64 owner_view_id)
+{
+    auto waiters = m_extension_popup_state_waiters_for_testing.find(owner_view_id);
+    if (waiters == m_extension_popup_state_waiters_for_testing.end())
+        return;
+    auto owner_view = ViewImplementation::find_view_by_id(owner_view_id);
+    if (!owner_view.has_value())
+        return;
+    auto current_state = extension_popup_state_for_testing(*owner_view);
+    Vector<ExtensionPopupStateWaiter> still_waiting;
+    Vector<ExtensionPopupStateWaiter> changed;
+    for (auto& waiter : waiters->value)
+        (waiter.state == current_state ? still_waiting : changed).append(move(waiter));
+    if (still_waiting.is_empty())
+        m_extension_popup_state_waiters_for_testing.remove(owner_view_id);
+    else
+        waiters->value = move(still_waiting);
+    for (auto& waiter : changed)
+        waiter.on_change(current_state);
 }
 
 void Application::close_all_extension_popups()
@@ -225,6 +278,7 @@ bool Application::extension_popup_may_show(u64 view_id, URL::URL const& url)
 
 void Application::view_will_be_destroyed(u64 view_id)
 {
+    m_extension_popup_state_waiters_for_testing.remove(view_id);
     // The popup goes away with the tab that it is part of, once that tab is gone.
     auto* popup = extension_popup_of_tab(view_id);
     if (!popup)
