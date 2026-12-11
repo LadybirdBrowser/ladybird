@@ -96,7 +96,8 @@ public:
         auto scope = m_font_feature_values->scopes.find(tree_scope);
         if (scope == m_font_feature_values->scopes.end())
             return *none;
-        auto it = scope->value.find(family);
+        // NB: Family names match ASCII case-insensitively, so the snapshot keys them in lowercase.
+        auto it = scope->value.find(family.to_ascii_lowercase());
         return it == scope->value.end() ? *none : it->value;
     }
     // The shadow tree scopes that declare @font-feature-values of their own.
