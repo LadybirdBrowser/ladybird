@@ -1,0 +1,10 @@
+When a select leaves its document while its picker shows, Ladybird now
+closes the picker without a choice, and tells the UI to close its menu.
+
+Blink, WebKit, and Gecko each close the popup once the select loses its
+box: Blink in MenuListSelectType::DidDetachLayoutTree(), WebKit in its
+HTMLSelectElement::didDetachRenderers(), and Gecko in its frame’s
+nsComboboxControlFrame::Destroy(), which sends mozhidedropdown unless
+the select already has a new frame. So they also close it when the
+select becomes display:none, which Ladybird doesn’t do yet. That’s
+from reading their source: A test page can’t drive a native picker.
