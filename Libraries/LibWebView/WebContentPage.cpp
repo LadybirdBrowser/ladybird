@@ -41,6 +41,7 @@
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
@@ -1007,6 +1008,18 @@ void WebContentPage::did_completely_finish_loading(Web::HTML::CrossProcessId nav
     navigable->document_completely_finished_loading(*document);
 }
 
+void WebContentPage::did_dispatch_dom_content_loaded(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id)
+{
+    // Only the process hosting a document speaks for it.
+    auto navigable = traversable().find(navigable_id);
+    if (!navigable.has_value())
+        return;
+    auto document = navigable->document_with_id(document_id);
+    if (!document || document->host() != this)
+        return;
+    navigable->document_did_dispatch_dom_content_loaded(*document);
+}
+
 void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
 {
     auto& traversable = this->traversable();
@@ -1922,6 +1935,18 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     // NB: Extensions keep nothing from private sessions.
     if (client().is_private() == IsPrivate::Yes && namespace_name.starts_with_bytes("storage."sv)) {
         async_deliver_extension_api_response(document_id, {}, request_id, "Storage is not available in private browsing"_string, {});
+        return;
+    }
+
+    // NB: These events tell of tabs, and extensions see no tab of a private session, so the Hub sends none of them to a
+    //     page in a private session.
+    if (client().is_private() == IsPrivate::Yes && function_name == "addListener"sv && namespace_name.is_one_of("webNavigation"sv, "webRequest"sv, "tabs"sv)) {
+        async_deliver_extension_api_response(document_id, {}, request_id, "The pages of extensions in private windows get no such events"_string, {});
+        return;
+    }
+
+    if (namespace_name == "webNavigation"sv && function_name.is_one_of("getFrame"sv, "getAllFrames"sv)) {
+        ExtensionWebNavigation::handle_frames_request(*this, *extension, document_id, request_id, function_name, arguments_json);
         return;
     }
 

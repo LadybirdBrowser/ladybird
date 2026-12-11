@@ -1,0 +1,24 @@
+listeners before: false
+listeners after: true
+refused listener: kept false, added again true
+onBeforeNavigate: web-navigation, same tab true, same frame true
+onCommitted: web-navigation, same tab true, same frame true, auto_subframe []
+onDOMContentLoaded: web-navigation, same tab true, same frame true
+onCompleted: web-navigation, same tab true, same frame true
+onReferenceFragmentUpdated: web-navigation#fragment, same tab true, same frame true, auto_subframe []
+onHistoryStateUpdated: pushed, same tab true, same frame true, auto_subframe []
+onHistoryStateUpdated: pushed#hash, same tab true, same frame true, auto_subframe []
+onHistoryStateUpdated: pushed#hash, same tab true, same frame true, auto_subframe []
+onBeforeNavigate: second, same tab true, same frame true
+onCommitted: second, same tab true, same frame true, auto_subframe []
+onDOMContentLoaded: second, same tab true, same frame true
+onCompleted: second, same tab true, same frame true
+onBeforeNavigate: pushed#hash, same tab true, same frame true
+onCommitted: pushed#hash, same tab true, same frame true, auto_subframe []
+frame of a frame: true
+unmatched listener: 0
+javascript: URLs: 0
+getFrame(): pushed#hash, parent true
+getAllFrames(): true
+missing frame: null
+missing tab: Invalid tab ID: 1000000000

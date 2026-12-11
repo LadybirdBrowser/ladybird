@@ -1,0 +1,110 @@
+// Makes a frame for the URL that the fragment names, and reports the events of its navigations, and what getFrame() and
+// getAllFrames() find of it. Once the frame has loaded, it moves to a fragment and uses the History API when told to,
+// then goes to the second page that the fragment of that URL names, and back.
+(async () => {
+    const lines = [];
+    const report = line => lines.push(line);
+    const url = new URL(location.hash.substring(1));
+    const second = url.hash.substring(1);
+    url.hash = "";
+    const path = text => {
+        const parsed = new URL(text);
+        return parsed.host === url.host ? `${parsed.pathname.split("/").pop()}${parsed.hash}` : "another URL";
+    };
+    const filter = { url: [{ hostEquals: url.hostname, schemes: ["http"] }] };
+
+    report(`listeners before: ${browser.webNavigation.onCommitted.hasListeners()}`);
+    const events = [];
+    const waiters = [];
+    const count = name => events.filter(event => event.name === name).length;
+    const until = async predicate => {
+        while (!predicate()) await new Promise(resolve => waiters.push(resolve));
+    };
+    let javascriptURLs = 0;
+    browser.webNavigation.onBeforeNavigate.addListener(details => {
+        if (details.url.startsWith("javascript:")) ++javascriptURLs;
+    });
+    const names = [
+        "onBeforeNavigate",
+        "onCommitted",
+        "onDOMContentLoaded",
+        "onCompleted",
+        "onReferenceFragmentUpdated",
+        "onHistoryStateUpdated",
+    ];
+    for (const name of names) {
+        browser.webNavigation[name].addListener(details => {
+            events.push({ name, details });
+            for (const waiter of waiters.splice(0)) waiter();
+        }, filter);
+    }
+    let unmatched = 0;
+    browser.webNavigation.onCommitted.addListener(() => ++unmatched, {
+        url: [{ hostEquals: "other.webnavigation.localhost" }],
+    });
+    report(`listeners after: ${browser.webNavigation.onCommitted.hasListeners()}`);
+
+    // A listener that the Hub refuses is not added, and can be added again with a filter that is valid.
+    const refused = () => {};
+    browser.webNavigation.onCompleted.addListener(refused, { url: [{ ports: [65536] }] });
+    await browser.webNavigation.getAllFrames({ tabId: 1 }).catch(() => {});
+    const refusedListenerKept = browser.webNavigation.onCompleted.hasListener(refused);
+    browser.webNavigation.onCompleted.addListener(refused, { url: [{ hostEquals: "other.webnavigation.localhost" }] });
+    report(
+        `refused listener: kept ${refusedListenerKept}, added again ${browser.webNavigation.onCompleted.hasListener(refused)}`
+    );
+
+    const navigated = new Promise(resolve =>
+        addEventListener("message", event => {
+            if (event.data === "navigated") resolve();
+        })
+    );
+    // NB: The listeners are added once the Hub answers a call that the page makes after them.
+    await browser.webNavigation.getAllFrames({ tabId: 1 }).catch(() => {});
+    const frame = document.createElement("iframe");
+    frame.src = url.href;
+    document.body.appendChild(frame);
+    await until(() => count("onCompleted") === 1);
+    frame.contentWindow.postMessage("navigate", "*");
+    await navigated;
+    await until(() => count("onHistoryStateUpdated") === 3);
+
+    // NB: getFrame() and getAllFrames() look at the frame before it leaves.
+    const found = await browser.webNavigation.getFrame({
+        tabId: events[0].details.tabId,
+        frameId: events[0].details.frameId,
+    });
+    const all = await browser.webNavigation.getAllFrames({ tabId: events[0].details.tabId });
+
+    frame.contentWindow.postMessage(second, "*");
+    await until(() => count("onCompleted") === 2);
+    frame.contentWindow.postMessage("back", "*");
+    await until(() => count("onCommitted") === 3);
+    // NB: The events of the load of the document that the frame comes back to come at no set time after it commits.
+    events.length = events.findLastIndex(event => event.name === "onCommitted") + 1;
+
+    const first = events[0].details;
+    for (const { name, details } of events) {
+        const transition = details.transitionType
+            ? `, ${details.transitionType} [${details.transitionQualifiers}]`
+            : "";
+        report(
+            `${name}: ${path(details.url)}, same tab ${details.tabId === first.tabId}, same frame ${
+                details.frameId === first.frameId
+            }${transition}`
+        );
+    }
+    report(`frame of a frame: ${first.frameId > 0 && first.parentFrameId >= 0}`);
+    report(`unmatched listener: ${unmatched}`);
+    report(`javascript: URLs: ${javascriptURLs}`);
+
+    report(`getFrame(): ${path(found.url)}, parent ${found.parentFrameId === first.parentFrameId}`);
+    report(`getAllFrames(): ${all.some(each => each.frameId === first.frameId && path(each.url) === "pushed#hash")}`);
+    report(`missing frame: ${await browser.webNavigation.getFrame({ tabId: first.tabId, frameId: 1e9 })}`);
+    try {
+        await browser.webNavigation.getAllFrames({ tabId: 1e9 });
+    } catch (error) {
+        report(`missing tab: ${error.message}`);
+    }
+    parent.postMessage(lines, "*");
+})();

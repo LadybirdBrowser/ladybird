@@ -23,6 +23,7 @@ use super::storage::ExtensionStorage;
 use super::tabs::{self, TabAccess};
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
 use super::web_accessible_resources::Requester;
+use super::web_navigation::{self, Frame, NavigationInfo, WebNavigationListeners};
 use super::web_request::{self, DocumentKey, RequestInfo, WebRequestListeners};
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
@@ -38,6 +39,8 @@ pub struct FfiExtension {
     web_requests: Option<WebRequestListeners>,
     /// The alarms of the extension, if it may use alarms.
     alarms: Option<ExtensionAlarms>,
+    /// The webNavigation listeners of the extension's pages, if it may use webNavigation.
+    web_navigation: Option<WebNavigationListeners>,
     /// What the extension may see of tabs and open in them.
     tabs: TabAccess,
     content_scripts: ContentScripts,
@@ -119,6 +122,8 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                 });
                 let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
                 let alarms = api::has_permission(&extension, "alarms").then(ExtensionAlarms::default);
+                let web_navigation =
+                    api::has_permission(&extension, "webNavigation").then(WebNavigationListeners::default);
                 let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
                 let content_scripts = ContentScripts::new(&extension.content_scripts);
                 Box::into_raw(Box::new(FfiExtension {
@@ -128,6 +133,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                     storage,
                     web_requests,
                     alarms,
+                    web_navigation,
                     tabs,
                     content_scripts,
                 }))
@@ -218,6 +224,7 @@ pub struct FfiExtensionInfo {
     pub background_is_persistent: bool,
     pub has_browser_action: bool,
     pub uses_web_requests: bool,
+    pub uses_web_navigation: bool,
 }
 
 /// # Safety
@@ -244,6 +251,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
                 .is_some_and(|background| background.is_persistent()),
             has_browser_action: inner.manifest.browser_action.is_some(),
             uses_web_requests: extension.web_requests.is_some(),
+            uses_web_navigation: extension.web_navigation.is_some(),
         }
     })
 }
@@ -538,6 +546,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             storage: extension.storage.as_mut(),
             web_requests: extension.web_requests.as_mut(),
             alarms: extension.alarms.as_mut(),
+            web_navigation: extension.web_navigation.as_mut(),
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);
         let (kind, string) = match answer {
@@ -550,6 +559,149 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, kind, FfiBytes::from_slice(string.as_bytes())) };
+    });
+}
+
+/// A navigation, or a change of a frame's document, as the Hub describes it to webNavigation listeners.
+#[repr(C)]
+pub struct FfiNavigation {
+    pub tab_id: u64,
+    pub frame_id: u64,
+    pub parent_frame_id: i64,
+    pub url: FfiBytes,
+    /// Empty if the event has no transition.
+    pub transition_type: FfiBytes,
+    pub is_forward_back: bool,
+    /// Empty if the event has no error.
+    pub error: FfiBytes,
+}
+
+/// Calls `on_recipient` for each document of the extension whose webNavigation listeners see the event of the
+/// navigation, with the JSON of the event's arguments. The documents, as pairs of the parts of their IDs, are those of
+/// the extension that are active, and the listeners of any other are forgotten.
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, `documents` must point to
+/// `document_count` pairs, and `on_recipient` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
+    extension: &mut FfiExtension,
+    event: FfiBytes,
+    navigation: &FfiNavigation,
+    documents: *const u64,
+    document_count: usize,
+    ctx: *mut c_void,
+    on_recipient: unsafe extern "C" fn(
+        ctx: *mut c_void,
+        document_namespace_id: u64,
+        document_local_id: u64,
+        arguments_json: FfiBytes,
+    ),
+) {
+    abort_on_panic(|| {
+        let Some(web_navigation) = extension.web_navigation.as_mut() else {
+            return;
+        };
+        // SAFETY: The caller lends the bytes and the pairs.
+        let (event, url, transition_type, error, documents) = unsafe {
+            (
+                event.to_string_lossy(),
+                navigation.url.to_string_lossy(),
+                navigation.transition_type.to_string_lossy(),
+                navigation.error.to_string_lossy(),
+                ak::slice_from_raw_parts(documents, document_count.saturating_mul(2)),
+            )
+        };
+        let documents: Vec<DocumentKey> = documents
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[namespace_id, local_id]| (namespace_id, local_id))
+            .collect();
+        web_navigation.retain_documents(&documents);
+        let qualifiers: &[&str] = if navigation.is_forward_back {
+            &["forward_back"]
+        } else {
+            &[]
+        };
+        let info = NavigationInfo {
+            tab_id: navigation.tab_id,
+            frame_id: navigation.frame_id,
+            parent_frame_id: navigation.parent_frame_id,
+            url: &url,
+            transition: (!transition_type.is_empty()).then_some((transition_type.as_str(), qualifiers)),
+            error: (!error.is_empty()).then_some(error.as_str()),
+        };
+        for ((namespace_id, local_id), arguments_json) in web_navigation.recipients(&event, &info) {
+            let arguments = FfiBytes::from_slice(arguments_json.as_bytes());
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_recipient(ctx, namespace_id, local_id, arguments) };
+        }
+    });
+}
+
+/// A frame of a tab, for webNavigation.getFrame() and webNavigation.getAllFrames().
+#[repr(C)]
+pub struct FfiFrame {
+    pub tab_id: u64,
+    pub frame_id: u64,
+    pub parent_frame_id: i64,
+    pub url: FfiBytes,
+}
+
+/// Runs webNavigation.getFrame() or webNavigation.getAllFrames() for the extension, with the arguments, on the frames
+/// of all tabs, see web_navigation::handle_frames_request(). Calls `on_answer` with whether the call fails, and its
+/// result as JSON or its error.
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, `frames` must point to `frame_count`
+/// frames that lend their bytes for the call, and `on_answer` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_web_navigation_frames_request(
+    extension: &FfiExtension,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    frames: *const FfiFrame,
+    frame_count: usize,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes and the frames.
+        let (function, arguments_json, frames) = unsafe {
+            (
+                function.to_string_lossy(),
+                arguments_json.to_string_lossy(),
+                ak::slice_from_raw_parts(frames, frame_count),
+            )
+        };
+        let urls: Vec<String> = frames
+            .iter()
+            // SAFETY: The caller lends the bytes of each URL.
+            .map(|frame| unsafe { frame.url.to_string_lossy() })
+            .collect();
+        let frames: Vec<Frame> = frames
+            .iter()
+            .zip(&urls)
+            .map(|(frame, url)| Frame {
+                tab_id: frame.tab_id,
+                frame_id: frame.frame_id,
+                parent_frame_id: frame.parent_frame_id,
+                url,
+            })
+            .collect();
+        let answer = if extension.web_navigation.is_none() {
+            Err("The extension does not have the webNavigation permission".to_owned())
+        } else {
+            api::read_arguments("webNavigation", &function, &arguments_json)
+                .and_then(|arguments| web_navigation::handle_frames_request(&function, &arguments, &frames))
+        };
+        let (is_error, string) = match answer {
+            Ok(json) => (false, json),
+            Err(error) => (true, error),
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_answer(ctx, is_error, FfiBytes::from_slice(string.as_bytes())) };
     });
 }
 

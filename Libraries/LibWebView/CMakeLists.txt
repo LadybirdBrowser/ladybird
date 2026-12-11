@@ -40,6 +40,7 @@ set(SOURCES
     ExtensionPopup.cpp
     ExtensionRegistry.cpp
     ExtensionTabs.cpp
+    ExtensionWebNavigation.cpp
     ExtensionWebRequests.cpp
     ExternalURLHandler.cpp
     FaviconStore.cpp

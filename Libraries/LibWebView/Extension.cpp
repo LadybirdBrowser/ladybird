@@ -58,6 +58,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_background_is_persistent = info.background_is_persistent;
     m_has_browser_action = info.has_browser_action;
     m_uses_web_requests = info.uses_web_requests;
+    m_uses_web_navigation = info.uses_web_navigation;
     // NB: The path is one that the manifest parser made, so it parses as it is.
     if (m_background_page_url_path.has_value())
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, *m_background_page_url_path));
@@ -317,6 +318,54 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);
         callback({ .namespace_id = namespace_id, .local_id = local_id }, blocking, string_of(arguments_json));
     });
+}
+
+void Extension::for_each_web_navigation_recipient(StringView event_name, ExtensionNavigation const& navigation, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, String)> const& callback)
+{
+    if (!m_extension)
+        return;
+    Vector<u64> document_ids;
+    document_ids.ensure_capacity(documents.size() * 2);
+    for (auto const& document : documents) {
+        document_ids.unchecked_append(document.namespace_id);
+        document_ids.unchecked_append(document.local_id);
+    }
+    auto url = navigation.url.serialize().to_byte_string();
+    FFI::FfiNavigation ffi_navigation {
+        .tab_id = navigation.tab_id,
+        .frame_id = navigation.frame_id,
+        .parent_frame_id = navigation.parent_frame_id.has_value() ? static_cast<i64>(*navigation.parent_frame_id) : -1,
+        .url = bytes_of(url),
+        .transition_type = bytes_of(navigation.transition_type),
+        .is_forward_back = navigation.is_forward_back,
+        .error = bytes_of(navigation.error),
+    };
+    FFI::web_extensions_extension_web_navigation_recipients(m_extension, bytes_of(event_name), &ffi_navigation, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, FFI::FfiBytes arguments_json) {
+        auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, String)> const*>(context);
+        callback({ .namespace_id = namespace_id, .local_id = local_id }, string_of(arguments_json));
+    });
+}
+
+ExtensionAPIAnswer Extension::handle_web_navigation_frames_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionFrame> frames) const
+{
+    if (!m_extension)
+        return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
+    Vector<FFI::FfiFrame> ffi_frames;
+    ffi_frames.ensure_capacity(frames.size());
+    for (auto const& frame : frames) {
+        ffi_frames.unchecked_append({
+            .tab_id = frame.tab_id,
+            .frame_id = frame.frame_id,
+            .parent_frame_id = frame.parent_frame_id.has_value() ? static_cast<i64>(*frame.parent_frame_id) : -1,
+            .url = bytes_of(frame.url),
+        });
+    }
+    ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
+    FFI::web_extensions_extension_web_navigation_frames_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), ffi_frames.data(), ffi_frames.size(), &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+        auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
+        answer = { is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result, string_of(string) };
+    });
+    return answer;
 }
 
 ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const

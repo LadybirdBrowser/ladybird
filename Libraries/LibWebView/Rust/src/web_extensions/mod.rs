@@ -24,5 +24,6 @@ pub mod storage;
 pub mod tabs;
 pub mod ui_text;
 pub mod web_accessible_resources;
+pub mod web_navigation;
 pub mod web_request;
 pub mod zip_archive;

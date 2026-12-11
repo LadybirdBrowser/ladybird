@@ -164,15 +164,50 @@
         });
     }
 
+    // The listeners of an event whose filters the Hub keeps, each by an ID that this page gives it. The Hub sends the
+    // event with the IDs of the listeners that see it, which are found in listenersById.
+    let nextHubListenerId = 1;
+    function makeHubListeners(namespaceName, eventName, listenersById) {
+        const ids = new MapConstructor();
+        return {
+            // The arguments of the request to the Hub are those that argumentsOf() gives for the ID of the listener.
+            add(listener, argumentsOf) {
+                if (call(MapPrototypeHas, ids, listener)) return;
+                const id = nextHubListenerId++;
+                call(MapPrototypeSet, ids, listener, id);
+                call(MapPrototypeSet, listenersById, id, listener);
+                call(PromisePrototypeThen, request(namespaceName, "addListener", argumentsOf(id)), undefined, error => {
+                    // NB: The listener is not added, unless it was removed and added again since.
+                    if (call(MapPrototypeGet, ids, listener) === id) {
+                        call(MapPrototypeDelete, ids, listener);
+                        call(MapPrototypeDelete, listenersById, id);
+                    }
+                    call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
+                });
+            },
+            remove(listener) {
+                const id = call(MapPrototypeGet, ids, listener);
+                if (id === undefined) return;
+                call(MapPrototypeDelete, ids, listener);
+                call(MapPrototypeDelete, listenersById, id);
+                call(PromisePrototypeThen, request(namespaceName, "removeListener", [id]), undefined, () => {});
+            },
+            has(listener) {
+                return call(MapPrototypeHas, ids, listener);
+            },
+            size() {
+                return call(MapPrototypeGetSize, ids);
+            },
+        };
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest
     // The Hub keeps the filter of each listener, and sends the event of a request with the IDs of the listeners that
     // see it.
     const webRequestListeners = new MapConstructor();
-    let nextWebRequestListenerId = 1;
 
     function makeWebRequestEvent(eventName) {
-        const ids = new MapConstructor();
-        let listenerCount = 0;
+        const listeners = makeHubListeners("webRequest", eventName, webRequestListeners);
         return {
             addListener(listener, filter, extraInfoSpec) {
                 if (typeof listener !== "function") throw new TypeErrorConstructor("The listener must be a function");
@@ -183,35 +218,17 @@
                 if (!ArrayIsArray(filter.urls)) throw new TypeErrorConstructor("The filter must have a list of URLs");
                 if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
                     throw new TypeErrorConstructor("The options of the listener must be a list");
-                if (call(MapPrototypeHas, ids, listener)) return;
-                const id = nextWebRequestListenerId++;
-                call(MapPrototypeSet, ids, listener, id);
-                call(MapPrototypeSet, webRequestListeners, id, listener);
-                listenerCount++;
-                const args = [eventName, id, filter, extraInfoSpec === undefined ? null : extraInfoSpec];
-                call(PromisePrototypeThen, request("webRequest", "addListener", args), undefined, error => {
-                    // NB: The listener is not added, unless it was removed and added again since.
-                    if (call(MapPrototypeGet, ids, listener) === id) {
-                        call(MapPrototypeDelete, ids, listener);
-                        call(MapPrototypeDelete, webRequestListeners, id);
-                        listenerCount--;
-                    }
-                    call(consoleError, console, `webRequest.${eventName}.addListener(): ${error.message}`);
-                });
+                const options = extraInfoSpec === undefined ? null : extraInfoSpec;
+                listeners.add(listener, id => [eventName, id, filter, options]);
             },
             removeListener(listener) {
-                const id = call(MapPrototypeGet, ids, listener);
-                if (id === undefined) return;
-                call(MapPrototypeDelete, ids, listener);
-                call(MapPrototypeDelete, webRequestListeners, id);
-                listenerCount--;
-                call(PromisePrototypeThen, request("webRequest", "removeListener", [id]), undefined, () => {});
+                listeners.remove(listener);
             },
             hasListener(listener) {
-                return call(MapPrototypeHas, ids, listener);
+                return listeners.has(listener);
             },
             hasListeners() {
-                return listenerCount > 0;
+                return listeners.size() > 0;
             },
         };
     }
@@ -219,6 +236,57 @@
     const onBeforeRequest = makeWebRequestEvent("onBeforeRequest");
     const onBeforeSendHeaders = makeWebRequestEvent("onBeforeSendHeaders");
     const onHeadersReceived = makeWebRequestEvent("onHeadersReceived");
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation
+    // The Hub keeps the URL filters of each listener, and sends the event of a navigation with the IDs of the listeners
+    // that see it.
+    const webNavigationEventNames = [
+        "onBeforeNavigate",
+        "onCommitted",
+        "onDOMContentLoaded",
+        "onCompleted",
+        "onErrorOccurred",
+        "onCreatedNavigationTarget",
+        "onReferenceFragmentUpdated",
+        "onTabReplaced",
+        "onHistoryStateUpdated",
+    ];
+    const webNavigationListeners = new MapConstructor();
+
+    function makeWebNavigationEvent(eventName) {
+        const listeners = makeHubListeners("webNavigation", eventName, webNavigationListeners);
+        return {
+            addListener(listener, filter) {
+                if (typeof listener !== "function") throw new TypeErrorConstructor("The listener must be a function");
+                if (filter !== undefined && (filter === null || typeof filter !== "object"))
+                    throw new TypeErrorConstructor("The filter must be an object");
+                const urlFilter = filter === undefined ? null : filter;
+                listeners.add(listener, id => [eventName, id, urlFilter]);
+            },
+            removeListener(listener) {
+                listeners.remove(listener);
+            },
+            hasListener(listener) {
+                return listeners.has(listener);
+            },
+            hasListeners() {
+                return listeners.size() > 0;
+            },
+        };
+    }
+
+    // Calls each listener with the ID, of those that see the event, with its details.
+    function dispatchWebNavigationEvent(ids, details) {
+        for (let i = 0; i < ids.length; ++i) {
+            const listener = call(MapPrototypeGet, webNavigationListeners, ids[i]);
+            if (listener === undefined) continue;
+            try {
+                call(listener, undefined, details);
+            } catch (exception) {
+                report(exception);
+            }
+        }
+    }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
     // A blocking listener answers with what to do with the request, or with a promise of it. The first answer that
@@ -408,6 +476,11 @@
         if (call(StringPrototypeStartsWith, text, "webRequest.")) {
             const idsAndDetails = JSONParse(json);
             dispatchWebRequestEvent(id, idsAndDetails[0], idsAndDetails[1]);
+            return;
+        }
+        if (call(StringPrototypeStartsWith, text, "webNavigation.")) {
+            const idsAndDetails = JSONParse(json);
+            dispatchWebNavigationEvent(idsAndDetails[0], idsAndDetails[1]);
             return;
         }
         if (text === "alarms.onAlarm") {
@@ -947,6 +1020,18 @@
         // NB: Only an extension with the alarms permission has the alarms API.
         if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
         addStubs(api, takesCallbacks);
+        // NB: Only an extension with the webNavigation permission has the webNavigation API.
+        if (bootstrap.webNavigation === true) {
+            const webNavigation = {
+                // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getFrame
+                getFrame: asyncFunction("webNavigation", "getFrame", takesCallbacks, args => [args[0]]),
+                // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
+                getAllFrames: asyncFunction("webNavigation", "getAllFrames", takesCallbacks, args => [args[0]]),
+            };
+            for (let i = 0; i < webNavigationEventNames.length; ++i)
+                webNavigation[webNavigationEventNames[i]] = makeWebNavigationEvent(webNavigationEventNames[i]);
+            api.webNavigation = webNavigation;
+        }
         // NB: Only an extension with the webRequest permission has the webRequest API.
         if (bootstrap.webRequest !== null) {
             const resourceTypes = {};

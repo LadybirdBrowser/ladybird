@@ -235,6 +235,7 @@ public:
     // Whether the navigable's active session history entry is among its session history entries.
     bool is_script_closable() const;
     void document_completely_finished_loading(CanonicalDocument&);
+    void document_did_dispatch_dom_content_loaded(CanonicalDocument&);
     void update_container_state(Web::HTML::ReplicatedContainerState);
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-current-history-entry

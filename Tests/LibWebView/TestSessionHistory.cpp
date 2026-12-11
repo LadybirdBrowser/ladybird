@@ -454,6 +454,7 @@ TEST_CASE(queued_same_document_entries_are_addressed_by_identity)
             .previous_entry_persisted_state = {},
             .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
             .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+            .kind = Web::SameDocumentNavigationKind::URLAndHistoryUpdate,
         };
         traversable.enqueue_history_operation(operation_id, move(parameters), {});
     };

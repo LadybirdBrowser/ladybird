@@ -102,6 +102,6 @@ pub(crate) fn is_special_scheme(scheme: &[u8]) -> bool {
 }
 
 // https://url.spec.whatwg.org/#default-port
-pub(crate) fn default_port_for_scheme(scheme: &str) -> Option<u16> {
+pub fn default_port_for_scheme(scheme: &str) -> Option<u16> {
     SchemeType::from_scheme(scheme).default_port()
 }

@@ -15,6 +15,7 @@
         "notifications",
         "privacy",
         "storage",
+        "webNavigation",
         "webRequest",
         "webRequestBlocking",
         "*://*.webrequest.localhost/*",
