@@ -12,6 +12,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_process_next_path_identity() -> u64 {
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_process_next_structural_epoch() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
