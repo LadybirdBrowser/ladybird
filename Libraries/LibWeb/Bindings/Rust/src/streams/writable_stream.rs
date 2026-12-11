@@ -17,8 +17,9 @@ use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Realm, Trace, Value, Vm
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::file_system::file_system_writable_file_stream::FileSystemWritableFileStream;
 use crate::streams::abstract_operations::is_non_negative_number;
 use crate::streams::algorithms::{AbortAlgorithm, CloseAlgorithm, SizeAlgorithm, StartAlgorithm, WriteAlgorithm};
@@ -146,9 +147,9 @@ impl WritableStream {
         self.this.get().expect("a stream knows its cell once it is allocated")
     }
 
-    /// The context of the realm of the stream.
-    pub(crate) fn context<'vm>(&self, vm: &'vm Vm) -> CallContext<'vm> {
-        CallContext::new(vm, self.realm())
+    /// Runs the steps with a context of the realm of the stream.
+    pub(crate) fn with_context<R>(&self, vm: &Vm, steps: impl for<'w> FnOnce(&BrandedCallContext<'w>) -> R) -> R {
+        with_call_context(vm, self.realm(), steps)
     }
 
     pub(crate) fn state(&self) -> WritableStreamState {
@@ -334,7 +335,6 @@ impl Transferable for WritableStream {
         data_holder: &mut TransferDataWriter,
     ) -> WebIdlResult<()> {
         let this = *this;
-        let cx: &CallContext = cx;
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             // 1. If ! IsWritableStreamLocked(value) is true, throw a "DataCloneError" DOMException.
             if is_writable_stream_locked(this) {
@@ -372,7 +372,6 @@ impl Transferable for WritableStream {
         cx: &BrandedCallContext<'_>,
         data_holder: &mut TransferDataReader,
     ) -> WebIdlResult<Ref<Self>> {
-        let cx: &CallContext = cx;
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             let value = Self::allocate(cx.vm(), cx.realm());
 

@@ -43,7 +43,7 @@ use crate::bindings::structured_data::{
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::message_port::MessagePort;
 use crate::html::offscreen_canvas::OffscreenCanvas;
@@ -1162,7 +1162,7 @@ fn array_buffer_from_bytes(
 }
 
 pub(crate) struct Deserializer<'a, 'vm, 'memory> {
-    cx: &'a CallContext<'vm>,
+    cx: &'a BrandedCallContext<'vm>,
     serialized: &'a StructuredSerializeReader<'a>,
     memory: &'a DeserializationMemory<'memory>,
 }
@@ -1906,9 +1906,8 @@ pub(crate) fn structured_serialize_with_transfer(
             // FIXME: 4. If transferable's primary interface is decorated with [SameAgentCluster], then restrict dataHolder to the same agent cluster.
 
             // 5. Perform the appropriate transfer steps for the interface identified by interfaceName, given transferable and dataHolder.
-            let steps_cx = CallContext::new(vm, cx.realm());
             let mut writer = TransferDataWriter::new(&data_holder, cx.realm(), Some(&image_bitmap_pixels));
-            steps_cx.with_brand(|cx| platform_object.transfer_steps(cx, &mut writer))?;
+            with_call_context(vm, cx.realm(), |cx| platform_object.transfer_steps(cx, &mut writer))?;
 
             // 6. Set transferable.[[Detached]] to true.
             platform_object.set_detached();
@@ -1944,7 +1943,7 @@ pub(crate) struct DeserializedTransferRecord<'vm> {
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structureddeserializewithtransfer
 pub(crate) fn structured_deserialize_with_transfer<'vm>(
-    cx: &CallContext<'vm>,
+    cx: &BrandedCallContext<'vm>,
     serialize_with_transfer_result: TransferRecordRef,
 ) -> WebIdlResult<DeserializedTransferRecord<'vm>> {
     let target_realm = cx.realm();

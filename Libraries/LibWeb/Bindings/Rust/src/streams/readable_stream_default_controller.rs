@@ -151,8 +151,7 @@ impl ReadableStreamDefaultController {
             .expect("a controller that cancels has a cancel algorithm");
         let result = this
             .stream()
-            .context(cx.vm())
-            .with_brand(|cx| cancel_algorithm.run(cx, reason));
+            .with_context(cx.vm(), |cx| cancel_algorithm.run(cx, reason));
 
         // 3. Perform ! ReadableStreamDefaultControllerClearAlgorithms(this).
         readable_stream_default_controller_clear_algorithms(this);
@@ -165,37 +164,37 @@ impl ReadableStreamDefaultController {
     pub(crate) fn pull_steps(this: Ref<Self>, vm: &Vm, read_request: ReadRequest) {
         // 1. Let stream be this.[[stream]].
         let stream = this.stream();
-        let cx = &stream.context(vm);
+        stream.with_context(vm, |cx| {
+            // 2. If this.[[queue]] is not empty,
+            if !this.queue.is_empty() {
+                // 1. Let chunk be ! DequeueValue(this).
+                let chunk = this.queue.dequeue_value(vm);
 
-        // 2. If this.[[queue]] is not empty,
-        if !this.queue.is_empty() {
-            // 1. Let chunk be ! DequeueValue(this).
-            let chunk = this.queue.dequeue_value(vm);
+                // 2. If this.[[closeRequested]] is true and this.[[queue]] is empty,
+                if this.close_requested() && this.queue.is_empty() {
+                    // 1. Perform ! ReadableStreamDefaultControllerClearAlgorithms(this).
+                    readable_stream_default_controller_clear_algorithms(this);
 
-            // 2. If this.[[closeRequested]] is true and this.[[queue]] is empty,
-            if this.close_requested() && this.queue.is_empty() {
-                // 1. Perform ! ReadableStreamDefaultControllerClearAlgorithms(this).
-                readable_stream_default_controller_clear_algorithms(this);
+                    // 2. Perform ! ReadableStreamClose(stream).
+                    readable_stream_close(vm, stream);
+                }
+                // 3. Otherwise, perform ! ReadableStreamDefaultControllerCallPullIfNeeded(this).
+                else {
+                    cx.with_brand(|cx| readable_stream_default_controller_call_pull_if_needed(cx, this));
+                }
 
-                // 2. Perform ! ReadableStreamClose(stream).
-                readable_stream_close(vm, stream);
+                // 4. Perform readRequest’s chunk steps, given chunk.
+                read_request.chunk_steps(vm, chunk);
             }
-            // 3. Otherwise, perform ! ReadableStreamDefaultControllerCallPullIfNeeded(this).
+            // 3. Otherwise,
             else {
+                // 1. Perform ! ReadableStreamAddReadRequest(stream, readRequest).
+                readable_stream_add_read_request(vm, stream, read_request);
+
+                // 2. Perform ! ReadableStreamDefaultControllerCallPullIfNeeded(this).
                 cx.with_brand(|cx| readable_stream_default_controller_call_pull_if_needed(cx, this));
             }
-
-            // 4. Perform readRequest’s chunk steps, given chunk.
-            read_request.chunk_steps(vm, chunk);
-        }
-        // 3. Otherwise,
-        else {
-            // 1. Perform ! ReadableStreamAddReadRequest(stream, readRequest).
-            readable_stream_add_read_request(vm, stream, read_request);
-
-            // 2. Perform ! ReadableStreamDefaultControllerCallPullIfNeeded(this).
-            cx.with_brand(|cx| readable_stream_default_controller_call_pull_if_needed(cx, this));
-        }
+        });
     }
 
     // https://streams.spec.whatwg.org/#abstract-opdef-readablestreamdefaultcontroller-releasesteps
@@ -238,7 +237,7 @@ pub(crate) fn readable_stream_default_controller_call_pull_if_needed(
     let pull_algorithm = controller
         .pull_algorithm()
         .expect("a controller that pulls has a pull algorithm");
-    let pull_promise = controller.stream().context(vm).with_brand(|cx| pull_algorithm.run(cx));
+    let pull_promise = controller.stream().with_context(vm, |cx| pull_algorithm.run(cx));
 
     pull_promise.react(
         vm,
@@ -370,9 +369,7 @@ pub(crate) fn readable_stream_default_controller_enqueue(
         let strategy_size_algorithm = controller
             .strategy_size_algorithm()
             .expect("a controller that enqueues has a strategy size algorithm");
-        let result = stream
-            .context(vm)
-            .with_brand(|cx| strategy_size_algorithm.run(cx, chunk));
+        let result = stream.with_context(vm, |cx| strategy_size_algorithm.run(cx, chunk));
 
         // 2. If result is an abrupt completion,
         let chunk_size = match result {

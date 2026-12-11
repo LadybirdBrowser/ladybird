@@ -18,6 +18,7 @@ use libjs_rust::api::{Gc, GcRefCell, Object, Realm, Root, Throw, ThrowCompletion
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 
+use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, wrap_wrappable};
@@ -27,7 +28,6 @@ use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::promise::exception_value;
 use crate::bindings::world;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception};
 use crate::html::custom_element_registry::{CustomElementDefinition, definition_from_abi};
 
 unsafe extern "C" {
@@ -158,7 +158,7 @@ fn not_supported_error(vm: &Vm, realm: Gc<Realm>, message: &str) -> Throw {
 /// The result of constructing the constructor of a custom element definition with no arguments, as script of the
 /// world of the constructor sees it, https://webidl.spec.whatwg.org/#construct-a-callback-function
 fn construct_with_no_arguments(vm: &Vm, constructor: &CallbackFunction) -> ThrowCompletionOr<Value> {
-    CallContext::new(vm, constructor.callback_realm()).with_brand(|cx| {
+    with_call_context(vm, constructor.callback_realm(), |cx| {
         constructor
             .construct(cx, ())
             .map(world::Value::raw)

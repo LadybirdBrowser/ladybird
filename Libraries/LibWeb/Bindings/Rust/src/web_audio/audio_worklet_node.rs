@@ -46,7 +46,7 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::world::with_call_context;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::message_port::MessagePort;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
@@ -325,10 +325,11 @@ impl AudioWorkletNode {
             //     runs in the worklet's realm, in which it throws.
             let serialized = structured_serialize_with_transfer(cx, processor_options.raw(), &[] as &[Gc<Object>])?;
             let deserialized = with_temporary_execution_context(worklet_realm, || {
-                let worklet_cx = CallContext::new(vm, worklet_realm);
-                structured_deserialize_with_transfer(&worklet_cx, serialized)
-                    .map(|record| record.deserialized)
-                    .map_err(|exception| Exception::Thrown(exception.throw(&worklet_cx)))
+                with_call_context(vm, worklet_realm, |worklet_cx| {
+                    structured_deserialize_with_transfer(worklet_cx, serialized)
+                        .map(|record| record.deserialized)
+                        .map_err(|exception| Exception::Thrown(exception.throw(worklet_cx)))
+                })
             });
             TransferRecord::discard(serialized);
             let value = deserialized?;

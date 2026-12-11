@@ -15,7 +15,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::writable_stream::{
     AnyWritableStream, WritableStream, WritableStreamState, set_up_writable_stream_default_writer,
     writable_stream_abort, writable_stream_add_write_request, writable_stream_close,
@@ -398,53 +398,53 @@ pub(crate) fn writable_stream_default_writer_write(
     chunk: Value,
 ) -> StoredPromise {
     let realm = writer.ready_promise_realm();
-    let cx = &CallContext::new(vm, realm);
+    with_call_context(vm, realm, |cx| {
+        // 1. Let stream be writer.[[stream]].
+        // 2. Assert: stream is not undefined.
+        let stream = writer.stream().expect("a writer that writes has a stream");
 
-    // 1. Let stream be writer.[[stream]].
-    // 2. Assert: stream is not undefined.
-    let stream = writer.stream().expect("a writer that writes has a stream");
+        // 3. Let controller be stream.[[controller]].
+        let controller = stream.controller().expect("a stream that is set up has a controller");
 
-    // 3. Let controller be stream.[[controller]].
-    let controller = stream.controller().expect("a stream that is set up has a controller");
+        // 4. Let chunkSize be ! WritableStreamDefaultControllerGetChunkSize(controller, chunk).
+        let chunk_size = cx.with_brand(|cx| writable_stream_default_controller_get_chunk_size(cx, controller, chunk));
 
-    // 4. Let chunkSize be ! WritableStreamDefaultControllerGetChunkSize(controller, chunk).
-    let chunk_size = cx.with_brand(|cx| writable_stream_default_controller_get_chunk_size(cx, controller, chunk));
+        // 5. If stream is not equal to writer.[[stream]], return a promise rejected with a TypeError exception.
+        if writer.stream() != Some(stream) {
+            let exception = Exception::type_error("Writer's locked stream changed during write");
+            return StoredPromise::create_rejected_with_exception(vm, realm, exception);
+        }
 
-    // 5. If stream is not equal to writer.[[stream]], return a promise rejected with a TypeError exception.
-    if writer.stream() != Some(stream) {
-        let exception = Exception::type_error("Writer's locked stream changed during write");
-        return StoredPromise::create_rejected_with_exception(vm, realm, exception);
-    }
+        // 6. Let state be stream.[[state]].
+        let state = stream.state();
 
-    // 6. Let state be stream.[[state]].
-    let state = stream.state();
+        // 7. If state is "errored", return a promise rejected with stream.[[storedError]].
+        if state == WritableStreamState::Errored {
+            return StoredPromise::create_rejected(vm, realm, stream.stored_error());
+        }
 
-    // 7. If state is "errored", return a promise rejected with stream.[[storedError]].
-    if state == WritableStreamState::Errored {
-        return StoredPromise::create_rejected(vm, realm, stream.stored_error());
-    }
+        // 8. If ! WritableStreamCloseQueuedOrInFlight(stream) is true or state is "closed", return a promise rejected with
+        //    a TypeError exception indicating that the stream is closing or closed.
+        if writable_stream_close_queued_or_in_flight(stream) || state == WritableStreamState::Closed {
+            let exception = Exception::type_error("Cannot write to a writer whose stream is closing or already closed");
+            return StoredPromise::create_rejected_with_exception(vm, realm, exception);
+        }
 
-    // 8. If ! WritableStreamCloseQueuedOrInFlight(stream) is true or state is "closed", return a promise rejected with
-    //    a TypeError exception indicating that the stream is closing or closed.
-    if writable_stream_close_queued_or_in_flight(stream) || state == WritableStreamState::Closed {
-        let exception = Exception::type_error("Cannot write to a writer whose stream is closing or already closed");
-        return StoredPromise::create_rejected_with_exception(vm, realm, exception);
-    }
+        // 9. If state is "erroring", return a promise rejected with stream.[[storedError]].
+        if state == WritableStreamState::Erroring {
+            return StoredPromise::create_rejected(vm, realm, stream.stored_error());
+        }
 
-    // 9. If state is "erroring", return a promise rejected with stream.[[storedError]].
-    if state == WritableStreamState::Erroring {
-        return StoredPromise::create_rejected(vm, realm, stream.stored_error());
-    }
+        // 10. Assert: state is "writable".
+        assert!(state == WritableStreamState::Writable);
 
-    // 10. Assert: state is "writable".
-    assert!(state == WritableStreamState::Writable);
+        // 11. Let promise be ! WritableStreamAddWriteRequest(stream).
+        let promise = cx.with_brand(|cx| writable_stream_add_write_request(cx, stream));
 
-    // 11. Let promise be ! WritableStreamAddWriteRequest(stream).
-    let promise = cx.with_brand(|cx| writable_stream_add_write_request(cx, stream));
+        // 12. Perform ! WritableStreamDefaultControllerWrite(controller, chunk, chunkSize).
+        cx.with_brand(|cx| writable_stream_default_controller_write(cx, controller, chunk, chunk_size));
 
-    // 12. Perform ! WritableStreamDefaultControllerWrite(controller, chunk, chunkSize).
-    cx.with_brand(|cx| writable_stream_default_controller_write(cx, controller, chunk, chunk_size));
-
-    // 13. Return promise.
-    promise
+        // 13. Return promise.
+        promise
+    })
 }

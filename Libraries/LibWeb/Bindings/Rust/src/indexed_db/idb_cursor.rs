@@ -17,8 +17,9 @@ use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm}
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::structured_serialize::structured_serialize_for_storage;
 use crate::indexed_db::idb_cursor_with_value::IDBCursorWithValue;
 use crate::indexed_db::idb_index::IDBIndex;
@@ -436,91 +437,91 @@ impl IDBCursor {
         let key = key.map(world::Value::raw);
         let vm = cx.vm();
         let realm = self.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this's transaction.
+            let transaction = self.transaction_object();
 
-        // 1. Let transaction be this's transaction.
-        let transaction = self.transaction_object();
-
-        // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error(
-                "Transaction is not active while continuing cursor",
-            ));
-        }
-
-        // 3. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-        if self.is_source_or_object_store_deleted() {
-            return Err(invalid_state_error("Source or its object store has been deleted"));
-        }
-
-        // 4. If this's got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-        if !self.got_value.get() {
-            return Err(invalid_state_error("Cursor is active or EOL while continuing"));
-        }
-
-        // 5. If key is given, then:
-        let mut key_value: Option<Rc<Key>> = None;
-        if let Some(key) = key {
-            // 1. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
-            let r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key, None))?;
-
-            // 2. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
-            if r.is_invalid() {
-                return Err(Exception::Dom("DataError", r.value_as_string().clone()));
+            // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error(
+                    "Transaction is not active while continuing cursor",
+                ));
             }
 
-            // 3. Let key be r.
-            let position = self.position().expect("a cursor that got a value has a position");
-            key_value = Some(r.clone());
-
-            // 4. If key is less than or equal to this's position and this's direction is "next" or "nextunique", then throw a "DataError" DOMException.
-            let is_less_than_or_equal_to = Key::less_than(&r, &position) || Key::equals(&r, &position);
-            if is_less_than_or_equal_to
-                && (self.direction == IDBCursorDirection::Next || self.direction == IDBCursorDirection::Nextunique)
-            {
-                return Err(data_error("Key is less than or equal to cursor's position"));
+            // 3. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
+            if self.is_source_or_object_store_deleted() {
+                return Err(invalid_state_error("Source or its object store has been deleted"));
             }
 
-            // 5. If key is greater than or equal to this's position and this's direction is "prev" or "prevunique", then throw a "DataError" DOMException.
-            let is_greater_than_or_equal_to = Key::greater_than(&r, &position) || Key::equals(&r, &position);
-            if is_greater_than_or_equal_to
-                && (self.direction == IDBCursorDirection::Prev || self.direction == IDBCursorDirection::Prevunique)
-            {
-                return Err(data_error("Key is greater than or equal to cursor's position"));
+            // 4. If this's got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
+            if !self.got_value.get() {
+                return Err(invalid_state_error("Cursor is active or EOL while continuing"));
             }
-        }
 
-        // 6. Set this's got value flag to false.
-        self.got_value.set(false);
+            // 5. If key is given, then:
+            let mut key_value: Option<Rc<Key>> = None;
+            if let Some(key) = key {
+                // 1. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
+                let r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key, None))?;
 
-        // 7. Let request be this's request.
-        let request = self.request.get().expect("a cursor has a request");
+                // 2. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
+                if r.is_invalid() {
+                    return Err(Exception::Dom("DataError", r.value_as_string().clone()));
+                }
 
-        // 8. Set request’s processed flag to false.
-        request.set_processed(false);
+                // 3. Let key be r.
+                let position = self.position().expect("a cursor that got a value has a position");
+                key_value = Some(r.clone());
 
-        // 9. Set request’s done flag to false.
-        request.set_done(false);
+                // 4. If key is less than or equal to this's position and this's direction is "next" or "nextunique", then throw a "DataError" DOMException.
+                let is_less_than_or_equal_to = Key::less_than(&r, &position) || Key::equals(&r, &position);
+                if is_less_than_or_equal_to
+                    && (self.direction == IDBCursorDirection::Next || self.direction == IDBCursorDirection::Nextunique)
+                {
+                    return Err(data_error("Key is less than or equal to cursor's position"));
+                }
 
-        // 10. Let operation be an algorithm to run iterate a cursor with the current Realm record, this, and key (if given).
-        let operation = BackendOperation::IterateCursor {
-            cursor: self.remote_id(),
-            key: key_value.as_ref().map(backend_key),
-            primary_key: None,
-            count: 1,
-        };
-        let conversion = cursor_conversion(vm, cx.realm(), self.this());
+                // 5. If key is greater than or equal to this's position and this's direction is "prev" or "prevunique", then throw a "DataError" DOMException.
+                let is_greater_than_or_equal_to = Key::greater_than(&r, &position) || Key::equals(&r, &position);
+                if is_greater_than_or_equal_to
+                    && (self.direction == IDBCursorDirection::Prev || self.direction == IDBCursorDirection::Prevunique)
+                {
+                    return Err(data_error("Key is greater than or equal to cursor's position"));
+                }
+            }
 
-        // 11. Run asynchronously execute a request with this’s source handle, operation, and request.
-        asynchronously_execute_a_remote_request(
-            vm,
-            self.source_handle.into(),
-            operation,
-            conversion,
-            Some(AnyIDBRequest::IDBRequest(request)),
-        );
+            // 6. Set this's got value flag to false.
+            self.got_value.set(false);
 
-        Ok(())
+            // 7. Let request be this's request.
+            let request = self.request.get().expect("a cursor has a request");
+
+            // 8. Set request’s processed flag to false.
+            request.set_processed(false);
+
+            // 9. Set request’s done flag to false.
+            request.set_done(false);
+
+            // 10. Let operation be an algorithm to run iterate a cursor with the current Realm record, this, and key (if given).
+            let operation = BackendOperation::IterateCursor {
+                cursor: self.remote_id(),
+                key: key_value.as_ref().map(backend_key),
+                primary_key: None,
+                count: 1,
+            };
+            let conversion = cursor_conversion(vm, cx.realm(), self.this());
+
+            // 11. Run asynchronously execute a request with this’s source handle, operation, and request.
+            asynchronously_execute_a_remote_request(
+                vm,
+                self.source_handle.into(),
+                operation,
+                conversion,
+                Some(AnyIDBRequest::IDBRequest(request)),
+            );
+
+            Ok(())
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#cursor-effective-key
@@ -605,130 +606,130 @@ impl IDBCursor {
         let (key_param, primary_key_param) = (key_param.raw(), primary_key_param.raw());
         let vm = cx.vm();
         let realm = self.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this’s transaction.
+            let transaction = self.transaction_object();
 
-        // 1. Let transaction be this’s transaction.
-        let transaction = self.transaction_object();
+            // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error(
+                    "Transaction is not active while continuing cursor",
+                ));
+            }
 
-        // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error(
-                "Transaction is not active while continuing cursor",
-            ));
-        }
+            // 3. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
+            if self.is_source_or_object_store_deleted() {
+                return Err(invalid_state_error("Source or its object store has been deleted"));
+            }
 
-        // 3. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-        if self.is_source_or_object_store_deleted() {
-            return Err(invalid_state_error("Source or its object store has been deleted"));
-        }
+            // 4. If this’s source is not an index throw an "InvalidAccessError" DOMException.
+            if !matches!(self.source_handle, CursorSourceHandle::Index(_)) {
+                return Err(Exception::Dom(
+                    "InvalidAccessError",
+                    Utf16String::from_utf8("Cursor source is not an index"),
+                ));
+            }
 
-        // 4. If this’s source is not an index throw an "InvalidAccessError" DOMException.
-        if !matches!(self.source_handle, CursorSourceHandle::Index(_)) {
-            return Err(Exception::Dom(
-                "InvalidAccessError",
-                Utf16String::from_utf8("Cursor source is not an index"),
-            ));
-        }
+            // 5. If this’s direction is not "next" or "prev", throw an "InvalidAccessError" DOMException.
+            if self.direction != IDBCursorDirection::Next && self.direction != IDBCursorDirection::Prev {
+                return Err(Exception::Dom(
+                    "InvalidAccessError",
+                    Utf16String::from_utf8("Cursor direction is not next or prev"),
+                ));
+            }
 
-        // 5. If this’s direction is not "next" or "prev", throw an "InvalidAccessError" DOMException.
-        if self.direction != IDBCursorDirection::Next && self.direction != IDBCursorDirection::Prev {
-            return Err(Exception::Dom(
-                "InvalidAccessError",
-                Utf16String::from_utf8("Cursor direction is not next or prev"),
-            ));
-        }
+            // 6. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
+            if !self.got_value.get() {
+                return Err(invalid_state_error("Cursor is active or EOL while continuing"));
+            }
 
-        // 6. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-        if !self.got_value.get() {
-            return Err(invalid_state_error("Cursor is active or EOL while continuing"));
-        }
+            // 7. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
+            let mut r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key_param, None))?;
 
-        // 7. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
-        let mut r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key_param, None))?;
+            // 8. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
+            if r.is_invalid() {
+                return Err(Exception::Dom("DataError", r.value_as_string().clone()));
+            }
 
-        // 8. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
-        if r.is_invalid() {
-            return Err(Exception::Dom("DataError", r.value_as_string().clone()));
-        }
+            // 9. Let key be r.
+            let key = r;
 
-        // 9. Let key be r.
-        let key = r;
+            // 10. Let r be the result of converting a value to a key with primaryKey. Rethrow any exceptions.
+            r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, primary_key_param, None))?;
 
-        // 10. Let r be the result of converting a value to a key with primaryKey. Rethrow any exceptions.
-        r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, primary_key_param, None))?;
+            // 11. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
+            if r.is_invalid() {
+                return Err(Exception::Dom("DataError", r.value_as_string().clone()));
+            }
 
-        // 11. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
-        if r.is_invalid() {
-            return Err(Exception::Dom("DataError", r.value_as_string().clone()));
-        }
+            // 12. Let primaryKey be r.
+            let primary_key = r;
 
-        // 12. Let primaryKey be r.
-        let primary_key = r;
+            let position = self.position().expect("a cursor that got a value has a position");
+            let object_store_position = self
+                .object_store_position()
+                .expect("a cursor of an index that got a value has an object store position");
 
-        let position = self.position().expect("a cursor that got a value has a position");
-        let object_store_position = self
-            .object_store_position()
-            .expect("a cursor of an index that got a value has an object store position");
+            // 13. If key is less than this’s position and this’s direction is "next", throw a "DataError" DOMException.
+            if Key::less_than(&key, &position) && self.direction == IDBCursorDirection::Next {
+                return Err(data_error("Key is less than cursor's position"));
+            }
 
-        // 13. If key is less than this’s position and this’s direction is "next", throw a "DataError" DOMException.
-        if Key::less_than(&key, &position) && self.direction == IDBCursorDirection::Next {
-            return Err(data_error("Key is less than cursor's position"));
-        }
+            // 14. If key is greater than this’s position and this’s direction is "prev", throw a "DataError" DOMException.
+            if Key::greater_than(&key, &position) && self.direction == IDBCursorDirection::Prev {
+                return Err(data_error("Key is greater than cursor's position"));
+            }
 
-        // 14. If key is greater than this’s position and this’s direction is "prev", throw a "DataError" DOMException.
-        if Key::greater_than(&key, &position) && self.direction == IDBCursorDirection::Prev {
-            return Err(data_error("Key is greater than cursor's position"));
-        }
+            // 15. If key is equal to this’s position and primaryKey is less than or equal to this’s object store position and this’s direction is "next", throw a "DataError" DOMException.
+            if Key::equals(&key, &position)
+                && (Key::less_than(&primary_key, &object_store_position)
+                    || Key::equals(&primary_key, &object_store_position))
+                && self.direction == IDBCursorDirection::Next
+            {
+                return Err(data_error("Key is equal to cursor's position"));
+            }
 
-        // 15. If key is equal to this’s position and primaryKey is less than or equal to this’s object store position and this’s direction is "next", throw a "DataError" DOMException.
-        if Key::equals(&key, &position)
-            && (Key::less_than(&primary_key, &object_store_position)
-                || Key::equals(&primary_key, &object_store_position))
-            && self.direction == IDBCursorDirection::Next
-        {
-            return Err(data_error("Key is equal to cursor's position"));
-        }
+            // 16. If key is equal to this’s position and primaryKey is greater than or equal to this’s object store position and this’s direction is "prev", throw a "DataError" DOMException.
+            if Key::equals(&key, &position)
+                && (Key::greater_than(&primary_key, &object_store_position)
+                    || Key::equals(&primary_key, &object_store_position))
+                && self.direction == IDBCursorDirection::Prev
+            {
+                return Err(data_error("Key is equal to cursor's position"));
+            }
 
-        // 16. If key is equal to this’s position and primaryKey is greater than or equal to this’s object store position and this’s direction is "prev", throw a "DataError" DOMException.
-        if Key::equals(&key, &position)
-            && (Key::greater_than(&primary_key, &object_store_position)
-                || Key::equals(&primary_key, &object_store_position))
-            && self.direction == IDBCursorDirection::Prev
-        {
-            return Err(data_error("Key is equal to cursor's position"));
-        }
+            // 17. Set this’s got value flag to false.
+            self.got_value.set(false);
 
-        // 17. Set this’s got value flag to false.
-        self.got_value.set(false);
+            // 18. Let request be this’s request.
+            let request = self.request.get().expect("a cursor has a request");
 
-        // 18. Let request be this’s request.
-        let request = self.request.get().expect("a cursor has a request");
+            // 19. Set request’s processed flag to false.
+            request.set_processed(false);
 
-        // 19. Set request’s processed flag to false.
-        request.set_processed(false);
+            // 20. Set request’s done flag to false.
+            request.set_done(false);
 
-        // 20. Set request’s done flag to false.
-        request.set_done(false);
+            // 21. Let operation be an algorithm to run iterate a cursor with the current Realm record, this, key, and primaryKey.
+            let operation = BackendOperation::IterateCursor {
+                cursor: self.remote_id(),
+                key: Some(backend_key(&key)),
+                primary_key: Some(backend_key(&primary_key)),
+                count: 1,
+            };
+            let conversion = cursor_conversion(vm, cx.realm(), self.this());
 
-        // 21. Let operation be an algorithm to run iterate a cursor with the current Realm record, this, key, and primaryKey.
-        let operation = BackendOperation::IterateCursor {
-            cursor: self.remote_id(),
-            key: Some(backend_key(&key)),
-            primary_key: Some(backend_key(&primary_key)),
-            count: 1,
-        };
-        let conversion = cursor_conversion(vm, cx.realm(), self.this());
+            // 22. Run asynchronously execute a request with this’s source handle, operation, and request.
+            asynchronously_execute_a_remote_request(
+                vm,
+                self.source_handle.into(),
+                operation,
+                conversion,
+                Some(AnyIDBRequest::IDBRequest(request)),
+            );
 
-        // 22. Run asynchronously execute a request with this’s source handle, operation, and request.
-        asynchronously_execute_a_remote_request(
-            vm,
-            self.source_handle.into(),
-            operation,
-            conversion,
-            Some(AnyIDBRequest::IDBRequest(request)),
-        );
-
-        Ok(())
+            Ok(())
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#cursor-effective-object-store
@@ -754,112 +755,112 @@ impl IDBCursor {
         let value = value.raw();
         let vm = cx.vm();
         let realm = self.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this’s transaction.
+            let transaction = self.transaction_object();
 
-        // 1. Let transaction be this’s transaction.
-        let transaction = self.transaction_object();
-
-        // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error(
-                "Transaction is not active while updating cursor",
-            ));
-        }
-
-        // 3. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
-        if transaction.is_readonly() {
-            return Err(Exception::Dom(
-                "ReadOnlyError",
-                Utf16String::from_utf8("Transaction is read-only while updating cursor"),
-            ));
-        }
-
-        // 4. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-        if self.is_source_or_object_store_deleted() {
-            return Err(invalid_state_error("Source or its object store has been deleted"));
-        }
-
-        // 5. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-        if !self.got_value.get() {
-            return Err(invalid_state_error("Cursor is active or EOL while updating"));
-        }
-
-        // 6. If this’s key only flag is true, throw an "InvalidStateError" DOMException.
-        if self.key_only {
-            return Err(invalid_state_error("Cursor is key-only while updating"));
-        }
-
-        // 7. Let targetRealm be a user-agent defined Realm.
-        // NOTE: this is 'realm' above
-
-        // 8. Let clone be a clone of value in targetRealm during transaction. Rethrow any exceptions.
-        let clone = realm_cx.with_brand(|cx| clone_in_realm(cx, value, transaction))?;
-
-        // 9. If this’s effective object store uses in-line keys, then:
-        let effective_object_store = self.effective_object_store();
-        if effective_object_store.uses_inline_keys() {
-            // 1. Let kpk be the result of extracting a key from a value using a key path with clone and the key path of this’s effective object store. Rethrow any exceptions.
-            let kpk = realm_cx.with_brand(|cx| {
-                extract_a_key_from_a_value_using_a_key_path(
-                    cx,
-                    clone,
-                    effective_object_store.key_path().expect("the store uses in-line keys"),
-                    false,
-                )
-            })?;
-
-            // 2. If kpk is failure, invalid, or not equal to this’s effective key, throw a "DataError" DOMException.
-            let Ok(kpk_value) = kpk else {
-                return Err(data_error("Key path is invalid"));
-            };
-
-            if kpk_value.is_invalid() {
-                return Err(data_error("Key path is invalid"));
+            // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error(
+                    "Transaction is not active while updating cursor",
+                ));
             }
 
-            if !Key::equals(
-                &kpk_value,
-                &self
-                    .effective_key()
-                    .expect("a cursor with a value has an effective key"),
-            ) {
-                return Err(data_error("Key path is not equal to effective key"));
+            // 3. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
+            if transaction.is_readonly() {
+                return Err(Exception::Dom(
+                    "ReadOnlyError",
+                    Utf16String::from_utf8("Transaction is read-only while updating cursor"),
+                ));
             }
-        }
 
-        // 10. Let operation be an algorithm to run store a record into an object store with this’s effective object store, clone, this’s effective key, and false.
-        let store = self.effective_object_store();
-        let operation = with_temporary_execution_context_and_callbacks(realm, || -> WebIdlResult<BackendOperation> {
-            let cx = CallContext::new(vm, realm);
-            // https://w3c.github.io/IndexedDB/#store-a-record-into-an-object-store
-            // 4. Store a record in store containing key as its key and ! StructuredSerializeForStorage(value) as
-            //    its value. The record is stored in the object store’s list of records such that the list is sorted
-            //    according to the key of the records in ascending order.
-            // NB: The agent serializes value; the backend stores the record.
-            let value = cx.with_brand(|cx| structured_serialize_for_storage(cx, clone))?;
-            let index_keys = cx.with_brand(|cx| index_keys_of(cx, store, clone, false));
-            Ok(BackendOperation::Put {
-                store: name_from(&store.name()),
-                value,
-                key: Some(backend_key(
+            // 4. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
+            if self.is_source_or_object_store_deleted() {
+                return Err(invalid_state_error("Source or its object store has been deleted"));
+            }
+
+            // 5. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
+            if !self.got_value.get() {
+                return Err(invalid_state_error("Cursor is active or EOL while updating"));
+            }
+
+            // 6. If this’s key only flag is true, throw an "InvalidStateError" DOMException.
+            if self.key_only {
+                return Err(invalid_state_error("Cursor is key-only while updating"));
+            }
+
+            // 7. Let targetRealm be a user-agent defined Realm.
+            // NOTE: this is 'realm' above
+
+            // 8. Let clone be a clone of value in targetRealm during transaction. Rethrow any exceptions.
+            let clone = realm_cx.with_brand(|cx| clone_in_realm(cx, value, transaction))?;
+
+            // 9. If this’s effective object store uses in-line keys, then:
+            let effective_object_store = self.effective_object_store();
+            if effective_object_store.uses_inline_keys() {
+                // 1. Let kpk be the result of extracting a key from a value using a key path with clone and the key path of this’s effective object store. Rethrow any exceptions.
+                let kpk = realm_cx.with_brand(|cx| {
+                    extract_a_key_from_a_value_using_a_key_path(
+                        cx,
+                        clone,
+                        effective_object_store.key_path().expect("the store uses in-line keys"),
+                        false,
+                    )
+                })?;
+
+                // 2. If kpk is failure, invalid, or not equal to this’s effective key, throw a "DataError" DOMException.
+                let Ok(kpk_value) = kpk else {
+                    return Err(data_error("Key path is invalid"));
+                };
+
+                if kpk_value.is_invalid() {
+                    return Err(data_error("Key path is invalid"));
+                }
+
+                if !Key::equals(
+                    &kpk_value,
                     &self
                         .effective_key()
                         .expect("a cursor with a value has an effective key"),
-                )),
-                index_keys,
-                no_overwrite: false,
-            })
-        })?;
-        let conversion = key_conversion(vm, cx.realm());
+                ) {
+                    return Err(data_error("Key path is not equal to effective key"));
+                }
+            }
 
-        // 11. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_remote_request(
-            vm,
-            IDBRequestSource::Cursor(self.this()),
-            operation,
-            conversion,
-            None,
-        )))
+            // 10. Let operation be an algorithm to run store a record into an object store with this’s effective object store, clone, this’s effective key, and false.
+            let store = self.effective_object_store();
+            let operation =
+                with_temporary_execution_context_and_callbacks(realm, || -> WebIdlResult<BackendOperation> {
+                    // https://w3c.github.io/IndexedDB/#store-a-record-into-an-object-store
+                    // 4. Store a record in store containing key as its key and ! StructuredSerializeForStorage(value) as
+                    //    its value. The record is stored in the object store’s list of records such that the list is sorted
+                    //    according to the key of the records in ascending order.
+                    // NB: The agent serializes value; the backend stores the record.
+                    let value = with_call_context(vm, realm, |cx| structured_serialize_for_storage(cx, clone))?;
+                    let index_keys = with_call_context(vm, realm, |cx| index_keys_of(cx, store, clone, false));
+                    Ok(BackendOperation::Put {
+                        store: name_from(&store.name()),
+                        value,
+                        key: Some(backend_key(
+                            &self
+                                .effective_key()
+                                .expect("a cursor with a value has an effective key"),
+                        )),
+                        index_keys,
+                        no_overwrite: false,
+                    })
+                })?;
+            let conversion = key_conversion(vm, cx.realm());
+
+            // 11. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
+            Ok(request_of(asynchronously_execute_a_remote_request(
+                vm,
+                IDBRequestSource::Cursor(self.this()),
+                operation,
+                conversion,
+                None,
+            )))
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbcursor-delete

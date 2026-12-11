@@ -101,9 +101,9 @@ fn write_optional<'a, 'memory, T: Copy>(
     }
 }
 
-fn read_optional<'a, 'memory, T>(
-    serialized: &mut SerializationReader<'a, 'memory>,
-    read: impl FnOnce(&mut SerializationReader<'a, 'memory>) -> WebIdlResult<T>,
+fn read_optional<'a, 'vm, 'memory, T>(
+    serialized: &mut SerializationReader<'a, 'vm, 'memory>,
+    read: impl FnOnce(&mut SerializationReader<'a, 'vm, 'memory>) -> WebIdlResult<T>,
 ) -> WebIdlResult<Option<T>> {
     if serialized.read_bool()? {
         Ok(Some(read(serialized)?))

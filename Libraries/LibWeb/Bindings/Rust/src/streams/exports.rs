@@ -157,13 +157,14 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes(
 ) -> bool {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
-    let cx = stream.context(vm);
-    let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
-        panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
-    };
-    let result =
-        cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()));
-    completed_normally(&cx, result)
+    stream.with_context(vm, |cx| {
+        let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
+            panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
+        };
+        let result =
+            cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()));
+        completed_normally(cx, result)
+    })
 }
 
 /// ReadableByteStreamControllerEnqueue on the controller of the stream, a ReadableByteStreamController, with a chunk of
@@ -175,18 +176,19 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes_or_error(
 ) -> bool {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
-    let cx = stream.context(vm);
-    let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
-        panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
-    };
-    let Err(exception) =
-        cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()))
-    else {
-        return true;
-    };
-    let error = exception_value(vm, stream.realm(), exception);
-    ReadableStream::error(stream, vm, error);
-    false
+    stream.with_context(vm, |cx| {
+        let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
+            panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
+        };
+        let Err(exception) =
+            cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()))
+        else {
+            return true;
+        };
+        let error = exception_value(vm, stream.realm(), exception);
+        ReadableStream::error(stream, vm, error);
+        false
+    })
 }
 
 /// The byte length of the current BYOB request view of the stream, if it has one,
@@ -211,7 +213,7 @@ pub extern "C" fn web_rust_readable_stream_pull_from_bytes(stream: &InterfaceCel
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
     let result = ReadableStream::pull_from_bytes(stream, vm, bytes.as_slice());
-    completed_normally(&stream.context(vm), result)
+    stream.with_context(vm, |cx| completed_normally(cx, result))
 }
 
 /// Pulls from the bytes into the stream, https://streams.spec.whatwg.org/#readablestream-pull-from-bytes, and if that
@@ -280,16 +282,16 @@ pub extern "C" fn web_rust_readable_stream_tee(
 ) -> bool {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
-    let cx = stream.context(vm);
-
-    // To tee a ReadableStream stream, return ? ReadableStreamTee(stream, true).
-    let result = cx
-        .with_brand(|cx| readable_stream_tee(cx, stream, true))
-        .map(|(first, second)| {
-            *branch1 = cell_into_abi(first);
-            *branch2 = cell_into_abi(second);
-        });
-    completed_normally(&cx, result)
+    stream.with_context(vm, |cx| {
+        // To tee a ReadableStream stream, return ? ReadableStreamTee(stream, true).
+        let result = cx
+            .with_brand(|cx| readable_stream_tee(cx, stream, true))
+            .map(|(first, second)| {
+                *branch1 = cell_into_abi(first);
+                *branch2 = cell_into_abi(second);
+            });
+        completed_normally(cx, result)
+    })
 }
 
 /// To get a reader for a ReadableStream, https://streams.spec.whatwg.org/#readablestream-get-a-reader, which sets the
@@ -299,7 +301,7 @@ pub extern "C" fn web_rust_readable_stream_get_a_reader(stream: &InterfaceCell, 
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
     let result = ReadableStream::get_a_reader(stream, vm).map(|new_reader| *reader = cell_into_abi(new_reader));
-    completed_normally(&stream.context(vm), result)
+    stream.with_context(vm, |cx| completed_normally(cx, result))
 }
 
 /// The reader as a ReadableStreamReader.
@@ -351,11 +353,12 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read_all_bytes(
 pub extern "C" fn web_rust_readable_stream_default_reader_read(reader: &InterfaceCell) -> *mut c_void {
     let vm = reader.vm();
     let reader = reader.object::<ReadableStreamDefaultReader>();
-    let cx = reader.generic().context(vm);
-    promise_into_abi(
-        cx.with_brand(|cx| ReadableStreamDefaultReader::read_steps(&reader, cx))
-            .must(),
-    )
+    reader.generic().with_context(vm, |cx| {
+        promise_into_abi(
+            cx.with_brand(|cx| ReadableStreamDefaultReader::read_steps(&reader, cx))
+                .must(),
+        )
+    })
 }
 
 /// The steps of the reader's cancel() with undefined as the reason, https://streams.spec.whatwg.org/#generic-reader-cancel

@@ -12,9 +12,10 @@ use core::cell::RefCell;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Realm, Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::indexed_db::idb_cursor::{CursorSourceHandle, IDBCursor, IDBCursorDirection};
 use crate::indexed_db::idb_object_store::{
     IDBGetAllOptions, IDBObjectStore, constraint_error, invalid_state_error, request_of, transaction_inactive_error,
@@ -220,66 +221,66 @@ impl IDBIndex {
         let query = query.map(world::Value::raw);
         let vm = cx.vm();
         let realm = this.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this’s transaction.
+            let transaction = this.transaction_object();
 
-        // 1. Let transaction be this’s transaction.
-        let transaction = this.transaction_object();
+            // 2. Let index be this’s index.
+            let index = this.index;
 
-        // 2. Let index be this’s index.
-        let index = this.index;
+            // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
+            if index.is_deleted() || index.object_store().is_deleted() {
+                return Err(invalid_state_error("Index or its object store has been deleted"));
+            }
 
-        // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
-        if index.is_deleted() || index.object_store().is_deleted() {
-            return Err(invalid_state_error("Index or its object store has been deleted"));
-        }
+            // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error(
+                    "Transaction is not active while opening cursor",
+                ));
+            }
 
-        // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error(
-                "Transaction is not active while opening cursor",
+            // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
+            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+
+            // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction, got value flag set to false, undefined key and value, range set to range, and key only flag set to false.
+            let cursor = IDBCursor::create(
+                vm,
+                CursorSourceHandle::Index(*this),
+                None,
+                direction,
+                false,
+                None,
+                None,
+                range,
+                false,
+            );
+
+            // 7. Let operation be an algorithm to run iterate a cursor with the current Realm record and cursor.
+            let operation = BackendOperation::OpenCursor {
+                cursor: cursor.remote_id(),
+                source: index_source(index),
+                range: backend_range(&range),
+                direction: backend_direction(direction),
+                key_only: cursor.key_only(),
+            };
+            let conversion = cursor_conversion(vm, cx.realm(), cursor);
+
+            // 8. Let request be the result of running asynchronously execute a request with this and operation.
+            let request = request_of(asynchronously_execute_a_remote_request(
+                vm,
+                IDBRequestSource::Index(*this),
+                operation,
+                conversion,
+                None,
             ));
-        }
 
-        // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+            // 9. Set cursor’s request to request.
+            cursor.set_request(Some(request));
 
-        // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction, got value flag set to false, undefined key and value, range set to range, and key only flag set to false.
-        let cursor = IDBCursor::create(
-            vm,
-            CursorSourceHandle::Index(*this),
-            None,
-            direction,
-            false,
-            None,
-            None,
-            range,
-            false,
-        );
-
-        // 7. Let operation be an algorithm to run iterate a cursor with the current Realm record and cursor.
-        let operation = BackendOperation::OpenCursor {
-            cursor: cursor.remote_id(),
-            source: index_source(index),
-            range: backend_range(&range),
-            direction: backend_direction(direction),
-            key_only: cursor.key_only(),
-        };
-        let conversion = cursor_conversion(vm, cx.realm(), cursor);
-
-        // 8. Let request be the result of running asynchronously execute a request with this and operation.
-        let request = request_of(asynchronously_execute_a_remote_request(
-            vm,
-            IDBRequestSource::Index(*this),
-            operation,
-            conversion,
-            None,
-        ));
-
-        // 9. Set cursor’s request to request.
-        cursor.set_request(Some(request));
-
-        // 10. Return request.
-        Ok(request)
+            // 10. Return request.
+            Ok(request)
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-get
@@ -291,41 +292,41 @@ impl IDBIndex {
         let query = query.raw();
         let vm = cx.vm();
         let realm = this.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this’s transaction.
+            let transaction = this.transaction_object();
 
-        // 1. Let transaction be this’s transaction.
-        let transaction = this.transaction_object();
+            // 2. Let index be this’s index.
+            let index = this.index;
 
-        // 2. Let index be this’s index.
-        let index = this.index;
+            // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
+            if index.is_deleted() || index.object_store().is_deleted() {
+                return Err(invalid_state_error("Index or its object store has been deleted"));
+            }
 
-        // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
-        if index.is_deleted() || index.object_store().is_deleted() {
-            return Err(invalid_state_error("Index or its object store has been deleted"));
-        }
+            // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error("Transaction is not active while getting"));
+            }
 
-        // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error("Transaction is not active while getting"));
-        }
+            // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
+            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
 
-        // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
-        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
+            // 6. Let operation be an algorithm to run retrieve a referenced value from an index with the current Realm record, index, and range.
+            let operation = BackendOperation::Get {
+                source: index_source(index),
+                range: backend_range(&range),
+            };
 
-        // 6. Let operation be an algorithm to run retrieve a referenced value from an index with the current Realm record, index, and range.
-        let operation = BackendOperation::Get {
-            source: index_source(index),
-            range: backend_range(&range),
-        };
-
-        // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_remote_request(
-            vm,
-            IDBRequestSource::Index(*this),
-            operation,
-            value_conversion(vm, cx.realm(), index.object_store()),
-            None,
-        )))
+            // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
+            Ok(request_of(asynchronously_execute_a_remote_request(
+                vm,
+                IDBRequestSource::Index(*this),
+                operation,
+                value_conversion(vm, cx.realm(), index.object_store()),
+                None,
+            )))
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-getkey
@@ -337,43 +338,43 @@ impl IDBIndex {
         let query = query.raw();
         let vm = cx.vm();
         let realm = this.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this’s transaction.
+            let transaction = this.transaction_object();
 
-        // 1. Let transaction be this’s transaction.
-        let transaction = this.transaction_object();
+            // 2. Let index be this’s index.
+            let index = this.index;
 
-        // 2. Let index be this’s index.
-        let index = this.index;
+            // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
+            if index.is_deleted() || index.object_store().is_deleted() {
+                return Err(invalid_state_error("Index or its object store has been deleted"));
+            }
 
-        // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
-        if index.is_deleted() || index.object_store().is_deleted() {
-            return Err(invalid_state_error("Index or its object store has been deleted"));
-        }
+            // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error(
+                    "Transaction is not active while getting key",
+                ));
+            }
 
-        // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error(
-                "Transaction is not active while getting key",
-            ));
-        }
+            // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
+            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
 
-        // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
-        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
+            // 6. Let operation be an algorithm to run retrieve a value from an index with index and range.
+            let operation = BackendOperation::GetKey {
+                source: index_source(index),
+                range: backend_range(&range),
+            };
 
-        // 6. Let operation be an algorithm to run retrieve a value from an index with index and range.
-        let operation = BackendOperation::GetKey {
-            source: index_source(index),
-            range: backend_range(&range),
-        };
-
-        // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_remote_request(
-            vm,
-            IDBRequestSource::Index(*this),
-            operation,
-            key_conversion(vm, cx.realm()),
-            None,
-        )))
+            // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
+            Ok(request_of(asynchronously_execute_a_remote_request(
+                vm,
+                IDBRequestSource::Index(*this),
+                operation,
+                key_conversion(vm, cx.realm()),
+                None,
+            )))
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-getall
@@ -425,41 +426,41 @@ impl IDBIndex {
         let query = query.map(world::Value::raw);
         let vm = cx.vm();
         let realm = this.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this’s transaction.
+            let transaction = this.transaction_object();
 
-        // 1. Let transaction be this’s transaction.
-        let transaction = this.transaction_object();
+            // 2. Let index be this’s index.
+            let index = this.index;
 
-        // 2. Let index be this’s index.
-        let index = this.index;
+            // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
+            if index.is_deleted() || index.object_store().is_deleted() {
+                return Err(invalid_state_error("Index or its object store has been deleted"));
+            }
 
-        // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
-        if index.is_deleted() || index.object_store().is_deleted() {
-            return Err(invalid_state_error("Index or its object store has been deleted"));
-        }
+            // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error("Transaction is not active while counting"));
+            }
 
-        // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error("Transaction is not active while counting"));
-        }
+            // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
+            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
 
-        // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+            // 6. Let operation be an algorithm to run count the records in a range with index and range.
+            let operation = BackendOperation::Count {
+                source: index_source(index),
+                range: backend_range(&range),
+            };
 
-        // 6. Let operation be an algorithm to run count the records in a range with index and range.
-        let operation = BackendOperation::Count {
-            source: index_source(index),
-            range: backend_range(&range),
-        };
-
-        // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_remote_request(
-            vm,
-            IDBRequestSource::Index(*this),
-            operation,
-            count_conversion(vm),
-            None,
-        )))
+            // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
+            Ok(request_of(asynchronously_execute_a_remote_request(
+                vm,
+                IDBRequestSource::Index(*this),
+                operation,
+                count_conversion(vm),
+                None,
+            )))
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-openkeycursor
@@ -472,66 +473,66 @@ impl IDBIndex {
         let query = query.map(world::Value::raw);
         let vm = cx.vm();
         let realm = this.realm();
-        let realm_cx = CallContext::new(vm, realm);
+        with_call_context(vm, realm, |realm_cx| {
+            // 1. Let transaction be this’s transaction.
+            let transaction = this.transaction_object();
 
-        // 1. Let transaction be this’s transaction.
-        let transaction = this.transaction_object();
+            // 2. Let index be this’s index.
+            let index = this.index;
 
-        // 2. Let index be this’s index.
-        let index = this.index;
+            // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
+            if index.is_deleted() || index.object_store().is_deleted() {
+                return Err(invalid_state_error("Index or its object store has been deleted"));
+            }
 
-        // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
-        if index.is_deleted() || index.object_store().is_deleted() {
-            return Err(invalid_state_error("Index or its object store has been deleted"));
-        }
+            // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
+            if !transaction.is_active() {
+                return Err(transaction_inactive_error(
+                    "Transaction is not active while opening key cursor",
+                ));
+            }
 
-        // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(transaction_inactive_error(
-                "Transaction is not active while opening key cursor",
+            // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
+            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+
+            // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction, got value flag set to false, undefined key and value, range set to range, and key only flag set to true.
+            let cursor = IDBCursor::create(
+                vm,
+                CursorSourceHandle::Index(*this),
+                None,
+                direction,
+                false,
+                None,
+                None,
+                range,
+                true,
+            );
+
+            // 7. Let operation be an algorithm to run iterate a cursor with the current Realm record and cursor.
+            let operation = BackendOperation::OpenCursor {
+                cursor: cursor.remote_id(),
+                source: index_source(index),
+                range: backend_range(&range),
+                direction: backend_direction(direction),
+                key_only: cursor.key_only(),
+            };
+            let conversion = cursor_conversion(vm, cx.realm(), cursor);
+
+            // 8. Let request be the result of running asynchronously execute a request with this and operation.
+            let request = request_of(asynchronously_execute_a_remote_request(
+                vm,
+                IDBRequestSource::Index(*this),
+                operation,
+                conversion,
+                None,
             ));
-        }
 
-        // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-        let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+            // 9. Set cursor’s request to request.
+            cursor.set_request(Some(request));
 
-        // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction, got value flag set to false, undefined key and value, range set to range, and key only flag set to true.
-        let cursor = IDBCursor::create(
-            vm,
-            CursorSourceHandle::Index(*this),
-            None,
-            direction,
-            false,
-            None,
-            None,
-            range,
-            true,
-        );
-
-        // 7. Let operation be an algorithm to run iterate a cursor with the current Realm record and cursor.
-        let operation = BackendOperation::OpenCursor {
-            cursor: cursor.remote_id(),
-            source: index_source(index),
-            range: backend_range(&range),
-            direction: backend_direction(direction),
-            key_only: cursor.key_only(),
-        };
-        let conversion = cursor_conversion(vm, cx.realm(), cursor);
-
-        // 8. Let request be the result of running asynchronously execute a request with this and operation.
-        let request = request_of(asynchronously_execute_a_remote_request(
-            vm,
-            IDBRequestSource::Index(*this),
-            operation,
-            conversion,
-            None,
-        ));
-
-        // 9. Set cursor’s request to request.
-        cursor.set_request(Some(request));
-
-        // 10. Return request.
-        Ok(request)
+            // 10. Return request.
+            Ok(request)
+        })
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbindex-getallrecords

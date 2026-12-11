@@ -22,7 +22,8 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise, upon_rejection};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 use crate::html::exception_reporting::{OmitError, report_an_exception, report_an_exception_for_script};
 use crate::html::microtask_queue::verify_script_is_allowed;
@@ -123,8 +124,10 @@ pub(crate) fn run_a_classic_script(
             clean_up_after_running_script(vm, &settings);
 
             // 2. Throw a "NetworkError" DOMException.
-            let cx = CallContext::new(vm, state.world_realm().unwrap_or_else(|| settings.realm()));
-            let exception = Exception::Dom("NetworkError", ak::Utf16String::from_utf8("Script error.")).throw(&cx);
+            let realm = state.world_realm().unwrap_or_else(|| settings.realm());
+            let exception = with_call_context(vm, realm, |cx| {
+                Exception::Dom("NetworkError", ak::Utf16String::from_utf8("Script error.")).throw(cx)
+            });
             log_exception_if_enabled(vm, exception.value());
             return Err(exception);
         }

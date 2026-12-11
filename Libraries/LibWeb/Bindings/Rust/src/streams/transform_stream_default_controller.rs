@@ -15,7 +15,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
 use crate::streams::readable_stream_default_controller::{
     readable_stream_default_controller_can_close_or_enqueue, readable_stream_default_controller_close,
@@ -113,10 +113,12 @@ impl TransformStreamDefaultController {
         chunk: Option<world::Value<'w>>,
     ) -> WebIdlResult<()> {
         let chunk = chunk.map(world::Value::raw);
-        let cx = &CallContext::new(cx.vm(), this.stream().backpressure_change_promise_realm());
-
-        // 1. Perform ? TransformStreamDefaultControllerEnqueue(this, chunk).
-        cx.with_brand(|cx| transform_stream_default_controller_enqueue(cx, *this, chunk.unwrap_or(Value::UNDEFINED)))
+        with_call_context(cx.vm(), this.stream().backpressure_change_promise_realm(), |cx| {
+            // 1. Perform ? TransformStreamDefaultControllerEnqueue(this, chunk).
+            cx.with_brand(|cx| {
+                transform_stream_default_controller_enqueue(cx, *this, chunk.unwrap_or(Value::UNDEFINED))
+            })
+        })
     }
 
     // https://streams.spec.whatwg.org/#ts-default-controller-error
@@ -126,20 +128,22 @@ impl TransformStreamDefaultController {
         reason: Option<world::Value<'w>>,
     ) -> WebIdlResult<()> {
         let reason = reason.map(world::Value::raw);
-        let cx = &this.stream().context(cx.vm());
-
-        // 1. Perform ? TransformStreamDefaultControllerError(this, e).
-        cx.with_brand(|cx| transform_stream_default_controller_error(cx, *this, reason.unwrap_or(Value::UNDEFINED)));
-        Ok(())
+        this.stream().with_context(cx.vm(), |cx| {
+            // 1. Perform ? TransformStreamDefaultControllerError(this, e).
+            cx.with_brand(|cx| {
+                transform_stream_default_controller_error(cx, *this, reason.unwrap_or(Value::UNDEFINED));
+            });
+            Ok(())
+        })
     }
 
     // https://streams.spec.whatwg.org/#ts-default-controller-terminate
     pub(crate) fn terminate(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        let cx = &this.stream().context(cx.vm());
-
-        // 1. Perform ? TransformStreamDefaultControllerTerminate(this).
-        cx.with_brand(|cx| transform_stream_default_controller_terminate(cx, *this));
-        Ok(())
+        this.stream().with_context(cx.vm(), |cx| {
+            // 1. Perform ? TransformStreamDefaultControllerTerminate(this).
+            cx.with_brand(|cx| transform_stream_default_controller_terminate(cx, *this));
+            Ok(())
+        })
     }
 }
 
@@ -320,8 +324,7 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
     let transform_promise = match controller.transform_algorithm() {
         Some(transform_algorithm) => controller
             .stream()
-            .context(vm)
-            .with_brand(|cx| transform_algorithm.run(cx, chunk)),
+            .with_context(vm, |cx| transform_algorithm.run(cx, chunk)),
         None => StoredPromise::create_resolved(vm, cx.realm(), world::Value::UNDEFINED),
     };
 
@@ -330,9 +333,7 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
         let stream = controller.stream();
 
         // 1. Perform ! TransformStreamError(controller.[[stream]], r).
-        stream
-            .context(cx.vm())
-            .with_brand(|cx| transform_stream_error(cx, stream, reason.raw()));
+        stream.with_context(cx.vm(), |cx| transform_stream_error(cx, stream, reason.raw()));
 
         // 2. Throw r.
         Err(Exception::Thrown(Throw::new(reason.raw())))

@@ -101,83 +101,84 @@ impl ReadableStreamBYOBReader {
         view: ArrayBufferView,
         options: ReadableStreamBYOBReaderReadOptions,
     ) -> WebIdlResult<StoredPromise> {
-        let cx = &this.generic.context(cx.vm());
-        let vm = cx.vm();
-        let extent = BufferSource::from(view).extent();
+        this.generic.with_context(cx.vm(), |cx| {
+            let vm = cx.vm();
+            let extent = BufferSource::from(view).extent();
 
-        // 1. If view.[[ByteLength]] is 0, return a promise rejected with a TypeError exception.
-        if extent.byte_length == 0 {
-            let exception = Exception::type_error("Cannot read in an empty buffer");
-            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
-        }
+            // 1. If view.[[ByteLength]] is 0, return a promise rejected with a TypeError exception.
+            if extent.byte_length == 0 {
+                let exception = Exception::type_error("Cannot read in an empty buffer");
+                return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
+            }
 
-        // 2. If view.[[ViewedArrayBuffer]].[[ByteLength]] is 0, return a promise rejected with a TypeError
-        //    exception.
-        if extent.buffer.byte_length() == 0 {
-            let exception = Exception::type_error("Cannot read in an empty buffer");
-            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
-        }
+            // 2. If view.[[ViewedArrayBuffer]].[[ByteLength]] is 0, return a promise rejected with a TypeError
+            //    exception.
+            if extent.buffer.byte_length() == 0 {
+                let exception = Exception::type_error("Cannot read in an empty buffer");
+                return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
+            }
 
-        // 3. If ! IsDetachedBuffer(view.[[ViewedArrayBuffer]]) is true, return a promise rejected with a TypeError
-        //    exception.
-        if extent.buffer.is_detached() {
-            let exception = Exception::type_error("Cannot read in a detached buffer");
-            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
-        }
+            // 3. If ! IsDetachedBuffer(view.[[ViewedArrayBuffer]]) is true, return a promise rejected with a TypeError
+            //    exception.
+            if extent.buffer.is_detached() {
+                let exception = Exception::type_error("Cannot read in a detached buffer");
+                return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
+            }
 
-        // 4. If options["min"] is 0, return a promise rejected with a TypeError exception.
-        if options.min == 0 {
-            let exception = Exception::type_error("options[\"min\"] cannot have a value of 0.");
-            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
-        }
+            // 4. If options["min"] is 0, return a promise rejected with a TypeError exception.
+            if options.min == 0 {
+                let exception = Exception::type_error("options[\"min\"] cannot have a value of 0.");
+                return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
+            }
 
-        match view {
-            // 5. If view has a [[TypedArrayName]] internal slot,
-            ArrayBufferView::TypedArray(_) => {
-                // 1. If options["min"] > view.[[ArrayLength]], return a promise rejected with a RangeError exception.
-                let array_length = extent.byte_length / extent.element_size;
-                if options.min > array_length as u64 {
-                    let exception =
-                        Exception::range_error("options[\"min\"] cannot be larger than the length of the view.");
-                    return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
+            match view {
+                // 5. If view has a [[TypedArrayName]] internal slot,
+                ArrayBufferView::TypedArray(_) => {
+                    // 1. If options["min"] > view.[[ArrayLength]], return a promise rejected with a RangeError exception.
+                    let array_length = extent.byte_length / extent.element_size;
+                    if options.min > array_length as u64 {
+                        let exception =
+                            Exception::range_error("options[\"min\"] cannot be larger than the length of the view.");
+                        return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
+                    }
+                }
+                // 6. Otherwise (i.e., it is a DataView),
+                ArrayBufferView::DataView(_) => {
+                    // 1. If options["min"] > view.[[ByteLength]], return a promise rejected with a RangeError exception.
+                    if options.min > extent.byte_length as u64 {
+                        let exception =
+                            Exception::range_error("options[\"min\"] cannot be larger than the length of the view.");
+                        return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
+                    }
                 }
             }
-            // 6. Otherwise (i.e., it is a DataView),
-            ArrayBufferView::DataView(_) => {
-                // 1. If options["min"] > view.[[ByteLength]], return a promise rejected with a RangeError exception.
-                if options.min > extent.byte_length as u64 {
-                    let exception =
-                        Exception::range_error("options[\"min\"] cannot be larger than the length of the view.");
-                    return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
-                }
+
+            // 7. If this.[[stream]] is undefined, return a promise rejected with a TypeError exception.
+            if this.generic.stream().is_none() {
+                let exception = Exception::type_error("Cannot read from an empty stream");
+                return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
             }
-        }
 
-        // 7. If this.[[stream]] is undefined, return a promise rejected with a TypeError exception.
-        if this.generic.stream().is_none() {
-            let exception = Exception::type_error("Cannot read from an empty stream");
-            return Ok(StoredPromise::create_rejected_with_exception(vm, cx.realm(), exception));
-        }
+            // 8. Let promise be a new promise.
+            let promise = StoredPromise::create(vm, cx.realm());
 
-        // 8. Let promise be a new promise.
-        let promise = StoredPromise::create(vm, cx.realm());
+            // 9. Let readIntoRequest be a new read-into request with the following items:
+            //    chunk steps, given chunk
+            //        1. Resolve promise with «[ "value" → chunk, "done" → false ]».
+            //    close steps, given chunk
+            //        1. Resolve promise with «[ "value" → chunk, "done" → true ]».
+            //    error steps, given e
+            //        1. Reject promise with e.
+            let read_into_request = ReadIntoRequest::BYOBReaderRead(promise);
 
-        // 9. Let readIntoRequest be a new read-into request with the following items:
-        //    chunk steps, given chunk
-        //        1. Resolve promise with «[ "value" → chunk, "done" → false ]».
-        //    close steps, given chunk
-        //        1. Resolve promise with «[ "value" → chunk, "done" → true ]».
-        //    error steps, given e
-        //        1. Reject promise with e.
-        let read_into_request = ReadIntoRequest::BYOBReaderRead(promise);
+            // 10. Perform ! ReadableStreamBYOBReaderRead(this, view, options["min"], readIntoRequest).
+            this.generic.run_read_steps_in_reader_realm(vm, || {
+                readable_stream_byob_reader_read(vm, *this, view, options.min, read_into_request);
+            });
 
-        // 10. Perform ! ReadableStreamBYOBReaderRead(this, view, options["min"], readIntoRequest).
-        this.generic.run_read_steps_in_reader_realm(vm, || {
-            readable_stream_byob_reader_read(vm, *this, view, options.min, read_into_request);
-        });
-
-        // 11. Return promise.
-        Ok(promise)
+            // 11. Return promise.
+            Ok(promise)
+        })
     }
 
     pub(crate) fn read<'w>(
@@ -241,26 +242,26 @@ pub(crate) fn readable_stream_byob_reader_read(
     min: u64,
     read_into_request: ReadIntoRequest,
 ) {
-    let cx = &reader.generic.context(vm);
+    reader.generic.with_context(vm, |cx| {
+        // 1. Let stream be reader.[[stream]].
+        // 2. Assert: stream is not undefined.
+        let stream = reader.generic.stream().expect("a reader that reads has a stream");
 
-    // 1. Let stream be reader.[[stream]].
-    // 2. Assert: stream is not undefined.
-    let stream = reader.generic.stream().expect("a reader that reads has a stream");
+        // 3. Set stream.[[disturbed]] to true.
+        stream.set_disturbed(true);
 
-    // 3. Set stream.[[disturbed]] to true.
-    stream.set_disturbed(true);
-
-    // 4. If stream.[[state]] is "errored", perform readIntoRequest’s error steps given stream.[[storedError]].
-    if stream.state() == ReadableStreamState::Errored {
-        read_into_request.error_steps(vm, stream.stored_error());
-    }
-    // 5. Otherwise, perform ! ReadableByteStreamControllerPullInto(stream.[[controller]], view, min, readIntoRequest).
-    else {
-        let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
-            panic!("a stream with a BYOB reader has a ReadableByteStreamController");
-        };
-        cx.with_brand(|cx| readable_byte_stream_controller_pull_into(cx, controller, view, min, read_into_request));
-    }
+        // 4. If stream.[[state]] is "errored", perform readIntoRequest’s error steps given stream.[[storedError]].
+        if stream.state() == ReadableStreamState::Errored {
+            read_into_request.error_steps(vm, stream.stored_error());
+        }
+        // 5. Otherwise, perform ! ReadableByteStreamControllerPullInto(stream.[[controller]], view, min, readIntoRequest).
+        else {
+            let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
+                panic!("a stream with a BYOB reader has a ReadableByteStreamController");
+            };
+            cx.with_brand(|cx| readable_byte_stream_controller_pull_into(cx, controller, view, min, read_into_request));
+        }
+    });
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-readablestreambyobreaderrelease

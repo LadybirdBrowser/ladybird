@@ -16,10 +16,10 @@ use libjs_rust::api::{
     Value, Vm, wrappable_of,
 };
 
-use crate::bindings::CallContext;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::interface::InterfaceCell;
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::web_native;
 use crate::dom::event_handlers::{UncompiledEventHandler, compile_event_handler};
 use crate::dom::event_listener_invocation::invoke_event_handler;
@@ -184,7 +184,7 @@ fn process_event_handler_for_event(
             // NB: The error is a value of the wrapper world of the script that threw it, or that created the event.
             //     The callback of another world gets it as the event's error attribute gives it to script of that
             //     world, as it must never get an object of another world.
-            let error = CallContext::new(vm, callback.associated_realm()).with_brand(|cx| error.load(cx).raw());
+            let error = with_call_context(vm, callback.associated_realm(), |cx| error.load(cx).raw());
             let error_arguments = [
                 Value::from_string(PrimitiveString::create(vm, message)),
                 Value::from_string(PrimitiveString::create(vm, filename)),

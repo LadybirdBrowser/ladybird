@@ -32,7 +32,8 @@ use crate::bindings::event_target::{CppEvent, CppEventTarget, EventListenerListC
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::domurl::url_input;
 use crate::file_api::blob::{Blob, BlobPart};
@@ -546,8 +547,7 @@ impl WebSocket {
                     //    a new Blob object, created in the relevant Realm of the WebSocket object, that represents data
                     //    as its raw data [FILEAPI]
                     let blob = allocate(vm, |_| Blob::new(message, Utf16String::default()));
-                    let cx = &CallContext::new(vm, realm);
-                    Value::from_object(wrap(cx, blob))
+                    with_call_context(vm, realm, |cx| Value::from_object(wrap(cx, blob)))
                 } else {
                     // -> type indicates that the data is Binary and binary type is "arraybuffer"
                     //    a new ArrayBuffer object, created in the relevant Realm of the WebSocket object, whose contents

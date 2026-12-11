@@ -149,8 +149,7 @@ impl WritableStreamDefaultController {
             .expect("a controller that aborts has an abort algorithm");
         let result = this
             .stream()
-            .context(cx.vm())
-            .with_brand(|cx| abort_algorithm.run(cx, reason));
+            .with_context(cx.vm(), |cx| abort_algorithm.run(cx, reason));
 
         // 2. Perform ! WritableStreamDefaultControllerClearAlgorithms(this).
         writable_stream_default_controller_clear_algorithms(this);
@@ -234,39 +233,39 @@ pub(crate) fn set_up_writable_stream_default_controller(
         (controller, stream),
         // 17. Upon fulfillment of startPromise,
         Some(|cx, (controller, stream), _| {
-            let cx = &stream.context(cx.vm());
+            stream.with_context(cx.vm(), |cx| {
+                // 1. Assert: stream.[[state]] is "writable" or "erroring".
+                assert!(matches!(
+                    stream.state(),
+                    WritableStreamState::Writable | WritableStreamState::Erroring
+                ));
 
-            // 1. Assert: stream.[[state]] is "writable" or "erroring".
-            assert!(matches!(
-                stream.state(),
-                WritableStreamState::Writable | WritableStreamState::Erroring
-            ));
+                // 2. Set controller.[[started]] to true.
+                controller.started.set(true);
 
-            // 2. Set controller.[[started]] to true.
-            controller.started.set(true);
+                // 3. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
+                cx.with_brand(|cx| writable_stream_default_controller_advance_queue_if_needed(cx, controller));
 
-            // 3. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
-            cx.with_brand(|cx| writable_stream_default_controller_advance_queue_if_needed(cx, controller));
-
-            Ok(world::Value::UNDEFINED)
+                Ok(world::Value::UNDEFINED)
+            })
         }),
         // 18. Upon rejection of startPromise with reason r,
         Some(|cx, (controller, stream), reason| {
-            let cx = &stream.context(cx.vm());
+            stream.with_context(cx.vm(), |cx| {
+                // 1. Assert: stream.[[state]] is "writable" or "erroring".
+                assert!(matches!(
+                    stream.state(),
+                    WritableStreamState::Writable | WritableStreamState::Erroring
+                ));
 
-            // 1. Assert: stream.[[state]] is "writable" or "erroring".
-            assert!(matches!(
-                stream.state(),
-                WritableStreamState::Writable | WritableStreamState::Erroring
-            ));
+                // 2. Set controller.[[started]] to true.
+                controller.started.set(true);
 
-            // 2. Set controller.[[started]] to true.
-            controller.started.set(true);
+                // 3. Perform ! WritableStreamDealWithRejection(stream, r).
+                cx.with_brand(|cx| writable_stream_deal_with_rejection(cx, stream, reason.raw()));
 
-            // 3. Perform ! WritableStreamDealWithRejection(stream, r).
-            cx.with_brand(|cx| writable_stream_deal_with_rejection(cx, stream, reason.raw()));
-
-            Ok(world::Value::UNDEFINED)
+                Ok(world::Value::UNDEFINED)
+            })
         }),
     );
     Ok(())
@@ -496,8 +495,7 @@ pub(crate) fn writable_stream_default_controller_get_chunk_size(
     //    interpreting the result as a completion record.
     let return_value = controller
         .stream()
-        .context(cx.vm())
-        .with_brand(|cx| strategy_size_algorithm.run(cx, chunk));
+        .with_context(cx.vm(), |cx| strategy_size_algorithm.run(cx, chunk));
 
     match return_value {
         // 3. If returnValue is an abrupt completion,
@@ -542,7 +540,7 @@ pub(crate) fn writable_stream_default_controller_process_close(
     let close_algorithm = controller
         .close_algorithm()
         .expect("a controller that closes has a close algorithm");
-    let sink_close_promise = stream.context(cx.vm()).with_brand(|cx| close_algorithm.run(cx));
+    let sink_close_promise = stream.with_context(cx.vm(), |cx| close_algorithm.run(cx));
 
     // 6. Perform ! WritableStreamDefaultControllerClearAlgorithms(controller).
     writable_stream_default_controller_clear_algorithms(controller);
@@ -583,7 +581,7 @@ pub(crate) fn writable_stream_default_controller_process_write(
     let write_algorithm = controller
         .write_algorithm()
         .expect("a controller that writes has a write algorithm");
-    let sink_write_promise = stream.context(cx.vm()).with_brand(|cx| write_algorithm.run(cx, chunk));
+    let sink_write_promise = stream.with_context(cx.vm(), |cx| write_algorithm.run(cx, chunk));
 
     sink_write_promise.react(
         cx.vm(),

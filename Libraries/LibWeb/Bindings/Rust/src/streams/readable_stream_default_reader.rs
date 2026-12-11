@@ -114,37 +114,37 @@ impl ReadableStreamDefaultReader {
 
     // https://streams.spec.whatwg.org/#default-reader-read
     pub(crate) fn read_steps(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<StoredPromise> {
-        let cx = &this.generic.context(cx.vm());
+        this.generic.with_context(cx.vm(), |cx| {
+            // 1. If this.[[stream]] is undefined, return a promise rejected with a TypeError exception.
+            if this.generic.stream().is_none() {
+                let exception = Exception::type_error("Cannot read from an empty stream");
+                return Ok(StoredPromise::create_rejected_with_exception(
+                    cx.vm(),
+                    cx.realm(),
+                    exception,
+                ));
+            }
 
-        // 1. If this.[[stream]] is undefined, return a promise rejected with a TypeError exception.
-        if this.generic.stream().is_none() {
-            let exception = Exception::type_error("Cannot read from an empty stream");
-            return Ok(StoredPromise::create_rejected_with_exception(
-                cx.vm(),
-                cx.realm(),
-                exception,
-            ));
-        }
+            // 2. Let promise be a new promise.
+            let promise = StoredPromise::create(cx.vm(), cx.realm());
 
-        // 2. Let promise be a new promise.
-        let promise = StoredPromise::create(cx.vm(), cx.realm());
+            // 3. Let readRequest be a new read request with the following items:
+            //    chunk steps, given chunk
+            //        1. Resolve promise with «[ "value" → chunk, "done" → false ]».
+            //    close steps
+            //        1. Resolve promise with «[ "value" → undefined, "done" → true ]».
+            //    error steps, given e
+            //        1. Reject promise with e.
+            let read_request = ReadRequest::DefaultReaderRead(promise);
 
-        // 3. Let readRequest be a new read request with the following items:
-        //    chunk steps, given chunk
-        //        1. Resolve promise with «[ "value" → chunk, "done" → false ]».
-        //    close steps
-        //        1. Resolve promise with «[ "value" → undefined, "done" → true ]».
-        //    error steps, given e
-        //        1. Reject promise with e.
-        let read_request = ReadRequest::DefaultReaderRead(promise);
+            // 4. Perform ! ReadableStreamDefaultReaderRead(this, readRequest).
+            this.generic.run_read_steps_in_reader_realm(cx.vm(), || {
+                readable_stream_default_reader_read(cx.vm(), *this, read_request);
+            });
 
-        // 4. Perform ! ReadableStreamDefaultReaderRead(this, readRequest).
-        this.generic.run_read_steps_in_reader_realm(cx.vm(), || {
-            readable_stream_default_reader_read(cx.vm(), *this, read_request);
-        });
-
-        // 5. Return promise.
-        Ok(promise)
+            // 5. Return promise.
+            Ok(promise)
+        })
     }
 
     pub(crate) fn read<'w>(this: &Ref<Self>, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
@@ -384,10 +384,9 @@ pub(crate) fn readable_stream_default_reader_read(
                     ReadableStreamDefaultController::pull_steps(controller, vm, read_request);
                 }
                 ReadableStreamController::ReadableByteStreamController(controller) => {
-                    reader
-                        .generic
-                        .context(vm)
-                        .with_brand(|cx| ReadableByteStreamController::pull_steps(controller, cx, read_request));
+                    reader.generic.with_context(vm, |cx| {
+                        ReadableByteStreamController::pull_steps(controller, cx, read_request);
+                    });
                 }
             }
         }

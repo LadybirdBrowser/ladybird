@@ -144,12 +144,12 @@ impl<'a, 'memory> SerializationWriter<'a, 'memory> {
 /// The record of a structured deserialization, which the deserialization steps of an object read from, and the
 /// deserialization that the sub-deserializations of the steps run in. What it reads that the record does not hold
 /// throws a "DataCloneError" DOMException.
-pub(crate) struct SerializationReader<'a, 'memory> {
-    deserializer: &'a Deserializer<'a, 'a, 'memory>,
+pub(crate) struct SerializationReader<'a, 'vm, 'memory> {
+    deserializer: &'a Deserializer<'a, 'vm, 'memory>,
 }
 
-impl<'a, 'memory> SerializationReader<'a, 'memory> {
-    pub(crate) fn new(deserializer: &'a Deserializer<'a, 'a, 'memory>) -> Self {
+impl<'a, 'vm, 'memory> SerializationReader<'a, 'vm, 'memory> {
+    pub(crate) fn new(deserializer: &'a Deserializer<'a, 'vm, 'memory>) -> Self {
         Self { deserializer }
     }
 
