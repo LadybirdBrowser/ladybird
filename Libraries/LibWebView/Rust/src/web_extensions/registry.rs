@@ -880,10 +880,10 @@ impl ExtensionRegistry {
         self.loaded_installed.insert(id.to_owned(), update_time);
         // NB: The UUID of an installed extension is bound as the user accepts the install, before it first loads, so
         //     the list tells whether it is new to the profile. Only the browser that owns the profile installs, so only
-        //     that one tells the extension.
+        //     that one tells the extension, and only once the list says it did, so that it is not told again at the
+        //     next start. If the list cannot say so now, the extension is told at a later load instead.
         if first_load_pending && self.ownership == ProfileOwnership::Owner {
-            loaded.is_new_to_profile = true;
-            self.installed.did_first_load(id).ok();
+            loaded.is_new_to_profile = self.installed.did_first_load(id).is_ok();
         }
         Ok(loaded)
     }
@@ -2188,6 +2188,28 @@ mod tests {
         let mut restarted = profile_registry(&profile);
         restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(restarted.load_installed(&other_id).unwrap().is_new_to_profile);
+        assert!(!restarted.load_installed(&id).unwrap().is_new_to_profile);
+    }
+
+    #[test]
+    fn an_installed_extension_is_told_it_is_new_only_once_the_list_says_so() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        registry.installed.fail_list_writes = true;
+        assert!(!registry.load_installed(&id).unwrap().is_new_to_profile);
+        registry.installed.fail_list_writes = false;
+        registry.did_unload(&id);
+
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        assert!(restarted.load_installed(&id).unwrap().is_new_to_profile);
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(!restarted.load_installed(&id).unwrap().is_new_to_profile);
     }
 

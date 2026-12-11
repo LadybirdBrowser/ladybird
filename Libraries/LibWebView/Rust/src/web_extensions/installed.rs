@@ -282,7 +282,7 @@ pub struct InstalledExtensions {
     entries: Result<Vec<InstalledExtension>, String>,
     // NB: Tests make the list fail to be written this way, as no file permission stops every user from writing it.
     #[cfg(test)]
-    fail_list_writes: bool,
+    pub(crate) fail_list_writes: bool,
 }
 
 impl InstalledExtensions {
