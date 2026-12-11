@@ -60,17 +60,20 @@ OwnPtr<Canvas2DCommandPlayer> CanvasHost::create_2d_command_player(Gfx::IntSize 
     auto skia_backend_context_of_canvas = will_read_frequently ? nullptr : m_skia_backend_context;
 
     auto format = alpha ? Gfx::BitmapFormat::BGRA8888 : Gfx::BitmapFormat::BGRx8888;
-    auto canvas_surface_resolver = [this](u64 canvas_id) -> Gfx::PaintingSurface const* {
+    auto canvas_surface_resolver = [this](u64 canvas_id) -> Canvas2DCommandPlayer::CanvasSource {
         // A 2D source resolves to its live draw surface: the shared command
         // stream replays in recording order, so at this point the surface holds
         // exactly the commands recorded before the referencing DrawCanvas.
         auto* context = this->context(Compositing::CanvasId { canvas_id });
         if (!context)
-            return nullptr;
+            return {};
         if (auto* canvas_context = context->get_pointer<Canvas2DContext>())
-            return canvas_context->command_player->surface().ptr();
+            return { .surface = canvas_context->command_player->surface().ptr() };
         // WebGL sources are presented separately and resolve via the registry.
-        return m_canvas_surface_registry.canvas_surface(m_canvas_surface_owner_id, Compositing::CanvasId { canvas_id });
+        return {
+            .surface = m_canvas_surface_registry.canvas_surface(m_canvas_surface_owner_id, Compositing::CanvasId { canvas_id }),
+            .is_drawn_outside_skia = true,
+        };
     };
     auto font_resolver = [this](u64 font_id) -> Gfx::Font const* {
         if (!m_described_canvas_2d_fonts.contains(Compositing::FontResourceId { font_id }))

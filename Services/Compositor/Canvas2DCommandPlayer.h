@@ -40,7 +40,12 @@ public:
 
     using FontResolver = Function<Gfx::Font const*(u64)>;
     using ImageFrameResolver = Function<Gfx::DecodedImageFrame const*(u64)>;
-    using CanvasSurfaceResolver = Function<Gfx::PaintingSurface const*(u64)>;
+    struct CanvasSource {
+        Gfx::PaintingSurface const* surface { nullptr };
+        // WebGL draws into its surfaces outside Skia, which then can't order a later frame after a draw that reads one.
+        bool is_drawn_outside_skia { false };
+    };
+    using CanvasSurfaceResolver = Function<CanvasSource(u64)>;
     // The image may be larger than the frame's picture, which lies at its top left and is of the size given back.
     using VideoFrameImageResolver = Function<sk_sp<SkImage>(u64 video_sink_handle, u64 generation, Gfx::IntSize& picture_size)>;
 

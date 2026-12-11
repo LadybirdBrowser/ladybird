@@ -9,6 +9,7 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibGfx/SharedImageBuffer.h>
 #include <LibTest/TestCase.h>
 #include <core/SkBitmap.h>
 #include <core/SkImage.h>
@@ -86,3 +87,38 @@ TEST_CASE(a_video_frame_is_drawn_from_its_picture_alone)
     EXPECT(drawn_row({ 2, 0, 2, 1 }, { 0, 0, 2, 1 }) == (Array { false, false, false, false, false, false, false, false }));
     EXPECT(drawn_row({ AK::NaN<float>, 0, 2, 1 }, { 0, 0, 2, 1 }) == (Array { false, false, false, false, false, false, false, false }));
 }
+
+#ifdef AK_OS_MACOS
+TEST_CASE(a_canvas_drawn_outside_skia_is_read_before_its_next_frame)
+{
+    auto context = Gfx::SkiaBackendContext::create_independent_gpu_backend();
+    if (!context) {
+        warnln("No GPU backend available, skipping");
+        return;
+    }
+
+    // The source's pixels are written straight into its shared memory, as WebGL draws into its own.
+    auto buffer = Gfx::SharedImageBuffer::create({ 1, 1 });
+    auto source = MUST(Gfx::PaintingSurface::create_from_shared_image_buffer(buffer, *context));
+    buffer.bitmap()->set_pixel(0, 0, Gfx::Color::Red);
+
+    Compositor::Canvas2DCommandPlayer::Resolvers resolvers;
+    resolvers.canvas_surface = [&](u64) {
+        return Compositor::Canvas2DCommandPlayer::CanvasSource { .surface = source.ptr(), .is_drawn_outside_skia = true };
+    };
+    auto player = MUST(Compositor::Canvas2DCommandPlayer::create(context, { 1, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, {}, move(resolvers)));
+
+    Compositing::Canvas2DDrawCanvas draw {};
+    draw.src_rect = { 0, 0, 1, 1 };
+    draw.dst_rect = { 0, 0, 1, 1 };
+    draw.scaling_mode = Gfx::ScalingMode::NearestNeighbor;
+    draw.compositing.global_alpha = 1;
+    draw.compositing.compositing_and_blending_operator = Gfx::CompositingAndBlendingOperator::SourceOver;
+    player->play_command(draw.command_type, { &draw, sizeof(draw) });
+    buffer.bitmap()->set_pixel(0, 0, Gfx::Color::Green);
+
+    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
+    player->surface()->read_into_bitmap(*bitmap);
+    EXPECT_EQ(bitmap->get_pixel(0, 0), Gfx::Color::Red);
+}
+#endif
