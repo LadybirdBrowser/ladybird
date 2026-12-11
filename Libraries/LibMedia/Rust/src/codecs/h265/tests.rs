@@ -6,7 +6,9 @@
 
 use super::*;
 use crate::codec_parameters::parse_codec_parameters_string;
+use crate::codecs::hdr10_plus::{HDR10_PLUS_MAXIMUM_T35_MESSAGE_SIZE, hdr10_plus_maximum_scene_luminance};
 use crate::color::coding_independent_code_points::{ColorPrimaries, MatrixCoefficients, TransferCharacteristics};
+use crate::test_support::{assert_approximate, assert_approximate_with_error};
 
 #[test]
 fn h265_configuration_record_matches_its_codec_string() {
@@ -537,4 +539,374 @@ fn h265_parameter_store_keeps_enhancement_layer_sets_that_leave_their_format_to_
     assert!(store.apply_nal_unit(&set_with_id_0).unwrap());
     assert_eq!(store.enhancement_layer_sets().len(), 2);
     assert_eq!(store.sequence_parameter_sets().len(), 0);
+}
+
+#[test]
+fn h265_video_parameter_sets_can_be_restricted_to_the_base_layer() {
+    // The start of a video parameter set of two layers, as VideoToolbox writes for a stream with alpha.
+    let two_layers: [u8; 8] = [0x40, 0x01, 0x0c, 0x11, 0xff, 0xff, 0x01, 0x60];
+    assert!(video_parameter_set_declares_enhancement_layers(&two_layers));
+
+    let mut restricted = two_layers;
+    restrict_video_parameter_set_to_base_layer(&mut restricted);
+    assert!(!video_parameter_set_declares_enhancement_layers(&restricted));
+    // Only the layer count changes, which leaves the set its ID, its flags and its sub-layer count.
+    let expected: [u8; 8] = [0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01, 0x60];
+    assert_eq!(restricted, expected);
+
+    // A set of one layer is left alone, as is anything that is not a video parameter set.
+    assert!(!video_parameter_set_declares_enhancement_layers(
+        &HEVC_VIDEO_PARAMETER_SET
+    ));
+    let mut untouched_set = HEVC_VIDEO_PARAMETER_SET;
+    restrict_video_parameter_set_to_base_layer(&mut untouched_set);
+    assert_eq!(untouched_set, HEVC_VIDEO_PARAMETER_SET);
+    assert!(!video_parameter_set_declares_enhancement_layers(
+        &HEVC_SEQUENCE_PARAMETER_SET
+    ));
+}
+
+#[test]
+fn h265_alpha_channel_information_says_whether_colour_is_premultiplied() {
+    // A prefix SEI NAL unit holding alpha_channel_info() with alpha_channel_use_idc of 1, as Apple's encoder writes it.
+    let premultiplied: [u8; 9] = [0x4e, 0x01, 0xa5, 0x04, 0x10, 0x00, 0x7f, 0x90, 0x80];
+    assert_eq!(alpha_type_of_nal_unit(&premultiplied), Some(AlphaType::Premultiplied));
+
+    let mut straight = premultiplied;
+    straight[4] = 0x00; // alpha_channel_use_idc of 0
+    assert_eq!(alpha_type_of_nal_unit(&straight), Some(AlphaType::Unpremultiplied));
+
+    let mut cancelled = premultiplied;
+    cancelled[4] = 0x90; // alpha_channel_cancel_flag
+    assert_eq!(alpha_type_of_nal_unit(&cancelled), Some(AlphaType::Unpremultiplied));
+
+    // A message that the NAL unit ends inside of says nothing.
+    let without_trailing_bits: [u8; 5] = [0x4e, 0x01, 0xa5, 0x01, 0x10];
+    assert!(alpha_type_of_nal_unit(&without_trailing_bits).is_none());
+    let with_trailing_bits: [u8; 6] = [0x4e, 0x01, 0xa5, 0x01, 0x10, 0x80];
+    assert_eq!(
+        alpha_type_of_nal_unit(&with_trailing_bits),
+        Some(AlphaType::Premultiplied)
+    );
+
+    // Content light level information says nothing of alpha.
+    let other_message: [u8; 9] = [0x4e, 0x01, 0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, 0x80];
+    assert!(alpha_type_of_nal_unit(&other_message).is_none());
+    assert!(alpha_type_of_nal_unit(&HEVC_SEQUENCE_PARAMETER_SET).is_none());
+}
+
+pub(crate) fn expect_h26x_mastering_display_color_volume(metadata: &ColorMetadata) {
+    assert!(metadata.mastering_display_color_volume.is_some());
+    if let Some(volume) = &metadata.mastering_display_color_volume {
+        assert_approximate(volume.green.x, 0.265);
+        assert_approximate(volume.green.y, 0.69);
+        assert_approximate(volume.blue.x, 0.15);
+        assert_approximate(volume.blue.y, 0.06);
+        assert_approximate(volume.red.x, 0.68);
+        assert_approximate(volume.red.y, 0.32);
+        assert_approximate(volume.white_point.x, 0.3127);
+        assert_approximate(volume.white_point.y, 0.329);
+        assert_approximate(volume.maximum_luminance, 1000.0);
+        assert_approximate(volume.minimum_luminance, 0.005);
+    }
+}
+
+#[test]
+fn h265_prefix_sei_gives_the_mastering_display_and_content_light_levels() {
+    #[rustfmt::skip]
+    let nal_unit: [u8; 40] = [
+        0x4e, 0x01, // prefix SEI, layer 0
+        0x05, 0x02, 0xaa, 0xbb, // an unregistered user data message, which is skipped
+        0x89, 0x18, // mastering display colour volume
+        0x33, 0xc2, 0x86, 0xc4, 0x1d, 0x4c, 0x0b, 0xb8, 0x84, 0xd0, 0x3e, 0x80,
+        0x3d, 0x13, 0x40, 0x42,
+        0x00, 0x98, 0x96, 0x80,
+        0x00, 0x00, 0x03, 0x00, 0x32, // an emulation prevention byte follows the two zero bytes
+        0x90, 0x04, // content light level information
+        0x03, 0xe8, 0x01, 0x90,
+        0x80, // RBSP trailing bits
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    expect_h26x_mastering_display_color_volume(&metadata);
+    assert!(metadata.content_light_level_information.is_some());
+    if let Some(information) = metadata.content_light_level_information {
+        assert_eq!(information.maximum_content_light_level, 1000);
+        assert_eq!(information.maximum_frame_average_light_level, 400);
+    }
+}
+
+#[test]
+fn h265_sei_message_running_past_its_nal_unit_is_ignored() {
+    #[rustfmt::skip]
+    let nal_unit: [u8; 12] = [
+        0x4e, 0x01,
+        0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, // a complete content light level message
+        0x89, 0x18, 0x33, 0xc2, // a mastering display colour volume with only one of its fields
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.mastering_display_color_volume.is_none());
+    assert!(metadata.content_light_level_information.is_some());
+    if let Some(information) = metadata.content_light_level_information {
+        assert_eq!(information.maximum_content_light_level, 1000);
+    }
+}
+
+#[test]
+fn h265_sei_mastering_display_with_an_unspecified_peak_is_left_out() {
+    // A maximum luminance code of 200,000,000 is outside the range H.265 gives meaning to.
+    #[rustfmt::skip]
+    let nal_unit: [u8; 36] = [
+        0x4e, 0x01,
+        0x89, 0x18,
+        0x33, 0xc2, 0x86, 0xc4, 0x1d, 0x4c, 0x0b, 0xb8, 0x84, 0xd0, 0x3e, 0x80, 0x3d, 0x13, 0x40, 0x42,
+        0x0b, 0xeb, 0xc2, 0x00,
+        0x00, 0x03, 0x00, 0x00, 0x32,
+        0x90, 0x04, 0x03, 0xe8, 0x01, 0x90,
+        0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.mastering_display_color_volume.is_none());
+    assert!(metadata.content_light_level_information.is_some());
+}
+
+#[test]
+fn h265_sei_mastering_display_with_a_zero_minimum_is_kept() {
+    #[rustfmt::skip]
+    let nal_unit: [u8; 36] = [
+        0x4e, 0x01,
+        0x89, 0x18,
+        0x33, 0xc2, 0x86, 0xc4, 0x1d, 0x4c, 0x0b, 0xb8, 0x84, 0xd0, 0x3e, 0x80, 0x3d, 0x13, 0x40, 0x42,
+        0x00, 0x98, 0x96, 0x80,
+        0x00, 0x00, 0x03, 0x00, 0x00,
+        0x90, 0x04, 0x03, 0xe8, 0x01, 0x90,
+        0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.mastering_display_color_volume.is_some());
+    if let Some(volume) = metadata.mastering_display_color_volume {
+        assert_approximate(volume.maximum_luminance, 1000.0);
+        assert_eq!(volume.minimum_luminance, 0.0f32);
+    }
+}
+
+#[test]
+fn h265_sei_message_whose_size_overflows_is_ignored() {
+    // Without its overflow being caught, a size of 16,843,009 0xFF bytes and a 0x05 adds up to 4.
+    let mut nal_unit: Vec<u8> = vec![0x4e, 0x01, 0x90];
+    nal_unit.resize(nal_unit.len().wrapping_add(16_843_009), 0xff);
+    nal_unit.extend_from_slice(&[0x05, 0x03, 0xe8, 0x01, 0x90, 0x80]);
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.content_light_level_information.is_none());
+}
+
+#[test]
+fn h265_sei_message_running_into_the_trailing_bits_is_ignored() {
+    // A content light level message missing its last byte, which the RBSP stop byte would otherwise complete.
+    let nal_unit: [u8; 8] = [0x4e, 0x01, 0x90, 0x04, 0x03, 0xe8, 0x01, 0x80];
+    assert!(
+        high_dynamic_range_metadata_of_nal_unit(&nal_unit)
+            .content_light_level_information
+            .is_none()
+    );
+}
+
+#[test]
+fn h265_nal_units_other_than_base_layer_prefix_sei_give_nothing() {
+    // A suffix SEI, a prefix SEI in layer 1 and a sequence parameter set, each followed by a content light level.
+    let nal_units: [[u8; 9]; 3] = [
+        [0x50, 0x01, 0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, 0x80],
+        [0x4e, 0x09, 0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, 0x80],
+        [0x42, 0x01, 0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, 0x80],
+    ];
+
+    for nal_unit in &nal_units {
+        let metadata = high_dynamic_range_metadata_of_nal_unit(nal_unit);
+        assert!(metadata.content_light_level_information.is_none());
+    }
+}
+
+// One processing window whose maxscl is (1294, 3641, 1064), in units of 0.00001 of 10000 cd/m².
+#[rustfmt::skip]
+pub(crate) const HDR10_PLUS_WITH_ONE_WINDOW: [u8; 25] = [
+    0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x0c, 0x80, 0x0a, 0x1c, 0x0e, 0x39, 0x02,
+    0x14, 0x01, 0x0a, 0x04, 0x08, 0x01, 0x90, 0x00, 0x00,
+];
+
+#[test]
+fn h265_prefix_sei_gives_the_hdr10_plus_scene_peak() {
+    #[rustfmt::skip]
+    let nal_unit: [u8; 36] = [
+        0x4e, 0x01, // prefix SEI, layer 0
+        0x04, 0x19, // user data registered by ITU-T T.35
+        0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x0c, 0x80, 0x0a, 0x1c, 0x0e, 0x39, 0x02,
+        0x14, 0x01, 0x0a, 0x04, 0x08, 0x01, 0x90, 0x00, 0x00,
+        0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, // content light level information
+        0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.maximum_scene_luminance.is_some());
+    if let Some(luminance) = metadata.maximum_scene_luminance {
+        assert_approximate_with_error(luminance, 364.1, 0.01);
+    }
+    assert!(metadata.content_light_level_information.is_some());
+}
+
+#[test]
+fn h265_sei_itu_t_t35_message_too_large_to_be_hdr10_plus_is_skipped() {
+    // HDR10+ that would still read as such with the padding after it, then a content light level.
+    let mut message: Vec<u8> = HDR10_PLUS_WITH_ONE_WINDOW.to_vec();
+    while message.len() <= HDR10_PLUS_MAXIMUM_T35_MESSAGE_SIZE {
+        message.push(0x11);
+    }
+
+    let mut nal_unit: Vec<u8> = vec![0x4e, 0x01, 0x04];
+    let mut size = message.len();
+    loop {
+        nal_unit.push(size.min(0xff) as u8);
+        if size < 0xff {
+            break;
+        }
+        size = size.wrapping_sub(0xff);
+    }
+    nal_unit.extend_from_slice(&message);
+    nal_unit.extend_from_slice(&[0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, 0x80]);
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.maximum_scene_luminance.is_none());
+    assert!(metadata.content_light_level_information.is_some());
+}
+
+#[test]
+fn h265_prefix_sei_hdr10_plus_drops_its_emulation_prevention_bytes() {
+    // The maxscl (0, 0, 3641) codes two zero bytes followed by a byte below 4, so an emulation prevention byte splits it.
+    #[rustfmt::skip]
+    let nal_unit: [u8; 31] = [
+        0x4e, 0x01,
+        0x04, 0x19,
+        0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x0c, 0x80, 0x00, 0x00, 0x03, 0x00, 0x00,
+        0x07, 0x1c, 0x80, 0x00, 0x04, 0x08, 0x01, 0x90, 0x00, 0x00,
+        0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.maximum_scene_luminance.is_some());
+    if let Some(luminance) = metadata.maximum_scene_luminance {
+        assert_approximate_with_error(luminance, 364.1, 0.01);
+    }
+
+    // Read with the emulation prevention byte left in, the same message gives another peak.
+    let escaped_message = hdr10_plus_maximum_scene_luminance(&nal_unit[4..30]);
+    assert!(escaped_message.is_none_or(|luminance| (luminance - 364.1f32).abs() > 0.01f32));
+}
+
+// These are the first two RPUs of Chromium's glass-blowing2-dolby-vision-profile-8-1-frag.mp4, whose level 1 maximums
+// FFmpeg reads as 3615 and 3687.
+#[test]
+fn h265_dolby_vision_nal_unit_gives_the_level_1_scene_peak() {
+    #[rustfmt::skip]
+    let first_nal_unit: [u8; 165] = [
+        0x7c, 0x01, 0x19, 0x08, 0x09, 0x08, 0x40, 0x61, 0x36, 0x50, 0x6f, 0x00, 0x3f, 0xf8, 0x01, 0xff,
+        0xc0, 0x0f, 0xff, 0xd0, 0x00, 0x00, 0x08, 0x00, 0x00, 0x06, 0x80, 0x00, 0x00, 0x40, 0x00, 0x00,
+        0x34, 0x00, 0x00, 0x03, 0x02, 0x00, 0x00, 0x03, 0x01, 0xc9, 0x59, 0x80, 0x00, 0x0d, 0x7a, 0x89,
+        0x59, 0xbe, 0x7f, 0x3a, 0xc7, 0x09, 0x59, 0x91, 0x32, 0x80, 0x00, 0x00, 0x40, 0x00, 0x00, 0x03,
+        0x02, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x00, 0x03, 0x00, 0x07, 0x0d, 0x88, 0x90, 0xc0, 0x61,
+        0x82, 0x97, 0x8c, 0x23, 0x81, 0x45, 0x00, 0x00, 0x03, 0x00, 0x69, 0x8f, 0x96, 0xbf, 0xff, 0xc0,
+        0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x18, 0x08, 0x1f, 0x73, 0x80, 0x54,
+        0x60, 0x30, 0x08, 0x01, 0x70, 0xfa, 0xf6, 0x00, 0xc0, 0x28, 0x21, 0x80, 0x08, 0x00, 0x80, 0x06,
+        0x06, 0x80, 0x01, 0x00, 0x02, 0x02, 0x28, 0x39, 0x1e, 0x88, 0x05, 0x00, 0x00, 0x03, 0x00, 0x00,
+        0x03, 0x00, 0x00, 0x03, 0x00, 0x12, 0x0c, 0x1f, 0x40, 0x00, 0x64, 0x00, 0x00, 0x03, 0x00, 0x00,
+        0x59, 0xfc, 0x25, 0x44, 0x80,
+    ];
+    #[rustfmt::skip]
+    let second_nal_unit: [u8; 165] = [
+        0x7c, 0x01, 0x19, 0x08, 0x09, 0x08, 0x40, 0x61, 0x36, 0x50, 0x6f, 0x00, 0x3f, 0xf8, 0x01, 0xff,
+        0xc0, 0x0f, 0xff, 0xd0, 0x00, 0x00, 0x08, 0x00, 0x00, 0x06, 0x80, 0x00, 0x00, 0x40, 0x00, 0x00,
+        0x34, 0x00, 0x00, 0x03, 0x02, 0x00, 0x00, 0x03, 0x01, 0xc9, 0x59, 0x80, 0x00, 0x0d, 0x7a, 0x89,
+        0x59, 0xbe, 0x7f, 0x3a, 0xc7, 0x09, 0x59, 0x91, 0x32, 0x80, 0x00, 0x00, 0x40, 0x00, 0x00, 0x03,
+        0x02, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x00, 0x03, 0x00, 0x07, 0x0d, 0x88, 0x90, 0xc0, 0x61,
+        0x82, 0x97, 0x8c, 0x23, 0x81, 0x45, 0x00, 0x00, 0x03, 0x00, 0x69, 0x8f, 0x96, 0xbf, 0xff, 0xc0,
+        0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x18, 0x08, 0x1f, 0x73, 0x80, 0x54,
+        0x60, 0x30, 0x08, 0x01, 0x73, 0x3b, 0x18, 0x00, 0xc0, 0x28, 0x21, 0x80, 0x08, 0x00, 0x80, 0x06,
+        0xa2, 0x6c, 0xb1, 0x00, 0x02, 0x02, 0x30, 0xb9, 0xd9, 0x88, 0x05, 0x00, 0x00, 0x03, 0x00, 0x00,
+        0x03, 0x00, 0x00, 0x03, 0x00, 0x12, 0x0c, 0x1f, 0x40, 0x00, 0x64, 0x00, 0x00, 0x03, 0x00, 0x00,
+        0x4b, 0xf6, 0x1b, 0xb2, 0x80,
+    ];
+
+    let first = high_dynamic_range_metadata_of_nal_unit(&first_nal_unit);
+    assert!(first.maximum_scene_luminance.is_some());
+    if let Some(luminance) = first.maximum_scene_luminance {
+        assert_approximate_with_error(luminance, 3330.0, 0.5);
+    }
+    let second = high_dynamic_range_metadata_of_nal_unit(&second_nal_unit);
+    assert!(second.maximum_scene_luminance.is_some());
+    if let Some(luminance) = second.maximum_scene_luminance {
+        assert_approximate_with_error(luminance, 3918.9, 0.5);
+    }
+}
+
+#[test]
+fn h265_dolby_vision_nal_unit_reusing_a_mapping_gives_the_level_1_scene_peak() {
+    // An RPU that reuses an earlier one's mapping and leaves out the colour transform, with a level 1 maximum of 2851.
+    #[rustfmt::skip]
+    let nal_unit: [u8; 37] = [
+        0x7c, 0x01, 0x19, 0x08, 0x09, 0x08, 0x40, 0x61, 0x36, 0xc5, 0xfa, 0x60, 0x18, 0x05, 0x04, 0x30,
+        0x43, 0x04, 0x30, 0x43, 0x04, 0x30, 0x42, 0xff, 0xf0, 0x60, 0x10, 0x0c, 0xb2, 0x33, 0x33, 0x00,
+        0x83, 0xd7, 0xab, 0x17, 0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.maximum_scene_luminance.is_some());
+    if let Some(luminance) = metadata.maximum_scene_luminance {
+        assert_approximate_with_error(luminance, 599.56, 0.5);
+    }
+}
+
+#[test]
+fn h265_dolby_vision_nal_unit_with_a_zero_level_1_maximum_gives_nothing() {
+    // The RPU above, with its level 1 maximum cleared.
+    #[rustfmt::skip]
+    let nal_unit: [u8; 37] = [
+        0x7c, 0x01, 0x19, 0x08, 0x09, 0x08, 0x40, 0x61, 0x36, 0xc5, 0xfa, 0x60, 0x18, 0x05, 0x04, 0x30,
+        0x43, 0x04, 0x30, 0x43, 0x04, 0x30, 0x42, 0xff, 0xf0, 0x60, 0x10, 0x0c, 0x00, 0x03, 0x33, 0x00,
+        0x83, 0xd7, 0xab, 0x17, 0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.maximum_scene_luminance.is_none());
+}
+
+#[test]
+fn h265_dolby_vision_level_1_block_shorter_than_its_fields_gives_nothing() {
+    // The RPU's level 1 block declares two bytes, which cannot hold its three 12-bit fields.
+    #[rustfmt::skip]
+    let nal_unit: [u8; 37] = [
+        0x7c, 0x01, 0x19, 0x08, 0x09, 0x08, 0x40, 0x61, 0x36, 0xc5, 0xfa, 0x60, 0x18, 0x05, 0x04, 0x30,
+        0x43, 0x04, 0x30, 0x43, 0x04, 0x30, 0x42, 0xff, 0xf0, 0xc0, 0x40, 0x32, 0xb4, 0xcc, 0xcc, 0x00,
+        0x4a, 0x2b, 0x73, 0x8c, 0x80,
+    ];
+
+    assert!(
+        high_dynamic_range_metadata_of_nal_unit(&nal_unit)
+            .maximum_scene_luminance
+            .is_none()
+    );
+}
+
+#[test]
+fn h265_dolby_vision_nal_unit_without_display_management_gives_nothing() {
+    #[rustfmt::skip]
+    let nal_unit: [u8; 47] = [
+        0x7c, 0x01, 0x19, 0x08, 0x09, 0x08, 0x40, 0x61, 0x36, 0xc1, 0x3c, 0x00, 0xff, 0xe0, 0x07, 0xff,
+        0x00, 0x3f, 0xff, 0x40, 0x00, 0x00, 0x20, 0x00, 0x00, 0x1a, 0x00, 0x00, 0x03, 0x01, 0x00, 0x00,
+        0x03, 0x00, 0xd0, 0x00, 0x00, 0x08, 0x00, 0x00, 0x03, 0x00, 0x0f, 0x3e, 0x9d, 0x3e, 0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    assert!(metadata.maximum_scene_luminance.is_none());
 }

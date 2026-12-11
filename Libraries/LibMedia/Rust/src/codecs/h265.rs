@@ -6,12 +6,19 @@
 
 use crate::codecs::bit_reader::{BitReader, ReadBits};
 use crate::codecs::codec_string::next_is_any_of;
+use crate::codecs::dolby_vision::dolby_vision_maximum_scene_luminance;
 use crate::codecs::nal_unit::{CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, NALUnitIterator};
 use crate::codecs::rbsp_bit_reader::RBSPBitReader;
+use crate::codecs::supplemental_enhancement_information::{
+    alpha_type_of_sei_payload, high_dynamic_range_metadata_of_sei_payload,
+};
+use crate::coded_frame::CodedFrame;
 use crate::color::coding_independent_code_points::{
     CodingIndependentCodePoints, VideoFullRangeFlag, color_primaries_from_code_point,
     matrix_coefficients_from_code_point, transfer_characteristics_from_code_point,
 };
+use crate::color::color_metadata::ColorMetadata;
+use crate::gfx::AlphaType;
 use ak::error::{Error, ErrorOr};
 use ak::{GenericLexer, parse_ascii_digits};
 
@@ -260,6 +267,8 @@ const LAST_IDR_NAL_UNIT_TYPE: u8 = 20;
 const END_OF_SEQUENCE_NAL_UNIT_TYPE: u8 = 36;
 const END_OF_BITSTREAM_NAL_UNIT_TYPE: u8 = 37;
 const PREFIX_SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE: u8 = 39;
+// Dolby Vision puts its RPUs in the first of the unspecified NAL unit types.
+const DOLBY_VISION_REFERENCE_PROCESSING_UNIT_NAL_UNIT_TYPE: u8 = 62;
 const MAXIMUM_REORDER_FRAME_COUNT: u8 = 16;
 
 // Unlike H.264's single byte, an H.265 NAL unit header is two, so it cannot be read from the first byte alone.
@@ -318,6 +327,26 @@ pub fn has_random_access_skipped_leading_pictures(header: &NALUnitHeader) -> boo
     is_broken_link_access || header.nal_unit_type == CRA_NAL_UNIT_TYPE
 }
 
+fn high_dynamic_range_metadata_of_dolby_vision_nal_unit(nal_unit: &[u8]) -> ColorMetadata {
+    let mut rpu: Vec<u8> = Vec::new();
+    let mut reader = RBSPBitReader::new(&nal_unit[NAL_UNIT_HEADER_SIZE..]);
+    while reader.remaining_byte_count() > 0 {
+        let byte = reader.read_bits::<u8>(8);
+        if reader.has_overrun() {
+            break;
+        }
+        if rpu.try_reserve(1).is_err() {
+            return ColorMetadata::default();
+        }
+        rpu.push(byte);
+    }
+
+    ColorMetadata {
+        maximum_scene_luminance: dolby_vision_maximum_scene_luminance(&rpu),
+        ..ColorMetadata::default()
+    }
+}
+
 // IDR and BLA pictures always start a coded video sequence. A CRA picture only starts one at the start of the
 // bitstream or after an end of sequence, which its header cannot tell.
 // ITU-T H.265 (07/2024), Table 7-1: BLA_W_LP through IDR_N_LP.
@@ -330,6 +359,147 @@ pub fn begins_coded_video_sequence(header: &NALUnitHeader) -> bool {
 // The picture after an end of sequence or end of bitstream NAL unit starts a coded video sequence, whatever its type.
 pub fn ends_coded_video_sequence(header: &NALUnitHeader) -> bool {
     header.nal_unit_type == END_OF_SEQUENCE_NAL_UNIT_TYPE || header.nal_unit_type == END_OF_BITSTREAM_NAL_UNIT_TYPE
+}
+
+// The HDR metadata a base layer NAL unit carries, if any. The scene peak applies to the picture the NAL unit is part
+// of, and the rest to its coded video sequence.
+pub fn high_dynamic_range_metadata_of_nal_unit(nal_unit: &[u8]) -> ColorMetadata {
+    let header = parse_nal_unit_header(nal_unit);
+    let Some(header) = header.filter(|header| header.nuh_layer_id == 0) else {
+        return ColorMetadata::default();
+    };
+    if header.nal_unit_type == PREFIX_SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE {
+        return high_dynamic_range_metadata_of_sei_payload(&nal_unit[NAL_UNIT_HEADER_SIZE..]);
+    }
+    if header.nal_unit_type == DOLBY_VISION_REFERENCE_PROCESSING_UNIT_NAL_UNIT_TYPE {
+        return high_dynamic_range_metadata_of_dolby_vision_nal_unit(nal_unit);
+    }
+    ColorMetadata::default()
+}
+
+// ITU-T H.265 (07/2024), 7.3.2.1: vps_max_layers_minus1 is the six bits after the two flags that follow the set's ID,
+// which puts it across the first two bytes of the payload. 7.4.2.2: nuh_temporal_id_plus1 is never 0, so neither
+// byte can need an emulation prevention byte.
+const VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET: usize = NAL_UNIT_HEADER_SIZE;
+const LAYER_COUNT_MASK_IN_FIRST_BYTE: u8 = 0x03;
+const LAYER_COUNT_MASK_IN_SECOND_BYTE: u8 = 0xf0;
+
+pub fn video_parameter_set_declares_enhancement_layers(nal_unit: &[u8]) -> bool {
+    let header = parse_nal_unit_header(nal_unit);
+    if header.is_none_or(|header| header.nal_unit_type != VIDEO_PARAMETER_SET_NAL_UNIT_TYPE) {
+        return false;
+    }
+    if nal_unit.len() < VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 2 {
+        return false;
+    }
+    let first_byte = nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET];
+    let second_byte = nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 1];
+    (first_byte & LAYER_COUNT_MASK_IN_FIRST_BYTE) != 0 || (second_byte & LAYER_COUNT_MASK_IN_SECOND_BYTE) != 0
+}
+
+// Makes a video parameter set declare the base layer alone. Only vps_max_layers_minus1 changes.
+pub fn restrict_video_parameter_set_to_base_layer(nal_unit: &mut [u8]) {
+    if !video_parameter_set_declares_enhancement_layers(nal_unit) {
+        return;
+    }
+    nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET] &= !LAYER_COUNT_MASK_IN_FIRST_BYTE;
+    nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 1] &= !LAYER_COUNT_MASK_IN_SECOND_BYTE;
+}
+
+// The offset of a NAL unit that an iterator gave from the data it iterated over.
+fn offset_within(nal_unit: &[u8], data: &[u8]) -> usize {
+    (nal_unit.as_ptr() as usize).wrapping_sub(data.as_ptr() as usize)
+}
+
+pub struct BaseLayerRestriction {
+    nal_unit_length_size: u8,
+}
+
+impl Default for BaseLayerRestriction {
+    fn default() -> Self {
+        Self {
+            nal_unit_length_size: 4,
+        }
+    }
+}
+
+fn restricted_frame_data(frame_data: &[u8], nal_unit_length_size: u8) -> ErrorOr<Option<Vec<u8>>> {
+    let mut restricted_data: Option<Vec<u8>> = None;
+    for nal_unit in NALUnitIterator::new(frame_data, nal_unit_length_size) {
+        if !video_parameter_set_declares_enhancement_layers(nal_unit) {
+            continue;
+        }
+        if restricted_data.is_none() {
+            restricted_data = Some(copy_bytes(frame_data)?);
+        }
+        let offset = offset_within(nal_unit, frame_data);
+        restrict_video_parameter_set_to_base_layer(
+            &mut restricted_data.as_mut().unwrap()[offset..offset.wrapping_add(nal_unit.len())],
+        );
+    }
+    Ok(restricted_data)
+}
+
+impl BaseLayerRestriction {
+    // Empty if no video parameter set needs restricting.
+    pub fn restricted_configuration(&mut self, configuration_record: &[u8]) -> ErrorOr<Option<Vec<u8>>> {
+        let Some(sets) = parse_parameter_sets_from_configuration_record(configuration_record) else {
+            return Ok(None);
+        };
+        self.nal_unit_length_size = sets.nal_unit_length_size;
+        if !sets
+            .video
+            .iter()
+            .any(|nal_unit| video_parameter_set_declares_enhancement_layers(nal_unit))
+        {
+            return Ok(None);
+        }
+        let mut restricted_record = copy_bytes(configuration_record)?;
+        for nal_unit in &sets.video {
+            let offset = offset_within(nal_unit, configuration_record);
+            restrict_video_parameter_set_to_base_layer(
+                &mut restricted_record[offset..offset.wrapping_add(nal_unit.len())],
+            );
+        }
+        Ok(Some(restricted_record))
+    }
+
+    // Empty if no video parameter set in the frame's data or the configuration it brings needs restricting.
+    pub fn restricted_frame(&mut self, frame: &CodedFrame) -> ErrorOr<Option<CodedFrame>> {
+        let mut configuration = frame.new_codec_configuration();
+        let mut restricted_configuration = None;
+        if let Some(configuration) = configuration {
+            restricted_configuration = self.restricted_configuration(configuration)?;
+        }
+        let restricted_data = restricted_frame_data(frame.data(), self.nal_unit_length_size)?;
+        if restricted_configuration.is_none() && restricted_data.is_none() {
+            return Ok(None);
+        }
+
+        let mut data = frame.data();
+        if let Some(restricted_data) = &restricted_data {
+            data = restricted_data;
+        }
+        if let Some(restricted_configuration) = &restricted_configuration {
+            configuration = Some(restricted_configuration);
+        }
+        let mut new_codec_configuration = None;
+        if let Some(configuration) = configuration {
+            new_codec_configuration = Some(copy_bytes(configuration)?.into_boxed_slice());
+        }
+        Ok(Some(frame.with_data(
+            copy_bytes(data)?.into_boxed_slice(),
+            new_codec_configuration,
+        )))
+    }
+}
+
+pub fn alpha_type_of_nal_unit(nal_unit: &[u8]) -> Option<AlphaType> {
+    let header = parse_nal_unit_header(nal_unit);
+    if header.is_none_or(|header| header.nal_unit_type != PREFIX_SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE) {
+        return None;
+    }
+    alpha_type_of_sei_payload(&nal_unit[NAL_UNIT_HEADER_SIZE..])
 }
 
 // ITU-T H.265 (07/2024), 7.3.3: the spec notes that the constraint flag branches do not affect the structure's

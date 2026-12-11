@@ -6,9 +6,14 @@
 
 use crate::codecs::bit_reader::BitReader;
 use crate::codecs::codec_string::{consume_one_digit_decimal, consume_two_digit_decimal, next_is, next_is_any_of};
+use crate::codecs::dolby_vision::dolby_vision_maximum_scene_luminance_of_t35;
+use crate::codecs::hdr10_plus::hdr10_plus_maximum_scene_luminance;
 use crate::color::coding_independent_code_points::{
     CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
     color_primaries_from_code_point, matrix_coefficients_from_code_point, transfer_characteristics_from_code_point,
+};
+use crate::color::color_metadata::{
+    Chromaticity, ColorMetadata, ContentLightLevelInformation, MasteringDisplayColorVolume,
 };
 use crate::gfx::IntSize;
 use crate::subsampling::Subsampling;
@@ -260,6 +265,10 @@ pub fn parse_codec_parameters(lexer: &mut GenericLexer<'_, u8>) -> Option<Parame
 }
 
 const OBU_SEQUENCE_HEADER: u8 = 1;
+const OBU_METADATA: u8 = 5;
+const METADATA_TYPE_HDR_CLL: u64 = 1;
+const METADATA_TYPE_HDR_MDCV: u64 = 2;
+const METADATA_TYPE_ITUT_T35: u64 = 4;
 const SELECT_SCREEN_CONTENT_TOOLS: u8 = 2;
 
 fn bit_depth_from_configuration_record(profile: u8, high_bitdepth: bool, twelve_bit: bool) -> u8 {
@@ -518,6 +527,84 @@ pub fn parse_sequence_header(obus: &[u8]) -> Option<SequenceHeader> {
         }
     }
     None
+}
+
+// https://aomediacodec.github.io/av1-spec/#metadata-obu-syntax
+// https://aomediacodec.github.io/av1-spec/#trailing-bits-syntax
+// The metadata read here ends on a byte boundary, so its trailing one bit starts a byte of its own.
+fn without_byte_aligned_trailing_bits(payload: &[u8]) -> Option<&[u8]> {
+    let trailing_one_bit_byte: u8 = 0x80;
+    let mut size = payload.len();
+    while size > 0 {
+        if payload[size.wrapping_sub(1)] == 0 {
+            size = size.wrapping_sub(1);
+            continue;
+        }
+        if payload[size.wrapping_sub(1)] != trailing_one_bit_byte {
+            return None;
+        }
+        return Some(&payload[..size.wrapping_sub(1)]);
+    }
+    None
+}
+
+fn read_high_dynamic_range_metadata_obu(obu: &[u8], metadata: &mut ColorMetadata) {
+    let Some(payload) = without_byte_aligned_trailing_bits(obu) else {
+        return;
+    };
+    let mut reader = BitReader::new(payload);
+    let metadata_type = reader.read_leb128();
+    if metadata_type == METADATA_TYPE_HDR_CLL {
+        let information = ContentLightLevelInformation {
+            maximum_content_light_level: reader.read_bits::<u16>(16),
+            maximum_frame_average_light_level: reader.read_bits::<u16>(16),
+        };
+        if !reader.has_overrun() {
+            metadata.content_light_level_information = Some(information);
+        }
+    } else if metadata_type == METADATA_TYPE_HDR_MDCV {
+        // The chromaticities are 0.16 fixed point, and the maximum and minimum luminances are 24.8 and 18.14.
+        let chromaticity_units_per_unit: f32 = 65_536.0;
+        let maximum_luminance_units_per_candela_per_square_metre: f32 = 256.0;
+        let minimum_luminance_units_per_candela_per_square_metre: f32 = 16_384.0;
+        let read_chromaticity = |reader: &mut BitReader<'_>| Chromaticity {
+            x: f32::from(reader.read_bits::<u16>(16)) / chromaticity_units_per_unit,
+            y: f32::from(reader.read_bits::<u16>(16)) / chromaticity_units_per_unit,
+        };
+        let volume = MasteringDisplayColorVolume {
+            red: read_chromaticity(&mut reader),
+            green: read_chromaticity(&mut reader),
+            blue: read_chromaticity(&mut reader),
+            white_point: read_chromaticity(&mut reader),
+            maximum_luminance: reader.read_bits::<u32>(32) as f32
+                / maximum_luminance_units_per_candela_per_square_metre,
+            minimum_luminance: reader.read_bits::<u32>(32) as f32
+                / minimum_luminance_units_per_candela_per_square_metre,
+        };
+        if !reader.has_overrun() {
+            metadata.mastering_display_color_volume = Some(volume);
+        }
+    } else if metadata_type == METADATA_TYPE_ITUT_T35 && !reader.has_overrun() {
+        let t35_message = &payload[reader.bit_position() / 8..];
+        let mut luminance = hdr10_plus_maximum_scene_luminance(t35_message);
+        if luminance.is_none() {
+            luminance = dolby_vision_maximum_scene_luminance_of_t35(t35_message);
+        }
+        if luminance.is_some() {
+            metadata.maximum_scene_luminance = luminance;
+        }
+    }
+}
+
+// The HDR metadata of the metadata OBUs in a series of OBUs. Fields that no OBU carries are left empty.
+pub fn high_dynamic_range_metadata_of_obus(obus: &[u8]) -> ColorMetadata {
+    let mut metadata = ColorMetadata::default();
+    for obu in OBUIterator::new(obus) {
+        if obu.obu_type == OBU_METADATA {
+            read_high_dynamic_range_metadata_obu(obu.payload, &mut metadata);
+        }
+    }
+    metadata
 }
 
 // A configuration record without the configuration OBUs, which are optional in it.

@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::codec_parameters::parse_codec_parameters_string;
+use crate::codecs::h265::tests::expect_h26x_mastering_display_color_volume;
 use crate::color::coding_independent_code_points::{MatrixCoefficients, VideoFullRangeFlag};
 
 #[test]
@@ -589,4 +590,36 @@ fn h264_max_num_reorder_frames_infers_zero_from_profile_constraints() {
     };
     check_inference(&mut without_vui.clone());
     check_inference(&mut without_bitstream_restriction.clone());
+}
+
+#[test]
+fn h264_nal_unit_with_the_forbidden_zero_bit_set_gives_nothing() {
+    let nal_unit: [u8; 8] = [0x86, 0x90, 0x04, 0x03, 0xe8, 0x01, 0x90, 0x80];
+    assert!(
+        high_dynamic_range_metadata_of_nal_unit(&nal_unit)
+            .content_light_level_information
+            .is_none()
+    );
+}
+
+#[test]
+fn h264_sei_gives_the_mastering_display_and_content_light_levels() {
+    #[rustfmt::skip]
+    let nal_unit: [u8; 35] = [
+        0x06, // SEI
+        0x90, 0x04, 0x03, 0xe8, 0x01, 0x90,
+        0x89, 0x18,
+        0x33, 0xc2, 0x86, 0xc4, 0x1d, 0x4c, 0x0b, 0xb8, 0x84, 0xd0, 0x3e, 0x80,
+        0x3d, 0x13, 0x40, 0x42,
+        0x00, 0x98, 0x96, 0x80,
+        0x00, 0x00, 0x03, 0x00, 0x32,
+        0x80,
+    ];
+
+    let metadata = high_dynamic_range_metadata_of_nal_unit(&nal_unit);
+    expect_h26x_mastering_display_color_volume(&metadata);
+    assert!(metadata.content_light_level_information.is_some());
+    if let Some(information) = metadata.content_light_level_information {
+        assert_eq!(information.maximum_frame_average_light_level, 400);
+    }
 }

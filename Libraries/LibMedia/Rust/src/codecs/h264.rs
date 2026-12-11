@@ -8,10 +8,12 @@ use crate::codecs::bit_reader::BitReader;
 use crate::codecs::codec_string::consume_two_digit_hexadecimal;
 use crate::codecs::nal_unit::{CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, NALUnitIterator};
 use crate::codecs::rbsp_bit_reader::RBSPBitReader;
+use crate::codecs::supplemental_enhancement_information::high_dynamic_range_metadata_of_sei_payload;
 use crate::color::coding_independent_code_points::{
     CodingIndependentCodePoints, VideoFullRangeFlag, color_primaries_from_code_point,
     matrix_coefficients_from_code_point, transfer_characteristics_from_code_point,
 };
+use crate::color::color_metadata::ColorMetadata;
 use ak::GenericLexer;
 use ak::error::{Error, ErrorOr};
 
@@ -201,6 +203,7 @@ const NAL_REF_IDC_SHIFT: u8 = 5;
 const FIRST_CODED_SLICE_NAL_UNIT_TYPE: u8 = 1;
 const LAST_CODED_SLICE_NAL_UNIT_TYPE: u8 = 5;
 const INSTANTANEOUS_DECODING_REFRESH_NAL_UNIT_TYPE: u8 = 5;
+const SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE: u8 = 6;
 
 // The profiles whose sequence parameter sets carry the chroma format and scaling matrix fields.
 // ITU-T H.264 (08/2024), 7.3.2.1.1.
@@ -371,6 +374,19 @@ pub fn is_coded_slice(nal_unit_header: u8) -> bool {
 // ITU-T H.264 (08/2024), 7.4.1: zero marks a coded slice as part of a non-reference picture.
 pub fn nal_ref_idc(nal_unit_header: u8) -> u8 {
     (nal_unit_header & NAL_REF_IDC_MASK) >> NAL_REF_IDC_SHIFT
+}
+
+// ITU-T H.264 (08/2024), Table 7-1.
+// The HDR metadata a NAL unit carries, if any. The scene peak applies to the picture the NAL unit is part of, and
+// the rest to its coded video sequence.
+pub fn high_dynamic_range_metadata_of_nal_unit(nal_unit: &[u8]) -> ColorMetadata {
+    if nal_unit.len() <= NAL_UNIT_HEADER_SIZE || (nal_unit[0] & FORBIDDEN_ZERO_BIT_MASK) != 0 {
+        return ColorMetadata::default();
+    }
+    if (nal_unit[0] & NAL_UNIT_TYPE_MASK) != SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE {
+        return ColorMetadata::default();
+    }
+    high_dynamic_range_metadata_of_sei_payload(&nal_unit[NAL_UNIT_HEADER_SIZE..])
 }
 
 // Only an IDR picture starts a coded video sequence.
