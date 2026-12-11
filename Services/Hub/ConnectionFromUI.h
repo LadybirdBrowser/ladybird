@@ -134,6 +134,8 @@ private:
     virtual void extension_action_clicked(u64 owner_view_id, String extension_id) override;
     virtual void extension_popup_did_show(u64 view_id) override;
     virtual void extension_popup_dismissed(u64 view_id) override;
+    virtual void install_extension_from_file(ByteString path) override;
+    virtual void answer_extension_install(u64 request_id, bool accepted) override;
     virtual void notification_shown(u64 id) override;
     virtual void notification_failed(u64 id) override;
     virtual void notification_clicked(u64 id) override;

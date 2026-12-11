@@ -130,6 +130,17 @@ struct Hub::ExtensionAction {
     bool has_popup;
 }
 
+// What the user is asked before an extension is installed from a file. See LibWebView/ExtensionRegistry.h.
+struct Hub::ExtensionInstallPrompt {
+    u64 request_id;
+    String name;
+    String version;
+    Vector<String> api_permissions;
+    Vector<String> hosts;
+    bool all_websites;
+    Optional<String> installed_version;
+}
+
 // What only the UI can tell, which the Hub needs from the start.
 struct Hub::UIInfo {
     Optional<String> ui_font_family;
@@ -280,6 +291,9 @@ endpoint HubClient
     extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size) =|
     extension_popup_resize(u64 view_id, Gfx::IntSize size) =|
     extension_popup_close(u64 view_id) =|
+    extension_install_prompt(Hub::ExtensionInstallPrompt prompt) =|
+    extension_notice(String title, String text) =|
+    choose_extension_to_install() =|
     notification_show(u64 id, u64 page_id, Optional<u64> replaces, Web::NotificationsAPI::NotificationData data, String attribution, Optional<Gfx::ShareableBitmap> icon) =|
     notification_close(u64 id) =|
     media_session_update(Optional<Web::MediaSession::MediaSessionState> state) =|

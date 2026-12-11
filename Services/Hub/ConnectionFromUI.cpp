@@ -295,6 +295,18 @@ void ConnectionFromUI::extension_popup_dismissed(u64 view_id)
         Application::the().close_extension_popup(popup->owner_view_id());
 }
 
+// NB: The path is one that the user picked in the UI's file dialog. The Hub copies the package into the profile and
+//     judges that copy, so nothing is installed that the user did not see the prompt of.
+void ConnectionFromUI::install_extension_from_file(ByteString path)
+{
+    Application::the().begin_extension_install(path);
+}
+
+void ConnectionFromUI::answer_extension_install(u64 request_id, bool accepted)
+{
+    Application::the().answer_extension_install(request_id, accepted);
+}
+
 void ConnectionFromUI::pip_did_resize(u64 view_id, Gfx::IntSize size)
 {
     if (auto* window = PictureInPictureWindowInUI::find(view_id))
