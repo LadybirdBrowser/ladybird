@@ -1,0 +1,25 @@
+Harness status: OK
+
+Found 19 tests
+
+18 Pass
+1 Fail
+Pass	htmlCustomElementRegistry reflects as a string
+Pass	A non-empty customelementregistry value has boolean attribute semantics
+Pass	innerHTML gives an element with customelementregistry and its descendants a null registry
+Pass	Markup parsed into an element with customelementregistry gets a null registry
+Pass	An element initialized after parsing no longer keeps a null registry
+Pass	customelementregistry has no parser effect on non-HTML elements
+Pass	A scoped registry can initialize and clone an intentionally null registry subtree
+Pass	Adoption preserves a parser-created intentionally null registry subtree
+Pass	Adoption resolves an unflagged null registry from the destination document
+Pass	Cloning and adopting preserves a parser-created intentionally null registry subtree
+Pass	Importing does not apply a fallback registry to an intentionally null registry subtree
+Pass	Importing with an explicit registry leaves an intentionally null registry subtree to initialize()
+Pass	Importing applies the destination fallback registry to an unflagged null registry element
+Pass	customelementregistry does not set a declarative shadow root registry to null
+Pass	Element and shadow root null registry attributes compose
+Fail	Changing the attribute after parsing does not change the established registry boundary
+Pass	Element and global shadow root registry boundaries serialize independently
+Pass	Element and null shadow root registry boundaries serialize independently
+Pass	Initial parse: a non-empty customelementregistry value has boolean semantics

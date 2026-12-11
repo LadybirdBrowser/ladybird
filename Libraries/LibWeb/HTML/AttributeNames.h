@@ -66,6 +66,7 @@ namespace AttributeNames {
     __ENUMERATE_HTML_ATTRIBUTE(controls, "controls")                                               \
     __ENUMERATE_HTML_ATTRIBUTE(coords, "coords")                                                   \
     __ENUMERATE_HTML_ATTRIBUTE(crossorigin, "crossorigin")                                         \
+    __ENUMERATE_HTML_ATTRIBUTE(customelementregistry, "customelementregistry")                     \
     __ENUMERATE_HTML_ATTRIBUTE(data, "data")                                                       \
     __ENUMERATE_HTML_ATTRIBUTE(datetime, "datetime")                                               \
     __ENUMERATE_HTML_ATTRIBUTE(declare, "declare")                                                 \

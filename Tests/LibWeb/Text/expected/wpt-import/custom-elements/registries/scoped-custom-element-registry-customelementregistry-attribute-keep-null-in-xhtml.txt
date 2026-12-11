@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	XHTML parser should use null registry for a non-empty customelementregistry value
+Pass	XHTML parser should give descendants of an element with customelementregistry a null registry
+Pass	XHTML parser should ignore customelementregistry on non-HTML elements

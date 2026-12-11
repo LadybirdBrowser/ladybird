@@ -22,6 +22,9 @@ interface HTMLElement : Element {
     [CEReactions, ImplementedIn=Rust] attribute DOMString autocapitalize;
     [CEReactions, ImplementedIn=Rust] attribute boolean autocorrect;
 
+    // scoped custom element registries
+    [CEReactions, Reflect=customelementregistry] attribute DOMString htmlCustomElementRegistry;
+
     [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString innerText;
     [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString outerText;
 
