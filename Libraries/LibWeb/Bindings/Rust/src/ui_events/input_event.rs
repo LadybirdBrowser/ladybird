@@ -18,7 +18,7 @@ use libjs_rust::api::{MarkedVec, Trace, Vm};
 use super::ui_event::UIEventInit;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use libweb_rust::dom::bindings::{PlatformInputEvent, UserInputEventType};
+use libweb_rust::dom::bindings::{InputType, PlatformInputEvent, UserInputEventType};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
 
@@ -201,6 +201,39 @@ pub(crate) extern "C" fn web_ui_events_initialize_input_event(
     );
 }
 
+/// Creates the trusted input event of a user edit of `target`, a form control, whose inputType attribute is the
+/// interned string whose raw word is `input_type`, and whose data attribute is the string whose raw word is `data`,
+/// where `has_data`, and null otherwise, which the dispatch in libweb_rust calls through its event hooks.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_dom_create_input_event(
+    target: &NodeCell,
+    input_type: usize,
+    has_data: bool,
+    data: usize,
+) -> NonNull<c_void> {
+    let (event, _, is_composing) =
+        CppEvent::create_user_input_event(target, UserInputEventType::Input, InputType::InsertText, false);
+    let cell = NonNull::new(event.as_ptr()).expect("LibWeb returns an event");
+    let data = has_data.then(|| {
+        // SAFETY: libweb_rust keeps the data alive for the call.
+        unsafe { Utf16String::from_raw_borrowed(data) }
+    });
+    // SAFETY: libweb_rust keeps the interned string alive for the call.
+    let input_type = unsafe { Utf16FlyString::from_raw_borrowed(input_type) };
+    InputEvent::create(
+        // SAFETY: The event is live, as the CppEvent keeps it.
+        unsafe { vm_of_cell(cell.as_ptr()) },
+        event,
+        data,
+        // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
+        is_composing,
+        input_type,
+        None,
+        core::iter::empty(),
+    );
+    cell
+}
+
 /// Creates the trusted beforeinput event of user input `platform_event` that is to be fired at `target`, and sets the
 /// raw word of the interned name of its input type in it, which the dispatch in libweb_rust calls through its event
 /// hooks.
@@ -222,7 +255,7 @@ pub(crate) extern "C" fn web_dom_create_beforeinput_event(
         )),
         _ => None,
     };
-    let (event, input_type_name) = CppEvent::create_user_input_event(
+    let (event, input_type_name, _) = CppEvent::create_user_input_event(
         target,
         UserInputEventType::BeforeInput,
         platform_event.input_type,

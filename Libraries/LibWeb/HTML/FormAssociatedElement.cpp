@@ -34,7 +34,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {
@@ -391,45 +390,26 @@ void FormAssociatedTextControlElement::handle_delete(Utf16FlyString const& input
     DOM::RustFFI::rust_html_text_control_handle_delete(&text_control_to_html_element(), input_type.raw_identity());
 }
 
-void FormAssociatedTextControlElement::fire_input_event(HTMLElement& element, Utf16FlyString const& input_type, Optional<Utf16String> const& data)
-{
-    UIEvents::InputEventOptions input_event_init;
-    input_event_init.input_type = input_type;
-    input_event_init.data = data;
-    // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
-    input_event_init.is_composing = element.document().is_input_method_composing();
-    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
-    element.dispatch_event(input_event);
-}
-
-// NB: libweb_rust calls this as it finishes a user edit of the element, see Rust/src/html/text_control_editing.rs.
-void FormAssociatedTextControlElement::did_user_edit(DOM::Node* node, size_t raw_input_type, size_t raw_data, bool data_changed)
+// NB: libweb_rust calls these around the input event of a user edit of the element, see
+//     Rust/src/html/text_control_editing.rs.
+void FormAssociatedTextControlElement::will_fire_user_edit_input_event(DOM::Node* node, bool data_changed)
 {
     auto& html_element = as<HTMLElement>(*node);
-    auto& control = *html_element.fast_as<FormAssociatedTextControlElement>();
-    auto input_type = Utf16FlyString::from_raw(raw_input_type);
-    Optional<Utf16String> data;
-    if (raw_data)
-        data = Utf16String::from_raw(raw_data);
-
     if (data_changed)
         html_element.document().did_make_user_edit();
 
     // AD-HOC: Editing the value may change which validity pseudo-classes match.
     CSS::Invalidation::invalidate_style_after_validity_change(html_element);
+}
 
-    // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
-    // For input elements without a defined input activation behavior, but to which these events apply,
-    // Although HTML specifies queuing this event, Blink, WebKit, and Gecko dispatch it
-    // synchronously. Controlled form controls rely on observing each edit before rendering
-    // can restore an older value.
-    fire_input_event(html_element, input_type, data);
-
+void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node* node)
+{
+    auto& html_element = as<HTMLElement>(*node);
     if (auto* text_area = as_if<HTMLTextAreaElement>(html_element))
         text_area->update_placeholder_visibility();
 
     Editing::did_user_edit_text_control(html_element);
-    control.reveal_cursor_after_edit();
+    html_element.fast_as<FormAssociatedTextControlElement>()->reveal_cursor_after_edit();
 }
 
 // https://w3c.github.io/selection-api/#dom-selection-stringifier

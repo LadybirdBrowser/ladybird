@@ -88,7 +88,7 @@ pub(crate) fn initialize_text_event_for_create_event(vm: &Vm, event: CppEvent) {
 /// fired at `target`, and which the dispatch in libweb_rust calls through its event hooks.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_dom_create_text_input_event(target: &NodeCell, data: usize) -> NonNull<c_void> {
-    let (event, _) =
+    let (event, _, _) =
         CppEvent::create_user_input_event(target, UserInputEventType::TextInput, InputType::InsertText, false);
     let cell = NonNull::new(event.as_ptr()).expect("LibWeb returns an event");
     // SAFETY: The event is live, as the CppEvent keeps it.

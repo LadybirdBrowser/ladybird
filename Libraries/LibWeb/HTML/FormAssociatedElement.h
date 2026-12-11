@@ -213,9 +213,8 @@ public:
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     void run_text_control_step(DOM::RustFFI::TextControlStep, bool flag, SelectionSource);
-    static void did_user_edit(DOM::Node* control, size_t input_type, size_t data, bool data_changed);
-
-    static void fire_input_event(HTMLElement&, Utf16FlyString const& input_type, Optional<Utf16String> const& data);
+    static void will_fire_user_edit_input_event(DOM::Node* control, bool data_changed);
+    static void did_fire_user_edit_input_event(DOM::Node* control);
 
     // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
     // NB: The browser process holds the request with conditional mediation, if the document has one, and offers the

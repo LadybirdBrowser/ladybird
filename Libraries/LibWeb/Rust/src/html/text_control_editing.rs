@@ -7,13 +7,15 @@
 //! The edits that the user makes to the value of a text control, an input or textarea element: inserting text and
 //! deleting it, as typing, pasting, cutting and the input method do, and as execCommand() does in a focused text
 //! control. Each edit is recorded on the editing history of the document, see editing/history.rs, so the user can undo
-//! it. C++ runs what the edit does to the page beyond the element: the input event, the style, the spellchecker and the
-//! writing suggestions, and the cursor, see hooks::text_control_did_user_edit().
+//! it. C++ runs what the edit does to the page beyond the element and its input event: the style, the spellchecker and
+//! the writing suggestions, and the cursor, see hooks::text_control_will_fire_user_edit_input_event() and
+//! hooks::text_control_did_fire_user_edit_input_event().
 //!
 //! The moves of the selection end of a text control that the user makes with the keyboard and the mouse live here too,
 //! but for those that read the layout, which C++ makes.
 
 use crate::dom::character_data::units_of_view;
+use crate::dom::dispatch;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::hooks::TextControlStep;
@@ -343,16 +345,21 @@ fn did_edit_text_node(
         // Any time the user causes the element's raw value to change, the user agent must queue an element task on the
         // user interaction task source given the textarea element to fire an event named input at the textarea
         // element, with the bubbles and composed attributes initialized to true.
-        // NB: The hook fires the input event, and shows the placeholder where the edit emptied the value.
+        // NB: The input event fires below.
     } else {
         core.set(TEXT_CONTROL_DIRTY_VALUE, true);
         if relevant_value(main_thread, control) != *previous_value {
             set_value_was_last_changed_by_user_edit(main_thread, control, true);
         }
         core.set(INPUT_HAS_UNCOMMITTED_CHANGES, true);
-        // NB: The hook restyles the element, and fires the input event.
+        // NB: The input event fires below.
     }
-    hooks::text_control_did_user_edit(main_thread, control, input_type, data, data_changed);
+    hooks::text_control_will_fire_user_edit_input_event(main_thread, control, data_changed);
+    // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
+    // INTEROP: HTML queues this event, but other browsers dispatch it synchronously. Controlled form controls rely on
+    //          observing each edit before rendering can restore an older value.
+    dispatch::fire_input_event(main_thread, control, input_type.raw_identity(), data);
+    hooks::text_control_did_fire_user_edit_input_event(main_thread, control);
 }
 
 /// Applies `command`, one that makes sense for plain text, with `value`, to the text control `control`, as
