@@ -1,0 +1,2 @@
+status: 200
+cookie of the 304 stored: true

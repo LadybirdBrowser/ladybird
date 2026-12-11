@@ -406,6 +406,9 @@ pub struct Request {
     web_request_redirect: Option<Vec<u8>>,
     cookie_request_id: Option<u64>,
     appended_cookie_header: bool,
+    /// The Set-Cookie and Strict-Transport-Security headers of a 304 that freshened the stored response, which the
+    /// stored response that the client sees carries, as the cache keeps no such headers.
+    not_modified_storage_headers: Vec<Header>,
 
     response_storage_state: ResponseStorageState,
     response_storage_request_id: Option<u64>,
@@ -952,6 +955,7 @@ impl Request {
                 web_request_redirect: None,
                 cookie_request_id: None,
                 appended_cookie_header: false,
+                not_modified_storage_headers: Vec::new(),
                 response_storage_state: ResponseStorageState::NotStarted,
                 response_storage_request_id: None,
                 response_storage_continuation: None,
@@ -1676,6 +1680,16 @@ impl Request {
         if !matches!(self.kind, RequestType::Fetch | RequestType::BackgroundRevalidation) {
             return false;
         }
+        // NB: What a 304 that freshens the stored response asks to store is stored with that response, once the
+        //     listeners saw it. What any other 304 asks to store is stored now, as the request starts over.
+        if self.kind == RequestType::Fetch
+            && self.state != State::ReadCache
+            && self.is_revalidation_request()
+            && self.acquire_status_code() == 304
+            && self.not_modified_can_freshen_stored_response()
+        {
+            return false;
+        }
 
         match self.response_storage_state {
             ResponseStorageState::NotStarted => {}
@@ -1948,19 +1962,22 @@ impl Request {
         });
     }
 
+    /// Whether the 304 that the request got may freshen the stored response that it revalidated.
+    fn not_modified_can_freshen_stored_response(&self) -> bool {
+        // As with storing a response, a 304 that may rely on a certificate exception must not extend a stored one.
+        !self.may_rely_on_certificate_exception()
+            && self
+                .cache_entry_reader
+                .as_ref()
+                .is_some_and(|reader| can_freshen_stored_response(reader.response_headers(), &self.response_headers))
+    }
+
     /// Takes the result of a transfer that revalidated a stored response. Returns true if that settled what the request
     /// does next, and false if the request goes on to complete with the response that arrived instead.
     fn handle_revalidation_complete(&mut self, result_code: c_int) -> bool {
         let is_not_modified = result_code == CURLE_OK && self.acquire_status_code() == 304;
 
-        // As with storing a response, a 304 that may rely on a certificate exception must not extend a stored one.
-        let can_freshen = is_not_modified
-            && !self.may_rely_on_certificate_exception()
-            && self
-                .cache_entry_reader
-                .as_ref()
-                .is_some_and(|reader| can_freshen_stored_response(reader.response_headers(), &self.response_headers));
-        if can_freshen {
+        if is_not_modified && self.not_modified_can_freshen_stored_response() {
             let is_testing_disk_cache = self.is_testing_disk_cache();
             if self.kind == RequestType::BackgroundRevalidation && is_testing_disk_cache {
                 self.response_headers
@@ -1977,6 +1994,18 @@ impl Request {
                 );
             }
             self.cache_entry_was_revalidated = true;
+            if self.kind == RequestType::Fetch {
+                self.not_modified_storage_headers = self
+                    .response_headers
+                    .headers()
+                    .iter()
+                    .filter(|header| {
+                        header.name.eq_ignore_ascii_case(b"Set-Cookie")
+                            || header.name.eq_ignore_ascii_case(b"Strict-Transport-Security")
+                    })
+                    .cloned()
+                    .collect();
+            }
 
             self.transition_to_state(if self.kind == RequestType::Fetch {
                 State::ReadCache
@@ -2171,6 +2200,7 @@ impl Request {
         self.reason_phrase = None;
         self.status_code = None;
         self.response_storage_state = ResponseStorageState::NotStarted;
+        self.not_modified_storage_headers.clear();
         self.wire_stats = WireStats::create_if_enabled();
 
         // Refresh cookies on retry, replacing only our own Cookie field. Client fields precede it; validators may
@@ -2451,9 +2481,13 @@ impl Request {
         self.status_code = Some(cache_entry_reader.status_code());
         self.reason_phrase = cache_entry_reader.reason_phrase().map(str::to_owned);
         self.response_headers = cache_entry_reader.response_headers().clone();
+        for header in &self.not_modified_storage_headers {
+            self.response_headers.append(header.clone());
+        }
         self.cache_status = CacheStatus::ReadFromCache;
 
-        if self.defer_until_web_request_headers_decided(ResponseStorageContinuation::ReadCache) {
+        // NB: The listeners see the stored response before what it asks to store is stored, also what they add to it.
+        if self.defer_until_response_cookies_and_hsts_policy_are_stored(ResponseStorageContinuation::ReadCache) {
             return;
         }
         let Some(cache_entry_reader) = &mut self.cache_entry_reader else {

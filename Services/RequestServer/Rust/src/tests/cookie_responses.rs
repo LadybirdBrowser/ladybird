@@ -1212,3 +1212,133 @@ fn background_revalidation_stores_response_cookies() {
         service.wait_until_messages_are_handled().await;
     });
 }
+
+/// Serves a response that the disk cache keeps, then requests it again with a webRequest listener of the response
+/// headers that `listen` stands for, and returns the cookies that the service asks to store for the second request.
+fn cookies_stored_after_listener(
+    cache_name: &str,
+    first_response: &'static str,
+    second_response: Option<&'static str>,
+    listen: impl Fn(&[HTTP_Header]) -> Vec<HTTP_Header>,
+) -> Vec<String> {
+    let cache_directory = TemporaryDirectory::new(cache_name);
+    let options = Options {
+        disk_cache: Some(create_test_disk_cache(&cache_directory)),
+        ..default_options()
+    };
+    let stored = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let stored_in_test = stored.clone();
+    run_test(options, async move |mut service| {
+        let mut client = connect_ui_client(&mut service).await;
+        let http_server = ScriptedHttpServer::start(move |connection_index| match connection_index {
+            0 => Some(ServerResponse::at_once(first_response)),
+            _ => second_response.map(ServerResponse::at_once),
+        });
+        let url = http_server.url("/");
+        let cacheable_request = |request_id| request_server::messages::StartRequest {
+            request_headers: vec![header(TEST_CACHE_ENABLED_HEADER, "1")],
+            // Only requests made for a site reach the cache.
+            network_isolation_key: Some(network_isolation_key("http://localhost", Some("http://localhost"))),
+            web_request_type: ByteString(b"xmlhttprequest".to_vec()),
+            ..request(request_id, &url)
+        };
+
+        client.post(cacheable_request(0));
+        let cookie_request = take_cookie_request(&mut service).await;
+        answer_cookie_request(&service, &cookie_request);
+        assert_eq!(take_request_finished_error(&mut client, 0).await, None);
+
+        service.post(request_server_control::messages::SetWebRequestInterception {
+            before_request: false,
+            before_send_headers: false,
+            headers_received: true,
+            finished: false,
+        });
+        client.post(cacheable_request(1));
+        let finished = client.wait_for_request_finished(1);
+        let finished = service
+            .handle_messages_until(finished, |service, message| match message {
+                request_server_control_client::Message::RetrieveHttpCookie(cookie_request) => {
+                    answer_cookie_request(service, &cookie_request);
+                }
+                request_server_control_client::Message::WebRequestHeadersReceived(received) => {
+                    service.post(request_server_control::messages::DecidedWebRequest {
+                        web_request_id: received.web_request_id,
+                        cancel: false,
+                        redirect_url: None,
+                        replaces_headers: true,
+                        headers: listen(&received.response_headers),
+                        extension_request_id: 0,
+                    });
+                }
+                request_server_control_client::Message::StoreResponseCookiesAndHstsPolicy(storage_request) => {
+                    stored_in_test.borrow_mut().extend(
+                        storage_request
+                            .cookies
+                            .iter()
+                            .map(|cookie| cookie.name.as_str().unwrap_or_default().to_owned()),
+                    );
+                    stored_response_cookies_and_hsts_policy(
+                        service,
+                        storage_request.client_id,
+                        storage_request.request_id,
+                        storage_request.store_request_id,
+                    );
+                }
+                _ => {}
+            })
+            .await;
+        assert_eq!(finished.network_error, None);
+    });
+    stored.take()
+}
+
+fn without_set_cookie(headers: &[HTTP_Header]) -> Vec<HTTP_Header> {
+    headers
+        .iter()
+        .filter(|header| !header.name.0.eq_ignore_ascii_case(b"Set-Cookie"))
+        .cloned()
+        .collect()
+}
+
+const REVALIDATED_RESPONSE: &str = "HTTP/1.1 200 OK\r\nCache-Control: no-cache\r\nETag: \"v1\"\r\nContent-Length: 2\r\n\
+                                    Connection: close\r\n\r\nok";
+const NOT_MODIFIED_WITH_COOKIE: &str =
+    "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nSet-Cookie: session=fresh\r\nConnection: close\r\n\r\n";
+
+#[test]
+fn cookies_of_a_304_are_stored_once_listeners_saw_them() {
+    let stored = cookies_stored_after_listener(
+        "cookie-responses-304-kept",
+        REVALIDATED_RESPONSE,
+        Some(NOT_MODIFIED_WITH_COOKIE),
+        |headers| headers.to_vec(),
+    );
+    assert_eq!(stored, ["session"]);
+}
+
+#[test]
+fn cookies_of_a_304_that_a_listener_removes_are_not_stored() {
+    let stored = cookies_stored_after_listener(
+        "cookie-responses-304-removed",
+        REVALIDATED_RESPONSE,
+        Some(NOT_MODIFIED_WITH_COOKIE),
+        without_set_cookie,
+    );
+    assert!(stored.is_empty());
+}
+
+#[test]
+fn cookies_that_a_listener_adds_to_a_cached_response_are_stored() {
+    let stored = cookies_stored_after_listener(
+        "cookie-responses-cached-added",
+        "HTTP/1.1 200 OK\r\nCache-Control: max-age=600\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        None,
+        |headers| {
+            let mut headers = headers.to_vec();
+            headers.push(header("Set-Cookie", "added=1"));
+            headers
+        },
+    );
+    assert_eq!(stored, ["added"]);
+}
