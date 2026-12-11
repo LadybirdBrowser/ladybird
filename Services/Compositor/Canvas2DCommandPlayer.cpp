@@ -640,14 +640,19 @@ void Canvas2DCommandPlayer::play_command(Canvas2DDrawCanvas const& command)
     if (!m_resolvers.canvas_surface)
         return;
 
-    auto* source_surface = m_resolvers.canvas_surface(command.source_canvas_id.value());
-    if (!source_surface)
+    auto source = m_resolvers.canvas_surface(command.source_canvas_id.value());
+    if (!source.surface)
         return;
 
-    auto image = source_surface->sk_image_snapshot<sk_sp<SkImage>>();
+    auto image = source.surface->sk_image_snapshot<sk_sp<SkImage>>();
     if (!image)
         return;
     draw_image(*image, command.dst_rect, command.src_rect, command.scaling_mode, command.compositing);
+
+    if (source.is_drawn_outside_skia) {
+        if (auto skia_backend_context = m_surface->skia_backend_context())
+            skia_backend_context->flush_and_submit(*m_surface);
+    }
 }
 
 void Canvas2DCommandPlayer::play_command(Canvas2DDrawVideoFrame const& command)
