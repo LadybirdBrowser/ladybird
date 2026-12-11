@@ -180,7 +180,7 @@ void DecodedImageData::restart_animation()
 CSS::SizeWithAspectRatio DecodedImageData::natural_size() const
 {
     Layout::RustFFI::FfiNaturalSize natural_size {};
-    Layout::RustFFI::rust_image_data_natural_size(const_cast<DecodedImageData*>(this), &natural_size);
+    Layout::RustFFI::rust_image_data_natural_size(const_cast<DecodedImageData*>(this), 0, &natural_size);
     return natural_size_from(natural_size);
 }
 

@@ -128,29 +128,18 @@ bool reconcile_navigable_container_paint_facts(Layout::BegunRead const& read, DO
     return has_composited_context;
 }
 
-static Layout::RustFFI::FfiNaturalSize natural_size_facts(CSS::SizeWithAspectRatio const& natural_size)
-{
-    Layout::RustFFI::FfiNaturalSize natural {};
-    natural.width = natural_size.width;
-    natural.height = natural_size.height;
-    if (natural_size.aspect_ratio.has_value()) {
-        natural.has_aspect_ratio = true;
-        natural.aspect_ratio_numerator = natural_size.aspect_ratio->numerator();
-        natural.aspect_ratio_denominator = natural_size.aspect_ratio->denominator();
-    }
-    return natural;
-}
-
 static Layout::RustFFI::FfiLayerImagePaintFacts layer_image_paint_facts_for(CSS::AbstractImageStyleValue const& image, GC::Ptr<HTML::DecodedImageData> decoded_image_data)
 {
     Layout::RustFFI::FfiLayerImagePaintFacts facts {};
     facts.is_paintable = image.is_paintable(decoded_image_data);
     Layout::RustFFI::rust_image_data_paint_content(decoded_image_data.ptr(), &facts.content);
+    auto const* image_set = as_if<CSS::ImageSetStyleValue>(image);
     if (decoded_image_data) {
-        facts.natural = natural_size_facts(image.natural_size(*decoded_image_data));
+        // NB: The natural size of an option of an image-set() is that of its image at the option's resolution.
+        Layout::RustFFI::rust_image_data_natural_size(decoded_image_data.ptr(), image_set ? image_set->selected_resolution() : 0, &facts.natural);
         facts.single_pixel_color = decoded_image_data->color_if_single_pixel_bitmap();
     }
-    if (auto const* image_set = as_if<CSS::ImageSetStyleValue>(image)) {
+    if (image_set) {
         if (auto selected_option_index = image_set->selected_option_index(); selected_option_index.has_value()) {
             facts.has_image_set_selected_option = true;
             facts.image_set_selected_option_index = *selected_option_index;

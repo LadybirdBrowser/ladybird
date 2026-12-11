@@ -156,6 +156,26 @@ pub(crate) unsafe fn natural_size_of_image_data(image_data: NonNull<c_void>) -> 
     }
 }
 
+/// The natural size of the C++ HTML::DecodedImageData `image_data` as the image of the option of an image-set() at
+/// `resolution`, which divides its width and height, or its own natural size where `resolution` is 0.
+///
+/// # Safety
+///
+/// `image_data` must be live decoded image data, and the call must be made on the main thread.
+pub(crate) unsafe fn natural_size_of_image_data_at(image_data: NonNull<c_void>, resolution: f64) -> FfiNaturalSize {
+    // SAFETY: Guaranteed by the caller.
+    let mut natural_size = unsafe { natural_size_of_image_data(image_data) };
+    // NB: A resolution of 0 marks an image that is not an option of an image-set().
+    if resolution != 0.0 {
+        for dimension in [&mut natural_size.width, &mut natural_size.height] {
+            if dimension.has_value {
+                dimension.value = CssPixels::nearest_value_for(dimension.value.to_double() / resolution);
+            }
+        }
+    }
+    natural_size
+}
+
 /// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none: the frame a raster
 /// image shows, which the image keeps alive, or what tells the renderings of an SVG image apart.
 ///

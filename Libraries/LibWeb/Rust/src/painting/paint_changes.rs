@@ -653,15 +653,20 @@ pub unsafe extern "C" fn rust_image_data_paint_content(image_data: *mut c_void, 
     *content = unsafe { image_provider::content_of_image_data(NonNull::new(image_data)) };
 }
 
-/// Writes the natural size of the C++ HTML::DecodedImageData `image_data` to `natural_size`.
+/// Writes the natural size of the C++ HTML::DecodedImageData `image_data` to `natural_size`: that of the option of an
+/// image-set() at `resolution` it is the image of, or its own where that is 0.
 ///
 /// # Safety
 ///
 /// `image_data` must be live decoded image data, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_image_data_natural_size(image_data: NonNull<c_void>, natural_size: &mut FfiNaturalSize) {
+pub unsafe extern "C" fn rust_image_data_natural_size(
+    image_data: NonNull<c_void>,
+    resolution: f64,
+    natural_size: &mut FfiNaturalSize,
+) {
     // SAFETY: Guaranteed by the caller.
-    *natural_size = unsafe { image_provider::natural_size_of_image_data(image_data) };
+    *natural_size = unsafe { image_provider::natural_size_of_image_data_at(image_data, resolution) };
 }
 
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or null, with the natural size it
