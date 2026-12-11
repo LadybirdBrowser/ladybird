@@ -16,7 +16,7 @@ use crate::display_list::commands::{
 };
 use crate::display_list::layers::{
     AnimatedContentReach, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayerContent,
-    LayerIdentity, LayerIndex, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD,
+    LayerIdentity, LayerIndex, LayerPresentation, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD,
     MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, MAXIMUM_REACH_OF_NESTED_CONTEXT_SHOWN_FROM_OWN_SURFACE_IN_VIEWPORTS,
     NodeNamesFromIndices, WhatWindowServerShowsOfFrame, WhyCompositorCannotCompositeEffect, WhyFrameHoldsLayer,
     WindowServerCompositing, WindowServerPresentationOfMedia, media_name,
@@ -3018,9 +3018,13 @@ fn a_window_server_shows_carets_and_the_base_layer() {
         .filter(|&layer| matches!(stack.layer(layer).content, LayerContent::OwnSurface(_)))
         .collect();
     assert_eq!(caret_layers.len(), 2);
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    assert!(shown_by_window_server[stack.base_layer.0]);
-    assert!(caret_layers.iter().all(|layer| shown_by_window_server[layer.0]));
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    assert_eq!(presentation[stack.base_layer.0], LayerPresentation::ShownByWindowServer);
+    assert!(
+        caret_layers
+            .iter()
+            .all(|layer| presentation[layer.0] == LayerPresentation::ShownByWindowServer)
+    );
 }
 
 #[test]
@@ -3044,11 +3048,14 @@ fn a_window_server_is_given_no_canvas_it_cannot_show_below_the_viewport() {
         can_precomposite_effect_of_node: &|_| false,
     };
     assert_eq!(media_layer_count(&stack), 1);
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    assert!(shown_by_window_server[stack.base_layer.0]);
-    let layers_above_base = stack.layers().zip(&shown_by_window_server).skip(stack.base_layer.0 + 1);
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    assert_eq!(presentation[stack.base_layer.0], LayerPresentation::ShownByWindowServer);
+    let layers_above_base = stack.layers().zip(&presentation).skip(stack.base_layer.0 + 1);
     for (layer, shown) in layers_above_base {
-        assert_eq!(*shown, !matches!(layer.content, LayerContent::Media(_)));
+        assert_eq!(
+            shown.is_held_by_frame(),
+            matches!(layer.content, LayerContent::Media(_))
+        );
     }
 }
 
@@ -3100,8 +3107,12 @@ fn a_window_server_shows_a_nested_context_from_a_surface_of_its_own_and_the_laye
         LayerContent::OwnSurface(_)
     ));
     assert_eq!(media_layer_count(&stack), 0);
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    assert!(shown_by_window_server.iter().all(|shown| *shown));
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    assert!(
+        presentation
+            .iter()
+            .all(|&shown| shown == LayerPresentation::ShownByWindowServer)
+    );
 }
 
 #[test]
@@ -3129,9 +3140,9 @@ fn the_frame_holds_a_nested_context_that_reaches_farther_than_a_surface_of_its_o
         stack.why_frame_holds_layer(layer_of_nested_context, &window_server),
         WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds
     );
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    for (index, shown) in shown_by_window_server.iter().enumerate() {
-        assert_eq!(*shown, index > layer_of_nested_context.0);
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    for (index, choice) in presentation.iter().enumerate() {
+        assert_eq!(choice.is_held_by_frame(), index <= layer_of_nested_context.0);
     }
 }
 

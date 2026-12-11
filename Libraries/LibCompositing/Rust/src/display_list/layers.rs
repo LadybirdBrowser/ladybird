@@ -1171,29 +1171,8 @@ impl LayerStack {
         }
     }
 
-    /// The outermost enclosing group whose
-    /// effect the window server cannot composite by itself, where the compositor can precomposite that effect.
-    fn precomposited_group_around_layer(
-        &self,
-        layer_index: LayerIndex,
-        window_server: &WhatWindowServerShowsOfFrame<'_>,
-    ) -> Option<GroupIndex> {
-        let outermost_group = self
-            .groups_around_layer(layer_index)
-            .filter(|&group_index| !(window_server.can_composite_effect_of_node)(group_index))
-            .last()?;
-        (window_server.can_precomposite_effect_of_node)(outermost_group).then_some(outermost_group)
-    }
-
-    fn nested_context_reaches_farther_than_own_surface_holds(&self, layer_index: LayerIndex) -> bool {
-        let layer = self.layer(layer_index);
-        if !matches!(
-            layer.identity,
-            LayerIdentity::Media {
-                content: LiveContent::CompositedContext(_),
-                ..
-            }
-        ) {
+    fn nested_context_reaches_farther_than_own_surface_holds(&self, media: &PlacedMedia) -> bool {
+        if !matches!(media.content, LiveContent::CompositedContext(_)) {
             return false;
         }
         let viewport_rect = self.spaces[RasterSpaceIndex::VIEWPORT.0].extent;
@@ -1201,55 +1180,51 @@ impl LayerStack {
             i64::from(reach)
                 > i64::from(MAXIMUM_REACH_OF_NESTED_CONTEXT_SHOWN_FROM_OWN_SURFACE_IN_VIEWPORTS) * i64::from(viewport)
         };
-        reaches_farther_than_surface_holds(layer.reach.width, viewport_rect.width)
-            || reaches_farther_than_surface_holds(layer.reach.height, viewport_rect.height)
+        reaches_farther_than_surface_holds(media.reach.width, viewport_rect.width)
+            || reaches_farther_than_surface_holds(media.reach.height, viewport_rect.height)
     }
 
-    /// Why the frame holds the layer whatever it does with the layers around it, as the window server cannot show the
-    /// layer by itself, and the compositor precomposites no effect around it. None for a layer the window server can
-    /// show, by itself or inside a precomposited effect.
-    fn why_frame_must_hold_layer(
+    /// How a layer can reach the screen before accounting for layers above it.
+    fn presentation_if_unobstructed(
         &self,
         layer_index: LayerIndex,
         window_server: &WhatWindowServerShowsOfFrame<'_>,
-    ) -> Option<WhyFrameHoldsLayer> {
-        if self
-            .precomposited_group_around_layer(layer_index, window_server)
-            .is_some()
-        {
-            return None;
-        }
-        let window_server_composites_effects_around_layer = self
+    ) -> Result<LayerPresentation, WhyFrameHoldsLayer> {
+        // Precompositing the outermost unsupported effect takes care of everything inside it.
+        if let Some(group) = self
             .groups_around_layer(layer_index)
-            .all(|group_index| (window_server.can_composite_effect_of_node)(group_index));
-        let is_composited_within_a_path = self
-            .layer(layer_index)
-            .placement
-            .composite_clips
-            .iter()
-            .any(|clip| clip.path.is_some());
-        let why_window_server_cannot_show_content = match self.layer(layer_index).content {
-            // The window server shows a caret, a scroll bar or a nested context from a surface of its own as it shows
-            // a tile, and it clips tiles to rects only.
-            LayerContent::Painted(_) | LayerContent::OwnSurface(_) if is_composited_within_a_path => {
-                Some(WhyFrameHoldsLayer::CompositedWithinAPath)
+            .filter(|&group| !(window_server.can_composite_effect_of_node)(group))
+            .last()
+        {
+            return if (window_server.can_precomposite_effect_of_node)(group) {
+                Ok(LayerPresentation::InPrecompositedEffect(group))
+            } else {
+                Err(WhyFrameHoldsLayer::InsideAnEffectTheCompositorComposites)
+            };
+        }
+
+        let layer = self.layer(layer_index);
+        match layer.content {
+            // The window server places a canvas or video within the clips of the tree itself.
+            LayerContent::Media(_) if !(window_server.can_show_media_of_layer)(layer_index) => {
+                Err(WhyFrameHoldsLayer::WindowServerCannotShowItsContent)
             }
-            LayerContent::OwnSurface(_) if self.nested_context_reaches_farther_than_own_surface_holds(layer_index) => {
-                Some(WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds)
+            // The window server clips tiles and the surfaces of carets, scroll bars and nested contexts to rects.
+            LayerContent::Painted(_) | LayerContent::OwnSurface(_)
+                if layer.placement.composite_clips.iter().any(|clip| clip.path.is_some()) =>
+            {
+                Err(WhyFrameHoldsLayer::CompositedWithinAPath)
             }
-            LayerContent::Painted(_) | LayerContent::OwnSurface(_) => None,
-            // The window server places a canvas or a video within the clips of the tree by itself.
-            LayerContent::Media(_) => (!(window_server.can_show_media_of_layer)(layer_index))
-                .then_some(WhyFrameHoldsLayer::WindowServerCannotShowItsContent),
-        };
-        if window_server_composites_effects_around_layer {
-            why_window_server_cannot_show_content
-        } else {
-            Some(WhyFrameHoldsLayer::InsideAnEffectTheCompositorComposites)
+            LayerContent::OwnSurface(media) if self.nested_context_reaches_farther_than_own_surface_holds(media) => {
+                Err(WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds)
+            }
+            LayerContent::Media(_) | LayerContent::Painted(_) | LayerContent::OwnSurface(_) => {
+                Ok(LayerPresentation::ShownByWindowServer)
+            }
         }
     }
 
-    /// Why the frame holds a layer that `layers_the_window_server_shows` does not have the window server show.
+    /// Why the frame holds a layer that `presentation_of_layers` assigns to the frame.
     pub fn why_frame_holds_layer(
         &self,
         layer_index: LayerIndex,
@@ -1258,106 +1233,74 @@ impl LayerStack {
         if self.replays_whole_list() {
             return WhyFrameHoldsLayer::ListIsOneLayer;
         }
-        self.why_frame_must_hold_layer(layer_index, window_server)
+        self.presentation_if_unobstructed(layer_index, window_server)
+            .err()
             .unwrap_or(WhyFrameHoldsLayer::UnderALayerTheFrameHolds)
     }
 
-    /// How each layer reaches the screen: held by the frame, shown by the window server by itself, or inside an effect
-    /// the compositor precomposites for the window server.
+    /// The frame holds the layers through the highest visible layer the window server cannot show.
+    /// An effect group must be composited as a unit. Independent media below the group can still be
+    /// shown above the frame where nothing the frame holds above them can overlap them.
     pub fn presentation_of_layers(
         &self,
         composite_offsets: &[IntPoint],
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Vec<LayerPresentation> {
-        let shown_by_window_server = self.layers_the_window_server_shows(composite_offsets, window_server);
-        (0..self.leaves.len())
-            .map(LayerIndex)
-            .map(|layer_index| {
-                if !shown_by_window_server[layer_index.0] {
-                    return LayerPresentation::HeldByFrame;
-                }
-                match self.precomposited_group_around_layer(layer_index, window_server) {
-                    Some(group_index) => LayerPresentation::InPrecompositedEffect(group_index),
-                    None => LayerPresentation::ShownByWindowServer,
-                }
-            })
-            .collect()
-    }
+        use LayerPresentation::{HeldByFrame, ShownByWindowServer};
 
-    /// Which layers the window server shows, by themselves or inside a precomposited effect, rather than the frame
-    /// holding them, of the base layer and those above it that can hold content. A window server that shows no tiles
-    /// shows none. The frame holds every layer up to the topmost one it must hold of those that can show in the
-    /// viewport: one inside an effect the compositor composites and cannot precomposite, a canvas or video the window
-    /// server cannot show by itself, as `window_server` says, or a nested context that reaches farther than a surface
-    /// of its layer's own holds. An effect is composited around all it holds by the frame or by the window server, so
-    /// the frame holds every layer inside an effect it holds a layer inside. Below the topmost layer the frame holds,
-    /// the window server still shows a canvas or video it can show, that is inside no composited effect, where no
-    /// layer above it that the frame holds can show over it.
-    ///
-    /// Above the topmost layer the frame must hold, the window server shows every layer but those the frame must hold,
-    /// which show nowhere in the viewport: the frame holds them and draws nothing of them, so that the window server is
-    /// given no layer it cannot show. It shows the base layer too where the frame must hold no layer that can show in
-    /// the viewport, so that the frame draws nothing.
-    fn layers_the_window_server_shows(
-        &self,
-        composite_offsets: &[IntPoint],
-        window_server: &WhatWindowServerShowsOfFrame<'_>,
-    ) -> Vec<bool> {
-        let mut shown_by_window_server = vec![false; self.leaves.len()];
+        let mut presentation = vec![HeldByFrame; self.leaves.len()];
         if self.replays_whole_list() || !window_server.compositing.shows_tiles_of_painted_layers {
-            return shown_by_window_server;
+            return presentation;
         }
-        let is_media = |layer: LayerIndex| matches!(self.layer(layer).content, LayerContent::Media(_));
-        let layers_above_base: Vec<LayerIndex> = (self.base_layer.0 + 1..self.leaves.len()).map(LayerIndex).collect();
-        let frame_must_hold = |layer: LayerIndex| self.why_frame_must_hold_layer(layer, window_server).is_some();
-        // A layer that shows nowhere in the viewport keeps no other layer in the frame, whoever is to show it.
-        let viewport_rect = self.spaces[RasterSpaceIndex::VIEWPORT.0].extent;
-        let can_show_in_viewport = |layer: LayerIndex| {
-            !self
-                .reach_of_layer_in_viewport(layer, composite_offsets)
-                .intersected(viewport_rect)
-                .is_empty()
-        };
-        let mut position_of_topmost_layer_frame_must_hold = layers_above_base
-            .iter()
-            .rposition(|&layer| frame_must_hold(layer) && can_show_in_viewport(layer));
-        // All leaves of an effect group are contiguous in paint order.
-        if let Some(position_of_topmost_layer) = &mut position_of_topmost_layer_frame_must_hold {
-            for position in *position_of_topmost_layer + 1..layers_above_base.len() {
-                let topmost_layer_frame_holds = layers_above_base[*position_of_topmost_layer];
-                let is_inside_effect_frame_holds_layer_inside = self
-                    .groups_around_layer(layers_above_base[position])
-                    .any(|group_index| self.group(group_index).first_layer <= topmost_layer_frame_holds);
-                if is_inside_effect_frame_holds_layer_inside {
-                    *position_of_topmost_layer = position;
-                }
-            }
-        }
-        let count_up_to_topmost_layer_frame_must_hold =
-            position_of_topmost_layer_frame_must_hold.map_or(0, |position| position + 1);
-        for &layer in &layers_above_base[count_up_to_topmost_layer_frame_must_hold..] {
-            shown_by_window_server[layer.0] = !frame_must_hold(layer);
-        }
-        let mut reach_in_viewport_of_held_layers_above = IntRect::default();
-        for &layer in layers_above_base[..count_up_to_topmost_layer_frame_must_hold]
-            .iter()
-            .rev()
-        {
-            let reach_in_viewport = self.reach_of_layer_in_viewport(layer, composite_offsets);
-            if is_media(layer)
-                && !frame_must_hold(layer)
-                && !self.layer_is_inside_composited_effects(layer)
-                && reach_in_viewport_of_held_layers_above
-                    .intersected(reach_in_viewport)
-                    .is_empty()
-            {
-                shown_by_window_server[layer.0] = true;
+
+        let first = self.base_layer.0 + 1;
+        let viewport = self.spaces[RasterSpaceIndex::VIEWPORT.0].extent;
+        for index in (first..self.leaves.len()).rev() {
+            let layer = LayerIndex(index);
+            if let Ok(choice) = self.presentation_if_unobstructed(layer, window_server) {
+                presentation[index] = choice;
                 continue;
             }
-            reach_in_viewport_of_held_layers_above = reach_in_viewport_of_held_layers_above.united(reach_in_viewport);
+            // An unsupported layer outside the viewport keeps no other layer in the frame.
+            if self
+                .reach_of_layer_in_viewport(layer, composite_offsets)
+                .intersected(viewport)
+                .is_empty()
+            {
+                continue;
+            }
+
+            // Every enclosing group ends at or before the end of the outermost group.
+            let end = self
+                .groups_around_layer(layer)
+                .last()
+                .map_or(index + 1, |group| self.group_lookup[group.0].end_layer);
+            presentation[index + 1..end].fill(HeldByFrame);
+
+            let is_independent_media = |i| {
+                let layer = self.layer(LayerIndex(i));
+                layer.group.is_none() && matches!(layer.content, LayerContent::Media(_))
+            };
+            // Only compute the reach of held layers if there is media below them that could show.
+            if let Some(lowest) = (first..index).find(|&i| is_independent_media(i)) {
+                let mut held_above = IntRect::default();
+                for i in (lowest..end).rev() {
+                    let reach = self.reach_of_layer_in_viewport(LayerIndex(i), composite_offsets);
+                    if i < index
+                        && is_independent_media(i)
+                        && held_above.intersected(reach).is_empty()
+                        && (window_server.can_show_media_of_layer)(LayerIndex(i))
+                    {
+                        presentation[i] = ShownByWindowServer;
+                    } else {
+                        held_above = held_above.united(reach);
+                    }
+                }
+            }
+            return presentation;
         }
-        shown_by_window_server[self.base_layer.0] = position_of_topmost_layer_frame_must_hold.is_none();
-        shown_by_window_server
+        presentation[self.base_layer.0] = ShownByWindowServer;
+        presentation
     }
 
     /// Works out where the most capable window server, one that shows tiles and filters what is below layers, can
