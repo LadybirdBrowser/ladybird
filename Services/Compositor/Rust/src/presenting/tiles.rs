@@ -6,8 +6,9 @@
 
 //! The tiles the layers of a context hold, the pool of their pixels, and the surface tiles are rastered through. The
 //! pixels of a tile are pooled under the tile's content hash, which hashes all they depend on, so a layer finds the
-//! tiles another layer or an earlier stack rastered. A window server that shows tiles shows each caret and scroll bar
-//! from a surface of its own, painted anew each time what it draws changes, as a caret blinks or a thumb moves.
+//! tiles another layer or an earlier stack rastered. A window server that shows tiles shows each caret, scroll bar and
+//! nested context from a surface of its own, painted anew each time what it draws changes, as a caret blinks, a thumb
+//! moves or the nested context presents a frame.
 
 use super::layer_overlay::{ModelTile, RasterCause};
 use super::layers::LayerCompositingInFrame;
@@ -17,6 +18,7 @@ use crate::raster_host::{RasterHost, SurfaceBlend, SurfaceSampling};
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
 use libcompositing_rust::display_list::layers::{LayerIdentity, SpaceToFrame};
+use libcompositing_rust::display_list::summary::LiveContent;
 use libcompositing_rust::display_list::tile_keys::{ContentHash, TileCoverage};
 use libcompositing_rust::display_list::tiles::{
     CellRange, TILE_BORDER_IN_DEVICE_PIXELS, TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS, TileCoord,
@@ -62,6 +64,16 @@ fn size_of_own_surface_holding(rect: IntRect) -> IntSize {
         width: next_power_of_two(rect.width),
         height: next_power_of_two(rect.height),
     }
+}
+
+fn is_layer_of_nested_context(identity: &LayerIdentity) -> bool {
+    matches!(
+        identity,
+        LayerIdentity::Media {
+            content: LiveContent::CompositedContext(_),
+            ..
+        }
+    )
 }
 
 pub(super) struct TileShownInFrame {
@@ -288,7 +300,8 @@ pub(super) struct RasteredLayer {
     pub(super) tile_count: u64,
 }
 
-/// What the surface of a caret or a scroll bar holds: what its records draw, rastered into `rect` of the layer's space.
+/// What the surface of a caret, a scroll bar or a nested context holds: what its records draw, rastered into `rect` of
+/// the layer's space.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct OwnSurfacePainting {
     pub(super) content_hash: ContentHash,
@@ -305,7 +318,7 @@ struct HeldOwnSurface {
 pub(super) struct LayerTiles {
     held_by_layer: HashMap<LayerIdentity, HeldTiles>,
     pool: TilePool,
-    /// The surface a window server that shows tiles shows each caret and scroll bar from.
+    /// The surface a window server that shows tiles shows each caret, scroll bar and nested context from.
     own_surface_by_layer: HashMap<LayerIdentity, HeldOwnSurface>,
     /// Whether a layer took or let go of tiles, or the pixels of pooled tiles changed, since spare tiles were last
     /// evicted.
@@ -525,12 +538,13 @@ impl LayerTiles {
             .retain(|identity, _| identities.contains(identity));
     }
 
-    /// Keeps the surface that the window server shows the caret or scroll bar of the layer of `identity` from, and
-    /// paints `painting` into it with `paint` where it holds something else, or is on another backend than `like`, as
-    /// each time a caret blinks or a thumb moves. Nothing is painted into a surface the window server shows or still
-    /// reads, so the layer takes a spare surface and spares the one it held. The sides of a surface are powers of two,
-    /// so that a scroll bar that grows or shrinks with the viewport mostly takes a spare one. Answers whether it
-    /// painted. Where no surface can be had, the window server shows nothing of the layer.
+    /// Keeps the surface that the window server shows the caret, scroll bar or nested context of the layer of
+    /// `identity` from, and paints `painting` into it with `paint` where it holds something else, or is on another
+    /// backend than `like`, as each time a caret blinks, a thumb moves or the nested context presents a frame. Nothing
+    /// is painted into a surface the window server shows or still reads, so the layer takes a spare surface and spares
+    /// the one it held. The sides of the surface of a caret or a scroll bar are powers of two, so that a scroll bar
+    /// that grows or shrinks with the viewport mostly takes a spare one. Answers whether it painted. Where no surface
+    /// can be had, the window server shows nothing of the layer.
     pub(super) fn paint_own_surface(
         &mut self,
         env: &PresentingEnvironment<'_>,
@@ -549,11 +563,12 @@ impl LayerTiles {
         {
             return false;
         }
-        if let Some(left) = self.own_surface_by_layer.remove(&identity) {
-            self.spare_surfaces.keep(left.surface, env.now);
-            self.changed_since_eviction = true;
-        }
-        let size = size_of_own_surface_holding(painting.rect);
+        self.spare_own_surface(env, &identity);
+        let size = if is_layer_of_nested_context(&identity) {
+            size_of(painting.rect)
+        } else {
+            size_of_own_surface_holding(painting.rect)
+        };
         let surfaces_made = &mut self.surfaces_made;
         let Some(surface) = self.spare_surfaces.take(size, usable).or_else(|| {
             let surface = create_tile_surface_on_backend_of(env.raster, size, like, true, PixelRange::Standard);
@@ -574,8 +589,15 @@ impl LayerTiles {
         true
     }
 
-    /// The surface the window server shows the caret or scroll bar of the layer of `identity` from, and where it lies in
-    /// the layer's space.
+    pub(super) fn spare_own_surface(&mut self, env: &PresentingEnvironment<'_>, identity: &LayerIdentity) {
+        if let Some(left) = self.own_surface_by_layer.remove(identity) {
+            self.spare_surfaces.keep(left.surface, env.now);
+            self.changed_since_eviction = true;
+        }
+    }
+
+    /// The surface the window server shows the caret, scroll bar or nested context of the layer of `identity` from, and
+    /// where it lies in the layer's space.
     pub(super) fn own_surface_of(&self, identity: &LayerIdentity) -> Option<(&Rc<PresentableSurface>, IntRect)> {
         let held = self.own_surface_by_layer.get(identity)?;
         Some((&held.surface, held.painting.rect))
