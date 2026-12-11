@@ -34,11 +34,17 @@ static_assert(sizeof(LadybirdMediaColorMetadata) == 56);
 static_assert(offsetof(LadybirdMediaColorMetadata, mastering_display_color_volume) == 8);
 static_assert(offsetof(LadybirdMediaColorMetadata, content_light_level_information) == 48);
 static_assert(offsetof(LadybirdMediaColorMetadata, maximum_scene_luminance) == 52);
-static_assert(sizeof(LadybirdMediaVideoFrame) == 136);
+static_assert(sizeof(LadybirdMediaVideoSurface) == 120);
+static_assert(offsetof(LadybirdMediaVideoSurface, width) == 24);
+static_assert(offsetof(LadybirdMediaVideoSurface, objects) == 48);
+static_assert(offsetof(LadybirdMediaVideoSurface, planes) == 68);
+static_assert(offsetof(LadybirdMediaVideoSurface, bit_depth) == 116);
+static_assert(sizeof(LadybirdMediaVideoFrame) == 264);
 static_assert(offsetof(LadybirdMediaVideoFrame, color_metadata) == 40);
 static_assert(offsetof(LadybirdMediaVideoFrame, bit_depth) == 96);
 static_assert(offsetof(LadybirdMediaVideoFrame, shared_memory) == 104);
 static_assert(offsetof(LadybirdMediaVideoFrame, storage) == 128);
+static_assert(offsetof(LadybirdMediaVideoFrame, surface) == 144);
 static_assert(sizeof(LadybirdMediaVideoFramePoolSlot) == 32);
 
 namespace Media {
@@ -73,6 +79,9 @@ bool write_capabilities(Optional<DecoderCapabilities> const& capabilities, Ladyb
 
 intptr_t shared_memory_of(Core::AnonymousBuffer const& buffer)
 {
+    // A frame held in a surface has no buffer.
+    if (!buffer.is_valid())
+        return -1;
 #if defined(AK_OS_WINDOWS)
     return reinterpret_cast<intptr_t>(buffer.handle().native());
 #else
@@ -80,13 +89,44 @@ intptr_t shared_memory_of(Core::AnonymousBuffer const& buffer)
 #endif
 }
 
+LadybirdMediaVideoSurface video_surface_to_ffi(VideoSurface const& surface)
+{
+    LadybirdMediaVideoSurface ffi_surface {};
+    ffi_surface.id = surface.id();
+#if defined(AK_OS_MACOS)
+    ffi_surface.io_surface = surface.io_surface().core_foundation_pointer();
+#elif defined(AK_OS_LINUX)
+    auto const& dma_buf = surface.dma_buf();
+    ffi_surface.width = dma_buf.size.width();
+    ffi_surface.height = dma_buf.size.height();
+    ffi_surface.modifier = dma_buf.modifier;
+    ffi_surface.drm_format = dma_buf.drm_format;
+    ffi_surface.object_count = dma_buf.objects.size();
+    for (size_t index = 0; index < dma_buf.objects.size(); index++)
+        ffi_surface.objects[index] = dma_buf.objects[index].fd();
+    ffi_surface.plane_count = dma_buf.planes.size();
+    for (size_t index = 0; index < dma_buf.planes.size(); index++)
+        ffi_surface.planes[index] = { dma_buf.planes[index].object_index, dma_buf.planes[index].offset, dma_buf.planes[index].pitch };
+#elif defined(AK_OS_WINDOWS)
+    ffi_surface.shared_texture_handle = reinterpret_cast<intptr_t>(surface.shared_texture_handle().native());
+    ffi_surface.width = surface.size().width();
+    ffi_surface.height = surface.size().height();
+    ffi_surface.bit_depth = surface.bit_depth();
+#endif
+    return ffi_surface;
+}
+
 DecoderErrorOr<LadybirdMediaVideoFrame> video_frame_to_ffi(VideoFrame const& frame)
 {
     auto buffer = frame.pixel_buffer();
-    if (!buffer.is_valid() || frame.attached_alpha().has_value())
-        return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "Only a frame in a slot of a frame pool can be handed to Rust"sv);
+    auto surface = frame.surface();
+    if ((!buffer.is_valid() && !surface) || frame.attached_alpha().has_value())
+        return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "Only a frame in a slot of a frame pool or in a surface can be handed to Rust"sv);
 
     NonnullRefPtr storage = frame.storage();
+    LadybirdMediaVideoSurface ffi_surface {};
+    if (surface)
+        ffi_surface = video_surface_to_ffi(*surface);
     return LadybirdMediaVideoFrame {
         .timestamp = AK::SharedMemoryCodec<AK::Duration>::encode(frame.timestamp()),
         .duration = AK::SharedMemoryCodec<AK::Duration>::encode(frame.duration()),
@@ -102,6 +142,8 @@ DecoderErrorOr<LadybirdMediaVideoFrame> video_frame_to_ffi(VideoFrame const& fra
         .pixels = buffer.data<u8>(),
         .pixels_size = buffer.size(),
         .storage = &storage.leak_ref(),
+        .has_surface = surface != nullptr,
+        .surface = ffi_surface,
     };
 }
 
