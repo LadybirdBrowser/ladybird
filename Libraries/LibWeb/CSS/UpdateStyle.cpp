@@ -288,6 +288,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
 
     ReadonlySpan<StyleSwap> all_swaps { swaps, swap_count };
     ReadonlySpan<u32> all_cleared_descendants { cleared_descendants, cleared_descendant_count };
+    bool const may_have_later_passes = document.is_in_style_stabilization_epoch() || document.is_in_style_stabilization_feedback_epoch();
     size_t next_swap = 0;
     // Swaps in the styles up to the swap `end`, each element's at once.
     auto swap_in_styles_until = [&](size_t end) {
@@ -295,7 +296,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
         while (next_swap < end) {
             auto const style_node = all_swaps[next_swap].style_node;
             auto* element = element_for(style_node);
-            auto const held_before = element && element->has_style() ? element->installed_style() : InstalledStyle {};
+            auto const held_before = may_have_later_passes && element ? element->installed_style() : InstalledStyle {};
             for (; next_swap < end && all_swaps[next_swap].style_node == style_node; ++next_swap) {
                 if (!element)
                     continue;
@@ -309,7 +310,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
                 }
                 // A pseudo-element's transitions may start in a later pass too, from its starting style where it held no
                 // style.
-                if (pseudo_element.has_value()) {
+                if (may_have_later_passes && pseudo_element.has_value()) {
                     DOM::AbstractElement abstract_element { *element, pseudo_element };
                     style_computer.record_transition_baseline_for_later_passes(abstract_element, abstract_element.installed_style());
                 }
@@ -317,7 +318,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
             }
             // A later pass of this style update may start the element's transitions, against the style the element held
             // before the update rather than this record, or from its starting style where it held none.
-            if (element && held_before != element->installed_style())
+            if (may_have_later_passes && element && held_before != element->installed_style())
                 style_computer.record_transition_baseline_for_later_passes({ *element }, held_before);
         }
     };
@@ -340,15 +341,18 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
         // An element without a style to start transitions from starts them from its starting style.
         bool const owes_a_transition_step = element && has_flag(main_effects, CSS::MainEffects::Animated)
             && (has_flag(main_effects, CSS::MainEffects::TransitionStep) || element->has_existing_transitions({}));
-        InstalledStyle const held_before_swaps = element && element->has_style() ? element->installed_style() : InstalledStyle {};
-        InstalledStyle const before_change = owes_a_transition_step ? held_before_swaps : InstalledStyle {};
-        // So does that of a pseudo-element.
-        Array<InstalledStyle, DOM::Element::computed_pseudo_elements.size()> pseudo_element_before_change {};
-        if (element) {
-            for (size_t i = 0; i < pseudo_element_before_change.size(); ++i) {
-                auto pseudo_element = DOM::Element::computed_pseudo_elements[i];
-                if ((element_effects.pseudo_element_transition_steps >> to_underlying(pseudo_element)) & 1)
-                    pseudo_element_before_change[i] = element->installed_style(pseudo_element);
+        bool const needs_baseline = owes_a_transition_step || (has_flag(main_effects, CSS::MainEffects::Animated) && document.is_in_style_stabilization_epoch());
+        auto const held_before_swaps = element && needs_baseline ? element->installed_style() : InstalledStyle {};
+        // Only pseudo-elements composed by the host read the previous styles.
+        Optional<Array<InstalledStyle, DOM::Element::computed_pseudo_elements.size()>> pseudo_element_before_change;
+        if (element && element_effects.pseudo_elements_composed != 0) {
+            pseudo_element_before_change.emplace();
+            if (element_effects.pseudo_element_transition_steps != 0) {
+                for (size_t i = 0; i < DOM::Element::computed_pseudo_elements.size(); ++i) {
+                    auto pseudo_element = DOM::Element::computed_pseudo_elements[i];
+                    if ((element_effects.pseudo_element_transition_steps >> to_underlying(pseudo_element)) & 1)
+                        (*pseudo_element_before_change)[i] = element->installed_style(pseudo_element);
+                }
             }
         }
         // The pseudo-elements that are displayed before their swaps, ignoring animations: one that no longer is after
@@ -396,7 +400,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
             else
                 style_computer.stop_publishing_animated_custom_properties(abstract_element);
             if (owes_a_transition_step) {
-                auto step_invalidation = style_computer.run_transition_step_for_installed_record(read, abstract_element, before_change);
+                auto step_invalidation = style_computer.run_transition_step_for_installed_record(read, abstract_element, held_before_swaps);
                 apply_element_style_invalidation_after_style_change(read, *element, step_invalidation);
                 application->invalidation |= step_invalidation;
             }
@@ -405,7 +409,7 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
         // The host composes the records swapped in for the element's pseudo-elements that owe the plan of their
         // animations or the transition step, or whose element has animations, as it composes those it settles.
         if (element_effects.pseudo_elements_composed != 0) {
-            application->invalidation |= element->compose_style_pseudo_element_records(read, element_effects.pseudo_elements_composed, element_effects.pseudo_element_transition_steps, pseudo_element_before_change, pseudo_elements_displayed_before);
+            application->invalidation |= element->compose_style_pseudo_element_records(read, element_effects.pseudo_elements_composed, element_effects.pseudo_element_transition_steps, *pseudo_element_before_change, pseudo_elements_displayed_before);
         }
         if (display_none_before.has_value()) {
             element->apply_display_none_change(*display_none_before);
