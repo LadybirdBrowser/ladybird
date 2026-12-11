@@ -1,0 +1,3 @@
+Hovered without the class: rgb(0, 0, 0)
+Hovered with the class: rgb(0, 128, 0)
+Hovered after the class is removed: rgb(0, 0, 0)
