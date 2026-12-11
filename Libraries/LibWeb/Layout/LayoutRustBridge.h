@@ -25,13 +25,14 @@ WEB_API void register_layout_host(NodeArena&, DOM::Document&);
 // identity. An element's attributes are layout input that no pass can change, so the document publishes them as
 // they are written rather than answering for them while a pass runs.
 void publish_svg_attribute_facts(DOM::Element&);
-void publish_svg_style_references(DOM::Element&);
+// Publishes the resources an element's style names, and answers whether they differ from those `old_style` names, where
+// the element held a style before.
+bool publish_svg_style_references(DOM::Element&, CSS::InstalledStyle const& old_style);
 void publish_pseudo_element_clip_path_references(DOM::Element&);
 
 bool element_publishes_svg_style_references(DOM::Element const&);
 bool clip_path_is_url(CSS::InstalledStyle const&);
 bool css_box_references_clip_path(DOM::Element const&, Utf16FlyString const& id);
-bool svg_style_references_differ(DOM::Element const&, CSS::InstalledStyle const&, CSS::InstalledStyle const&);
 
 // Publishes what the element has scrolled to, under its identity. The element's box is replaced whenever its subtree is
 // rebuilt, so the offset is held against the identity that outlives it, and every row built for the element reads it

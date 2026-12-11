@@ -127,6 +127,7 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     let mut facts = *facts;
     write_pattern_facts(&mut main_thread, element, &mut facts);
     write_text_facts(&mut main_thread, host, element, &mut facts);
+    crate::svg::style_references::write_style_reference_facts(&main_thread, host, element, &mut facts);
     let node = element.read(&main_thread);
     let style_node = node
         .core()
