@@ -464,9 +464,14 @@ impl ContentAlignment {
 
     /// This alignment where the container leaves `free_space` beside its alignment subjects, in a layout mode whose
     /// overflow alignment is `layout_mode_default` where the style specifies neither safe nor unsafe. A safe alignment
-    /// packs overflowing subjects against the container's start.
+    /// packs overflowing subjects against the container's start. The fallback alignments of space-around and
+    /// space-evenly are safe.
     pub(crate) fn for_free_space(self, free_space: CssPixels, layout_mode_default: OverflowSafety) -> Self {
-        if free_space < CssPixels::default() && self.safety.is_safe(layout_mode_default) {
+        let falls_back_safely = matches!(
+            self.distribution,
+            Some(ContentDistribution::SpaceAround | ContentDistribution::SpaceEvenly)
+        ) || self.safety.is_safe(layout_mode_default);
+        if free_space < CssPixels::default() && falls_back_safely {
             return Self {
                 distribution: None,
                 edge: self.container_start,

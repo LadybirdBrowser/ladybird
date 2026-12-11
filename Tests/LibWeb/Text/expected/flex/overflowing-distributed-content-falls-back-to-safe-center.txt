@@ -1,0 +1,42 @@
+row-reverse start: 120 60 0
+row-reverse start auto: 120 60 0
+row-reverse end: 40 -20 -80
+row-reverse end auto: 40 -20 -80
+row-reverse center: 80 20 -40
+row-reverse center auto: 80 20 -40
+row-reverse space-between: 40 -20 -80
+row-reverse space-between auto: 40 -20 -80
+row-reverse space-around: 120 60 0
+row-reverse space-around auto: 120 60 0
+row-reverse space-evenly: 120 60 0
+row-reverse space-evenly auto: 120 60 0
+column-reverse start: 120 60 0
+column-reverse start auto: 120 60 0
+column-reverse end: 40 -20 -80
+column-reverse end auto: 40 -20 -80
+column-reverse center: 80 20 -40
+column-reverse center auto: 80 20 -40
+column-reverse space-between: 40 -20 -80
+column-reverse space-between auto: 40 -20 -80
+column-reverse space-around: 120 60 0
+column-reverse space-around auto: 120 60 0
+column-reverse space-evenly: 120 60 0
+column-reverse space-evenly auto: 120 60 0
+row start: 0 60 120
+row start auto: 0 60 120
+row end: -80 -20 40
+row end auto: -80 -20 40
+row center: -40 20 80
+row center auto: -40 20 80
+row space-between: 0 60 120
+row space-between auto: 0 60 120
+row space-around: 0 60 120
+row space-around auto: 0 60 120
+row space-evenly: 0 60 120
+row space-evenly auto: 0 60 120
+wrap align-content space-between: 0 60 120
+wrap align-content space-around: 0 60 120
+wrap align-content space-evenly: 0 60 120
+wrap-reverse align-content space-between: 40 -20 -80
+wrap-reverse align-content space-around: 120 60 0
+wrap-reverse align-content space-evenly: 120 60 0

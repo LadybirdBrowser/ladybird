@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    .container { position: relative; display: flex; width: 100px; height: 100px; }
+    .item { flex: none; width: 60px; height: 60px; }
+    .line-container { position: relative; display: flex; flex-wrap: wrap; width: 100px; height: 100px; }
+    .line-item { flex: none; width: 100px; height: 60px; }
+</style>
+<script src="../include.js"></script>
+<script>
+    // The fallback alignment of space-around and space-evenly is safe center, so content that overflows is packed
+    // against the start of the container, even where the flex direction or wrap is reversed.
+    test(() => {
+        // Three 60px items in a 100px container: 80px of overflow on the main axis.
+        for (const flexDirection of ["row-reverse", "column-reverse", "row"]) {
+            for (const justifyContent of ["start", "end", "center", "space-between", "space-around", "space-evenly"]) {
+                for (const autoMargin of [false, true]) {
+                    const container = document.createElement("div");
+                    container.className = "container";
+                    Object.assign(container.style, { flexDirection, justifyContent });
+                    for (let i = 0; i < 3; ++i) {
+                        const item = document.createElement("div");
+                        item.className = "item";
+                        if (autoMargin && i === 0)
+                            item.style[flexDirection.startsWith("row") ? "marginLeft" : "marginTop"] = "auto";
+                        container.appendChild(item);
+                    }
+                    document.body.appendChild(container);
+                    const vertical = flexDirection.startsWith("column");
+                    const offsets = [...container.children].map(c => vertical ? c.offsetTop : c.offsetLeft);
+                    println(`${flexDirection} ${justifyContent}${autoMargin ? " auto" : ""}: ${offsets.join(" ")}`);
+                    container.remove();
+                }
+            }
+        }
+        // Three 60px lines in a 100px wrapping container: 80px of overflow on the cross axis.
+        for (const flexWrap of ["wrap", "wrap-reverse"]) {
+            for (const alignContent of ["space-between", "space-around", "space-evenly"]) {
+                const container = document.createElement("div");
+                container.className = "line-container";
+                Object.assign(container.style, { flexWrap, alignContent });
+                for (let i = 0; i < 3; ++i) {
+                    const item = document.createElement("div");
+                    item.className = "line-item";
+                    container.appendChild(item);
+                }
+                document.body.appendChild(container);
+                const offsets = [...container.children].map(c => c.offsetTop);
+                println(`${flexWrap} align-content ${alignContent}: ${offsets.join(" ")}`);
+                container.remove();
+            }
+        }
+    });
+</script>

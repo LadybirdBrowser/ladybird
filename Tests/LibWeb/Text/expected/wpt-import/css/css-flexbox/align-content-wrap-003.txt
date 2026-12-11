@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 44 tests
 
-40 Pass
-4 Fail
+44 Pass
 Pass	.flexbox 1
 Pass	.flexbox 2
 Pass	.flexbox 3
@@ -15,8 +14,8 @@ Pass	.flexbox 8
 Pass	.flexbox 9
 Pass	.flexbox 10
 Pass	.flexbox 11
-Fail	.flexbox 12
-Fail	.flexbox 13
+Pass	.flexbox 12
+Pass	.flexbox 13
 Pass	.flexbox 14
 Pass	.flexbox 15
 Pass	.flexbox 16
@@ -37,8 +36,8 @@ Pass	.flexbox 30
 Pass	.flexbox 31
 Pass	.flexbox 32
 Pass	.flexbox 33
-Fail	.flexbox 34
-Fail	.flexbox 35
+Pass	.flexbox 34
+Pass	.flexbox 35
 Pass	.flexbox 36
 Pass	.flexbox 37
 Pass	.flexbox 38
