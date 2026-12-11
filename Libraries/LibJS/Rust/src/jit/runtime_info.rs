@@ -57,8 +57,8 @@ use crate::layout::object::{
 use crate::layout::primitive_string::{DEFERRED_KIND_MASK, DeferredKind, INTERNED_FLAG, InlineString, PrimitiveString};
 use crate::layout::property_lookup_cache::{
     GlobalVariableCache, ObjectPropertyIteratorCacheData, ObjectPropertyIteratorFastPath,
-    PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA, PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG, PropertyLookupCacheEntry,
-    PropertyLookupCacheEntryType,
+    PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK, PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA,
+    PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG, PropertyLookupCacheEntry, PropertyLookupCacheEntryType,
 };
 use crate::layout::realm::Realm;
 use crate::layout::shape::{Shape, WatchpointSet};
@@ -345,8 +345,10 @@ fn runtime_layout() -> RuntimeLayout {
         property_iterator_fast_path_none: ObjectPropertyIteratorFastPath::None as u8,
         property_iterator_fast_path_packed_indexed: ObjectPropertyIteratorFastPath::PackedIndexed as u8,
         executable_property_lookup_caches: offset(offset_of!(ExecutableHead, property_lookup_caches.data)),
-        property_lookup_cache_data_pointer_mask:
-            !(crate::layout::property_lookup_cache::PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK as u64),
+        property_lookup_cache_data_pointer_mask: {
+            const { assert!(PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA & !PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK == 0) };
+            !(PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK as u64)
+        },
         property_lookup_cache_entry_type: offset(offset_of!(PropertyLookupCacheEntry, entry_type)),
         property_lookup_cache_entry_property_offset: offset(offset_of!(PropertyLookupCacheEntry, property_offset)),
         property_lookup_cache_entry_dictionary_generation: offset(offset_of!(
@@ -383,7 +385,6 @@ fn runtime_layout() -> RuntimeLayout {
         property_lookup_cache_polymorphic_entry_count: MAX_NUMBER_OF_SHAPES_TO_REMEMBER as u32,
         property_lookup_cache_entry_size: offset(size_of::<PropertyLookupCacheEntry>()),
         property_lookup_cache_entry_key: offset(offset_of!(PropertyLookupCacheEntry, key)),
-        property_lookup_cache_keyed_generic: PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA as u64,
         property_lookup_cache_entry_new_shape: offset(offset_of!(PropertyLookupCacheEntry, new_shape)),
         property_lookup_cache_megamorphic_tag: MEGAMORPHIC_DATA_TAG as u64,
         property_lookup_cache_megamorphic_primary_entries: offset(MEGAMORPHIC_PRIMARY_ENTRIES_OFFSET),

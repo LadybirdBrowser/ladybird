@@ -1460,7 +1460,6 @@ fn fake_object_layout() -> RuntimeLayout {
         property_lookup_cache_polymorphic_entry_count: 4,
         property_lookup_cache_entry_size: 64,
         property_lookup_cache_entry_key: 48,
-        property_lookup_cache_keyed_generic: 3,
         property_lookup_cache_entry_new_shape: 16,
         property_lookup_cache_megamorphic_tag: 2,
         property_lookup_cache_megamorphic_primary_entries: 64,

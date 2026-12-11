@@ -2524,8 +2524,6 @@ pub struct RuntimeLayout {
     pub property_lookup_cache_entry_size: u32,
     /// `PropertyLookupCache::Entry::key` (u64): the encoded key Value of a keyed access's entry.
     pub property_lookup_cache_entry_key: u32,
-    /// `PropertyLookupCache::data` of a keyed access that saw too many keys to cache.
-    pub property_lookup_cache_keyed_generic: u64,
     /// `PropertyLookupCache::Entry::new_shape` (cell pointer): the shape an
     /// `AddOwnProperty` entry transitions to.
     pub property_lookup_cache_entry_new_shape: u32,
