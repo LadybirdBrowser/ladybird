@@ -233,16 +233,16 @@ An exception that script threw stays raw in `Exception::Thrown`, and
 into, as `load()` converts a stored value: script of another world gets a clone
 of an Error and its own wrapper of a DOMException.
 
-Two lists track the code that does not use the brand yet. Both only shrink:
+Two lists track the code that keeps raw values. Both only shrink:
 
 - `Meta/Generators/libweb_bindings/raw_script_value_definitions.txt` names the
   interfaces and dictionaries whose bindings still pass raw values. A definition
   that is not on it gets branded bindings. The generator fails when a definition
   on the list no longer takes, returns or holds a script value.
-- `Meta/Linters/libweb_raw_script_value_files.txt` names the Rust files that may
-  still keep raw values in their structs and enums, each with its reason, in two
-  sections: the binding infrastructure that holds raw values by design, and the
-  files to convert, each with the design decision that its conversion needs.
+- `Meta/Linters/libweb_raw_script_value_files.txt` names the Rust files that
+  keep raw values in their structs and enums by design, each with its reason:
+  the binding infrastructure, and the few files whose raw values reach no
+  script of another world, such as the objects of WebAssembly.
   `Meta/Linters/check_libweb_raw_script_values.py` fails when any other file
   does, when a file on the list no longer keeps a raw value or settles a promise
   raw, and when a file outside `world.rs` uses the conversions of

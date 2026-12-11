@@ -1,12 +1,12 @@
-# The files of LibWeb's Rust bindings that may still keep raw script values in their structs and enums. Every other
+# The files of LibWeb's Rust bindings that keep raw script values in their structs and enums by design. Every other
 # file keeps a script value as StoredValue and a promise as StoredPromise, which convert it for the wrapper world of
 # the call that loads it. Meta/Linters/check_libweb_raw_script_values.py fails when a file on this list no longer
 # names a raw script value type. Do not add files: see the section "Values of a wrapper world" of
 # Documentation/WrapperArchitecture.md.
 #
-# Each entry gives its reason after a `#`. The entries of each section stay sorted.
+# Each entry gives its reason after a `#`, why the raw values that the file keeps reach no script of another world.
+# The entries stay sorted.
 
-# Binding infrastructure: holds raw values by design.
 Libraries/LibWeb/Bindings/Rust/src/bindings/async_iterable.rs # the async iterator machinery of the bindings
 Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs # the callback types and their conversions
 Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs # the conversions of IDL values
@@ -54,5 +54,3 @@ Libraries/LibWeb/Bindings/Rust/src/webdriver/execute_script.rs # WebDriver, whic
 Libraries/LibWeb/Bindings/Rust/src/webdriver/json.rs # WebDriver, which evaluates in a realm that it is given
 Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs # the conversions of IDL values
 Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs # the promise infrastructure
-
-# To convert: needs a design decision.
