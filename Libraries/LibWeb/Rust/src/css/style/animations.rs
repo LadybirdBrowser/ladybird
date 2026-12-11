@@ -19,6 +19,7 @@
 //! Which `@keyframes` a definition runs is decided here too, from the keyframes each style scope
 //! publishes, so the computation never reaches into a scope's rule cache.
 
+use super::pipeline::rule_store::CascadeLayerID;
 use super::tree::{StyleNodeID, TreeScopeID};
 use crate::animations::keyframes::KeyframeSet;
 use crate::animations::snapshot::{CompactEffectTiming, ScrollProgress};
@@ -345,8 +346,26 @@ pub(crate) enum DeclarationScope {
     Shadow(TreeScopeID),
 }
 
-/// One style scope's `@keyframes`: the keyframe set for each name the scope defines.
-pub(crate) type KeyframesRow = HashMap<Box<[u16]>, Arc<KeyframeSet>>;
+/// One style scope's `@keyframes`: the rules of each name the scope defines, the last of each cascade origin and layer.
+pub(crate) type KeyframesRow = HashMap<Box<[u16]>, Vec<KeyframesRule>>;
+
+/// One `@keyframes` rule as a scope resolved it.
+#[derive(Clone)]
+pub(crate) struct KeyframesRule {
+    set: Arc<KeyframeSet>,
+    /// The precedence of the rule's cascade origin: user agent, user, then author.
+    origin: u8,
+    layer: CascadeLayerID,
+}
+
+/// The precedence of the author cascade origin.
+const AUTHOR_ORIGIN: u8 = 2;
+
+impl KeyframesRule {
+    pub(crate) fn new(set: Arc<KeyframeSet>, origin: u8, layer: CascadeLayerID) -> Self {
+        Self { set, origin, layer }
+    }
+}
 
 /// The `@keyframes` every style scope of the document defines, as each scope's rule cache resolved
 /// them, with the keyframe set for each name.
@@ -375,18 +394,33 @@ impl AnimationKeyframes {
     /// The chain is the tree scope of the winning `animation-name` declaration first, because that
     /// declaration can come from a shadow-root rule - `:host()` and `::slotted()` - while the element
     /// it styles is outside that subtree, and a same-named document rule must not win over it; then
-    /// the scope the element itself is in; then the document.
+    /// the scope the element itself is in; then the document. Within a scope, `layer_index` ranks its cascade layers.
+    /// https://drafts.csswg.org/css-cascade-5/#cascade-layers
+    /// At-rules (such as @keyframes, @font-face, @page, etc.) that are defined inside cascade layers also use the layer
+    /// order when resolving collisions or cascading.
     #[must_use]
     pub(crate) fn resolve(
         &self,
         declaration_scope: DeclarationScope,
         element_tree_scope: TreeScopeID,
         name: &[u16],
+        layer_index: impl Fn(TreeScopeID, CascadeLayerID) -> u32,
     ) -> Option<&Arc<KeyframeSet>> {
         if self.scopes.is_empty() {
             return None;
         }
-        let in_scope = |scope: TreeScopeID| self.scopes.get(&scope)?.get(name);
+        // NB: The rules are in sheet order, and max_by_key() answers the last of equally ranked ones. Only the author
+        //     origin's layers are ranked, so the rules of another origin stay in sheet order.
+        let in_scope = |scope: TreeScopeID| {
+            let rule = self.scopes.get(&scope)?.get(name)?.iter().max_by_key(|rule| {
+                let layer_rank = match rule.origin {
+                    AUTHOR_ORIGIN => layer_index(scope, rule.layer),
+                    _ => 0,
+                };
+                (rule.origin, layer_rank)
+            })?;
+            Some(&rule.set)
+        };
         let declared = match declaration_scope {
             DeclarationScope::Shadow(scope) => in_scope(scope),
             DeclarationScope::Unscoped => None,
@@ -959,7 +993,10 @@ mod tests {
     fn publish(keyframes: &mut AnimationKeyframes, scope: u32, rows: &[(&str, &Arc<KeyframeSet>)]) {
         let row = rows
             .iter()
-            .map(|&(name, set)| (name.encode_utf16().collect(), set.clone()))
+            .map(|&(name, set)| {
+                let rule = KeyframesRule::new(set.clone(), AUTHOR_ORIGIN, CascadeLayerID::UNLAYERED);
+                (name.encode_utf16().collect(), vec![rule])
+            })
             .collect();
         keyframes.set(TreeScopeID(scope), row);
     }
@@ -978,6 +1015,7 @@ mod tests {
                 declaration_scope,
                 TreeScopeID(scope),
                 &name.encode_utf16().collect::<Vec<_>>(),
+                |_, _| 0,
             )
             .map(Arc::as_ptr)
     }

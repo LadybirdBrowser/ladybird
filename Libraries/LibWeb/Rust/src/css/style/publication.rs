@@ -168,7 +168,9 @@ impl RetainedState {
             existing_animations,
             |name| {
                 self.animation_keyframes()
-                    .resolve(declaration_scope, element_tree_scope, name)
+                    .resolve(declaration_scope, element_tree_scope, name, |scope, layer| {
+                        self.rules.layer_index(scope, layer)
+                    })
             },
             &mut plan,
         );
