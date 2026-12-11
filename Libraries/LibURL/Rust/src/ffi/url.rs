@@ -9,12 +9,12 @@ use std::ffi::c_void;
 
 use crate::url::BasicParseOptions;
 use crate::url::BlobUrlEntry;
-use crate::url::EXTENSION_SCHEME;
 use crate::url::HostKind;
 use crate::url::Url;
 use crate::url::UrlComponents;
 use crate::url::UrlRef;
 use crate::url::basic_parse;
+use crate::url::is_extension_scheme;
 use crate::url::{UrlInput, parse_host_into};
 
 #[repr(C)]
@@ -347,17 +347,20 @@ pub unsafe extern "C" fn rust_url_set_opaque_path(
     })
 }
 
-/// # Safety
-/// The scheme of WebExtension URLs. The returned bytes are static.
+/// Whether the scheme is that of the URLs of WebExtensions, see url::is_extension_scheme().
 ///
 /// # Safety
-/// `length` must be valid for writes.
+/// `scheme` must point to `length` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_extension_scheme(length: *mut usize) -> *const u8 {
-    unsafe { *length = EXTENSION_SCHEME.len() };
-    EXTENSION_SCHEME.as_ptr()
+pub unsafe extern "C" fn rust_url_is_extension_scheme(scheme: *const u8, length: usize) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let scheme = unsafe { ak::slice_from_raw_parts(scheme, length) };
+        std::str::from_utf8(scheme).is_ok_and(is_extension_scheme)
+    })
 }
 
+/// # Safety
 /// `url` must be valid for the duration of this call. The returned host borrows url's serialization.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_url_host(url: *const RustUrl) -> FfiUrlHost {

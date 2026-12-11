@@ -26,7 +26,7 @@
         await loaded;
 
         loaded = nextLoad();
-        iframe.src = "ladybird-extension://c0ffee00-0000-4000-8000-000000000001/private.html";
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/private.html";
         await loaded;
         println(`private page: frame has ${iframe.contentWindow.length} frames`);
 

@@ -5,7 +5,7 @@
     asyncTest(async done => {
         const before = internals.workerAgentCount();
         const source = `
-            fetch("ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/exposed.txt");
+            fetch("moz-extension://c0ffee00-0000-4000-8000-000000000001/war/exposed.txt");
             postMessage("reading");
             while (true) {}`;
         const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));

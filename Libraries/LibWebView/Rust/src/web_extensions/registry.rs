@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use liburl_rust::url::ExtensionFlavor;
 use serde_json::{Map, Value};
 
 use super::extension_uuids::{ExtensionUuids, UuidError};
@@ -146,6 +147,8 @@ pub struct ContentScript {
 pub struct Extension {
     pub id: String,
     pub uuid: String,
+    /// The kind of the extension, which decides the scheme of its URLs.
+    pub flavor: ExtensionFlavor,
     /// The canonical path of the extension's directory.
     pub root: PathBuf,
     pub manifest: Manifest,
@@ -428,6 +431,8 @@ impl Extension {
         Ok(Self {
             id,
             uuid,
+            // NB: The browser loads only extensions in the format of Firefox.
+            flavor: ExtensionFlavor::Firefox,
             root,
             manifest,
             manifest_json,
@@ -441,6 +446,12 @@ impl Extension {
     /// The name of the extension, in the user's locale.
     pub fn name(&self) -> &str {
         &self.manifest.name
+    }
+
+    /// The URL that the URLs of the extension's files are relative to, as <scheme>://<UUID>/, with the scheme of the
+    /// extension's flavor.
+    pub fn base_url(&self) -> String {
+        format!("{}://{}/", self.flavor.scheme(), self.uuid)
     }
 
     /// The name as the browser shows it in its own UI. See ui_text.rs.

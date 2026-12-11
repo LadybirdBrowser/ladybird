@@ -6,7 +6,7 @@
     // content check stops the requests before they reach the browser.
     promiseTest(async () => {
         const server = httpTestServer();
-        const url = "ladybird-extension:x";
+        const url = "moz-extension:x";
         const fetchScript = `fetch(${JSON.stringify(url)}, { mode: "no-cors" }).then(() => "response", error => error.name)`;
         const workerScript = `${fetchScript}.then(result => postMessage(result));`;
         const pageUrl = new URL(
@@ -37,7 +37,7 @@
         println(`navigation left the page: ${await waitForCondition(() => popup.length === 0)}`);
         popup.close();
 
-        const exposed = await fetch("ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/exposed.txt", {
+        const exposed = await fetch("moz-extension://c0ffee00-0000-4000-8000-000000000001/war/exposed.txt", {
             mode: "no-cors",
         }).then(
             response => `response of type ${response.type}`,

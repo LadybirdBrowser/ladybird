@@ -429,7 +429,7 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
     // INTEROP: The Hub process serves the process only those files of a WebExtension that it may load, which for a
     //          process of web pages are those that the extension exposes to web pages. Those files are for web pages to
     //          read, so a CORS request for one is answered as if its response allowed any origin.
-    if (request->mode() == Infrastructure::Request::Mode::CORS && request->current_url().scheme() == URL::extension_scheme()) {
+    if (request->mode() == Infrastructure::Request::Mode::CORS && URL::is_extension_scheme(request->current_url().scheme())) {
         request->set_response_tainting(Infrastructure::Request::ResponseTainting::CORS);
         return scheme_fetch(fetch_params);
     }
@@ -1158,7 +1158,7 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
     }
     // AD-HOC: The Hub process serves the files of WebExtensions, and decides which of them the requesting process may
     //         load. It fails a request for one it may not load as it fails one for a file that does not exist.
-    else if (request->current_url().scheme() == URL::extension_scheme()) {
+    else if (URL::is_extension_scheme(request->current_url().scheme())) {
         return nonstandard_resource_loader_file_or_http_network_fetch(fetch_params);
     }
     // -> HTTP(S) scheme

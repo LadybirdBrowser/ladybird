@@ -21,11 +21,9 @@
 
 namespace URL {
 
-StringView extension_scheme()
+bool is_extension_scheme(StringView scheme)
 {
-    size_t length = 0;
-    auto const* data = FFI::rust_url_extension_scheme(&length);
-    return { reinterpret_cast<char const*>(data), length };
+    return FFI::rust_url_is_extension_scheme(reinterpret_cast<u8 const*>(scheme.characters_without_null_termination()), scheme.length());
 }
 
 static bool s_file_scheme_urls_have_tuple_origins = false;

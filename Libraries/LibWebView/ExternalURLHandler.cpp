@@ -35,7 +35,7 @@ bool ExternalURLRequestPolicy::is_denied_scheme(StringView scheme)
     if (scheme.length() == 1)
         return true;
     // WebExtension URLs belong to the browser alone.
-    if (scheme == URL::extension_scheme())
+    if (URL::is_extension_scheme(scheme))
         return true;
     return denied_schemes.contains_slow(scheme);
 }

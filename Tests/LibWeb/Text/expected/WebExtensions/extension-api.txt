@@ -1,13 +1,13 @@
 this page: undefined undefined
 typeof browser: object, typeof chrome: object, same: false
 runtime.id: basic@extensions.tests.ladybird.org
-runtime.getURL(): ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
-runtime.getURL("war/page.html"): ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
-runtime.getURL(""): ladybird-extension://c0ffee00-0000-4000-8000-000000000001/
-runtime.getURL("https://example.com/x"): ladybird-extension://c0ffee00-0000-4000-8000-000000000001/https://example.com/x
-runtime.getURL("//example.com/x"): ladybird-extension://c0ffee00-0000-4000-8000-000000000001//example.com/x
-runtime.getURL("../../x"): ladybird-extension://c0ffee00-0000-4000-8000-000000000001/x
-runtime.getURL("a?b#c"): ladybird-extension://c0ffee00-0000-4000-8000-000000000001/a?b#c
+runtime.getURL(): moz-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
+runtime.getURL("war/page.html"): moz-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
+runtime.getURL(""): moz-extension://c0ffee00-0000-4000-8000-000000000001/
+runtime.getURL("https://example.com/x"): moz-extension://c0ffee00-0000-4000-8000-000000000001/https://example.com/x
+runtime.getURL("//example.com/x"): moz-extension://c0ffee00-0000-4000-8000-000000000001//example.com/x
+runtime.getURL("../../x"): moz-extension://c0ffee00-0000-4000-8000-000000000001/x
+runtime.getURL("a?b#c"): moz-extension://c0ffee00-0000-4000-8000-000000000001/a?b#c
 runtime.getURL(undefined): TypeError
 runtime.getURL(1): TypeError
 runtime.getManifest().name: Basic test extension

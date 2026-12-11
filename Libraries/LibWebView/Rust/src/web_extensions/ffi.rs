@@ -23,6 +23,7 @@ type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
 /// An extension that C++ owns, with what it asks for often.
 pub struct FfiExtension {
     extension: Extension,
+    base_url: String,
     background_page_url_path: Option<String>,
 }
 
@@ -93,8 +94,10 @@ pub unsafe extern "C" fn web_extensions_registry_load(
         match registry.load(&directory) {
             Ok(extension) => {
                 let background_page_url_path = extension.background_page_url_path();
+                let base_url = extension.base_url();
                 Box::into_raw(Box::new(FfiExtension {
                     extension,
+                    base_url,
                     background_page_url_path,
                 }))
             }
@@ -173,6 +176,8 @@ pub unsafe extern "C" fn web_extensions_extension_destroy(extension: *mut FfiExt
 pub struct FfiExtensionInfo {
     pub id: FfiBytes,
     pub uuid: FfiBytes,
+    /// The base of the extension's URLs, with the scheme of its flavor, see Extension::base_url().
+    pub base_url: FfiBytes,
     pub name: FfiBytes,
     pub version: FfiBytes,
     pub root: FfiBytes,
@@ -192,6 +197,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
         FfiExtensionInfo {
             id: bytes(&inner.id),
             uuid: bytes(&inner.uuid),
+            base_url: bytes(&extension.base_url),
             name: bytes(inner.display_name()),
             version: bytes(&inner.manifest.version),
             root: FfiBytes::from_slice(inner.root.as_os_str().as_encoded_bytes()),
@@ -299,23 +305,22 @@ pub unsafe extern "C" fn web_extensions_read_extension_file(
     })
 }
 
-/// Calls `on_bootstrap` with what the pages of the extension need from their start, see api::bootstrap(), given the
-/// base of the extension's URLs.
+/// Calls `on_bootstrap` with what the pages of the extension need from their start, see api::bootstrap().
 ///
 /// # Safety
-/// `extension` must be live, `base_url` must lend its bytes for the call, and `on_bootstrap` must be safe to call with
-/// `ctx`.
+/// `extension` must be live, and `on_bootstrap` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
     extension: &FfiExtension,
-    base_url: FfiBytes,
     ctx: *mut c_void,
     on_bootstrap: OnString,
 ) {
     abort_on_panic(|| {
-        // SAFETY: The caller lends the bytes.
-        let base_url = unsafe { base_url.to_string_lossy() };
-        report(ctx, on_bootstrap, &api::bootstrap(&extension.extension, &base_url));
+        report(
+            ctx,
+            on_bootstrap,
+            &api::bootstrap(&extension.extension, &extension.base_url),
+        );
     });
 }
 
