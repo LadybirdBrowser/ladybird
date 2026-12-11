@@ -189,6 +189,10 @@ pub enum BranchCondition {
     Double,
     /// The input is a tagged value: is it a string?
     String,
+    /// The inputs are tagged values: is either a boolean, undefined, null,
+    /// an object or a symbol, so that they are strictly equal exactly when
+    /// their bits are?
+    IdentityComparable,
     /// The input is the `Repr::Pointer` of a string (see
     /// `Op::StringAddress`): can its characters be read, because it is no
     /// rope or substring whose characters are elsewhere (see

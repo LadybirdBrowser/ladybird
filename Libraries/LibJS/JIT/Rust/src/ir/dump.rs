@@ -140,6 +140,7 @@ impl fmt::Display for ConditionText {
             BranchCondition::Int32OrBoolean => "Int32OrBoolean",
             BranchCondition::Double => "Double",
             BranchCondition::String => "String",
+            BranchCondition::IdentityComparable => "IdentityComparable",
             BranchCondition::ResolvedString => "ResolvedString",
             BranchCondition::Builtin(id) => return write!(f, "Builtin {id}"),
             BranchCondition::PropertyIteratorCacheValid => "PropertyIteratorCacheValid",

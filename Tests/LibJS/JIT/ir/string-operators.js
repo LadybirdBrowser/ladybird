@@ -23,6 +23,6 @@ jit.compile(text);
 // CHECK-NEXT: BranchTaggedNotEquals ([[SUM]], #empty)
 // CHECK: CallSlowPath Add
 // CHECK: [[EQUAL:v[0-9]+]] = StringsEqual
-// CHECK-NEXT: BranchTaggedNotEquals ([[EQUAL]], #empty)
+// CHECK-NEXT: BranchTaggedEquals ([[EQUAL]], #empty)
 // CHECK: CallSlowPath StrictlyEquals
 // CHECK: BranchNullish ([[A]])

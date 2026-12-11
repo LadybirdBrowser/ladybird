@@ -737,10 +737,11 @@ fn strict_equality_of_identity_comparable_values_compares_bits() {
     let text = dump(&optimized_graph(&snapshot), &test_layout());
     assert!(text.contains("CheckIdentityComparable"), "{text}");
     assert!(text.contains("TaggedEquals"), "{text}");
-    // Numbers compare as numbers, other values in the slow path.
+    // Numbers compare as numbers, values of those kinds by their bits, other values in the slow path.
     snapshot.executables[0].feedback.arith = snapshot.add(&[(1 << 5) | (1 << 1)]);
     let text = dump(&optimized_graph(&snapshot), &test_layout());
     assert!(text.contains("Float64StrictlyEquals"), "{text}");
+    assert_eq!(text.matches("BranchIdentityComparable").count(), 1, "{text}");
     assert!(text.contains("CallSlowPath StrictlyEquals"), "{text}");
     assert!(!text.contains("CheckIdentityComparable"), "{text}");
 }

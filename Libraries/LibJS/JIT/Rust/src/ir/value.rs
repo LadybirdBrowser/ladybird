@@ -61,6 +61,14 @@ pub fn tag(bits: u64) -> u16 {
     (bits >> TAG_SHIFT) as u16
 }
 
+/// Whether a value is strictly equal to another exactly when their bits are.
+pub fn is_identity_comparable(bits: u64) -> bool {
+    matches!(
+        tag(bits),
+        BOOLEAN_TAG | UNDEFINED_TAG | NULL_TAG | OBJECT_TAG | SYMBOL_TAG
+    )
+}
+
 /// The int32 a value is, if it is one.
 pub fn as_int32(bits: u64) -> Option<i32> {
     (tag(bits) == INT32_TAG).then_some((bits as u32).cast_signed())

@@ -684,9 +684,9 @@ impl BranchCondition {
             | BranchCondition::NextBindingOfShape { .. } => &[Repr::Pointer],
             BranchCondition::Shape(_) => &[Repr::Tagged, Repr::Pointer],
             BranchCondition::Float64(_) => &[Repr::Float64, Repr::Float64],
-            BranchCondition::TaggedEquals { .. } | BranchCondition::PropertyIteratorCacheValid => {
-                &[Repr::Tagged, Repr::Tagged]
-            }
+            BranchCondition::TaggedEquals { .. }
+            | BranchCondition::IdentityComparable
+            | BranchCondition::PropertyIteratorCacheValid => &[Repr::Tagged, Repr::Tagged],
         }
     }
 }
