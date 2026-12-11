@@ -56,6 +56,8 @@ fn rect_is_within_coordinate_limit(rect: IntRect) -> bool {
 /// own.
 pub const MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD: usize = 64;
 
+pub const MAXIMUM_REACH_OF_NESTED_CONTEXT_SHOWN_FROM_OWN_SURFACE_IN_VIEWPORTS: i32 = 2;
+
 /// The most composited effects that nest around a layer of a plan: the effects a frame composites the layer inside,
 /// each inside the next. Pages nest far fewer, as the compositor composites only an effect that it animates, or one
 /// around a layer of its own, such as of a scroller, a sticky box or a canvas.
@@ -415,7 +417,7 @@ pub struct WindowServerCompositing {
 /// precomposite for it.
 pub struct WhatWindowServerShowsOfFrame<'a> {
     pub compositing: WindowServerCompositing,
-    /// Whether it can show the canvas, video or nested context of a media layer by itself.
+    /// Whether it can show the canvas or video of a media layer by itself.
     pub can_show_media_of_layer: &'a dyn Fn(LayerIndex) -> bool,
     /// Whether it can composite the effect of a composited node by itself, around the layers the node holds.
     pub can_composite_effect_of_node: &'a dyn Fn(GroupIndex) -> bool,
@@ -476,6 +478,7 @@ pub enum WhyFrameHoldsLayer {
     InsideAnEffectTheCompositorComposites,
     WindowServerCannotShowItsContent,
     CompositedWithinAPath,
+    ReachesFartherThanASurfaceOfItsOwnHolds,
     UnderALayerTheFrameHolds,
 }
 
@@ -488,6 +491,9 @@ impl std::fmt::Display for WhyFrameHoldsLayer {
             }
             WhyFrameHoldsLayer::WindowServerCannotShowItsContent => "the window server cannot show its content",
             WhyFrameHoldsLayer::CompositedWithinAPath => "it is composited within a path",
+            WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds => {
+                "it reaches farther than a surface of its own holds"
+            }
             WhyFrameHoldsLayer::UnderALayerTheFrameHolds => "it is under a layer the frame holds",
         })
     }
@@ -821,7 +827,7 @@ impl LayerStack {
             CompositingNode::Painted(layer) => (layer.reach, LayerContent::Painted, layer.runs.as_slice()),
             CompositingNode::Foreign(layer) => {
                 let record_span = layer.record_span;
-                let content = if layer.content.is_drawn_by_its_record() {
+                let content = if layer.content.is_shown_from_surface_of_its_layer() {
                     LayerContent::OwnSurface { record_span }
                 } else {
                     LayerContent::Media { record_span }
@@ -1160,6 +1166,26 @@ impl LayerStack {
         (window_server.can_precomposite_effect_of_node)(outermost_group).then_some(outermost_group)
     }
 
+    fn nested_context_reaches_farther_than_own_surface_holds(&self, layer_index: LayerIndex) -> bool {
+        let layer = self.layer(layer_index);
+        if !matches!(
+            layer.identity,
+            LayerIdentity::Media {
+                content: LiveContent::CompositedContext(_),
+                ..
+            }
+        ) {
+            return false;
+        }
+        let viewport_rect = self.spaces[RasterSpaceIndex::VIEWPORT.0].extent;
+        let reaches_farther_than_surface_holds = |reach: i32, viewport: i32| {
+            i64::from(reach)
+                > i64::from(MAXIMUM_REACH_OF_NESTED_CONTEXT_SHOWN_FROM_OWN_SURFACE_IN_VIEWPORTS) * i64::from(viewport)
+        };
+        reaches_farther_than_surface_holds(layer.reach.width, viewport_rect.width)
+            || reaches_farther_than_surface_holds(layer.reach.height, viewport_rect.height)
+    }
+
     /// Why the frame holds the layer whatever it does with the layers around it, as the window server cannot show the
     /// layer by itself, and the compositor precomposites no effect around it. None for a layer the window server can
     /// show, by itself or inside a precomposited effect.
@@ -1184,11 +1210,17 @@ impl LayerStack {
             .iter()
             .any(|clip| clip.path.is_some());
         let why_window_server_cannot_show_content = match self.layer(layer_index).content {
-            // The window server shows a caret or a scroll bar from a surface of its own as it shows a tile, and it
-            // clips tiles to rects only.
-            LayerContent::Painted | LayerContent::OwnSurface { .. } => {
-                is_composited_within_a_path.then_some(WhyFrameHoldsLayer::CompositedWithinAPath)
+            // The window server shows a caret, a scroll bar or a nested context from a surface of its own as it shows
+            // a tile, and it clips tiles to rects only.
+            LayerContent::Painted | LayerContent::OwnSurface { .. } if is_composited_within_a_path => {
+                Some(WhyFrameHoldsLayer::CompositedWithinAPath)
             }
+            LayerContent::OwnSurface { .. }
+                if self.nested_context_reaches_farther_than_own_surface_holds(layer_index) =>
+            {
+                Some(WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds)
+            }
+            LayerContent::Painted | LayerContent::OwnSurface { .. } => None,
             // The window server places a canvas or a video within the clips of the tree by itself.
             LayerContent::Media { .. } => (!(window_server.can_show_media_of_layer)(layer_index))
                 .then_some(WhyFrameHoldsLayer::WindowServerCannotShowItsContent),
@@ -1238,11 +1270,12 @@ impl LayerStack {
     /// Which layers the window server shows, by themselves or inside a precomposited effect, rather than the frame
     /// holding them, of the base layer and those above it that can hold content. A window server that shows no tiles
     /// shows none. The frame holds every layer up to the topmost one it must hold of those that can show in the
-    /// viewport: one inside an effect the compositor composites and cannot precomposite, or a canvas, video or nested
-    /// context the window server cannot show by itself, as `window_server` says. An effect is composited around all it
-    /// holds by the frame or by the window server, so the frame holds every layer inside an effect it holds a layer
-    /// inside. Below the topmost layer the frame holds, the window server still shows a canvas or video it can show,
-    /// that is inside no composited effect, where no layer above it that the frame holds can show over it.
+    /// viewport: one inside an effect the compositor composites and cannot precomposite, a canvas or video the window
+    /// server cannot show by itself, as `window_server` says, or a nested context that reaches farther than a surface
+    /// of its layer's own holds. An effect is composited around all it holds by the frame or by the window server, so
+    /// the frame holds every layer inside an effect it holds a layer inside. Below the topmost layer the frame holds,
+    /// the window server still shows a canvas or video it can show, that is inside no composited effect, where no
+    /// layer above it that the frame holds can show over it.
     ///
     /// Above the topmost layer the frame must hold, the window server shows every layer but those the frame must hold,
     /// which show nowhere in the viewport: the frame holds them and draws nothing of them, so that the window server is
@@ -1398,9 +1431,7 @@ impl LayerStack {
         world_of_frame: &WorldTransformsWorkedOutAsRead<'_>,
         viewport_rect: IntRect,
     ) -> WindowServerPlacementsOfMedia {
-        let window_server_may_show_content = |content: &LiveContent| {
-            !matches!(content, LiveContent::CompositedContext(_)) && !content.is_drawn_by_its_record()
-        };
+        let window_server_may_show_content = |content: &LiveContent| !content.is_shown_from_surface_of_its_layer();
         let has_media_the_window_server_may_show = self.layers().any(|layer| {
             matches!(&layer.identity, LayerIdentity::Media { content, .. } if window_server_may_show_content(content))
         });

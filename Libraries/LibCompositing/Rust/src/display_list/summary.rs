@@ -56,6 +56,10 @@ impl LiveContent {
     pub fn is_drawn_by_its_record(self) -> bool {
         matches!(self, LiveContent::Caret | LiveContent::ScrollBar { .. })
     }
+
+    pub fn is_shown_from_surface_of_its_layer(self) -> bool {
+        self.is_drawn_by_its_record() || matches!(self, LiveContent::CompositedContext(_))
+    }
 }
 
 /// A top-level record that draws live content, itself or in a record nested in it.

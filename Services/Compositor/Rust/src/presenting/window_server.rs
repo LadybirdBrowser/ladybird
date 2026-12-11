@@ -133,9 +133,6 @@ impl std::fmt::Display for WhyMediaIsReplayed {
             WhyMediaIsReplayed::ContextIsPresentedFromCpuMemory => "the context is presented from CPU memory",
             WhyMediaIsReplayed::Placement(rejection) => return write!(formatter, "{rejection}"),
             WhyMediaIsReplayed::NoPlacement(LiveMedia::ImageFrame(_)) => "the window server does not show images",
-            WhyMediaIsReplayed::NoPlacement(LiveMedia::CompositedContext(_)) => {
-                "the window server does not show nested contexts"
-            }
             WhyMediaIsReplayed::NoPlacement(_) => "where the window server would show it is not worked out",
             WhyMediaIsReplayed::CanvasHasNoPresentableSurface => "the canvas has no surface the window server can show",
             WhyMediaIsReplayed::VideoHasNoFrame => "the video has no frame",

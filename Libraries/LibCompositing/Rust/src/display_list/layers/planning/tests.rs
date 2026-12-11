@@ -17,8 +17,9 @@ use crate::display_list::commands::{
 use crate::display_list::layers::{
     AnimatedContentReach, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayerContent,
     LayerIdentity, LayerIndex, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD,
-    MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, NodeNamesFromIndices, WhatWindowServerShowsOfFrame,
-    WhyCompositorCannotCompositeEffect, WindowServerCompositing, WindowServerPresentationOfMedia, media_name,
+    MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, MAXIMUM_REACH_OF_NESTED_CONTEXT_SHOWN_FROM_OWN_SURFACE_IN_VIEWPORTS,
+    NodeNamesFromIndices, WhatWindowServerShowsOfFrame, WhyCompositorCannotCompositeEffect, WhyFrameHoldsLayer,
+    WindowServerCompositing, WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::placement::{RasterSpaceAnchorKind, RasterSpaceIndex, RasterSpaces, raster_space_anchors};
 use crate::display_list::storage::ListSpan;
@@ -3069,6 +3070,89 @@ fn a_window_server_is_given_no_canvas_it_cannot_show_below_the_viewport() {
     let layers_above_base = stack.layers().zip(&shown_by_window_server).skip(stack.base_layer.0 + 1);
     for (layer, shown) in layers_above_base {
         assert_eq!(*shown, !matches!(layer.content, LayerContent::Media { .. }));
+    }
+}
+
+fn page_with_nested_context_between_fills(rect_of_nested_context: IntRect) -> Page {
+    let (tree, _, contexts) = tree_with_document_scroller(&[]);
+    let document = contexts[0];
+    let list = ListOfOneChunk::default()
+        .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
+        .with(nested_context(rect_of_nested_context, 1, document), document)
+        .with(fill(IntRect::new(150, 150, 200, 100), GREEN), document);
+    Page::of(tree, &list)
+}
+
+fn layers_of_nested_contexts(stack: &LayerStack) -> Vec<LayerIndex> {
+    (0..stack.layers().len())
+        .map(LayerIndex)
+        .filter(|&layer| {
+            matches!(
+                stack.layer(layer).identity,
+                LayerIdentity::Media {
+                    content: LiveContent::CompositedContext(_),
+                    ..
+                }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_window_server_shows_a_nested_context_from_a_surface_of_its_own_and_the_layers_below_it() {
+    let stack = page_with_nested_context_between_fills(IntRect::new(100, 100, 200, 100))
+        .planned()
+        .stack;
+    let composite_offsets = stack.composite_offsets(&[FloatPoint::default(); 4]);
+    let window_server = WhatWindowServerShowsOfFrame {
+        compositing: WindowServerCompositing {
+            shows_tiles_of_painted_layers: true,
+            shows_extended_range_tiles: false,
+            filters_what_is_below_layers: false,
+        },
+        can_show_media_of_layer: &|_| false,
+        can_composite_effect_of_node: &|_| true,
+        can_precomposite_effect_of_node: &|_| false,
+    };
+    let layers_of_nested_contexts = layers_of_nested_contexts(&stack);
+    assert_eq!(layers_of_nested_contexts.len(), 1);
+    assert!(matches!(
+        stack.layer(layers_of_nested_contexts[0]).content,
+        LayerContent::OwnSurface { .. }
+    ));
+    assert_eq!(media_layer_count(&stack), 0);
+    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
+    assert!(shown_by_window_server.iter().all(|shown| *shown));
+}
+
+#[test]
+fn the_frame_holds_a_nested_context_that_reaches_farther_than_a_surface_of_its_own_holds() {
+    let height_past_what_a_surface_holds =
+        MAXIMUM_REACH_OF_NESTED_CONTEXT_SHOWN_FROM_OWN_SURFACE_IN_VIEWPORTS * VIEWPORT.height + 1;
+    let stack = page_with_nested_context_between_fills(IntRect::new(100, 100, 200, height_past_what_a_surface_holds))
+        .planned()
+        .stack;
+    let composite_offsets = stack.composite_offsets(&[FloatPoint::default(); 4]);
+    let window_server = WhatWindowServerShowsOfFrame {
+        compositing: WindowServerCompositing {
+            shows_tiles_of_painted_layers: true,
+            shows_extended_range_tiles: false,
+            filters_what_is_below_layers: false,
+        },
+        can_show_media_of_layer: &|_| true,
+        can_composite_effect_of_node: &|_| true,
+        can_precomposite_effect_of_node: &|_| false,
+    };
+    let layers_of_nested_contexts = layers_of_nested_contexts(&stack);
+    assert_eq!(layers_of_nested_contexts.len(), 1);
+    let layer_of_nested_context = layers_of_nested_contexts[0];
+    assert_eq!(
+        stack.why_frame_holds_layer(layer_of_nested_context, &window_server),
+        WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds
+    );
+    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
+    for (index, shown) in shown_by_window_server.iter().enumerate() {
+        assert_eq!(*shown, index > layer_of_nested_context.0);
     }
 }
 

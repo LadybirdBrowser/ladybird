@@ -1733,8 +1733,8 @@ impl ContextPresenting {
                                 None if window_server_shows_layers && !compositing.is_held_by_frame() => {
                                     WhyMediaIsReplayed::InsideAPrecompositedEffect.to_string()
                                 }
-                                // The compositor paints the surface of a caret or scroll bar, which the frame holds only
-                                // as it holds a painted layer.
+                                // The compositor paints the surface of a caret, scroll bar or nested context, which the
+                                // frame holds only as it holds a painted layer.
                                 None if matches!(layer.content, LayerContent::OwnSurface { .. }) => self
                                     .why_frame_holds_layer(env, &layer_update.layers, layer_index, live_content)
                                     .to_string(),
@@ -2036,7 +2036,10 @@ impl ContextPresenting {
                 replay_with_scroll_offsets(env, target, frame, selection, geometry.raster_scroll_offsets());
             };
             if let LayerContent::OwnSurface { record_span } = layer.content {
-                if compositing.presentation == LayerPresentation::ShownByWindowServer {
+                let shows_in_frame = !layer.reach.intersected(rect_shown_in_layer_space).is_empty();
+                if compositing.presentation != LayerPresentation::ShownByWindowServer || !shows_in_frame {
+                    self.layers.tiles.spare_own_surface(env, &compositing.identity);
+                } else {
                     let painting = OwnSurfacePainting {
                         content_hash: layer_update.layers.media_replayed_by_identity[&compositing.identity]
                             .content_hash,
