@@ -27,7 +27,8 @@ pub(crate) struct ReadableStreamBYOBRequest {
     // https://streams.spec.whatwg.org/#readablestreambyobrequest-controller
     controller: Cell<Option<Ref<ReadableByteStreamController>>>,
     // https://streams.spec.whatwg.org/#readablestreambyobrequest-view
-    view: Cell<Option<Gc<TypedArrayBase>>>,
+    // NB: A Uint8Array of the world of the reader, which script of another world gets a copy of.
+    view: Cell<Option<StoredValue>>,
 }
 
 impl Wrappable for ReadableStreamBYOBRequest {}
@@ -50,20 +51,27 @@ impl ReadableStreamBYOBRequest {
 
     /// The request's [[view]], a Uint8Array.
     pub(crate) fn current_view(&self) -> Option<Gc<TypedArrayBase>> {
-        self.view.get()
+        self.view.get().map(|view| {
+            view.raw()
+                .as_object()
+                .downcast::<TypedArrayBase>()
+                .expect("the view of a BYOB request is a Uint8Array")
+        })
     }
 
     pub(crate) fn set_view(&self, view: Option<Gc<TypedArrayBase>>) {
-        self.view.set(view);
+        self.view
+            .set(view.map(|view| Value::from_object(view.upcast::<Object>()).into()));
     }
 
     // https://streams.spec.whatwg.org/#rs-byob-request-view
     pub(crate) fn view(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
         // 1. Return this.[[view]].
         // NB: Script of another world than that of the view gets a copy of it in its own realm, as load() clones it.
-        let Some(view) = self.current_view() else {
+        let Some(stored_view) = self.view.get() else {
             return Ok(None);
         };
+        let view = self.current_view().expect("the request has a view");
         // NB: The array of a detached buffer cannot be cloned, and script of another world gets null for it. The view
         //     is the current array, so this holds even if that script read a copy of the array before its buffer was
         //     detached, which load() keeps for the array.
@@ -72,8 +80,7 @@ impl ReadableStreamBYOBRequest {
         {
             return Ok(None);
         }
-        let view = StoredValue::from(Value::from_object(view.upcast::<Object>()));
-        let view = view.load(cx).raw();
+        let view = stored_view.load(cx).raw();
         Ok(view.is_object().then(|| {
             view.as_object()
                 .downcast::<TypedArrayBase>()
