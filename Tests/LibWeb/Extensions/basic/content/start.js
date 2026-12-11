@@ -6,7 +6,7 @@ const inAboutFrame = location.protocol === "about:";
     {
         url: inAboutFrame ? parent.location.href : location.href,
         script: inAboutFrame ? `start in ${location.href}` : "start",
-        details: document.readyState,
+        details: `${document.readyState}, root: ${document.documentElement?.localName}, doctype: ${document.doctype?.name}`,
     },
     "*"
 );
