@@ -7,6 +7,9 @@ publish = false
 # After changing dependencies, regenerate the Flatpak sources:
 #   python3 Meta/CMake/flatpak/generate-cargo-sources.py
 [dependencies]
+ak = { path = "../../../AK/Rust" }
+bytemuck = { version = "1", features = ["derive"] }
+guillotiere = "0.7"
 # One of "std" and "libm" is required. The default features add PNG decoding.
 vello_common = { version = "=0.4.0", default-features = false, features = ["std"] }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl"] }
