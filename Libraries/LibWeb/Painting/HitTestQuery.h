@@ -47,7 +47,6 @@ private:
 
     [[nodiscard]] Layout::RustFFI::FfiHitTestQuery ffi_query() const;
     [[nodiscard]] HitTestResult hit_test_result_for(Layout::RustFFI::FfiPointHit const&) const;
-    [[nodiscard]] Optional<CaretPosition> caret_position_from(Layout::RustFFI::FfiCaretAt const&) const;
 
     NonnullRefPtr<Layout::NodeArena> m_arena;
     NonnullRefPtr<ChromeWidgetRegistry> m_chrome_widget_registry;

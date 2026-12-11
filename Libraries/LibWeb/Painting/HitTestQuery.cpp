@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
@@ -51,68 +52,31 @@ HitTestResult HitTestQuery::hit_test_result_for(Layout::RustFFI::FfiPointHit con
     return result;
 }
 
-Optional<CaretPosition> HitTestQuery::caret_position_from(Layout::RustFFI::FfiCaretAt const& caret_at) const
-{
-    auto const& resolved = caret_at.caret;
-    if (!resolved.has_position)
-        return {};
-    auto* document = m_arena->document();
-    if (!document)
-        return {};
-    auto dom_node = node_identity_of(resolved.node).resolve(*document);
-    if (!dom_node)
-        return {};
-
-    Optional<CSSPixelRect> debug_rect;
-    if (resolved.has_debug_rect)
-        debug_rect = resolved.debug_rect;
-
-    switch (resolved.boundary) {
-    case Layout::RustFFI::FfiCaretBoundaryKind::Offset:
-        return CaretPosition {
-            .paintable = caret_at.paintable,
-            .arena = *m_arena,
-            .boundary = { DOM::NodeIdentity::of(*dom_node), static_cast<WebIDL::UnsignedLong>(resolved.offset) },
-            .affinity = resolved.affinity_is_upstream ? TextAffinity::Upstream : TextAffinity::Downstream,
-            .debug_rect = debug_rect,
-        };
-    case Layout::RustFFI::FfiCaretBoundaryKind::BeforeNode:
-    case Layout::RustFFI::FfiCaretBoundaryKind::AfterNode:
-    case Layout::RustFFI::FfiCaretBoundaryKind::IndexOfNodeInParent:
-        break;
-    }
-
-    auto* parent = dom_node->parent();
-    if (!parent)
-        return {};
-    auto parent_identity = DOM::NodeIdentity::of(*parent);
-    if (resolved.boundary == Layout::RustFFI::FfiCaretBoundaryKind::IndexOfNodeInParent) {
-        return CaretPosition {
-            .paintable = caret_at.paintable,
-            .arena = *m_arena,
-            .boundary = { parent_identity, static_cast<WebIDL::UnsignedLong>(dom_node->index()) },
-            .debug_rect = debug_rect,
-        };
-    }
-    auto before_boundary = BoundaryIdentity { parent_identity, static_cast<WebIDL::UnsignedLong>(dom_node->index()) };
-    auto after_boundary = BoundaryIdentity { parent_identity, static_cast<WebIDL::UnsignedLong>(dom_node->index() + 1) };
-    auto is_before = resolved.boundary == Layout::RustFFI::FfiCaretBoundaryKind::BeforeNode;
-    return CaretPosition {
-        .paintable = caret_at.paintable,
-        .arena = *m_arena,
-        .boundary = is_before ? before_boundary : after_boundary,
-        .secondary_boundary = is_before ? after_boundary : before_boundary,
-        .debug_rect = debug_rect,
-    };
-}
-
 Optional<CaretPosition> HitTestQuery::caret_position_from_point(Layout::BegunRead const& read, CSSPixelPoint point, GC::Ptr<DOM::Node const> constraint_scope) const
 {
     auto const* scope_layout_node = constraint_scope ? constraint_scope->unsafe_layout_node(read) : nullptr;
     auto scope = scope_layout_node ? Layout::Node::slot_id(scope_layout_node) : Compositing::RustFFI::NodeSlotId { Compositing::RustFFI::INVALID_NODE_SLOT_INDEX };
-    Layout::RustFFI::FfiCaretAt caret_at;
-    Layout::RustFFI::layout_hit_test_caret_position_from_point(m_arena->host(), &read, ffi_query(), point, scope, &caret_at);
-    return caret_position_from(caret_at);
+    auto const* document = m_arena->document();
+    if (!document)
+        return {};
+    Layout::RustFFI::FfiHitCaretPosition caret {};
+    Layout::RustFFI::layout_hit_test_caret_position_from_point(document, document->style_computer().element_style_nodes(), m_arena->host(), &read, ffi_query(), point, scope, &caret);
+    if (!caret.has_position)
+        return {};
+    auto boundary_of = [](Layout::RustFFI::FfiBoundaryIdentity boundary) {
+        return BoundaryIdentity { node_identity_of(boundary.node), boundary.offset };
+    };
+    CaretPosition position {
+        .paintable = caret.paintable,
+        .arena = *m_arena,
+        .boundary = boundary_of(caret.boundary),
+        .affinity = caret.affinity_is_upstream ? TextAffinity::Upstream : TextAffinity::Downstream,
+    };
+    if (caret.has_secondary_boundary)
+        position.secondary_boundary = boundary_of(caret.secondary_boundary);
+    if (caret.has_debug_rect)
+        position.debug_rect = caret.debug_rect;
+    return position;
 }
 
 Optional<HitTestResult> HitTestQuery::hit_test(Layout::BegunRead const& read, CSSPixelPoint point) const

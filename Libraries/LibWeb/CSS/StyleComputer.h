@@ -272,6 +272,8 @@ public:
         }
     }
     [[nodiscard]] GC::Ptr<DOM::Node> node_for_style_node(StyleNodeID style_node_id) const;
+    // The node of each element StyleNodeID, by its value.
+    [[nodiscard]] ReadonlySpan<GC::Ptr<DOM::Node>> element_style_nodes() const { return m_element_style_nodes; }
     // The node a style node id the render clock's lanes report names, or none where the id left its node since the
     // rendering update the lanes follow took them in last: the id may name another node by now, which the lanes, on a
     // fork of the render state from before, never saw.

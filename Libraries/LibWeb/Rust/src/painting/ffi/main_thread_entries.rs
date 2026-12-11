@@ -1545,22 +1545,117 @@ pub unsafe extern "C" fn layout_hit_test_all_hits(
     }
 }
 
-/// The caret position at `point`, or where `constraint_scope` is a box, the one that box gives it.
+/// The caret position at `point`, or where `constraint_scope` is a box, the one that box gives it, with its boundary
+/// named by the identity of its node. `element_style_nodes` is the node of each element StyleNodeID of the document,
+/// as its StyleComputer keeps them. Runs no script.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread.
+/// `host` must be the live document host of the live document `document`, on its document's thread, and each node of
+/// `element_style_nodes` that is not null a live node.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn layout_hit_test_caret_position_from_point(
+    document: &crate::dom::node::NodeCell,
+    element_style_nodes: ak::Span<'_, crate::dom::node_ref::NullableNodeRef>,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     query: crate::painting::host::FfiHitTestQuery,
     point: FfiCssPixelPoint,
     constraint_scope: NodeSlotId,
-    out: &mut FfiCaretAt,
+    out: &mut crate::painting::host::FfiHitCaretPosition,
 ) {
-    *out = with_point_query(host, read, &query, point, None, |_, source, point_query| {
+    let caret_at = with_point_query(host, read, &query, point, None, |_, source, point_query| {
         crate::painting::hit_test::caret::caret_position_from_point(source, point_query, constraint_scope)
     })
     .unwrap_or_else(FfiCaretAt::none);
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let element_of_style_node =
+        |style_node: u32| Option::from(*element_style_nodes.as_slice().get(style_node as usize)?);
+    *out = hit_caret_position(&main_thread, document, caret_at, element_of_style_node)
+        .unwrap_or_else(crate::painting::host::FfiHitCaretPosition::none);
+}
+
+/// The identity of `node`, as DOM::NodeIdentity::of() gives it: the document, or the StyleNodeID of a shadow root, an
+/// element or a text node.
+fn node_identity_of(
+    main_thread: &crate::stage::MainThread<'_>,
+    node: crate::dom::node_ref::NodeRef,
+) -> crate::painting::host::FfiNodeIdentity {
+    use crate::dom::node_class::NodeClassId;
+    if node.node_type() == crate::dom::node_core::NodeType::DOCUMENT_NODE {
+        return crate::painting::host::FfiNodeIdentity {
+            style_node: 0,
+            is_document: true,
+        };
+    }
+    let has_style_node = node.is_shadow_root() || node.is_element() || node.class_id().is_a(NodeClassId::Text);
+    let style_node = has_style_node
+        .then(|| node.read(main_thread).core().style_node_id())
+        .flatten();
+    crate::painting::host::FfiNodeIdentity {
+        style_node: style_node.map_or(0, |style_node| style_node.raw()),
+        is_document: false,
+    }
+}
+
+/// The caret position `caret_at` resolves to in `document`, as Painting::CaretPosition names it, or none where its node
+/// is gone, or it resolved before or after a node that has no parent. `element_of_style_node` finds the node of an
+/// element StyleNodeID.
+fn hit_caret_position(
+    main_thread: &crate::stage::MainThread<'_>,
+    document: crate::dom::node_ref::NodeRef,
+    caret_at: FfiCaretAt,
+    element_of_style_node: impl Fn(u32) -> Option<crate::dom::node_ref::NodeRef>,
+) -> Option<crate::painting::host::FfiHitCaretPosition> {
+    use crate::painting::host::{FfiBoundaryIdentity, FfiCaretBoundaryKind, FfiHitCaretPosition};
+    let resolved = caret_at.caret;
+    if !resolved.has_position || (!resolved.node.is_document && resolved.node.style_node == 0) {
+        return None;
+    }
+    let mut position = FfiHitCaretPosition {
+        has_position: true,
+        paintable: caret_at.paintable,
+        has_debug_rect: resolved.has_debug_rect,
+        debug_rect: resolved.debug_rect,
+        ..FfiHitCaretPosition::none()
+    };
+    if resolved.boundary == FfiCaretBoundaryKind::Offset {
+        // NB: The node of a boundary in a node is named by the identity of its row, which a row loses with its node.
+        position.boundary = FfiBoundaryIdentity {
+            node: resolved.node,
+            offset: resolved.offset as u32,
+        };
+        position.affinity_is_upstream = resolved.affinity_is_upstream;
+        return Some(position);
+    }
+    // NB: A caret position before, after or at the index of a node only resolves on the box of an element.
+    let dom_node = if resolved.node.is_document {
+        document
+    } else {
+        element_of_style_node(resolved.node.style_node)?
+    };
+    let parent = dom_node.parent()?;
+    let parent_identity = node_identity_of(main_thread, parent);
+    let index =
+        core::iter::successors(dom_node.previous_sibling(), |sibling| sibling.previous_sibling()).count() as u32;
+    let before = FfiBoundaryIdentity {
+        node: parent_identity,
+        offset: index,
+    };
+    if resolved.boundary == FfiCaretBoundaryKind::IndexOfNodeInParent {
+        position.boundary = before;
+        return Some(position);
+    }
+    let after = FfiBoundaryIdentity {
+        node: parent_identity,
+        offset: index + 1,
+    };
+    let is_before = resolved.boundary == FfiCaretBoundaryKind::BeforeNode;
+    position.boundary = if is_before { before } else { after };
+    position.has_secondary_boundary = true;
+    position.secondary_boundary = if is_before { after } else { before };
+    Some(position)
 }
