@@ -5633,9 +5633,7 @@ static Gfx::Cursor resolve_cursor(Layout::NodeWithStyle const& layout_node, Layo
         if (!cursor_style_value)
             cursor_style_value = CSS::ComputedValues::InheritedUIValues::cursor_style_value(cursor);
         VERIFY(cursor_style_value);
-        GC::Ptr<HTML::DecodedImageData> decoded_image_data;
-        if (auto const* observer = cursor_values_owner ? cursor_values_owner->cursor_image_observer(index) : nullptr)
-            decoded_image_data = observer->decoded_image_data();
+        auto decoded_image_data = cursor_values_owner ? cursor_values_owner->style_image_data(Layout::NodeWithStyle::StyleImageList::Cursor, index) : nullptr;
         if (auto image_cursor = cursor_style_value->make_image_cursor(layout_node, decoded_image_data); image_cursor.has_value())
             return image_cursor.release_value();
     }

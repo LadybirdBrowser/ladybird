@@ -28,45 +28,6 @@ class ImageStyleValue final
     using Base = AbstractImageStyleValue;
 
 public:
-    // What shows the image: a client registers with the CSS image resource of the image's document that names the
-    // image, see Bindings/Rust/src/css/image_resources.rs, and with the image's decoded data once it loads, until it
-    // goes.
-    // What shows the image: a client registers with the CSS image resource of the image's document that names the
-    // image, see Bindings/Rust/src/css/image_resources.rs, which tells it once the image loads and whenever it
-    // changes after that.
-    class Client {
-        friend class ImageStyleValue;
-
-    public:
-        Client(DOM::Document&, ImageStyleValue const&);
-        virtual ~Client();
-        virtual void image_style_value_did_update(ImageStyleValue&) = 0;
-
-        GC::Ptr<HTML::DecodedImageData> decoded_image_data() const { return m_image_data.ptr(); }
-
-        ImageStyleValue const& image() const { return *m_image_style_value; }
-
-        // Called by the resource of the client once its image loads and whenever it changes after that.
-        void resource_did_update(HTML::DecodedImageData*);
-
-    protected:
-        void image_style_value_finalize();
-        GC::Ptr<DOM::Document> document() const { return m_document.ptr(); }
-        bool is_registered_with_resource() const { return m_resource_index != no_resource; }
-        // The URL of the image of the resource the client registered with.
-        String resource_url() const;
-
-    private:
-        static constexpr u32 no_resource = NumericLimits<u32>::max();
-
-        NonnullRefPtr<ImageStyleValue const> m_image_style_value;
-        GC::Weak<DOM::Document> m_document;
-        // NB: The request of the resource keeps the image data alive while the client is registered.
-        GC::Weak<HTML::DecodedImageData> m_image_data;
-        u32 m_resource_index { no_resource };
-        u32 m_client_index { 0 };
-    };
-
     static ValueComparingNonnullRefPtr<ImageStyleValue const> create(URL const&);
     static ValueComparingNonnullRefPtr<ImageStyleValue const> create(URL const&, Optional<::URL::URL> style_resource_base_url);
     static ValueComparingNonnullRefPtr<ImageStyleValue const> create(::URL::URL const&);
@@ -77,14 +38,16 @@ public:
 
     virtual bool is_paintable(GC::Ptr<HTML::DecodedImageData> decoded_image_data) const override { return !!decoded_image_data; }
 
+    // The CSS image resource of the document that the value names, see Bindings/Rust/src/css/image_resources.rs, which
+    // a client set of the document registers with: the one there is, or a new one whose image is fetched now. 0 where
+    // the value names no resource.
+    u64 resource_for_client(DOM::Document&) const;
+
 private:
-    friend class Client;
     friend class StyleSheetState;
     ImageStyleValue(URL const&, Optional<::URL::URL> style_resource_base_url = {});
     explicit ImageStyleValue(StyleValueFFI::StyleValueData const*);
 
-    void register_client(Client&) const;
-    void unregister_client(Client&) const;
     void update_style_sheet_resource_context(StyleSheetState const&);
     GC::Ptr<HTML::SharedResourceRequest> fetch_image(DOM::Document&) const;
     Optional<::URL::URL> resolved_url(DOM::Document const&) const;

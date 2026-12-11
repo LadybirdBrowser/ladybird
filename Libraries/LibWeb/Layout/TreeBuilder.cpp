@@ -29,16 +29,24 @@
 
 namespace Web::Layout {
 
+extern "C" {
+u64 web_rust_css_image_resources_create_client_set(GC::ForeignCell&, void* owner, void (*handler)(void*, u32, HTML::DecodedImageData*, u8 const*, size_t, u8), u64 previous, u64 const* ids, size_t count, size_t paint_timing_count, HTML::DecodedImageData** image_data);
+void web_rust_css_image_resources_drop_client_set(GC::ForeignCell&, u64);
+}
+
 class GeneratedContentImageProvider final
     : public ImageProvider {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    virtual ~GeneratedContentImageProvider() override = default;
+    virtual ~GeneratedContentImageProvider() override
+    {
+        drop_client_set();
+    }
 
     virtual void layout_node_was_detached() const override
     {
-        m_image_client = nullptr;
+        drop_client_set();
         m_layout_node = nullptr;
     }
 
@@ -55,9 +63,7 @@ public:
 
     virtual GC::Ptr<HTML::DecodedImageData> decoded_image_data() const override
     {
-        if (!m_image_client)
-            return nullptr;
-        return m_image_client->decoded_image_data();
+        return m_image_data.ptr();
     }
 
     virtual CSS::SizeWithAspectRatio natural_size() const override
@@ -69,42 +75,42 @@ public:
     }
 
 private:
-    // NB: The provider hears of changes to its image through the image's style value instead.
+    // NB: The provider hears of changes to its image through the client set of its image instead.
     virtual DOM::Element const* element_showing_image() const override { return nullptr; }
-
-    class ImageClient final : public CSS::ImageStyleValue::Client {
-    public:
-        AK_ALLOC_WITH_KMALLOC;
-
-        ImageClient(GeneratedContentImageProvider const& owner, DOM::Document& document, CSS::ImageStyleValue const& image)
-            : CSS::ImageStyleValue::Client(document, image)
-            , m_owner(owner)
-        {
-        }
-
-        virtual ~ImageClient() override
-        {
-            image_style_value_finalize();
-        }
-
-        virtual void image_style_value_did_update(CSS::ImageStyleValue&) override
-        {
-            if (!m_owner.m_layout_node)
-                return;
-            m_owner.publish_natural_size();
-            Painting::push_replaced_image_paint_facts(*m_owner.m_layout_node);
-            RustFFI::render_state_set_needs_layout_update(m_owner.m_layout_node->document_host(), Node::slot_id(m_owner.m_layout_node.ptr()));
-        }
-
-    private:
-        GeneratedContentImageProvider const& m_owner;
-    };
 
     GeneratedContentImageProvider(DOM::Document& document, NonnullRefPtr<CSS::AbstractImageStyleValue> image)
         : m_image(move(image))
     {
-        if (auto const* image = m_image->selected_image_style_value())
-            m_image_client = make<ImageClient>(*this, document, *image);
+        // The provider's image is the one entry of a client set of the document's CSS image resources.
+        auto const* image_style_value = m_image->selected_image_style_value();
+        if (!image_style_value)
+            return;
+        auto id = image_style_value->resource_for_client(document);
+        auto& resources = document.css_image_resources();
+        HTML::DecodedImageData* image_data = nullptr;
+        m_css_image_resources = resources;
+        m_client_set = web_rust_css_image_resources_create_client_set(resources, this, image_did_update, 0, &id, 1, 0, &image_data);
+        m_image_data = image_data;
+    }
+
+    static void image_did_update(void* owner, u32, HTML::DecodedImageData* image_data, u8 const*, size_t, u8)
+    {
+        auto const& provider = *static_cast<GeneratedContentImageProvider const*>(owner);
+        provider.m_image_data = image_data;
+        if (!provider.m_layout_node)
+            return;
+        provider.publish_natural_size();
+        Painting::push_replaced_image_paint_facts(*provider.m_layout_node);
+        RustFFI::render_state_set_needs_layout_update(provider.m_layout_node->document_host(), Node::slot_id(provider.m_layout_node.ptr()));
+    }
+
+    void drop_client_set() const
+    {
+        m_image_data = nullptr;
+        // The document holds the resources. The provider only loses them when the document is collected, which
+        // collects the client sets that are left along with the resources.
+        if (auto resources = m_css_image_resources.ptr())
+            web_rust_css_image_resources_drop_client_set(*resources, exchange(m_client_set, 0));
     }
 
     // The box's replaced content facts are derived from the natural size of the image it shows, which the provider
@@ -125,7 +131,10 @@ private:
 
     mutable WeakPtr<Layout::Node> m_layout_node;
     NonnullRefPtr<CSS::AbstractImageStyleValue> m_image;
-    mutable OwnPtr<ImageClient> m_image_client;
+    // NB: The request of the resource keeps the image data alive while the client set is registered.
+    mutable GC::Weak<HTML::DecodedImageData> m_image_data;
+    GC::Weak<GC::ForeignCell> m_css_image_resources;
+    mutable u64 m_client_set { 0 };
 };
 
 // Gives an image box the provider of the image it shows, which the box owns.

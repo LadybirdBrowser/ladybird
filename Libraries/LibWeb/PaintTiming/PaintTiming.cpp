@@ -100,13 +100,13 @@ static bool background_size_is_empty(Layout::NodeWithStyle const& node, size_t l
 }
 
 // https://w3c.github.io/paint-timing/#contentful-image
-static bool is_contentful_image(Layout::NodeWithStyle::ImageObserver const* observer)
+static bool is_contentful_image(GC::Ptr<HTML::DecodedImageData> decoded_image_data)
 {
     // A CSS image img is a contentful image when all of the following apply:
     // - img is url valued.
     // - img is available.
-    // NB: Only url-valued images have an observer, which holds the decoded image data once it is available.
-    return observer && observer->decoded_image_data();
+    // NB: Only url-valued images have decoded image data, once they are available.
+    return !!decoded_image_data;
 }
 
 static bool svg_has_rendered_descendants(Layout::Node const& svg_box)
@@ -200,14 +200,14 @@ static bool is_contentful(Layout::Node const& node)
     //   and height values.
     auto background_layer_count = node_with_style->background_images().size();
     for (size_t layer_index = 0; layer_index < background_layer_count; ++layer_index) {
-        if (is_contentful_image(node_with_style->background_image_observer(layer_index)) && !background_size_is_empty(*node_with_style, layer_index))
+        if (is_contentful_image(node_with_style->style_image_data(Layout::NodeWithStyle::StyleImageList::Background, layer_index)) && !background_size_is_empty(*node_with_style, layer_index))
             return true;
     }
 
     // - target has a border-image-source which is a contentful image, and its used border-image-width has non-zero
     //   value.
     // FIXME: Check the used border-image-width.
-    if (is_contentful_image(node_with_style->border_image_source_observer()))
+    if (is_contentful_image(node_with_style->style_image_data(Layout::NodeWithStyle::StyleImageList::BorderImageSource)))
         return true;
 
     // - target is an originating element for a paintable pseudo-element that represents a contentful image or
