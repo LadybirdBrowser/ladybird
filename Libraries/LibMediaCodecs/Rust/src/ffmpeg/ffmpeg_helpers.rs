@@ -11,6 +11,21 @@ use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 
 pub fn send_coded_frame(session: &mut FFmpegDecoderSession, coded_frame: &CodedFrame, key: u64) -> DecoderErrorOr<()> {
+    send_coded_frame_through(coded_frame, key, |packet| {
+        let result = session.send_packet(packet);
+        if result.status() == FFmpegStatus::Failed {
+            return Err(result.to_decoder_error());
+        }
+        Ok(result.status())
+    })
+}
+
+// send_packet returns an error only when the shim fails, and FFmpeg's status otherwise.
+pub fn send_coded_frame_through(
+    coded_frame: &CodedFrame,
+    key: u64,
+    send_packet: impl FnOnce(&FFmpegPacket<'_>) -> DecoderErrorOr<FFmpegStatus>,
+) -> DecoderErrorOr<()> {
     let coded_data = coded_frame.data();
     assert!(coded_data.len() < i32::MAX as usize);
 
@@ -28,8 +43,7 @@ pub fn send_coded_frame(session: &mut FFmpegDecoderSession, coded_frame: &CodedF
         new_extradata: ak::Span::new(new_extradata),
     };
 
-    let result = session.send_packet(&packet);
-    match result.status() {
+    match send_packet(&packet)? {
         FFmpegStatus::Success => Ok(()),
         FFmpegStatus::TryAgain => Err(DecoderError::with_description(
             DecoderErrorCategory::TryAgain,
@@ -47,7 +61,6 @@ pub fn send_coded_frame(session: &mut FFmpegDecoderSession, coded_frame: &CodedF
             DecoderErrorCategory::Memory,
             "FFmpeg codec ran out of internal memory",
         )),
-        FFmpegStatus::Failed => Err(result.to_decoder_error()),
         _ => Err(DecoderError::with_description(
             DecoderErrorCategory::Corrupted,
             "FFmpeg codec reports that the data is corrupted",
@@ -57,13 +70,15 @@ pub fn send_coded_frame(session: &mut FFmpegDecoderSession, coded_frame: &CodedF
 
 // Names a decoder that decodes through FFmpeg, as the kind of decoding it does along with its codec and FFmpeg's library.
 pub fn ffmpeg_decoder_name(library: FFmpegLibrary, kind: &str, codec_id: CodecID) -> String {
-    if library.is_bundled() {
+    ffmpeg_decoder_name_of_library(library.is_bundled(), library.version(), kind, codec_id)
+}
+
+// As ffmpeg_decoder_name(), for a library known by whether it is bundled and its version.
+pub fn ffmpeg_decoder_name_of_library(is_bundled: bool, version: u32, kind: &str, codec_id: CodecID) -> String {
+    if is_bundled {
         return format!("{kind} (FFmpeg {codec_id}, bundled)");
     }
-    format!(
-        "{kind} (FFmpeg {codec_id}, system libavcodec {})",
-        library.version() >> 16
-    )
+    format!("{kind} (FFmpeg {codec_id}, system libavcodec {})", version >> 16)
 }
 
 pub fn hexadecimal_with_sign(value: i32) -> String {

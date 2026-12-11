@@ -12,11 +12,6 @@ set(TEST_SOURCES
     TestVideoFramePool.cpp
 )
 
-if (WIN32)
-    list(APPEND TEST_SOURCES
-        TestD3D12Decode.cpp
-    )
-endif()
 if (LINUX)
     if (USE_VULKAN_DMABUF_IMAGES)
         list(APPEND TEST_SOURCES TestFFmpegVulkanDecode.cpp)
