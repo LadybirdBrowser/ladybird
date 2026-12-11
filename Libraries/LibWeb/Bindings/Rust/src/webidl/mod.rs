@@ -12,3 +12,4 @@ pub(crate) mod dom_exception;
 pub(crate) mod observable_array;
 pub(crate) mod promise;
 pub(crate) mod quota_exceeded_error;
+pub(crate) mod world_bytes;
