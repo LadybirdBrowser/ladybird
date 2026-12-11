@@ -401,7 +401,7 @@ pub(crate) fn strip_line_comments(text: &str) -> String {
         } else if character == '/' && characters.peek() == Some(&'/') {
             result.push(' ');
             while let Some(&next) = characters.peek() {
-                if next == '\n' {
+                if next == '\n' || next == '\r' {
                     break;
                 }
                 result.push(' ');
@@ -990,6 +990,9 @@ mod tests {
         .unwrap();
         assert_eq!(manifest.name, "Test // not a comment");
         assert_eq!(manifest.description, Some("\"// still a string\\".to_string()));
+        let manifest =
+            parse("{ // A comment that a CR ends.\r\"manifest_version\": 2, \"name\": \"CR\", \"version\": \"1\" }");
+        assert_eq!(manifest.unwrap().name, "CR");
     }
 
     #[test]

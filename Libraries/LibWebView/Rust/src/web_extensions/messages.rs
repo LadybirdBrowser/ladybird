@@ -156,7 +156,7 @@ fn replace_substitutions(text: &str, substitutions: &[String]) -> Option<String>
 }
 
 // Languages that are written from right to left, for the bidi messages.
-const RIGHT_TO_LEFT_LANGUAGES: &[&str] = &["ar", "fa", "he", "ps", "ur", "yi"];
+const RIGHT_TO_LEFT_LANGUAGES: &[&str] = &["ar", "ckb", "fa", "he", "ps", "ur", "yi"];
 
 /// The messages of an extension in the locales it is shown in, best first.
 #[derive(Debug, Default)]
@@ -379,6 +379,8 @@ mod tests {
         assert_eq!(messages.get_message("@@ui_locale", &[]).as_deref(), Some("de_AT"));
         assert_eq!(messages.get_message("@@bidi_dir", &[]).as_deref(), Some("ltr"));
         assert_eq!(messages.get_message("@@extension_id", &[]).as_deref(), Some("uuid"));
+        let sorani = LocalizedMessages::new(Vec::new(), "ckb-IQ", "uuid");
+        assert_eq!(sorani.get_message("@@bidi_dir", &[]).as_deref(), Some("rtl"));
     }
 
     #[test]
