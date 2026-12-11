@@ -13,6 +13,7 @@
 //! its options in place, through a slot that is assigned its option, optgroup and hr children manually, and gives
 //! each option a shadow tree of its own that shows its label.
 
+use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
@@ -627,8 +628,10 @@ fn send_select_update_notifications(main_thread: &mut MainThread<'_>, select: No
     crate::html::selected_content::update_a_selects_selectedcontent(main_thread, select);
 
     // 4. Fire an event named input at element, with the bubbles and composed attributes initialized to true.
+    fire_an_event(main_thread, select, INPUT, EVENT_INIT_BUBBLES | EVENT_INIT_COMPOSED);
+
     // 5. Fire an event named change at element, with the bubbles attribute initialized to true.
-    hooks::select_step(main_thread, select, SelectStep::FireInputAndChangeEvents, None, false);
+    fire_an_event(main_thread, select, CHANGE, EVENT_INIT_BUBBLES);
 }
 
 /// Sets whether the drop-down box of `select` is open to `open`.

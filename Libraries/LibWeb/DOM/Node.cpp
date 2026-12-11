@@ -3900,14 +3900,6 @@ public:
             auto submit_event = HTML::create_submit_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(form)), HTML::EventNames::submit, { .bubbles = true, .cancelable = true }, other ? &as<HTML::HTMLElement>(*other) : nullptr);
             return form.dispatch_event(*submit_event);
         }
-        case RustFFI::FormStep::FireResetEvent: {
-            auto reset_event = Event::create(HTML::EventNames::reset, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*target)));
-            reset_event->set_bubbles(true);
-            reset_event->set_cancelable(true);
-            return target->dispatch_event(reset_event);
-        }
-        case RustFFI::FormStep::FireInvalidEvent:
-            return target->dispatch_event(Event::create(HTML::EventNames::invalid, { .cancelable = true }, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*target))));
         case RustFFI::FormStep::ShowValidationMessage:
             return as<HTML::HTMLElement>(*target).show_validation_message();
         case RustFFI::FormStep::SetUserValidity:
@@ -4708,19 +4700,6 @@ public:
         }
         auto& element = as<HTML::HTMLSelectElement>(*select);
         switch (step) {
-        case RustFFI::SelectStep::FireInputAndChangeEvents: {
-            // 4. Fire an event named input at element, with the bubbles and composed attributes initialized to true.
-            auto input_event = Event::create(HTML::relevant_settings_object(element), HTML::EventNames::input);
-            input_event->set_bubbles(true);
-            input_event->set_composed(true);
-            element.dispatch_event(input_event);
-
-            // 5. Fire an event named change at element, with the bubbles attribute initialized to true.
-            auto change_event = Event::create(HTML::relevant_settings_object(element), HTML::EventNames::change);
-            change_event->set_bubbles(true);
-            element.dispatch_event(change_event);
-            return false;
-        }
         case RustFFI::SelectStep::QueueListBoxUpdate:
             element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self) {
                 RustFFI::rust_html_select_update_list_box(&self);

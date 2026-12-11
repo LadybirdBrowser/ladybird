@@ -11,6 +11,7 @@
 //! validation message, in its rarer extras. Input and textarea elements work out what they are suffering from in C++,
 //! which the steps here reach through hooks::constraint_flags().
 
+use crate::dom::dispatch::{EVENT_INIT_CANCELABLE, INVALID, fire_an_event};
 use core::cell::Cell;
 
 use libwebcommon_rust::infra::strings::normalize_newlines;
@@ -341,7 +342,7 @@ pub(crate) fn check_validity_steps(main_thread: &mut MainThread<'_>, element: No
     // 1. If element is a candidate for constraint validation and does not satisfy its constraints
     if is_invalid_candidate(main_thread, element) {
         // 1. Fire an event named invalid at element, with the cancelable attribute initialized to true
-        hooks::form_step(main_thread, element, FormStep::FireInvalidEvent, None, false);
+        fire_an_event(main_thread, element, INVALID, EVENT_INIT_CANCELABLE);
         // 2. Return false.
         return false;
     }
@@ -354,7 +355,7 @@ pub(crate) fn report_validity_steps(main_thread: &mut MainThread<'_>, element: N
     if is_invalid_candidate(main_thread, element) {
         // 1. Let report be the result of firing an event named invalid at element, with the cancelable attribute
         //    initialized to true.
-        let report = hooks::form_step(main_thread, element, FormStep::FireInvalidEvent, None, false);
+        let report = fire_an_event(main_thread, element, INVALID, EVENT_INIT_CANCELABLE);
 
         // 2. If report is true, then report the problems with the constraints of this element to the user. When
         //    reporting the problem with the constraints to the user, the user agent may run the focusing steps for

@@ -202,7 +202,18 @@ pub struct EventHooks {
     /// Libraries/LibWeb/Bindings/Rust/src/ui_events/input_event.rs, as for the above.
     pub create_beforeinput_event:
         unsafe extern "C" fn(target: RawNodeRef, event: &mut PlatformInputEvent) -> RawEventRef,
+    /// Creates a trusted Event in the relevant realm of `target`, whose type is the interned string whose raw word is
+    /// `event_type`, and whose bubbles, cancelable and composed attributes are as the EVENT_INIT_* bits `init` say.
+    /// Its timeStamp is the current high resolution time of the relevant global object of `target`.
+    pub create_event: unsafe extern "C" fn(target: RawNodeRef, event_type: usize, init: u8) -> RawEventRef,
 }
+
+/// The bubbles attribute of an event that [`fire_an_event`] fires is initialized to true.
+pub const EVENT_INIT_BUBBLES: u8 = 1 << 0;
+/// The cancelable attribute of an event that [`fire_an_event`] fires is initialized to true.
+pub const EVENT_INIT_CANCELABLE: u8 = 1 << 1;
+/// The composed attribute of an event that [`fire_an_event`] fires is initialized to true.
+pub const EVENT_INIT_COMPOSED: u8 = 1 << 2;
 
 /// The type of a trusted event of user input that the Rust bindings create, which C++ turns into its interned string.
 #[repr(u8)]
@@ -280,6 +291,41 @@ pub(crate) fn create_beforeinput_event(
     // SAFETY: The target and the nodes of the target range are live, the caller keeps the data alive, and the bindings
     //         return a live event.
     unsafe { (hooks(main_thread).create_beforeinput_event)(target, event) }
+}
+
+/// Fires an event named `event_type`, the raw word of an interned string that the caller keeps alive, at `target`,
+/// using Event, with its bubbles, cancelable and composed attributes initialized as the EVENT_INIT_* bits `init` say,
+/// and answers false if its canceled flag is set, and true otherwise.
+/// https://dom.spec.whatwg.org/#concept-event-fire
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, event_type: usize, init: u8) -> bool {
+    // FIXME: 1. Let recordingTimingAsTask be the result of calling start recording task time if needed given target's
+    //           relevant settings object.
+
+    // 2. If eventConstructor is not given, then let eventConstructor be Event.
+    // 3. Let event be the result of creating an event given eventConstructor, in the relevant realm of target.
+    // 4. Initialize event's type attribute to e.
+    // 5. Initialize any other IDL attributes of event as described in the invocation of this algorithm.
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    // SAFETY: The target is live, the caller keeps the type alive, and C++ returns a live event.
+    let event = unsafe { (hooks(main_thread).create_event)(target, event_type, init) };
+
+    // 6. Let result be the result of dispatching event at target, with legacy target override flag set if set.
+    let target = EventTargetRef::from(target);
+    let mut legacy_output_did_listeners_throw = false;
+    dispatch_event(
+        main_thread,
+        event,
+        target,
+        target,
+        || EventKind::Other,
+        &mut legacy_output_did_listeners_throw,
+    )
+    .not_canceled
+
+    // FIXME: 7. If recordingTimingAsTask is true: ...
+    // 8. Return result.
 }
 
 /// Fires the trusted event `event` of user input, which is no MouseEvent, at `target`, and answers whether its canceled
@@ -1527,7 +1573,17 @@ fn inner_invoke(
 /// The raw word of the interned string "click", which is short.
 const CLICK: usize = ak::utf16_short_string_raw("click").expect("click is a short string");
 /// The raw word of the interned string "load", which is short.
-const LOAD: usize = ak::utf16_short_string_raw("load").expect("load is a short string");
+pub(crate) const LOAD: usize = ak::utf16_short_string_raw("load").expect("load is a short string");
+/// The raw word of the interned string "error", which is short.
+pub(crate) const ERROR: usize = ak::utf16_short_string_raw("error").expect("error is a short string");
+/// The raw word of the interned string "change", which is short.
+pub(crate) const CHANGE: usize = ak::utf16_short_string_raw("change").expect("change is a short string");
+/// The raw word of the interned string "input", which is short.
+pub(crate) const INPUT: usize = ak::utf16_short_string_raw("input").expect("input is a short string");
+/// The raw word of the interned string "reset", which is short.
+pub(crate) const RESET: usize = ak::utf16_short_string_raw("reset").expect("reset is a short string");
+/// The raw word of the interned string "invalid", which is short.
+pub(crate) const INVALID: usize = ak::utf16_short_string_raw("invalid").expect("invalid is a short string");
 /// The raw word of the interned string "scroll", which is short.
 const SCROLL: usize = ak::utf16_short_string_raw("scroll").expect("scroll is a short string");
 

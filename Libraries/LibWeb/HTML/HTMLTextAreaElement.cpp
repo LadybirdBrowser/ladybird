@@ -151,16 +151,6 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
             update_placeholder_visibility();
         }
         return;
-    case DOM::RustFFI::TextAreaStep::FireChangeEvent: {
-        // The change event fires when the value is committed, if that makes sense for the control,
-        // or else when the control loses focus
-        auto change_event = DOM::Event::create(
-            HTML::EventNames::change,
-            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-        change_event->set_bubbles(true);
-        dispatch_event(change_event);
-        return;
-    }
     case DOM::RustFFI::TextAreaStep::FireClearInputEvent: {
         UIEvents::InputEventOptions input_event_init;
         auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));

@@ -16,6 +16,7 @@
 //! later, in a microtask, a task or once a fetch finishes, it names the point to continue at with an
 //! ImageContinuation, and the Rust bindings keep what it continues with until they call continue_image().
 
+use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::rc::Rc;
@@ -457,12 +458,13 @@ impl Image<'_> {
         hooks::image_request_step(
             main_thread,
             self.img,
-            ImageRequestStep::FireLoadEvent,
+            ImageRequestStep::ProcessAnImageThatFinishedLoading,
             request.image_data(),
             request.current_url().raw_identity(),
             0.0,
             None,
         );
+        fire_an_event(main_thread, self.img, LOAD, 0);
     }
 
     /// The key of the image of `url` fetched with the crossorigin attribute state `mode` in the list of available images
@@ -524,7 +526,7 @@ impl Image<'_> {
     }
 
     fn fire_error_event(self, main_thread: &mut MainThread<'_>) {
-        self.step(main_thread, ImageRequestStep::FireErrorEvent);
+        fire_an_event(main_thread, self.img, ERROR, 0);
     }
 
     fn queue(self, main_thread: &mut MainThread<'_>, continuation: ImageContinuation, state: &ImageContinuationState) {

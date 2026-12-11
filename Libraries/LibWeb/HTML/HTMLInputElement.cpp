@@ -612,12 +612,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
     case DOM::RustFFI::InputStep::UpdateShadowTree:
         update_shadow_tree();
         return false;
-    case DOM::RustFFI::InputStep::FireChangeEvent: {
-        auto change_event = create_event_for_element(*this, HTML::EventNames::change);
-        change_event->set_bubbles(true);
-        dispatch_event(*change_event);
-        return false;
-    }
     case DOM::RustFFI::InputStep::RelevantValueParsesAsACSSColor:
         return parse_a_css_color_value(relevant_value());
     case DOM::RustFFI::InputStep::CheckednessChanged:
@@ -706,9 +700,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         return false;
     case DOM::RustFFI::InputStep::EnsureTextNode:
         ensure_text_node();
-        return false;
-    case DOM::RustFFI::InputStep::FireInputEvent:
-        dispatch_event(create_event_for_element(*this, HTML::EventNames::input, { .bubbles = true, .composed = true }));
         return false;
     case DOM::RustFFI::InputStep::ShowThePickerIfApplicable:
         show_the_picker_if_applicable();

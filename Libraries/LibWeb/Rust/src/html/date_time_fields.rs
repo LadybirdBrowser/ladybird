@@ -14,6 +14,7 @@
 //! it to rust_html_input_date_time_fields_mousedown(). The fields are the span elements among the children of the
 //! container, in order, each holding one text node, and the text nodes between them are the separators.
 
+use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
@@ -753,7 +754,7 @@ fn commit_value(main_thread: &mut MainThread<'_>, input: NodeRef, new_value: ak:
     hooks::invalidate_style_after_validity_change(main_thread, input);
 
     // and fire an event named change at the input element, with the bubbles attribute initialized to true.
-    hooks::input_step(main_thread, input, InputStep::FireChangeEvent, false);
+    fire_an_event(main_thread, input, CHANGE, EVENT_INIT_BUBBLES);
 }
 
 /// A key that edits the fields of a focused date and time input, as html/key_input.rs maps the key code of a keydown
