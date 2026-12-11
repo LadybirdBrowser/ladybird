@@ -523,6 +523,8 @@ pub struct FfiWebRequest {
     /// The headers of the response, for onHeadersReceived, as `response_header_count` names and values each.
     pub response_headers: *const FfiHeader,
     pub response_header_count: usize,
+    /// The ID of the tab that the request is for, or -1.
+    pub tab_id: i64,
 }
 
 /// A header of a request or a response.
@@ -626,6 +628,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             request_headers: &request_headers,
             status_code: (request.status_code != 0).then_some(request.status_code),
             response_headers: &response_headers,
+            tab_id: request.tab_id,
         };
         for recipient in web_requests.recipients(&event, &request) {
             let (namespace_id, local_id) = recipient.document;

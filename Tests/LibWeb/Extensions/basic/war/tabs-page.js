@@ -44,6 +44,10 @@ addEventListener("message", async event => {
     browser.tabs.onCreated.addListener(tab => record("onCreated", tab.id, { tab }));
     browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => record("onUpdated", tabId, { changeInfo, tab }));
     browser.tabs.onRemoved.addListener((tabId, removeInfo) => record("onRemoved", tabId, { removeInfo }));
+    browser.webRequest.onBeforeRequest.addListener(details => record("onBeforeRequest", details.tabId, details), {
+        urls: ["*://a.webrequest.localhost/*"],
+    });
+
     const current = await browser.tabs.getCurrent();
     report(`getCurrent: tab ${typeof current.id}, url ${"url" in current ? "seen" : "hidden"}`);
 
@@ -54,6 +58,14 @@ addEventListener("message", async event => {
     report(`loaded: ${loaded.tab.title.replace(id, "ID")}`);
     await waitFor((name, tabId) => name === "onCreated" && tabId === tab.id);
     report("onCreated: seen");
+    const request = await waitFor((name, tabId, details) => name === "onBeforeRequest" && details.url === first);
+    report(`request: ${request.type}, tab ${request.tabId === tab.id ? "of the tab" : request.tabId}`);
+    const fetched = `${second}?fetched`;
+    await fetch(fetched, { mode: "no-cors" });
+    const fetchRequest = await waitFor((name, tabId, details) => name === "onBeforeRequest" && details.url === fetched);
+    report(
+        `fetch: ${fetchRequest.type}, tab ${fetchRequest.tabId === current.id ? "of this page" : fetchRequest.tabId}`
+    );
 
     const got = await browser.tabs.get(tab.id);
     report(`get: ${got.url === first}, ${got.title.replace(id, "ID")}, ${got.status}`);

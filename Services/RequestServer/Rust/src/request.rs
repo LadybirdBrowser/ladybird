@@ -2562,6 +2562,7 @@ impl Request {
             .server
             .post_to_control(request_server_control_client::messages::WebRequestWillStart {
                 client_id: self.client.id,
+                page_id: self.performance_origin.map(|(_, page_id)| page_id),
                 web_request_id,
                 url: self.wire_url.clone(),
                 method: ByteString(self.method.clone()),
@@ -2597,6 +2598,7 @@ impl Request {
             .server
             .post_to_control(request_server_control_client::messages::WebRequestWillSendHeaders {
                 client_id: self.client.id,
+                page_id: self.performance_origin.map(|(_, page_id)| page_id),
                 web_request_id,
                 extension_request_id: self.web_request_extension_id,
                 url: self.wire_url.clone(),
@@ -2738,6 +2740,7 @@ impl Request {
             .server
             .post_to_control(request_server_control_client::messages::WebRequestHeadersReceived {
                 client_id: self.client.id,
+                page_id: self.performance_origin.map(|(_, page_id)| page_id),
                 web_request_id,
                 extension_request_id: self.web_request_extension_id,
                 url: self.wire_url.clone(),

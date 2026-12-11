@@ -102,6 +102,8 @@ pub struct RequestInfo<'a> {
     /// The status code and the headers of the response, for onHeadersReceived.
     pub status_code: Option<u32>,
     pub response_headers: &'a [Header],
+    /// The ID of the tab that the request is for, or -1.
+    pub tab_id: i64,
 }
 
 /// The listeners of one document that a request goes to: those that block it, or those that only see it.
@@ -315,8 +317,8 @@ impl WebRequestListeners {
         details.insert("url".to_owned(), json!(request.url));
         details.insert("method".to_owned(), json!(request.method));
         details.insert("type".to_owned(), json!(resource_type));
-        // FIXME: Give the tab and the frame of the request, once extensions know tabs.
-        details.insert("tabId".to_owned(), json!(-1));
+        // FIXME: Give the frame of the request.
+        details.insert("tabId".to_owned(), json!(request.tab_id));
         details.insert("frameId".to_owned(), json!(0));
         details.insert("parentFrameId".to_owned(), json!(-1));
         let time_stamp = std::time::SystemTime::now()
@@ -536,6 +538,7 @@ mod tests {
             request_headers: &[],
             status_code: None,
             response_headers: &[],
+            tab_id: 3,
         }
     }
 
@@ -580,6 +583,7 @@ mod tests {
         let details: Value =
             serde_json::from_str(&listeners.recipients("onBeforeRequest", &script)[0].arguments_json).unwrap();
         assert_eq!(details[1]["requestId"], "7");
+        assert_eq!(details[1]["tabId"], 3);
         assert_eq!(details[1]["initiator"], "https://b.example.com");
         assert_eq!(details[1]["documentUrl"], "https://b.example.com/page");
         assert_eq!(details[1]["originUrl"], "https://b.example.com/page");

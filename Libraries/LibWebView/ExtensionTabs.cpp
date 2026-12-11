@@ -17,8 +17,10 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
+#include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView::ExtensionTabs {
@@ -240,6 +242,36 @@ void view_will_close(ViewImplementation const& view)
             return arguments;
         });
     });
+}
+
+Optional<u64> tab_of_request(int client_id, Optional<u64> page_id)
+{
+    Optional<u64> view_id;
+    bool client_is_of_a_process = false;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.request_server_site_bindings().has_client(client_id))
+            return IterationDecision::Continue;
+        client_is_of_a_process = true;
+        if (auto* page = page_id.has_value() ? client.page(*page_id) : nullptr) {
+            if (auto const* view = page->view_if_exists())
+                view_id = view->owner_view_id().value_or(view->view_id());
+        }
+        return IterationDecision::Break;
+    });
+    if (!client_is_of_a_process) {
+        Application::request_server_manager().for_each_instance([&](RequestServerInstance& instance) {
+            if (!instance.has_navigation_client(client_id))
+                return IterationDecision::Continue;
+            view_id = instance.navigation_client_performance_owner(client_id);
+            return IterationDecision::Break;
+        });
+    }
+    if (!view_id.has_value())
+        return {};
+    auto view = ViewImplementation::find_view_by_id(*view_id);
+    if (!view.has_value() || !is_tab(*view))
+        return {};
+    return view_id;
 }
 
 // tabs.onCreated.addListener() and the others tell the Hub which events the document listens to, with the name of the
