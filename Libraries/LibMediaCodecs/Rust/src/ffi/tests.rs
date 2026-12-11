@@ -7,7 +7,15 @@
 use super::*;
 use crate::decoder_registrations::ffmpeg_video_decoders;
 use crate::tests::{SetsFlagWhenDropped, read_vp9_frames};
+use ak::time::Duration;
+use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::color::coding_independent_code_points::{ColorPrimaries, MatrixCoefficients};
+use libmedia_rust::color::color_metadata::ColorMetadata;
+use libmedia_rust::decoder_capabilities::{CodecQuery, DecoderCapabilities};
+use libmedia_rust::gfx::Size;
+use libmedia_rust::subsampling::Subsampling;
+use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
+use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_frame_metadata::frame_plane_layout;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

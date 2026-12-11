@@ -7,7 +7,6 @@
 #include <LibMediaCodecs/FrameFlags.h>
 #include <LibMediaCodecs/VideoBitstreamMetadata.h>
 #include <LibMediaCodecs/VideoDecoder.h>
-#include <LibMediaCodecs/VideoDecoderRegistry.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
 
 endpoint VideoDecoderServer
