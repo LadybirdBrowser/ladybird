@@ -3,8 +3,9 @@
 <script>
     // The objects of WebAssembly do not cross wrapper worlds. A WebAssembly.Module reaches script of another world as a
     // clone of its own, which it can instantiate, and every other object of WebAssembly as null: the instances,
-    // tables, globals, memories, tags and exceptions, and the Exported Functions. That holds both ways, for the detail of
-    // an event, the value of a promise, the argument of a callback and the value of a script of another world.
+    // tables, globals, memories, tags, exceptions and Suspending objects, and the Exported Functions. That holds both
+    // ways, for the detail of an event, the value of a promise, the argument of a callback and the value of a script
+    // of another world.
     const common = `
         // (module (func (export "f") (result i32) i32.const 42))
         var bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 7, 5, 1, 1, 102, 0, 0, 10, 6, 1, 4, 0, 65, 42, 11]);
@@ -19,6 +20,7 @@
             Memory: new WebAssembly.Memory({ initial: 1 }),
             Tag: tag,
             Exception: new WebAssembly.Exception(tag, []),
+            Suspending: new WebAssembly.Suspending(() => 1),
             "Exported Function": instance.exports.f,
         };
         objects.Table.set(0, instance.exports.f);
