@@ -11,6 +11,7 @@ use core::ffi::c_void;
 
 use ak::Span;
 
+use crate::authentication::parse_challenges;
 use crate::cache::{
     CacheLifetimeStatus, CacheMode, cache_lifetime_status, calculate_age, calculate_freshness_lifetime,
     can_freshen_stored_response, compute_maximum_disk_cache_size, contains_cache_control_directive, create_vary_key,
@@ -50,6 +51,14 @@ impl HeaderListView for [FfiHeader<'_>] {
 
 type OnBytes = unsafe extern "C" fn(ctx: *mut c_void, bytes: Span<'_, u8>);
 type OnHeader = unsafe extern "C" fn(ctx: *mut c_void, name: Span<'_, u8>, value: Span<'_, u8>);
+type OnChallenge = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    scheme: Span<'_, u8>,
+    takes_credentials: bool,
+    has_a_supported_scheme: bool,
+    has_realm: bool,
+    realm: Span<'_, u8>,
+);
 
 /// What extracting something from a header list came to.
 #[repr(u8)]
@@ -176,6 +185,36 @@ pub unsafe extern "C" fn http_get_decode_and_split_header_value(
         for value in &values {
             // SAFETY: The caller passes a callback for `ctx`.
             unsafe { on_value(ctx, Span::new(value.as_bytes())) };
+        }
+    });
+}
+
+/// Calls `on_challenge` with the scheme and the realm, if it has one, of each challenge of the value of a
+/// `WWW-Authenticate` or `Proxy-Authenticate` header.
+///
+/// # Safety
+///
+/// `on_challenge` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_parse_authentication_challenges(
+    value: Span<'_, u8>,
+    ctx: *mut c_void,
+    on_challenge: OnChallenge,
+) {
+    abort_on_panic(|| {
+        for challenge in &parse_challenges(value.as_slice()) {
+            let realm = challenge.realm();
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe {
+                on_challenge(
+                    ctx,
+                    Span::new(&challenge.scheme),
+                    challenge.takes_credentials(),
+                    challenge.has_a_supported_scheme(),
+                    realm.is_some(),
+                    Span::new(realm.unwrap_or_default()),
+                );
+            }
         }
     });
 }
