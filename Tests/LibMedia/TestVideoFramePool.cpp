@@ -431,7 +431,7 @@ TEST_CASE(received_frames_must_be_ones_a_decoder_could_produce)
     EXPECT(receive(negative_duration).is_error());
 
     auto unknown_primaries = make_metadata();
-    unknown_primaries.color_metadata.cicp.set_color_primaries(static_cast<Media::ColorPrimaries>(200));
+    unknown_primaries.color_metadata.cicp.set_color_primaries(Media::ColorPrimaries::Reserved);
     EXPECT(receive(unknown_primaries).is_error());
 
     auto too_wide = make_metadata();

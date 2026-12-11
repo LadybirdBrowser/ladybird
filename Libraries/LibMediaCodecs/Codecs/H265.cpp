@@ -543,9 +543,9 @@ static Optional<CodingIndependentCodePoints> parse_sequence_parameter_set_colour
     CodingIndependentCodePoints cicp;
     cicp.set_video_full_range_flag(reader.read_bit() ? VideoFullRangeFlag::Full : VideoFullRangeFlag::Studio);
     if (reader.read_bit()) { // colour_description_present_flag
-        cicp.set_color_primaries(static_cast<ColorPrimaries>(reader.read_bits<u8>(8)));
-        cicp.set_transfer_characteristics(static_cast<TransferCharacteristics>(reader.read_bits<u8>(8)));
-        cicp.set_matrix_coefficients(static_cast<MatrixCoefficients>(reader.read_bits<u8>(8)));
+        cicp.set_color_primaries(color_primaries_from_code_point(reader.read_bits<u8>(8)));
+        cicp.set_transfer_characteristics(transfer_characteristics_from_code_point(reader.read_bits<u8>(8)));
+        cicp.set_matrix_coefficients(matrix_coefficients_from_code_point(reader.read_bits<u8>(8)));
     }
     if (reader.has_overrun())
         return {};

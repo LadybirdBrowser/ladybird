@@ -139,9 +139,9 @@ Optional<AV1::Parameters> AV1::parse_codec_parameters(GenericLexer& lexer)
             return {};
 
         auto parsed_cicp = CodingIndependentCodePoints {
-            static_cast<ColorPrimaries>(*parsed_color_primaries),
-            static_cast<TransferCharacteristics>(*parsed_transfer_characteristics),
-            static_cast<MatrixCoefficients>(*parsed_matrix_coefficients),
+            color_primaries_from_code_point(*parsed_color_primaries),
+            transfer_characteristics_from_code_point(*parsed_transfer_characteristics),
+            matrix_coefficients_from_code_point(*parsed_matrix_coefficients),
             *video_full_range == 1 ? VideoFullRangeFlag::Full : VideoFullRangeFlag::Studio,
         };
         if (!parsed_cicp.is_valid_or_unspecified())
@@ -281,9 +281,9 @@ static Optional<AV1::SequenceHeader> parse_sequence_header_obu(ReadonlyBytes obu
     auto transfer_characteristics = TransferCharacteristics::Unspecified;
     auto matrix_coefficients = MatrixCoefficients::Unspecified;
     if (reader.read_bit()) { // color_description_present_flag
-        color_primaries = static_cast<ColorPrimaries>(reader.read_bits<u8>(8));
-        transfer_characteristics = static_cast<TransferCharacteristics>(reader.read_bits<u8>(8));
-        matrix_coefficients = static_cast<MatrixCoefficients>(reader.read_bits<u8>(8));
+        color_primaries = color_primaries_from_code_point(reader.read_bits<u8>(8));
+        transfer_characteristics = transfer_characteristics_from_code_point(reader.read_bits<u8>(8));
+        matrix_coefficients = matrix_coefficients_from_code_point(reader.read_bits<u8>(8));
     }
 
     auto is_srgb = color_primaries == ColorPrimaries::BT709

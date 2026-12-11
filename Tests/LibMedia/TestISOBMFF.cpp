@@ -346,6 +346,19 @@ void append_vp9_configuration_and_truncated_high_dynamic_range_boxes(ByteBuffer&
     finish_box(bytes, content_light_level);
 }
 
+void append_vp9_configuration_and_wide_colour_information_boxes(ByteBuffer& bytes)
+{
+    append_vp9_configuration_box(bytes);
+
+    auto colour_information = begin_box(bytes, "colr");
+    append_four_cc(bytes, "nclx");
+    append_u16(bytes, 257);
+    append_u16(bytes, 257);
+    append_u16(bytes, 257);
+    bytes.append(0);
+    finish_box(bytes, colour_information);
+}
+
 void append_video_movie(ByteBuffer& bytes, char const (&format)[5], void (*append_configuration_box)(ByteBuffer&), ColourBoxOrder colour_box_order, Function<void(ByteBuffer&)> const& append_tables = {}, bool fragmented = false)
 {
     auto movie = begin_box(bytes, "moov");
@@ -1577,6 +1590,18 @@ TEST_CASE(colour_information_box_overrides_the_vp_configuration_box_in_either_or
         EXPECT(entry.parsed_codec.has_value());
         EXPECT_EQ(entry.parsed_codec->vp9_parameters()->profile, 2);
     }
+}
+
+TEST_CASE(colour_information_box_code_points_wider_than_a_byte_are_reserved_instead_of_truncated)
+{
+    ByteBuffer bytes;
+    append_video_movie(bytes, "vp09", append_vp9_configuration_and_wide_colour_information_boxes, ColourBoxOrder::None);
+    auto entry = parse_only_sample_entry(bytes);
+
+    EXPECT(entry.cicp.has_value());
+    EXPECT_EQ(entry.cicp->color_primaries(), Media::ColorPrimaries::BT2020);
+    EXPECT_EQ(entry.cicp->transfer_characteristics(), Media::TransferCharacteristics::SMPTE2084);
+    EXPECT_EQ(entry.cicp->matrix_coefficients(), Media::MatrixCoefficients::BT2020NonConstantLuminance);
 }
 
 TEST_CASE(parses_mastering_display_colour_volume_and_content_light_level_boxes)

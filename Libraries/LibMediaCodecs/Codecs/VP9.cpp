@@ -129,9 +129,9 @@ Optional<VP9::Parameters> VP9::parse_codec_parameters(GenericLexer& lexer)
             return {};
 
         auto parsed_cicp = CodingIndependentCodePoints {
-            static_cast<ColorPrimaries>(*parsed_color_primaries),
-            static_cast<TransferCharacteristics>(*parsed_transfer_characteristics),
-            static_cast<MatrixCoefficients>(*parsed_matrix_coefficients),
+            color_primaries_from_code_point(*parsed_color_primaries),
+            transfer_characteristics_from_code_point(*parsed_transfer_characteristics),
+            matrix_coefficients_from_code_point(*parsed_matrix_coefficients),
             *video_full_range == 1 ? VideoFullRangeFlag::Full : VideoFullRangeFlag::Studio,
         };
         if (!parsed_cicp.is_valid_or_unspecified())
@@ -189,9 +189,9 @@ Optional<VP9::Parameters> VP9::parse_configuration_record(ReadonlyBytes record)
         return {};
 
     auto cicp = CodingIndependentCodePoints {
-        static_cast<ColorPrimaries>(color_primaries),
-        static_cast<TransferCharacteristics>(transfer_characteristics),
-        static_cast<MatrixCoefficients>(matrix_coefficients),
+        color_primaries_from_code_point(color_primaries),
+        transfer_characteristics_from_code_point(transfer_characteristics),
+        matrix_coefficients_from_code_point(matrix_coefficients),
         video_full_range,
     };
     if (!cicp.is_valid_or_unspecified())

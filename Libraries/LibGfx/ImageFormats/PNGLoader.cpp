@@ -74,10 +74,10 @@ ErrorOr<void> PNGLoadingContext::read_image_info(ImageDecoders::FFI::PNGImageInf
 
     if (info.has_cicp) {
         cicp = Media::CodingIndependentCodePoints {
-            Media::ColorPrimaries { info.cicp_color_primaries },
-            Media::TransferCharacteristics { info.cicp_transfer_function },
-            Media::MatrixCoefficients { info.cicp_matrix_coefficients },
-            Media::VideoFullRangeFlag { info.cicp_video_full_range_flag },
+            Media::color_primaries_from_code_point(info.cicp_color_primaries),
+            Media::transfer_characteristics_from_code_point(info.cicp_transfer_function),
+            Media::matrix_coefficients_from_code_point(info.cicp_matrix_coefficients),
+            Media::video_full_range_flag_from_code_point(info.cicp_video_full_range_flag),
         };
     } else if (info.icc_profile) {
         icc_profile = TRY(ByteBuffer::copy(info.icc_profile, info.icc_profile_len));

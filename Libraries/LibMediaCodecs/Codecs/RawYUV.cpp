@@ -52,10 +52,10 @@ ErrorOr<RawYUVFormat> RawYUVFormat::from_configuration(ReadonlyBytes configurati
         .bit_depth = bit_depth,
         .subsampling = { subsampled_x != 0, subsampled_y != 0 },
         .cicp = {
-            static_cast<ColorPrimaries>(color_primaries),
-            static_cast<TransferCharacteristics>(transfer_characteristics),
-            static_cast<MatrixCoefficients>(matrix_coefficients),
-            static_cast<VideoFullRangeFlag>(video_full_range_flag),
+            color_primaries_from_code_point(color_primaries),
+            transfer_characteristics_from_code_point(transfer_characteristics),
+            matrix_coefficients_from_code_point(matrix_coefficients),
+            video_full_range_flag_from_code_point(video_full_range_flag),
         },
     };
     TRY(frame_plane_layout(format.size, format.bit_depth, format.subsampling));
