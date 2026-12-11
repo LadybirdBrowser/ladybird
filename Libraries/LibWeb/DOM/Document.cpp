@@ -43,7 +43,6 @@
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/Document.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/Angle.h>
@@ -152,7 +151,6 @@
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLLabelElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
@@ -11782,77 +11780,6 @@ GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document& document)
     return document.style_sheets();
 }
 
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsehtml
-// NB: settings is the relevant settings object of this, the interface object.
-WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(HTML::EnvironmentSettingsObject& settings, Utf16String const& html, SetHTMLOptions const& options)
-{
-    // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
-    auto* window = as_if<HTML::Window>(settings.global_object_impl());
-    VERIFY(window);
-
-    // 1. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
-    //    object's associated Document's origin.
-    // NOTE: Since document does not have a browsing context, scripting is disabled.
-    auto document = DOM::Document::create_for_fragment_parsing(window->page(), *window);
-    document->set_content_type("text/html"_utf16_fly_string);
-    document->set_origin(window->associated_document().origin());
-
-    // 2. Set document's allow declarative shadow roots to true.
-    document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-
-    // 3. Let sanitizerConfig be the result of getting a sanitizer config from options given options and true.
-    auto sanitizer_config = TRY(HTML::get_a_sanitizer_config_from_options(&options, HTML::SanitizerSafety::Safe));
-
-    // 4. Assert: sanitizerConfig is non-null.
-    // NOTE: The sanitizer member of SetHTMLOptions defaults to "default".
-    VERIFY(sanitizer_config.has_value());
-
-    // 5. Parse HTML from a string given document, html, and sanitizerConfig.
-    document->parse_html_from_a_string(html.utf16_view(), &*sanitizer_config);
-
-    // 6. Return document.
-    return document;
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsehtmlunsafe
-// NB: settings is the relevant settings object of this, the interface object.
-WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(HTML::EnvironmentSettingsObject& settings, TrustedTypes::TrustedHTMLOrString const& html, Variant<ParseHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
-{
-    // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    //    with the current global object, html, options, and "Document parseHTMLUnsafe".
-    auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::current_settings_object(),
-        html,
-        options,
-        TrustedTypes::InjectionSink::Document_parseHTMLUnsafe));
-
-    // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
-    auto* window = as_if<HTML::Window>(settings.global_object_impl());
-    VERIFY(window);
-
-    // 2. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
-    //    object's associated Document's origin.
-    // NOTE: Since document does not have a browsing context, scripting is disabled.
-    auto document = DOM::Document::create_for_fragment_parsing(window->page(), *window);
-    document->set_content_type("text/html"_utf16_fly_string);
-
-    // 3. Set document's allow declarative shadow roots to true.
-    document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-
-    // 4. Let sanitizerConfig be the result of getting a sanitizer config from options given compliantOptions and
-    //    false.
-    auto sanitizer_config = TRY(HTML::get_a_sanitizer_config_from_options(HTML::to_sanitizer_options(compliant_options), HTML::SanitizerSafety::Unsafe));
-
-    // 5. Parse HTML from a string given document, compliantHTML, and sanitizerConfig.
-    document->parse_html_from_a_string(compliant_html.utf16_view(), sanitizer_config.has_value() ? &*sanitizer_config : nullptr);
-
-    auto& associated_document = window->associated_document();
-    document->set_origin(associated_document.origin());
-
-    // 6. Return document.
-    return document;
-}
-
 // NB: text is passed as two parallel spans: an entry is a TrustedHTML object if its pointer is not null, and the
 //     string at the same index otherwise.
 static WebIDL::ExceptionOr<Utf16String> document_write_compliant_string(DOM::Document& document, ReadonlySpan<TrustedTypes::TrustedHTML*> trusted_html, ReadonlySpan<Utf16String> strings, TrustedTypes::InjectionSink sink)
@@ -11964,10 +11891,43 @@ extern "C" {
 
 // Called by the Rust bindings of Document, see Bindings/Rust/src/dom/document.rs.
 WEB_API Document* web_dom_document_create_for_constructor(HTML::Window*);
+WEB_API Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject*);
+WEB_API void web_dom_document_set_origin_for_parse_html(Document*, HTML::EnvironmentSettingsObject*);
+WEB_API void web_dom_document_parse_html_from_a_string(Document*, FlatPtr html, void const* configuration);
 
 Document* web_dom_document_create_for_constructor(HTML::Window* window)
 {
     return Document::create_for_constructor(*window).ptr();
+}
+
+// NB: settings is the relevant settings object of the interface object, see Document.parseHTML() and
+//     Document.parseHTMLUnsafe() in Bindings/Rust/src/dom/document.rs.
+Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject* settings)
+{
+    auto* window = as_if<HTML::Window>(settings->global_object_impl());
+    VERIFY(window);
+    auto document = Document::create_for_fragment_parsing(window->page(), *window);
+    document->set_content_type("text/html"_utf16_fly_string);
+    document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
+    return document.ptr();
+}
+
+void web_dom_document_set_origin_for_parse_html(Document* document, HTML::EnvironmentSettingsObject* settings)
+{
+    // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
+    auto* window = as_if<HTML::Window>(settings->global_object_impl());
+    VERIFY(window);
+    document->set_origin(window->associated_document().origin());
+}
+
+// NB: configuration is a reference to a Rust sanitizer configuration that this takes, or null.
+void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html, void const* configuration)
+{
+    Optional<HTML::SanitizerConfiguration> sanitizer_config;
+    if (configuration)
+        sanitizer_config = HTML::SanitizerConfiguration { configuration };
+    auto string = Utf16String::from_raw(html);
+    document->parse_html_from_a_string(string.utf16_view(), sanitizer_config.has_value() ? &*sanitizer_config : nullptr);
 }
 }
 

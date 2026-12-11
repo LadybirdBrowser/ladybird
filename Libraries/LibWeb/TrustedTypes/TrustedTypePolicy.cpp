@@ -7,115 +7,22 @@
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
-#include <LibWeb/TrustedTypes/TrustedHTMLParserOptions.h>
 #include <LibWeb/TrustedTypes/TrustedScript.h>
 #include <LibWeb/TrustedTypes/TrustedScriptURL.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::TrustedTypes {
 
-// NB: CompliantParserOptionsResultAbi in trusted_type_policy.rs matches this.
-enum class CompliantParserOptionsResult : u8 {
-    Input,
-    TrustedHTMLParserOptions,
-    Thrown,
-    TypeError,
-};
-
-// NB: ParserOptionsInputAbi in trusted_type_policy.rs matches this.
-struct ParserOptionsInput {
-    bool run_scripts { false };
-    HTML::SanitizerInputKind sanitizer_kind { HTML::SanitizerInputKind::None };
-    void const* sanitizer { nullptr };
-};
-
 extern "C" {
 // Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
-CompliantParserOptionsResult web_rust_trusted_types_get_trusted_type_compliant_parser_options(HTML::EnvironmentSettingsObject& global_settings_object, ParserOptionsInput const*, bool throw_if_missing, FlatPtr sink, bool options_from_author, TrustedHTMLParserOptions** options, FlatPtr* message);
 u8 web_rust_trusted_types_get_trusted_type_compliant_string(u8 expected_type, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, FlatPtr sink_group, FlatPtr* string);
 u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(FlatPtr attribute_name, FlatPtr attribute_ns, FlatPtr element_local_name, FlatPtr element_namespace, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr* string);
 bool web_rust_trusted_types_process_value_with_a_default_policy(u8 trusted_type_name, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, void** result);
 }
-
-template<typename Options>
-WebIDL::ExceptionOr<CompliantParserOptions<Options>> get_trusted_type_compliant_parser_options(HTML::EnvironmentSettingsObject& global_settings_object, CompliantParserOptions<Options> const& input, ThrowIfCallbackMissing throw_if_missing, InjectionSink sink, OptionsFromAuthor options_from_author)
-{
-    // NB: Steps 1 to 3, so that pages that don't require Trusted Types never call into Rust.
-    if (input.template has<GC::Ref<TrustedHTMLParserOptions>>() || !does_sink_require_trusted_types(global_settings_object, Script.view(), IncludeReportOnlyPolicies::Yes))
-        return input;
-    auto const& dictionary = input.template get<Options>();
-
-    TrustedHTMLParserOptions* options = nullptr;
-    FlatPtr message = 0;
-    auto result = CompliantParserOptionsResult::Input;
-    auto get_compliant_parser_options = [&](ParserOptionsInput const& input_abi) {
-        result = web_rust_trusted_types_get_trusted_type_compliant_parser_options(global_settings_object, &input_abi, throw_if_missing == ThrowIfCallbackMissing::Yes, to_string(sink).into_raw(), options_from_author == OptionsFromAuthor::Yes, &options, &message);
-    };
-    bool run_scripts = false;
-    if constexpr (requires { dictionary.run_scripts; })
-        run_scripts = dictionary.run_scripts;
-    if (dictionary.sanitizer.has_value()) {
-        HTML::lend_sanitizer_input(*dictionary.sanitizer, [&](HTML::SanitizerInputKind kind, void const* sanitizer) {
-            get_compliant_parser_options({ .run_scripts = run_scripts, .sanitizer_kind = kind, .sanitizer = sanitizer });
-        });
-    } else {
-        get_compliant_parser_options({ .run_scripts = run_scripts });
-    }
-
-    switch (result) {
-    case CompliantParserOptionsResult::Input:
-        return input;
-    case CompliantParserOptionsResult::TrustedHTMLParserOptions:
-        return CompliantParserOptions<Options> { GC::Ref { *options } };
-    case CompliantParserOptionsResult::Thrown:
-        return WebIDL::PendingJavaScriptException {};
-    case CompliantParserOptionsResult::TypeError:
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::adopt_raw(message) };
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input
-template<typename Options>
-WebIDL::ExceptionOr<CompliantInput<Options>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject& global_settings_object, TrustedHTMLOrString const& input, CompliantParserOptions<Options> const& options, InjectionSink sink, DocumentType document_type, OptionsFromAuthor options_from_author)
-{
-    // 1. Let compliantOptions be options.
-    auto compliant_options = options;
-
-    // 2. If documentType is "html":
-    if (document_type == DocumentType::HTML) {
-        // 1. Set compliantOptions to the result of calling get trusted type compliant parser options, passing global,
-        //    options, false, sink, and optionsFromAuthor.
-        // NOTE: Sinks that construct options themselves, rather than taking them from the author, pass false for
-        //       optionsFromAuthor. For example, createContextualFragment() sets runScripts to true.
-        compliant_options = TRY(get_trusted_type_compliant_parser_options(global_settings_object, options, ThrowIfCallbackMissing::No, sink, options_from_author));
-
-        // 2. If compliantOptions is an instance of TrustedHTMLParserOptions, return (stringified input,
-        //    compliantOptions).
-        if (compliant_options.template has<GC::Ref<TrustedHTMLParserOptions>>()) {
-            auto stringified_input = input.visit(
-                [](GC::Ref<TrustedHTML> const& trusted_html) { return trusted_html->to_string(); },
-                [](Utf16String const& string) { return string; });
-            return CompliantInput<Options> { move(stringified_input), move(compliant_options) };
-        }
-    }
-
-    // 3. Let compliantHTML be the result of calling get trusted type compliant string, passing TrustedHTML, global,
-    //    input, sink, and "script".
-    // 4. If the algorithm threw an error, rethrow the error.
-    auto compliant_html = TRY(get_trusted_type_compliant_string(TrustedTypeName::TrustedHTML, global_settings_object, input, sink, Script.view()));
-
-    // 5. Return (compliantHTML, compliantOptions).
-    return CompliantInput<Options> { move(compliant_html), move(compliant_options) };
-}
-
-template WebIDL::ExceptionOr<CompliantInput<Bindings::ParseHTMLUnsafeOptions>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject&, TrustedHTMLOrString const&, CompliantParserOptions<Bindings::ParseHTMLUnsafeOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
 
 // The kind is 0 for a string, or the TrustedTypeName plus one.
 struct InputABI {
