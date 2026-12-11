@@ -1,0 +1,4 @@
+premultipliedAlpha false: corner 26,60,90,255
+premultipliedAlpha false: center is near 141,30,45,255: true
+premultipliedAlpha true: corner 255,255,255,255
+premultipliedAlpha true: center is near 255,30,45,255: true

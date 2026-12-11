@@ -96,6 +96,10 @@ public:
 
     void notify_content_will_change();
 
+    // The colors that something other than Skia draws into the surface are not multiplied by their alpha. Snapshots of
+    // the surface and bitmaps read from it then hold what the pixels show, as those of any other surface do.
+    void set_holds_unpremultiplied_pixels();
+
     IntSize size() const;
     PixelRange pixel_range() const;
     IntRect rect() const;
