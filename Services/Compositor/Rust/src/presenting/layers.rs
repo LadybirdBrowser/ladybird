@@ -2117,7 +2117,8 @@ impl ContextPresenting {
             let replay_part_of_scrollbars = |target: &Rc<PaintingSurface>,
                                              record_spans: Option<&[ListSpan]>,
                                              gain_map_headroom,
-                                             scrollbar_part| {
+                                             scrollbar_part,
+                                             tile_origin| {
                 let geometry = &live_stack.geometry_by_space[raster_space_index.0]
                     .as_ref()
                     .expect("frame geometry is available")
@@ -2135,10 +2136,23 @@ impl ContextPresenting {
                     scrollbar_part,
                     ..ReplaySelection::default()
                 };
-                replay_with_scroll_offsets(env, target, frame, selection, geometry.raster_scroll_offsets());
+                replay_with_scroll_offsets(
+                    env,
+                    target,
+                    frame,
+                    selection,
+                    geometry.raster_scroll_offsets(),
+                    tile_origin,
+                );
             };
             let replay = |target: &Rc<PaintingSurface>, record_spans: Option<&[ListSpan]>, gain_map_headroom| {
-                replay_part_of_scrollbars(target, record_spans, gain_map_headroom, None);
+                replay_part_of_scrollbars(
+                    target,
+                    record_spans,
+                    gain_map_headroom,
+                    None,
+                    Some([layer.reach.x, layer.reach.y]),
+                );
             };
             if let LayerContent::OwnSurface(media) = layer.content {
                 let shows_in_frame = !layer.reach.intersected(rect_shown_in_layer_space).is_empty();
@@ -2156,7 +2170,7 @@ impl ContextPresenting {
                             .tiles
                             .paint_own_surface(env, like, compositing.identity, drawn, |target| {
                                 let record_spans = std::slice::from_ref(&media.record_span);
-                                replay_part_of_scrollbars(target, Some(record_spans), None, drawn.scrollbar_part);
+                                replay_part_of_scrollbars(target, Some(record_spans), None, drawn.scrollbar_part, None);
                             });
                     layer_update.work_counts.tiles_rastered += u64::from(painted);
                 }

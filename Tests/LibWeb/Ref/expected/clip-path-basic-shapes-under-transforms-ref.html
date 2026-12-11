@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0; }
+.row { display: flex; gap: 20px; padding: 20px; }
+.box { width: 100px; height: 100px; background: green; }
+.wide { width: 120px; height: 80px; }
+.turned { transform: rotate(15deg); }
+.scaled { transform: scale(1.3); }
+.circle { clip-path: path("M 90 50 A 40 40 0 0 1 50 90 A 40 40 0 0 1 10 50 A 40 40 0 0 1 50 10 A 40 40 0 0 1 90 50"); }
+.ellipse { clip-path: path("M 110 40 A 50 30 0 0 1 60 70 A 50 30 0 0 1 10 40 A 50 30 0 0 1 60 10 A 50 30 0 0 1 110 40"); }
+.inset { clip-path: path("M 22 10 L 78 10 A 12 12 0 0 1 90 22 L 90 78 A 12 12 0 0 1 78 90 L 22 90 A 12 12 0 0 1 10 78 L 10 22 A 12 12 0 0 1 22 10 Z"); }
+.inset-mixed { clip-path: path("M 30 5 L 85 5 A 5 5 0 0 1 90 10 L 90 75 A 20 20 0 0 1 70 95 L 15 95 A 5 5 0 0 1 10 90 L 10 25 A 20 20 0 0 1 30 5 Z"); }
+</style>
+<div class="row">
+    <div class="box circle"></div>
+    <div class="box wide ellipse"></div>
+    <div class="box inset"></div>
+    <div class="box inset-mixed"></div>
+</div>
+<div class="row">
+    <div class="box circle turned"></div>
+    <div class="box wide ellipse scaled"></div>
+    <div class="box inset turned"></div>
+    <svg width="100" height="100"><rect width="100" height="100" fill="green" class="circle" /></svg>
+</div>

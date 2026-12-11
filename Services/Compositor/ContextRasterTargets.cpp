@@ -4,13 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ScopeGuard.h>
 #include <Compositor/ContextRasterTargets.h>
-#include <Compositor/FontSkia.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
-#include <core/SkFont.h>
-#include <core/SkFontMetrics.h>
-#include <core/SkFontTypes.h>
+
+#include <harfbuzz/hb.h>
 
 namespace Compositor {
 
@@ -71,31 +70,36 @@ void ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family,
         font = fallback_font_of_overlay_labels(font_size_in_points);
     if (!font)
         return;
-    auto skia_font = Compositor::skia_font(*font, static_cast<float>(device_pixel_ratio));
-    if (!skia_font.has_value())
-        return;
-
-    auto glyph_count = skia_font->countText(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8);
-    Vector<SkGlyphID> glyphs;
-    glyphs.resize(glyph_count);
-    skia_font->textToGlyphs(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8, { glyphs.data(), glyphs.size() });
-    Vector<float> glyph_x_positions;
-    glyph_x_positions.resize(glyph_count);
-    skia_font->getXPos({ glyphs.data(), glyphs.size() }, { glyph_x_positions.data(), glyph_x_positions.size() });
+    // Glyph shaping gives positions in units of 1/64 of a pixel, which are scaled to device pixels.
+    auto* buffer = hb_buffer_create();
+    ScopeGuard destroy_buffer = [&] { hb_buffer_destroy(buffer); };
+    hb_buffer_add_utf8(buffer, text.characters_without_null_termination(), static_cast<int>(text.length()), 0, -1);
+    hb_buffer_guess_segment_properties(buffer);
+    hb_shape(font->harfbuzz_font(), buffer, nullptr, 0);
+    unsigned glyph_count = 0;
+    auto const* glyph_infos = hb_buffer_get_glyph_infos(buffer, &glyph_count);
+    auto const* glyph_positions = hb_buffer_get_glyph_positions(buffer, &glyph_count);
+    auto pixel_ratio = static_cast<float>(device_pixel_ratio);
+    auto units_to_device_pixels = pixel_ratio / Gfx::text_shaping_resolution;
     Vector<u32> glyph_ids;
+    Vector<float> glyph_x_positions;
     glyph_ids.ensure_capacity(glyph_count);
-    for (auto glyph : glyphs)
-        glyph_ids.unchecked_append(glyph);
-    SkFontMetrics font_metrics;
-    skia_font->getMetrics(&font_metrics);
+    glyph_x_positions.ensure_capacity(glyph_count);
+    i64 advance = 0;
+    for (unsigned i = 0; i < glyph_count; ++i) {
+        glyph_ids.unchecked_append(glyph_infos[i].codepoint);
+        glyph_x_positions.unchecked_append(static_cast<float>(advance + glyph_positions[i].x_offset) * units_to_device_pixels);
+        advance += glyph_positions[i].x_advance;
+    }
+    auto const& metrics = font->pixel_metrics();
     RustFFI::FfiOverlayLabel label {
         .font_id = m_overlay_fonts.add(*font).value(),
         .glyph_ids = glyph_ids.span(),
         .glyph_x_positions = glyph_x_positions.span(),
-        .width = skia_font->measureText(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8),
-        .ascent = font_metrics.fAscent,
-        .descent = font_metrics.fDescent,
-        .font_ascent = font->pixel_metrics().ascent,
+        .width = static_cast<float>(advance) * units_to_device_pixels,
+        .ascent = -metrics.ascent * pixel_ratio,
+        .descent = metrics.descent * pixel_ratio,
+        .font_ascent = metrics.ascent,
     };
     receive(receiver, &label);
 }

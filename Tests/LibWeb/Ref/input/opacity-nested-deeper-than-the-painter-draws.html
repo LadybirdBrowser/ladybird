@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/opacity-nested-deeper-than-the-painter-draws-ref.html" />
+<style>
+    div {
+        opacity: 0.25;
+    }
+</style>
+<body>
+    <script>
+        // The text is inside 1500 layers, each of which keeps a quarter of the alpha, so it does not show.
+        let parent = document.body;
+        for (let i = 0; i < 1500; ++i) {
+            const div = document.createElement("div");
+            parent.appendChild(div);
+            parent = div;
+        }
+        parent.textContent = "Text under 1500 layers";
+    </script>
+</body>

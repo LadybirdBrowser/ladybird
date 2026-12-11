@@ -16,7 +16,7 @@ use crate::display_list::replay::ReplaySelection;
 use crate::visual_context::{
     EntriesWorkedOutAsRead, RasterRoot, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
 };
-use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect, translation_matrix};
+use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect};
 use libipc_rust::wire::{Decode, Encode};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -58,11 +58,6 @@ impl RasterInsideContext {
             composites_nothing_left_out: true,
             ..ReplaySelection::default()
         }
-    }
-
-    /// The matrix the raster's canvas starts the replay with.
-    pub fn canvas_matrix(&self) -> FloatMatrix4x4 {
-        translation_matrix(-self.origin.x, -self.origin.y, 0.0)
     }
 }
 
@@ -164,7 +159,7 @@ mod tests {
         GREEN, ListOfOneChunk, effects, fill, transform, tree_with_document_scroller,
     };
     use crate::visual_context::{ClipNodeData, EffectNodeData, EffectsData, SpatialData};
-    use libgfx_rust::{CompositingAndBlendingOperator, IntRect};
+    use libgfx_rust::{CompositingAndBlendingOperator, IntRect, translation_matrix};
 
     fn blurred() -> EffectNodeData {
         EffectNodeData::Effects(EffectsData {

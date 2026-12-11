@@ -148,6 +148,19 @@ impl Transform {
         transform
     }
 
+    /// Whether a whole image drawn to the destination shrinks in every direction after transformation.
+    pub fn shrinks_image(mut self, source: Rect, destination: Rect) -> bool {
+        let m = &mut self.elements;
+        if m[0][0] == 1.0 && m[1][1] == 1.0 && m[0][1] == 0.0 && m[1][0] == 0.0 {
+            return false;
+        }
+        for row in &mut m[..2] {
+            row[0] *= destination.width / source.width;
+            row[1] *= destination.height / source.height;
+        }
+        crate::instance::singular_values(&self).is_some_and(|(_, largest)| largest < 1.0)
+    }
+
     #[inline]
     pub(crate) fn is_affine(&self) -> bool {
         let m = &self.elements;

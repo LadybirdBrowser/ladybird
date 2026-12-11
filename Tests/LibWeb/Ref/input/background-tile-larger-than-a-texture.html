@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/background-tile-larger-than-a-texture-ref.html">
+<style>
+    body { margin: 0; }
+    div { width: 20px; height: 20px; margin-bottom: 10px; }
+    #blend {
+        background-color: white;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20000' height='676'%3E%3Crect width='20000' height='676' fill='green'/%3E%3Crect x='110' width='20000' height='676' fill='blue'/%3E%3C/svg%3E");
+        background-position: -100px -100px;
+        background-blend-mode: multiply;
+    }
+    #tall {
+        width: 101px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='20000'%3E%3Crect width='1' height='20000' fill='green'/%3E%3Crect width='1' height='10' fill='blue'/%3E%3C/svg%3E");
+        background-size: 1px 20000px;
+    }
+</style>
+<div id="blend"></div>
+<div id="tall"></div>

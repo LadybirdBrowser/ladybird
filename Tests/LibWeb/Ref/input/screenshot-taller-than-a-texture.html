@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/screenshot-taller-than-a-texture-ref.html">
+<style>
+body {
+    margin: 0;
+    background: black;
+}
+div {
+    position: absolute;
+    left: 200px;
+    top: 20px;
+    width: 100px;
+    height: 20000px;
+    backdrop-filter: blur(1px) invert(1);
+}
+</style>
+<!-- The screenshot of this page is taller than a texture can be, and the box shows the black backdrop inverted all the
+     way down. -->
+<div></div>

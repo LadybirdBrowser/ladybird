@@ -8,22 +8,42 @@
 //! access waits for the GPU instead of copying.
 
 use crate::backing_stores::RendererImage;
-use crate::color_spaces::pixels::PixelLayout;
+use crate::color_spaces::pixels::{PixelLayout, RowConverter};
 use crate::color_spaces::resolve_color_space;
-use crate::raster_host::{FfiCanvasState, FfiRasterHost, FfiSurfacePixels, SurfaceBlend, SurfaceSampling};
+use crate::raster_host::{
+    FfiCanvasState, FfiColorSpace, FfiGlyphRun, FfiGlyphRunFont, FfiImageFramePixels, FfiRasterHost, FfiSurfacePixels,
+    GlyphRunDrawing, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling, lend, parts_on_axis,
+};
+use crate::surfaces::canvas_state::Edges;
+use crate::surfaces::glyph_masks::{GLYPH_RECORD_SIZE, GlyphCache, GlyphCounters, PlacedMask, RunFallback, RunToPlace};
+use crate::surfaces::gpu_painter::{
+    self, DecodedImage, GpuPainter, PainterCounters, RecordedDrawList, target_texture_is_current,
+};
+use crate::surfaces::gradient_draws::{GradientCache, GradientCounters};
 use crate::surfaces::image_draws::scale_translate_transform;
-use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::image_textures::{
+    GainMapOutcome, IMAGE_TEXTURE_BUDGET_BYTES, ImageCounters, ImageFallback, ImageKey, ImagePart, ImageSlot,
+    ImageTextures,
+};
+use crate::surfaces::native_clips::NativeClip;
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
+use crate::surfaces::path_coverage::{CoverageCounters, PathCoverages};
 use crate::surfaces::shape_draws::{to_gpu_float_rect, to_gpu_int_rect};
 use crate::surfaces::shared_texture::{FrameSignal, SharedTexture, SharedTextures, WorkDoneFile};
+use crate::surfaces::tile_rasters::TileRasters;
 use compositor_renderer::device::GpuDevice;
 use compositor_renderer::{
-    BlendMode, ColorSpace, Draw, Filter, FrameCounters, ParametricCurve, Rect, Renderer, TEXTURE_FORMAT, TargetPart,
-    Texture, TransferFunction, Transform, wgpu,
+    BlendMode, Clip, ClipElement, ColorSpace, Draw, EXTENDED_TEXTURE_FORMAT, Filter, FrameCounters, ParametricCurve,
+    Rect, Renderer, TEXTURE_FORMAT, TargetPart, Texture, TransferFunction, Transform, wgpu,
 };
-use libgfx_rust::{Color, IntRect, IntSize};
-use std::cell::{Cell, RefCell};
+use libcompositing_rust::display_list::paint_data::build_paint_data;
+use libcompositing_rust::display_list::paint_source::PaintSource;
+use libgfx_rust::font::FontFacts;
+use libgfx_rust::path::Path;
+use libgfx_rust::{AffineTransform, Color, FloatPoint, IntPoint, IntRect, IntSize};
+use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashMap;
-use std::fmt::Write;
+use std::fmt::{Display, Write};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -95,6 +115,12 @@ struct SurfaceMemory<'a> {
     stride: usize,
     kind: CanvasPixels,
     layout: PixelLayout,
+}
+
+impl SurfaceMemory<'_> {
+    fn is_plain(&self) -> bool {
+        self.kind.is_plain() && !self.layout.rgba && !self.layout.unpremultiplied
+    }
 }
 
 /// The color space the renderer uses to draw the source into a target with sRGB encoding and the given map to XYZ D50.
@@ -233,6 +259,12 @@ pub enum Fallback {
     TransferFailed,
 }
 
+pub(crate) enum StagedPaint {
+    Painted,
+    AllocationFailed,
+    Rejected,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Activity {
     Other,
@@ -348,6 +380,14 @@ impl Counter for FrameCounters {
     }
 }
 
+pub fn write_counts(json: &mut String, key: &str, names: impl IntoIterator<Item = impl Display>, counts: &[u64]) {
+    let _ = write!(json, ",\"{key}\":{{");
+    for (index, (name, count)) in names.into_iter().zip(counts).enumerate() {
+        let _ = write!(json, "{}\"{name}\":{count}", if index == 0 { "" } else { "," });
+    }
+    json.push('}');
+}
+
 macro_rules! counters {
     (
         $(#[$meta:meta])*
@@ -410,12 +450,39 @@ struct Counters {
     gpu_clears: u64,
     /// Recording and submitting the GPU draws and clears.
     render: Duration,
+    paint_targets_omitted_under_pressure: u64,
+    paint_targets_split: u64,
+    paint_targets_staged_for_format: u64,
+    clip_masks_omitted_under_pressure: u64,
+    filter_image_inputs_omitted: u64,
+    paint_targets_omitted_unmapped: u64,
+    /// Of the outermost paints through a painter of the GPU, without the transfers and the GPU draws.
+    painter_paint: Duration,
+    painter: PainterCounters,
+    glyphs: GlyphCounters,
+    images: ImageCounters,
+    path_coverages: CoverageCounters,
+    gradients: GradientCounters,
+    clips: u64,
+    clip_masks: u64,
+    clip_mask_bytes: u64,
     renders: u64,
+    render_passes_of_lists: u64,
+    gradients_uploaded: u64,
+    shadows: u64,
+    renders_with_shadows: u64,
+    blur_page_bytes: u64,
+    render_list_splits: u64,
+    render_region_splits: u64,
+    render_regions_omitted_under_pressure: u64,
+    invalid_render_draws: u64,
+    render_sources_unavailable: u64,
     memory_clears: u64,
     surface_allocation_retries: u64,
     surface_allocations_exhausted: u64,
     surface_inputs_invalid: u64,
     surface_transfers_failed: u64,
+    surface_part_draws: u64,
     uploads: u64,
     uploads_of_targets: u64,
     upload_bytes: u64,
@@ -453,10 +520,29 @@ struct Counters {
     /// render pass.
     present_copies: u64,
     texture_copies: u64,
+    image_sources_missing: u64,
+    image_invalid_formats: u64,
+    image_color_spaces_defaulted: u64,
+    filter_image_uploads_omitted_under_pressure: u64,
+    text_sources_missing: u64,
+    small_glyph_masks_unavailable: u64,
+    surface_sources_missing: u64,
+    surface_sources_omitted_under_pressure: u64,
+    surface_memory_sources_drawn: u64,
+    invalid_color_glyph_transforms: u64,
+    staged_rasterizations: u64,
+    staged_targets_invalid: u64,
+    readbacks_of_staged_pixels: u64,
+    staged_parts_omitted_under_pressure: u64,
 }
 }
 
 impl Counters {
+    /// The time of the GPU draws and of the transfers.
+    fn gpu_work(&self) -> Duration {
+        self.render + self.upload + self.readback + self.hand_off + self.gpu_wait
+    }
+
     fn alternations(&self) -> u64 {
         let readbacks_to_present = self.readbacks[Activity::Presenting as usize];
         self.readbacks.iter().sum::<u64>() - readbacks_to_present
@@ -465,6 +551,47 @@ impl Counters {
             + self.temporary_copy_uploads
             + self.gpu_waits
     }
+}
+
+/// A list can hold only as many path bytes, clip masks, data texels and shadow regions as fit in the renderer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ListBudget {
+    pub coverage_bytes: usize,
+    pub mask_texels: u64,
+    pub clip_data_texels: usize,
+    pub gradient_texels: usize,
+    pub shadow_texels: u64,
+}
+
+impl ListBudget {
+    pub fn add_clip(&mut self, clip: &NativeClip) {
+        self.coverage_bytes += clip.coverage_bytes();
+        self.mask_texels += clip.mask_texels();
+        self.clip_data_texels += clip.data_texels();
+    }
+
+    pub fn add(&mut self, other: &Self) {
+        self.coverage_bytes += other.coverage_bytes;
+        self.mask_texels += other.mask_texels;
+        self.clip_data_texels += other.clip_data_texels;
+        self.gradient_texels += other.gradient_texels;
+        self.shadow_texels += other.shadow_texels;
+    }
+
+    pub fn fits(&self, budget: &Self) -> bool {
+        self.coverage_bytes <= budget.coverage_bytes
+            && self.mask_texels <= budget.mask_texels
+            && self.clip_data_texels <= budget.clip_data_texels
+            && self.gradient_texels <= budget.gradient_texels
+            && self.shadow_texels <= budget.shadow_texels
+    }
+}
+
+pub struct GlyphOutlines {
+    pub path: Path,
+    pub key: Vec<u8>,
+    pub facts: FontFacts,
+    pub without_outlines: Vec<u8>,
 }
 
 #[derive(Clone, Copy)]
@@ -518,11 +645,40 @@ pub struct GpuComposition {
     submissions_at_idle_check: Cell<u64>,
     retired_since_idle_check: Cell<bool>,
     idle_release_scheduled: Cell<bool>,
+    glyphs: RefCell<GlyphCache>,
+    images: RefCell<ImageTextures>,
+    tile_rasters: RefCell<TileRasters>,
+    coverages: RefCell<PathCoverages>,
+    gradients: RefCell<GradientCache>,
+    list_budget: ListBudget,
 }
 
 const SPARE_TEXTURE_COUNT: usize = 32;
 const SPARE_TEXTURE_BYTES: u64 = 64 << 20;
 const SPARE_KEEP_TIME: Duration = Duration::from_secs(5);
+
+/// The sides and the origins of the textures of native layers are multiples of this, see `layer_part()`.
+const LAYER_TEXTURE_STEP: u32 = 64;
+
+#[derive(Clone, Copy)]
+pub(super) struct LayerPart {
+    pub part: TargetPart,
+    pub(super) format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+    max_width: u32,
+    max_height: u32,
+}
+
+impl LayerPart {
+    pub fn with_format(self, format: wgpu::TextureFormat) -> Self {
+        Self { format, ..self }
+    }
+
+    pub fn memory_bytes(self) -> u64 {
+        u64::from(self.width) * u64::from(self.height) * u64::from(self.format.block_copy_size(None).unwrap_or(4))
+    }
+}
 
 const MEMORY_SWEEP_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -531,6 +687,8 @@ const IDLE_BLOCK_SLACK: u64 = 4 << 20;
 
 enum IdleTextureOwner {
     Surface(Rc<PaintingSurface>),
+    Image(ImageSlot),
+    GlyphPage(usize, usize),
 }
 
 thread_local! {
@@ -547,16 +705,39 @@ pub fn main_composition() -> Option<Rc<GpuComposition>> {
 
 const TOTALS_LOG_INTERVAL: Duration = Duration::from_secs(10);
 
+enum PaintTarget {
+    Texture,
+    Parts,
+    Omitted,
+}
+
 impl GpuComposition {
     pub fn new(device: &GpuDevice, shared_textures: Option<SharedTextures>, host: FfiRasterHost) -> Self {
         let renderer = Renderer::new(&device.device, &device.queue);
         let omitted_layer = renderer.create_texture(1, 1);
+        // The renderer holds 4 textures of 2048 coverage bytes per row, with at most 4096 rows, 16 Mi texels of masks
+        // of clips, 512 Ki texels of the data of clips and gradients, and 16 Mi texels of regions of shadows. A list
+        // takes at most half of each.
+        let max_side = device.device.limits().max_texture_dimension_2d.min(4096);
+        let list_budget = ListBudget {
+            coverage_bytes: 4 * 2048 * max_side as usize / 2,
+            mask_texels: 8 << 20,
+            clip_data_texels: 1 << 16,
+            gradient_texels: 3 << 16,
+            shadow_texels: compositor_renderer::MAX_SHADOW_REGION_TEXELS,
+        };
         let frame_signal = shared_textures
             .as_ref()
             .and_then(|shared_textures| shared_textures.frame_signal(&device.device));
         Self {
             device: device.device.clone(),
             queue: device.queue.clone(),
+            glyphs: RefCell::new(GlyphCache::new(&renderer)),
+            images: RefCell::default(),
+            tile_rasters: RefCell::default(),
+            coverages: RefCell::default(),
+            gradients: RefCell::default(),
+            list_budget,
             renderer: RefCell::new(renderer),
             shares_textures: Cell::new(shared_textures.is_some()),
             shared_textures,
@@ -609,6 +790,9 @@ impl GpuComposition {
         }
         if let Ok(mut retired) = self.retired_textures.try_borrow_mut() {
             retired.clear();
+        }
+        if let Ok(mut images) = self.images.try_borrow_mut() {
+            images.release_idle();
         }
         self.move_textures_into_fewer_blocks();
     }
@@ -664,8 +848,21 @@ impl GpuComposition {
                 Some((IdleTextureOwner::Surface(surface), texture))
             })
             .collect::<Vec<_>>();
+        let glyphs = self.glyphs.borrow();
         surfaces
             .into_iter()
+            .chain(
+                self.images
+                    .borrow()
+                    .textures()
+                    .into_iter()
+                    .map(|(slot, texture)| (IdleTextureOwner::Image(slot), texture)),
+            )
+            .chain(
+                glyphs
+                    .page_textures()
+                    .map(|((atlas, page), texture)| (IdleTextureOwner::GlyphPage(atlas, page), texture.clone())),
+            )
             .filter_map(|(owner, texture)| Some((texture.allocation_id()?, (owner, texture))))
             .collect()
     }
@@ -748,6 +945,15 @@ impl GpuComposition {
                         };
                         assert!(renderer.copy_texels(&old, &replacement));
                         side.texture = replacement;
+                    }
+                    IdleTextureOwner::Image(slot) => {
+                        assert!(renderer.copy_texels(&old, &replacement));
+                        self.images.borrow_mut().replace_texture(slot, replacement);
+                    }
+                    IdleTextureOwner::GlyphPage(atlas, page) => {
+                        self.glyphs
+                            .borrow_mut()
+                            .replace_page(&mut renderer, (atlas, page), replacement);
                     }
                 }
             }
@@ -835,11 +1041,591 @@ impl GpuComposition {
         }
     }
 
+    /// Paints through a painter of the GPU, in parts where the target is larger than one texture holds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(
+        self: &Rc<Self>,
+        context_id: u64,
+        surface: &Rc<PaintingSurface>,
+        resources: PaintingResources,
+        allows_lcd_text: bool,
+        tile_origin: Option<[i32; 2]>,
+        source: &PaintSource<'_>,
+        raster: &RasterHost,
+    ) {
+        let size = surface.size();
+        if size.width <= 0 || size.height <= 0 {
+            return;
+        }
+        let activity = match resources {
+            PaintingResources::Page => Activity::PagePaint,
+            PaintingResources::Overlays => Activity::OverlayPaint,
+        };
+        let previous_activity = self.activity.replace(activity);
+        let depth = self.paint_depth.get();
+        if depth == 0 {
+            self.evict_glyph_masks_if_over_budget();
+        }
+        self.paint_depth.set(depth + 1);
+        let work_before = self.frame.borrow().gpu_work();
+        let start = Instant::now();
+        match self.target_for_paint(surface) {
+            PaintTarget::Texture => {
+                self.paint_on_gpu(context_id, surface, resources, allows_lcd_text, tile_origin, source);
+            }
+            PaintTarget::Omitted => {}
+            PaintTarget::Parts => self.paint_target_in_parts(
+                context_id,
+                surface,
+                resources,
+                allows_lcd_text,
+                tile_origin,
+                source,
+                raster,
+            ),
+        }
+        let elapsed = start.elapsed();
+        self.paint_depth.set(depth);
+        self.activity.set(previous_activity);
+        let mut frame = self.frame.borrow_mut();
+        if depth == 0 {
+            let time = elapsed.saturating_sub(frame.gpu_work().saturating_sub(work_before));
+            frame.painter_paint += time;
+        }
+    }
+
+    fn paint_target_needs_parts(&self, surface: &PaintingSurface) -> bool {
+        let size = surface.size();
+        i64::from(size.width.max(size.height)) > i64::from(self.max_texture_side())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_target_in_parts(
+        self: &Rc<Self>,
+        context_id: u64,
+        target: &Rc<PaintingSurface>,
+        resources: PaintingResources,
+        allows_lcd_text: bool,
+        tile_origin: Option<[i32; 2]>,
+        source: &PaintSource<'_>,
+        raster: &RasterHost,
+    ) {
+        let size = target.size();
+        let state = target.target_state();
+        let touched = state.device_clip.intersected(rect_of_size(size));
+        if touched.is_empty() {
+            return;
+        }
+        let staging_size = IntSize {
+            width: touched.width,
+            height: touched.height,
+        };
+        let staging = || {
+            raster
+                .create_surface(staging_size, None, false, PixelRange::Standard)
+                .filter(|surface| self.memory_pixels(surface, false).is_some())
+        };
+        let staged = staging().or_else(|| if self.retire_paint_memory() { staging() } else { None });
+        let Some(staging) = staged else {
+            self.frame.borrow_mut().paint_targets_omitted_under_pressure += 1;
+            return;
+        };
+        // The parts overlap, and each starts from the target as it was, so the painted parts wait in staging.
+        if !self.copy_page_target_pixels(&staging, target, touched, IntPoint::default()) {
+            self.frame.borrow_mut().paint_targets_omitted_under_pressure += 1;
+            return;
+        }
+        let side = self.max_texture_side() as i32;
+        let overlap = side / 8;
+        let rows = parts_on_axis(size.height, side);
+        if self.paint_target_needs_parts(target) {
+            self.frame.borrow_mut().paint_targets_split += 1;
+        } else {
+            self.frame.borrow_mut().paint_targets_staged_for_format += 1;
+        }
+        for (x, width, grown_x, grown_width) in parts_on_axis(size.width, side) {
+            for &(y, height, grown_y, grown_height) in &rows {
+                let interior = IntRect::new(x, y, width, height).intersected(touched);
+                if interior.is_empty() {
+                    continue;
+                }
+                let grown = IntRect::new(grown_x, grown_y, grown_width, grown_height);
+                let mut pending = vec![(interior, grown, 0)];
+                while let Some((interior, part, retries)) = pending.pop() {
+                    let part_size = IntSize {
+                        width: part.width,
+                        height: part.height,
+                    };
+                    let paint_part = raster
+                        .create_surface(part_size, Some(target), state.draws_lcd_text, PixelRange::Standard)
+                        .filter(|surface| self.ensure_texture(surface).is_ok());
+                    if let Some(paint_part) = paint_part {
+                        if !self.copy_page_target_pixels(&paint_part, target, part, IntPoint::default()) {
+                            self.frame.borrow_mut().paint_targets_omitted_under_pressure += 1;
+                            return;
+                        }
+                        let origin = tile_origin.unwrap_or_default();
+                        let tile_origin = Some([origin[0].saturating_add(part.x), origin[1].saturating_add(part.y)]);
+                        paint_part.with_target_state(state.in_part(part), || {
+                            self.paint_on_gpu(context_id, &paint_part, resources, allows_lcd_text, tile_origin, source);
+                        });
+                        self.copy_pixels(
+                            &staging,
+                            &paint_part,
+                            interior.translated(-part.x, -part.y),
+                            IntPoint {
+                                x: interior.x - touched.x,
+                                y: interior.y - touched.y,
+                            },
+                        );
+                        continue;
+                    }
+                    if retries == 2 || interior.width.max(interior.height) <= 1 {
+                        self.frame.borrow_mut().paint_targets_omitted_under_pressure += 1;
+                        continue;
+                    }
+                    let (first, second) = gpu_painter::split_bounds(Edges::of(interior));
+                    for part in [second, first] {
+                        let part = part.to_int_rect();
+                        pending.push((part, part.inflated(overlap, overlap).intersected(grown), retries + 1));
+                    }
+                }
+            }
+        }
+        if !self.copy_page_target_pixels(
+            target,
+            &staging,
+            rect_of_size(staging_size),
+            IntPoint {
+                x: touched.x,
+                y: touched.y,
+            },
+        ) {
+            self.frame.borrow_mut().paint_targets_omitted_under_pressure += 1;
+        }
+    }
+
+    pub(crate) fn paint_staged(
+        self: &Rc<Self>,
+        target: &Rc<PaintingSurface>,
+        origin: FloatPoint,
+        source: &PaintSource<'_>,
+        split_on_pressure: bool,
+    ) -> StagedPaint {
+        if !origin.x.is_finite() || !origin.y.is_finite() {
+            self.count_invalid_staged_target();
+            return StagedPaint::Rejected;
+        }
+        let wanted = if split_on_pressure {
+            TextureFor::StagedPart
+        } else {
+            TextureFor::Plain
+        };
+        match self.ensure_texture_for(target, wanted) {
+            Ok(_) => {}
+            Err(Fallback::TextureCreationFailed) => return StagedPaint::AllocationFailed,
+            Err(_) => {
+                self.count_invalid_staged_target();
+                return StagedPaint::Rejected;
+            }
+        }
+        let clip = rect_of_size(target.size());
+        self.clear_texture(target, Color::TRANSPARENT, clip);
+        texture_alone_is_current(target);
+        let state = TargetState::new(target.size(), false).translated(-origin.x, -origin.y);
+        let depth = self.paint_depth.get();
+        if depth == 0 {
+            self.evict_glyph_masks_if_over_budget();
+        }
+        self.paint_depth.set(depth + 1);
+        let work_before = self.frame.borrow().gpu_work();
+        let start = Instant::now();
+        target.with_target_state(state, || {
+            self.paint_on_gpu(
+                crate::raster_host::STAGED_RASTERIZATION_CONTEXT_ID,
+                target,
+                PaintingResources::Page,
+                false,
+                None,
+                source,
+            );
+        });
+        self.paint_depth.set(depth);
+        let mut frame = self.frame.borrow_mut();
+        frame.staged_rasterizations += 1;
+        if depth == 0 {
+            let time = start
+                .elapsed()
+                .saturating_sub(frame.gpu_work().saturating_sub(work_before));
+            frame.painter_paint += time;
+        }
+        StagedPaint::Painted
+    }
+
+    pub(crate) fn write_staged_pixels(
+        &self,
+        target: &PaintingSurface,
+        source: &PaintingSurface,
+        source_rect: IntRect,
+        at: IntPoint,
+    ) -> bool {
+        let Some(texture) = Self::texture_of(source) else {
+            self.count_surface_failure(Fallback::TransferFailed);
+            return false;
+        };
+        let Some((bytes, stride)) = self.memory_pixels(target, true) else {
+            self.count_invalid_staged_target();
+            return false;
+        };
+        let first = at.y as usize * stride + at.x as usize * 4;
+        if self.read_back_pixels(&texture, source_rect, &mut bytes[first..], stride) {
+            self.frame.borrow_mut().readbacks_of_staged_pixels += 1;
+            true
+        } else {
+            self.count_surface_failure(Fallback::TransferFailed);
+            false
+        }
+    }
+
+    pub(crate) fn count_invalid_staged_target(&self) {
+        self.frame.borrow_mut().staged_targets_invalid += 1;
+    }
+
+    pub(crate) fn count_omitted_staged_part(&self) {
+        self.frame.borrow_mut().staged_parts_omitted_under_pressure += 1;
+    }
+
+    fn target_for_paint(self: &Rc<Self>, surface: &Rc<PaintingSurface>) -> PaintTarget {
+        let mut texture = self.ensure_texture(surface);
+        if matches!(texture, Err(Fallback::TextureCreationFailed)) && self.retire_paint_memory() {
+            *surface.gpu_side().borrow_mut() = GpuSide::None;
+            texture = self.ensure_texture(surface);
+        }
+        match texture {
+            Ok(()) => PaintTarget::Texture,
+            Err(Fallback::TextureCreationFailed) => {
+                self.frame.borrow_mut().paint_targets_omitted_under_pressure += 1;
+                PaintTarget::Omitted
+            }
+            Err(_) if self.page_target_pixels(surface, false).is_some() => PaintTarget::Parts,
+            Err(_) => {
+                self.frame.borrow_mut().paint_targets_omitted_unmapped += 1;
+                PaintTarget::Omitted
+            }
+        }
+    }
+
+    /// Paints through a painter of the GPU.
+    fn paint_on_gpu(
+        self: &Rc<Self>,
+        context_id: u64,
+        target: &Rc<PaintingSurface>,
+        resources: PaintingResources,
+        allows_lcd_text: bool,
+        tile_origin: Option<[i32; 2]>,
+        source: &PaintSource<'_>,
+    ) {
+        // The draws that wait for canvases run first, as this painting can read the canvases.
+        self.flush_painters();
+        self.make_texture_current(target, true, false);
+        target_texture_is_current(target);
+        let owns_memory = self.painted_targets.borrow().is_empty();
+        let memory_limit = if owns_memory {
+            let bytes = Self::texture_of(target).map_or(0, |texture| texture.memory_bytes());
+            self.renderer
+                .borrow_mut()
+                .begin_paint_memory(SPARE_TEXTURE_BYTES, bytes)
+        } else {
+            0
+        };
+        let target_state = target.target_state();
+        let mut painter = GpuPainter::begin(
+            self,
+            target,
+            target_state.into(),
+            context_id,
+            resources,
+            gpu_painter::PagePaintOptions {
+                allows_lcd_text,
+                tile_origin,
+                gain_map_headroom: source.gain_map_headroom().unwrap_or(1.0),
+            },
+        );
+        let data = build_paint_data(source, painter.canvas_at_start());
+        painter.paint(&data);
+        let mut counters = painter.finish();
+        if owns_memory {
+            self.renderer.borrow_mut().end_paint_memory();
+            counters.paint_texture_limit = memory_limit;
+        }
+        self.frame.borrow_mut().painter.add(&counters);
+    }
+
+    pub(super) fn create_tile_surface(
+        self: &Rc<Self>,
+        size: IntSize,
+        like: &Rc<PaintingSurface>,
+        format: wgpu::TextureFormat,
+    ) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The host outlives this, `like` is live, and the host hands over a new surface or null.
+        let surface = unsafe {
+            PaintingSurface::adopted_from_ffi((self.host.create_surface)(
+                self.host.host,
+                size,
+                Rc::as_ptr(like),
+                false,
+                PixelRange::Standard,
+            ))
+        }?;
+        if format == EXTENDED_TEXTURE_FORMAT {
+            let texture = self
+                .try_surface_allocation(|| self.take_color_texture(size.width as u32, size.height as u32, format))
+                .ok()?;
+            *surface.gpu_side().borrow_mut() = GpuSide::Texture(Box::new(SurfaceTexture {
+                composition: self.clone(),
+                texture,
+                current: CurrentPixels::InTexture,
+                stale: rect_of_size(size),
+                shared: None,
+                memory_touched_before_sweep: None,
+                gpu_used_memory: false,
+                canvas_pixels: CanvasPixels::default(),
+            }));
+            return Some(surface);
+        }
+        self.ensure_texture(&surface).ok()?;
+        // The painter clears the whole texture first.
+        self.make_texture_current(&surface, true, true);
+        target_texture_is_current(&surface);
+        Some(surface)
+    }
+
+    pub(super) fn tile_rasters(&self) -> &RefCell<TileRasters> {
+        &self.tile_rasters
+    }
+
     pub(super) fn texture_of(surface: &PaintingSurface) -> Option<Texture> {
         match &*surface.gpu_side().borrow() {
             GpuSide::Texture(side) => Some(side.texture.clone()),
             _ => None,
         }
+    }
+
+    pub(super) fn count_omitted_filter_image(&self) {
+        self.frame.borrow_mut().filter_image_inputs_omitted += 1;
+    }
+
+    pub(super) fn count_omitted_clip_mask(&self) {
+        self.frame.borrow_mut().clip_masks_omitted_under_pressure += 1;
+    }
+
+    pub(super) fn rasterize_analytic_clip(&self, clip: &NativeClip) -> Option<compositor_renderer::Coverage> {
+        self.try_rasterize_analytic_clip(clip).or_else(|| {
+            self.retire_paint_memory();
+            self.try_rasterize_analytic_clip(clip)
+        })
+    }
+
+    fn try_rasterize_analytic_clip(&self, clip: &NativeClip) -> Option<compositor_renderer::Coverage> {
+        let bounds = clip.bounds;
+        let width = bounds.width as u32;
+        let height = bounds.height as u32;
+        let stride = width as usize * 4;
+        let bytes = stride.checked_mul(height as usize)?;
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(bytes).ok()?;
+        pixels.resize(bytes, 0);
+        let mask = self.take_texture(width, height)?;
+        let Some(factor) = self.take_texture(width, height) else {
+            self.spare_texture(mask);
+            return None;
+        };
+
+        let budget = self.list_budget.clip_data_texels;
+        let mut elements = Vec::new();
+        let texture_rect = compositor_renderer::IntRect::new(0, 0, bounds.width, bounds.height);
+        let part = TargetPart {
+            x: bounds.x,
+            y: bounds.y,
+            width,
+            height,
+        };
+        let whole = TargetPart {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        let white = compositor_renderer::Color::from_argb(0xffffffff);
+        let transparent = compositor_renderer::Color::from_argb(0);
+        self.render_part(&mask, whole, &[Draw::Clear(white)]);
+        let composite = |elements: &[compositor_renderer::ClipElement<'_>]| {
+            let clip = compositor_renderer::Clip { elements };
+            self.render_part(
+                &factor,
+                part,
+                &[Draw::Clear(transparent), Draw::SetClip(Some(&clip)), Draw::Clear(white)],
+            );
+            let rect = compositor_renderer::Rect::new(0.0, 0.0, width as f32, height as f32);
+            self.render_part(
+                &mask,
+                whole,
+                &[Draw::DrawTexture {
+                    texture: &factor,
+                    source: rect,
+                    destination: rect,
+                    transform: compositor_renderer::Transform::IDENTITY,
+                    filter: compositor_renderer::Filter::Nearest,
+                    opacity: 1.0,
+                    blend_mode: compositor_renderer::BlendMode::DestinationIn,
+                    opaque: false,
+                }],
+            );
+        };
+        let mut texels = 3;
+        for element in &clip.elements {
+            let cost = element.data_texels();
+            if cost == 0 {
+                continue;
+            }
+            if texels + cost > budget && !elements.is_empty() {
+                composite(&elements);
+                elements.clear();
+                texels = 3;
+            }
+            texels += cost;
+            elements.push(element.as_element());
+        }
+        if !elements.is_empty() {
+            composite(&elements);
+        }
+        let start = Instant::now();
+        let read = self
+            .renderer
+            .borrow_mut()
+            .read_back(&mask, texture_rect, &mut pixels, stride);
+        self.spare_texture(factor);
+        self.spare_texture(mask);
+        let mut frame = self.frame.borrow_mut();
+        frame.readback += start.elapsed();
+        frame.readback_bytes += bytes as u64;
+        drop(frame);
+        read.ok()?;
+        for index in 0..bytes / 4 {
+            pixels[index] = pixels[index * 4 + 3];
+        }
+        Some(compositor_renderer::Coverage::from_alpha(
+            to_gpu_int_rect(bounds),
+            &pixels,
+        ))
+    }
+
+    /// Decides where a texture holds the pixels of `bounds` in a target of `size`, see `Renderer::render_part()`.
+    /// Its origin and sides are multiples of `LAYER_TEXTURE_STEP` where it fits, so that a frame has few origins.
+    /// Bounds that reach past the target get a part that holds them whole. None where a texture cannot hold them.
+    pub(super) fn layer_part(&self, bounds: IntRect, size: IntSize) -> Option<LayerPart> {
+        let (whole_width, whole_height) = (size.width.max(1) as u32, size.height.max(1) as u32);
+        if !bounds.is_empty() && !rect_of_size(size).contains_rect(bounds) {
+            return self.layer_part_past_target(bounds, whole_width, whole_height);
+        }
+        let axis = |start: i32, length: i32, whole: u32| {
+            let start = start.clamp(0, whole as i32 - 1) as u32;
+            let end = (i64::from(start) + i64::from(length)).clamp(i64::from(start) + 1, i64::from(whole)) as u32;
+            (start - start % LAYER_TEXTURE_STEP, end)
+        };
+        let (aligned_x, end_x) = axis(bounds.x, bounds.width, whole_width);
+        let (aligned_y, end_y) = axis(bounds.y, bounds.height, whole_height);
+        let side = |aligned: u32, end: u32, whole: u32| (end - aligned).next_multiple_of(LAYER_TEXTURE_STEP).min(whole);
+        let (width, height) = (
+            side(aligned_x, end_x, whole_width),
+            side(aligned_y, end_y, whole_height),
+        );
+        let max_side = self.max_texture_side();
+        if width > max_side || height > max_side {
+            return None;
+        }
+        let x = aligned_x.min(whole_width - width);
+        let y = aligned_y.min(whole_height - height);
+        Some(LayerPart {
+            format: TEXTURE_FORMAT,
+            part: TargetPart {
+                x: x as i32,
+                y: y as i32,
+                width: whole_width,
+                height: whole_height,
+            },
+            width,
+            height,
+            max_width: whole_width - x,
+            max_height: whole_height - y,
+        })
+    }
+
+    /// A part for bounds that reach past the target, which starts at a multiple of `LAYER_TEXTURE_STEP` before them.
+    fn layer_part_past_target(&self, bounds: IntRect, whole_width: u32, whole_height: u32) -> Option<LayerPart> {
+        let max_side = self.max_texture_side();
+        let step = i64::from(LAYER_TEXTURE_STEP);
+        let axis = |start: i32, length: i32| {
+            let aligned = i64::from(start).div_euclid(step) * step;
+            let side = ((i64::from(start) + i64::from(length) - aligned).max(1) as u64).next_multiple_of(step as u64);
+            (side <= u64::from(max_side)).then_some((aligned as i32, side as u32))
+        };
+        let (x, width) = axis(bounds.x, bounds.width)?;
+        let (y, height) = axis(bounds.y, bounds.height)?;
+        Some(LayerPart {
+            format: TEXTURE_FORMAT,
+            part: TargetPart {
+                x,
+                y,
+                width: whole_width,
+                height: whole_height,
+            },
+            width,
+            height,
+            max_width: max_side,
+            max_height: max_side,
+        })
+    }
+
+    /// Takes a spare within the sides of the part and at most twice the requested area. The pixels can be anything.
+    pub(super) fn take_layer_part_texture(&self, part: LayerPart) -> Option<Texture> {
+        let LayerPart {
+            format,
+            width,
+            height,
+            max_width,
+            max_height,
+            ..
+        } = part;
+        let texels = |width: u32, height: u32| u64::from(width) * u64::from(height);
+        let mut spares = self.spare_textures.borrow_mut();
+        let fitting = spares
+            .iter()
+            .enumerate()
+            .filter(|(_, (texture, _))| {
+                let (spare_width, spare_height) = (texture.width(), texture.height());
+                texture.wgpu_texture().format() == format
+                    && spare_width >= width
+                    && spare_height >= height
+                    && spare_width <= max_width
+                    && spare_height <= max_height
+                    && texels(spare_width, spare_height) <= 2 * texels(width, height)
+            })
+            .min_by_key(|(_, (texture, _))| texels(texture.width(), texture.height()))
+            .map(|(index, _)| index);
+        match fitting {
+            Some(index) => Some(spares.swap_remove(index).0),
+            None => {
+                drop(spares);
+                self.renderer
+                    .borrow_mut()
+                    .try_create_layer_texture(width, height, format)
+            }
+        }
+    }
+
+    pub(super) fn largest_paint_layer(&self) -> u64 {
+        self.renderer.borrow().largest_paint_layer()
     }
 
     pub(super) fn retire_paint_memory(&self) -> bool {
@@ -852,8 +1638,18 @@ impl GpuComposition {
         retired
     }
 
+    pub(super) fn omitted_layer(&self) -> Texture {
+        self.omitted_layer.clone()
+    }
+
     pub(super) fn is_omitted_layer(&self, texture: &Texture) -> bool {
         self.omitted_layer.ptr_eq(texture)
+    }
+
+    pub(super) fn snapshot_render_target(&self, texture: &Texture) -> Option<Texture> {
+        let copy = self.renderer.borrow_mut().snapshot_render_target(texture)?;
+        self.frame.borrow_mut().texture_copies += 1;
+        Some(copy)
     }
 
     pub(super) fn copy_paint_target(&self, texture: &Texture) -> Option<Texture> {
@@ -902,6 +1698,10 @@ impl GpuComposition {
         self.renderer.borrow().try_create_color_texture(width, height, format)
     }
 
+    pub(super) const fn spare_texture_limits() -> (usize, u64) {
+        (SPARE_TEXTURE_COUNT, SPARE_TEXTURE_BYTES)
+    }
+
     pub(super) fn spare_texture(&self, texture: Texture) {
         if self.is_omitted_layer(&texture) {
             return;
@@ -920,10 +1720,403 @@ impl GpuComposition {
         }
     }
 
+    pub(super) fn host(&self) -> &FfiRasterHost {
+        &self.host
+    }
+
     pub fn flush_painters(&self) {}
+
+    pub(super) fn render_list(&self, list: &mut RecordedDrawList) {
+        if list.is_empty() {
+            return;
+        }
+        let glyphs = self.glyphs.borrow();
+        let elements: Vec<Vec<ClipElement<'_>>> = list
+            .clips
+            .iter()
+            .map(|clip| clip.elements.iter().map(|element| element.as_element()).collect())
+            .collect();
+        let clips: Vec<Clip<'_>> = elements.iter().map(|elements| Clip { elements }).collect();
+        let graphs = list.renderer_filter_graphs();
+        let filters = list.renderer_filters(&graphs);
+        let patterns = list.renderer_patterns();
+        self.render_part(
+            &list.target,
+            list.part,
+            &list.draws(&glyphs, &clips, &filters, &patterns),
+        );
+        drop(patterns);
+        drop(filters);
+        drop(graphs);
+        drop(clips);
+        drop(elements);
+        drop(glyphs);
+        for texture in list.did_render() {
+            self.spare_texture(texture);
+        }
+    }
+
+    fn evict_glyph_masks_if_over_budget(&self) {
+        let evicts_unused = self.glyphs.borrow().needs_unused_eviction();
+        if !evicts_unused && !self.glyphs.borrow().needs_eviction() {
+            return;
+        }
+        // Canvas draws can wait across frames and read masks from earlier runs.
+        self.flush_painters();
+        let mut glyphs = self.glyphs.borrow_mut();
+        if evicts_unused {
+            glyphs.evict_unused();
+        }
+        if glyphs.needs_eviction() {
+            glyphs.evict(&self.renderer.borrow());
+        }
+    }
+
+    pub(super) fn place_page_glyph_run(
+        &self,
+        request: &FfiGlyphRun,
+        run: &RunToPlace<'_>,
+        placed: &mut Vec<PlacedMask>,
+    ) -> Result<bool, RunFallback> {
+        let placed =
+            self.glyphs
+                .borrow_mut()
+                .place(&mut self.renderer.borrow_mut(), &self.host, request, run, placed, true);
+        match placed {
+            Err(RunFallback::Drawing(GlyphRunDrawing::UnknownFont)) => {
+                self.count_missing_font();
+                Ok(false)
+            }
+            placed => placed,
+        }
+    }
+
+    pub(super) fn count_unavailable_small_glyph_masks(&self) {
+        self.frame.borrow_mut().small_glyph_masks_unavailable += 1;
+    }
+
+    pub(super) fn count_missing_font(&self) {
+        self.frame.borrow_mut().text_sources_missing += 1;
+    }
+
+    pub(super) fn count_invalid_color_glyph_transform(&self) {
+        self.frame.borrow_mut().invalid_color_glyph_transforms += 1;
+    }
+
+    pub(super) fn coverages(&self) -> &RefCell<PathCoverages> {
+        &self.coverages
+    }
+
+    pub(super) fn gradients(&self) -> &RefCell<GradientCache> {
+        &self.gradients
+    }
+
+    pub(super) fn is_cleared_to_transparent(&self, texture: &Texture) -> bool {
+        self.renderer.borrow().is_cleared_to_transparent(texture)
+    }
+
+    pub(super) fn supports_lcd_masks(&self) -> bool {
+        self.renderer.borrow().supports_lcd_masks()
+    }
+
+    pub(super) fn list_budget(&self) -> ListBudget {
+        self.list_budget
+    }
 
     pub(crate) fn max_texture_side(&self) -> u32 {
         self.device.limits().max_texture_dimension_2d
+    }
+
+    pub(super) fn glyphs(&self) -> Ref<'_, GlyphCache> {
+        self.glyphs.borrow()
+    }
+
+    pub fn keep_only_glyphs_of_fonts(&self, context_id: u64, page_font_ids: Option<&[u64]>) {
+        // The masks that are freed can be given out again, so the draws that read them run first.
+        self.flush_painters();
+        self.glyphs.borrow_mut().keep_only_fonts(context_id, page_font_ids);
+    }
+
+    pub(super) fn invalid_image_format(&self) -> Texture {
+        self.frame.borrow_mut().image_invalid_formats += 1;
+        self.omitted_layer()
+    }
+
+    pub(super) fn omit_filter_image_under_pressure(&self) -> Texture {
+        self.frame.borrow_mut().filter_image_uploads_omitted_under_pressure += 1;
+        self.omitted_layer()
+    }
+
+    pub(super) fn missing_image_source(&self) -> Texture {
+        self.frame.borrow_mut().image_sources_missing += 1;
+        self.omitted_layer()
+    }
+
+    pub(super) fn image_frame_texture(
+        &self,
+        context_id: u64,
+        frame_id: u64,
+        retire_page: Option<&mut dyn FnMut()>,
+    ) -> Result<Texture, ImageFallback> {
+        self.image_rendition_texture(ImageKey::base(context_id, frame_id), retire_page)
+    }
+
+    pub(super) fn image_rendition_texture(
+        &self,
+        key: ImageKey,
+        mut retire_page: Option<&mut dyn FnMut()>,
+    ) -> Result<Texture, ImageFallback> {
+        let mut retire_memory = || {
+            if let Some(retire) = &mut retire_page {
+                retire();
+            } else {
+                self.retire_paint_memory();
+            }
+        };
+        let held = self.images.borrow().held_pixels_id(key);
+        let mut texture = None;
+        // SAFETY: The host outlives this, and calls the receiver only before it returns.
+        let pixels_id = unsafe {
+            lend(
+                |pixels| {
+                    texture = Some(self.draw_lent_image(key, pixels, None, false, &mut retire_memory));
+                },
+                |receiver, receive| {
+                    (self.host.lend_image_frame_pixels)(
+                        self.host.host,
+                        key.context_id,
+                        key.frame_id,
+                        held,
+                        key.gain_map,
+                        receiver,
+                        receive,
+                    )
+                },
+            )
+        };
+        if pixels_id == 0 && (held == 0 || key.gain_map) {
+            return Err(ImageFallback::Missing);
+        }
+        texture.unwrap_or_else(|| self.images.borrow_mut().draw_held(key))
+    }
+
+    fn draw_lent_image(
+        &self,
+        key: ImageKey,
+        pixels: &FfiImageFramePixels,
+        target: Option<[[f32; 3]; 3]>,
+        reduced_sampler: bool,
+        retire_memory: &mut dyn FnMut(),
+    ) -> Result<Texture, ImageFallback> {
+        let color_space = if key.gain_map {
+            Some(ColorSpace::Srgb)
+        } else {
+            resolve_color_space(&pixels.color_space, true)
+        };
+        let color_space = match target {
+            Some(target) => Some(
+                color_space_into(color_space.ok_or(ImageFallback::ColorSpace)?, Some(target))
+                    .ok_or(ImageFallback::ColorSpace)?,
+            ),
+            None => Some(color_space.unwrap_or_else(|| {
+                self.frame.borrow_mut().image_color_spaces_defaulted += 1;
+                ColorSpace::Srgb
+            })),
+        };
+        let flush_painters = || self.flush_painters();
+        let mut images = self.images.borrow_mut();
+        images.draw_lent(
+            &self.renderer,
+            &self.device,
+            key,
+            pixels,
+            color_space,
+            reduced_sampler,
+            retire_memory,
+            &flush_painters,
+        )
+    }
+
+    pub(super) fn image_frame_parts(&self, context_id: u64, frame_id: u64) -> Vec<ImagePart> {
+        self.image_rendition_parts(ImageKey::base(context_id, frame_id))
+    }
+
+    pub(super) fn image_gain_map(&self, key: ImageKey) -> Option<crate::raster_host::FfiImageGainMap> {
+        self.images.borrow().gain_map(key)
+    }
+
+    pub(super) fn count_image_gain(&self, outcome: GainMapOutcome) {
+        self.images.borrow_mut().count_gain_map(outcome);
+    }
+
+    pub(super) fn count_image_gain_base(&self, key: ImageKey, outcome: GainMapOutcome) {
+        let mut images = self.images.borrow_mut();
+        if images.gain_map(key).is_some() {
+            images.count_gain_map(outcome);
+        }
+    }
+
+    pub(super) fn image_rendition_parts(&self, key: ImageKey) -> Vec<ImagePart> {
+        self.images.borrow().parts(key)
+    }
+
+    pub fn keep_only_image_frames(&self, context_id: u64, page_image_frame_ids: Option<&[u64]>) {
+        self.images.borrow_mut().keep_only(context_id, page_image_frame_ids);
+    }
+
+    pub fn forget_context(&self, context_id: u64) {
+        self.tile_rasters.borrow_mut().forget_context(context_id);
+    }
+
+    pub(super) fn canvas_surface(&self, context_id: u64, canvas_id: u64) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The host outlives this.
+        let surface = unsafe { (self.host.canvas_surface)(self.host.host, context_id, canvas_id) };
+        // SAFETY: The host lends a live surface, or null.
+        (!surface.is_null()).then(|| unsafe { PaintingSurface::retained_from_ffi(surface) })
+    }
+
+    pub(super) fn glyph_run_font(&self, run: &FfiGlyphRun) -> Option<libgfx_rust::font::FontHandle> {
+        // SAFETY: The host outlives this, and reads the run during the call.
+        let font = unsafe { (self.host.glyph_run_gfx_font)(self.host.host, run) };
+        // SAFETY: The host lends a live font, of which the handle takes a reference of its own.
+        (!font.is_null()).then(|| unsafe { libgfx_rust::font::FontHandle::intern(font) })
+    }
+
+    pub(super) fn glyph_run_drawing(&self, run: &FfiGlyphRun) -> GlyphRunDrawing {
+        let mut answer = FfiGlyphRunFont::default();
+        // SAFETY: The host outlives this, reads the run during the call, and writes the answer.
+        unsafe { (self.host.glyph_run_font)(self.host.host, run, &raw mut answer) };
+        answer.drawing
+    }
+
+    pub(super) fn has_color_glyphs(&self, run: &FfiGlyphRun) -> bool {
+        self.glyph_run_drawing(&run.with_matrix(1.0, 1.0, 0.5, 0.0)) == GlyphRunDrawing::ColorGlyphs
+    }
+
+    /// The outlines of the glyphs of a run, which LibGfx gives as for SVG text on a path, each under the transform that
+    /// `place` makes of its position and of the ascent of the font, and the key of their coverage, which starts with
+    /// `kind`. None where the host does not hold the font.
+    pub(super) fn glyph_outlines(
+        &self,
+        run: &FfiGlyphRun,
+        glyphs: &[u8],
+        kind: u8,
+        place: impl Fn(f32, f32, f32) -> AffineTransform,
+    ) -> Option<GlyphOutlines> {
+        let font = self.glyph_run_font(run)?;
+        let facts = *font.facts();
+        let mapped: Vec<(u16, AffineTransform)> = glyphs
+            .as_chunks::<GLYPH_RECORD_SIZE>()
+            .0
+            .iter()
+            .map(|record| {
+                let (words, _) = record.as_chunks::<4>();
+                // The host takes 16 bits of a glyph ID.
+                let glyph_id = u32::from_ne_bytes(words[2]) as u16;
+                let (x, y) = (f32::from_ne_bytes(words[0]), f32::from_ne_bytes(words[1]));
+                (glyph_id, place(x, y, facts.ascent))
+            })
+            .collect();
+        let mut without_outlines = Vec::new();
+        let path = Path::from_mapped_glyphs(&font, &mapped, |index| {
+            if matches!(kind, b'g' | b'h') {
+                let start = index * GLYPH_RECORD_SIZE;
+                without_outlines.extend_from_slice(&glyphs[start..start + GLYPH_RECORD_SIZE]);
+            }
+        });
+        let mut key = vec![kind];
+        key.extend_from_slice(&run.font_id.to_le_bytes());
+        for value in mapped.iter().flat_map(|(_, transform)| transform.values) {
+            key.extend_from_slice(&value.to_bits().to_le_bytes());
+        }
+        for (glyph_id, _) in &mapped {
+            key.extend_from_slice(&glyph_id.to_le_bytes());
+        }
+        Some(GlyphOutlines {
+            path,
+            key,
+            facts,
+            without_outlines,
+        })
+    }
+
+    pub(super) fn count_missing_surface_source(&self) {
+        self.frame.borrow_mut().surface_sources_missing += 1;
+    }
+
+    pub(super) fn current_surface_image(self: &Rc<Self>, surface: &Rc<PaintingSurface>) -> Option<DecodedImage> {
+        match self.ensure_surface_texture(surface) {
+            Ok(pixels) => {
+                self.make_texture_current(surface, false, false);
+                let texture = Self::texture_of(surface).expect("the surface has a texture");
+                if let Ok(texture) = Self::surface_texture_in_color_space(texture, pixels, CanvasPixels::default()) {
+                    return Some(DecodedImage::Texture(texture));
+                }
+            }
+            Err(Fallback::TextureCreationFailed) => {
+                self.frame.borrow_mut().surface_sources_omitted_under_pressure += 1;
+                return None;
+            }
+            Err(_) => {}
+        }
+
+        self.flush_painters();
+        before_memory_access(surface, false);
+        let Some(memory) = self.surface_memory(surface, false) else {
+            self.count_missing_surface_source();
+            return None;
+        };
+        let key = ImageKey::base(0, 0);
+        let pixels = FfiImageFramePixels {
+            id: 1,
+            data: memory.bytes.as_ptr(),
+            stride: memory.stride,
+            size: surface.size(),
+            format: memory.layout.format(),
+            color_space: FfiColorSpace::default(),
+            gain_map: Default::default(),
+        };
+        let mut images = ImageTextures::default();
+        let mut retire = || {
+            self.retire_paint_memory();
+        };
+        match images.draw_lent(
+            &self.renderer,
+            &self.device,
+            key,
+            &pixels,
+            Some(memory.kind.color_space()),
+            false,
+            &mut retire,
+            &|| self.flush_painters(),
+        ) {
+            Ok(texture) => {
+                self.frame.borrow_mut().surface_memory_sources_drawn += 1;
+                Some(DecodedImage::Parts(vec![ImagePart {
+                    texture,
+                    rect: rect_of_size(pixels.size),
+                    inset: [0; 2],
+                    scale: [1.0; 2],
+                }]))
+            }
+            Err(ImageFallback::TooLarge) => {
+                let parts = images.parts(key);
+                if parts.is_empty() {
+                    self.count_missing_surface_source();
+                    return None;
+                }
+                self.frame.borrow_mut().surface_memory_sources_drawn += 1;
+                Some(DecodedImage::Parts(parts))
+            }
+            Err(ImageFallback::OmittedUnderPressure | ImageFallback::TextureCreationFailed) => {
+                self.frame.borrow_mut().surface_sources_omitted_under_pressure += 1;
+                None
+            }
+            Err(_) => {
+                self.count_missing_surface_source();
+                None
+            }
+        }
     }
 
     pub fn copy_surface(self: &Rc<Self>, target: &Rc<PaintingSurface>, source: &Rc<PaintingSurface>) {
@@ -998,6 +2191,110 @@ impl GpuComposition {
                 );
             }
         }
+    }
+
+    /// Writes pixels in memory into a rect of the texture. Row y of the rect starts at `pixels[y * stride]`.
+    pub(super) fn upload_pixels(&self, texture: &Texture, rect: IntRect, pixels: &[u8], stride: usize) {
+        if rect.is_empty() {
+            return;
+        }
+        let start = Instant::now();
+        self.renderer
+            .borrow_mut()
+            .upload(texture, to_gpu_int_rect(rect), pixels, stride);
+        let mut frame = self.frame.borrow_mut();
+        frame.upload_bytes += byte_count(IntSize {
+            width: rect.width,
+            height: rect.height,
+        });
+        frame.upload += start.elapsed();
+    }
+
+    /// Reads a rect of the texture into memory, after the GPU work so far. Row y of the rect goes to
+    /// `pixels[y * stride]`.
+    pub(super) fn read_back_pixels(&self, texture: &Texture, rect: IntRect, pixels: &mut [u8], stride: usize) -> bool {
+        self.read_back_rows(texture, rect, |y, row| {
+            pixels[y * stride..][..row.len()].copy_from_slice(row);
+        })
+    }
+
+    /// Gives each row of the rect to `visit` with its index in the rect, after the GPU work so far.
+    fn read_back_rows(&self, texture: &Texture, rect: IntRect, visit: impl FnMut(usize, &[u8])) -> bool {
+        if rect.is_empty() {
+            return true;
+        }
+        let start = Instant::now();
+        let read = self
+            .renderer
+            .borrow_mut()
+            .read_back_rows(texture, to_gpu_int_rect(rect), visit);
+        if read.is_err() {
+            ak::warnln!("Compositor: Reading pixels back from a texture failed");
+        }
+        let mut frame = self.frame.borrow_mut();
+        frame.readback_bytes += byte_count(IntSize {
+            width: rect.width,
+            height: rect.height,
+        });
+        frame.readback += start.elapsed();
+        read.is_ok()
+    }
+
+    /// Copies the pixels byte for byte, including to a target that no texture can hold.
+    pub fn copy_pixels(&self, target: &PaintingSurface, source: &PaintingSurface, source_rect: IntRect, at: IntPoint) {
+        self.copy_surface_memory(target, source, source_rect, at, false);
+    }
+
+    fn copy_page_target_pixels(
+        &self,
+        target: &PaintingSurface,
+        source: &PaintingSurface,
+        source_rect: IntRect,
+        at: IntPoint,
+    ) -> bool {
+        self.copy_surface_memory(target, source, source_rect, at, true)
+    }
+
+    fn copy_surface_memory(
+        &self,
+        target: &PaintingSurface,
+        source: &PaintingSurface,
+        source_rect: IntRect,
+        at: IntPoint,
+        converts: bool,
+    ) -> bool {
+        let (dx, dy) = (at.x - source_rect.x, at.y - source_rect.y);
+        let target_rect = source_rect
+            .intersected(rect_of_size(source.size()))
+            .translated(dx, dy)
+            .intersected(rect_of_size(target.size()));
+        if target_rect.is_empty() {
+            return true;
+        }
+        before_memory_access(source, false);
+        before_memory_access(target, true);
+        let pixels = |surface, write| {
+            if converts {
+                self.page_target_pixels(surface, write)
+            } else {
+                self.surface_memory(surface, write).filter(|memory| memory.is_plain())
+            }
+        };
+        let (Some(from), Some(to)) = (pixels(source, false), pixels(target, true)) else {
+            return false;
+        };
+        let (from_x, from_y) = (target_rect.x - dx, target_rect.y - dy);
+        let row_bytes = target_rect.width as usize * 4;
+        let converter = RowConverter::new(from.layout, &ColorSpace::Srgb, to.layout, &ColorSpace::Srgb)
+            .expect("a layout conversion keeps the color space");
+        for row in 0..target_rect.height as usize {
+            let from_start = (from_y as usize + row) * from.stride + from_x as usize * 4;
+            let to_start = (target_rect.y as usize + row) * to.stride + target_rect.x as usize * 4;
+            let source = &from.bytes[from_start..from_start + row_bytes];
+            let destination = &mut to.bytes[to_start..to_start + row_bytes];
+            converter.convert(source, destination);
+        }
+        true
     }
 
     /// Answers whether whoever shows the surface must wait. A completion file goes to the caller.
@@ -1130,6 +2427,12 @@ impl GpuComposition {
         if self.paint_depth.get() > 0 {
             return;
         }
+        // The masks that the glyph cache drops at the end of the frame can be given out again, so the draws that read
+        // them run first.
+        if self.glyphs.borrow().drops_masks_at_frame_end() {
+            self.flush_painters();
+        }
+        self.glyphs.borrow_mut().end_frame();
         // The draws that wait for canvases can read the textures of surfaces that went.
         let retired = std::mem::take(&mut *self.retired_textures.borrow_mut());
         if !retired.is_empty() {
@@ -1139,6 +2442,14 @@ impl GpuComposition {
             self.spare_texture(texture);
         }
         let mut frame = std::mem::take(&mut *self.frame.borrow_mut());
+        let glyphs = self.glyphs.borrow_mut().take_counters();
+        frame.glyphs.add(&glyphs);
+        let images = self.images.borrow_mut().end_frame();
+        frame.images.add(&images);
+        let coverages = self.coverages.borrow_mut().take_counters();
+        frame.path_coverages.add(&coverages);
+        let gradients = self.gradients.borrow_mut().take_counters();
+        frame.gradients.add(&gradients);
         let submission = self.renderer.borrow().frame_counters();
         frame.submission = counters_between(&self.submission_at_frame_end.replace(submission), &submission);
         let mut total = self.total.borrow_mut();
@@ -1147,10 +2458,16 @@ impl GpuComposition {
         let has_stats_log = unsafe { (self.host.has_stats_log)(self.host.host) };
         if has_stats_log {
             let json = format!(
-                "{{\"ended_by\":\"{ended_by}\",\"frame\":{},\"total\":{},\"live_textures\":{}}}",
+                "{{\"ended_by\":\"{ended_by}\",\"frame\":{},\"total\":{},\"glyph_atlas\":{},\"image_textures\":{},\
+                 \"live_textures\":{},\
+                 \"path_coverage_cache\":{},\"gradient_cache\":{}}}",
                 frame.to_json(),
                 total.to_json(),
+                self.glyph_atlas_json(),
+                self.image_textures_json(),
                 self.renderer.borrow().live_textures(),
+                self.coverage_cache_json(),
+                self.gradient_cache_json(),
             );
             self.log_stats_event("gpu_composition", &json);
         }
@@ -1207,13 +2524,45 @@ impl GpuComposition {
         self.spare_textures
             .borrow_mut()
             .retain(|(_, spared_at)| now.duration_since(*spared_at) < SPARE_KEEP_TIME);
+        self.images.borrow_mut().drop_unused(now);
         let mut frame = self.frame.borrow_mut();
         frame.memory_given_back += given_back;
         frame.memory_given_back_bytes += given_back_bytes;
     }
 
+    fn glyph_atlas_json(&self) -> String {
+        let (pages, page_bytes, mask_bytes, masks, run_fonts, strikes, next_strike) = self.glyphs.borrow().usage();
+        format!(
+            "{{\"pages\":{pages},\"page_bytes\":{page_bytes},\"mask_bytes\":{mask_bytes},\"masks\":{masks},\
+             \"run_fonts\":{run_fonts},\"strikes\":{strikes},\"next_strike\":{next_strike}}}"
+        )
+    }
+
+    fn coverage_cache_json(&self) -> String {
+        let (entries, bytes) = self.coverages.borrow().usage();
+        format!("{{\"entries\":{entries},\"bytes\":{bytes}}}")
+    }
+
+    fn gradient_cache_json(&self) -> String {
+        let (entries, bytes) = self.gradients.borrow().usage();
+        format!("{{\"entries\":{entries},\"bytes\":{bytes}}}")
+    }
+
+    fn image_textures_json(&self) -> String {
+        let (textures, bytes) = self.images.borrow().usage();
+        let (tiles, tile_bytes) = self.tile_rasters.borrow().usage();
+        format!(
+            "{{\"textures\":{textures},\"bytes\":{bytes},\"budget\":{IMAGE_TEXTURE_BUDGET_BYTES},\
+             \"tile_rasters\":{tiles},\"tile_raster_bytes\":{tile_bytes}}}"
+        )
+    }
+
     fn log_totals(&self) {
         ak::warnln!("Compositor: wgpu composition so far: {}", self.total.borrow().to_json());
+        ak::warnln!("Compositor: wgpu glyph atlas: {}", self.glyph_atlas_json());
+        ak::warnln!("Compositor: wgpu image textures: {}", self.image_textures_json());
+        ak::warnln!("Compositor: wgpu path coverage cache: {}", self.coverage_cache_json());
+        ak::warnln!("Compositor: wgpu gradient cache: {}", self.gradient_cache_json());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1239,6 +2588,13 @@ impl GpuComposition {
             SurfaceBlend::Source => BlendMode::Source,
             SurfaceBlend::SourceOver => BlendMode::SourceOver,
         };
+        let max_side = self.device.limits().max_texture_dimension_2d as i32;
+        if [source.size(), target.size()]
+            .iter()
+            .any(|size| size.width > max_side || size.height > max_side)
+        {
+            return self.draw_surface_in_parts(target, source, &draw, blend_mode);
+        }
         let source_pixels = self.ensure_surface_texture(source)?;
         let target_pixels = self.ensure_surface_texture(target)?;
         self.make_texture_current(source, false, false);
@@ -1257,6 +2613,192 @@ impl GpuComposition {
         texture_alone_is_current(target);
         self.frame.borrow_mut().gpu_draws += 1;
         Ok(())
+    }
+
+    fn draw_surface_in_parts(
+        self: &Rc<Self>,
+        target: &Rc<PaintingSurface>,
+        source: &Rc<PaintingSurface>,
+        draw: &SurfaceDraw,
+        blend: BlendMode,
+    ) -> Result<(), Fallback> {
+        let draw = SurfaceDraw {
+            scissor: surface_rect_bounds(draw.destination, &draw.transform, draw.scissor),
+            ..*draw
+        };
+        if draw.scissor.is_empty() {
+            return Ok(());
+        }
+        let max_side = self.device.limits().max_texture_dimension_2d as i32;
+        let oversized = |size: IntSize| size.width > max_side || size.height > max_side;
+        let tiled_source = oversized(source.size());
+        let tiled_target = oversized(target.size());
+        let side = max_side.min(2048);
+        let source_size = source.size();
+        let same = Rc::ptr_eq(source, target);
+
+        let source_pixels = if tiled_source {
+            before_memory_access(source, false);
+            let (_, _, pixels) = self
+                .memory_pixels_of_any_kind(source, false)
+                .ok_or(Fallback::PixelFormat)?;
+            pixels
+        } else {
+            let pixels = self.ensure_surface_texture(source)?;
+            self.make_texture_current(source, false, false);
+            pixels
+        };
+        let target_pixels = if tiled_target {
+            let (_, _, pixels) = self
+                .memory_pixels_of_any_kind(target, false)
+                .ok_or(Fallback::PixelFormat)?;
+            pixels
+        } else {
+            self.ensure_surface_texture(target)?
+        };
+        let source_texture = if tiled_source {
+            self.try_surface_allocation(|| {
+                self.take_texture(source_size.width.min(side) as u32, source_size.height.min(side) as u32)
+            })?
+        } else {
+            Self::texture_of(source).expect("the source has a texture")
+        };
+        let source_texture = Self::surface_texture_in_color_space(source_texture, source_pixels, target_pixels)?;
+        let target_texture = if tiled_target {
+            self.try_surface_allocation(|| {
+                self.take_texture(
+                    draw.scissor.width.min(side) as u32,
+                    draw.scissor.height.min(side) as u32,
+                )
+            })?
+        } else {
+            self.make_texture_current(target, true, false);
+            Self::texture_of(target).expect("the target has a texture")
+        };
+
+        let source_memory = if tiled_source {
+            let (bytes, stride, _) = self
+                .memory_pixels_of_any_kind(source, false)
+                .ok_or(Fallback::PixelFormat)?;
+            let bytes = if same {
+                let mut copy = Vec::new();
+                copy.try_reserve_exact(bytes.len())
+                    .map_err(|_| Fallback::TextureCreationFailed)?;
+                copy.extend_from_slice(bytes);
+                std::borrow::Cow::Owned(copy)
+            } else {
+                std::borrow::Cow::Borrowed(&*bytes)
+            };
+            Some((bytes, stride))
+        } else {
+            None
+        };
+
+        let mut target_memory = if tiled_target {
+            before_memory_access(target, true);
+            Some(
+                self.memory_pixels_of_any_kind(target, true)
+                    .ok_or(Fallback::PixelFormat)?,
+            )
+        } else {
+            None
+        };
+        let target_parts = surface_parts(draw.scissor, if tiled_target { side } else { max_side });
+        for part in target_parts {
+            let mut draw = draw;
+            if let Some((bytes, stride, _)) = &target_memory {
+                let local = IntRect::new(0, 0, part.width, part.height);
+                self.upload_pixels(
+                    &target_texture,
+                    local,
+                    &bytes[surface_pixel_offset(part, *stride)..],
+                    *stride,
+                );
+                draw.transform.elements[0][3] -= part.x as f32;
+                draw.transform.elements[1][3] -= part.y as f32;
+                draw.scissor = local;
+            }
+            if let Some((bytes, stride)) = &source_memory {
+                self.draw_surface_source_parts(
+                    &target_texture,
+                    &source_texture,
+                    &draw,
+                    blend,
+                    source_size,
+                    bytes,
+                    *stride,
+                    side,
+                );
+            } else {
+                self.draw_texture_into_surface(&target_texture, &source_texture, &draw, blend, None);
+            }
+            if let Some((bytes, stride, _)) = &mut target_memory
+                && !self.read_back_pixels(
+                    &target_texture,
+                    draw.scissor,
+                    &mut bytes[surface_pixel_offset(part, *stride)..],
+                    *stride,
+                )
+            {
+                return Err(Fallback::TransferFailed);
+            }
+        }
+        if !tiled_target {
+            texture_alone_is_current(target);
+        }
+        self.frame.borrow_mut().surface_part_draws += 1;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_surface_source_parts(
+        &self,
+        target: &Texture,
+        texture: &Texture,
+        draw: &SurfaceDraw,
+        blend: BlendMode,
+        source_size: IntSize,
+        bytes: &[u8],
+        stride: usize,
+        side: i32,
+    ) {
+        let bounds = IntRect::new(
+            draw.source.x as i32,
+            draw.source.y as i32,
+            draw.source.width as i32,
+            draw.source.height as i32,
+        );
+        let halo = i32::from(draw.filter == Filter::Bilinear);
+        let scale_x = draw.destination.width / draw.source.width;
+        let scale_y = draw.destination.height / draw.source.height;
+        let place_x = |x: i32| draw.destination.x + (x as f32 - draw.source.x) * scale_x;
+        let place_y = |y: i32| draw.destination.y + (y as f32 - draw.source.y) * scale_y;
+        for core in surface_parts(bounds, side - 2 * halo) {
+            let destination = Rect::new(
+                place_x(core.x),
+                place_y(core.y),
+                place_x(core.right()) - place_x(core.x),
+                place_y(core.bottom()) - place_y(core.y),
+            );
+            if surface_rect_bounds(destination, &draw.transform, draw.scissor).is_empty() {
+                continue;
+            }
+            let input = IntRect::new(
+                core.x - halo,
+                core.y - halo,
+                core.width + 2 * halo,
+                core.height + 2 * halo,
+            )
+            .intersected(rect_of_size(source_size));
+            let sample = IntRect::new(0, 0, input.width, input.height);
+            self.upload_pixels(texture, sample, &bytes[surface_pixel_offset(input, stride)..], stride);
+            let part = SurfaceDraw {
+                source: to_gpu_float_rect(core.translated(-input.x, -input.y)),
+                destination,
+                ..*draw
+            };
+            self.draw_texture_into_surface(target, texture, &part, blend, Some(to_gpu_float_rect(sample)));
+        }
     }
 
     fn draw_texture_into_surface(
@@ -1542,6 +3084,18 @@ impl GpuComposition {
         frame.readback += start.elapsed();
     }
 
+    /// With `will_write`, the host is told first that the pixels can change.
+    #[allow(clippy::mut_from_ref)]
+    pub(super) fn memory_pixels<'a>(
+        &self,
+        surface: &'a PaintingSurface,
+        will_write: bool,
+    ) -> Option<(&'a mut [u8], usize)> {
+        self.memory_pixels_of_any_kind(surface, will_write)
+            .filter(|(_, _, kind)| kind.is_plain())
+            .map(|(pixels, stride, _)| (pixels, stride))
+    }
+
     /// As `memory_pixels()`, for the pixels of any surface that can have a texture, with how they differ from those
     /// of other surfaces. The transfers between memory and a texture copy them as they are.
     #[allow(clippy::mut_from_ref)]
@@ -1553,6 +3107,11 @@ impl GpuComposition {
         self.surface_memory(surface, will_write)
             .filter(|memory| !memory.layout.rgba && !memory.layout.unpremultiplied)
             .map(|memory| (memory.bytes, memory.stride, memory.kind))
+    }
+
+    fn page_target_pixels<'a>(&self, surface: &'a PaintingSurface, will_write: bool) -> Option<SurfaceMemory<'a>> {
+        self.surface_memory(surface, will_write)
+            .filter(|memory| memory.kind.to_xyz_d50.is_none())
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -1647,7 +3206,21 @@ impl GpuComposition {
         drop(renderer);
         let mut frame = self.frame.borrow_mut();
         frame.render += start.elapsed();
+        frame.images.mip_levels_made += u64::from(stats.mip_levels_made);
+        frame.clips += u64::from(stats.clips);
+        frame.clip_masks += u64::from(stats.clip_masks);
+        frame.clip_mask_bytes += stats.clip_mask_bytes;
         frame.renders += 1;
+        frame.render_passes_of_lists += u64::from(stats.passes) + 1;
+        frame.gradients_uploaded += u64::from(stats.gradients);
+        frame.shadows += u64::from(stats.shadows);
+        frame.renders_with_shadows += u64::from(stats.shadows > 0);
+        frame.blur_page_bytes += stats.blur_texture_bytes;
+        frame.render_list_splits += u64::from(stats.render_list_splits);
+        frame.render_region_splits += u64::from(stats.render_region_splits);
+        frame.render_regions_omitted_under_pressure += u64::from(stats.render_regions_omitted_under_pressure);
+        frame.invalid_render_draws += u64::from(stats.invalid_render_draws);
+        frame.render_sources_unavailable += u64::from(stats.render_sources_unavailable);
         stats
             .render_regions_omitted_under_pressure
             .saturating_add(stats.invalid_render_draws)
@@ -1941,6 +3514,44 @@ fn draw_filtered(
         filter: Filter::Bilinear,
         replaces_every_pixel: false,
     })
+}
+
+fn surface_rect_bounds(rect: Rect, transform: &Transform, clip: IntRect) -> IntRect {
+    let m = &transform.elements;
+    let x = |p| p * m[0][0] + m[0][3];
+    let y = |p| p * m[1][1] + m[1][3];
+    let (left, right) = (x(rect.x), x(rect.x + rect.width));
+    let (top, bottom) = (y(rect.y), y(rect.y + rect.height));
+    let (x, y) = (
+        clip.x.max(left.min(right).floor() as i32),
+        clip.y.max(top.min(bottom).floor() as i32),
+    );
+    let (right, bottom) = (
+        clip.right().min(left.max(right).ceil() as i32),
+        clip.bottom().min(top.max(bottom).ceil() as i32),
+    );
+    if right <= x || bottom <= y {
+        return IntRect::default();
+    }
+    IntRect::new(x, y, right - x, bottom - y)
+}
+
+fn surface_parts(rect: IntRect, side: i32) -> impl Iterator<Item = IntRect> {
+    let side = side as usize;
+    (rect.y..rect.bottom()).step_by(side).flat_map(move |y| {
+        (rect.x..rect.right()).step_by(side).map(move |x| {
+            IntRect::new(
+                x,
+                y,
+                (rect.right() - x).min(side as i32),
+                (rect.bottom() - y).min(side as i32),
+            )
+        })
+    })
+}
+
+fn surface_pixel_offset(rect: IntRect, stride: usize) -> usize {
+    rect.y as usize * stride + rect.x as usize * 4
 }
 
 fn counters_between(earlier: &FrameCounters, later: &FrameCounters) -> FrameCounters {
