@@ -1200,6 +1200,8 @@ public:
     void set_mute_iframe_load(bool value) { m_mute_iframe_load = value; }
 
     HTML::CrossProcessId id() const { return m_id.value(); }
+    // The ID, which a Document that is no navigable's, such as that of a decoded SVG image, does not have.
+    Optional<HTML::CrossProcessId> const& optional_id() const { return m_id; }
     void set_id(HTML::CrossProcessId);
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url

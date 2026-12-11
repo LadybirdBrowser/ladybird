@@ -26,6 +26,7 @@
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Extension.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/WebDriverBiDiNetworkEvents.h>
@@ -63,6 +64,8 @@ struct ExtensionNavigationAccess {
     Scope scope { Scope::None };
     // The UUID of the extension, for OneExtension.
     String extension_uuid;
+    // The source document of the navigation, which web_accessible_resources may name, if it has one.
+    ExtensionResourceRequester requester;
 };
 
 // Loads each request through a RequestServer client bound to its network partition key's sites.

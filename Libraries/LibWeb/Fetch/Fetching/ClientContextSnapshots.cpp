@@ -137,6 +137,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .time_origin = client.time_origin(),
         .navigable_id = navigable ? navigable->id() : Optional<HTML::CrossProcessId> {},
         .top_level_traversable_id = navigable ? navigable->top_level_traversable()->id() : Optional<HTML::CrossProcessId> {},
+        .document_id = window ? window->associated_document().optional_id() : Optional<HTML::CrossProcessId> {},
         .id = client.id,
         .active_service_worker = client.active_service_worker.map([](auto const& service_worker) { return service_worker.id; }),
         .referrer_source = referrer_source_of_client(client),

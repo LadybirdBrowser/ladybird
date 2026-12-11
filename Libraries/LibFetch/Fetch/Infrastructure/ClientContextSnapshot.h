@@ -93,6 +93,10 @@ struct ClientContext {
     Optional<HTML::CrossProcessId> navigable_id;
     Optional<HTML::CrossProcessId> top_level_traversable_id;
 
+    // The associated Document of the Window that is the global object, if this process hosts the Window and the Hub
+    // knows the Document.
+    Optional<HTML::CrossProcessId> document_id;
+
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
     HTML::EnvironmentId id;
 

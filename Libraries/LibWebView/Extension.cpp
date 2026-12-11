@@ -10,8 +10,10 @@
 #include <LibCore/MimeData.h>
 #include <LibThreading/ThreadPool.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <RustFFI.h>
 
 namespace WebView {
@@ -129,17 +131,36 @@ struct LocatedResource {
     Vector<HTTP::Header> response_headers;
 };
 
-static Optional<LocatedResource> locate_resource(FFI::FfiExtension const* ffi_extension, String const& content_security_policy, StringView url_path, ExtensionResourceAccess access)
+static Optional<LocatedResource> locate_resource(FFI::FfiExtension const* ffi_extension, String const& content_security_policy, StringView url_path, ExtensionResourceAccess access, ExtensionResourceRequester const& requester)
 {
     if (!ffi_extension)
         return {};
+
+    // NB: A document or worker of an extension's origin asks as that extension, which web_accessible_resources may
+    //     name. One of an opaque origin is of no extension, whatever its URL.
+    String requester_origin;
+    Optional<String> requester_extension_id;
+    if (requester.origin.has_value()) {
+        requester_origin = requester.origin->serialize();
+        if (!requester.origin->is_opaque()) {
+            if (auto origin_url = URL::Parser::basic_parse(requester_origin); origin_url.has_value()) {
+                if (auto extension = Application::extension_registry().extension_for_url(*origin_url))
+                    requester_extension_id = extension->id();
+            }
+        }
+    }
+    auto requester_extension_id_view = requester_extension_id.has_value() ? requester_extension_id->bytes_as_string_view() : StringView {};
+    FFI::FfiResourceRequester ffi_requester {
+        .origin = bytes_of(requester_origin.bytes_as_string_view()),
+        .extension_id = bytes_of(requester_extension_id_view),
+    };
 
     struct Context {
         String const& content_security_policy;
         Optional<LocatedResource> resource;
     } context { content_security_policy, {} };
     auto ffi_access = access == ExtensionResourceAccess::All ? FFI::ResourceAccess::All : FFI::ResourceAccess::WebAccessibleOnly;
-    FFI::web_extensions_extension_locate_resource(ffi_extension, bytes_of(url_path), ffi_access, &context, [](void* context_pointer, FFI::FfiFileReader* file_reader, FFI::FfiBytes contents, FFI::FfiBytes relative_path) {
+    FFI::web_extensions_extension_locate_resource(ffi_extension, bytes_of(url_path), ffi_access, &ffi_requester, &context, [](void* context_pointer, FFI::FfiFileReader* file_reader, FFI::FfiBytes contents, FFI::FfiBytes relative_path) {
         auto& context = *static_cast<Context*>(context_pointer);
         LocatedResource resource;
         if (file_reader) {
@@ -165,9 +186,9 @@ static ExtensionResource resource_with_contents(Vector<HTTP::Header> response_he
     return ExtensionResource { move(contents), move(response_headers) };
 }
 
-void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, Function<void(Optional<ExtensionResource>)> on_complete) const
+void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, ExtensionResourceRequester const& requester, Function<void(Optional<ExtensionResource>)> on_complete) const
 {
-    auto located = locate_resource(m_extension, m_content_security_policy, url_path, access);
+    auto located = locate_resource(m_extension, m_content_security_policy, url_path, access, requester);
     if (!located.has_value() || !located->file_reader.has_value()) {
         Optional<ExtensionResource> resource;
         if (located.has_value())

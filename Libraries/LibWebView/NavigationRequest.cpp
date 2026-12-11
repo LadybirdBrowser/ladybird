@@ -127,6 +127,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .time_origin = fetch_client.time_origin,
         .navigable_id = source_navigable.id(),
         .top_level_traversable_id = source_navigable.top_level_traversable().id(),
+        .document_id = document.id(),
         .id = settings_object.id(),
         // A navigation request is not a subresource request, which alone reads this.
         .active_service_worker = {},

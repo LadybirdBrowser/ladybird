@@ -66,7 +66,7 @@ public:
     virtual void die() override;
 
     void request_file(Web::PageId page_id, Web::FileRequest);
-    void request_extension_resource(Web::PageId page_id, URL::URL const&, Web::PageClient::ExtensionResourceCallback);
+    void request_extension_resource(Web::PageId page_id, URL::URL const&, Optional<Web::HTML::CrossProcessId> client_document_id, Web::PageClient::ExtensionResourceCallback);
     void drop_requested_extension_resources(Web::PageId page_id);
     void request_file_for_webdriver(Web::PageId page_id, u64 command_id, Web::FileRequest);
 

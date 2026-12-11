@@ -38,6 +38,14 @@ enum class ExtensionResourceAccess : u8 {
     WebAccessibleOnly,
 };
 
+// Who asks for a file of an extension that is not its own, as the Hub knows them: the URL of the document or worker
+// that asks, with whether its origin is opaque, if the Hub knows which one asks. A file that web_accessible_resources of
+// Manifest V3 names is only for the pages that its entry names.
+struct ExtensionResourceRequester {
+    // The origin of the document or worker that asks, if the Hub knows which one does.
+    Optional<URL::Origin> origin;
+};
+
 // A file of an extension, with the headers of the response that serves it.
 struct ExtensionResource {
     ByteBuffer data;
@@ -124,9 +132,10 @@ public:
     // The longest file of an extension that the browser reads.
     static constexpr size_t maximum_resource_size = 64 * MiB;
 
-    // Reads the file that the path of an extension URL names, if the access allows it, off the main thread, and calls
-    // back on this thread later. A file that the access does not allow is missing, as one that does not exist is.
-    void read_resource_in_background(StringView url_path, ExtensionResourceAccess, Function<void(Optional<ExtensionResource>)> on_complete) const;
+    // Reads the file that the path of an extension URL names, if the access allows it for the requester, off the main
+    // thread, and calls back on this thread later. A file that the access does not allow is missing, as one that does
+    // not exist is.
+    void read_resource_in_background(StringView url_path, ExtensionResourceAccess, ExtensionResourceRequester const&, Function<void(Optional<ExtensionResource>)> on_complete) const;
 
     // What the pages of the extension need from their start, as JSON, from which their renderer builds their API.
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }

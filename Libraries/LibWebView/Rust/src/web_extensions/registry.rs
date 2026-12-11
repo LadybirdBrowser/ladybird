@@ -20,7 +20,7 @@ use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
 use super::resource_path::{self, ResourcePathError};
 use super::storage;
 use super::ui_text;
-use super::web_accessible_resources::WebAccessibleResources;
+use super::web_accessible_resources::{Requester, WebAccessibleResources};
 use super::zip_archive::ArchiveError;
 
 /// The path of the page that an extension whose background is a list of scripts gets, which loads those scripts.
@@ -502,9 +502,10 @@ impl Extension {
         Some(page)
     }
 
-    /// Whether the file with the path, relative to the extension's directory, is web-accessible.
-    pub fn is_web_accessible(&self, relative_path: &str) -> bool {
-        self.web_accessible_resources.contains(relative_path)
+    /// Whether the requester may load the file with the path, relative to the extension's directory, as one that is
+    /// web-accessible.
+    pub fn is_web_accessible(&self, relative_path: &str, requester: &Requester) -> bool {
+        self.web_accessible_resources.allows(relative_path, requester)
     }
 
     /// Reads the file that the path of an extension URL names, if the access allows it. A file that the access does
@@ -521,11 +522,21 @@ impl Extension {
         })
     }
 
-    /// Finds what read_resource() reads, without reading a file.
+    /// Finds what read_resource() reads, without reading a file, for a requester that the browser does not know.
     pub fn locate_resource(
         &self,
         url_path: &str,
         access: ResourceAccess,
+    ) -> Result<LocatedResource, ResourcePathError> {
+        self.locate_resource_for(url_path, access, &Requester::default())
+    }
+
+    /// Finds the file that the path of an extension URL names, if the access allows it for the requester.
+    pub fn locate_resource_for(
+        &self,
+        url_path: &str,
+        access: ResourceAccess,
+        requester: &Requester,
     ) -> Result<LocatedResource, ResourcePathError> {
         if url_path == GENERATED_BACKGROUND_PAGE_PATH
             && let Some(page) = self.generated_background_page()
@@ -543,12 +554,12 @@ impl Extension {
             // The path that was asked for must be web-accessible, and so must the file on disk. On a file system that
             // ignores case, they can differ in case.
             let segments = resource_path::decode_url_path(url_path)?;
-            if !self.is_web_accessible(&segments.join("/")) {
+            if !self.is_web_accessible(&segments.join("/"), requester) {
                 return Err(ResourcePathError::NotFound);
             }
         }
         let resource = self.files.resolve(url_path)?;
-        if access == ResourceAccess::WebAccessibleOnly && !self.is_web_accessible(&resource.relative_path) {
+        if access == ResourceAccess::WebAccessibleOnly && !self.is_web_accessible(&resource.relative_path, requester) {
             return Err(ResourcePathError::NotFound);
         }
         Ok(LocatedResource {
