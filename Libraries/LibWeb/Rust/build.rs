@@ -4217,6 +4217,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         .export
         .rename
         .insert("NodeRef".to_string(), "GC::Ref<Web::DOM::Node>".to_string());
+    layout_config.export.exclude.push("NullableNodeRef".to_string());
+    layout_config
+        .export
+        .rename
+        .insert("NullableNodeRef".to_string(), "GC::Ptr<Web::DOM::Node>".to_string());
     // The line content of a text geometry source is opaque to C++, which holds it by pointer.
     layout_config
         .after_includes

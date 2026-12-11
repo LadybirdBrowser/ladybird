@@ -183,6 +183,44 @@ pub struct FfiResolvedCaret {
     pub debug_rect: used_values::FfiCssPixelRect,
 }
 
+/// A boundary point that names its node by its identity, as Painting::BoundaryIdentity does.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct FfiBoundaryIdentity {
+    pub node: crate::layout::node_data::FfiNodeIdentity,
+    pub offset: u32,
+}
+
+/// The caret position a hit test gives a point, as Painting::CaretPosition has it: the paintable of the item it resolved
+/// on, its boundary, the boundary on the other side of a node it resolved before or after, and its debug rect.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FfiHitCaretPosition {
+    pub has_position: bool,
+    pub paintable: NodeSlotId,
+    pub boundary: FfiBoundaryIdentity,
+    pub affinity_is_upstream: bool,
+    pub has_secondary_boundary: bool,
+    pub secondary_boundary: FfiBoundaryIdentity,
+    pub has_debug_rect: bool,
+    pub debug_rect: used_values::FfiCssPixelRect,
+}
+
+impl FfiHitCaretPosition {
+    pub(crate) fn none() -> Self {
+        Self {
+            has_position: false,
+            paintable: NodeSlotId::INVALID,
+            boundary: FfiBoundaryIdentity::default(),
+            affinity_is_upstream: false,
+            has_secondary_boundary: false,
+            secondary_boundary: FfiBoundaryIdentity::default(),
+            has_debug_rect: false,
+            debug_rect: used_values::FfiCssPixelRect::default(),
+        }
+    }
+}
+
 /// A caret position a query resolved, and the paintable of the item it resolved on.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
