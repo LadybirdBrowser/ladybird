@@ -1020,6 +1020,20 @@ pub fn gfx_path_from_path_data(input: ak::Utf16StringUnits<'_>) -> Path {
     ParsedPath { instructions }.to_gfx_path()
 }
 
+/// Parse an SVG d attribute directly into the same value as CSS path(), with SVG error recovery.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_parse_svg_path_presentation_attribute(input: FfiUtf16View<'_>) -> *const c_void {
+    use crate::css::parser::positions_shapes_parser::path_value;
+    use crate::css::style_value_arc::StyleValueArc;
+
+    let value = svg_input(input)
+        .and_then(|input| parse_instructions(input, true))
+        .and_then(|instructions| path_value(ParsedPath { instructions }, 0));
+    value.map_or(std::ptr::null(), |value| {
+        StyleValueArc::into_raw(StyleValueArc::new(value)).cast()
+    })
+}
+
 /// The path `input` describes, as a new path C++ owns, or null where it describes none.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_parse_svg_path_data(input: FfiUtf16View<'_>) -> *mut ParsedPath {

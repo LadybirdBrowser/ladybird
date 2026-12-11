@@ -1,0 +1,11 @@
+path: 1,2 10x20
+sibling: 30,5 10x15
+group: 1,2 39x20
+path: 5,6 50x20
+sibling: 30,5 10x15
+group: 5,5 50x21
+path: 5,6 50x20
+sibling: 70,5 10x15
+group: 5,5 75x21
+0
+10
