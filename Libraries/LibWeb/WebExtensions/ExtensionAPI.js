@@ -4,7 +4,8 @@
 //
 // It runs in the same realm as the extension's own scripts, which can therefore change what it builds. That breaks
 // only the extension itself, as the Hub checks everything that the page sends it. It keeps the built-in functions that
-// it uses from before they can change, so that an extension that changes them for its own reasons still works.
+// it uses from before they can change, so that an extension that changes them for its own reasons still works. For the
+// same reason, it uses no iterators, spread or destructuring of arrays, and no regular expressions.
 // It gets the global object itself, as globalThis can be the WindowProxy of the document before this one while the
 // document is created.
 (function (send, reply, setHandler, bootstrapJSON, globalObject) {
@@ -28,7 +29,6 @@
     const PromiseConstructor = Promise;
     const PromisePrototypeThen = Promise.prototype.then;
     const ReflectApply = Reflect.apply;
-    const RegExpPrototypeSymbolReplace = RegExp.prototype[Symbol.replace];
     const StringConstructor = String;
     const StringPrototypeSlice = String.prototype.slice;
     const StringPrototypeStartsWith = String.prototype.startsWith;
@@ -200,7 +200,7 @@
         lastError = error === null ? null : ObjectFreeze({ message: error.message });
         lastErrorWasChecked = false;
         try {
-            call(callback, undefined, ...args);
+            ReflectApply(callback, undefined, args);
         } catch (exception) {
             report(exception);
         } finally {
@@ -215,7 +215,10 @@
     function asyncFunction(namespaceName, functionName, takesCallback, normalizeArguments = args => args) {
         return function (...args) {
             let callback = null;
-            if (takesCallback && args.length > 0 && typeof args[args.length - 1] === "function") callback = args.pop();
+            if (takesCallback && args.length > 0 && typeof args[args.length - 1] === "function") {
+                callback = args[args.length - 1];
+                args.length -= 1;
+            }
             const promise = request(namespaceName, functionName, normalizeArguments(args));
             if (callback === null) return promise;
             call(
@@ -261,10 +264,29 @@
         let list = [];
         if (ArrayIsArray(substitutions)) list = substitutions;
         else if (substitutions !== undefined && substitutions !== null) list = [substitutions];
-        return call(RegExpPrototypeSymbolReplace, /\$([1-9][0-9]*)|\$(\$+)/g, message, (match, index, dollars) => {
-            if (index === undefined) return dollars;
-            return index <= list.length ? StringConstructor(list[index - 1]) : "";
-        });
+        // NB: "$" and a number is the substitution with that number, from 1, and "$" before more of them stands for
+        //     those. The page can change the built-ins of regular expressions, so this reads the message itself.
+        let result = "";
+        let i = 0;
+        while (i < message.length) {
+            if (message[i] !== "$" || i + 1 === message.length) {
+                result += message[i++];
+                continue;
+            }
+            let end = i + 1;
+            if (message[end] === "$") {
+                while (end < message.length && message[end] === "$") result += message[end++];
+            } else if (message[end] >= "1" && message[end] <= "9") {
+                let index = 0;
+                while (end < message.length && message[end] >= "0" && message[end] <= "9")
+                    index = index * 10 + (message[end++] - 0);
+                if (index <= list.length) result += StringConstructor(list[index - 1]);
+            } else {
+                result += "$";
+            }
+            i = end;
+        }
+        return result;
     }
 
     function buildAPI(takesCallbacks) {
@@ -302,10 +324,13 @@
         return { runtime, i18n };
     }
 
-    for (const [name, takesCallbacks] of [
+    const namespaces = [
         ["browser", false],
         ["chrome", true],
-    ]) {
+    ];
+    for (let i = 0; i < namespaces.length; ++i) {
+        const name = namespaces[i][0];
+        const takesCallbacks = namespaces[i][1];
         ObjectDefineProperty(globalObject, name, {
             value: buildAPI(takesCallbacks),
             writable: true,

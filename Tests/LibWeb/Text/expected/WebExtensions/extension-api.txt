@@ -24,3 +24,5 @@ chrome callback: string, lastError: undefined
 chrome callback of a failed call: lastError: Too many arguments
 about:blank frame: string
 web page: undefined undefined
+without built-ins: Hello, $1 $$! $5
+without built-ins: chrome callback: string
