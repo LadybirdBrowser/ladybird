@@ -837,8 +837,6 @@ class ForcedReadScope;
 class Node;
 class NodeArena;
 class NodeWithStyle;
-class TextNode;
-class Viewport;
 
 using BegunRead = RustFFI::BegunRead;
 

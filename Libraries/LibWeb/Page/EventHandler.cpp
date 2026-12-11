@@ -63,9 +63,8 @@
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/TextNode.h>
-#include <LibWeb/Layout/Viewport.h>
 #include <LibWeb/Page/AutoScrollHandler.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/MiddleButtonScrollHandler.h>
@@ -3917,7 +3916,7 @@ struct WordBoundaries {
     size_t end_offset;
 };
 
-static WordBoundaries word_boundaries_at(DOM::Document& document, DOM::Text& hit_node, Layout::TextNode const& layout_text_node, size_t offset)
+static WordBoundaries word_boundaries_at(DOM::Document& document, DOM::Text& hit_node, Layout::Node const& layout_text_node, size_t offset)
 {
     Layout::RustFFI::FfiDomTextRange range {};
     if (Layout::RustFFI::layout_text_inline_word_range(layout_text_node.document_host(), Layout::Node::slot_id(&layout_text_node), offset, &range)) {
@@ -3930,7 +3929,7 @@ static WordBoundaries word_boundaries_at(DOM::Document& document, DOM::Text& hit
             && range.start_offset <= start->length() && range.end_offset <= end->length() && end->is_following(*start))
             return { *start, range.start_offset, *end, range.end_offset };
     }
-    auto word_range = layout_text_node.word_range_at(offset);
+    auto word_range = Layout::RustFFI::layout_text_word_range(layout_text_node.document_host(), Layout::Node::slot_id(&layout_text_node), offset);
     return { hit_node, word_range.start, hit_node, word_range.start + word_range.length };
 }
 
@@ -3942,8 +3941,8 @@ bool EventHandler::initiate_word_selection(Layout::BegunRead const& read, DOM::D
 
     auto& hit_node = *boundary_node;
     auto hit_index = caret_position.boundary.offset;
-    auto const* hit_layout_text_node = as_if<Layout::TextNode>(caret_position.boundary_layout_node(read));
-    if (!hit_layout_text_node)
+    auto const* hit_layout_text_node = caret_position.boundary_layout_node(read);
+    if (!hit_layout_text_node || !hit_layout_text_node->is_text_node())
         return false;
 
     auto word = word_boundaries_at(document, hit_node, *hit_layout_text_node, hit_index);
@@ -3985,8 +3984,8 @@ bool EventHandler::select_word_at_position(Layout::BegunRead const& read, DOM::D
     //     if the pointer is on it.
     auto word_position = *caret_position;
     auto* text = as_if<DOM::Text>(word_position.boundary_node().ptr());
-    auto const* layout_text_node = as_if<Layout::TextNode>(word_position.boundary_layout_node(read));
-    if (text && layout_text_node && word_position.boundary.offset > 0) {
+    auto const* layout_text_node = word_position.boundary_layout_node(read);
+    if (text && layout_text_node && layout_text_node->is_text_node() && word_position.boundary.offset > 0) {
         auto viewport_position = document.visual_viewport()->map_to_layout_viewport(visual_viewport_position);
         auto word_contains_pointer = [&](size_t offset) {
             auto word = word_boundaries_at(document, *text, *layout_text_node, offset);
@@ -4049,8 +4048,8 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
 
     auto user_select = user_select_used_value_for_caret_position(read, *caret_position);
     auto* hit_node = as_if<DOM::Text>(caret_position->boundary_node().ptr());
-    auto const* hit_layout_text_node = as_if<Layout::TextNode>(caret_position->boundary_layout_node(read));
-    if (user_select == CSS::UserSelect::None || !hit_node || !hit_layout_text_node)
+    auto const* hit_layout_text_node = caret_position->boundary_layout_node(read);
+    if (user_select == CSS::UserSelect::None || !hit_node || !hit_layout_text_node || !hit_layout_text_node->is_text_node())
         return false;
 
     // A link's text selects the whole link, unless the link is editable. Text that reaches the link through a shadow tree
@@ -4076,7 +4075,7 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
         range = DOM::Range::create(*hit_node, token_start, *hit_node, token_end);
     if (!range) {
         for (auto offset : { caret_position->boundary.offset, max(caret_position->boundary.offset, 1u) - 1 }) {
-            auto word_range = hit_layout_text_node->word_range_at(offset);
+            auto word_range = Layout::RustFFI::layout_text_word_range(hit_layout_text_node->document_host(), Layout::Node::slot_id(hit_layout_text_node), offset);
             range = DOM::Range::create(*hit_node, word_range.start, *hit_node, word_range.start + word_range.length);
             if (range_contains_viewport_position(*range, coordinates.viewport_position))
                 break;
@@ -4198,8 +4197,8 @@ void EventHandler::apply_mouse_selection(Layout::BegunRead const& read, CSSPixel
         DOM::RustFFI::GranularSelectionPoints points {};
         bool extended = false;
         if (m_selection_mode == SelectionMode::Word) {
-            auto const* text_layout_node = as_if<Layout::TextNode>(focus_boundary.node.bound_layout_node(read, *caret_position->arena));
-            if (!text_layout_node)
+            auto const* text_layout_node = focus_boundary.node.bound_layout_node(read, *caret_position->arena);
+            if (!text_layout_node || !text_layout_node->is_text_node())
                 return;
             auto word = word_boundaries_at(document, as<DOM::Text>(*focus_node), *text_layout_node, focus_index);
             extended = DOM::RustFFI::rust_selection_extend_by_granularity(m_selection_origin.ptr(), DOM::RustFFI::MouseSelectionGranularity::Word, focus_node.ptr(), focus_index, word.start_node.ptr(), word.start_offset, word.end_node.ptr(), word.end_offset, &points);

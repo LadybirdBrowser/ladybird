@@ -3893,7 +3893,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "FfiGeneratedImage".to_string(),
         "FfiNodeIdentity".to_string(),
         "FfiPseudoElement".to_string(),
-        "FfiRenderedTextView".to_string(),
         "FfiStylePayloads".to_string(),
         "FfiUtf16View".to_string(),
         // Lent and handed back through the layout header, which builds on this one.

@@ -58,7 +58,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/Box.h>
-#include <LibWeb/Layout/TextNode.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -290,10 +289,10 @@ void HTMLElement::rust_rendered_text_box(void const* read, DOM::Node* node, DOM:
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_VISIBLE, style_node.visibility() == CSS::Visibility::Visible);
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN, style_node.content_visibility() == CSS::ContentVisibility::Hidden);
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_ATOMIC_INLINE, layout_node->is_atomic_inline());
-    if (auto const* layout_text_node = as_if<Layout::TextNode>(layout_node)) {
+    if (layout_node->is_text_node()) {
         rendered_box->flags |= DOM::RustFFI::RENDERED_TEXT_BOX_TEXT;
         if (style_node.visibility() == CSS::Visibility::Visible && style_node.content_visibility() != CSS::ContentVisibility::Hidden) {
-            rendered_box->text = layout_text_node->rendered_text_for_dom().into_raw();
+            rendered_box->text = Layout::RustFFI::layout_script_rendered_text(layout_node->document_host(), Layout::Node::slot_id(layout_node));
             rendered_box->white_space_collapse = to_underlying(CSS::white_space_collapse_from_inherited_bits(style_node.inherited_set_values().bits));
         }
         return;
