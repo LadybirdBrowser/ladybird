@@ -16,6 +16,7 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/Box.h>
+#include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/PaintTiming/PaintTiming.h>
@@ -136,11 +137,6 @@ NodeWithStyle::NodeWithStyle(DOM::Document& document, BindToPreparedArenaSlot bi
     m_has_layout_derived_style = RustFFI::layout_row_style_is_derived(document_host(), slot);
 }
 
-extern "C" {
-u64 web_rust_css_image_resources_create_client_set(GC::ForeignCell&, void* owner, void (*handler)(void*, u32, HTML::DecodedImageData*, u8 const*, size_t, u8), u64 previous, u64 const* ids, size_t count, size_t paint_timing_count, HTML::DecodedImageData** image_data);
-void web_rust_css_image_resources_drop_client_set(GC::ForeignCell&, u64);
-}
-
 // NB: These match CLIENT_DID_UPDATE and CLIENT_REPORT_TO_PAINT_TIMING in Bindings/Rust/src/css/image_resources.rs.
 static constexpr u8 client_did_update = 1 << 0;
 static constexpr u8 client_report_to_paint_timing = 1 << 1;
@@ -155,7 +151,7 @@ NodeWithStyle::ImageObserverSlots::~ImageObserverSlots()
     // The document holds the resources. The slots only lose them when the document is collected, which collects the
     // client sets that are left along with the resources.
     if (auto resources = css_image_resources.ptr())
-        web_rust_css_image_resources_drop_client_set(*resources, client_set);
+        web_rust_css_image_resources_drop_client_set(resources.ptr(), client_set);
 }
 
 GC::Ptr<HTML::DecodedImageData> NodeWithStyle::ImageObserverSlots::image_data_of(StyleImageList list, size_t index) const
@@ -193,8 +189,9 @@ GC::Ptr<HTML::DecodedImageData> NodeWithStyle::ImageObserverSlots::image_data_of
 }
 
 // https://w3c.github.io/paint-timing/#sec-modifications-CSS
-static void style_image_did_update(void* owner, u32 entry, HTML::DecodedImageData* image_data, u8 const* url, size_t url_length, u8 flags)
+static void style_image_did_update(void* owner, u32 entry, void* raw_image_data, u8 const* url, size_t url_length, u8 flags)
 {
+    auto* image_data = static_cast<HTML::DecodedImageData*>(raw_image_data);
     auto& observers = *static_cast<NodeWithStyle::ImageObserverSlots*>(owner);
     observers.image_data[entry] = image_data;
     if ((flags & client_did_update) && observers.owner)
@@ -257,14 +254,14 @@ void NodeWithStyle::rebuild_image_observers(Vector<RefPtr<CSS::CursorStyleValue 
         // NB: A background image the old observers told paint timing of is not told of again.
         auto const* old_observers = image_observers();
         auto& resources = document.css_image_resources();
-        Vector<HTML::DecodedImageData*, 8> image_data;
+        Vector<void*, 8> image_data;
         image_data.resize(ids.size());
         new_observers->image_data.resize(ids.size());
         new_observers->css_image_resources = resources;
         auto paint_timing_count = background_image_element ? new_observers->background_images.size() : 0;
-        new_observers->client_set = web_rust_css_image_resources_create_client_set(resources, new_observers.ptr(), style_image_did_update, old_observers ? old_observers->client_set : 0, ids.data(), ids.size(), paint_timing_count, image_data.data());
+        new_observers->client_set = web_rust_css_image_resources_create_client_set(&resources, new_observers.ptr(), style_image_did_update, old_observers ? old_observers->client_set : 0, ids.data(), ids.size(), paint_timing_count, image_data.data());
         for (size_t i = 0; i < image_data.size(); ++i)
-            new_observers->image_data[i] = image_data[i];
+            new_observers->image_data[i] = static_cast<HTML::DecodedImageData*>(image_data[i]);
     }
 
     // Register the new observers before the old ones unregister so a shared resource is never dropped and refetched.

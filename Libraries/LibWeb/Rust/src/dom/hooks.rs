@@ -877,6 +877,19 @@ pub struct ElementStepHooks {
     /// See [`decoded_image_vector_natural_size`].
     pub decoded_image_vector_natural_size:
         unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
+    /// See [`create_image_client_set`].
+    pub create_image_client_set: unsafe extern "C" fn(
+        resources: NonNull<c_void>,
+        owner: NonNull<c_void>,
+        handler: ImageClientSetHandler,
+        previous: u64,
+        ids: *const u64,
+        count: usize,
+        paint_timing_count: usize,
+        image_data: *mut *mut c_void,
+    ) -> u64,
+    /// See [`drop_image_client_set`].
+    pub drop_image_client_set: unsafe extern "C" fn(resources: NonNull<c_void>, id: u64),
     /// See [`link_step`].
     pub link_step: unsafe extern "C" fn(link: RawNodeRef, step: LinkStep, argument: usize) -> bool,
     /// See [`rendered_text_box`].
@@ -2927,6 +2940,8 @@ pub enum ImageStep {
     BeginUpdateTheImageDataForMutation,
     /// Updates the shadow tree that the node, an img element, renders its alternative text in, and the box it asks for.
     UpdateAltTextShadowTree,
+    /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed.
+    RequestDocumentRepaint,
 }
 
 /// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `other`.
@@ -3235,6 +3250,59 @@ pub(crate) unsafe fn decoded_image_vector_natural_size(
     // SAFETY: Guaranteed by the caller.
     unsafe { (hooks(main_thread).element_steps.decoded_image_vector_natural_size)(image_data, &mut natural_size) };
     natural_size
+}
+
+/// The handler of a client set of CSS image resources, which hears of a change of the image data of an entry: the owner
+/// of the set, the index of the entry, its image data or null, the URL of its resource as UTF-8, and the flags of
+/// the change, see the bindings crate's css::image_resources.
+pub type ImageClientSetHandler = unsafe extern "C" fn(
+    owner: *mut c_void,
+    entry: u32,
+    image_data: *mut c_void,
+    url: *const u8,
+    url_length: usize,
+    flags: u8,
+);
+
+/// Makes a client set of the CSS image resources `resources` whose one entry is the resource `resource_id`, which tells
+/// `handler` with `owner` when its image data changes, and answers what names the set and the image data the resource
+/// has so far, or null. See the bindings crate's css::image_resources.
+///
+/// # Safety
+///
+/// `resources` must be live CSS image resources, and `owner` must stay live until the set is dropped.
+pub(crate) unsafe fn create_image_client_set(
+    main_thread: &mut MainThread<'_>,
+    resources: NonNull<c_void>,
+    owner: NonNull<c_void>,
+    handler: ImageClientSetHandler,
+    resource_id: u64,
+) -> (u64, *mut c_void) {
+    let mut image_data = core::ptr::null_mut();
+    // SAFETY: Guaranteed by the caller; the id and the image data are one value each.
+    let id = unsafe {
+        (hooks(main_thread).element_steps.create_image_client_set)(
+            resources,
+            owner,
+            handler,
+            0,
+            &raw const resource_id,
+            1,
+            0,
+            &raw mut image_data,
+        )
+    };
+    (id, image_data)
+}
+
+/// Drops the client set `id` of the CSS image resources `resources`, which unregisters its entries.
+///
+/// # Safety
+///
+/// `resources` must be live CSS image resources.
+pub(crate) unsafe fn drop_image_client_set(main_thread: &mut MainThread<'_>, resources: NonNull<c_void>, id: u64) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { (hooks(main_thread).element_steps.drop_image_client_set)(resources, id) };
 }
 
 /// The toggle task tracker of an element that a toggle event task is queued for, see [`queue_toggle_event_task`].

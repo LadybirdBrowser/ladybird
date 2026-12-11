@@ -815,6 +815,9 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
     case DOM::RustFFI::ImageStep::UpdateAltTextShadowTree:
         as<HTMLImageElement>(*node).update_alt_text_shadow_tree();
         return 0;
+    case DOM::RustFFI::ImageStep::RequestDocumentRepaint:
+        Painting::request_document_repaint(as<DOM::Document>(*node), InvalidateDisplayList::PaintCommands);
+        return 0;
     }
     VERIFY_NOT_REACHED();
 }

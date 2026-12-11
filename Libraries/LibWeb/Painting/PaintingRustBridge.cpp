@@ -387,7 +387,7 @@ static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks
             // A recording that lands after its boxes' elements were removed may draw a box whose element is gone.
             if (request->is_replaced_content) {
                 if (layout_node->kind() == Layout::RustFFI::NodeKind::ImageBox) {
-                    if (auto image = static_cast<Layout::Box const&>(*layout_node).shown_image(); image.has_value())
+                    if (auto image = HTML::shown_image_of_box(*layout_node); image.has_value())
                         decoded_image_data = image->data;
                 } else if (auto const* image = as_if<SVG::SVGImageElement>(layout_node->dom_node())) {
                     decoded_image_data = HTML::shown_image_of(*image)->data;

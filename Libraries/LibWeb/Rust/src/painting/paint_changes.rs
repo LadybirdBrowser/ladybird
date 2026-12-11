@@ -30,6 +30,7 @@ use crate::css::style::tree::StyleNodeID;
 use crate::dom::node::NodeCell;
 use crate::html::image_provider;
 use crate::layout::LayoutNodeArena;
+use crate::layout::generated_image::GeneratedImage;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::replaced_sizing::SizeWithAspectRatio;
 use crate::layout::tree_update_marks::MarkedBox;
@@ -515,22 +516,6 @@ pub extern "C" fn render_state_set_navigable_container_paint_facts(
     queue_replaced_paint_facts(host, MarkedBox::Row(node), facts);
 }
 
-/// The image box `node` shows the image of the provider its box holds: its own, or its element's.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on the document's thread, and the image `facts` names must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_set_replaced_image_paint_facts(
-    host: &DocumentHost,
-    node: NodeSlotId,
-    facts: FfiReplacedImagePaintFacts,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { ImagePaintFacts::from_ffi(&facts) };
-    queue_replaced_paint_facts(host, MarkedBox::Row(node), ReplacedPaintFacts::Image(facts));
-}
-
 /// The image of the element with `element` is the one `facts` describes, which its box shows unless the box owns the
 /// provider of an image of its own.
 ///
@@ -589,21 +574,76 @@ pub unsafe extern "C" fn render_state_set_element_shown_image_paint_facts(
     queue_element_paint_facts(host, element_style_node, ReplacedPaintFacts::Image(facts));
 }
 
-/// The image box `node` shows the image its element `element` shows, if that is one that shows an image in an image box.
+/// The facts of the image of generated content `image` that a box shows.
+fn generated_image_paint_facts(image: &GeneratedImage) -> ImagePaintFacts {
+    // SAFETY: The image data is null or live, and the image is only used on the main thread.
+    let content = unsafe { image_provider::content_of_image_data(image.image_data()) };
+    ImagePaintFacts {
+        natural: SizeWithAspectRatio::from_ffi(&image.shown_natural_size()),
+        // SAFETY: The frame of the content, if any, is live for the call.
+        content: unsafe { ImageContent::from_ffi(&content) },
+        ..ImagePaintFacts::default()
+    }
+}
+
+/// The image box `node` shows the image of generated content `image`.
+pub(crate) fn queue_generated_image_paint_facts(host: &DocumentHost, node: NodeSlotId, image: &GeneratedImage) {
+    queue_replaced_paint_facts(
+        host,
+        MarkedBox::Row(node),
+        ReplacedPaintFacts::Image(generated_image_paint_facts(image)),
+    );
+}
+
+/// The image box `node` shows the image of generated content it owns, if any, or else the image its element `element`,
+/// which may be null, shows, if that is one that shows an image in an image box.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on the document's thread, and `element` a live element.
+/// `host` must be a live document host, on the document's thread, and `element` null or a live element.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_set_row_shown_image_paint_facts(
     host: &DocumentHost,
     node: NodeSlotId,
-    element: &NodeCell,
+    element: Option<&NodeCell>,
 ) {
+    let generated = host.host_tables().with_owned_image(node, generated_image_paint_facts);
     // SAFETY: Guaranteed by the caller.
-    if let Some(facts) = unsafe { shown_image_paint_facts(element) } {
+    let facts = generated.or_else(|| element.and_then(|element| unsafe { shown_image_paint_facts(element) }));
+    if let Some(facts) = facts {
         queue_replaced_paint_facts(host, MarkedBox::Row(node), ReplacedPaintFacts::Image(facts));
     }
+}
+
+/// The image data of the image an image box `node` shows, or null, with the natural size it shows it at in
+/// `natural_size`: that of the image of generated content it owns, if any, or else that of its element `element`, which
+/// may be null. Answers in `shows_image` whether the box shows an image.
+///
+/// # Safety
+///
+/// `host` must be a live document host, on the document's thread, and `element` null or a live element.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_layout_box_shown_image(
+    host: &DocumentHost,
+    node: NodeSlotId,
+    element: Option<&NodeCell>,
+    natural_size: &mut FfiNaturalSize,
+    shows_image: &mut bool,
+) -> *mut c_void {
+    let generated = host
+        .host_tables()
+        .with_owned_image(node, |image| (image.image_data(), image.shown_natural_size()));
+    if let Some((image_data, shown_natural_size)) = generated {
+        *shows_image = true;
+        *natural_size = shown_natural_size;
+        return image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr);
+    }
+    let Some(element) = element else {
+        *shows_image = false;
+        return core::ptr::null_mut();
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { rust_html_element_shown_image(element, natural_size, shows_image) }
 }
 
 /// Writes what a box paints of the C++ HTML::DecodedImageData `image_data`, which may be null, to `content`.

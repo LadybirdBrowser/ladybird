@@ -184,26 +184,6 @@ pub unsafe extern "C" fn render_state_propagate_root_styles_to_viewport(host: &D
     unsafe { write_and_pay(host, node_read(), LayoutWrite::PropagateRootStylesToViewport) };
 }
 
-/// Gives the image box `slot` the image provider it owns, which the arena destroys with the row.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `provider` a live provider the caller hands
-/// over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_set_owned_image_provider(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    provider: *mut c_void,
-) {
-    host.host_tables().set_owned_image_provider(slot, provider);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_owned_image_provider(host: &DocumentHost, slot: NodeSlotId) -> *mut c_void {
-    host.host_tables().owned_image_provider(slot)
-}
-
 /// Gives `slot` the image observer set `observers`, or none for null, and hands the caller the set
 /// it held, or null.
 ///

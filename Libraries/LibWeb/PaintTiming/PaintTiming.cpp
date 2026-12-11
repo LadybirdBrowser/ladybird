@@ -157,7 +157,7 @@ static bool is_contentful(Layout::Node const& node)
     // - target is a replaced element representing an available image.
     case Layout::RustFFI::NodeKind::ImageBox:
     case Layout::RustFFI::NodeKind::SVGImageBox: {
-        if (auto image = as<Layout::Box>(node).shown_image(); image.has_value() && image->data)
+        if (auto image = HTML::shown_image_of_box(node); image.has_value() && image->data)
             return true;
         break;
     }

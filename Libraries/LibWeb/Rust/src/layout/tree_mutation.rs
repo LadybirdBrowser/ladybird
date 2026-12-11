@@ -14,9 +14,7 @@ use std::cell::RefCell;
 
 mod host_calls;
 
-pub(crate) use host_calls::{
-    destroy_image_observers, destroy_owned_image_provider, destroy_shell, notify_owned_image_provider_of_detach,
-};
+pub(crate) use host_calls::{destroy_image_observers, destroy_shell};
 
 /// What the host calls a change to the layout tree makes go to: the host work the change owes, which its entry pays once
 /// the change is over (see [`OwedHostWork::resolve`]). Nothing that changes the layout tree calls the host itself.
@@ -368,13 +366,7 @@ mod ffi_test_stubs {
     extern "C" fn ladybird_layout_node_shell_destroy(_shell: *mut std::ffi::c_void) {}
 
     #[unsafe(no_mangle)]
-    extern "C" fn ladybird_layout_owned_image_provider_destroy(_provider: *mut std::ffi::c_void) {}
-
-    #[unsafe(no_mangle)]
     extern "C" fn ladybird_layout_image_observers_destroy(_observers: *mut std::ffi::c_void) {}
-
-    #[unsafe(no_mangle)]
-    extern "C" fn ladybird_layout_owned_image_provider_notify_detach(_provider: *mut std::ffi::c_void) {}
 }
 
 #[cfg(test)]

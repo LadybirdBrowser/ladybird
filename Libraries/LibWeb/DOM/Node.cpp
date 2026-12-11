@@ -5029,6 +5029,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .image_request_step = HTML::HTMLImageElement::rust_image_request_step,
         .queue_image_continuation = HTML::web_rust_html_image_queue_continuation,
         .decoded_image_vector_natural_size = HTML::web_rust_decoded_image_data_vector_natural_size,
+        .create_image_client_set = web_rust_css_image_resources_create_client_set,
+        .drop_image_client_set = web_rust_css_image_resources_drop_client_set,
         .link_step = HTML::HTMLLinkElement::rust_link_step,
         .rendered_text_box = HTML::HTMLElement::rust_rendered_text_box,
         .aria_step = HTML::HTMLElement::rust_aria_step,
