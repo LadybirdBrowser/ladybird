@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#[cfg(windows)]
+use crate::ffmpeg::ffmpeg_d3d12va_video_decoder::FFmpegD3D12VAVideoDecoder;
 use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 #[cfg(target_os = "linux")]
 use crate::ffmpeg::system_ffmpeg_decoders;
@@ -86,6 +88,11 @@ pub fn hardware_video_decoders() -> &'static [VideoDecoderRegistration] {
         VideoDecoderRegistration::Functions {
             capabilities: windows_media_foundation_direct3d12_capabilities,
             create: create_windows_media_foundation_direct3d12_video_decoder,
+        },
+        #[cfg(windows)]
+        VideoDecoderRegistration::Functions {
+            capabilities: FFmpegD3D12VAVideoDecoder::capabilities,
+            create: FFmpegD3D12VAVideoDecoder::try_create,
         },
     ];
     DECODERS

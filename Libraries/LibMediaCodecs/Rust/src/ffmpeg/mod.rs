@@ -5,7 +5,13 @@
  */
 
 pub mod ffmpeg_audio_decoder;
+#[cfg(all(feature = "platform-decoders", windows))]
+pub mod ffmpeg_d3d12va_video_decoder;
 pub mod ffmpeg_decoder_shim;
+#[cfg(all(feature = "platform-decoders", windows))]
+pub mod ffmpeg_hardware_decoder_shim;
+#[cfg(all(feature = "platform-decoders", windows))]
+pub mod ffmpeg_hardware_video_decoder;
 pub mod ffmpeg_helpers;
 pub mod ffmpeg_video_decoder;
 #[cfg(target_os = "linux")]

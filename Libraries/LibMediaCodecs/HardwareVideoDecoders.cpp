@@ -12,9 +12,6 @@
 #ifdef USE_VAAPI
 #    include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoder.h>
 #endif
-#ifdef AK_OS_WINDOWS
-#    include <LibMediaCodecs/FFmpeg/FFmpegD3D12VAVideoDecoder.h>
-#endif
 
 namespace Media {
 
@@ -34,13 +31,7 @@ static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_vaapi_video_decoder(Co
 
 ReadonlySpan<VideoDecoderRegistration> hardware_video_decoders()
 {
-#if defined(AK_OS_WINDOWS)
-    // Media Foundation decodes H.264 and HEVC on the GPU, and FFmpeg decodes VP9 and AV1 there.
-    static constexpr Array decoders {
-        VideoDecoderRegistration { FFmpeg::FFmpegD3D12VAVideoDecoder::capabilities, FFmpeg::FFmpegD3D12VAVideoDecoder::try_create },
-    };
-    return decoders;
-#elif defined(USE_VULKAN_DMABUF_IMAGES)
+#if defined(USE_VULKAN_DMABUF_IMAGES)
     // Without a VA-API display or a Vulkan device in the process, each answers no capabilities and creates nothing.
     // VA-API is the more mature of the two, so it is tried first.
     static constexpr Array decoders {

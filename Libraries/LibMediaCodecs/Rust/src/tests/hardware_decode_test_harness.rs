@@ -253,3 +253,62 @@ pub(crate) fn expect_every_frame_across_a_size_change(
         assert_eq!(last.size, second_size);
     }
 }
+
+pub(crate) fn expect_an_inter_frame_size_change_to_need_another_decoder(
+    acceleration_name: &str,
+    create_decoder: HardwareDecoderFactory,
+) {
+    let Some(mut decoding) = open_hardware_decoding(
+        acceleration_name,
+        "./vp9_inter_frame_resize.webm",
+        CodecID::VP9,
+        create_decoder,
+    ) else {
+        return;
+    };
+
+    let mut frames = Vec::new();
+    let error = decoding.decode_all(&mut frames);
+    if skips_frames_the_driver_cannot_export(&decoding, &error) {
+        return;
+    }
+    assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
+    // The keyframe decodes, and the inter-frame after it, which changes the size, is refused.
+    assert_eq!(decoding.refused_sample, Some(1));
+    for frame in &frames {
+        assert_eq!(frame.size, Size::<u32>::new(1280, 720));
+    }
+}
+
+// The file's mastering display and content light levels are only in metadata OBUs, which must survive the decoder.
+pub(crate) fn expect_the_high_dynamic_range_metadata_in_the_bitstream(
+    acceleration_name: &str,
+    create_decoder: HardwareDecoderFactory,
+) {
+    let Some(mut decoding) = open_hardware_decoding(
+        acceleration_name,
+        "./av1_hdr_metadata_in_webm.webm",
+        CodecID::AV1,
+        create_decoder,
+    ) else {
+        return;
+    };
+
+    let frame_result = decoding.next_frame();
+    if let Err(error) = &frame_result
+        && skips_frames_the_driver_cannot_export(&decoding, error)
+    {
+        return;
+    }
+    let frame = frame_result.unwrap();
+    let color_metadata = frame.color_metadata();
+    assert!(color_metadata.content_light_level_information.is_some());
+    if let Some(information) = color_metadata.content_light_level_information {
+        assert_eq!(information.maximum_content_light_level, 1005);
+        assert_eq!(information.maximum_frame_average_light_level, 315);
+    }
+    assert!(color_metadata.mastering_display_color_volume.is_some());
+    if let Some(volume) = color_metadata.mastering_display_color_volume {
+        assert!((f64::from(volume.maximum_luminance) - 1000.0).abs() <= 0.000_000_5);
+    }
+}
