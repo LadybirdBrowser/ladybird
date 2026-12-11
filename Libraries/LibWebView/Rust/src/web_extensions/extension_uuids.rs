@@ -20,6 +20,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+/// How often, and how far apart, the lock on the file is tried before giving up on it: for two seconds in all.
+const LOCK_ATTEMPTS: u32 = 200;
+const LOCK_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
+
 /// Whether the text is a UUID as this makes them: 36 lowercase hexadecimal digits and dashes, in groups of 8-4-4-4-12.
 pub fn is_valid_uuid(text: &str) -> bool {
     let groups: Vec<&str> = text.split('-').collect();
@@ -298,11 +302,26 @@ impl ExtensionUuids {
             .write(true)
             .open(&lock_path)
             .map_err(lock_error)?;
-        match lock.lock() {
-            Ok(()) => {}
-            // NB: A profile on a file system without locks still loads extensions, if without the lock.
-            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {}
-            Err(error) => return Err(lock_error(error)),
+        // NB: Another process holds the lock only while it writes the file, so one that holds it for longer is stuck,
+        //     and this gives up rather than wait on it for good, and writes nothing.
+        let mut attempts = 0;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if attempts < LOCK_ATTEMPTS => {
+                    attempts += 1;
+                    std::thread::sleep(LOCK_RETRY_INTERVAL);
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err(format!(
+                        "Could not lock {}: another process holds it",
+                        lock_path.display()
+                    ));
+                }
+                // NB: A profile on a file system without locks still loads extensions, if without the lock.
+                Err(std::fs::TryLockError::Error(error)) if error.kind() == std::io::ErrorKind::Unsupported => break,
+                Err(std::fs::TryLockError::Error(error)) => return Err(lock_error(error)),
+            }
         }
         self.entries = Self::read_entries(&path)?;
         let mut entries = self.entries.clone();
@@ -560,6 +579,29 @@ mod tests {
 
         // uuid_for() looks the UUID up once more by itself.
         assert_eq!(third.uuid_for("a@example.com", Path::new("/a")), Ok(bound));
+    }
+
+    #[test]
+    fn a_lock_that_another_process_keeps_is_given_up_on() {
+        let directory = TemporaryDirectory::new("extension-uuids-kept-lock");
+        let path = directory.path.join("uuids.json");
+        let kept_lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("json.lock"))
+            .unwrap();
+        kept_lock.lock().unwrap();
+        let mut uuids = ExtensionUuids::load(Some(&path)).unwrap();
+        assert!(matches!(
+            uuids.uuid_for("a@example.com", Path::new("/a")),
+            Err(UuidError::Write(_))
+        ));
+        assert!(!path.exists());
+
+        drop(kept_lock);
+        assert!(uuids.uuid_for("a@example.com", Path::new("/a")).is_ok());
+        assert!(path.exists());
     }
 
     #[test]
