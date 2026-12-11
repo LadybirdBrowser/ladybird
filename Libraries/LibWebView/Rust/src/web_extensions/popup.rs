@@ -83,7 +83,12 @@ pub fn popup_url_path_of(manifest_path: &str) -> Result<String, PopupError> {
     if segments.is_empty() {
         return Err(PopupError::InvalidPath("names no file"));
     }
-    Ok(format!("/{}{suffix}", segments.join("/")))
+    let url_path = format!("/{}{suffix}", segments.join("/"));
+    // NB: Without its dot segments, a path such as "popup.html /." ends with a space that the URL parser drops.
+    if url_path.ends_with(' ') {
+        return Err(PopupError::InvalidPath("ends with a space"));
+    }
+    Ok(url_path)
 }
 
 /// The path of the extension URL of the extension's popup, if it has one that names a file of the extension.
@@ -172,6 +177,7 @@ mod tests {
             popup_url_path_of("popup/index.html?uilocation=popup#top").unwrap(),
             "/popup/index.html?uilocation=popup#top"
         );
+        assert_eq!(popup_url_path_of("popup.html%20/.").unwrap(), "/popup.html%20");
         // NB: A query or a fragment may have what a path may not.
         assert_eq!(
             popup_url_path_of("popup.html?next=../a").unwrap(),
@@ -201,6 +207,7 @@ mod tests {
             "popup\u{7f}.html",
             " popup.html",
             "popup.html ",
+            "popup.html /.",
             "/",
             "./",
         ] {
