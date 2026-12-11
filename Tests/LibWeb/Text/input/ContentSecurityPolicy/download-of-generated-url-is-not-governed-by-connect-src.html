@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Resolves with the saved file's text, or with null after twenty seconds.
+    async function waitForDownload(server, filename) {
+        const deadline = performance.now() + 20000;
+        while (performance.now() < deadline) {
+            const response = await fetch(`${server.baseURL}/downloads/${filename}`).catch(() => null);
+            if (response?.status === 200)
+                return response.text();
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return null;
+    }
+
+    // A link with a download attribute saves a blob: or data: URL that the document's policy does not list.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = uniqueID();
+        const filenames = { blob: `generated-blob-${id}.txt`, data: `generated-data-${id}.txt` };
+
+        const page = await server.createEcho("GET", `/download-under-self-only-policy-${id}`, {
+            status: 200,
+            headers: {
+                "Cache-Control": "no-store",
+                "Content-Type": "text/html",
+                "Content-Security-Policy": "default-src 'self' 'unsafe-inline'",
+            },
+            body: `<!DOCTYPE html><script>
+                addEventListener("securitypolicyviolation", e => parent.postMessage(e.effectiveDirective + " blocked " + e.blockedURI, "*"));
+                function download(href, filename) {
+                    const link = document.createElement("a");
+                    link.href = href;
+                    link.download = filename;
+                    document.body.append(link);
+                    link.click();
+                }
+                addEventListener("load", async () => {
+                    const fetched = await fetch("data:text/plain,data contents").then(() => "allowed", () => "blocked");
+                    parent.postMessage("fetch() of the data: URL is " + fetched, "*");
+                    const blobURL = URL.createObjectURL(new Blob(["blob contents"], { type: "text/plain" }));
+                    download(blobURL, ${JSON.stringify(filenames.blob)});
+                    download("data:text/plain,data contents", ${JSON.stringify(filenames.data)});
+                });
+            <\/script>`,
+        });
+
+        const messages = [];
+        const frameReported = new Promise(resolve => {
+            addEventListener("message", e => {
+                messages.push(e.data);
+                if (messages.length === 2)
+                    resolve();
+            });
+        });
+        const frame = document.createElement("iframe");
+        frame.src = page;
+        document.body.append(frame);
+
+        const schemes = Object.keys(filenames);
+        const texts = await Promise.all(schemes.map(scheme => waitForDownload(server, filenames[scheme])));
+        for (const [index, scheme] of schemes.entries())
+            println(`download of the ${scheme}: URL ${texts[index] === null ? "did not finish" : `saved "${texts[index]}"`}`);
+        await frameReported;
+        for (const message of messages.sort())
+            println(message);
+        frame.remove();
+    });
+</script>

@@ -1,0 +1,4 @@
+download of the blob: URL saved "blob contents"
+download of the data: URL saved "data contents"
+connect-src blocked data
+fetch() of the data: URL is blocked
