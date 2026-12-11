@@ -7,7 +7,6 @@
 use super::*;
 use crate::connection_from_controller::{CONTROLLER, ConnectionFromController};
 use crate::decoders::decoder_registrations::audio_decoders;
-use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::registry::install_audio_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::ipc_types::media_client::Message as ClientMessage;
@@ -24,6 +23,7 @@ use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use std::sync::MutexGuard;
 
 // The Browser's or a renderer's end of a connection, which sends what a test scripts and takes what the server

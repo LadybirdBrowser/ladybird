@@ -88,12 +88,6 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_bindings_rust and of libweb_rust, which is one library with it, whose archive LibWeb's "
         "library links, and which WebContent's processes reach the media server through",
     ),
-    "mediaserver_service": (
-        {"libmedia_test_demuxer"},
-        "the crate of the MediaServer process alone, whose archive only that program links; a crate that comes to "
-        "depend on it, such as a tool, links a copy into a separate program, as libmedia_test_demuxer does into "
-        "TestLibMedia",
-    ),
     "libwasm_engine": (
         {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_callback_test", "wasm_utility"},
         "a dev-dependency of libwasm_jit, whose tests run compiled code against it, a dependency of "

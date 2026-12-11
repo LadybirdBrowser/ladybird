@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::audio_discard_intervals::AudioDiscardIntervals;
-use crate::decoders::audio_toolbox::frameworks::*;
-use crate::decoders::ffi::result_from_ffi;
+use crate::audio_discard_intervals::AudioDiscardIntervals;
+use crate::audio_toolbox::frameworks::*;
+use crate::ffi::result_from_ffi;
 use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::sample_specification::SampleSpecification;

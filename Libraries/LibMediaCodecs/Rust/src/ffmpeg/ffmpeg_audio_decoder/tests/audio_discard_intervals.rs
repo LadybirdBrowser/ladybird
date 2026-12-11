@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::audio_discard_intervals::tests::{SAMPLE_RATE, frames, numbered_pcm_frame};
-use crate::decoders::ffi::load_bundled_ffmpeg;
-use crate::decoders::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
+use crate::audio_discard_intervals::tests::{SAMPLE_RATE, frames, numbered_pcm_frame};
+use crate::ffi::load_bundled_ffmpeg;
+use crate::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use ak::math::clamp_to;
 use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;

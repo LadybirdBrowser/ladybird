@@ -5,8 +5,7 @@
  */
 
 use super::*;
-use crate::decoders::decoder_registrations::{audio_decoders, ffmpeg_video_decoders};
-use crate::decoders::ffi::load_bundled_ffmpeg;
+use crate::decoders::decoder_registrations::audio_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::decoders::registry::{install_audio_decoders, install_video_decoders};
 use crate::tests::streams::{create_demuxer as create_test_demuxer, load_test_file};
@@ -25,6 +24,8 @@ use libmedia_rust::video_presentation::video_presentation_client_connection::{
     VideoPresentationClientConnection, VideoPresentationClientDispatcherSlot, VideoPresentationClientEffect,
     VideoPresentationSink,
 };
+use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use std::cell::Cell;
 use std::sync::MutexGuard;
 use std::sync::atomic::{AtomicBool, AtomicUsize};

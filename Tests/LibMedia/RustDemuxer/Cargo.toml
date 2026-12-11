@@ -19,7 +19,7 @@ ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
 libaudio_rust = { path = "../../../Libraries/LibAudio/Rust" }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
-mediaserver_service = { path = "../../../Services/MediaServer/Rust" }
+libmediadecoders_rust = { path = "../../../Libraries/LibMediaCodecs/Rust" }
 rustc-demangle = "0.1"
 
 [lints]

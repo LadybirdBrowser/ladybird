@@ -339,8 +339,13 @@ function(test_rust_crate)
     list(SUBLIST cargo_common_flags 0 ${rustc_flags_start} cargo_test_flags)
     # Unit tests exercise internal invariants even when using optimized build artifacts.
     list(APPEND cargo_env "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true")
+    # Windows finds the DLLs of the build that test binaries load only on the PATH.
+    set(path_modification)
+    if (WIN32)
+        set(path_modification --modify "PATH=path_list_prepend:${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+    endif()
     add_custom_target(${ARG_CRATE_NAME}-test
-        COMMAND ${CMAKE_COMMAND} -E env ${cargo_env}
+        COMMAND ${CMAKE_COMMAND} -E env ${path_modification} ${cargo_env}
             "${RUST_CARGO}" test --lib ${cargo_test_flags}
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
         USES_TERMINAL

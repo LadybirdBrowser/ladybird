@@ -29,7 +29,7 @@ use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::track::Track;
 use libmedia_rust::track_type::TrackType;
-use mediaserver_service::decoders::ffi::{FfiCodedFrame, coded_frame_to_ffi};
+use libmediadecoders_rust::ffi::{FfiCodedFrame, coded_frame_to_ffi};
 use std::mem::offset_of;
 use std::sync::Arc;
 

@@ -7,7 +7,6 @@
 
 use super::*;
 use crate::decoders::decoder_registrations::audio_decoders;
-use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::registry::install_audio_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::tests::streams::*;
@@ -21,6 +20,7 @@ use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::track_type::TrackType;
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use state_losing_audio_decoder::{AudioDecoderStateLoss, StateLosingAudioDecoder};
 use std::sync::atomic::AtomicUsize;
 

@@ -23,7 +23,7 @@ class SystemFFmpeg;
 }
 
 // Decoding through FFmpeg, with FFmpeg's structs, constants and loaded libraries kept on this side.
-// Services/MediaServer/Rust/src/decoders/ffmpeg/ffmpeg_decoder_shim.rs declares the same structures and functions.
+// Libraries/LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_decoder_shim.rs declares the same structures and functions.
 
 extern "C" {
 

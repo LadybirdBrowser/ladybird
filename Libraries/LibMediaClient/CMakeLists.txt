@@ -12,5 +12,7 @@ set(GENERATED_SOURCES
 
 ladybird_lib(LibMediaClient mediaclient)
 # The renderer's client is the crate, which LibWeb's archive holds.
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmediaclient_rust)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmediaclient_rust
+    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibMediaCodecs>")
+add_dependencies(libmediaclient_rust-test LibCore LibIPC LibMediaCodecs)
 target_link_libraries(LibMediaClient PRIVATE LibCore LibIPC)

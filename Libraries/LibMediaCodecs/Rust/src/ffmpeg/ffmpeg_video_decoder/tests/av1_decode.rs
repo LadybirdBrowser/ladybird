@@ -5,8 +5,8 @@
  */
 
 use super::demux_preferred_track;
-use crate::decoders::ffi::load_bundled_ffmpeg;
-use crate::decoders::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
+use crate::ffi::load_bundled_ffmpeg;
+use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 use libcore_rust::anonymous_buffer::SharedMemoryMapping;
 use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::subsampling::Subsampling;
