@@ -19,6 +19,7 @@ use crate::bindings::interface::{
     with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, in_parallel, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_system::entry::{FileSystemHandleKind, FileSystemLocator};
@@ -195,7 +196,10 @@ impl StorageManager {
                             usage: Some(usage),
                             quota: Some(quota),
                         };
-                        promise.resolve(vm, storage_estimate_to_js(&CallContext::new(vm, realm), dictionary));
+                        promise.resolve(
+                            vm,
+                            with_call_context(vm, realm, |cx| storage_estimate_to_js(cx, dictionary)),
+                        );
                     });
                 });
             },
@@ -258,7 +262,7 @@ impl StorageManager {
         //    map["root"].
 
         // 8. Return a promise resolved with handle.
-        let handle = handle.to_js(&CallContext::new(vm, current_realm))?;
+        let handle = with_call_context(vm, current_realm, |cx| handle.to_js(cx))?;
         Ok(StoredPromise::create_resolved(vm, realm, handle).load(cx))
     }
 }

@@ -27,7 +27,6 @@ use super::message_port::MessagePort;
 use super::storage::{Storage, StorageType};
 use super::storage_event::{StorageEvent, StorageEventInit};
 use super::window::{PostedMessage, queue_posted_message};
-use crate::bindings::CallContext;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -36,6 +35,7 @@ use crate::bindings::interface::{InterfaceCell, cell_from_abi, cell_into_abi, wr
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
+use crate::bindings::world::with_call_context;
 use crate::dom::event::EventInit;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::port_channel::give_up_on_parked_end;
@@ -164,15 +164,16 @@ pub extern "C" fn web_rust_message_port_transfer_steps(
     let vm = settings.vm();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let port = port.object::<MessagePort>();
-    let cx = CallContext::new(vm, realm);
-    let data_holder = TransferDataHolder::new();
-    let result = MessagePort::transfer_steps(&port, &cx, &mut TransferDataWriter::new(&data_holder, realm, None));
-    if result.is_ok() {
-        let mut payload = data_holder.finish();
-        *out_parked_end_token = payload.park_channel_end(may_leave_process);
-        *out_data_holder = payload.into_cpp();
-    }
-    completed_normally(&cx, result)
+    with_call_context(vm, realm, |cx| {
+        let data_holder = TransferDataHolder::new();
+        let result = MessagePort::transfer_steps(&port, cx, &mut TransferDataWriter::new(&data_holder, realm, None));
+        if result.is_ok() {
+            let mut payload = data_holder.finish();
+            *out_parked_end_token = payload.park_channel_end(may_leave_process);
+            *out_data_holder = payload.into_cpp();
+        }
+        completed_normally(cx, result)
+    })
 }
 
 /// Tells that nobody in this process is going to claim the channel end of the token, unless somebody did.
@@ -217,13 +218,14 @@ pub unsafe extern "C" fn web_rust_message_port_transfer_receiving_steps(
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: The caller hands over the data holder.
     let mut payload = unsafe { TransferPayload::from_cpp(data_holder) };
-    let cx = CallContext::new(vm, realm);
-    let mut data_holder = TransferDataReader::new(&mut payload, realm);
-    let Ok(port) = MessagePort::transfer_receiving_steps(&cx, &mut data_holder) else {
-        panic!("the transfer-receiving steps of a MessagePort do not throw");
-    };
-    wrap(&cx, port);
-    cell_into_abi(port)
+    with_call_context(vm, realm, |cx| {
+        let mut data_holder = TransferDataReader::new(&mut payload, realm);
+        let Ok(port) = MessagePort::transfer_receiving_steps(cx, &mut data_holder) else {
+            panic!("the transfer-receiving steps of a MessagePort do not throw");
+        };
+        wrap(cx, port);
+        cell_into_abi(port)
+    })
 }
 
 #[unsafe(no_mangle)]

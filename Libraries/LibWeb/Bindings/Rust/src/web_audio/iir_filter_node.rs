@@ -20,7 +20,8 @@ use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#IIRFilterNode
 #[derive(Trace)]
@@ -170,13 +171,17 @@ impl IIRFilterNode {
         // thrown.
         let length = float32_array_length(&frequency_hz);
         if float32_array_length(&mag_response) != length || float32_array_length(&phase_response) != length {
-            return Err(Exception::Thrown(
-                Exception::Dom(
-                    "InvalidAccessError",
-                    Utf16String::from_ascii(b"Arrays must have the same length"),
-                )
-                .throw(&CallContext::new(cx.vm(), self.node.context_value().realm())),
-            ));
+            return Err(Exception::Thrown(with_call_context(
+                cx.vm(),
+                self.node.context_value().realm(),
+                |cx| {
+                    Exception::Dom(
+                        "InvalidAccessError",
+                        Utf16String::from_ascii(b"Arrays must have the same length"),
+                    )
+                    .throw(cx)
+                },
+            )));
         }
         let frequencies = copy_float32_array(&frequency_hz);
         let mut magnitudes = vec![0.; length];

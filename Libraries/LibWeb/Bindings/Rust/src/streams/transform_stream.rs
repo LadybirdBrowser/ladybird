@@ -14,6 +14,7 @@ use libjs_rust::api::{Gc, Realm, Throw, Trace, Value, Vm};
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of, wrap};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::streams::algorithms::{
@@ -309,11 +310,9 @@ impl TransformStream {
         let controller = this
             .controller()
             .expect("a transform stream that is set up has a controller");
-        transform_stream_default_controller_enqueue(
-            &CallContext::new(vm, this.backpressure_change_promise_realm()),
-            controller,
-            chunk,
-        )
+        with_call_context(vm, this.backpressure_change_promise_realm(), |cx| {
+            transform_stream_default_controller_enqueue(cx, controller, chunk)
+        })
     }
 }
 
@@ -522,11 +521,9 @@ pub(crate) fn transform_stream_set_backpressure(cx: &CallContext, stream: Ref<Tr
 pub(crate) fn transform_stream_unblock_write(cx: &CallContext, stream: Ref<TransformStream>) {
     // 1. If stream.[[backpressure]] is true, perform ! TransformStreamSetBackpressure(stream, false).
     if stream.backpressure() == Some(true) {
-        transform_stream_set_backpressure(
-            &CallContext::new(cx.vm(), stream.backpressure_change_promise_realm()),
-            stream,
-            false,
-        );
+        with_call_context(cx.vm(), stream.backpressure_change_promise_realm(), |cx| {
+            transform_stream_set_backpressure(cx, stream, false);
+        });
     }
 }
 
@@ -874,11 +871,9 @@ pub(crate) fn transform_stream_default_source_pull_algorithm(
     assert!(stream.backpressure_change_promise().is_some());
 
     // 3. Perform ! TransformStreamSetBackpressure(stream, false).
-    transform_stream_set_backpressure(
-        &CallContext::new(cx.vm(), stream.backpressure_change_promise_realm()),
-        stream,
-        false,
-    );
+    with_call_context(cx.vm(), stream.backpressure_change_promise_realm(), |cx| {
+        transform_stream_set_backpressure(cx, stream, false);
+    });
 
     // 4. Return stream.[[backpressureChangePromise]].
     stream

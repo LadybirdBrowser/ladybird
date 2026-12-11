@@ -31,7 +31,8 @@ use crate::bindings::promise::{
 };
 use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, MustNotThrow as _, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
 
@@ -348,7 +349,7 @@ impl FileReader {
         // NB: The error is always null, see error().
 
         // 5. Let stream be the result of calling get stream on blob.
-        let stream = blob.stream(&CallContext::new(vm, realm))?;
+        let stream = with_call_context(vm, realm, |cx| blob.stream(cx))?;
 
         // 6. Let reader be the result of getting a reader from stream.
         let reader = ReadableStream::get_a_reader(stream, vm)?;
@@ -357,7 +358,7 @@ impl FileReader {
         let bytes = Vec::new();
 
         // 8. Let chunkPromise be the result of reading a chunk from stream with reader.
-        let chunk_promise = ReadableStreamDefaultReader::read_steps(&reader, &CallContext::new(vm, realm))?;
+        let chunk_promise = with_call_context(vm, realm, |cx| ReadableStreamDefaultReader::read_steps(&reader, cx))?;
 
         // 9. Let isFirstChunk be true.
         let is_first_chunk = true;
@@ -485,8 +486,10 @@ impl FileReader {
             }
 
             // 4. Set chunkPromise to the result of reading a chunk from stream with reader.
-            let next_chunk_promise =
-                ReadableStreamDefaultReader::read_steps(&state.reader, &CallContext::new(vm, this.realm)).must();
+            let next_chunk_promise = with_call_context(vm, this.realm, |cx| {
+                ReadableStreamDefaultReader::read_steps(&state.reader, cx)
+            })
+            .must();
             Self::process_next_chunk(vm, this, state, next_chunk_promise.raw());
         }
         // 5. Otherwise, if chunkPromise is fulfilled with an object whose done property is true, queue a task to run the following steps and abort this algorithm:

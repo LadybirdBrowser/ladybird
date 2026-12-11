@@ -26,8 +26,9 @@ use crate::bindings::interface::{
 };
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task, spin_until_promise_is_settled};
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard_item::{ClipboardItem, Representation};
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::file_api::file::File;
@@ -808,11 +809,12 @@ fn read_steps_with_data(vm: &Vm, request: Gc<EmbedderCell<ReadRequest>>, data: V
                 }
 
                 // 3. Resolve p with clipboardItems.
-                let cx = CallContext::new(vm, realm);
-                let clipboard_items =
-                    rooted_sequence_to_js(&cx, clipboard_items, |item| Ok(Value::from_object(wrap(&cx, *item))))
-                        .expect("converting clipboard items does not throw");
-                items.request.promise.resolve(vm, clipboard_items);
+                with_call_context(vm, realm, |cx| {
+                    let clipboard_items =
+                        rooted_sequence_to_js(cx, clipboard_items, |item| Ok(Value::from_object(wrap(cx, *item))))
+                            .expect("converting clipboard items does not throw");
+                    items.request.promise.resolve(vm, clipboard_items);
+                });
             });
         });
     });

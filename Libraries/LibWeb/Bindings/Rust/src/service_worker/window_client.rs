@@ -18,8 +18,9 @@ use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::DocumentVisibilityState;
 use crate::service_worker::client::{Client, ServiceWorkerClientSnapshot};
 use crate::service_worker::service_worker_container::{
@@ -241,9 +242,10 @@ pub(crate) fn service_worker_client_navigated(vm: &Vm, request_id: u64, outcome:
                 //    frameType, visibilityState, focusState, and ancestorOriginsList.
                 // 3. Resolve promise with windowClient.
                 ClientNavigationOutcome::Navigated(Some(client)) => {
-                    let cx = CallContext::new(vm, realm);
-                    let window_client = WindowClient::create(vm, realm, client);
-                    result.promise.resolve(vm, Value::from_object(wrap(&cx, window_client)));
+                    with_call_context(vm, realm, |cx| {
+                        let window_client = WindowClient::create(vm, realm, client);
+                        result.promise.resolve(vm, Value::from_object(wrap(cx, window_client)));
+                    });
                 }
             });
         },

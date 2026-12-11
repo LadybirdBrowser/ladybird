@@ -25,7 +25,8 @@ use crate::bindings::interface::{
     InterfaceCell, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context, wrap,
 };
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::web_sockets::web_socket::BinaryType;
@@ -377,7 +378,7 @@ pub unsafe extern "C" fn web_rust_rtc_data_channel_on_message(
         } else if !blob.is_null() {
             // SAFETY: The caller passes the live cell of a Blob.
             let blob = unsafe { cell_from_abi::<Blob>(blob) };
-            Value::from_object(wrap(&CallContext::new(vm, realm), blob))
+            Value::from_object(with_call_context(vm, realm, |cx| wrap(cx, blob)))
         } else {
             Value::from_object(
                 ArrayBuffer::create_from_bytes(vm, realm, bytes.as_slice(), ArrayBufferShared::No).upcast::<Object>(),

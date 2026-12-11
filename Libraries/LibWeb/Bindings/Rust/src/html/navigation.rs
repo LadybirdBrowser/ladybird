@@ -34,6 +34,7 @@ use crate::bindings::interface::{
 };
 use crate::bindings::promise::{TaskSource, create_promise, exception_value, queue_a_global_task, wait_for_all};
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{StoredPromise, StoredValue};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_controller::AbortController;
@@ -373,7 +374,7 @@ pub(crate) fn structured_serialize_session_history_state(
 }
 
 fn serialize_null_or_undefined_for_storage(vm: &Vm, realm: Gc<Realm>, value: Value) -> Vec<u8> {
-    structured_serialize_for_storage(&CallContext::new(vm, realm), value)
+    with_call_context(vm, realm, |cx| structured_serialize_for_storage(cx, value))
         .unwrap_or_else(|_| unreachable!("null and undefined always serialize"))
 }
 
@@ -1704,7 +1705,7 @@ impl Navigation {
                 //    whose event is event.
                 let precommit_controller = NavigationPrecommitController::create(vm, event);
                 let precommit_controller_value =
-                    Value::from_object(wrap(&CallContext::new(vm, realm), precommit_controller));
+                    Value::from_object(with_call_context(vm, realm, |cx| wrap(cx, precommit_controller)));
 
                 // 2. Let precommitPromisesList be an empty list.
                 // 3. For each handler of event's navigation precommit handler list:

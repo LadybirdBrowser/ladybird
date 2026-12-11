@@ -33,6 +33,7 @@ use crate::bindings::promise::{
 };
 use crate::bindings::setlike::context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::event::EventInit;
@@ -326,9 +327,10 @@ impl FontFaceSet {
 
         self.font_faces.borrow_mut(vm).push(font.clone());
         if !font.is_hidden() {
-            let cx = CallContext::new(vm, self.realm);
-            self.set_entries.for_each_live(vm, |set| {
-                set.set_add(vm, font.wrapper(&context_of_set(&cx, set)));
+            with_call_context(vm, self.realm, |cx| {
+                self.set_entries.for_each_live(vm, |set| {
+                    set.set_add(vm, font.wrapper(&context_of_set(cx, set)));
+                });
             });
         }
         // SAFETY: The FontFace and the set are live.
@@ -456,15 +458,16 @@ impl FontFaceSet {
                 .any(|(ordered, entry)| !ordered.is(entry));
         if order_changed {
             *self.font_faces.borrow_mut(vm) = ordered_font_faces.to_vec();
-            let cx = CallContext::new(vm, self.realm);
-            self.set_entries.for_each_live(vm, |set| {
-                set.set_clear(vm);
-                let cx = context_of_set(&cx, set);
-                for font_face in ordered_font_faces.values().iter() {
-                    if !font_face.is_hidden() {
-                        set.set_add(vm, font_face.wrapper(&cx));
+            with_call_context(vm, self.realm, |cx| {
+                self.set_entries.for_each_live(vm, |set| {
+                    set.set_clear(vm);
+                    let cx = context_of_set(cx, set);
+                    for font_face in ordered_font_faces.values().iter() {
+                        if !font_face.is_hidden() {
+                            set.set_add(vm, font_face.wrapper(&cx));
+                        }
                     }
-                }
+                });
             });
         }
         let mut cells: Vec<*mut c_void> = ordered_font_faces
@@ -517,9 +520,10 @@ impl FontFaceSet {
 
     fn did_remove_from_set_entries(&self, vm: &Vm, font: &CppFontFaceState) {
         if !font.is_hidden() {
-            let cx = CallContext::new(vm, self.realm);
-            self.set_entries.for_each_live(vm, |set| {
-                set.set_remove(vm, font.wrapper(&context_of_set(&cx, set)));
+            with_call_context(vm, self.realm, |cx| {
+                self.set_entries.for_each_live(vm, |set| {
+                    set.set_remove(vm, font.wrapper(&context_of_set(cx, set)));
+                });
             });
         }
         // SAFETY: The FontFace and the set are live.
@@ -665,27 +669,28 @@ impl FontFaceSet {
             // 1. For all of the font faces in the font face list, call their load() method.
             let wrappers = MarkedVec::with_capacity(vm, font_face_list.len());
             let promises = MarkedVec::with_capacity(vm, font_face_list.len());
-            let cx = CallContext::new(vm, realm);
-            for font_face in font_face_list.values().iter() {
-                wrappers.push(font_face.wrapper(&cx));
-                promises.push(font_face.load());
-            }
-            let font_face_list = Array::create_from_list(vm, realm, &wrappers);
+            with_call_context(vm, realm, |cx| {
+                for font_face in font_face_list.values().iter() {
+                    wrappers.push(font_face.wrapper(cx));
+                    promises.push(font_face.load());
+                }
+                let font_face_list = Array::create_from_list(vm, realm, &wrappers);
 
-            // 2. Resolve promise with the result of waiting for all of the [[FontStatusPromise]]s of each font face in
-            //    the font face list, in order.
-            StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values())).react(
-                vm,
-                (promise, font_face_list),
-                Some(|cx, (promise, font_face_list), _| {
-                    promise.resolve(cx.vm(), Value::from_object(font_face_list.upcast::<Object>()));
-                    Ok(world::Value::UNDEFINED)
-                }),
-                Some(|cx, (promise, _), reason| {
-                    promise.reject(cx.vm(), reason);
-                    Ok(world::Value::UNDEFINED)
-                }),
-            );
+                // 2. Resolve promise with the result of waiting for all of the [[FontStatusPromise]]s of each font face in
+                //    the font face list, in order.
+                StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values())).react(
+                    vm,
+                    (promise, font_face_list),
+                    Some(|cx, (promise, font_face_list), _| {
+                        promise.resolve(cx.vm(), Value::from_object(font_face_list.upcast::<Object>()));
+                        Ok(world::Value::UNDEFINED)
+                    }),
+                    Some(|cx, (promise, _), reason| {
+                        promise.reject(cx.vm(), reason);
+                        Ok(world::Value::UNDEFINED)
+                    }),
+                );
+            });
         }
 
         // 2. Return promise. Complete the rest of these steps asynchronously.

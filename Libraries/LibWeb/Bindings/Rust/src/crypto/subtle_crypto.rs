@@ -28,8 +28,9 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, create_rejected_promise, deferred_invoke, promise_realm,
     queue_a_global_task, reject_promise, resolve_promise,
 };
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::crypto::crypto_algorithms::{
     AesCbc, AesCtr, AesGcm, AesKw, AesOcb, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params,
     Bytes, CShakeParams, ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, Ed448, Ed25519, EncapsulatedKeyData,
@@ -246,7 +247,7 @@ fn export_key_result_to_js_value(vm: &Vm, realm: Gc<Realm>, result: ExportKeyRes
         ExportKeyResult::JsonWebKey(key) => ArrayBufferOrJsonWebKey::JsonWebKey(key),
     };
     #[cfg(web_idl_bindings)]
-    return result.to_js(&CallContext::new(vm, realm)).map_err(Into::into);
+    return with_call_context(vm, realm, |cx| result.to_js(cx)).map_err(Into::into);
     #[cfg(not(web_idl_bindings))]
     crate::crypto::crypto_bindings::bindings_unavailable(result)
 }
@@ -272,13 +273,13 @@ pub(super) fn dom_error(name: &'static str, message: &[u8]) -> Exception {
 
 fn create_rejected_promise_from_exception(vm: &Vm, realm: Gc<Realm>, exception: Exception) -> WebIdlPromise {
     with_temporary_execution_context(realm, || {
-        let reason = exception.throw(&CallContext::new(vm, realm)).value();
+        let reason = with_call_context(vm, realm, |cx| exception.throw(cx)).value();
         create_rejected_promise(vm, realm, reason)
     })
 }
 
 fn queue_crypto_rejection(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, exception: Exception) {
-    let value = exception.throw(&CallContext::new(vm, realm)).value();
+    let value = with_call_context(vm, realm, |cx| exception.throw(cx)).value();
     queue_a_global_task(
         vm,
         realm.global_object(),
@@ -295,7 +296,7 @@ fn queue_crypto_rejection(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, exc
 fn reject_promise_with_exception(vm: &Vm, promise: WebIdlPromise, exception: Exception) {
     let realm = promise_realm(promise);
     with_temporary_execution_context(realm, || {
-        let reason = exception.throw(&CallContext::new(vm, realm)).value();
+        let reason = with_call_context(vm, realm, |cx| exception.throw(cx)).value();
         reject_promise(vm, promise, reason);
     });
 }
@@ -573,9 +574,8 @@ impl SubtleCrypto {
                     }
 
                     // 11. Let ciphertext be the result of performing the encrypt operation specified by normalizedAlgorithm using algorithm and key and with data as plaintext.
-                    let cipher_text = normalized_algorithm
-                        .methods
-                        .encrypt(&CallContext::new(vm, realm), key, &data);
+                    let cipher_text =
+                        with_call_context(vm, realm, |cx| normalized_algorithm.methods.encrypt(cx, key, &data));
                     if let Err(error) = cipher_text {
                         queue_crypto_rejection(vm, realm, promise, error);
                         return;
@@ -666,9 +666,8 @@ impl SubtleCrypto {
                     }
 
                     // 11. Let plaintext be the result of performing the decrypt operation specified by normalizedAlgorithm using key and algorithm and with data as ciphertext.
-                    let plain_text = normalized_algorithm
-                        .methods
-                        .decrypt(&CallContext::new(vm, realm), key, &data);
+                    let plain_text =
+                        with_call_context(vm, realm, |cx| normalized_algorithm.methods.decrypt(cx, key, &data));
                     if let Err(error) = plain_text {
                         queue_crypto_rejection(vm, realm, promise, error);
                         return;
@@ -805,12 +804,14 @@ impl SubtleCrypto {
 
                     // 8. Let result be the result of performing the generate key operation specified by
                     //    normalizedAlgorithm using algorithm, extractable and usages.
-                    let result_or_error = normalized_algorithm.methods.generate_key(
-                        &CallContext::new(vm, realm),
-                        &normalized_algorithm.parameter,
-                        extractable,
-                        &key_usages,
-                    );
+                    let result_or_error = with_call_context(vm, realm, |cx| {
+                        normalized_algorithm.methods.generate_key(
+                            cx,
+                            &normalized_algorithm.parameter,
+                            extractable,
+                            &key_usages,
+                        )
+                    });
 
                     if let Err(error) = result_or_error {
                         reject_promise_with_exception(vm, promise, error);
@@ -829,9 +830,10 @@ impl SubtleCrypto {
                                 reject_promise(
                                     vm,
                                     promise,
-                                    dom_error("SyntaxError", b"usages must not be empty")
-                                        .throw(&CallContext::new(vm, realm))
-                                        .value(),
+                                    with_call_context(vm, realm, |cx| {
+                                        dom_error("SyntaxError", b"usages must not be empty").throw(cx)
+                                    })
+                                    .value(),
                                 );
                                 return;
                             }
@@ -853,9 +855,10 @@ impl SubtleCrypto {
                                 reject_promise(
                                     vm,
                                     promise,
-                                    dom_error("SyntaxError", b"usages must not be empty")
-                                        .throw(&CallContext::new(vm, realm))
-                                        .value(),
+                                    with_call_context(vm, realm, |cx| {
+                                        dom_error("SyntaxError", b"usages must not be empty").throw(cx)
+                                    })
+                                    .value(),
                                 );
                                 return;
                             }
@@ -975,14 +978,16 @@ impl SubtleCrypto {
 
                     // 9. Let result be the CryptoKey object that results from performing the import key operation
                     //    specified by normalizedAlgorithm using keyData, algorithm, format, extractable and usages.
-                    let maybe_result = normalized_algorithm.methods.import_key(
-                        &CallContext::new(vm, realm),
-                        &normalized_algorithm.parameter,
-                        format,
-                        real_key_data,
-                        extractable,
-                        &key_usages,
-                    );
+                    let maybe_result = with_call_context(vm, realm, |cx| {
+                        normalized_algorithm.methods.import_key(
+                            cx,
+                            &normalized_algorithm.parameter,
+                            format,
+                            real_key_data,
+                            extractable,
+                            &key_usages,
+                        )
+                    });
                     if let Err(error) = maybe_result {
                         reject_promise_with_exception(vm, promise, error);
                         return;
@@ -996,9 +1001,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("SyntaxError", b"usages must not be empty")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("SyntaxError", b"usages must not be empty").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1067,9 +1073,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Key is not extractable")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Key is not extractable").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1077,9 +1084,7 @@ impl SubtleCrypto {
                     // 8. Let result be the result of performing the export key operation specified by the [[algorithm]]
                     //    internal slot of key using key and format.
                     let result_or_error =
-                        normalized_algorithm
-                            .methods
-                            .export_key(&CallContext::new(vm, realm), format, key);
+                        with_call_context(vm, realm, |cx| normalized_algorithm.methods.export_key(cx, format, key));
                     if let Err(error) = result_or_error {
                         reject_promise_with_exception(vm, promise, error);
                         return;
@@ -1171,12 +1176,11 @@ impl SubtleCrypto {
 
                     // 11. Let signature be the result of performing the sign operation specified by normalizedAlgorithm using key
                     //     and algorithm and with data as message.
-                    let signature = normalized_algorithm.methods.sign(
-                        &CallContext::new(vm, realm),
-                        &normalized_algorithm.parameter,
-                        key,
-                        &data,
-                    );
+                    let signature = with_call_context(vm, realm, |cx| {
+                        normalized_algorithm
+                            .methods
+                            .sign(cx, &normalized_algorithm.parameter, key, &data)
+                    });
                     if let Err(error) = signature {
                         queue_crypto_rejection(vm, realm, promise, error);
                         return;
@@ -1277,13 +1281,11 @@ impl SubtleCrypto {
 
                     // 12. Let result be the result of performing the verify operation specified by normalizedAlgorithm using key,
                     //     algorithm and signature and with data as message.
-                    let result = normalized_algorithm.methods.verify(
-                        &CallContext::new(vm, realm),
-                        &normalized_algorithm.parameter,
-                        key,
-                        &signature,
-                        &data,
-                    );
+                    let result = with_call_context(vm, realm, |cx| {
+                        normalized_algorithm
+                            .methods
+                            .verify(cx, &normalized_algorithm.parameter, key, &signature, &data)
+                    });
                     if let Err(error) = result {
                         queue_crypto_rejection(vm, realm, promise, error);
                         return;
@@ -1349,9 +1351,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Algorithm mismatch")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Algorithm mismatch").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1362,21 +1365,24 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Key does not support deriving bits")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Key does not support deriving bits").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
 
                     // 10. Let bits be the result of performing the derive bits operation specified by
                     //    normalizedAlgorithm using baseKey, algorithm and length.
-                    let result = normalized_algorithm.methods.derive_bits(
-                        &CallContext::new(vm, realm),
-                        &normalized_algorithm.parameter,
-                        base_key,
-                        length_optional,
-                    );
+                    let result = with_call_context(vm, realm, |cx| {
+                        normalized_algorithm.methods.derive_bits(
+                            cx,
+                            &normalized_algorithm.parameter,
+                            base_key,
+                            length_optional,
+                        )
+                    });
                     if let Err(error) = result {
                         reject_promise_with_exception(vm, promise, error);
                         return;
@@ -1472,9 +1478,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Algorithm mismatch")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Algorithm mismatch").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1485,9 +1492,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Key does not support deriving keys")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Key does not support deriving keys").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1506,12 +1514,11 @@ impl SubtleCrypto {
 
                     // 15. Let secret be the result of performing the derive bits operation specified by
                     //    normalizedAlgorithm using key, algorithm and length.
-                    let secret = normalized_algorithm.methods.derive_bits(
-                        &CallContext::new(vm, realm),
-                        &normalized_algorithm.parameter,
-                        base_key,
-                        length,
-                    );
+                    let secret = with_call_context(vm, realm, |cx| {
+                        normalized_algorithm
+                            .methods
+                            .derive_bits(cx, &normalized_algorithm.parameter, base_key, length)
+                    });
                     if let Err(error) = secret {
                         reject_promise_with_exception(vm, promise, error);
                         return;
@@ -1521,14 +1528,16 @@ impl SubtleCrypto {
                     //    normalizedDerivedKeyAlgorithmImport using "raw" as format, secret as keyData, derivedKeyType
                     //    as algorithm and using extractable and usages.
                     let secret_bytes = secret.must();
-                    let result_or_error = normalized_derived_key_algorithm_import.methods.import_key(
-                        &CallContext::new(vm, realm),
-                        &normalized_derived_key_algorithm_import.parameter,
-                        KeyFormat::Raw,
-                        ImportKeyData::Bytes(secret_bytes),
-                        extractable,
-                        &key_usages,
-                    );
+                    let result_or_error = with_call_context(vm, realm, |cx| {
+                        normalized_derived_key_algorithm_import.methods.import_key(
+                            cx,
+                            &normalized_derived_key_algorithm_import.parameter,
+                            KeyFormat::Raw,
+                            ImportKeyData::Bytes(secret_bytes),
+                            extractable,
+                            &key_usages,
+                        )
+                    });
                     if let Err(error) = result_or_error {
                         reject_promise_with_exception(vm, promise, error);
                         return;
@@ -1543,9 +1552,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("SyntaxError", b"usages must not be empty")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("SyntaxError", b"usages must not be empty").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1633,9 +1643,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Algorithm mismatch")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Algorithm mismatch").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1645,9 +1656,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Key does not support wrapping keys")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Key does not support wrapping keys").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1665,9 +1677,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Key is not extractable")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Key is not extractable").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1685,11 +1698,9 @@ impl SubtleCrypto {
                         return;
                     }
 
-                    let exported_key_or_error =
-                        normalized_key_algorithm
-                            .must()
-                            .methods
-                            .export_key(&CallContext::new(vm, realm), format, key);
+                    let exported_key_or_error = with_call_context(vm, realm, |cx| {
+                        normalized_key_algorithm.must().methods.export_key(cx, format, key)
+                    });
                     if let Err(error) = exported_key_or_error {
                         reject_promise_with_exception(vm, promise, error);
                         return;
@@ -1731,10 +1742,9 @@ impl SubtleCrypto {
                     else if operation == "encrypt" {
                         // Let result be the result of performing the encrypt operation specified by normalizedAlgorithm
                         // using algorithm, wrappingKey as key and bytes as plaintext.
-                        let result_or_error =
-                            normalized_algorithm
-                                .methods
-                                .encrypt(&CallContext::new(vm, realm), wrapping_key, &bytes);
+                        let result_or_error = with_call_context(vm, realm, |cx| {
+                            normalized_algorithm.methods.encrypt(cx, wrapping_key, &bytes)
+                        });
                         if let Err(error) = result_or_error {
                             reject_promise_with_exception(vm, promise, error);
                             return;
@@ -1748,9 +1758,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("NotSupportedError", b"Algorithm does not support wrapping")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("NotSupportedError", b"Algorithm does not support wrapping").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     };
@@ -1862,9 +1873,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Algorithm mismatch")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Algorithm mismatch").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1874,9 +1886,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("InvalidAccessError", b"Key does not support unwrapping keys")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("InvalidAccessError", b"Key does not support unwrapping keys").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -1893,11 +1906,11 @@ impl SubtleCrypto {
                     else if operation == "decrypt" {
                         // Let bytes be the result of performing the decrypt operation specified by normalizedAlgorithm
                         // using algorithm, unwrappingKey as key and wrappedKey as ciphertext.
-                        normalized_algorithm.methods.decrypt(
-                            &CallContext::new(vm, realm),
-                            unwrapping_key,
-                            &real_wrapped_key,
-                        )
+                        with_call_context(vm, realm, |cx| {
+                            normalized_algorithm
+                                .methods
+                                .decrypt(cx, unwrapping_key, &real_wrapped_key)
+                        })
                     }
                     // Otherwise:
                     else {
@@ -1930,14 +1943,16 @@ impl SubtleCrypto {
 
                     // 16. Let result be the result of performing the import key operation specified by normalizedKeyAlgorithm
                     //    using unwrappedKeyAlgorithm as algorithm, format, usages and extractable and with key as keyData.
-                    let result_or_error = normalized_key_algorithm.methods.import_key(
-                        &CallContext::new(vm, realm),
-                        &normalized_key_algorithm.parameter,
-                        format,
-                        key,
-                        extractable,
-                        &key_usages,
-                    );
+                    let result_or_error = with_call_context(vm, realm, |cx| {
+                        normalized_key_algorithm.methods.import_key(
+                            cx,
+                            &normalized_key_algorithm.parameter,
+                            format,
+                            key,
+                            extractable,
+                            &key_usages,
+                        )
+                    });
                     if let Err(error) = result_or_error {
                         reject_promise_with_exception(vm, promise, error);
                         return;
@@ -1952,9 +1967,10 @@ impl SubtleCrypto {
                         reject_promise(
                             vm,
                             promise,
-                            dom_error("SyntaxError", b"Usages must not be empty")
-                                .throw(&CallContext::new(vm, realm))
-                                .value(),
+                            with_call_context(vm, realm, |cx| {
+                                dom_error("SyntaxError", b"Usages must not be empty").throw(cx)
+                            })
+                            .value(),
                         );
                         return;
                     }
@@ -2084,14 +2100,16 @@ impl SubtleCrypto {
                     // 13. Let sharedKey be the result of performing the import key operation specified by
                     //     normalizedSharedKeyAlgorithm using "raw-secret" as format, the sharedKey field of encapsulatedBits as
                     //     keyData, sharedKeyAlgorithm as algorithm and using extractable and usages.
-                    let maybe_shared_key = normalized_shared_key_algorithm.methods.import_key(
-                        &CallContext::new(vm, realm),
-                        &normalized_shared_key_algorithm.parameter,
-                        KeyFormat::RawSecret,
-                        ImportKeyData::Bytes(encapsulated_bits.shared_key),
-                        extractable,
-                        &usages,
-                    );
+                    let maybe_shared_key = with_call_context(vm, realm, |cx| {
+                        normalized_shared_key_algorithm.methods.import_key(
+                            cx,
+                            &normalized_shared_key_algorithm.parameter,
+                            KeyFormat::RawSecret,
+                            ImportKeyData::Bytes(encapsulated_bits.shared_key),
+                            extractable,
+                            &usages,
+                        )
+                    });
                     if let Err(error) = maybe_shared_key {
                         queue_crypto_rejection(vm, realm, promise, error);
                         return;
@@ -2369,14 +2387,16 @@ impl SubtleCrypto {
                     // 14. Let sharedKey be the result of performing the import key operation specified by
                     //     normalizedSharedKeyAlgorithm using "raw-secret" as format, the decapsulatedBits as keyData,
                     //     sharedKeyAlgorithm as algorithm and using extractable and usages.
-                    let maybe_shared_key = normalized_shared_key_algorithm.methods.import_key(
-                        &CallContext::new(vm, realm),
-                        &normalized_shared_key_algorithm.parameter,
-                        KeyFormat::RawSecret,
-                        ImportKeyData::Bytes(decapsulated_bits),
-                        extractable,
-                        &usages,
-                    );
+                    let maybe_shared_key = with_call_context(vm, realm, |cx| {
+                        normalized_shared_key_algorithm.methods.import_key(
+                            cx,
+                            &normalized_shared_key_algorithm.parameter,
+                            KeyFormat::RawSecret,
+                            ImportKeyData::Bytes(decapsulated_bits),
+                            extractable,
+                            &usages,
+                        )
+                    });
                     if let Err(error) = maybe_shared_key {
                         queue_crypto_rejection(vm, realm, promise, error);
                         return;
@@ -2768,17 +2788,17 @@ impl SubtleCrypto {
             //     tells whether every such keyData fails.
             let key_data = ImportKeyData::Bytes(Bytes::new(vec![0; shared_key_length.must().div_ceil(8) as usize]));
             let import_algorithm = normalized_additional_algorithm;
-            if import_algorithm
-                .methods
-                .import_key(
-                    &CallContext::new(vm, realm),
+            if with_call_context(vm, realm, |cx| {
+                import_algorithm.methods.import_key(
+                    cx,
                     &import_algorithm.parameter,
                     KeyFormat::RawSecret,
                     key_data,
                     false,
                     &[],
                 )
-                .is_err()
+            })
+            .is_err()
             {
                 return Ok(false);
             }
@@ -3324,7 +3344,7 @@ fn define_an_algorithm(
 }
 
 fn create_algorithm_dictionary(vm: &Vm, realm: Gc<Realm>, name: &Utf16String) -> WebIdlResult<Gc<Object>> {
-    let dictionary = create_dictionary_object(&CallContext::new(vm, realm));
+    let dictionary = with_call_context(vm, realm, |cx| create_dictionary_object(cx));
     dictionary.create_data_property(
         vm,
         &PropertyKey::from_utf8("name"),

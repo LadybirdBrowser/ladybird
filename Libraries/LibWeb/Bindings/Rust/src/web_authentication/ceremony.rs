@@ -32,7 +32,8 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, allocate, with_temporary_execution_context, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::StoredPromise;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::credential_management::credential::CredentialMediationRequirement;
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
 use crate::dom::document::{CppDocument, is_a_registrable_domain_suffix_of_or_is_equal_to};
@@ -324,7 +325,7 @@ fn resolve_with_credential(vm: &Vm, promise: StoredPromise, credential: Ref<Publ
             // 1. Resolve p with the result of promise-calling r given global.
             let realm = promise.realm();
             with_temporary_execution_context(realm, || {
-                let wrapper = wrap(&CallContext::new(vm, realm), credential);
+                let wrapper = with_call_context(vm, realm, |cx| wrap(cx, credential));
                 promise.resolve(vm, Value::from_object(wrapper));
             });
         },

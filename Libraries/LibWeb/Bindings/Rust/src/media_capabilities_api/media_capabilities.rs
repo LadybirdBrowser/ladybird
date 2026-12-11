@@ -27,6 +27,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
 
@@ -419,7 +420,7 @@ impl MediaCapabilities {
                 with_temporary_execution_context_and_callbacks(realm, || {
                     let info =
                         create_a_media_capabilities_decoding_info(&captures.configuration, captures.capabilities);
-                    match info.into_js(&CallContext::new(vm, realm)) {
+                    match with_call_context(vm, realm, |cx| info.into_js(cx)) {
                         Ok(value) => captures.promise.resolve(vm, value),
                         Err(throw) => captures.promise.reject(vm, throw.value()),
                     }

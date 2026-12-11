@@ -158,6 +158,16 @@ impl CallContext<'_> {
     }
 }
 
+/// Runs the steps with a context of the realm whose values carry a brand that no other call has, for the steps that
+/// run outside a call of the bindings, such as those of a task.
+pub(crate) fn with_call_context<R>(
+    vm: &Vm,
+    realm: Gc<raw::Realm>,
+    steps: impl for<'w> FnOnce(&BrandedCallContext<'w>) -> R,
+) -> R {
+    CallContext::new(vm, realm).with_brand(|cx| steps(cx))
+}
+
 impl<'w> BrandedCallContext<'w> {
     /// The value of an argument of the call, branded as a value of its world.
     ///

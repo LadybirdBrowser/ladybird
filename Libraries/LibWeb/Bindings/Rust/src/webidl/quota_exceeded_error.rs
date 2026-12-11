@@ -15,8 +15,9 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, Object, Realm, Vm, wrappable_of};
 
 use super::dom_exception::{self, DOMExceptionFields};
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::with_call_context;
 use crate::html::structured_serialize::reader::StructuredSerializeReader;
 use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 
@@ -91,7 +92,7 @@ pub(crate) fn create(realm: Gc<Realm>, fields: &QuotaExceededErrorFields) -> Gc<
     };
     let error = NonNull::new(error).expect("LibWeb creates the error");
     // SAFETY: LibWeb returns a live QuotaExceededError.
-    unsafe { wrap_wrappable(&CallContext::new(Vm::of_this_thread(), realm), error) }
+    unsafe { with_call_context(Vm::of_this_thread(), realm, |cx| wrap_wrappable(cx, error)) }
 }
 
 // https://webidl.spec.whatwg.org/#ref-for-quotaexceedederror⑦

@@ -18,7 +18,8 @@ use crate::bindings::interface::{
     set_dictionary_member,
 };
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::media_session::media_metadata::MediaMetadata;
 
 unsafe extern "C" {
@@ -362,28 +363,29 @@ pub extern "C" fn web_rust_media_session_run_action_handler(
 
     // 7. Run handler with the details parameter set to: MediaSessionActionDetails.
     // NB: The details object is created in the realm of the handler, with its members in this order.
-    let cx = CallContext::new(vm, handler.callback_realm());
-    let details_object = create_dictionary_object(&cx);
-    let set = |name: &str, value: Value| {
-        set_dictionary_member(&cx, details_object, &PropertyKey::from_utf8(name), value).must();
-    };
-    set(
-        "action",
-        Value::from_string(PrimitiveString::create_from_ascii(
-            vm,
-            details.action.as_str().as_bytes(),
-        )),
-    );
-    if details.has_seek_offset {
-        set("seekOffset", Value::from_f64(details.seek_offset));
-    }
-    if details.has_seek_time {
-        set("seekTime", Value::from_f64(details.seek_time));
-    }
-    if details.has_fast_seek {
-        set("fastSeek", if details.fast_seek { Value::TRUE } else { Value::FALSE });
-    }
-    handler.invoke_and_report(vm, (), (Value::from_object(details_object),));
+    with_call_context(vm, handler.callback_realm(), |cx| {
+        let details_object = create_dictionary_object(cx);
+        let set = |name: &str, value: Value| {
+            set_dictionary_member(cx, details_object, &PropertyKey::from_utf8(name), value).must();
+        };
+        set(
+            "action",
+            Value::from_string(PrimitiveString::create_from_ascii(
+                vm,
+                details.action.as_str().as_bytes(),
+            )),
+        );
+        if details.has_seek_offset {
+            set("seekOffset", Value::from_f64(details.seek_offset));
+        }
+        if details.has_seek_time {
+            set("seekTime", Value::from_f64(details.seek_time));
+        }
+        if details.has_fast_seek {
+            set("fastSeek", if details.fast_seek { Value::TRUE } else { Value::FALSE });
+        }
+        handler.invoke_and_report(vm, (), (Value::from_object(details_object),));
+    });
 }
 
 /// The supported media session actions of the MediaSession that `session` is, as a mask of the bits that the actions

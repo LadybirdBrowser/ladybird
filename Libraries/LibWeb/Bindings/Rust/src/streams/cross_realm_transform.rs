@@ -16,6 +16,7 @@ use libjs_rust::api::{
 use crate::bindings::interface::{Ref, allocate, implementation_of, wrap};
 use crate::bindings::promise::{NativeSteps, exception_value};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::html::message_event::MessageEvent;
@@ -60,7 +61,7 @@ fn add_handlers<C: Trace + Copy + 'static>(
             let (state, realm) = function.captures;
             // NB: The port's message event handler is called with a MessageEvent.
             let data = implementation_of::<MessageEvent>(vm.argument(0).as_object()).data_value();
-            (function.steps)(&CallContext::new(vm, realm), state, data);
+            with_call_context(vm, realm, |cx| (function.steps)(cx, state, data));
             Ok(Value::UNDEFINED)
         },
         1,
@@ -77,7 +78,7 @@ fn add_handlers<C: Trace + Copy + 'static>(
         },
         |vm: &Vm, function: &NativeSteps<(C, Gc<Realm>), MessageErrorSteps<C>>| {
             let (state, realm) = function.captures;
-            (function.steps)(&CallContext::new(vm, realm), state);
+            with_call_context(vm, realm, |cx| (function.steps)(cx, state));
             Ok(Value::UNDEFINED)
         },
         1,

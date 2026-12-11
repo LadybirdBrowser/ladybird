@@ -18,6 +18,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, WebIdlResult};
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcsdptype
@@ -110,19 +111,20 @@ pub unsafe extern "C" fn web_rust_rtc_resolve_promise_with_session_description_i
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live promise.
     let promise = StoredPromise::from(unsafe { promise_from_abi(promise) });
-    let cx = CallContext::new(vm, promise.realm());
-    // NB: The object has its type before its sdp, unlike that of a converted dictionary, whose members are in
-    //     lexicographical order.
-    let init = create_dictionary_object(&cx);
-    let type_name: &str = match r#type {
-        RTCSdpType::Offer => "offer",
-        RTCSdpType::Pranswer => "pranswer",
-        RTCSdpType::Answer => "answer",
-        RTCSdpType::Rollback => "rollback",
-    };
-    let type_value = Value::from_string(PrimitiveString::create_from_ascii(vm, type_name.as_bytes()));
-    set_dictionary_member(&cx, init, &PropertyKey::from_utf8("type"), type_value).must();
-    let sdp_value = sdp.to_js(&cx).must();
-    set_dictionary_member(&cx, init, &PropertyKey::from_utf8("sdp"), sdp_value).must();
-    promise.resolve(vm, Value::from_object(init));
+    with_call_context(vm, promise.realm(), |cx| {
+        // NB: The object has its type before its sdp, unlike that of a converted dictionary, whose members are in
+        //     lexicographical order.
+        let init = create_dictionary_object(cx);
+        let type_name: &str = match r#type {
+            RTCSdpType::Offer => "offer",
+            RTCSdpType::Pranswer => "pranswer",
+            RTCSdpType::Answer => "answer",
+            RTCSdpType::Rollback => "rollback",
+        };
+        let type_value = Value::from_string(PrimitiveString::create_from_ascii(vm, type_name.as_bytes()));
+        set_dictionary_member(cx, init, &PropertyKey::from_utf8("type"), type_value).must();
+        let sdp_value = sdp.to_js(cx).must();
+        set_dictionary_member(cx, init, &PropertyKey::from_utf8("sdp"), sdp_value).must();
+        promise.resolve(vm, Value::from_object(init));
+    });
 }

@@ -18,8 +18,9 @@ use crate::bindings::interface::{
     with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::service_worker::service_worker_container::{
     ServiceWorkerRequestKind, add_pending_request, take_pending_request,
 };
@@ -219,16 +220,17 @@ pub(crate) fn navigation_preload_settled(vm: &Vm, request_id: u64, state: Option
                     return;
                 }
 
-                let cx = CallContext::new(vm, realm);
-                let state = create_dictionary_object(&cx);
-                let members = [
-                    ("enabled", Value::from_bool(enabled)),
-                    ("headerValue", Utf16String::from_latin1(&header_value).to_js(&cx).must()),
-                ];
-                for (name, value) in members {
-                    set_dictionary_member(&cx, state, &PropertyKey::from_utf8(name), value).must();
-                }
-                answer.promise.resolve(vm, Value::from_object(state));
+                with_call_context(vm, realm, |cx| {
+                    let state = create_dictionary_object(cx);
+                    let members = [
+                        ("enabled", Value::from_bool(enabled)),
+                        ("headerValue", Utf16String::from_latin1(&header_value).to_js(cx).must()),
+                    ];
+                    for (name, value) in members {
+                        set_dictionary_member(cx, state, &PropertyKey::from_utf8(name), value).must();
+                    }
+                    answer.promise.resolve(vm, Value::from_object(state));
+                });
             });
         },
     );

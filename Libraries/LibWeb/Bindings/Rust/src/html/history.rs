@@ -14,6 +14,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Value, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
@@ -21,8 +22,8 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
 };
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::document::CppDocument;
 use crate::html::navigate_event::dom_exception;
 use crate::html::navigation::{
@@ -395,15 +396,15 @@ pub extern "C" fn web_rust_history_restore_state(
     let vm = settings.vm();
     // NB: The target realm is the realm of the relevant settings object of the document.
     let target_realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let cx = CallContext::new(vm, target_realm);
+    with_call_context(vm, target_realm, |cx| {
+        // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an
+        //    exception, catch it and let state be null.
+        let state = with_temporary_execution_context(target_realm, || {
+            structured_deserialize_storage_bytes(cx, classic_history_api_state.as_slice())
+        })
+        .unwrap_or(Value::NULL);
 
-    // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an
-    //    exception, catch it and let state be null.
-    let state = with_temporary_execution_context(target_realm, || {
-        structured_deserialize_storage_bytes(&cx, classic_history_api_state.as_slice())
-    })
-    .unwrap_or(Value::NULL);
-
-    // 3. Set document's history object's state to state.
-    history.implementation::<History>().state.set(state.into());
+        // 3. Set document's history object's state to state.
+        history.implementation::<History>().state.set(state.into());
+    });
 }

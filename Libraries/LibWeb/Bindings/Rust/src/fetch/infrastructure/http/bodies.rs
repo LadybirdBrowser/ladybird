@@ -9,10 +9,10 @@ use std::borrow::Cow;
 
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
-use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::world::with_call_context;
 use crate::file_api::blob::AnyBlob;
 use crate::streams::algorithms::FlushAlgorithm;
 use crate::streams::readable_stream::ReadableStream;
@@ -92,8 +92,9 @@ impl CppBody {
     ///     like this body.
     pub(crate) fn create_proxy(&self, vm: &Vm, realm: Gc<Realm>) -> Self {
         // 1. Let identityTransform be the result of creating an identity TransformStream.
-        let identity_transform =
-            TransformStream::create_identity(&CallContext::new(vm, realm), FlushAlgorithm::ReturnsResolvedUndefined);
+        let identity_transform = with_call_context(vm, realm, |cx| {
+            TransformStream::create_identity(cx, FlushAlgorithm::ReturnsResolvedUndefined)
+        });
 
         // 2. Return the result of stream piped through identityTransform.
         let stream = ReadableStream::piped_through(self.stream(), vm, identity_transform, false, false, false, None);

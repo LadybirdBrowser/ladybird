@@ -20,8 +20,9 @@ use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::StoredPromise;
+use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
-use crate::bindings::{CallContext, Exception, MustNotThrow};
+use crate::bindings::{Exception, MustNotThrow};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
@@ -73,14 +74,15 @@ pub extern "C" fn web_rust_readable_stream_set_up_with_byte_reading_support(
         pull_algorithm.map(CppPromiseAlgorithm::from_lent),
     );
     // NB: C++ sets a stream up in the realm that it created the stream in.
-    let cx = CallContext::new(vm, stream.realm());
-    ReadableStream::set_up_with_byte_reading_support(
-        stream,
-        &cx,
-        PullAlgorithm::WithByteReadingSupport(pull_algorithm),
-        CancelAlgorithm::ReturnsResolvedUndefined,
-        high_water_mark,
-    );
+    with_call_context(vm, stream.realm(), |cx| {
+        ReadableStream::set_up_with_byte_reading_support(
+            stream,
+            cx,
+            PullAlgorithm::WithByteReadingSupport(pull_algorithm),
+            CancelAlgorithm::ReturnsResolvedUndefined,
+            high_water_mark,
+        );
+    });
 }
 
 /// The [[state]] of the stream: 0 for "readable", 1 for "closed", and 2 for "errored".

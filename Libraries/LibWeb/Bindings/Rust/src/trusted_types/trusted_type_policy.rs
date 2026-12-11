@@ -24,8 +24,9 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, cell_into_abi, create_dictionary_object, wrap};
 use crate::bindings::pending_exception::set_pending_exception;
 use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{BrandedCallContext, StoredValue, Variadic};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::html::sanitizer::SetHTMLUnsafeOptions;
 use crate::html::sanitizer_configuration::{
@@ -370,34 +371,35 @@ fn create_a_parser_options_callback_argument(
     let run_scripts_input = dictionary.run_scripts;
 
     // 2. Let argument be the ordered map «[ "runScripts" → runScriptsInput ]».
-    let cx = CallContext::new(vm, realm);
-    let argument = create_dictionary_object(&cx);
-    argument.create_data_property(
-        vm,
-        &PropertyKey::from_utf8("runScripts"),
-        Value::from_bool(run_scripts_input),
-        None,
-        None,
-    )?;
-
-    // 3. Let sanitizerInput be the result of getting a sanitizer from realm and dictionary.
-    // https://w3c.github.io/trusted-types/dist/spec/#get-a-sanitizer-from-dictionary
-    // 1. Let sanitizerInput be dictionary["sanitizer"], defaulting to null.
-    // 2. If sanitizerInput is null, return null.
-    // 4. If sanitizerInput is not null, set argument["sanitizer"] to sanitizerInput.
-    if let Some(sanitizer_input) = &dictionary.sanitizer {
-        let sanitizer = get_a_sanitizer_from_sanitizer_input(vm, sanitizer_input)?;
+    with_call_context(vm, realm, |cx| {
+        let argument = create_dictionary_object(cx);
         argument.create_data_property(
             vm,
-            &PropertyKey::from_utf8("sanitizer"),
-            Value::from_object(wrap(&cx, sanitizer)),
+            &PropertyKey::from_utf8("runScripts"),
+            Value::from_bool(run_scripts_input),
             None,
             None,
         )?;
-    }
 
-    // 5. Return argument.
-    Ok(Value::from_object(argument))
+        // 3. Let sanitizerInput be the result of getting a sanitizer from realm and dictionary.
+        // https://w3c.github.io/trusted-types/dist/spec/#get-a-sanitizer-from-dictionary
+        // 1. Let sanitizerInput be dictionary["sanitizer"], defaulting to null.
+        // 2. If sanitizerInput is null, return null.
+        // 4. If sanitizerInput is not null, set argument["sanitizer"] to sanitizerInput.
+        if let Some(sanitizer_input) = &dictionary.sanitizer {
+            let sanitizer = get_a_sanitizer_from_sanitizer_input(vm, sanitizer_input)?;
+            argument.create_data_property(
+                vm,
+                &PropertyKey::from_utf8("sanitizer"),
+                Value::from_object(wrap(cx, sanitizer)),
+                None,
+                None,
+            )?;
+        }
+
+        // 5. Return argument.
+        Ok(Value::from_object(argument))
+    })
 }
 
 // NB: Converts the return value of a CreateParserOptionsCallback, whose return type is SetHTMLUnsafeOptions?, to an

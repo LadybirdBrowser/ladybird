@@ -16,8 +16,9 @@ use ak::Utf16String;
 use libjs_rust::api::{ErrorDataCell, Gc, Object, Realm, Vm, wrappable_of};
 use libweb_rust::dom::strings::units_equal_ascii;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::world::with_call_context;
 use crate::html::structured_serialize::reader::StructuredSerializeReader;
 use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 
@@ -71,7 +72,7 @@ pub(crate) fn create(realm: Gc<Realm>, fields: &DOMExceptionFields) -> Gc<Object
         unsafe { web_dom_exception_create_for_constructor(fields.message.raw_identity(), fields.name.raw_identity()) };
     let exception = NonNull::new(exception).expect("LibWeb creates the exception");
     // SAFETY: LibWeb returns a live DOMException.
-    unsafe { wrap_wrappable(&CallContext::new(Vm::of_this_thread(), realm), exception) }
+    unsafe { with_call_context(Vm::of_this_thread(), realm, |cx| wrap_wrappable(cx, exception)) }
 }
 
 // https://webidl.spec.whatwg.org/#idl-DOMException

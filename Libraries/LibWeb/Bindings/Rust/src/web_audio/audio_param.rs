@@ -17,7 +17,8 @@ use super::audio_node::AnyAudioNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::world::with_call_context;
+use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) use libweb_rust::web_audio::rendering::render_node::AutomationRate;
 
@@ -121,7 +122,9 @@ impl AudioParam {
 
     fn context_error(&self, vm: &Vm, name: &'static str, message: &[u8]) -> Exception {
         let realm = self.context.realm();
-        Exception::Thrown(Exception::Dom(name, Utf16String::from_ascii(message)).throw(&CallContext::new(vm, realm)))
+        Exception::Thrown(with_call_context(vm, realm, |cx| {
+            Exception::Dom(name, Utf16String::from_ascii(message)).throw(cx)
+        }))
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audioparam-value

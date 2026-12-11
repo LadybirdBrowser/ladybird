@@ -17,6 +17,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, wrap};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
@@ -443,11 +444,12 @@ impl LockManager {
                 // 2. Let r be the result of invoking callback with a new Lock object associated with lock as the only
                 //    argument.
                 // NB: The Lock object is of the realm of the request.
-                let cx = CallContext::new(vm, lock.realm);
-                let r = callback.invoke(vm, (), (Value::from_object(wrap(&cx, Lock::create(vm, lock))),));
+                with_call_context(vm, lock.realm, |cx| {
+                    let r = callback.invoke(vm, (), (Value::from_object(wrap(cx, Lock::create(vm, lock))),));
 
-                // 3. Resolve waiting with r.
-                waiting.resolve(vm, r);
+                    // 3. Resolve waiting with r.
+                    waiting.resolve(vm, r);
+                });
             },
         );
 
@@ -471,8 +473,9 @@ impl LockManager {
             held: Some(held),
             pending: Some(pending),
         };
-        let cx = CallContext::new(vm, promise.realm());
-        promise.resolve(vm, snapshot.into_js(&cx));
+        with_call_context(vm, promise.realm(), |cx| {
+            promise.resolve(vm, snapshot.into_js(cx));
+        });
     }
 }
 

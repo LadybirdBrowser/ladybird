@@ -22,12 +22,13 @@ use libjs_rust::api::{
     PropertyAttributes, ThrowCompletionOr, Value, Vm, get_iterator, iterator_step_value,
 };
 
+use crate::bindings::Exception;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, implementation_if_wrapper, wrap};
 use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{CallContext, Exception};
+use crate::bindings::world::with_call_context;
 use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::webidl::observable_array::{
     ObservableArrayType, append, clear, element_value, length, observable_array_hooks,
@@ -126,8 +127,9 @@ impl ObservableArrayType for AdoptedStyleSheets {
         // 1. If value’s constructed flag is not set, or its constructor document is not equal to this
         //    DocumentOrShadowRoot's node document, throw a "NotAllowedError" DOMException.
         let not_allowed_error = |message: &str| {
-            let cx = CallContext::new(vm, array.realm());
-            Err(Exception::Dom("NotAllowedError", ak::Utf16String::from_utf8(message)).throw(&cx))
+            with_call_context(vm, array.realm(), |cx| {
+                Err(Exception::Dom("NotAllowedError", ak::Utf16String::from_utf8(message)).throw(cx))
+            })
         };
         let sheet = style_sheet.as_ptr().cast();
         // SAFETY: The value keeps the sheet alive, and the array its document or shadow root.
@@ -268,17 +270,18 @@ fn take_sheets_of(vm: &Vm, target: Gc<HostArray>, source: Gc<HostArray>) {
     while length(vm, target) != 0 {
         target.indexed_take_last();
     }
-    let cx = CallContext::new(vm, target.realm());
-    for index in 0..length(vm, source) {
-        // NB: The array only ever holds sheets, as the algorithms accept nothing else.
-        let style_sheet = element_value(vm, source, index)
-            .and_then(css_style_sheet_from_value)
-            .expect("adopted style sheets hold sheets");
-        target.indexed_append(
-            Value::from_object(wrap(&cx, style_sheet)),
-            PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
-        );
-    }
+    with_call_context(vm, target.realm(), |cx| {
+        for index in 0..length(vm, source) {
+            // NB: The array only ever holds sheets, as the algorithms accept nothing else.
+            let style_sheet = element_value(vm, source, index)
+                .and_then(css_style_sheet_from_value)
+                .expect("adopted style sheets hold sheets");
+            target.indexed_append(
+                Value::from_object(wrap(cx, style_sheet)),
+                PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+            );
+        }
+    });
 }
 
 /// Has the arrays of the document or the shadow root other than the array whose backing list changed take its sheets.

@@ -20,6 +20,7 @@ use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::event_timing::event_counts::EventCounts;
 use crate::html::window_or_worker_global_scope::structured_clone;
@@ -209,27 +210,27 @@ impl Performance {
         }
 
         let timing = self.timing_object(vm);
-        let cx = CallContext::new(vm, self.realm);
+        with_call_context(vm, self.realm, |cx| {
+            // 3. Let startTime be the value of navigationStart in the PerformanceTiming interface.
+            let start_time = timing.navigation_start(cx)?;
 
-        // 3. Let startTime be the value of navigationStart in the PerformanceTiming interface.
-        let start_time = timing.navigation_start(&cx)?;
+            // 4. Let endTime be the value of name in the PerformanceTiming interface.
+            let end_time = timing.attribute(cx, name)?;
 
-        // 4. Let endTime be the value of name in the PerformanceTiming interface.
-        let end_time = timing.attribute(&cx, name)?;
+            // 5. If endTime is 0, throw an InvalidAccessError.
+            if end_time == 0 {
+                return Err(Exception::Dom(
+                    "InvalidAccessError",
+                    utf16_formatted(
+                        "The '{}' entry in the PerformanceTiming interface is equal to 0, meaning it hasn't happened yet",
+                        &[name],
+                    ),
+                ));
+            }
 
-        // 5. If endTime is 0, throw an InvalidAccessError.
-        if end_time == 0 {
-            return Err(Exception::Dom(
-                "InvalidAccessError",
-                utf16_formatted(
-                    "The '{}' entry in the PerformanceTiming interface is equal to 0, meaning it hasn't happened yet",
-                    &[name],
-                ),
-            ));
-        }
-
-        // 6. Return result of subtracting startTime from endTime.
-        Ok(end_time.wrapping_sub(start_time) as f64)
+            // 6. Return result of subtracting startTime from endTime.
+            Ok(end_time.wrapping_sub(start_time) as f64)
+        })
     }
 
     // https://w3c.github.io/user-timing/#dfn-convert-a-mark-to-a-timestamp
@@ -402,11 +403,9 @@ impl Performance {
         if let Some(options_detail) = options.and_then(|options| options.detail)
             && !options_detail.is_null()
         {
-            detail = structured_clone(
-                &CallContext::new(vm, self.realm),
-                options_detail.raw(),
-                &[] as &[Gc<Object>],
-            )?;
+            detail = with_call_context(vm, self.realm, |cx| {
+                structured_clone(cx, options_detail.raw(), &[] as &[Gc<Object>])
+            })?;
         }
         let entry = PerformanceMeasure::create(vm, measure_name, start_time, duration, detail);
 

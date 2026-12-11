@@ -14,12 +14,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Root, Trace, Value, Vm};
 
-use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{OnceSteps, exception_value};
 use crate::bindings::world::StoredPromise;
+use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortAlgorithm;
 use crate::fetch::headers::Guard;
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
         fetch_call.response_object.set(Some(response_object));
 
         // 5. Resolve p with responseObject.
-        let response_value = wrap(&CallContext::new(vm, relevant_realm), response_object);
+        let response_value = with_call_context(vm, relevant_realm, |cx| wrap(cx, response_object));
         promise.resolve(vm, Value::from_object(response_value));
     });
 }
@@ -268,9 +268,10 @@ pub(crate) unsafe fn deserialize_a_serialized_abort_reason(
     //    If that threw an exception or returned undefined, then set deserializedError to fallbackError.
     if !abort_reason.is_null() {
         let result: WebIdlResult<Value> = {
-            let cx = CallContext::new(vm, realm);
-            // SAFETY: Guaranteed by the caller.
-            unsafe { structured_deserialize_ipc_record(&cx, abort_reason) }
+            with_call_context(vm, realm, |cx| {
+                // SAFETY: Guaranteed by the caller.
+                unsafe { structured_deserialize_ipc_record(cx, abort_reason) }
+            })
         };
         if let Ok(value) = result
             && !value.is_undefined()

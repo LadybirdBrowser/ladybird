@@ -15,8 +15,9 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context, wrap};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::{
     SystemClipboardItem, clipboard_item_data_blob, os_specific_well_known_format, string_to_code_points,
 };
@@ -135,7 +136,7 @@ fn without_web_custom_format_prefix(r#type: &Utf16String) -> (Vec<char>, bool) {
 }
 
 fn resolve_with_blob(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, blob: Ref<Blob>) {
-    let wrapper = wrap(&CallContext::new(vm, realm), blob);
+    let wrapper = with_call_context(vm, realm, |cx| wrap(cx, blob));
     promise.resolve(vm, Value::from_object(wrapper));
 }
 

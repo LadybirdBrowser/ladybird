@@ -21,8 +21,9 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Wrappable, with_temporary_execution_context, wrap};
 use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::{PermissionState, PermissionStatus};
 
@@ -262,7 +263,7 @@ impl Permissions {
                 (relevant_realm, promise, status),
                 |vm, (realm, promise, status)| {
                     with_temporary_execution_context(realm, || {
-                        let wrapper = wrap(&CallContext::new(vm, realm), status);
+                        let wrapper = with_call_context(vm, realm, |cx| wrap(cx, status));
                         promise.resolve(vm, Value::from_object(wrapper));
                     });
                 },

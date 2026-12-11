@@ -13,6 +13,7 @@ use libjs_rust::api::{GcRefCell, Throw, Trace, Value};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
+use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
@@ -287,11 +288,9 @@ pub(crate) fn transform_stream_default_controller_enqueue(
         assert!(backpressure);
 
         // 2. Perform ! TransformStreamSetBackpressure(stream, true).
-        transform_stream_set_backpressure(
-            &CallContext::new(cx.vm(), stream.backpressure_change_promise_realm()),
-            stream,
-            true,
-        );
+        with_call_context(cx.vm(), stream.backpressure_change_promise_realm(), |cx| {
+            transform_stream_set_backpressure(cx, stream, true);
+        });
     }
 
     Ok(())
