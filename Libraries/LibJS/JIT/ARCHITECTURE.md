@@ -490,6 +490,11 @@ explicitly:
   (`RawNativeResult::Memory`), and `call_with_result_pointer()` makes the call the way the platform
   does: with room for the completion on the stack, and on Windows with the arguments in RCX and RDX
   below the 32 bytes a callee may use.
+- Windows has no per-thread write protection for code, unlike the protection keys of Linux and the
+  `MAP_JIT` toggle of macOS, and changing page protections around every install costs two system
+  calls that interrupt every processor the process runs on. So the pages of JIT code are committed
+  writable and executable when code is first written to them, and stay that way
+  (`Chunk::commit_pages()` in `jit/executable_memory.rs`), as other engines do there.
 - Windows commits a thread's stack as code touches its guard pages, so JIT code that moves the
   stack pointer goes through `emit_prologue()` or `allocate_stack()`, which touch the pages on the
   way down (with the stack probes in `asm::x86_64`, which the Wasm JIT shares). Code that moves it
