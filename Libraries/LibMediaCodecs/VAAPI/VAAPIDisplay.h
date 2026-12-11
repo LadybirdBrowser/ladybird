@@ -18,6 +18,10 @@
 #    include <LibMediaCodecs/CodecParameters.h>
 #    include <LibMediaCodecs/Export.h>
 
+extern "C" {
+enum class LadybirdMediaVAAPIProfile : u8;
+}
+
 namespace Media {
 
 struct LibVAFunctions;
@@ -44,6 +48,8 @@ public:
     // Whether the driver decodes the stream into 4:2:0 surfaces of 8 or 10 bits, going by the profile and bit depth
     // its parameters name.
     bool decodes(ParsedCodec const&) const;
+    // Whether the driver decodes the profile into 4:2:0 surfaces of the bit depth.
+    bool decodes_profile(LadybirdMediaVAAPIProfile, u8 bit_depth) const;
 
     // Exports the surface as one dma-buf image with a plane for luma and one for interleaved chroma.
     ErrorOr<Gfx::LinuxDmaBufHandle> export_surface(u32 surface) const;

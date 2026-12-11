@@ -4,6 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Function.h>
+#include <AK/Mutex.h>
+#include <AK/NeverDestroyed.h>
+#include <AK/ScopeGuard.h>
+#include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderSession.h>
@@ -11,6 +16,11 @@
 
 #ifdef AK_OS_WINDOWS
 #    include <LibMediaCodecs/FFmpeg/FFmpegD3D12VAVideoDecoder.h>
+#endif
+#ifdef USE_VAAPI
+#    include <LibGfx/VulkanContext.h>
+#    include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoder.h>
+#    include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
 #endif
 
 static_assert(IsPOD<LadybirdMediaFFmpegHardwareResult>);
@@ -29,8 +39,15 @@ static_assert(sizeof(LadybirdMediaFFmpegHardwareCompletedFrame) == 24);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, width) == 8);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, height) == 12);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, bit_depth) == 16);
-static_assert(sizeof(LadybirdMediaFFmpegHardwareSurface) == 16);
+static_assert(sizeof(LadybirdMediaFFmpegHardwareSurface) == 120);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, texture) == 8);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, id) == 16);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, width) == 24);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, modifier) == 32);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, drm_format) == 40);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, objects) == 48);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, plane_count) == 64);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, planes) == 68);
 
 using namespace Media;
 using namespace Media::FFmpeg;
@@ -96,6 +113,11 @@ FFmpegHardwareDecoderBackend const* ladybird_media_ffmpeg_hardware_backend(Ladyb
 #endif
         return nullptr;
     case LadybirdMediaFFmpegHardwareAcceleration::VAAPI:
+#ifdef USE_VAAPI
+        return vaapi_hardware_decoder_backend(library);
+#else
+        return nullptr;
+#endif
     case LadybirdMediaFFmpegHardwareAcceleration::Vulkan:
         return nullptr;
     }
@@ -229,4 +251,67 @@ LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_export_
 void ladybird_media_ffmpeg_hardware_frame_release(FFmpegHardwareFrame* frame)
 {
     delete frame;
+}
+
+bool ladybird_media_vaapi_display_exists()
+{
+#ifdef USE_VAAPI
+    return VAAPIDisplay::the() != nullptr;
+#else
+    return false;
+#endif
+}
+
+bool ladybird_media_vaapi_display_decodes_profile([[maybe_unused]] LadybirdMediaVAAPIProfile profile, [[maybe_unused]] u8 bit_depth)
+{
+#ifdef USE_VAAPI
+    auto const* display = VAAPIDisplay::the();
+    return display != nullptr && display->decodes_profile(profile, bit_depth);
+#else
+    return false;
+#endif
+}
+
+#ifdef USE_VAAPI
+// Creates the process's device on the first of the machine's Vulkan devices that it can be created on.
+static bool create_on_first_capable_vulkan_device(u32 api_version, Function<bool(VkPhysicalDevice)> const& create_on)
+{
+    VkApplicationInfo application_info {};
+    application_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    application_info.apiVersion = api_version;
+    VkInstanceCreateInfo instance_info {};
+    instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    instance_info.pApplicationInfo = &application_info;
+    VkInstance instance = VK_NULL_HANDLE;
+    if (vkCreateInstance(&instance_info, nullptr, &instance) != VK_SUCCESS)
+        return false;
+    ScopeGuard destroy_instance = [&] { vkDestroyInstance(instance, nullptr); };
+
+    u32 count = 0;
+    vkEnumeratePhysicalDevices(instance, &count, nullptr);
+    Vector<VkPhysicalDevice> physical_devices;
+    physical_devices.resize(count);
+    vkEnumeratePhysicalDevices(instance, &count, physical_devices.data());
+    for (auto* physical_device : physical_devices) {
+        if (create_on(physical_device))
+            return true;
+    }
+    return false;
+}
+#endif
+
+bool ladybird_media_vaapi_display_create_for_testing()
+{
+#ifdef USE_VAAPI
+    static NeverDestroyed<Mutex> mutex;
+    MutexLocker locker { *mutex };
+    if (VAAPIDisplay::the() != nullptr)
+        return true;
+    return create_on_first_capable_vulkan_device(VK_API_VERSION_1_1, [](VkPhysicalDevice physical_device) {
+        auto render_node = Gfx::render_node_of(physical_device);
+        return render_node.has_value() && !VAAPIDisplay::create_for_process(render_node.value()).is_error();
+    });
+#else
+    return false;
+#endif
 }
