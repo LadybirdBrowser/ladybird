@@ -27,3 +27,25 @@ test("an if statement resets completion on a short circuit", () => {
     expect(eval("42; if (false && neverCalled()) 1;")).toBeUndefined();
     expect(eval("42; if (true || neverCalled()) {}")).toBeUndefined();
 });
+
+test("chains preserve the first short-circuit value", () => {
+    let calls = 0;
+    function last() {
+        calls++;
+        return "last";
+    }
+    const and = (a, b) => a && b && last();
+    const or = (a, b) => a || b || last();
+    const coalesce = (a, b) => a ?? b ?? last();
+    expect(and(0, "")).toBe(0);
+    expect(and(1, "")).toBe("");
+    expect(or("first", 2)).toBe("first");
+    expect(or(0, 2)).toBe(2);
+    expect(coalesce(false, 2)).toBeFalse();
+    expect(coalesce(undefined, 0)).toBe(0);
+    expect(calls).toBe(0);
+    expect(and(1, 2)).toBe("last");
+    expect(or(0, "")).toBe("last");
+    expect(coalesce(null, undefined)).toBe("last");
+    expect(calls).toBe(3);
+});

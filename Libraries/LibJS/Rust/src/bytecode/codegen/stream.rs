@@ -3106,13 +3106,17 @@ impl Generator<'_> {
     }
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
-    pub(super) fn logical_after_left(&mut self, operator: LogicalOp) {
+    pub(super) fn logical_after_left(&mut self, operator: LogicalOp, continuing: bool) {
         let (left, first_temporary) = self.pop_operand();
-        self.copy_locals_on_stack();
-        self.release_temporaries_from(first_temporary);
-        let dst = self.temporary();
-        let end_label = self.new_label();
+        let (dst, end_label, first_temporary) = if continuing {
+            self.pop_logical()
+        } else {
+            self.copy_locals_on_stack();
+            self.release_temporaries_from(first_temporary);
+            (self.temporary(), self.new_label(), first_temporary)
+        };
         self.move_value_to(dst, left);
+        self.release_temporaries_from(dst.index() + 1);
         // NB: The value of a comparison is what the expression gives if it short-circuits.
         self.context.stream.last_comparison = None;
         match operator {
