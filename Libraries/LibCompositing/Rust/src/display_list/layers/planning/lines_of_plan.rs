@@ -194,7 +194,7 @@ impl PlannedLayers {
                     stack.name_of_space(clip.raster_space_index, node_namer)
                 ));
             }
-            if matches!(layer.content, LayerContent::Media { .. }) {
+            if matches!(layer.content, LayerContent::Media(_)) {
                 match presentation.placements.of_layer(layer_index) {
                     Some(Ok(placement)) if presentation.layer_is_shown_by_window_server(layer_index) => {
                         line.push_str(&format!(" can be shown by the window server: {placement}"));

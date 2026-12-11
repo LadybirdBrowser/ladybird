@@ -20,7 +20,7 @@ use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::window_server::{Backdrop, Group, MediaToShow, PlannedContent, PlannedSublayer, SublayerContent};
 use libcompositing_rust::display_list::layers::{
-    CompositeChild, GroupIndex, Layer, LayerContent, LayerIdentity, LayerIndex, LayerPresentation, SpaceToFrame,
+    CompositeChild, GroupIndex, Layer, LayerContent, LayerIndex, LayerPresentation, SpaceToFrame,
     WindowServerCompositing, WindowServerPlacementsOfMedia,
 };
 use libcompositing_rust::display_list::summary::LiveContent as LiveMedia;
@@ -238,9 +238,10 @@ impl ContextPresenting {
         layer: &Layer,
         live_content: &LiveContent,
     ) -> Option<WhyMediaIsReplayed> {
-        let LayerIdentity::Media { content, .. } = &layer.identity else {
+        let LayerContent::Media(media) = layer.content else {
             return None;
         };
+        let content = &media.content;
         let placement = match window_server_placements_of_media.of_layer(layer_index) {
             Some(Ok(placement)) => placement,
             Some(Err(why)) => return Some(WhyMediaIsReplayed::Placement(*why)),
@@ -628,13 +629,11 @@ impl ContextPresenting {
                 let layer_index = compositing.layer_index;
                 let layer = compositing.layer_in(&painted.stack);
                 let group_index = innermost_group_index(&entered_groups);
-                if let (LayerContent::Media { .. }, LayerIdentity::Media { content, ordinal }) =
-                    (&layer.content, layer.identity)
-                {
+                if let LayerContent::Media(media) = layer.content {
                     let Some(Ok(placement)) = painted.window_server_placements_of_media.of_layer(layer_index) else {
                         return;
                     };
-                    let (planned_content, sublayer_identity_of_media, has_content) = match content {
+                    let (planned_content, sublayer_identity_of_media, has_content) = match media.content {
                         LiveMedia::Canvas(id) => (
                             PlannedContent::Canvas(id.0),
                             CANVAS_SUBLAYER_IDENTITY_TAG | id.0,
@@ -661,7 +660,7 @@ impl ContextPresenting {
                     }
                     sublayers.push(PlannedSublayer {
                         identity: sublayer_identity_of_media
-                            | (u64::from(ordinal) << MEDIA_ORDINAL_SHIFT_PAST_CANVAS_AND_VIDEO_IDS),
+                            | (u64::from(media.ordinal) << MEDIA_ORDINAL_SHIFT_PAST_CANVAS_AND_VIDEO_IDS),
                         group_index,
                         content: SublayerContent::Placed {
                             content: planned_content,
@@ -670,7 +669,7 @@ impl ContextPresenting {
                     });
                     return;
                 }
-                if let LayerContent::OwnSurface { .. } = layer.content {
+                if let LayerContent::OwnSurface(_) = layer.content {
                     if let Some((surface, rect_in_layer_space)) =
                         self.layers.tiles.own_surface_of(&compositing.identity)
                     {

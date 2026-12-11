@@ -1587,11 +1587,10 @@ impl ContextPresenting {
         for compositing in &compositing_of_layers {
             let layer_index = compositing.layer_index;
             let layer = &stack.layer(layer_index);
-            if let LayerContent::Media { record_span } | LayerContent::OwnSurface { record_span } = &layer.content {
+            if let Some(media) = layer.content.placed_media() {
                 let raster_space_index = stack.space_of_layer(layer_index);
                 let media_replayed = MediaRecordsReplayedInFrame {
-                    content_hash: tile_keying_by_raster_space[raster_space_index.0]
-                        .content_hash_of_records_within(*record_span),
+                    content_hash: tile_keying_by_raster_space[raster_space_index.0].content_hash_of_media(media),
                     reach_in_frame: compositing.rect_in_frame(layer.reach, rect_of_raster_shown),
                 };
                 let media_replayed_in_latest_frame =
@@ -1602,7 +1601,7 @@ impl ContextPresenting {
                     );
                 }
                 if compositing.presentation == LayerPresentation::ShownByWindowServer
-                    && matches!(layer.content, LayerContent::Media { .. })
+                    && matches!(layer.content, LayerContent::Media(_))
                     && media_replayed_in_latest_frame
                         .is_none_or(|latest| latest.content_hash != media_replayed.content_hash)
                 {
@@ -1721,7 +1720,7 @@ impl ContextPresenting {
                             PaintedLayerPresentation::InPrecompositedEffect
                         },
                     },
-                    LayerContent::Media { .. } | LayerContent::OwnSurface { .. } => ModelLayerContent::Media {
+                    LayerContent::Media(_) | LayerContent::OwnSurface(_) => ModelLayerContent::Media {
                         reach: layer.reach,
                         presentation: if window_server_shows_layers
                             && compositing.presentation == LayerPresentation::ShownByWindowServer
@@ -1735,7 +1734,7 @@ impl ContextPresenting {
                                 }
                                 // The compositor paints the surface of a caret, scroll bar or nested context, which the
                                 // frame holds only as it holds a painted layer.
-                                None if matches!(layer.content, LayerContent::OwnSurface { .. }) => self
+                                None if matches!(layer.content, LayerContent::OwnSurface(_)) => self
                                     .why_frame_holds_layer(env, &layer_update.layers, layer_index, live_content)
                                     .to_string(),
                                 None => self
@@ -2002,7 +2001,7 @@ impl ContextPresenting {
         for compositing in &layer_update.layers.compositing_of_layers {
             let layer_index = compositing.layer_index;
             let layer = &stack.layer(layer_index);
-            if matches!(layer.content, LayerContent::Media { .. }) {
+            if matches!(layer.content, LayerContent::Media(_)) {
                 continue;
             }
             let raster_space_index = stack.space_of_layer(layer_index);
@@ -2035,7 +2034,7 @@ impl ContextPresenting {
                 };
                 replay_with_scroll_offsets(env, target, frame, selection, geometry.raster_scroll_offsets());
             };
-            if let LayerContent::OwnSurface { record_span } = layer.content {
+            if let LayerContent::OwnSurface(media) = layer.content {
                 let shows_in_frame = !layer.reach.intersected(rect_shown_in_layer_space).is_empty();
                 if compositing.presentation != LayerPresentation::ShownByWindowServer || !shows_in_frame {
                     self.layers.tiles.spare_own_surface(env, &compositing.identity);
@@ -2049,7 +2048,7 @@ impl ContextPresenting {
                         self.layers
                             .tiles
                             .paint_own_surface(env, like, compositing.identity, painting, |target| {
-                                replay(target, Some(std::slice::from_ref(&record_span)), None);
+                                replay(target, Some(std::slice::from_ref(&media.record_span)), None);
                             });
                     layer_update.work_counts.tiles_rastered += u64::from(painted);
                 }
@@ -2306,14 +2305,12 @@ impl ContextPresenting {
                             .copied()
                             .unwrap_or(0),
                     );
-                    if let LayerContent::Media { record_span } | LayerContent::OwnSurface { record_span } =
-                        &layer.content
-                    {
+                    if let Some(media) = layer.content.placed_media() {
                         if !compositing
                             .rect_in_frame(layer.reach, damage_grown_by_filter_reads)
                             .is_empty()
                         {
-                            compositing_session.replay_records(*record_span);
+                            compositing_session.replay_records(media.record_span);
                         }
                         return;
                     }

@@ -2878,7 +2878,7 @@ fn page_with_canvas_in_nested_groups(group_count: usize, canvas_depth: usize) ->
 fn media_layer_count(stack: &LayerStack) -> usize {
     stack
         .layers()
-        .filter(|layer| matches!(layer.content, LayerContent::Media { .. }))
+        .filter(|layer| matches!(layer.content, LayerContent::Media(_)))
         .count()
 }
 
@@ -2936,7 +2936,7 @@ fn composited_effects_nest_in_a_plan_as_deep_as_the_limit() {
     let (canvas_layer_index, _) = stack
         .layers()
         .enumerate()
-        .find(|(_, layer)| matches!(layer.content, LayerContent::Media { .. }))
+        .find(|(_, layer)| matches!(layer.content, LayerContent::Media(_)))
         .expect("the canvas has a layer");
     assert_eq!(
         stack.groups_around_layer(LayerIndex(canvas_layer_index)).count(),
@@ -3036,7 +3036,7 @@ fn a_window_server_shows_carets_and_the_base_layer() {
     };
     let caret_layers: Vec<LayerIndex> = (0..stack.layers().len())
         .map(LayerIndex)
-        .filter(|&layer| matches!(stack.layer(layer).content, LayerContent::OwnSurface { .. }))
+        .filter(|&layer| matches!(stack.layer(layer).content, LayerContent::OwnSurface(_)))
         .collect();
     assert_eq!(caret_layers.len(), 2);
     let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
@@ -3069,7 +3069,7 @@ fn a_window_server_is_given_no_canvas_it_cannot_show_below_the_viewport() {
     assert!(shown_by_window_server[stack.base_layer.0]);
     let layers_above_base = stack.layers().zip(&shown_by_window_server).skip(stack.base_layer.0 + 1);
     for (layer, shown) in layers_above_base {
-        assert_eq!(*shown, !matches!(layer.content, LayerContent::Media { .. }));
+        assert_eq!(*shown, !matches!(layer.content, LayerContent::Media(_)));
     }
 }
 
@@ -3118,7 +3118,7 @@ fn a_window_server_shows_a_nested_context_from_a_surface_of_its_own_and_the_laye
     assert_eq!(layers_of_nested_contexts.len(), 1);
     assert!(matches!(
         stack.layer(layers_of_nested_contexts[0]).content,
-        LayerContent::OwnSurface { .. }
+        LayerContent::OwnSurface(_)
     ));
     assert_eq!(media_layer_count(&stack), 0);
     let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);

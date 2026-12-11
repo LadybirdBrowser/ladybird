@@ -35,6 +35,8 @@ use std::sync::Arc;
 
 pub mod planning;
 
+use planning::PlacedMedia;
+
 // Twice the extent limit of a plan, which leaves room for the margins that planning adds past the extent of a space.
 // The rects of a stack are within it, and so are the offsets a frame composites spaces at, so that
 // a rect offset by such an offset still fits in an `IntRect`.
@@ -266,20 +268,14 @@ pub struct PaintedLayer {
     pub runs: Vec<ListSpan>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct ForeignLayer {
-    pub placement: LayerPlacement,
-    pub reach: IntRect,
-    pub content: LiveContent,
-    pub ordinal: u32,
-    pub record_span: ListSpan,
-}
-
 /// Child lists are indexed in the compositing tree arena.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CompositingNode {
     Painted(PaintedLayer),
-    Foreign(ForeignLayer),
+    Foreign {
+        placement: LayerPlacement,
+        media: PlacedMedia,
+    },
     EffectGroup {
         effect: EffectNodeIndex,
         placement: LayerPlacement,
@@ -292,8 +288,7 @@ impl CompositingNode {
     fn placement(&self) -> &LayerPlacement {
         match self {
             Self::Painted(layer) => &layer.placement,
-            Self::Foreign(layer) => &layer.placement,
-            Self::EffectGroup { placement, .. } => placement,
+            Self::Foreign { placement, .. } | Self::EffectGroup { placement, .. } => placement,
         }
     }
 }
@@ -344,10 +339,19 @@ pub struct EffectGroup<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum LayerContent {
+pub enum LayerContent<'a> {
     Painted,
-    Media { record_span: ListSpan },
-    OwnSurface { record_span: ListSpan },
+    Media(&'a PlacedMedia),
+    OwnSurface(&'a PlacedMedia),
+}
+
+impl<'a> LayerContent<'a> {
+    pub fn placed_media(self) -> Option<&'a PlacedMedia> {
+        match self {
+            Self::Media(media) | Self::OwnSurface(media) => Some(media),
+            Self::Painted => None,
+        }
+    }
 }
 
 /// A leaf in paint order, borrowing its clips and runs from the compositing tree.
@@ -357,7 +361,7 @@ pub struct Layer<'a> {
     pub identity: LayerIdentity,
     pub group: Option<GroupIndex>,
     pub reach: IntRect,
-    pub content: LayerContent,
+    pub content: LayerContent<'a>,
     pub record_spans: &'a [ListSpan],
 }
 
@@ -766,9 +770,9 @@ impl LayerStack {
                     *ordinal += 1;
                     identity
                 }
-                CompositingNode::Foreign(layer) => LayerIdentity::Media {
-                    content: layer.content,
-                    ordinal: layer.ordinal,
+                CompositingNode::Foreign { media, .. } => LayerIdentity::Media {
+                    content: media.content,
+                    ordinal: media.ordinal,
                 },
             };
             self.leaves.push(LeafLookup { address, identity });
@@ -784,7 +788,7 @@ impl LayerStack {
                 next_leaf = self.group_lookup[children.0].end_layer;
                 CompositeChild::Group(*children)
             }
-            CompositingNode::Painted(_) | CompositingNode::Foreign(_) => {
+            CompositingNode::Painted(_) | CompositingNode::Foreign { .. } => {
                 let index = LayerIndex(next_leaf);
                 next_leaf += 1;
                 CompositeChild::Layer(index)
@@ -826,14 +830,13 @@ impl LayerStack {
         let node = &self.tree[address.group.0].0[address.position];
         let (reach, content, record_spans) = match node {
             CompositingNode::Painted(layer) => (layer.reach, LayerContent::Painted, layer.runs.as_slice()),
-            CompositingNode::Foreign(layer) => {
-                let record_span = layer.record_span;
-                let content = if layer.content.is_shown_from_surface_of_its_layer() {
-                    LayerContent::OwnSurface { record_span }
+            CompositingNode::Foreign { media, .. } => {
+                let content = if media.content.is_shown_from_surface_of_its_layer() {
+                    LayerContent::OwnSurface(media)
                 } else {
-                    LayerContent::Media { record_span }
+                    LayerContent::Media(media)
                 };
-                (layer.reach, content, std::slice::from_ref(&layer.record_span))
+                (media.reach, content, std::slice::from_ref(&media.record_span))
             }
             CompositingNode::EffectGroup { .. } => unreachable!("a leaf index refers to a layer"),
         };
@@ -888,9 +891,9 @@ impl LayerStack {
                     layer.reach = scaled(layer.reach);
                     &mut layer.placement
                 }
-                CompositingNode::Foreign(layer) => {
-                    layer.reach = scaled(layer.reach);
-                    &mut layer.placement
+                CompositingNode::Foreign { placement, media } => {
+                    media.reach = scaled(media.reach);
+                    placement
                 }
                 CompositingNode::EffectGroup { reach, placement, .. } => {
                     *reach = scaled_reach(*reach);
@@ -1216,17 +1219,15 @@ impl LayerStack {
         let why_window_server_cannot_show_content = match self.layer(layer_index).content {
             // The window server shows a caret, a scroll bar or a nested context from a surface of its own as it shows
             // a tile, and it clips tiles to rects only.
-            LayerContent::Painted | LayerContent::OwnSurface { .. } if is_composited_within_a_path => {
+            LayerContent::Painted | LayerContent::OwnSurface(_) if is_composited_within_a_path => {
                 Some(WhyFrameHoldsLayer::CompositedWithinAPath)
             }
-            LayerContent::OwnSurface { .. }
-                if self.nested_context_reaches_farther_than_own_surface_holds(layer_index) =>
-            {
+            LayerContent::OwnSurface(_) if self.nested_context_reaches_farther_than_own_surface_holds(layer_index) => {
                 Some(WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds)
             }
-            LayerContent::Painted | LayerContent::OwnSurface { .. } => None,
+            LayerContent::Painted | LayerContent::OwnSurface(_) => None,
             // The window server places a canvas or a video within the clips of the tree by itself.
-            LayerContent::Media { .. } => (!(window_server.can_show_media_of_layer)(layer_index))
+            LayerContent::Media(_) => (!(window_server.can_show_media_of_layer)(layer_index))
                 .then_some(WhyFrameHoldsLayer::WindowServerCannotShowItsContent),
         };
         if window_server_composites_effects_around_layer {
@@ -1294,7 +1295,7 @@ impl LayerStack {
         if self.replays_whole_list() || !window_server.compositing.shows_tiles_of_painted_layers {
             return shown_by_window_server;
         }
-        let is_media = |layer: LayerIndex| matches!(self.layer(layer).content, LayerContent::Media { .. });
+        let is_media = |layer: LayerIndex| matches!(self.layer(layer).content, LayerContent::Media(_));
         let layers_above_base: Vec<LayerIndex> = (self.base_layer.0 + 1..self.leaves.len()).map(LayerIndex).collect();
         let frame_must_hold = |layer: LayerIndex| self.why_frame_must_hold_layer(layer, window_server).is_some();
         // A layer that shows nowhere in the viewport keeps no other layer in the frame, whoever is to show it.
@@ -1435,34 +1436,26 @@ impl LayerStack {
         world_of_frame: &WorldTransformsWorkedOutAsRead<'_>,
         viewport_rect: IntRect,
     ) -> WindowServerPlacementsOfMedia {
-        let window_server_may_show_content = |content: &LiveContent| !content.is_shown_from_surface_of_its_layer();
-        let has_media_the_window_server_may_show = self.layers().any(|layer| {
-            matches!(&layer.identity, LayerIdentity::Media { content, .. } if window_server_may_show_content(content))
-        });
-        if !has_media_the_window_server_may_show {
+        if !self
+            .layers()
+            .any(|layer| matches!(layer.content, LayerContent::Media(_)))
+        {
             return WindowServerPlacementsOfMedia::default();
         }
         let placement_by_layer_index = self
             .layers()
             .map(|layer| {
-                let (LayerContent::Media { record_span }, LayerIdentity::Media { content, .. }) =
-                    (&layer.content, &layer.identity)
-                else {
+                let LayerContent::Media(media) = layer.content else {
                     return None;
                 };
-                if !window_server_may_show_content(content) {
-                    return None;
-                }
-                let media_record_position = record_span.begin;
-                let chunk = list.chunk(media_record_position.chunk_index);
-                let run_holding_media =
-                    &chunk.runs()[chunk.index_of_first_run_ending_after(media_record_position.offset)];
-                let (header, payload) = list.record_at(media_record_position);
+                let (chunk, run_index) = media.chunk_and_run(list);
+                let run = &chunk.runs()[run_index.0 as usize];
+                let (header, payload) = chunk.record_at(run.offset);
                 Some(crate::display_list::window_server_placement::window_server_placement(
                     tree,
                     world_of_frame,
                     viewport_rect,
-                    run_holding_media,
+                    run,
                     &header,
                     payload,
                 ))

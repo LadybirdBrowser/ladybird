@@ -9,7 +9,7 @@
 use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::layers::{LayerPlacement, WhyCompositorCannotCompositeEffect, media_name};
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::{ListSpan, RunIndexInList};
+use crate::display_list::storage::{DisplayListStorage, ListChunk, ListSpan, RunIndexInChunk, RunIndexInList};
 use crate::display_list::summary::LiveContent;
 use libgfx_rust::IntRect;
 
@@ -148,6 +148,14 @@ pub struct PlacedMedia {
     pub run_index: RunIndexInList,
     /// Where it can show, in the raster coordinates of its run's space.
     pub reach: IntRect,
+}
+
+impl PlacedMedia {
+    pub(crate) fn chunk_and_run<'a>(&self, list: &'a DisplayListStorage) -> (&'a ListChunk, RunIndexInChunk) {
+        let chunk = self.record_span.begin.chunk_index;
+        let run = self.run_index.0 - list.first_run_of_chunk(chunk) as u32;
+        (list.chunk(chunk), RunIndexInChunk(run))
+    }
 }
 
 /// Where each part of a list is placed at the spaces a tree offers, under the values a frame shows. What it decides

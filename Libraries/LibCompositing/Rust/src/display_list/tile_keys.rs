@@ -21,7 +21,8 @@ use super::effect_geometry::{
     FiltersOfEffects, LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS, backdrop_filter_read_reach,
     filter_read_reach_in_device_pixels, nearest_effects_at_or_above_where, spreading_filter_of,
 };
-use super::layers::{LayerContent, LayerIndex, LayerStack};
+use super::layers::planning::PlacedMedia;
+use super::layers::{LayerIndex, LayerStack};
 use super::nested_records::for_each_command_including_nested;
 use super::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, DepthSorting, FiltersAndClipsOfList, RasterSpaceGeometry,
@@ -392,10 +393,7 @@ fn frame_state_hash_of(
 ) -> FrameStateHash {
     let mut positions_of_layers_of_their_own: Vec<ListPosition> = stack
         .layers()
-        .filter_map(|layer| match layer.content {
-            LayerContent::Media { record_span } | LayerContent::OwnSurface { record_span } => Some(record_span.begin),
-            LayerContent::Painted => None,
-        })
+        .filter_map(|layer| layer.content.placed_media().map(|media| media.record_span.begin))
         .collect();
     positions_of_layers_of_their_own.sort_unstable();
     let mut hasher = ContentHasher::new();
@@ -1668,11 +1666,10 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         Some(hasher.finish_frame_state())
     }
 
-    fn content_hash_of_records(
-        &self,
-        chunk: &ListChunk,
-        record_indices: std::ops::Range<RecordIndexInChunk>,
-    ) -> ContentHash {
+    /// What a media layer draws in the frame. Its record occupies a run of its own.
+    pub fn content_hash_of_media(&self, media: &PlacedMedia) -> ContentHash {
+        let (chunk, run_index) = media.chunk_and_run(self.list.display_list);
+        let record_indices = chunk.record_table().record_indices_of_run(run_index);
         let mut hasher = ContentHasher::new();
         hasher.write_content_hash(self.content_hash_of_records_without_frame_state(chunk, record_indices.clone()));
         if let Some(frame_state_hash) = self.frame_state_hash_of_records(chunk, record_indices) {
@@ -1685,27 +1682,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
     /// and the clips it is entered within, which changes wherever the composited effect draws differently.
     pub fn content_hash_of_composited_effect(&self, effect: EffectNodeIndex) -> ContentHash {
         self.effect_content_hash(effect, EffectHashScope::AllEffects)
-    }
-
-    /// The hash of what the records within `span` draw in the frame.
-    pub fn content_hash_of_records_within(&self, span: ListSpan) -> ContentHash {
-        let display_list = self.list.display_list;
-        let mut hasher = ContentHasher::new();
-        for (chunk_index, begin_offset, end_offset) in display_list.parts_of_span(span) {
-            let chunk = display_list.chunk(chunk_index);
-            let table = chunk.record_table();
-            let record_indices = table.record_indices_between_offsets(begin_offset, end_offset);
-            let mut first_record_index_of_run_part = record_indices.start;
-            while first_record_index_of_run_part < record_indices.end {
-                let run_index = table.record(first_record_index_of_run_part).run_index;
-                let end_record_index_of_run_part = table.record_indices_of_run(run_index).end.min(record_indices.end);
-                hasher.write_content_hash(
-                    self.content_hash_of_records(chunk, first_record_index_of_run_part..end_record_index_of_run_part),
-                );
-                first_record_index_of_run_part = end_record_index_of_run_part;
-            }
-        }
-        hasher.finish()
     }
 
     fn content_hash_of_replay_item(

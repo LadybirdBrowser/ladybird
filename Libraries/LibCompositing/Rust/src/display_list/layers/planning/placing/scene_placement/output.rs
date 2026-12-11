@@ -7,9 +7,7 @@
 //! Emit the chosen slots and replay intervals in paint order.
 
 use super::*;
-use crate::display_list::layers::{
-    CompositingNode, ForeignLayer, GroupIndex, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, PaintedLayer,
-};
+use crate::display_list::layers::{CompositingNode, GroupIndex, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, PaintedLayer};
 use crate::display_list::storage::ListSpan;
 
 struct OpenGroup<'a> {
@@ -142,13 +140,10 @@ impl ScenePlacement<'_, '_> {
             let siblings = &mut groups[parent.index.0];
             if let Some(media) = media.and_then(|index| self.media_for_layer(index, reach, &mut ordinals)) {
                 debug_assert_eq!(slot, siblings.0.len());
-                siblings.0.push(CompositingNode::Foreign(ForeignLayer {
+                siblings.0.push(CompositingNode::Foreign {
                     placement: location,
-                    reach,
-                    content: media.content,
-                    ordinal: media.ordinal,
-                    record_span: media.record_span,
-                }));
+                    media,
+                });
             } else {
                 if self.result.placement.runs[runs.clone()]
                     .iter()
