@@ -3582,6 +3582,52 @@ pub unsafe fn node_name(this: &NodeCell) -> ak::Utf16String {
     }
 }
 
+/// The HTML fragment serialization of `node` given `serializable_shadow_roots` and `shadow_roots`, or with `outer`, the
+/// serialization of the element `node` itself, which outerHTML returns.
+/// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
+///
+/// # Safety
+///
+/// The node and the shadow roots must be live, and the call must be made on the main thread.
+pub unsafe fn html_fragment_serialization(
+    node: &NodeCell,
+    serializable_shadow_roots: bool,
+    shadow_roots: &[&NodeCell],
+    outer: bool,
+) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    let shadow_roots: Vec<NodeRef> = shadow_roots
+        .iter()
+        // SAFETY: The shadow roots are live.
+        .map(|shadow_root| unsafe { NodeRef::from_cell(shadow_root, &main_thread) })
+        .collect();
+    super::html_serialization::html_fragment_serialization_given(
+        &mut main_thread,
+        node,
+        serializable_shadow_roots,
+        &shadow_roots,
+        outer,
+    )
+}
+
+/// The XML serialization of `node` given `require_well_formed`, or with `children_only`, that of each of its children,
+/// concatenated, as the fragment serializing algorithm steps take it.
+/// https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+pub unsafe fn fragment_xml_serialization(
+    node: &NodeCell,
+    require_well_formed: bool,
+    children_only: bool,
+) -> Result<ak::Utf16String, XmlSerializationException> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    super::xml_serialization::fragment_xml_serialization(&mut main_thread, node, require_well_formed, children_only)
+}
+
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-serializetostring
 ///
 /// # Safety

@@ -54,7 +54,8 @@ use crate::html::environments::realm_execution_context_of_raw_settings_object;
 use crate::html::html_insertion::{
     FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, filter_and_pre_insert_html,
     filter_and_set_html, filter_and_set_html_with_fast_path, fragment_parsing_algorithm_steps,
-    get_trusted_type_compliant_input_for_legacy_sink, insert, is_in_xml_document, replace_all_with_fast_parsed_html,
+    fragment_serializing_algorithm_steps, get_trusted_type_compliant_input_for_legacy_sink,
+    html_fragment_serialization, insert, is_in_xml_document, replace_all_with_fast_parsed_html,
     target_for_html_insertion,
 };
 use crate::html::sanitizer::SetHTMLOptions;
@@ -740,8 +741,6 @@ enum PointerCapture {
 
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
-    fn web_dom_element_inner_html(exception: *mut HookException, element: *mut c_void, result: *mut usize) -> bool;
-    fn web_dom_element_outer_html(exception: *mut HookException, element: *mut c_void, result: *mut usize) -> bool;
     fn web_dom_element_matches(
         exception: *mut HookException,
         element: *mut c_void,
@@ -1364,19 +1363,10 @@ pub(crate) fn prepend_html_unsafe(
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
-pub(crate) fn inner_html(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<TrustedHTMLOrDOMString> {
+pub(crate) fn inner_html(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<TrustedHTMLOrDOMString> {
     // Element's innerHTML getter steps are to return the result of running fragment serializing algorithm steps with
     // this and true.
-    let mut exception = HookException::new();
-    let mut html = 0;
-    // SAFETY: The node is a live element, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { web_dom_element_inner_html(&raw mut exception, this.as_ptr(), &raw mut html) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    // SAFETY: C++ gives up its reference to the string.
-    Ok(TrustedHTMLOrDOMString::DOMString(unsafe {
-        Utf16String::from_raw_owned(html)
-    }))
+    fragment_serializing_algorithm_steps(this, true, false).map(TrustedHTMLOrDOMString::DOMString)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
@@ -1422,19 +1412,31 @@ fn set_inner_html_to_compliant_input(
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
-pub(crate) fn outer_html(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<TrustedHTMLOrDOMString> {
+pub(crate) fn outer_html(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<TrustedHTMLOrDOMString> {
     // 1. Let element be a fictional node whose only child is this.
     // 2. Return the result of running fragment serializing algorithm steps with element and true.
-    let mut exception = HookException::new();
-    let mut html = 0;
-    // SAFETY: The node is a live element, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { web_dom_element_outer_html(&raw mut exception, this.as_ptr(), &raw mut html) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    // SAFETY: C++ gives up its reference to the string.
-    Ok(TrustedHTMLOrDOMString::DOMString(unsafe {
-        Utf16String::from_raw_owned(html)
-    }))
+    fragment_serializing_algorithm_steps(this, true, true).map(TrustedHTMLOrDOMString::DOMString)
+}
+
+/// The dictionary GetHTMLOptions of DOM/Element.idl.
+pub(crate) struct GetHTMLOptions<'vm> {
+    pub(crate) serializable_shadow_roots: bool,
+    pub(crate) shadow_roots: MarkedVec<'vm, CppInterface>,
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-gethtml
+pub(crate) fn get_html(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    options: GetHTMLOptions<'_>,
+) -> WebIdlResult<Utf16String> {
+    // Element's getHTML(options) method steps are to return the result of HTML fragment serialization algorithm with
+    // this, options["serializableShadowRoots"], and options["shadowRoots"].
+    Ok(html_fragment_serialization(
+        this,
+        options.serializable_shadow_roots,
+        &options.shadow_roots.to_vec(),
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml

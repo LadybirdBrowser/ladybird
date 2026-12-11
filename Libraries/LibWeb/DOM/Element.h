@@ -77,7 +77,6 @@ class WrapperWorld;
 enum class ScrollBehavior : u8;
 enum class ScrollIntoViewContainer : u8;
 enum class ScrollLogicalPosition : u8;
-struct GetHTMLOptions;
 WEB_API GC::Ptr<HTML::CustomElementDefinition> custom_element_definition_of_custom_element(DOM::Element const&);
 // NB: The frozen arrays of the reflected FrozenArray<Element>? attributes are created by the Rust bindings, see
 //     Bindings/Rust/src/bindings/reflection.rs. C++ keeps them as the foreign cells they are.
@@ -536,8 +535,6 @@ public:
     WebIDL::ExceptionOr<Utf16String> inner_html() const;
     // NB: False if the steps threw.
     bool set_inner_html(Utf16String const& html);
-
-    WebIDL::ExceptionOr<Utf16String> get_html(HTMLSerializationOptions const&) const;
 
     enum class FullscreenRequester {
         Bindings,

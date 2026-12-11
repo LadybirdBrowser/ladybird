@@ -24,7 +24,7 @@ partial interface ShadowRoot {
     [CEReactions, ImplementedIn=Rust] undefined setHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
     [CEReactions, ImplementedIn=Rust] undefined appendHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
     [CEReactions, ImplementedIn=Rust] undefined prependHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-    DOMString getHTML(optional GetHTMLOptions options = {});
+    [ImplementedIn=Rust] DOMString getHTML(optional GetHTMLOptions options = {});
 
     // FIXME: Only the DOMString variant should have the LegacyNullToEmptyString attribute.
     [CEReactions, ImplementedIn=Rust, LegacyNullToEmptyString] attribute (TrustedHTML or DOMString) innerHTML;

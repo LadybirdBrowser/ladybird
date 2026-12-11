@@ -12,13 +12,16 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, ElementNamePart, HookException, TreeLink};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, ElementNamePart, HookException, TreeLink, XmlSerializationException,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
-use crate::bindings::WebIdlResult;
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, hook_exception_in_realm};
 use crate::bindings::interface::Ref;
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::dom::node::node_of;
 use crate::html::sanitizer::{SetHTMLOptions, SetHTMLUnsafeOptions};
@@ -491,4 +494,90 @@ pub(crate) fn get_trusted_type_compliant_input_for_legacy_sink(
         }
     };
     Ok((compliant_string, trusted_options))
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-serializing-algorithm-steps
+/// NB: With outer, LibWeb serializes node itself, which outerHTML returns, rather than a fictional node whose only child
+///     is node.
+pub(crate) fn fragment_serializing_algorithm_steps(
+    node: &DomNode,
+    require_well_formed: bool,
+    outer: bool,
+) -> WebIdlResult<Utf16String> {
+    // 1. Let context document be node's node document.
+    // 2. If context document is an HTML document, return the result of HTML fragment serialization algorithm with
+    //    node, false, and « ».
+    if !is_in_xml_document(node) {
+        // SAFETY: The node is live, and the bindings run on the main thread.
+        return Ok(unsafe { dom_bindings::html_fragment_serialization(node.cell(), false, &[], outer) });
+    }
+
+    // 3. Return the XML serialization of node given require well-formed.
+    // NB: Without outer, LibWeb concatenates the XML serializations of the children of node.
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    unsafe { dom_bindings::fragment_xml_serialization(node.cell(), require_well_formed, !outer) }
+        .map_err(xml_serialization_exception)
+}
+
+/// The exception that the XML serialization of a node throws.
+#[cold]
+#[inline(never)]
+fn xml_serialization_exception(exception: XmlSerializationException) -> Exception {
+    let message = match exception {
+        XmlSerializationException::None => unreachable!("the serialization threw"),
+        XmlSerializationException::NotANodeOrAttribute => {
+            return Exception::type_error("Can only serialize Nodes or Attributes.");
+        }
+        XmlSerializationException::ElementLocalNameContainsColon => "Element's local name contains a colon",
+        XmlSerializationException::DuplicateAttribute => {
+            "Element contains two attributes with identical namespaces and local names"
+        }
+        XmlSerializationException::XmlnsNamespaceDeclared => {
+            "The XMLNS namespace cannot be used as an element's namespace"
+        }
+        XmlSerializationException::EmptyNamespacePrefixDeclaration => "Attribute's value is empty",
+        XmlSerializationException::AttributeLocalNameContainsColon => "Attribute's local name contains a colon",
+        XmlSerializationException::XmlnsAttributeWithoutNamespace => {
+            "Attribute's local name is 'xmlns' and the attribute has no namespace"
+        }
+        XmlSerializationException::ElementPrefixIsXmlns => "Elements prefix is 'xmlns'",
+        XmlSerializationException::DocumentWithoutDocumentElement => "Document has no document element",
+        XmlSerializationException::CommentContainsDoubleHyphen => "Comment data contains two adjacent hyphens",
+        XmlSerializationException::CommentEndsWithHyphen => "Comment data ends with a hyphen",
+        XmlSerializationException::TextContainsInvalidCharacter => "Text contains characters not allowed in XML",
+        XmlSerializationException::DoctypeSystemIdContainsBothQuotes => {
+            "Document type system ID contains both a quotation mark and an apostrophe"
+        }
+        XmlSerializationException::ProcessingInstructionTargetContainsColon => {
+            "Processing instruction target contains a colon"
+        }
+        XmlSerializationException::ProcessingInstructionTargetIsXml => {
+            "Processing instruction target is equal to 'xml'"
+        }
+        XmlSerializationException::ProcessingInstructionDataContainsTerminator => {
+            "Processing instruction data contains a terminator"
+        }
+        XmlSerializationException::CDATASectionDataContainsEndDelimiter => {
+            "CDATA section data contains a CDATA section end delimiter"
+        }
+    };
+    dom_exception("InvalidStateError", message)
+}
+
+/// The result of the HTML fragment serialization algorithm with node, serializableShadowRoots, and shadowRoots, which
+/// the getHTML() method steps of Element and ShadowRoot return.
+/// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
+pub(crate) fn html_fragment_serialization(
+    node: &DomNode,
+    serializable_shadow_roots: bool,
+    shadow_roots: &[CppInterface],
+) -> Utf16String {
+    // NB: The bindings checked that each is a ShadowRoot, and its wrapper keeps it alive.
+    let shadow_roots: Vec<&NodeCell> = shadow_roots
+        .iter()
+        // SAFETY: The wrapper of a node wraps its live cell.
+        .map(|shadow_root| unsafe { shadow_root.cell_ptr().cast::<NodeCell>().as_ref() })
+        .collect();
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    unsafe { dom_bindings::html_fragment_serialization(node.cell(), serializable_shadow_roots, &shadow_roots, false) }
 }
