@@ -181,10 +181,10 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | AddNamed | Adds a property to a fresh object and gives it the new shape. | | Named | Named | |
 | LoadAccessorFunction | The getter or setter of an accessor property. | E | Named | | |
 | HasInPrototypeChain | Whether input 1 is on input 0's prototype chain (the OrdinaryHasInstance loop). | E | Named | | |
-| LoadElementAt, StoreElementAt | An element of a known elements kind at an index in bounds, without checks; holes load as the empty value. Typed arrays load int32 or float64 and store int32 (integer kinds) or float64; their accesses take the `TypedArrayDataAddress` of the typed array in place of the object, and address their element at it plus the zero-extended index, scaled. | | (Load) Elements | (Store) Elements | |
+| LoadElementAt, StoreElementAt | An element of a known elements kind at an index in bounds, without checks; holes load as the empty value. Typed arrays load int32 or float64 and store int32 (integer kinds) or float64; their accesses take the `TypedArrayDataAddress` of the typed array in place of the object, and address their element at it plus the zero-extended index, scaled. They also take the address of the typed array as their last input, which no code reads: it keeps the typed array alive up to the access (see 3.5). | | (Load) Elements | (Store) Elements | |
 | LoadTypedArrayLength | The length of a typed array, or 0 while its data is not cached (detached or resizable buffers). | | Elements | | |
 | LoadTypedArrayDataOffset | The offset of the cached data of a typed array in the primitive storage cage, invalid while its data is not cached. Calls that may detach a buffer invalidate it; stores of elements in bounds do not. | | Elements | | |
-| TypedArrayDataAddress | The address of the elements of a typed array: the base of the primitive storage cage, a constant of the process, plus its storage offset (input 0, a `LoadTypedArrayDataOffset` or its `CheckTypedArrayStorage` where a fixed length bounds the index, which the verifier enforces) masked into the cage. Whatever the offset, accesses at a zero-extended 32-bit index scaled by at most 8 from it stay within the cage or the 32 GiB guard region LibGC reserves past it. | | | | cse |
+| TypedArrayDataAddress | The address of the elements of a typed array: the base of the primitive storage cage, a constant of the process, plus its storage offset (input 0, a `LoadTypedArrayDataOffset` or its `CheckTypedArrayStorage` where a fixed length bounds the index, which the verifier enforces) masked into the cage. Whatever the offset, accesses at a zero-extended 32-bit index scaled by at most 8 from it stay within the cage or the 32 GiB guard region LibGC reserves past it. It keeps no typed array alive: only typed array element accesses may use it, with the typed array (see 3.5). | | | | cse |
 | CheckAppendableArray | Exits unless `push` can append to the array without observable steps. The value is the array, refined. | E | Any | | |
 | LoadElementsLength, LoadElementsCapacity | The array-like size, and the room of packed or holey storage (which holey elements may have less of than their size). | | Elements | | |
 | ProbePropertyCache | The data property (own or of an unchanged prototype chain), or `undefined` for a missing one, that the instruction's property lookup cache has for the object, like `GetById` reads it; the empty value if none. The runtime probes the other entries out of line. One atomic read of a cache the interpreter keeps changing. | | Named | | saves GPRs |
@@ -248,6 +248,34 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 
 To be written: tagged values, unboxed int32, float64 and bool, pointers, where boxing happens
 (`passes/representation.rs`), and what frame states accept.
+
+### 3.5 What keeps a cell alive
+
+The garbage collector scans the native stack and the saved registers conservatively. It finds a
+cell through a tagged value that holds it or through an address of the cell or into it (`CellAddress`,
+`StringAddress`, the environment pointers), and through nothing else: no address into memory that a
+cell owns but that is outside the cell, like the bytes of an ArrayBuffer in the primitive storage
+cage or the elements of an array.
+
+A cell is therefore alive in compiled code exactly as long as a value that holds it or its address
+is: an input of a node that is still to run, or a value of a frame state. A value computed from a
+cell that is neither (a **derived address**) says nothing to the collector, and passes move such
+values freely: out of loops, onto other paths, past the last use of the cell they came from. Once
+that last use is gone, the register allocator drops the cell, and the next allocation may free what
+the derived address points into.
+
+So the rule is: **a node that accesses memory through a derived address takes the cell that owns the
+memory as an input too.** The input generates no code (`InputConstraint::Anywhere`); it only makes
+the cell live up to the access, wherever the address was computed. `TypedArrayDataAddress` is the
+only derived address in the IR. The typed array `LoadElementAt` and `StoreElementAt` take the address
+of the typed array as their last input, and the verifier rejects every other use of a
+`TypedArrayDataAddress`, as well as an access without its typed array. A new op whose value is an
+address the collector does not know needs the same two things: an owner input on everything that
+uses it, and a verifier rule that nothing else does.
+
+Within the lowering of one node, temps may hold such addresses (the elements of an array, the
+property storage of an object), as the object they belong to is an input of the node and stays
+where it is until the node is done.
 
 ## 4. Frame states, sites and the translator
 

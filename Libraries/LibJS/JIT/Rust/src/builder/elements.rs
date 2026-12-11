@@ -138,18 +138,61 @@ impl GraphBuilder<'_, '_> {
         }
     }
 
+    /// The inputs of an access of the elements of `kind` with the `storage`
+    /// that `element_storage_and_bound()` gave, at `index` (and of `value`,
+    /// for a store). Accesses of typed arrays take the address of the typed
+    /// array last: their storage is a bare address into the cage, which
+    /// passes may compute long before the access (out of a loop, say), and
+    /// which keeps nothing alive.
+    fn element_access_inputs(
+        &self,
+        kind: ElementsKind,
+        storage: NodeId,
+        index: NodeId,
+        value: Option<NodeId>,
+    ) -> ([NodeId; 4], usize) {
+        let mut inputs = [storage, index, index, index];
+        let mut count = 2;
+        if let Some(value) = value {
+            inputs[count] = value;
+            count += 1;
+        }
+        if let ElementsKind::TypedArray(_) = kind {
+            let data = self.graph.node(storage);
+            assert_eq!(
+                data.op,
+                Op::TypedArrayDataAddress,
+                "typed arrays are accessed at their data address"
+            );
+            let mut offset = self.graph.node(data.inputs[0]);
+            if offset.op == Op::CheckTypedArrayStorage {
+                offset = self.graph.node(offset.inputs[0]);
+            }
+            assert_eq!(
+                offset.op,
+                Op::LoadTypedArrayDataOffset,
+                "a data address is that of a storage offset"
+            );
+            inputs[count] = offset.inputs[0];
+            count += 1;
+        }
+        (inputs, count)
+    }
+
     /// The element at `index` of the elements of `kind` with the `storage`
     /// that `element_storage_and_bound()` gave, with doubles boxed.
     pub(super) fn load_element(&mut self, kind: ElementsKind, storage: NodeId, index: NodeId) -> NodeId {
+        let (inputs, count) = self.element_access_inputs(kind, storage, index, None);
+        let inputs = &inputs[..count];
         // OPTIMIZATION: A Uint32 element is read as its bits and converted, so that the uses that only want the bits
         //               back (bitwise operations, stores to integer typed arrays) take them without the double.
         if kind == ElementsKind::TypedArray(TypedArrayElement::Uint32) {
             let bits = ElementsKind::TypedArray(TypedArrayElement::Int32);
-            let element = self.emit(Op::LoadElementAt { kind: bits }, &[storage, index], Some(Repr::Int32));
+            let element = self.emit(Op::LoadElementAt { kind: bits }, inputs, Some(Repr::Int32));
             let number = self.emit(Op::Uint32ToFloat64, &[element], Some(Repr::Float64));
             return self.emit(Op::BoxFloat64, &[number], Some(Repr::Tagged));
         }
-        let element = self.emit(Op::LoadElementAt { kind }, &[storage, index], Some(kind.loaded_repr()));
+        let element = self.emit(Op::LoadElementAt { kind }, inputs, Some(kind.loaded_repr()));
         match kind.loaded_repr() {
             Repr::Float64 => self.emit(Op::BoxFloat64, &[element], Some(Repr::Tagged)),
             _ => element,
@@ -159,7 +202,8 @@ impl GraphBuilder<'_, '_> {
     /// Stores `value` at the checked `index` of the elements of `kind` with
     /// the `storage` that `element_storage_and_bound()` gave.
     pub(super) fn store_element(&mut self, kind: ElementsKind, storage: NodeId, index: NodeId, value: NodeId) {
-        self.emit(Op::StoreElementAt { kind }, &[storage, index, value], None);
+        let (inputs, count) = self.element_access_inputs(kind, storage, index, Some(value));
+        self.emit(Op::StoreElementAt { kind }, &inputs[..count], None);
     }
 
     /// The storage of the checked object (see
