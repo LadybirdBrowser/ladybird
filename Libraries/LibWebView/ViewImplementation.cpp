@@ -1048,9 +1048,7 @@ void ViewImplementation::set_has_system_focus(bool has_system_focus)
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    auto navigation = traversable().prepare_navigation(url, {}, history_handling);
-    m_navigation_id_started_in_browser_ui = navigation.navigation_id;
-    load(move(navigation));
+    load(traversable().prepare_navigation(url, {}, history_handling), StartedInBrowserUI::Yes);
 }
 
 static bool process_hosting_may_read_local_files(Web::HTML::EnvironmentId const& environment_id)
@@ -1068,6 +1066,11 @@ static bool process_hosting_may_read_local_files(Web::HTML::EnvironmentId const&
 // A navigation a page asked the browser's UI to start for it — a link opened with a middle-click, e.g. — whose
 // source is still that page.
 void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation)
+{
+    load(move(navigation), StartedInBrowserUI::No);
+}
+
+void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, StartedInBrowserUI started_in_browser_ui)
 {
     Optional<WebContentPage::SourceOfNavigation> held_source;
     if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value())
@@ -1090,7 +1093,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
         m_browser_ui_load = BrowserUILoad { navigation.navigation_id, navigation.url };
     }
     auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr;
-    traversable().begin_navigation(move(navigation), move(source_page), move(held_source));
+    traversable().begin_navigation(move(navigation), move(source_page), move(held_source), started_in_browser_ui);
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
     dump_session_history("load"sv);

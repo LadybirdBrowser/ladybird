@@ -20,6 +20,7 @@
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
+#include <LibWebView/FetchController.h>
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/WebContentPage.h>
@@ -81,6 +82,7 @@ public:
         State state;
         RefPtr<WebContentPage> page {};
         RefPtr<CanonicalSessionHistoryEntry> history_entry {};
+        StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
     };
     static NonnullRefPtr<CanonicalNavigation> create(Start start)
     {
@@ -107,6 +109,9 @@ public:
     Optional<HistoryChange> history_change {};
     // Held so that revoking the blob URL the navigation is to cannot take the entry away from it.
     BlobURLHandle blob_url;
+    // Whether the user started the navigation in the browser's UI. Only the Hub sets it, when it begins a navigation
+    // for the UI, never for one that a page's process asks for.
+    StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
 
     RefPtr<WebContentPage> worker() const;
     RefPtr<WebContentPage> host() const;
@@ -126,6 +131,7 @@ private:
         , state(move(start.state))
         , page(move(start.page))
         , history_entry(move(start.history_entry))
+        , started_in_browser_ui(start.started_in_browser_ui)
     {
     }
 };

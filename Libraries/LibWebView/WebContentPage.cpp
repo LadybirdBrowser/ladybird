@@ -859,6 +859,11 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     auto target = traversable().find(navigable_id);
     if (!target.has_value())
         return;
+    // NB: As for did_request_navigation_start().
+    if (target->navigation_with_id(navigation.navigation_id)) {
+        client().did_misbehave("did_request_navigation_of_navigable"sv, "navigation ID is taken"sv);
+        return;
+    }
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
     // NB: The page ran the steps up to 7 for a sourceDocument it hosts. The UI process runs those guarding navigable
@@ -3356,6 +3361,12 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         async_navigation_ended(navigable_id, navigation_id);
         return;
     }
+    // NB: The steps of a navigation that this page's process takes name it by its ID, so a navigation that the process
+    //     starts must not take the ID of one that the navigable has, as one that the browser's UI started.
+    if (target_navigable->navigation_with_id(navigation_id)) {
+        client().did_misbehave("did_request_navigation_start"sv, "navigation ID is taken"sv);
+        return;
+    }
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     if (source.has_value())
         start_request->source_snapshot_params.allows_downloading = source->allows_downloading;
@@ -3380,7 +3391,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         return;
     }
 
-    target_navigable->admit_navigation(start_request.release_value(), move(source), *this);
+    target_navigable->admit_navigation(start_request.release_value(), move(source), *this, StartedInBrowserUI::No);
 }
 
 // Navigate, step 25.1: checking if unloading is canceled for navigable's active document's inclusive descendant
@@ -3602,9 +3613,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     };
     NonnullRefPtr loader = NavigationLoader::create(move(population_request));
     ongoing_navigation->state = CanonicalNavigation::Populating { loader };
-    // NB: The view of the tab remembers the navigation that the user started in the browser's UI.
-    auto view = navigable->is_top_level_traversable() ? navigable->top_level_traversable().view() : Optional<ViewImplementation&> {};
-    auto started_in_browser_ui = view.has_value() && view->started_navigation_in_browser_ui(navigation_id) ? StartedInBrowserUI::Yes : StartedInBrowserUI::No;
+    auto started_in_browser_ui = ongoing_navigation->started_in_browser_ui;
     // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
     auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes, started_in_browser_ui,
         [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
