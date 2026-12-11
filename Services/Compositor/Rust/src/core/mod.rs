@@ -275,6 +275,7 @@ impl CompositorCore {
         self.contexts.remove(&context_id);
         self.presenting.remove(&context_id);
         self.remote_layers.borrow_mut().context_destroyed(context_id);
+        self.raster.context_destroyed(context_id);
         self.host
             .destroy_timers(|timer| matches!(timer, Timer::Context(id, _) if *id == context_id));
         self.display_list_chunk_stores.forget_context(context_id);

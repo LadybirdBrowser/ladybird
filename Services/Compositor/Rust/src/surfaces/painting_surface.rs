@@ -89,6 +89,15 @@ impl TargetState {
             .to_int_rect();
         self
     }
+
+    pub fn in_part(self, part: IntRect) -> Self {
+        Self {
+            device_clip: self.device_clip.intersected(part).translated(-part.x, -part.y),
+            translate_x: self.translate_x - part.x as f32,
+            translate_y: self.translate_y - part.y as f32,
+            ..self
+        }
+    }
 }
 
 impl From<TargetState> for FfiCanvasState {

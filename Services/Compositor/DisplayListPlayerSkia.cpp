@@ -352,6 +352,9 @@ static SkRect glyph_run_bounds_including_antialiasing(SkTextBlob const& blob, Gf
 
 void DisplayListPlayerSkia::play_command(DrawGlyphRun const& command)
 {
+    if (!m_fonts || !m_fonts->contains(command.font_id))
+        return;
+
     auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
     if (glyphs.is_empty())
         return;
@@ -590,6 +593,9 @@ sk_sp<SkColorFilter> force_dark_image_color_filter()
 
 void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& command)
 {
+    if (!m_image_frames || !m_image_frames->contains(command.frame_id))
+        return;
+
     auto const& registered_frame = image_frame(command.frame_id);
     auto const& frame = registered_frame.frame();
     auto image = raster_cache().image_for_image_frame(frame, command.frame_id, m_skia_backend_context);
@@ -653,6 +659,9 @@ void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& comm
 
 void DisplayListPlayerSkia::play_command(DrawRepeatedDecodedImageFrame const& command)
 {
+    if (!m_image_frames || !m_image_frames->contains(command.frame_id))
+        return;
+
     auto const& frame = image_frame(command.frame_id).frame();
     auto image = raster_cache().image_for_image_frame(image_frame(command.frame_id).frame(), command.frame_id, m_skia_backend_context);
     if (!image)
@@ -716,6 +725,9 @@ void DisplayListPlayerSkia::play_command(DrawRepeatedTile const& command)
 
 void DisplayListPlayerSkia::play_command(DrawTiledDecodedImageFrame const& command)
 {
+    if (!m_image_frames || !m_image_frames->contains(command.frame_id))
+        return;
+
     auto image = raster_cache().image_for_image_frame(image_frame(command.frame_id).frame(), command.frame_id, m_skia_backend_context);
     if (!image)
         return;
@@ -1053,6 +1065,9 @@ void DisplayListPlayerSkia::play_command(PaintInnerBoxShadow const& command)
 
 void DisplayListPlayerSkia::play_command(PaintTextShadow const& command)
 {
+    if (!m_fonts || !m_fonts->contains(command.font_id))
+        return;
+
     auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
     auto layers = inline_objects<TextShadowLayer>(command.layers);
     if (glyphs.is_empty() || layers.is_empty())
@@ -1792,7 +1807,14 @@ sk_sp<SkImageFilter> DisplayListPlayerSkia::layer_image_filter(ReplayLayer const
 
 sk_sp<SkImageFilter> DisplayListPlayerSkia::image_filter_from_bytes(ReadonlyBytes filter_bytes, Optional<Gfx::FloatRect> blur_edge)
 {
-    return Gfx::to_skia_image_filter(filter_bytes, [&](u64 image_id) -> Gfx::DecodedImageFrame const& { return image_frame(ImageFrameResourceId { image_id }).frame(); }, blur_edge);
+    Function<Gfx::DecodedImageFrame const&(u64)> const frame_of = [&](u64 image_id) -> Gfx::DecodedImageFrame const& {
+        auto id = ImageFrameResourceId { image_id };
+        if (m_image_frames && m_image_frames->contains(id))
+            return image_frame(id).frame();
+        static auto const transparent_frame = MUST(Gfx::DecodedImageFrame::create(*MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 1, 1 }))));
+        return transparent_frame;
+    };
+    return Gfx::to_skia_image_filter(filter_bytes, frame_of, blur_edge);
 }
 
 // A mask that applies to a box's filtered backdrop starts its layer with that backdrop, read from the

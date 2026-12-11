@@ -22,7 +22,7 @@ use crate::core::messages::display_list_timing_enabled;
 use crate::frame_inputs::FrameInputs;
 use crate::host::{ContextTimer, Host, PendingFrame};
 use crate::layer_plan::{LayerPlan, LayerPlanForFrame, PendingLayerPlan, StackPreparationTask};
-use crate::raster_host::{LiveContent, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling};
+use crate::raster_host::{LiveContent, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling, parts_on_axis};
 use crate::remote_layers::ShowingLayer;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
@@ -1469,6 +1469,12 @@ impl ContextPresenting {
         frame_inputs: &FrameInputs,
     ) {
         let target_size = target.size();
+        if let Some(largest_side) = env.raster.largest_surface_side()
+            && (target_size.width > largest_side || target_size.height > largest_side)
+        {
+            self.paint_screenshot_in_parts(env, target, origin, display_list, frame_inputs, largest_side);
+            return;
+        }
         let frame = FrameToPaint {
             display_list,
             frame_inputs,
@@ -1499,6 +1505,45 @@ impl ContextPresenting {
             );
         });
         env.raster.flush(target);
+    }
+
+    /// Each part is painted as a screenshot of its own, together with an overlap on each side for effects at its edges.
+    fn paint_screenshot_in_parts(
+        &mut self,
+        env: &PresentingEnvironment<'_>,
+        target: &Rc<PaintingSurface>,
+        origin: IntPoint,
+        display_list: &Rc<DisplayList>,
+        frame_inputs: &FrameInputs,
+        part_side: i32,
+    ) {
+        let target_size = target.size();
+        let rows = parts_on_axis(target_size.height, part_side);
+        for (x, width, painted_x, painted_width) in parts_on_axis(target_size.width, part_side) {
+            for &(y, height, painted_y, painted_height) in &rows {
+                let painted_size = IntSize {
+                    width: painted_width,
+                    height: painted_height,
+                };
+                let Some(painted) = env
+                    .raster
+                    .create_surface(painted_size, Some(target), true, target.pixel_range())
+                else {
+                    continue;
+                };
+                let painted_origin = IntPoint {
+                    x: origin.x + painted_x,
+                    y: origin.y + painted_y,
+                };
+                self.paint_screenshot(env, &painted, painted_origin, display_list, frame_inputs);
+                env.raster.copy_pixels(
+                    target,
+                    &painted,
+                    IntRect::new(x - painted_x, y - painted_y, width, height),
+                    IntPoint { x, y },
+                );
+            }
+        }
     }
 
     /// Runs `paint` with the state that painting through the layers reads and changes swapped for `state`, and then
@@ -1644,7 +1689,7 @@ impl ContextPresenting {
         if !frame_inputs.overlays.bounds.is_empty() {
             frame_inputs.overlays.with_paint_source(|source| {
                 env.raster
-                    .paint(env.context_id, target, PaintingResources::Overlays, false, source);
+                    .paint(env.context_id, target, PaintingResources::Overlays, false, None, source);
             });
         }
         let Some(layer_overlay_frame) = self.layer_overlay.latest_frame() else {
@@ -1652,7 +1697,7 @@ impl ContextPresenting {
         };
         layer_overlay_frame.records.with_paint_source(|source| {
             env.raster
-                .paint(env.context_id, target, PaintingResources::Overlays, false, source);
+                .paint(env.context_id, target, PaintingResources::Overlays, false, None, source);
         });
     }
 
@@ -1674,7 +1719,7 @@ pub(crate) fn replay_into(
     selection: ReplaySelection<'_>,
 ) {
     let scroll_offsets = frame.frame_inputs.presented_scroll_state_snapshot.device_offsets();
-    replay_with_scroll_offsets(env, target, frame, selection, scroll_offsets);
+    replay_with_scroll_offsets(env, target, frame, selection, scroll_offsets, None);
 }
 
 pub(crate) fn replay_with_scroll_offsets(
@@ -1683,6 +1728,7 @@ pub(crate) fn replay_with_scroll_offsets(
     frame: &FrameToPaint<'_>,
     selection: ReplaySelection<'_>,
     scroll_offsets: &[FloatPoint],
+    tile_origin: Option<[i32; 2]>,
 ) {
     let frame_inputs = frame.frame_inputs;
     let display_list = frame.display_list;
@@ -1707,6 +1753,7 @@ pub(crate) fn replay_with_scroll_offsets(
         target,
         PaintingResources::Page,
         selection.allows_lcd_text,
+        tile_origin,
         &source,
     );
 }
@@ -1736,7 +1783,7 @@ pub(crate) fn composite_inside_effects_of_frame(
         steps,
     };
     env.raster
-        .paint(env.context_id, target, PaintingResources::Page, false, &source);
+        .paint(env.context_id, target, PaintingResources::Page, false, None, &source);
 }
 
 #[cfg(test)]

@@ -146,6 +146,16 @@ private:
     PresentedContext& presented_context(Web::CompositorContextId);
     ConnectionFromPresentation* presentation_if_present(PresentationId) const;
 
+    // What the page of a context draws with: that of a presented context, or under
+    // `RustFFI::STAGED_RASTERIZATION_CONTEXT_ID`, what was staged for the rasterization that is painted.
+    struct PageResources {
+        ConnectionFromWebContent& web_content_client;
+        DrawnFonts const& fonts;
+        DrawnImageFrames& image_frames;
+        OwnedCanvasSurfaces const& canvas_surfaces;
+    };
+    Optional<PageResources> page_resources(Web::CompositorContextId);
+
     // The entry points of the hosts, which the logic in Rust talks to the process, paints and presents through. None of
     // them calls back into that logic.
     static RustFFI::FfiCompositorCoreHost core_host(CompositorState&);
@@ -153,16 +163,23 @@ private:
     static RustFFI::GpuBackend gpu_backend(RefPtr<Gfx::SkiaBackendContext> const&);
     Compositing::RustFFI::FfiRasterPainter begin_painting(Web::CompositorContextId, Gfx::PaintingSurface&, RustFFI::TargetState const&, RustFFI::PaintingResources, bool allows_lcd_text, float gain_map_headroom);
     void end_painting();
+    Gfx::Font const* font_of_glyph_run(RustFFI::FfiGlyphRun const&);
     bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&);
     void publish_stores(PresentationId, Web::CompositorContextId, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images);
     void retire_published_stores(PresentationId, Web::CompositorContextId, ReadonlySpan<i32> bitmap_ids);
     bool take_registered_image_frames(Web::CompositorContextId, ReadonlySpan<u64> image_frame_ids);
     void set_drawn_resources(Web::CompositorContextId, RustFFI::FfiDrawnResources const&);
     bool context_holds_fonts(Web::CompositorContextId, ReadonlySpan<u64> font_ids);
+    // See `lend_image_frame_pixels` and `canvas_surface` of
+    // `FfiRasterHost`.
+    u64 lend_image_frame_pixels(Web::CompositorContextId, Compositing::ImageFrameResourceId, u64 held_pixels_id, bool gain_map, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*));
+    bool image_frame_should_force_dark(Web::CompositorContextId, Compositing::ImageFrameResourceId);
+    static u64 lend_pixels_of_image_frame(Gfx::DecodedImageFrame const&, u64 held_pixels_id, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*));
+    Gfx::PaintingSurface const* canvas_surface(Web::CompositorContextId, Compositing::CanvasId);
     struct StagedRasterization;
     StagedRasterization* staged_rasterization(WebContentClientId, u64 token);
     bool staged_rasterization_has_resources(WebContentClientId, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids);
-    bool begin_staged_rasterization(WebContentClientId, u64 token, Compositing::RustFFI::FfiRasterPainter&);
+    Gfx::PaintingSurface const* begin_staged_rasterization(WebContentClientId, u64 token);
     void finish_staged_rasterization(WebContentClientId, u64 token);
     CanvasHost& canvas_host_of(WebContentClientId);
     void begin_canvas_2d_painting(WebContentClientId, Compositing::CanvasId, RustFFI::FfiCanvas2DPainter&);
@@ -204,18 +221,24 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        StagedRasterization() = default;
+        explicit StagedRasterization(ConnectionFromWebContent& client)
+            : web_content_client(client)
+        {
+        }
 
+        ConnectionFromWebContent& web_content_client;
         DrawnFonts fonts;
         DrawnImageFrames image_frames;
         DisplayListRasterCache raster_cache;
         Optional<OwnedCanvasSurfaces> canvas_surfaces;
         Gfx::ShareableBitmap target_bitmap;
         RefPtr<Gfx::PaintingSurface> target_surface;
-        // Rasters on the CPU, so the pixels match a raster of the same list in any other process.
+        // Where the GPU does not raster, the host painter paints on the CPU so its pixels match those of another process.
         OwnPtr<DisplayListPlayerSkia> player;
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
+    StagedRasterization* m_painted_staged_rasterization { nullptr };
+    bool m_skia_paints_staged_rasterization { false };
 
     // A screenshot whose context has descendants in other processes, which waits for those processes to paint them.
     // The context and area of a screenshot, as named by the client the Browser asked for it.

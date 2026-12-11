@@ -944,7 +944,30 @@ impl LayerTiles {
                 })
         };
 
-        let batches = batch_tiles_to_raster_by_headroom(shown, &tiles_to_raster);
+        let largest_scratch_side = raster.largest_surface_side();
+        let mut batches = batch_tiles_to_raster_by_headroom(shown, &tiles_to_raster);
+        if let Some(largest_side) = largest_scratch_side {
+            let held_part = |position_in_tiles_to_raster: usize| {
+                let tile = &shown[tiles_to_raster[position_in_tiles_to_raster].shown_tile_index];
+                self.pool
+                    .get(&tile.content_hash)
+                    .map_or(IntRect::default(), |pooled| with_tile_border(pooled.held_part_of_cell))
+            };
+            let known_margin = |batch: &[usize]| {
+                batch.iter().try_fold(0i32, |largest, &position_in_tiles_to_raster| {
+                    let tile = &shown[tiles_to_raster[position_in_tiles_to_raster].shown_tile_index];
+                    Some(largest.max(tile.raster_margin_in_device_pixels?))
+                })
+            };
+            // Where the reach is not known, a quarter of the scratch on each side holds what the backdrop filters read past the tiles.
+            batches = batches
+                .into_iter()
+                .flat_map(|batch| {
+                    let margin = known_margin(&batch).unwrap_or(largest_side / 4);
+                    batches_whose_scratch_fits(batch, held_part, margin, largest_side)
+                })
+                .collect();
+        }
         for batch in batches {
             let batch_tiles: Vec<&TileShownInFrame> = batch
                 .iter()
@@ -988,7 +1011,11 @@ impl LayerTiles {
                 if let Some(rastered_within) = rastered_within {
                     scratch_rect_in_space = scratch_rect_in_space.intersected(rastered_within);
                 }
-                scratch_rect_in_space = scratch_rect_in_space.united(bounds_held_by(&self.pool, &batch_tiles));
+                let batch_bounds = bounds_held_by(&self.pool, &batch_tiles);
+                scratch_rect_in_space = scratch_rect_in_space.united(batch_bounds);
+                if let Some(largest_side) = largest_scratch_side {
+                    scratch_rect_in_space = part_around(scratch_rect_in_space, batch_bounds, largest_side);
+                }
                 let target_tiles: Vec<TileRasterTarget> = batch_tiles
                     .iter()
                     .map(|tile| pooled_surface_and_rect_to_raster(&self.pool, tile))
@@ -1070,6 +1097,51 @@ fn raster_scratch_surface_of_size(
         RASTER_SCRATCH_SURFACE_RELEASE_DELAY,
     );
     raster_scratch_surface.clone()
+}
+
+/// Splits a batch of tiles to raster through one scratch surface, in its order, into batches whose held parts, grown by
+/// the raster margin, fit a surface with sides of at most `largest_side`. A batch that fits stays whole.
+fn batches_whose_scratch_fits(
+    batch: Vec<usize>,
+    held_part: impl Fn(usize) -> IntRect,
+    raster_margin: i32,
+    largest_side: i32,
+) -> Vec<Vec<usize>> {
+    let fits = |bounds: IntRect| {
+        let grown = inflated(bounds, raster_margin);
+        grown.width <= largest_side && grown.height <= largest_side
+    };
+    let mut batches: Vec<Vec<usize>> = Vec::new();
+    let mut bounds = IntRect::default();
+    for position in batch {
+        let united = bounds.united(held_part(position));
+        match batches.last_mut() {
+            Some(last) if fits(united) => {
+                last.push(position);
+                bounds = united;
+            }
+            _ => {
+                batches.push(vec![position]);
+                bounds = held_part(position);
+            }
+        }
+    }
+    batches
+}
+
+/// The part of `rect` around `inner` with sides of at most `largest_side`: on an axis where `rect` is longer, as much of
+/// it on each side of `inner` as the edges of `rect` allow.
+fn part_around(rect: IntRect, inner: IntRect, largest_side: i32) -> IntRect {
+    let axis = |start: i32, length: i32, inner_start: i32, inner_length: i32| {
+        if length <= largest_side {
+            return (start, length);
+        }
+        let centered = inner_start + inner_length / 2 - largest_side / 2;
+        (centered.clamp(start, start + length - largest_side), largest_side)
+    };
+    let (x, width) = axis(rect.x, rect.width, inner.x, inner.width);
+    let (y, height) = axis(rect.y, rect.height, inner.y, inner.height);
+    IntRect::new(x, y, width, height)
 }
 
 fn replay_into_scratch_and_copy_into_tiles(

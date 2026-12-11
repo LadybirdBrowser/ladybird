@@ -2057,7 +2057,10 @@ impl ContextPresenting {
                     .expect("a painted layer the frame shows has tile keys")
             };
             // Replays the records within `record_spans`, or the whole list, into a target in the layer's space.
-            let replay = |target: &Rc<PaintingSurface>, record_spans: Option<&[ListSpan]>, gain_map_headroom| {
+            let replay = |target: &Rc<PaintingSurface>,
+                          record_spans: Option<&[ListSpan]>,
+                          gain_map_headroom,
+                          tile_origin| {
                 let geometry = &live_stack.geometry_by_space[raster_space_index.0]
                     .as_ref()
                     .expect("frame geometry is available")
@@ -2073,7 +2076,14 @@ impl ContextPresenting {
                     effect_geometry_shared_among_replays: Some(&effect_geometry_by_raster_space[raster_space_index.0]),
                     ..ReplaySelection::default()
                 };
-                replay_with_scroll_offsets(env, target, frame, selection, geometry.raster_scroll_offsets());
+                replay_with_scroll_offsets(
+                    env,
+                    target,
+                    frame,
+                    selection,
+                    geometry.raster_scroll_offsets(),
+                    tile_origin,
+                );
             };
             if let LayerContent::OwnSurface { record_span } = layer.content {
                 let shows_in_frame = !layer.reach.intersected(rect_shown_in_layer_space).is_empty();
@@ -2089,7 +2099,7 @@ impl ContextPresenting {
                         self.layers
                             .tiles
                             .paint_own_surface(env, like, compositing.identity, painting, |target| {
-                                replay(target, Some(std::slice::from_ref(&record_span)), None);
+                                replay(target, Some(std::slice::from_ref(&record_span)), None, None);
                             });
                     layer_update.work_counts.tiles_rastered += u64::from(painted);
                 }
@@ -2105,7 +2115,12 @@ impl ContextPresenting {
                                 .map(|tile| tile_keys.tile(tile.coord).expect("a shown tile is keyed")),
                         )
                     });
-                    replay(target, record_spans.as_deref(), gain_map_headroom);
+                    replay(
+                        target,
+                        record_spans.as_deref(),
+                        gain_map_headroom,
+                        Some([layer.reach.x, layer.reach.y]),
+                    );
                 };
             let rastered = self.layers.tiles.raster_layer(
                 env,
