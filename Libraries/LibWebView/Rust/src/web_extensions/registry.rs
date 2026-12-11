@@ -63,6 +63,11 @@ pub enum LoadError {
     AlreadyLoaded(String),
     /// The UUID of the extension could not be kept.
     Uuid(String),
+    /// The package of an installed extension declares another ID than the one it was installed with.
+    IdNotInstalled {
+        installed_id: String,
+        id: String,
+    },
     /// The ID belongs to the extension that was first loaded from another directory.
     IdOfAnotherDirectory {
         id: String,
@@ -93,6 +98,10 @@ impl fmt::Display for LoadError {
             ),
             Self::AlreadyLoaded(id) => write!(formatter, "An extension with the ID {id} is loaded already"),
             Self::Uuid(message) => formatter.write_str(message),
+            Self::IdNotInstalled { installed_id, id } => write!(
+                formatter,
+                "The package of the extension {installed_id} is now one of {id}"
+            ),
             Self::IdOfAnotherDirectory {
                 id,
                 bound_directory,
@@ -182,6 +191,9 @@ pub enum UndeclaredId<'a> {
     FromPath,
     /// An ID that the browser gave the extension as it was installed.
     Given(&'a str),
+    /// The ID of an installed extension, which the browser gave it or its manifest declared. A package that declares
+    /// another one is refused before anything is bound for that ID.
+    Installed(&'a str),
 }
 
 // A 64-bit FNV-1a hash, which IDs are made from, as it stays the same across versions of the browser.
@@ -378,8 +390,16 @@ impl Extension {
         let declared_id = manifest::declared_id(&object).map_err(LoadError::InvalidManifest)?;
         let id = declared_id.unwrap_or_else(|| match undeclared_id {
             UndeclaredId::FromPath => id_for_directory(&root),
-            UndeclaredId::Given(id) => id.to_owned(),
+            UndeclaredId::Given(id) | UndeclaredId::Installed(id) => id.to_owned(),
         });
+        if let UndeclaredId::Installed(installed_id) = undeclared_id
+            && id != installed_id
+        {
+            return Err(LoadError::IdNotInstalled {
+                installed_id: installed_id.to_owned(),
+                id,
+            });
+        }
         // NB: The UUID is only kept once the extension has loaded, so that one that fails to load binds nothing.
         let uuid_error = |error| match error {
             UuidError::BoundToAnotherDirectory(bound_directory) => LoadError::IdOfAnotherDirectory {
@@ -792,15 +812,9 @@ impl ExtensionRegistry {
             .installed
             .package_path(extension)
             .ok_or_else(|| "This browser keeps no installed extensions".to_owned())?;
-        let loaded = self
-            .load_with(&path, UndeclaredId::Given(id))
-            .map_err(|error| error.to_string())?;
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
-        if loaded.id != id {
-            self.did_unload(&loaded.id);
-            return Err(format!("The package of the extension {id} is now one of {}", loaded.id));
-        }
-        Ok(loaded)
+        self.load_with(&path, UndeclaredId::Installed(id))
+            .map_err(|error| error.to_string())
     }
 
     /// Copies the package at the path, which the user picked, into the profile, and checks it as it would load. Returns
@@ -1866,6 +1880,28 @@ mod tests {
         assert!(storage.exists());
         let uuids = restarted.uuids.as_ref().unwrap();
         assert_eq!(uuids.lookup(&id, &extension.root).unwrap(), extension.uuid);
+    }
+
+    #[test]
+    fn a_package_that_now_holds_another_extension_binds_nothing_for_it() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        let entry = registry.installed()[0].extension.clone();
+        let other = r#"{ "manifest_version": 3, "name": "Other", "version": "1",
+            "browser_specific_settings": { "gecko": { "id": "other@example.com" } } }"#;
+        std::fs::write(registry.installed.package_path(&entry).unwrap(), package_of(other)).unwrap();
+
+        let mut restarted = profile_registry(&profile);
+        let error = restarted.load_installed(&id).unwrap_err();
+        assert!(error.contains("other@example.com"), "{error}");
+        // The other extension's ID is bound to nothing, so it still loads from where it is developed.
+        let development = extension_directory(other);
+        assert_eq!(restarted.load(&development.path).unwrap().id, "other@example.com");
     }
 
     #[test]
