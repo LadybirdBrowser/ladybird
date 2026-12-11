@@ -104,6 +104,7 @@ public:
     void set_decoder_error(Utf16String error_message);
 
     Utf16String const& current_src() const { return m_media_core.current_src; }
+    Optional<URL::URL const&> fetched_url() const;
 
     MediaProvider src_object() const;
     WebIDL::ExceptionOr<void> set_src_object(MediaProvider);

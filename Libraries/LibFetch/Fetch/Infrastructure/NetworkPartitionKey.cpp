@@ -63,7 +63,8 @@ Optional<NetworkPartitionKey> determine_the_network_partition_key(Infrastructure
     //         request's current URL even after a cross-site redirect. Like Chrome, we flag one that another site
     //         initiated. Unlike Chrome, we also flag one that no document initiated, such as one from the address bar,
     //         as the process of a document of another site may be the one making it.
-    if (request.mode() == Request::Mode::Navigate && request.destination() == Request::Destination::Document) {
+    auto is_top_level_navigation = request.mode() == Request::Mode::Navigate && request.destination() == Request::Destination::Document;
+    if (is_top_level_navigation || request.uses_top_level_navigation_state()) {
         auto site = URL::Site::serialize_for_partitioning(current_url_origin);
         if (!site.has_value())
             return {};

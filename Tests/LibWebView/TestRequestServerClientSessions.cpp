@@ -15,6 +15,7 @@
 #include <LibRequests/RequestControlClient.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/HSTSStore.h>
@@ -85,6 +86,31 @@ int connect_request_server_client(WebView::BrowsingSession& session)
     return client_id;
 }
 
+// Loads a page that a link covers, and chooses to save the link from its context menu.
+void save_link_as(WebView::HeadlessWebView& view)
+{
+    view.load_html(R"(<!DOCTYPE html>
+        <a href="https://example.test/file" style="position: fixed; inset: 0">file</a>
+        <script>document.title = "loaded";</script>)"sv);
+    VERIFY(Test::spin_until([&] { return view.title() == "loaded"sv; }));
+
+    Optional<WebView::ContextMenuRequest> menu;
+    view.on_request_context_menu = [&](WebView::ContextMenuRequest const& request) { menu = request; };
+    for (auto type : { Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp }) {
+        view.enqueue_input_event(Web::MouseEvent {
+            .type = type,
+            .position = { 50, 50 },
+            .screen_position = { 50, 50 },
+            .button = Web::UIEvents::MouseButton::Secondary,
+            .buttons = type == Web::MouseEvent::Type::MouseDown ? Web::UIEvents::MouseButton::Secondary : Web::UIEvents::MouseButton::None,
+            .browser_data = nullptr,
+        });
+    }
+    VERIFY(Test::spin_until([&] { return menu.has_value(); }));
+    view.on_request_context_menu = nullptr;
+    view.do_context_menu_navigation_action(menu->id, WebView::ContextMenuNavigationTarget::Link, WebView::ContextMenuNavigationAction::SaveAs);
+}
+
 }
 
 TEST_CASE(accepting_a_save_dialog_after_the_private_session_ends_reports_cancellation)
@@ -94,7 +120,7 @@ TEST_CASE(accepting_a_save_dialog_after_the_private_session_ends_reports_cancell
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
     {
         auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
-        view->download_url(URL::Parser::basic_parse("https://example.test/file"sv).release_value(), WebView::ViewImplementation::PromptForPath::Yes);
+        save_link_as(*view);
     }
     Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
     auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
@@ -109,7 +135,7 @@ TEST_CASE(resetting_private_browsing_cancels_a_save_dialog_even_if_its_view_is_s
     auto app = TRY_OR_FAIL(environment.create_application<DownloadDialogApplication>());
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
     auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
-    view->download_url(URL::Parser::basic_parse("https://example.test/file"sv).release_value(), WebView::ViewImplementation::PromptForPath::Yes);
+    save_link_as(*view);
     app->reset_private_browsing_session();
     auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     app->path->resolve(LexicalPath::join(environment.directory(), "file"sv).string());

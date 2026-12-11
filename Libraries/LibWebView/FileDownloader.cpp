@@ -316,7 +316,7 @@ void FileDownloader::follow_download_redirect(u64 download_id, HTTP::HeaderList 
     start_download_request(download_id, redirect_url.release_value());
 }
 
-u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished)
+u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
 {
     ScopeGuard report_failure = [&] {
         if (on_response_finished)
@@ -324,9 +324,9 @@ u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url
                 "Unable to adopt the download response"sv);
     };
     auto retry_request = retry_credentials.map([&](auto credentials) {
-        return RetryRequest { .same_site_context = same_site_context, .credentials = credentials };
+        return RetryRequest { .same_site_context = same_site_context, .credentials = credentials, .may_replace_destination = may_replace_destination };
     });
-    auto download_id = start_download(session, url, move(destination), total_size, MayReplaceDestination::No, move(retry_request));
+    auto download_id = start_download(session, url, move(destination), total_size, may_replace_destination, move(retry_request));
     auto* active = active_download(download_id);
     if (!active)
         return download_id;

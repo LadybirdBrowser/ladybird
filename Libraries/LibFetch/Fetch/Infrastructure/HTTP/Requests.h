@@ -282,6 +282,8 @@ public:
     [[nodiscard]] HTTP::Cookie::SameSiteContext same_site_context() const;
     [[nodiscard]] URL::Origin const* initiator_origin_other_than_client() const;
     void set_reloaded_document_same_site_status(HTTP::Cookie::SameSiteStatus status) { m_reloaded_document_same_site_status = status; }
+    [[nodiscard]] bool uses_top_level_navigation_state() const { return m_uses_top_level_navigation_state; }
+    void set_uses_top_level_navigation_state(bool uses_top_level_navigation_state) { m_uses_top_level_navigation_state = uses_top_level_navigation_state; }
 
     [[nodiscard]] Optional<URL::Origin> const& top_level_navigation_initiator_origin() const { return m_top_level_navigation_initiator_origin; }
     void set_top_level_navigation_initiator_origin(Optional<URL::Origin> top_level_navigation_initiator_origin) { m_top_level_navigation_initiator_origin = move(top_level_navigation_initiator_origin); }
@@ -519,6 +521,9 @@ private:
     OriginType m_origin { Origin::Client };
 
     Optional<HTTP::Cookie::SameSiteStatus> m_reloaded_document_same_site_status;
+
+    // AD-HOC: Whether the request uses the cookies and network partition of a top-level navigation, though it is not one.
+    bool m_uses_top_level_navigation_state { false };
 
     // https://fetch.spec.whatwg.org/#request-top-level-navigation-initiator-origin
     // A request has an associated top-level navigation initiator origin, which is an origin or null. Unless stated otherwise it is null.

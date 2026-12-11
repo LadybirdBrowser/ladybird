@@ -207,4 +207,20 @@ Optional<BlobURLEntry const&> local_blob_url_entry(URL::URL const& url)
     return blob_url_store().get(url_string);
 }
 
+// Another URL for the blob of a URL record that was parsed before its URL was revoked. The caller revokes it.
+Optional<Utf16String> add_url_for_blob_of_revoked_url(DOM::Document& document, URL::URL const& url)
+{
+    if (url.scheme() != "blob"sv || !url.blob_url_entry().has_value() || local_blob_url_entry(url).has_value())
+        return {};
+
+    auto& page = document.page();
+    auto entry = blob_url_entry_in_the_user_agent_store(page, url);
+    if (!entry.has_value() || !entry->object.has<SerializedBlobURLEntry::Blob>())
+        return {};
+
+    auto& settings = document.relevant_settings_object();
+    entry->environment_policy_container = settings.policy_container()->serialize();
+    return page.client().page_did_add_blob_url_entry(settings, *entry).map([](auto const& added_entry) { return added_entry.url; });
+}
+
 }
