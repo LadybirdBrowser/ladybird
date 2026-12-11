@@ -303,9 +303,12 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
     // A blocking listener answers with what to do with the request, or with a promise of it. The first answer that
-    // cancels the request decides, or else the first that redirects it, and the first that replaces its headers. An
-    // event without a token wants no answer.
+    // cancels the request decides. Each other part of the answer lists what the listeners gave for it, in their order,
+    // and the Hub takes the first that is valid. An event without a token wants no answer.
     const blockingResponseParts = ["redirectUrl", "requestHeaders", "responseHeaders"];
+    // NB: The Hub reads an answer of up to 4 MiB, which this many UTF-16 code units of JSON never exceed. What a listener
+    //     gives for a part that does not fit is left out, and the rest of the answer still counts.
+    const maxBlockingResponseLength = 1024 * 1024;
     function dispatchWebRequestEvent(token, ids, details) {
         // NB: The answers are kept by the position of their listener, in a Map, as arrays use built-ins that the page
         //     can change.
@@ -325,13 +328,16 @@
             let json = "";
             for (let n = 0; n < blockingResponseParts.length; ++n) {
                 const name = blockingResponseParts[n];
+                let list = "";
                 for (let i = 0; i < ids.length; ++i) {
                     const parts = call(MapPrototypeGet, results, i);
                     const part = parts === undefined ? undefined : parts[name];
                     if (part === undefined) continue;
-                    json = `${json}${json === "" ? "{" : ","}"${name}":${part}`;
-                    break;
+                    // NB: Each part needs at most this much more: its name, the brackets, and the separators.
+                    if (json.length + list.length + part.length + name.length + 8 > maxBlockingResponseLength) continue;
+                    list = `${list}${list === "" ? "" : ","}${part}`;
                 }
+                if (list !== "") json = `${json}${json === "" ? "{" : ","}"${name}":[${list}]`;
             }
             answer(json === "" ? null : `${json}}`);
         };
