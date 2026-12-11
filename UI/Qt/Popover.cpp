@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NumericLimits.h>
 #include <AK/StdLibExtras.h>
 #include <AK/TemporaryChange.h>
 #include <AK/TypeCasts.h>
@@ -739,6 +740,30 @@ void PastePopover::keyPressEvent(QKeyEvent* event)
     Popover::keyPressEvent(event);
 }
 
+static int popover_anchor_gap(Popover const& popover)
+{
+    return popover.shows_arrow() ? POPOVER_ARROW_HEIGHT + POPOVER_ARROW_ANCHOR_GAP : POPOVER_ANCHOR_GAP;
+}
+
+// How tall a card placed below or above the anchor can be and still fit on the anchor's screen.
+int room_for_popover_below(Popover const& popover, QWidget const& anchor)
+{
+    auto anchor_position = anchor.mapToGlobal(anchor.rect().bottomRight());
+    auto* screen = QGuiApplication::screenAt(anchor_position);
+    if (!screen)
+        return NumericLimits<int>::max();
+    return screen->availableGeometry().bottom() - (anchor_position.y() + popover_anchor_gap(popover));
+}
+
+int room_for_popover_above(Popover const& popover, QWidget const& anchor)
+{
+    auto anchor_top_left = anchor.mapToGlobal(anchor.rect().topLeft());
+    auto* screen = QGuiApplication::screenAt(anchor_top_left);
+    if (!screen)
+        return NumericLimits<int>::max();
+    return anchor_top_left.y() - popover_anchor_gap(popover) - screen->availableGeometry().top();
+}
+
 // Places the popover's card below the anchor with their left or right edges aligned, kept on the anchor's screen, and
 // above the anchor when there is no room below it. Only the shadow around the card may reach past the edge of the screen.
 void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
@@ -746,7 +771,7 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
     auto rect = anchor_rect.value_or(anchor.rect());
     auto card_size = popover.size().shrunkBy(POPOVER_SHADOW_MARGINS);
     auto anchor_position = anchor.mapToGlobal(rect.bottomRight());
-    auto gap = popover.shows_arrow() ? POPOVER_ARROW_HEIGHT + POPOVER_ARROW_ANCHOR_GAP : POPOVER_ANCHOR_GAP;
+    auto gap = popover_anchor_gap(popover);
     auto card_x = alignment == PopoverAlignment::Leading ? anchor.mapToGlobal(rect.topLeft()).x() : anchor_position.x() - card_size.width();
     auto card_position = QPoint(card_x, anchor_position.y() + gap);
 
@@ -782,7 +807,7 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
     auto rect = anchor_rect.value_or(anchor.rect());
     auto card_size = popover.size().shrunkBy(POPOVER_SHADOW_MARGINS);
     auto anchor_top_left = anchor.mapToGlobal(rect.topLeft());
-    auto gap = popover.shows_arrow() ? POPOVER_ARROW_HEIGHT + POPOVER_ARROW_ANCHOR_GAP : POPOVER_ANCHOR_GAP;
+    auto gap = popover_anchor_gap(popover);
     auto card_x = alignment == PopoverAlignment::Leading ? anchor_top_left.x() : anchor.mapToGlobal(rect.topRight()).x() - card_size.width();
     auto card_position = QPoint(card_x, anchor_top_left.y() - gap - card_size.height());
 
