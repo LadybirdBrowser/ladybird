@@ -1279,7 +1279,6 @@ impl<'a> GraphBuilder<'a, '_> {
         //     equal to undefined and null, and nothing else is.
         if let Some(equal) = equality
             && comparison.is_loose()
-            && self.runtime.no_htmldda_objects
         {
             let nullish = |builder: &Self, value: NodeId| {
                 builder
@@ -1295,15 +1294,23 @@ impl<'a> GraphBuilder<'a, '_> {
                 None
             };
             if let Some(other) = other {
-                self.assume_no_htmldda_objects();
                 let other = self.tagged(other);
+                let matches_nullish = self.typed_constant(u64::from(equal), Repr::Bool);
+                let does_not_match = self.typed_constant(u64::from(!equal), Repr::Bool);
                 let mut paths = self.start_slow_paths(Some(slow_repr))?;
                 self.branch_to_next_case(&mut paths, BranchCondition::Nullish, &[other], true);
-                let truth = self.typed_constant(u64::from(equal), Repr::Bool);
-                self.end_hot_path(&mut paths, &[truth]);
+                self.end_hot_path(&mut paths, &[matches_nullish]);
                 self.start_next_case(&mut paths);
-                let truth = self.typed_constant(u64::from(!equal), Repr::Bool);
-                self.end_hot_path(&mut paths, &[truth]);
+                if self.runtime.no_htmldda_objects {
+                    self.assume_no_htmldda_objects();
+                } else {
+                    let object = self.branch_to_next_case(&mut paths, BranchCondition::Object, &[other], true);
+                    let address = self.cell_address(object);
+                    self.branch_to_next_case(&mut paths, BranchCondition::HtmlDdaObject, &[address], true);
+                    self.end_hot_path(&mut paths, &[matches_nullish]);
+                    self.start_next_case(&mut paths);
+                }
+                self.end_hot_path(&mut paths, &[does_not_match]);
                 return Ok(Some(paths));
             }
         }

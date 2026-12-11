@@ -747,6 +747,37 @@ fn strict_equality_of_identity_comparable_values_compares_bits() {
 }
 
 #[test]
+fn loose_equality_with_null_tests_htmldda_objects_inline() {
+    // `return a0 == null`.
+    let program = assemble(|_| {
+        vec![
+            Instruction::LooselyEquals {
+                arith_feedback: 0,
+                dst: r(5),
+                lhs: a(0),
+                rhs: c(1),
+            },
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    let mut snapshot = snapshot_for(&program, test_layout());
+    let constants = snapshot.executables[0].constants;
+    snapshot[constants][1] = value::NULL;
+    snapshot.runtime.no_htmldda_objects = true;
+    let graph = optimized_graph(&snapshot);
+    let text = dump(&graph, &test_layout());
+    assert!(!text.contains("CallSlowPath"), "{text}");
+    assert_eq!(graph.dependencies, vec![crate::code::Dependency::NoHtmlDdaObjects]);
+    // Objects test for the [[IsHTMLDDA]] internal slot instead.
+    snapshot.runtime.no_htmldda_objects = false;
+    let graph = optimized_graph(&snapshot);
+    let text = dump(&graph, &test_layout());
+    assert!(text.contains("BranchHtmlDdaObject"), "{text}");
+    assert!(!text.contains("CallSlowPath"), "{text}");
+    assert!(graph.dependencies.is_empty());
+}
+
+#[test]
 fn instructions_that_never_ran_exit_with_the_live_values() {
     let program = assemble(|_| {
         vec![
