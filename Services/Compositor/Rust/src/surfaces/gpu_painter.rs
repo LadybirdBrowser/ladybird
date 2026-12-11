@@ -34,9 +34,10 @@ use libcompositing_rust::display_list::builder::read_command;
 use libcompositing_rust::display_list::commands::command_bounding_rect_computed_from_payload;
 use libcompositing_rust::display_list::commands::{
     ClipMode, DisplayListCommand, DisplayListCommandType, DrawCanvas, DrawEllipse, DrawGlyphRun, DrawLine,
-    DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame, FillPath,
-    FillRoundedRectRing, PaintCaret, PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow,
-    PaintPathBoxShadow, PaintRadialGradient, PaintTextShadow, ReplayClip, ReplayLayer, StrokePath, TextShadowLayer,
+    DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame,
+    DrawVideoFrame, FillPath, FillRoundedRectRing, PaintCaret, PaintConicGradient, PaintInnerBoxShadow,
+    PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient, PaintTextShadow, ReplayClip,
+    ReplayLayer, StrokePath, TextShadowLayer,
 };
 use libcompositing_rust::display_list::paint_data::{ClipShape, Item, ItemDraw, Offscreen, OffscreenKind, PaintData};
 use libcompositing_rust::display_list::tiles::TILE_BORDER_IN_DEVICE_PIXELS;
@@ -2597,6 +2598,7 @@ impl<'a> GpuPainter<'a> {
                 | DisplayListCommandType::DrawRepeatedDecodedImageFrame
                 | DisplayListCommandType::DrawTiledDecodedImageFrame
                 | DisplayListCommandType::DrawCanvas
+                | DisplayListCommandType::DrawVideoFrame
                 | DisplayListCommandType::DrawRepeatedTile),
             ..
         } = call
@@ -3491,6 +3493,29 @@ impl<'a> GpuPainter<'a> {
                     antialias: false,
                     blend_mode,
                 });
+            }
+            DisplayListCommandType::DrawVideoFrame => {
+                let command = command::<DrawVideoFrame>(call).ok_or(LeafFallback::InvalidCommand)?;
+                // Video commands need the page's resources to resolve their frame.
+                if outside_clip(command.dst_rect.to_float()) || self.resources != PaintingResources::Page {
+                    return Ok(None);
+                }
+                let Ok(Some(image)) = self
+                    .composition
+                    .page_video_image(self.context_id, command.video_sink_handle.0)
+                else {
+                    return Ok(None);
+                };
+                let source = match &image {
+                    DecodedImage::Texture(texture) => texture_rect(texture),
+                    DecodedImage::Parts(parts) => image_draws::image_parts_bounds(parts),
+                };
+                self.push_surface_images(
+                    image,
+                    (source, place(command.dst_rect.to_float()), transform),
+                    image_draws::filter_of(command.scaling_mode),
+                    true,
+                );
             }
             _ => {
                 let command = command::<DrawCanvas>(call).ok_or(LeafFallback::InvalidCommand)?;
@@ -6805,6 +6830,7 @@ fn draws_natively(command_type: DisplayListCommandType) -> bool {
             | T::PaintInnerBoxShadow
             | T::PaintPathBoxShadow
             | T::PaintTextShadow
+            | T::DrawVideoFrame
             | T::FillPath
             | T::PaintLinearGradient
             | T::PaintRadialGradient
@@ -6841,7 +6867,6 @@ fn draws_natively(command_type: DisplayListCommandType) -> bool {
         | T::Canvas2DReset
         | T::Canvas2DClearCanvas
         | T::Canvas2DPutImageFrame
-        | T::Canvas2DPutPixels
-        | T::DrawVideoFrame => false,
+        | T::Canvas2DPutPixels => false,
     }
 }

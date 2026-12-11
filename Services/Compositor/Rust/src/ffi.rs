@@ -171,6 +171,20 @@ pub extern "C" fn compositor_renderer_gpu_device_vulkan_device(
     true
 }
 
+/// The renderer reads the video planes whether or not the stores are textures of the device. False means dma-buf import is unavailable.
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_vulkan_device_of_video_frames(
+    device: &RendererGpuDevice,
+    vulkan_device: &mut FfiRendererVulkanDevice,
+) -> bool {
+    let Some(written) = crate::surfaces::shared_texture::vulkan_device_of_video_frames(&device.device) else {
+        return false;
+    };
+    *vulkan_device = written;
+    true
+}
+
 /// The objects live as long as the device.
 #[cfg(target_os = "macos")]
 #[repr(C)]
@@ -190,6 +204,20 @@ pub extern "C" fn compositor_renderer_gpu_device_metal_device(
         .as_ref()
         .and_then(|shared_textures| shared_textures.metal_device(&device.device))
     else {
+        return false;
+    };
+    *metal_device = written;
+    true
+}
+
+/// The renderer reads video IOSurfaces whether or not the stores are textures of the device.
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_renderer_gpu_device_metal_device_of_video_frames(
+    device: &RendererGpuDevice,
+    metal_device: &mut FfiRendererMetalDevice,
+) -> bool {
+    let Some(written) = crate::surfaces::shared_texture::metal_device_of(&device.device) else {
         return false;
     };
     *metal_device = written;

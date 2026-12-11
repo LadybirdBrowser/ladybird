@@ -56,6 +56,23 @@ Gfx::MetalContext* metal_context_of_renderer_device()
     return renderer_metal_context().ptr();
 }
 
+static RefPtr<Gfx::MetalContext>& video_surface_metal_context()
+{
+    static NeverDestroyed<RefPtr<Gfx::MetalContext>> context;
+    return *context;
+}
+
+void sample_video_surfaces_on_renderer_device(RustFFI::FfiRendererMetalDevice const& device)
+{
+    VERIFY(!video_surface_metal_context());
+    video_surface_metal_context() = Gfx::create_metal_context_over(device.device, device.queue);
+}
+
+Gfx::MetalContext* metal_context_for_video_surfaces()
+{
+    return video_surface_metal_context().ptr();
+}
+
 ErrorOr<NonnullRefPtr<PresentableSurface>> create_presentable_surface_on_renderer_device(Gfx::IntSize size, OwnPtr<Gfx::MetalTexture>& renderer_texture)
 {
     auto buffer = make<Gfx::SharedImageBuffer>(TRY(Gfx::SharedImageBuffer::try_create(size)));
@@ -230,6 +247,26 @@ bool make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererVulka
     VERIFY(!renderer_vulkan_context().has_value());
     renderer_vulkan_context() = vulkan_context_of_renderer_device(device);
     return renderer_vulkan_context().has_value();
+}
+
+// The device of the renderer for the planes of video frames, which owns it. The images made on it refer to this until
+// they are gone, so it is never destroyed.
+static Optional<Gfx::VulkanContext>& video_surface_vulkan_context()
+{
+    static NeverDestroyed<Optional<Gfx::VulkanContext>> context;
+    return *context;
+}
+
+void sample_video_surfaces_on_renderer_device(RustFFI::FfiRendererVulkanDevice const& device)
+{
+    VERIFY(!video_surface_vulkan_context().has_value());
+    video_surface_vulkan_context() = vulkan_context_of_renderer_device(device);
+}
+
+Gfx::VulkanContext const* vulkan_context_for_video_surfaces()
+{
+    auto const& context = video_surface_vulkan_context();
+    return context.has_value() ? &context.value() : nullptr;
 }
 
 // The surface holds a copy of the image in memory only while C++ needs one.

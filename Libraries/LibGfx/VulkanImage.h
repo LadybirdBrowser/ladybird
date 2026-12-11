@@ -75,6 +75,9 @@ struct ImportedDmaBufImage {
 // Imports a single-plane dma-buf as an image in the exact layout it has, for these uses. The caller owns the image and
 // its memory.
 ErrorOr<ImportedDmaBufImage> import_linux_dmabuf_image(VkPhysicalDevice, VkDevice, PFN_vkGetMemoryFdPropertiesKHR, LinuxDmaBufHandle const&, VkFormat, VkImageUsageFlags);
+// The dma-buf plane is imported with its exact layout. Fails where the dma-buf is too small for the image. The caller
+// owns the image and its memory.
+ErrorOr<ImportedDmaBufImage> import_plane_of_linux_dmabuf_image(VulkanContext const&, LinuxDmaBufHandle const&, size_t plane_index, VkFormat, IntSize, VkImageUsageFlags);
 
 // Copies the pixels of a single-plane BGRA dma-buf that the device can import, in whatever layout it has, into a bitmap.
 ErrorOr<NonnullRefPtr<Bitmap>> read_linux_dmabuf_into_bitmap(VulkanContext const& context, LinuxDmaBufHandle const& dmabuf);

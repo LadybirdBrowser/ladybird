@@ -193,6 +193,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             else
                 warnln("Compositor: The wgpu device cannot make images to share, so frames are presented from shared memory");
         }
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_vulkan_device_of_video_frames(renderer_gpu_device, &renderer_vulkan_device))
+            Compositor::sample_video_surfaces_on_renderer_device(renderer_vulkan_device);
 #    endif
 #    ifdef USE_DIRECTX
         Compositor::RustFFI::FfiRendererDirect3DDevice renderer_direct3d_device {};
@@ -207,6 +209,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             Compositor::draw_stores_on_renderer_device(renderer_metal_device);
             warnln("Compositor: Frames are presented from IOSurfaces that the wgpu device draws into");
         }
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_metal_device_of_video_frames(renderer_gpu_device, &renderer_metal_device))
+            Compositor::sample_video_surfaces_on_renderer_device(renderer_metal_device);
 #    endif
 #else
         warnln("Compositor: Painting through wgpu is not done on this platform yet, so the Compositor paints without it");
@@ -232,10 +236,16 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Optional<Gfx::DrmRenderNode> gpu_render_node;
 #ifdef USE_VULKAN_DMABUF_IMAGES
     // Hardware decoding only starts once the GPU it decodes on is named, which is only done when its frames can be imported.
-    if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::YCbCrImport) && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion) {
-        gpu_device_identity = skia_backend_context->vulkan_context().device_identity;
-        gpu_render_node = skia_backend_context->vulkan_context().render_node;
-        Compositor::allow_video_surface_import();
+    if (features.is_enabled(PlatformFeatures::Feature::YCbCrImport)) {
+        if (skia_backend_context && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion) {
+            gpu_device_identity = skia_backend_context->vulkan_context().device_identity;
+            gpu_render_node = skia_backend_context->vulkan_context().render_node;
+            Compositor::allow_video_surface_import();
+        } else if (auto const* renderer_vulkan_context = Compositor::vulkan_context_for_video_surfaces()) {
+            gpu_device_identity = renderer_vulkan_context->device_identity;
+            gpu_render_node = renderer_vulkan_context->render_node;
+            Compositor::allow_video_surface_import();
+        }
     }
 #endif
 #ifdef AK_OS_MACOS

@@ -38,12 +38,62 @@
 #include <LibMedia/VideoSinkHandle.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 
+#ifdef AK_OS_MACOS
+#    include <AK/Array.h>
+#    include <AK/Time.h>
+#    include <LibGfx/MetalContext.h>
+#endif
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+#    include <AK/Array.h>
+#    include <AK/Time.h>
+#    include <LibGfx/LinuxDmaBufHandle.h>
+#    include <LibGfx/VulkanImage.h>
+#endif
+
 namespace Compositor {
 
 RustFFI::FfiColorSpace ffi_color_space_of(Gfx::ColorSpace const&);
 
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, WebContentClientId);
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, PresentationId);
+
+#ifdef AK_OS_MACOS
+// The decoder hands out a few surfaces again and again, and a texture over a surface is costly to make.
+struct VideoSurfaceTextures {
+    u32 pixel_format { 0 };
+    Gfx::Size<u32> size;
+    Array<OwnPtr<Gfx::MetalTexture>, 2> planes;
+    MonotonicTime last_used { MonotonicTime::now_coarse() };
+};
+#endif
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+// The cache and each texture that the renderer reads them through hold them.
+class VideoSurfacePlaneImages : public RefCounted<VideoSurfacePlaneImages> {
+public:
+    explicit VideoSurfacePlaneImages(Gfx::VulkanContext const& context)
+        : m_context(context)
+    {
+    }
+    ~VideoSurfacePlaneImages();
+
+    Array<Gfx::ImportedDmaBufImage, 2> planes;
+
+private:
+    Gfx::VulkanContext const& m_context;
+};
+
+// Images that could not be made are not tried again for the same layout.
+struct VideoSurfaceTextures {
+    u32 drm_format { 0 };
+    u64 modifier { 0 };
+    Gfx::Size<u32> size;
+    Array<Gfx::LinuxDmaBufPlane, 2> plane_layouts;
+    RefPtr<VideoSurfacePlaneImages> images;
+    MonotonicTime last_used { MonotonicTime::now_coarse() };
+};
+#endif
 
 class CompositorState final : public RefCounted<CompositorState> {
 public:
@@ -62,6 +112,11 @@ public:
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
     CanvasSurfaceRegistry& canvas_surface_registry() { return m_canvas_surface_registry; }
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    // Called once if the renderer cannot import a video surface, so decoders give their frames in memory.
+    Function<void()> on_video_surface_cannot_be_imported;
+#endif
 
     void create_context(Web::CompositorContextId, Optional<u64> page_id, ConnectionFromWebContent&);
     void destroy_context(Web::CompositorContextId);
@@ -170,11 +225,12 @@ private:
     bool take_registered_image_frames(Web::CompositorContextId, ReadonlySpan<u64> image_frame_ids);
     void set_drawn_resources(Web::CompositorContextId, RustFFI::FfiDrawnResources const&);
     bool context_holds_fonts(Web::CompositorContextId, ReadonlySpan<u64> font_ids);
-    // See `lend_image_frame_pixels` and `canvas_surface` of
+    // See `lend_image_frame_pixels`, `lend_video_frame_planes` and `canvas_surface` of
     // `FfiRasterHost`.
     u64 lend_image_frame_pixels(Web::CompositorContextId, Compositing::ImageFrameResourceId, u64 held_pixels_id, bool gain_map, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*));
     bool image_frame_should_force_dark(Web::CompositorContextId, Compositing::ImageFrameResourceId);
     static u64 lend_pixels_of_image_frame(Gfx::DecodedImageFrame const&, u64 held_pixels_id, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*));
+    u64 lend_video_frame_planes(Web::CompositorContextId, Media::VideoSinkHandle, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*));
     Gfx::PaintingSurface const* canvas_surface(Web::CompositorContextId, Compositing::CanvasId);
     struct StagedRasterization;
     StagedRasterization* staged_rasterization(WebContentClientId, u64 token);
@@ -299,6 +355,9 @@ private:
         bool published_frame_is_up_to_date { false };
         // A client waits for one request at a time, so the request it waits for is the last one it made.
         Optional<u64> up_to_date_request_token;
+#if defined(AK_OS_MACOS) || defined(USE_VULKAN_DMABUF_IMAGES)
+        HashMap<u64, VideoSurfaceTextures> surface_textures;
+#endif
     };
     VideoSinkState* video_sink_state(ConnectionFromWebContent&, Media::VideoSinkHandle);
     void video_sink_freshness_changed(ConnectionFromWebContent&, Media::VideoSinkHandle);
@@ -328,6 +387,8 @@ private:
     // The frame that a video sink of the client shows now, which is null for a sink that the client does not have or
     // that shows none.
     RefPtr<Media::VideoFrame> current_video_frame(ConnectionFromWebContent&, Media::VideoSinkHandle);
+    void request_video_frames_in_memory();
+    u64 lend_planes_of_video_frame(ConnectionFromWebContent&, Media::VideoSinkHandle, Media::VideoFrame const&, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*));
     static bool video_sink_updates_are_needed(VideoSinkState const&);
     bool video_sink_is_painted_by_any_context(ConnectionFromWebContent*, Media::VideoSinkHandle) const;
     void update_unpainted_video_update_scheduling();

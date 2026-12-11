@@ -429,6 +429,36 @@ pub struct FfiColorSpace {
     pub icc_size: usize,
 }
 
+/// A plane of a video frame in memory: row r starts at `data + r * stride`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FfiVideoPlane {
+    pub data: *const u8,
+    pub stride: usize,
+    pub size: usize,
+}
+
+#[repr(C)]
+pub struct FfiVideoFramePlanes {
+    /// The identity of the frame. No other frame ever has it, and it is never 0.
+    pub frame_id: u64,
+    pub size: IntSize,
+    pub bit_depth: u8,
+    pub subsampling_x: bool,
+    pub subsampling_y: bool,
+    pub in_memory: bool,
+    /// The planes of Y, U and V. A sample of more than 8 bits takes two bytes, with the value in the low bits.
+    pub planes: [FfiVideoPlane; 3],
+    /// The MatrixCoefficients of ITU-T H.273.
+    pub matrix_coefficients: u8,
+    pub full_range: bool,
+    pub color_space: FfiColorSpace,
+    /// For PQ and HLG, the luminance of the brightest light of the content in cd/m² that the frame tells, or 0.
+    pub peak_luminance: f32,
+    /// Either both plane textures are supplied or both are null. The textures retain the decoder frame until release.
+    pub surface_planes: [FfiRendererImage; 2],
+}
+
 pub const STRIKE_WORDS: usize = 11;
 
 /// The context that a staged rasterization is painted as, which no context has.
@@ -613,6 +643,16 @@ pub struct FfiRasterHost {
         unsafe extern "C" fn(*mut c_void, *const FfiImageFramePixels),
     ) -> u64,
     pub image_frame_should_force_dark: unsafe extern "C" fn(*mut c_void, u64, u64) -> bool,
+    /// Answers the identity of the frame, or zero for no frame. The receiver gets the frame only where that identity differs.
+    pub lend_video_frame_planes: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const FfiVideoFramePlanes),
+    ) -> u64,
+    pub request_video_frames_in_memory: unsafe extern "C" fn(*mut c_void),
     /// Arguments: the context and a canvas. Answers the surface of the canvas that the page of the context draws, lent
     /// for the call, or null where there is none.
     pub canvas_surface: unsafe extern "C" fn(*mut c_void, u64, u64) -> *const PaintingSurface,
@@ -1324,6 +1364,7 @@ impl RasterHost {
         if let Some(composition) = &self.1 {
             composition.keep_only_glyphs_of_fonts(context_id.0, Some(resources.font_ids.as_slice()));
             composition.keep_only_image_frames(context_id.0, Some(resources.image_frame_ids.as_slice()));
+            composition.keep_only_video_sinks(context_id.0, Some(resources.video_sink_handles.as_slice()));
         }
         // SAFETY: The host outlives this, and reads the IDs during the call.
         unsafe { (self.0.set_drawn_resources)(self.host(), context_id.0, resources) };
@@ -1333,6 +1374,7 @@ impl RasterHost {
         if let Some(composition) = &self.1 {
             composition.keep_only_glyphs_of_fonts(context_id.0, None);
             composition.keep_only_image_frames(context_id.0, None);
+            composition.keep_only_video_sinks(context_id.0, None);
             composition.forget_context(context_id.0);
         }
     }

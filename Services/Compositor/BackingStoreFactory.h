@@ -65,6 +65,9 @@ void set_presentation_drm_format_modifiers(Vector<u64>);
 #ifdef USE_VULKAN_DMABUF_IMAGES
 // Shares backing stores on the renderer's device while the host painter paints on the CPU. Fails where the device cannot share images.
 bool make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererVulkanDevice const&);
+// Imports video dma-buf planes on the renderer's device whether or not it draws the stores.
+void sample_video_surfaces_on_renderer_device(RustFFI::FfiRendererVulkanDevice const&);
+Gfx::VulkanContext const* vulkan_context_for_video_surfaces();
 #endif
 #ifdef USE_DIRECTX
 void make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererDirect3DDevice const&);
@@ -77,6 +80,9 @@ bool makes_shared_gpu_backing_stores_on_renderer_device();
 #ifdef AK_OS_MACOS
 void draw_stores_on_renderer_device(RustFFI::FfiRendererMetalDevice const&);
 Gfx::MetalContext* metal_context_of_renderer_device();
+// Makes textures over video IOSurfaces on the renderer's device whether or not it draws the stores.
+void sample_video_surfaces_on_renderer_device(RustFFI::FfiRendererMetalDevice const&);
+Gfx::MetalContext* metal_context_for_video_surfaces();
 // A surface over a new IOSurface that the window server can show, with a texture over the IOSurface on the device of
 // the renderer, through which the renderer draws into it.
 ErrorOr<NonnullRefPtr<PresentableSurface>> create_presentable_surface_on_renderer_device(Gfx::IntSize, OwnPtr<Gfx::MetalTexture>& renderer_texture);

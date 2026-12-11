@@ -28,6 +28,7 @@ mod renderer;
 mod shadow;
 mod shadow_cache;
 mod source_color;
+mod video;
 
 pub use atlas::{Atlas, AtlasFormat, AtlasLocation, AtlasRegion, PageUsage};
 pub use blur::MAX_FILTER_SIGMA;
@@ -62,4 +63,5 @@ pub use shadow_cache::ShadowCacheCounters;
 pub use source_color::{
     Chromaticities, ColorSpace, MAX_TABLE_SAMPLES, ParametricCurve, TransferFunction, srgb_to_xyz_d50, to_xyz_d50_of,
 };
+pub use video::{ChromaPosition, ChromaSiting, Plane, ToneMap, VideoFrame, VideoPlanes, YuvMatrix};
 pub use wgpu;

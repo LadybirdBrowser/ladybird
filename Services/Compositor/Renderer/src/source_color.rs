@@ -7,6 +7,7 @@
 //! A color space follows the matrix and tone curve model of ICC.1. The curve gives linear light, and the matrix changes the primaries.
 
 use crate::geometry::{Matrix3, apply, invert, multiply};
+use ak::math::pow;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -72,6 +73,30 @@ impl ParametricCurve {
 
     fn values(&self) -> [f32; 7] {
         [self.g, self.a, self.b, self.c, self.d, self.e, self.f]
+    }
+
+    /// None if the curve cannot be inverted: a power part with a or g not above 0, or a linear part with c not above 0.
+    pub(crate) fn inverse(&self) -> Option<Self> {
+        let [g, a, b, c, d, e, f] = self.values().map(f64::from);
+        if !(g > 0.0 && a > 0.0) || (d > 0.0 && c <= 0.0) {
+            return None;
+        }
+        let a_inverse = pow(a, -g);
+        let (linear_c, linear_f) = if d > 0.0 { (1.0 / c, -f / c) } else { (0.0, 0.0) };
+        let inverse = [
+            1.0 / g,
+            a_inverse,
+            -e * a_inverse,
+            linear_c,
+            c * d + f,
+            -b / a,
+            linear_f,
+        ]
+        .map(|value| value as f32);
+        inverse.iter().all(|value| value.is_finite()).then(|| {
+            let [g, a, b, c, d, e, f] = inverse;
+            Self { g, a, b, c, d, e, f }
+        })
     }
 }
 

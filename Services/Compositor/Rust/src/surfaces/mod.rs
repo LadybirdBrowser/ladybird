@@ -21,3 +21,4 @@ pub mod shadow_draws;
 pub mod shape_draws;
 pub mod shared_texture;
 pub mod tile_rasters;
+pub mod video_textures;
