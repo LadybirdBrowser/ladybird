@@ -153,11 +153,16 @@ fn covers_all_websites(pattern: &str, pattern_use: PatternUse) -> bool {
     })
 }
 
-// How much a match pattern covers, lowest for the broadest, so that the prompt lists those first: all websites, then
-// every host of a scheme, then a domain with all its subdomains, the shorter domain first, then single hosts.
+// How much a match pattern covers, lowest for the broadest, so that the prompt lists those first: all URLs, then all
+// websites, then every host of a scheme, then a domain with all its subdomains, the shorter domain first, then single
+// hosts.
 fn breadth_of_pattern(pattern: &str) -> (u8, usize) {
-    if covers_all_websites(pattern, PatternUse::ContentScript) {
+    // NB: "<all_urls>" also matches URLs of other schemes than those of websites, as file: URLs.
+    if pattern == "<all_urls>" {
         return (0, 0);
+    }
+    if covers_all_websites(pattern, PatternUse::ContentScript) {
+        return (0, 1);
     }
     let host = pattern
         .split_once("://")
@@ -750,6 +755,7 @@ pub(crate) mod tests {
         hosts.push("https://*.bank.example.com/*".to_owned());
         hosts.push("ws://*/*".to_owned());
         hosts.push("https://*.example/*".to_owned());
+        hosts.push("*://*/*".to_owned());
         hosts.push("<all_urls>".to_owned());
         let manifest = manifest_of(&format!(
             r#"{{ "manifest_version": 3, "name": "T", "version": "1", "host_permissions": {} }}"#,
@@ -759,9 +765,10 @@ pub(crate) mod tests {
         assert!(prompt.all_websites);
         assert_eq!(prompt.hosts.len(), hosts.len());
         assert_eq!(
-            prompt.hosts[..5],
+            prompt.hosts[..6],
             [
                 "<all_urls>",
+                "*://*/*",
                 "ws://*/*",
                 "https://*.example/*",
                 "https://*.bank.example.com/*",
