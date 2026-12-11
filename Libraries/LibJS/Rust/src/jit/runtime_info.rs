@@ -254,6 +254,7 @@ fn runtime_layout() -> RuntimeLayout {
         builtin_math_pow: Builtin::MathPow as u8,
         builtin_math_random: Builtin::MathRandom as u8,
         // NB: Filled in by runtime_info().
+        empty_string: 0,
         typeof_strings: TypeofStrings::default(),
         fly_string_cache: 0,
         fly_string_cache_mask: (FLY_STRING_CACHE_SIZE - 1) as u32,
@@ -513,6 +514,7 @@ pub fn runtime_info(
     layout.large_numeric_string_cache = vm.large_numeric_string_cache().as_ptr().expose_provenance() as u64;
     let strings = vm.cached_strings();
     let string = |string| Value::from_string(string).0;
+    layout.empty_string = string(vm.empty_string());
     layout.typeof_strings = TypeofStrings {
         number: string(strings.number),
         undefined: string(strings.undefined),
