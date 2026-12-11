@@ -4793,7 +4793,7 @@ void LocalNavigable::end_input_method_composition(Optional<Utf16View> final_text
         return;
 
     if (auto document = active_document()) {
-        Editing::queue_editing_tasks(*document, DOM::RustFFI::rust_editing_did_end_input_method_composition(document.ptr(), Editing::editing_services(*document)));
+        Editing::queue_editing_tasks(*document, DOM::RustFFI::rust_editing_did_end_input_method_composition(document.ptr(), Editing::editing_services(document.ptr())));
     }
 
     // https://w3c.github.io/uievents/#event-type-compositionend

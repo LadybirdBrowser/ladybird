@@ -279,8 +279,9 @@ void dismiss_writing_suggestion(DOM::Document& document)
         DOM::RustFFI::rust_editing_dismiss_writing_suggestion(&document);
 }
 
-u8 editing_services(DOM::Document& document)
+u8 editing_services(DOM::Node* node)
 {
+    auto& document = as<DOM::Document>(*node);
     u8 services = 0;
     if (document.page().spell_checking_available())
         services |= DOM::RustFFI::EDITING_SERVICE_SPELL_CHECKING;
@@ -299,7 +300,7 @@ void did_user_edit_text_control(DOM::Node& control)
     // OPTIMIZATION: Neither does anything while the page can neither check spelling nor suggest text.
     if (!document.page().spell_checking_available() && !document.page().writing_suggestions_available())
         return;
-    queue_editing_tasks(document, DOM::RustFFI::rust_editing_did_user_edit(&control, editing_services(document)));
+    queue_editing_tasks(document, DOM::RustFFI::rust_editing_did_user_edit(&control, editing_services(&document)));
 }
 
 void queue_editing_tasks(DOM::Document& document, u8 tasks)
@@ -311,7 +312,7 @@ void queue_editing_tasks(DOM::Document& document, u8 tasks)
             auto strong_document = document.ptr();
             if (!strong_document)
                 return;
-            queue_editing_tasks(*strong_document, DOM::RustFFI::rust_editing_run_task(strong_document.ptr(), task, editing_services(*strong_document)));
+            queue_editing_tasks(*strong_document, DOM::RustFFI::rust_editing_run_task(strong_document.ptr(), task, editing_services(strong_document.ptr())));
             if (task & (DOM::RustFFI::EDITING_TASK_SPELL_TYPING_CHECK | DOM::RustFFI::EDITING_TASK_SPELL_EXEMPT_WORD_CHECK))
                 strong_document->page().notify_spell_check_progress();
             else

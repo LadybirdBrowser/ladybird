@@ -11,10 +11,14 @@
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Utils.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/RemoteWindow.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/UIEvents/EventNames.h>
+#include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::Bindings {
@@ -175,6 +179,7 @@ DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool can
 RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 void web_bindings_set_event_owner(RustEvent*, u16 interface_name, RustInterfaceCell* owner);
 RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind, HighResolutionTime::DOMHighResTimeStamp time_stamp);
+RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType, DOM::RustFFI::InputType, size_t* input_type_name, bool is_activation_triggering_input_event);
 void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
 void web_bindings_ui_event_set_view(RustUIEvent*, HTML::WindowProxy* view);
 void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, HTML::WindowProxy* view, i32 detail);
@@ -247,6 +252,45 @@ RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool 
     event_init.detail = detail;
     auto type_string = Utf16String::from_raw(type);
     return RustUIEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, time_stamp, kind).ptr();
+}
+
+static Utf16FlyString const& user_input_event_type(DOM::RustFFI::UserInputEventType type)
+{
+    using Type = DOM::RustFFI::UserInputEventType;
+    switch (type) {
+    case Type::Keydown:
+        return UIEvents::EventNames::keydown;
+    case Type::Keypress:
+        return UIEvents::EventNames::keypress;
+    case Type::Keyup:
+        return UIEvents::EventNames::keyup;
+    case Type::TextInput:
+        return UIEvents::EventNames::textInput;
+    case Type::BeforeInput:
+        return UIEvents::EventNames::beforeinput;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType type, DOM::RustFFI::InputType input_type, size_t* input_type_name, bool is_activation_triggering_input_event)
+{
+    auto& document = target->document();
+    UIEvents::UIEventInit event_init;
+    event_init.bubbles = true;
+    event_init.cancelable = true;
+    event_init.composed = true;
+    if (type == DOM::RustFFI::UserInputEventType::TextInput)
+        event_init.view = document.navigable()->active_window_proxy();
+    if (type == DOM::RustFFI::UserInputEventType::BeforeInput)
+        *input_type_name = UIEvents::InputTypes::input_type_name(input_type).raw_identity();
+    auto event = RustUIEvent::create(user_input_event_type(type), event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)));
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-processing-model
+    // When a user interaction causes firing of an activation triggering input event in a Document document, the user
+    // agent must perform the following activation notification steps before dispatching the event:
+    if (is_activation_triggering_input_event)
+        HTML::Window::run_activation_notification_steps(document);
+    return event.ptr();
 }
 
 void web_bindings_set_ui_event_owner(RustUIEvent* event, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which which)

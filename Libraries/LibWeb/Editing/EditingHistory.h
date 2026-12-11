@@ -40,7 +40,7 @@ struct RustEditingHooks {
 
 // What the spellchecker and the writing suggestions in Rust need to know of the page, the window and the input method,
 // as DOM::RustFFI::EDITING_SERVICE_* flags, see Rust/src/editing/document_editing.rs.
-u8 editing_services(DOM::Document&);
+u8 editing_services(DOM::Node* document);
 
 // Queues the global tasks the spellchecker and the writing suggestions in Rust want, as DOM::RustFFI::EDITING_TASK_*
 // flags.

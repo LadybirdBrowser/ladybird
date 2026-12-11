@@ -21,6 +21,10 @@ use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::cssom_view::document_element;
+use crate::dom::dispatch::{
+    PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event, create_keyboard_event,
+    create_text_input_event, fire_user_input_event,
+};
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
@@ -116,12 +120,21 @@ macro_rules! fire {
 }
 
 /// The name of a key event that the steps fire.
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum KeyEventName {
+enum KeyEventName {
     Keydown,
     Keypress,
     Keyup,
+}
+
+impl KeyEventName {
+    fn event_type(self) -> UserInputEventType {
+        match self {
+            KeyEventName::Keydown => UserInputEventType::Keydown,
+            KeyEventName::Keypress => UserInputEventType::Keypress,
+            KeyEventName::Keyup => UserInputEventType::Keyup,
+        }
+    }
 }
 
 /// The inputType of an input event, which C++ turns into its UIEvents::InputTypes string.
@@ -220,10 +233,9 @@ impl KeyInputState {
     }
 }
 
-/// A key event that a hook fires at a node.
-#[repr(C)]
+/// A key event that the steps fire at a node.
 #[derive(Clone, Copy)]
-pub struct KeyEventDescription {
+struct KeyEventDescription {
     name: KeyEventName,
     repeat: bool,
     /// Whether a keypress event follows a keydown event that is not canceled, without anything else in between: where
@@ -239,10 +251,9 @@ pub struct KeyEventDescription {
     physical_key: u32,
 }
 
-/// What a hook that fires a key event answers.
-#[repr(u8)]
+/// What firing a key event answers.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum KeyEventOutcome {
+enum KeyEventOutcome {
     /// The event was not canceled, and no keypress followed it.
     NotCanceled,
     /// The event was canceled.
@@ -326,10 +337,10 @@ impl InputData {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TargetRange {
-    start_container: NullableNodeRef,
-    start_offset: u32,
-    end_container: NullableNodeRef,
-    end_offset: u32,
+    pub start_container: NullableNodeRef,
+    pub start_offset: u32,
+    pub end_container: NullableNodeRef,
+    pub end_offset: u32,
 }
 
 impl TargetRange {
@@ -352,51 +363,13 @@ impl TargetRange {
     }
 }
 
-/// A beforeinput event that a hook fires at a node.
-#[repr(C)]
-pub struct BeforeInputEventDescription {
+/// A beforeinput event that the steps fire at a node.
+struct BeforeInputEventDescription {
     input_type: InputType,
     /// The event's data, of which a control code point gives none.
     data: InputData,
     /// The event's target range, if it has one.
     target_range: TargetRange,
-}
-
-/// The events of text that the user types or a line break, and the edit that follows them, as a hook fires and makes
-/// them: a beforeinput event, then, unless it is canceled, a textInput event at the focused area of the active
-/// document, if any, and then, unless that is canceled, the edit.
-#[repr(C)]
-pub struct InputEventSequence {
-    beforeinput: BeforeInputEventDescription,
-    text_input_data: InputData,
-    edit_target: NodeRef,
-    edit_target_kind: InputEventsTargetKind,
-    /// Insert, or ReturnKey.
-    edit: InputEventsTargetEdit,
-    edit_data: InputData,
-    typed_code_point: u32,
-    /// Where the hook leaves an insertion to the steps: the raw word of the name of the input type, which lives as
-    /// long as the process.
-    insert_input_type: usize,
-    /// As above: the editing services of the document of the target, as the edit sees them.
-    editing_services: u8,
-}
-
-/// What the hook of an InputEventSequence answers.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum InputEventSequenceOutcome {
-    /// The beforeinput event was canceled.
-    BeforeInputCanceled,
-    /// The textInput event was canceled.
-    TextInputCanceled,
-    /// The focused area is a navigable container with a content navigable, at whose document the steps fire the
-    /// textInput event themselves, and make the edit after it.
-    TextInputLeftToTheSteps,
-    /// The edit was made.
-    Edited,
-    /// Neither event was canceled, and the edit, an insertion, is left to the steps.
-    InsertionLeftToTheSteps,
 }
 
 /// An edit that the InputEventsTarget of a document makes.
@@ -1093,7 +1066,7 @@ impl KeyInput<'_, '_> {
             then_keypress: event.then_keypress && handler == self.handler,
             ..*event
         };
-        let outcome = hooks::fire_key_event(self.main_thread, target, &event, self.handler, &mut self.state);
+        let outcome = self.fire_key_event(target, &event);
         let result = self.handle_keyboard_activation(handler, &event, target, outcome == KeyEventOutcome::Canceled);
         let keypress_result = match outcome {
             KeyEventOutcome::NotCanceled | KeyEventOutcome::Canceled => None,
@@ -1127,8 +1100,7 @@ impl KeyInput<'_, '_> {
                 None => {}
             }
 
-            return if hooks::fire_text_input_event(self.main_thread, focused_area, data, self.handler, &mut self.state)
-            {
+            return if self.fire_text_input_event_at(focused_area, data) {
                 EventResult::Accepted
             } else {
                 EventResult::Cancelled
@@ -1247,44 +1219,113 @@ impl KeyInput<'_, '_> {
             return EventResult::Handled;
         };
 
-        let mut sequence = InputEventSequence {
-            beforeinput: self.beforeinput_event(document, &state, input_type, data, None),
-            text_input_data,
-            edit_target: target.node,
-            edit_target_kind: target.kind,
-            edit,
-            edit_data: data,
-            typed_code_point,
-            insert_input_type: 0,
-            editing_services: 0,
+        let beforeinput = self.beforeinput_event(document, &state, input_type, data, None);
+        let Some(input_type_name) = self.fire_beforeinput_event_at(beforeinput_target, &beforeinput) else {
+            return EventResult::Cancelled;
         };
-        match hooks::fire_input_event_sequence(
-            self.main_thread,
-            beforeinput_target,
-            &mut sequence,
-            self.handler,
-            &mut self.state,
-        ) {
-            InputEventSequenceOutcome::BeforeInputCanceled | InputEventSequenceOutcome::TextInputCanceled => {
-                EventResult::Cancelled
-            }
-            InputEventSequenceOutcome::TextInputLeftToTheSteps => {
+
+        // NB: A document that is gone or not fully active fires no textInput event, which leaves the edit to be made.
+        if self.state.active_document().is_some()
+            && self.state.fully_active
+            && let Some(focused_area) = self.state.focused_area()
+        {
+            // NB: The textInput event of a navigable container with a content navigable goes to its document.
+            if self.content_navigable_of(focused_area).is_some() {
                 fire!(self.fire_text_input_event(self.handler, text_input_data));
                 target.edit(self.main_thread, edit, input_type, data, typed_code_point);
-                EventResult::Handled
+                return EventResult::Handled;
             }
-            InputEventSequenceOutcome::Edited => EventResult::Handled,
-            InputEventSequenceOutcome::InsertionLeftToTheSteps => {
-                target.insert_typed_data(
-                    self.main_thread,
-                    sequence.insert_input_type,
-                    sequence.editing_services,
-                    data,
-                    typed_code_point,
-                );
-                EventResult::Handled
+            if !self.fire_text_input_event_at(focused_area, text_input_data) {
+                return EventResult::Cancelled;
             }
         }
+
+        if edit == InputEventsTargetEdit::Insert {
+            let services = hooks::editing_services(self.main_thread, target.node.document());
+            target.insert_typed_data(self.main_thread, input_type_name, services, data, typed_code_point);
+        } else {
+            target.edit(self.main_thread, edit, input_type, data, typed_code_point);
+        }
+        EventResult::Handled
+    }
+
+    /// Fires the key event at `target`, and the keypress event that follows it where the event asks for one. The
+    /// keypress event goes to the focused area of the active document, or else to its body or root, if the focused
+    /// navigable is the same as before the key event, the active document is fully active, and the focused area is no
+    /// navigable container with a content navigable.
+    fn fire_key_event(&mut self, target: NodeRef, event: &KeyEventDescription) -> KeyEventOutcome {
+        let focused_navigable_before = self.state.focused_navigable;
+        if !self.fire_key_event_named(target, event, event.name) {
+            return KeyEventOutcome::Canceled;
+        }
+        if !event.then_keypress || self.state.focused_navigable != focused_navigable_before || !self.state.fully_active
+        {
+            return KeyEventOutcome::NotCanceled;
+        }
+        let Some(document) = self.state.active_document() else {
+            return KeyEventOutcome::NotCanceled;
+        };
+
+        let keypress_target = match self.state.focused_area() {
+            Some(focused_area) if self.content_navigable_of(focused_area).is_some() => {
+                return KeyEventOutcome::NotCanceled;
+            }
+            Some(focused_area) => focused_area,
+            None => body_or_root(document),
+        };
+        if self.fire_key_event_named(keypress_target, event, KeyEventName::Keypress) {
+            KeyEventOutcome::KeypressNotCanceled
+        } else {
+            KeyEventOutcome::KeypressCanceled
+        }
+    }
+
+    /// Fires the key event with the name at `target`, and answers whether it was not canceled.
+    fn fire_key_event_named(&mut self, target: NodeRef, event: &KeyEventDescription, name: KeyEventName) -> bool {
+        let platform_event = PlatformKeyboardEvent {
+            event_type: name.event_type(),
+            key: event.key,
+            modifiers: event.modifiers,
+            code_point: event.code_point,
+            repeat: event.repeat,
+            physical_key: event.physical_key,
+            has_input_method_key_code: event.has_key_code,
+            input_method_key_code: event.key_code,
+        };
+        // NB: The event, and the target, stay on the stack while listeners run, which keeps them alive.
+        let key_event = create_keyboard_event(self.main_thread, target, &platform_event);
+        let not_canceled = fire_user_input_event(self.main_thread, key_event, target);
+        self.refresh_state();
+        not_canceled
+    }
+
+    // https://w3c.github.io/uievents/#event-type-textInput
+    /// Fires a textInput event with the data at `target`, and answers whether it was not canceled.
+    fn fire_text_input_event_at(&mut self, target: NodeRef, data: InputData) -> bool {
+        let data = data.to_utf16_string();
+        // NB: The event, the data and the target stay on the stack while listeners run, which keeps them alive.
+        let text_input_event = create_text_input_event(self.main_thread, target, &data);
+        let not_canceled = fire_user_input_event(self.main_thread, text_input_event, target);
+        self.refresh_state();
+        not_canceled
+    }
+
+    /// Fires the beforeinput event at `target`, and answers the raw word of the interned name of its input type, which
+    /// lives as long as the process, if it was not canceled.
+    fn fire_beforeinput_event_at(&mut self, target: NodeRef, event: &BeforeInputEventDescription) -> Option<usize> {
+        let data = (event.data.string != 0 || event.data.has_code_point).then(|| event.data.to_utf16_string());
+        let mut platform_event = PlatformInputEvent {
+            input_type: event.input_type,
+            data: data.as_ref().map_or(0, ak::Utf16String::raw_identity),
+            has_data: data.is_some(),
+            target_range: event.target_range,
+            input_type_name: 0,
+        };
+        // NB: The event, the data and the target stay on the stack while listeners run, which keeps them alive.
+        let beforeinput_event = create_beforeinput_event(self.main_thread, target, &mut platform_event);
+        let not_canceled = fire_user_input_event(self.main_thread, beforeinput_event, target);
+        self.refresh_state();
+        not_canceled.then_some(platform_event.input_type_name)
     }
 
     fn fire_beforeinput_event(
@@ -1317,7 +1358,7 @@ impl KeyInput<'_, '_> {
             None => body_or_root(document),
         };
 
-        if hooks::fire_beforeinput_event(self.main_thread, target, &event, self.handler, &mut self.state) {
+        if self.fire_beforeinput_event_at(target, &event).is_some() {
             EventResult::Accepted
         } else {
             EventResult::Cancelled

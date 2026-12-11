@@ -14,9 +14,12 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean, EventCell, EventState, EventSteps};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, EventBoolean, EventCell, EventState, EventSteps, InputType, UserInputEventType,
+};
 use libweb_rust::dom::event_handlers;
 use libweb_rust::dom::event_target::EventTargetCell;
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::{CallbackInterface, event_handler_value};
 use crate::bindings::conversions::{CppInterface, window_proxy_cell};
@@ -63,6 +66,13 @@ unsafe extern "C" {
         cancelable: bool,
         composed: bool,
         time_stamp: f64,
+    ) -> *mut c_void;
+    fn web_bindings_create_user_input_event(
+        target: &NodeCell,
+        r#type: UserInputEventType,
+        input_type: InputType,
+        input_type_name: *mut usize,
+        is_activation_triggering_input_event: bool,
     ) -> *mut c_void;
     fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
     fn web_bindings_set_has_pending_activity(
@@ -404,6 +414,33 @@ impl CppEvent {
                 kind,
             )
         }
+    }
+
+    /// A new trusted RustUIEvent of user input of the type, which bubbles, is cancelable and is composed, and which is
+    /// to be fired at `target`: one whose time stamp is the current high resolution time of the relevant settings
+    /// object of the target's node document, and whose view is the active WindowProxy of that document's navigable,
+    /// if it is a textInput event. For a beforeinput event, answers the raw word of the interned name of the input
+    /// type too, which lives as long as the process. Runs the activation notification steps for the target's node
+    /// document if the event is an activation triggering input event, as they run before it is dispatched.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#user-activation-processing-model
+    pub(crate) fn create_user_input_event(
+        target: &NodeCell,
+        r#type: UserInputEventType,
+        input_type: InputType,
+        is_activation_triggering_input_event: bool,
+    ) -> (Self, usize) {
+        let mut input_type_name = 0;
+        // SAFETY: The target is live, and LibWeb returns a live event.
+        let event = Self(unsafe {
+            CppCell::from_raw(web_bindings_create_user_input_event(
+                target,
+                r#type,
+                input_type,
+                &raw mut input_type_name,
+                is_activation_triggering_input_event,
+            ))
+        });
+        (event, input_type_name)
     }
 
     /// A new RustUIEvent whose time stamp is `time_stamp` and whose view is the WindowProxy `view`, or none if it is

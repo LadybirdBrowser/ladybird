@@ -29,8 +29,4 @@ GC::Ref<DOM::Event> create_keyboard_event_for_create_event(HighResolutionTime::D
 // The keyCode of the event, if it is a KeyboardEvent.
 Optional<u32> keyboard_event_key_code(DOM::Event const&);
 
-// Sets the keyCode and the isComposing of the event, which is a KeyboardEvent.
-void set_keyboard_event_key_code(DOM::Event&, u32 key_code);
-void set_keyboard_event_is_composing(DOM::Event&, bool is_composing);
-
 }

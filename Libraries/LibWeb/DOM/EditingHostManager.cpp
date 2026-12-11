@@ -54,7 +54,7 @@ void EditingHostManager::did_run_user_edit(Document& document, RustFFI::EditingC
 static RustFFI::EditingCommandResult run_user_edit_command(Document& document, RustFFI::EditingCommand command, Utf16View value, Utf16FlyString const* input_type, StaticRange* deletion_range = nullptr, DocumentFragment* pasted_fragment = nullptr)
 {
     auto value_string = Utf16String::from_utf16(value);
-    auto result = RustFFI::rust_editing_run_user_edit_command(&document, command, value_string.raw_identity(), input_type ? input_type->raw_identity() : 0, Editing::editing_services(document), deletion_range, pasted_fragment);
+    auto result = RustFFI::rust_editing_run_user_edit_command(&document, command, value_string.raw_identity(), input_type ? input_type->raw_identity() : 0, Editing::editing_services(&document), deletion_range, pasted_fragment);
     if (result == RustFFI::EditingCommandResult::NotAnHtmlDocument)
         dbgln("Editing resulted in exception: execCommand is only supported on HTML documents");
     return result;

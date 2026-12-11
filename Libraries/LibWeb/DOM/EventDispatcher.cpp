@@ -42,6 +42,12 @@ extern "C" bool web_dom_run_listener(Event*, void* callback, bool invocation_tar
 extern "C" void* web_dom_initialize_event_timing(Event*, EventTarget* window, double processing_start);
 extern "C" void web_dom_finalize_event_timing(void* timing_entry, Event*, EventTarget* relevant_global, EventTarget* target, double processing_end);
 
+// NB: The trusted events of user input that libweb_rust fires, which it creates through its event hooks, and which the
+//     Rust bindings create in Libraries/LibWeb/Bindings/Rust/src/ui_events.
+extern "C" Event* web_dom_create_keyboard_event(Node* target, RustFFI::PlatformKeyboardEvent const*);
+extern "C" Event* web_dom_create_text_input_event(Node* target, size_t data);
+extern "C" Event* web_dom_create_beforeinput_event(Node* target, RustFFI::PlatformInputEvent*);
+
 // NB: Step 13 of inner invoke, which the Rust bindings implement in
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
 extern "C" bool web_dom_invoke_event_listener(WebIDL::CallbackType&, Event&);
@@ -259,6 +265,9 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .event_timing_clock = RustEventHooks::event_timing_clock,
     .initialize_event_timing = web_dom_initialize_event_timing,
     .finalize_event_timing = web_dom_finalize_event_timing,
+    .create_keyboard_event = web_dom_create_keyboard_event,
+    .create_text_input_event = web_dom_create_text_input_event,
+    .create_beforeinput_event = web_dom_create_beforeinput_event,
 };
 
 static struct RustEventHooksRegistration {
