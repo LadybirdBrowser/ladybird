@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .container {
+        display: flex;
+        outline: 1px solid black;
+    }
+    .justify {
+        width: 200px;
+        height: 20px;
+    }
+    .justify > div {
+        flex: none;
+        width: 600px;
+        height: 10px;
+    }
+    .align {
+        flex-wrap: wrap;
+        width: 100px;
+        height: 50px;
+    }
+    .align > div {
+        flex: none;
+        width: 100px;
+        height: 60px;
+    }
+</style>
+<script>
+    // space-around and space-evenly fall back to safe center, so content that overflows the container is aligned to
+    // its start, in reversed flex lines and with auto margins too.
+    test(() => {
+        for (const direction of ["row", "row-reverse"]) {
+            for (const justifyContent of ["space-around", "space-evenly"]) {
+                for (const margin of ["none", "margin-left: auto", "margin-right: auto"]) {
+                    const container = document.createElement("div");
+                    container.className = "container justify";
+                    container.style.flexDirection = direction;
+                    container.style.justifyContent = justifyContent;
+                    const item = document.createElement("div");
+                    if (margin !== "none")
+                        item.style.cssText = margin;
+                    container.append(item);
+                    document.body.append(container);
+                    const offset = item.getBoundingClientRect().left - container.getBoundingClientRect().left;
+                    println(`${direction}, justify-content: ${justifyContent}, ${margin}: ${offset}`);
+                }
+            }
+        }
+        for (const wrap of ["wrap", "wrap-reverse"]) {
+            for (const alignContent of ["space-around", "space-evenly"]) {
+                const container = document.createElement("div");
+                container.className = "container align";
+                container.style.flexWrap = wrap;
+                container.style.alignContent = alignContent;
+                const first = document.createElement("div");
+                container.append(first, document.createElement("div"));
+                document.body.append(container);
+                const offset = first.getBoundingClientRect().top - container.getBoundingClientRect().top;
+                println(`${wrap}, align-content: ${alignContent}: ${offset}`);
+            }
+        }
+    });
+</script>
