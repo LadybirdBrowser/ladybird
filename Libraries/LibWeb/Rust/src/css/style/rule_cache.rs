@@ -7,7 +7,7 @@
 //! What the rules of a style scope define that is about the program rather than about any element. The host decides
 //! which sheets a scope takes rules from, and in which order, and publishes what they define to the engine.
 
-use super::animations::KeyframesRow;
+use super::animations::{KeyframesRow, KeyframesRule};
 use super::bridge::FfiCustomFunctionEntry;
 use super::engine_calls::{EngineWrite, queue, with_engine};
 use super::index::StyleAtomID;
@@ -31,7 +31,11 @@ use std::sync::Arc;
 /// each of its sheets defines, taken in sheet order.
 #[derive(Default)]
 pub struct StyleRuleCache {
-    keyframes: KeyframesRow,
+    /// https://drafts.csswg.org/css-cascade-5/#cascade-layers
+    /// At-rules (such as @keyframes, @font-face, @page, etc.) that are defined inside cascade layers also use the layer
+    /// order when resolving collisions or cascading.
+    /// NB: Which cascade layer wins is the engine's answer, so this keeps the last rule of each origin and layer.
+    keyframes: HashMap<Box<[u16]>, KeyframesByLayer>,
     /// https://drafts.csswg.org/css-anchor-position-1/#fallback-rule
     /// If multiple @position-try rules are declared with the same name, they cascade (overriding each other) the same
     /// as @keyframes rules do.
@@ -54,6 +58,32 @@ impl CachedPositionTry {
         self.declarations.as_ptr() == other.declarations.as_ptr()
             && self.qualified_layer_name == other.qualified_layer_name
             && self.origin == other.origin
+    }
+}
+
+/// The precedence of a rule's cascade origin (user agent, user, then author) and its qualified layer name.
+type OriginAndLayer = (u8, Box<[u16]>);
+
+/// The last `@keyframes` rule of a name in each cascade origin and layer, in sheet order.
+#[derive(Clone, Default)]
+struct KeyframesByLayer {
+    /// The rules in sheet order. A replaced rule leaves an empty slot behind.
+    slots: Vec<Option<(OriginAndLayer, Arc<KeyframeSet>)>>,
+    slot_of: HashMap<OriginAndLayer, usize>,
+}
+
+impl KeyframesByLayer {
+    /// Takes in a later rule, which replaces the one of the same origin and layer.
+    /// NB: Rules of an origin whose layers are not ranked resolve by sheet order, so the later rule goes last.
+    fn add(&mut self, key: OriginAndLayer, set: Arc<KeyframeSet>) {
+        if let Some(slot) = self.slot_of.insert(key.clone(), self.slots.len()) {
+            self.slots[slot] = None;
+        }
+        self.slots.push(Some((key, set)));
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &(OriginAndLayer, Arc<KeyframeSet>)> {
+        self.slots.iter().flatten()
     }
 }
 
@@ -105,7 +135,10 @@ impl StyleRuleCache {
                             .map(|(keys, declarations)| (keys.as_slice(), &**declarations)),
                         Some(resource_context.clone()),
                     );
-                    self.keyframes.insert(name(), Arc::new(set));
+                    self.keyframes
+                        .entry(name())
+                        .or_default()
+                        .add((origin, layer_prefix.into()), Arc::new(set));
                 }
                 _ => {}
             }
@@ -114,8 +147,12 @@ impl StyleRuleCache {
 
     /// Takes in what another cache collected, as if from a later sheet.
     fn add_rules_from_cache(&mut self, other: &Self) {
-        let keyframes = other.keyframes.iter().map(|(name, set)| (name.clone(), set.clone()));
-        self.keyframes.extend(keyframes);
+        for (name, rules) in &other.keyframes {
+            let held = self.keyframes.entry(name.clone()).or_default();
+            for (key, set) in rules.iter() {
+                held.add(key.clone(), set.clone());
+            }
+        }
         for (name, rules) in &other.position_try {
             let held = self.position_try.entry(name.clone()).or_default();
             for rule in rules {
@@ -193,7 +230,14 @@ pub extern "C" fn style_engine_rule_cache_publish_animation_keyframes(
     let defines_any = !cache.keyframes.is_empty();
     // A scope that defined nothing before and defines nothing now has no row to replace.
     if defines_any || published_before {
-        queue_animation_keyframes(host, tree_scope, cache.keyframes.clone());
+        let row = cache.keyframes.iter().map(|(name, rules)| {
+            let rules = rules.iter().map(|((origin, qualified_layer_name), set)| {
+                let layer = intern_layer(host, qualified_layer_name);
+                KeyframesRule::new(set.clone(), *origin, layer)
+            });
+            (name.clone(), rules.collect())
+        });
+        queue_animation_keyframes(host, tree_scope, row.collect());
     }
     defines_any
 }

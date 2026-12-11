@@ -11,7 +11,7 @@
     test(() => {
         // One shadow tree uses the document's sheets, the other holds one of its own.
         const plainRoot = plainHost.attachShadow({ mode: "open" });
-        plainRoot.innerHTML = `<div id="plainReader" class="reader">x</div><div id="plainOther">x</div><div id="plainAnimated" style="animation: probe 1s paused">x</div>`;
+        plainRoot.innerHTML = `<div id="plainReader" class="reader">x</div><div id="plainOther">x</div><div id="plainAnimated" style="animation: user-probe 1s paused">x</div>`;
         const sheetRoot = sheetHost.attachShadow({ mode: "open" });
         const sheet = new CSSStyleSheet();
         sheet.replaceSync(".other { width: 10px; }");
@@ -25,7 +25,7 @@
 
         // A user rule reaches the shadow trees' elements it matches, and its keyframes the
         // animations naming them, while the other elements keep their styles.
-        report("with a user style", styleWork(() => internals.setUserStyle(".reader { color: rgb(1, 2, 3); } @keyframes probe { from { opacity: 0.25; } to { opacity: 0.25; } }")));
+        report("with a user style", styleWork(() => internals.setUserStyle(".reader { color: rgb(1, 2, 3); } @keyframes user-probe { from { opacity: 0.25; } to { opacity: 0.25; } }")));
 
         report("after the user style", styleWork(() => internals.setUserStyle("")));
     });
