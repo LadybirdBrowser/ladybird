@@ -31,8 +31,4 @@ struct MessageEventInit {
 // origin is the origin if there is one, and the empty string otherwise.
 WEB_API GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, MessageEventInit const&, Optional<URL::Origin> const& origin = {});
 
-// The Event of a new MessageEvent whose time stamp is the given one and whose type is the empty string, for
-// createEvent().
-GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp);
-
 }

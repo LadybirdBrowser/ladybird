@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
@@ -43,14 +43,23 @@ use crate::bindings::dom_node::{
     wrapped_cpp_object,
 };
 use crate::bindings::dom_range::DomRange;
+use crate::bindings::event_target::{CppEvent, UIEventKind, current_high_resolution_time_of_node_document};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
+use crate::dom::custom_event::create_custom_event_for_create_event;
+use crate::dom::event::create_event_for_create_event;
+use crate::html::before_unload_event::create_before_unload_event_for_create_event;
 use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::drag_event::initialize_drag_event_for_create_event;
+use crate::html::exports::create_storage_event_for_create_event;
+use crate::html::hash_change_event::create_hash_change_event_for_create_event;
+use crate::html::message_event::MessageEvent;
 use crate::html::navigable::CppNavigable;
+use crate::html::navigator::maximum_touch_points;
 use crate::html::visibility_state::VisibilityState;
 use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
@@ -59,6 +68,13 @@ use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_type_policy::{
     TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string_for_script,
 };
+use crate::ui_events::composition_event::initialize_composition_event_for_create_event;
+use crate::ui_events::focus_event::initialize_focus_event;
+use crate::ui_events::keyboard_event::initialize_keyboard_event_for_create_event;
+use crate::ui_events::mouse_event::initialize_mouse_event_for_create_event;
+use crate::ui_events::text_event::initialize_text_event_for_create_event;
+use crate::ui_events::touch_event::initialize_touch_event_for_create_event;
+use crate::ui_events::ui_event::create_ui_event_for_create_event;
 use crate::x_path::x_path_expression::XPathExpression;
 use crate::x_path::x_path_result::XPathResult;
 use crate::x_path::{self, XPathNSResolver};
@@ -850,12 +866,6 @@ unsafe extern "C" {
         registry: *mut c_void,
         result: *mut *mut c_void,
     ) -> bool;
-    fn web_dom_document_create_event(
-        exception: *mut HookException,
-        document: *mut c_void,
-        interface: usize,
-        result: *mut *mut c_void,
-    ) -> bool;
     fn web_dom_document_open(exception: *mut HookException, document: *mut c_void) -> bool;
     fn web_dom_document_open_window(
         exception: *mut HookException,
@@ -1251,13 +1261,113 @@ pub(crate) fn create_event(
     cx: &BrandedCallContext<'_>,
     interface: Utf16String,
 ) -> WebIdlResult<CppInterface> {
+    let vm = cx.vm();
+    // SAFETY: The node is a live document.
+    let time_stamp = unsafe { current_high_resolution_time_of_node_document(document_ptr(this)) };
+
+    // NB: A RustUIEvent whose type is the empty string, for an object of an interface that inherits from UIEvent to own.
+    let ui_event = |kind| {
+        // SAFETY: The view is null.
+        unsafe {
+            CppEvent::create_ui_event_for_owner_at(
+                time_stamp,
+                &Utf16String::default(),
+                false,
+                false,
+                false,
+                core::ptr::null_mut(),
+                0,
+                kind,
+            )
+        }
+    };
+    let owned_by = |initialize: fn(&Vm, CppEvent), kind| {
+        let event = ui_event(kind);
+        let cell = event.as_ptr();
+        initialize(vm, event);
+        cell
+    };
+
+    // NB: This is named event here, since we do step 5 and 6 as soon as possible for each case.
+    // 1. Let constructor be null.
     let mut event = core::ptr::null_mut();
-    // SAFETY: The node is a live document, and the string is lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_create_event(exception, document_ptr(this), interface.raw_identity(), &raw mut event)
-    })?;
-    // SAFETY: LibWeb wrote a live event where the call completed normally.
-    Ok(unsafe { wrapped_cpp_object(cx, event) }.expect("LibWeb creates an event"))
+
+    // 2. If interface is an ASCII case-insensitive match for any of the strings in the first column in the following
+    //    table, then set constructor to the interface in the second column on the same row as the matching string:
+    if let Utf16StringUnits::Ascii(interface) = interface.as_units() {
+        let is = |name: &str| interface.eq_ignore_ascii_case(name.as_bytes());
+        if is("beforeunloadevent") {
+            event = create_before_unload_event_for_create_event(vm, time_stamp);
+        } else if is("compositionevent") {
+            event = owned_by(initialize_composition_event_for_create_event, UIEventKind::UIEvent);
+        } else if is("customevent") {
+            event = create_custom_event_for_create_event(vm, time_stamp);
+        } else if is("devicemotionevent") {
+            // FIXME: Create DeviceMotionEvent
+            event = create_event_for_create_event(time_stamp);
+        } else if is("deviceorientationevent") {
+            // FIXME: Create DeviceOrientationEvent
+            event = create_event_for_create_event(time_stamp);
+        } else if is("dragevent") {
+            event = owned_by(initialize_drag_event_for_create_event, UIEventKind::MouseEvent);
+        } else if is("event") || is("events") {
+            event = create_event_for_create_event(time_stamp);
+        } else if is("focusevent") {
+            event = owned_by(initialize_focus_event, UIEventKind::UIEvent);
+        } else if is("hashchangeevent") {
+            event = create_hash_change_event_for_create_event(vm, time_stamp);
+        } else if is("htmlevents") {
+            event = create_event_for_create_event(time_stamp);
+        } else if is("keyboardevent") {
+            event = owned_by(initialize_keyboard_event_for_create_event, UIEventKind::UIEvent);
+        } else if is("messageevent") {
+            event = MessageEvent::create_for_create_event(vm, time_stamp).event().as_ptr();
+        } else if is("mouseevent") || is("mouseevents") {
+            event = owned_by(initialize_mouse_event_for_create_event, UIEventKind::MouseEvent);
+        } else if is("storageevent") {
+            event = create_storage_event_for_create_event(vm, time_stamp);
+        } else if is("svgevents") {
+            event = create_event_for_create_event(time_stamp);
+        } else if is("textevent") {
+            event = owned_by(initialize_text_event_for_create_event, UIEventKind::UIEvent);
+        } else if is("touchevent") {
+            // INTEROP: Blink gates this legacy factory on touch feature detection even though its constructor is
+            //          exposed.
+            if maximum_touch_points() > 0 {
+                event = owned_by(initialize_touch_event_for_create_event, UIEventKind::UIEvent);
+            }
+        } else if is("uievent") || is("uievents") {
+            event = create_ui_event_for_create_event(time_stamp);
+        }
+    }
+
+    // 3. If constructor is null, then throw a "NotSupportedError" DOMException.
+    if event.is_null() {
+        return Err(dom_exception("NotSupportedError", "No constructor for interface found"));
+    }
+
+    // FIXME: 4. If the interface indicated by constructor is not exposed on the relevant global object of this, then
+    //           throw a "NotSupportedError" DOMException.
+
+    // NOTE: These are done in the if-chain above
+    // 5. Let event be the result of creating an event given constructor.
+    // 6. Initialize event’s type attribute to the empty string.
+    // 7. Initialize event’s timeStamp attribute to the result of calling current high resolution time with this’s
+    //    relevant global object.
+    // NOTE: This is handled by each constructor.
+
+    // SAFETY: The event is a new live event.
+    let event = unsafe { CppEvent::from_raw(event) };
+
+    // 8. Initialize event’s isTrusted attribute to false.
+    event.set_is_trusted(false);
+
+    // 9. Unset event’s initialized flag.
+    event.set_initialized(false);
+
+    // 10. Return event.
+    // SAFETY: The event is live.
+    Ok(unsafe { wrapped_cpp_object(cx, event.as_ptr()) }.expect("the event is not null"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createrange

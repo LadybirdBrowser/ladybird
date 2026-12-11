@@ -53,8 +53,6 @@ public:
     void webkit_get_user_media(MediaCapture::MediaStreamConstraints const&, GC::Ref<WebIDL::CallbackType> success_callback, GC::Ref<WebIDL::CallbackType> error_callback);
     GC::Ptr<MediaCapture::MediaDevices> media_devices_if_created() const { return m_media_devices; }
 
-    static WebIDL::Long max_touch_points();
-
     virtual ~Navigator() override;
 
 protected:

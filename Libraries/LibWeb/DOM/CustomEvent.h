@@ -33,6 +33,4 @@ GC::Ref<Event> create_custom_event(HighResolutionTime::DOMHighResTimeStamp time_
     return create_custom_event(time_stamp, type, detail_settings_object, T::s_interface_name, detail);
 }
 
-GC::Ref<Event> create_custom_event(HighResolutionTime::DOMHighResTimeStamp);
-
 }

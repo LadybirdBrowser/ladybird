@@ -936,9 +936,7 @@ fn initialize_keyboard_event_from_platform_event(
 }
 
 /// Makes the RustUIEvent a KeyboardEvent whose members have their initial values, for createEvent().
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event(event: &LentCppCell<cpp_class::Event>) {
-    let vm = event.vm();
+pub(crate) fn initialize_keyboard_event_for_create_event(vm: &Vm, event: CppEvent) {
     let init = KeyboardEventInit {
         parent: plain_event_modifier_init(false, false, false),
         key: Utf16String::from_utf8(""),
@@ -949,7 +947,7 @@ pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event(event: &LentCpp
         char_code: 0,
         key_code: 0,
     };
-    KeyboardEvent::create(vm, CppEvent::from_lent(event), init, Utf16FlyString::from_utf8(""));
+    KeyboardEvent::create(vm, event, init, Utf16FlyString::from_utf8(""));
 }
 
 /// The keyCode of the KeyboardEvent.

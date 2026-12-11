@@ -354,9 +354,13 @@ pub(crate) fn geolocation(this: &CppInterface, _: &BrandedCallContext<'_>) -> We
 
 /// https://w3c.github.io/pointerevents/#dom-navigator-maxtouchpoints
 pub(crate) fn max_touch_points(_: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    Ok(maximum_touch_points())
+}
+
+/// The maximum number of simultaneous touch contacts that the device supports.
+pub(crate) fn maximum_touch_points() -> i32 {
     // FIXME: Implement this for touch-capable devices.
-    // NB: Navigator::max_touch_points() answers the same for LibWeb's C++ code.
-    Ok(0)
+    0
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation

@@ -49,9 +49,6 @@ public:
 // A touch event from the platform, which bubbles and is composed, with the modifier keys of UIEvents::KeyModifier.
 GC::Ref<DOM::Event> create_touch_event(Utf16FlyString const& type, bool cancelable, GC::Ptr<HTML::WindowProxy>, unsigned modifiers, ReadonlySpan<GC::Ref<Touch>> touches, ReadonlySpan<GC::Ref<Touch>> target_touches, ReadonlySpan<GC::Ref<Touch>> changed_touches, HighResolutionTime::DOMHighResTimeStamp);
 
-// A TouchEvent with no type and no touches, for createEvent().
-GC::Ref<DOM::Event> create_touch_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp);
-
 // Retargets the touch lists of the event, if it is a touch event, to its touch target list.
 void retarget_touch_lists(DOM::Event&);
 

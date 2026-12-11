@@ -154,9 +154,7 @@ pub(crate) fn create_trusted_custom_event(
 }
 
 /// The Event of a new CustomEvent whose type is the empty string, for createEvent().
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_custom_event_create_for_create_event(time_stamp: f64) -> *mut c_void {
-    let vm = Vm::of_this_thread();
+pub(crate) fn create_custom_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
     let event_init = CustomEventInit {
         parent: EventInit {
             bubbles: false,

@@ -92,7 +92,6 @@ void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 bool web_dom_document_create_element(RustFFI::HookException*, Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result);
 bool web_dom_document_import_node(RustFFI::HookException*, Document*, Node*, bool self_only, HTML::CustomElementRegistry* registry, Node** result);
-bool web_dom_document_create_event(RustFFI::HookException*, Document*, FlatPtr interface, Event** result);
 bool web_dom_document_open(RustFFI::HookException*, Document*);
 bool web_dom_document_open_window(RustFFI::HookException*, Document*, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result);
 bool web_dom_document_close(RustFFI::HookException*, Document*);
@@ -250,16 +249,6 @@ bool web_dom_document_import_node(RustFFI::HookException* exception, Document* d
     if (!completed_normally(*exception, imported_node))
         return false;
     *result = imported_node.release_value().ptr();
-    return true;
-}
-
-bool web_dom_document_create_event(RustFFI::HookException* exception, Document* document, FlatPtr interface, Event** result)
-{
-    *result = nullptr;
-    auto event = document->create_event(Utf16FlyString { Utf16String::from_raw(interface) });
-    if (!completed_normally(*exception, event))
-        return false;
-    *result = event.release_value().ptr();
     return true;
 }
 

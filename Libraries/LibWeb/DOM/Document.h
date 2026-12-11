@@ -741,7 +741,6 @@ public:
     GC::Ref<Comment> create_comment(Utf16String data);
     WebIDL::ExceptionOr<GC::Ref<ProcessingInstruction>> create_processing_instruction(Utf16FlyString const& target, Utf16String data);
 
-    WebIDL::ExceptionOr<GC::Ref<Event>> create_event(Utf16FlyString const& interface);
     GC::Ref<Range> create_range();
 
     void set_pending_parsing_blocking_script(HTML::HTMLOrSVGScriptElement*);

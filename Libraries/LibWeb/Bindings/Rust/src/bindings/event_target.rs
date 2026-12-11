@@ -26,6 +26,7 @@ use crate::bindings::conversions::{CppInterface, window_proxy_cell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_from_abi, cell_into_abi};
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event_handlers::{event_handler_idl_attribute_value, other_world_of_running_script};
 
@@ -123,6 +124,21 @@ pub(crate) fn current_high_resolution_time(realm: Gc<Realm>) -> f64 {
     // SAFETY: The realm and its global object are live.
     unsafe {
         web_high_resolution_time_current_high_resolution_time(relevant_settings_object(realm.global_object()).as_ptr())
+    }
+}
+
+/// The current high resolution time of the relevant global object of the node document of `node`, which is the time
+/// stamp of an event that the user agent creates for it. https://w3c.github.io/hr-time/#dfn-current-high-resolution-time
+///
+/// # Safety
+///
+/// `node` must be a live node.
+pub(crate) unsafe fn current_high_resolution_time_of_node_document(node: *mut c_void) -> f64 {
+    // SAFETY: The caller guarantees the node is live, and LibWeb returns a live settings object.
+    unsafe {
+        web_high_resolution_time_current_high_resolution_time(web_bindings_relevant_settings_object_of_node_document(
+            node,
+        ))
     }
 }
 
@@ -588,6 +604,12 @@ impl CppEvent {
     pub(crate) fn set_is_trusted(&self, is_trusted: bool) {
         // SAFETY: The event is live, and the bindings run on the main thread.
         unsafe { dom_bindings::set_event_state(self.event_cell(), EventState::IsTrusted(is_trusted)) };
+    }
+
+    /// https://dom.spec.whatwg.org/#initialized-flag
+    pub(crate) fn set_initialized(&self, initialized: bool) {
+        // SAFETY: The event is live, and the bindings run on the main thread.
+        unsafe { dom_bindings::set_event_state(self.event_cell(), EventState::Initialized(initialized)) };
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-type

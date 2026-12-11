@@ -455,6 +455,11 @@ impl EventCore {
     }
 
     #[inline(always)]
+    pub(super) fn set_initialized(&self, initialized: bool) {
+        self.initialized.set(initialized);
+    }
+
+    #[inline(always)]
     pub(super) fn dispatch(&self) -> bool {
         self.dispatch.get()
     }

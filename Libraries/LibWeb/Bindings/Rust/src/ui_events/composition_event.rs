@@ -115,6 +115,11 @@ impl CompositionEvent {
     }
 }
 
+/// Makes the RustUIEvent a CompositionEvent whose data is the empty string, for createEvent().
+pub(crate) fn initialize_composition_event_for_create_event(vm: &Vm, event: CppEvent) {
+    CompositionEvent::create(vm, event, Utf16String::default());
+}
+
 /// Makes the RustUIEvent a CompositionEvent with the data.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_composition_event(

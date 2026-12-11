@@ -16,7 +16,6 @@ namespace Web::HTML {
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
 DOM::Event* web_rust_html_create_message_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, FlatPtr type, FlatPtr data, MessagePort* const* ports, size_t count, MessagePort* source, URL::FFI::FfiOrigin const* origin);
-DOM::Event* web_rust_html_create_message_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp time_stamp);
 }
 
 GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& type, MessageEventInit const& event_init, Optional<URL::Origin> const& origin)
@@ -37,11 +36,6 @@ GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp
         event = create(&ffi_origin);
     });
     return *event;
-}
-
-GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return *web_rust_html_create_message_event_for_create_event(time_stamp);
 }
 
 }

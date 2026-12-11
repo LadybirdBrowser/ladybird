@@ -512,6 +512,11 @@ impl MouseEvent {
     }
 }
 
+/// Makes the RustUIEvent a MouseEvent whose members have their initial values, for createEvent().
+pub(crate) fn initialize_mouse_event_for_create_event(vm: &Vm, event: CppEvent) {
+    MouseEvent::create(vm, event, MouseEventData::default());
+}
+
 /// Makes the RustUIEvent a MouseEvent with the state.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_mouse_event(

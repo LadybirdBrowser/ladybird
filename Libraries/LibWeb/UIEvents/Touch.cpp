@@ -67,13 +67,6 @@ GC::Ref<DOM::Event> create_touch_event(Utf16FlyString const& type, bool cancelab
     return event;
 }
 
-GC::Ref<DOM::Event> create_touch_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    auto event = Bindings::RustUIEvent::create(Utf16FlyString {}, {}, time_stamp);
-    web_ui_events_initialize_touch_event(event.ptr(), {}, {}, {}, {});
-    return event;
-}
-
 void retarget_touch_lists(DOM::Event& event)
 {
     if (auto* owner = event.rust_event_owner(Bindings::InterfaceName::TouchEvent))
