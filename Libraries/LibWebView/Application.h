@@ -592,7 +592,7 @@ private:
     void schedule_permission_expiry();
 
     void initialize_page_options();
-    void initialize_extensions();
+    void initialize_extensions(ProfileOwnership);
     void did_load_extension(NonnullRefPtr<Extension> const&);
 
     void update_ui_process_loader_config();

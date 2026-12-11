@@ -60,6 +60,13 @@ enum class InstalledExtensionChange : u8 {
     Done,
 };
 
+// Whether a browser owns its profile, as the one browser of the profile that runs with a UI does, rather than running
+// next to that one, as a headless browser may.
+enum class ProfileOwnership : u8 {
+    Owner,
+    NotOwner,
+};
+
 // The WebExtensions that the browser has loaded. The Hub is the authority on them: which extensions there are, what
 // their files are, and what each may do.
 class WEBVIEW_API ExtensionRegistry {
@@ -86,8 +93,9 @@ public:
 
     // The extensions that the user installed from files. See installed.rs.
     Vector<String> take_installed_warnings();
-    // Deletes the installed extensions that the user removed, and gives the IDs of those that load at the start.
-    Vector<String> prepare_installed_for_start(Vector<String>& warnings);
+    // Gives the IDs of the installed extensions that load at the start. The browser that owns the profile first deletes
+    // those that the user removed, and the packages of installs that were never answered.
+    Vector<String> prepare_installed_for_start(ProfileOwnership, Vector<String>& warnings);
     ErrorOr<NonnullRefPtr<Extension>, String> load_installed(StringView id);
     // Copies the package at the path into the profile and checks it, for the user to accept or decline.
     ErrorOr<ExtensionInstallPrompt, String> begin_install(StringView path);
