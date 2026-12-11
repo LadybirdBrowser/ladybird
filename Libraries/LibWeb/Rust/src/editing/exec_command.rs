@@ -11,9 +11,10 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
+use crate::dom::dispatch;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
-use crate::dom::hooks::{self, CommandInputEvent};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
@@ -849,19 +850,29 @@ fn run_command(
         let data = (units_equal_ascii(input_type.as_units(), "insertText")
             || units_equal_ascii(input_type.as_units(), "insertCompositionText"))
         .then_some(value);
-        input_event = Some(CommandInputEvent { input_type, data });
+        input_event = Some((input_type, data));
     }
 
     // AD-HOC: Scroll the cursor into view after executing a command.
-    // NB: One hook queues the tasks of the user edit, fires the input event, and then scrolls. Replacing the data of a node with
-    //     the same data keeps the offsets of the selection while the input event fires, as only the event can do so.
+    // NB: The tasks of the user edit are queued before the input event fires, and the scroll comes after it. Replacing
+    //     the data of a node with the same data keeps the offsets of the selection while the input event fires, as
+    //     only the event can do so.
     let core = document.document_core();
     let preserves_selection_offsets =
         input_event.is_some() && core.flags() & DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT == 0;
     if preserves_selection_offsets {
         core.add_flags(DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT);
     }
-    hooks::finish_editing_command(main_thread, document, affected_editing_host, tasks, input_event);
+    match (input_event, affected_editing_host) {
+        (Some((input_type, data)), Some(editing_host)) => {
+            hooks::queue_user_edit_tasks(main_thread, document, tasks);
+            // NB: The input event is a trusted event named "input" that bubbles, using InputEvent, whose isComposing
+            //     attribute says whether an input method is composing in the document.
+            dispatch::fire_input_event(main_thread, editing_host, input_type.raw_identity(), data);
+            hooks::finish_editing_command(main_thread, document, 0);
+        }
+        _ => hooks::finish_editing_command(main_thread, document, tasks),
+    }
     if preserves_selection_offsets {
         document
             .document_core()

@@ -585,14 +585,10 @@ pub struct EditingHooks {
     pub text_control_will_fire_user_edit_input_event: unsafe extern "C" fn(control: RawNodeRef, data_changed: bool),
     /// See [`text_control_did_fire_user_edit_input_event`].
     pub text_control_did_fire_user_edit_input_event: unsafe extern "C" fn(control: RawNodeRef),
+    /// See [`queue_user_edit_tasks`].
+    pub queue_user_edit_tasks: unsafe extern "C" fn(document: RawNodeRef, tasks: u8),
     /// See [`finish_editing_command`].
-    pub finish_editing_command: unsafe extern "C" fn(
-        document: RawNodeRef,
-        editing_host: RawNullableNodeRef,
-        tasks: u8,
-        input_type: usize,
-        data: usize,
-    ),
+    pub finish_editing_command: unsafe extern "C" fn(document: RawNodeRef, tasks: u8),
     /// See [`request_spell_check`].
     pub request_spell_check: unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize),
     /// See [`is_accepted_spelling_word`].
@@ -5203,39 +5199,24 @@ pub(crate) fn text_control_did_fire_user_edit_input_event(main_thread: &mut Main
     unsafe { (hooks(main_thread).editing.text_control_did_fire_user_edit_input_event)(control) }
 }
 
-/// The input event that [`finish_editing_command`] fires: its inputType attribute, and its data attribute, if not null.
-pub(crate) struct CommandInputEvent<'a> {
-    pub input_type: &'a ak::Utf16FlyString,
-    pub data: Option<&'a ak::Utf16String>,
+/// Queues the global tasks `tasks` (see EDITING_TASK_*) that the spellchecker and the writing suggestions of
+/// `document` want for the user's edit.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn queue_user_edit_tasks(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.queue_user_edit_tasks)(document, tasks) }
 }
 
-/// Finishes an editing command that ran in `document`: Queues the global tasks `tasks` (see EDITING_TASK_*) that the
-/// spellchecker and the writing suggestions of the document want for the user's edit, fires `input_event`, if any, at
-/// `editing_host`, and then scrolls the focus of the selection of `document` into view.
+/// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_user_edit_tasks`]
+/// does, and then scrolls the focus of the selection of `document` into view.
 ///
-/// The input event is a trusted event named "input" that bubbles, using InputEvent, whose isComposing attribute says
-/// whether an input method is composing in the document. It fires while replacing the data of a node in the document
-/// with the same data keeps the offsets of its selection.
-///
-/// Runs script where it fires the input event.
+/// Runs no script.
 #[inline]
-pub(crate) fn finish_editing_command(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    editing_host: Option<NodeRef>,
-    tasks: u8,
-    input_event: Option<CommandInputEvent<'_>>,
-) {
-    let (input_type, data) = input_event.map_or((0, 0), |event| {
-        (
-            event.input_type.raw_identity(),
-            event.data.map_or(0, ak::Utf16String::raw_identity),
-        )
-    });
-    // SAFETY: The callback is called on the main thread with live nodes, and reads the strings during the call.
-    unsafe {
-        (hooks(main_thread).editing.finish_editing_command)(document, editing_host.into(), tasks, input_type, data);
-    }
+pub(crate) fn finish_editing_command(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).editing.finish_editing_command)(document, tasks) }
 }
 
 /// Asks the user interface of the page of `document` to check the spelling of `text`, and to hand the misspellings it
