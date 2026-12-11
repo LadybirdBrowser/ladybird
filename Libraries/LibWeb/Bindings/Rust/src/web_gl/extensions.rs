@@ -5,13 +5,13 @@
  */
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcWeak, Object, Trace, Vm};
+use libjs_rust::api::{Gc, Object, Trace, Vm};
 
 use super::canvas::expose_experimental_interfaces;
 use super::gl_string::ascii_bytes;
 use super::state::{ContextState, WebGLVersion};
 use crate::bindings::interface::{Ref, create_dictionary_object, wrap};
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
 
 macro_rules! enums_of_extension_interfaces {
@@ -153,7 +153,7 @@ pub(crate) struct EnabledExtension {
 
 pub(crate) struct EnabledEmptyExtension {
     name: &'static str,
-    objects: Vec<(WrapperWorld, GcWeak<Object>)>,
+    objects: WorldEntries<Object>,
 }
 
 fn is_supported(context: &ContextState, extension: &Extension) -> bool {
@@ -206,14 +206,12 @@ impl ContextState {
         if let Some(object) = enabled_object {
             return Some(object.wrap(cx));
         }
-        let wrapper_world = wrapper_world_of(cx.vm(), cx.realm());
         let enabled_empty_object = self
             .enabled_empty_extensions
             .borrow()
             .iter()
             .find(|enabled| enabled.name == extension.name)
-            .and_then(|enabled| enabled.objects.iter().find(|(world, _)| *world == wrapper_world))
-            .and_then(|(_, object)| object.get());
+            .and_then(|enabled| enabled.objects.get(cx));
         if let Some(object) = enabled_empty_object {
             return Some(object);
         }
@@ -247,8 +245,6 @@ impl ContextState {
                 Some(object.wrap(cx))
             }
             Kind::EmptyObject => {
-                let object = create_dictionary_object(cx);
-                let weak_object = GcWeak::new(cx.vm().heap(), object);
                 let mut enabled_empty_extensions = self.enabled_empty_extensions.borrow_mut();
                 let index = match enabled_empty_extensions
                     .iter()
@@ -258,15 +254,16 @@ impl ContextState {
                     None => {
                         enabled_empty_extensions.push(EnabledEmptyExtension {
                             name: extension.name,
-                            objects: Vec::new(),
+                            objects: WorldEntries::default(),
                         });
                         enabled_empty_extensions.len() - 1
                     }
                 };
-                let objects = &mut enabled_empty_extensions[index].objects;
-                objects.retain(|(world, _)| *world != wrapper_world);
-                objects.push((wrapper_world, weak_object));
-                Some(object)
+                Some(
+                    enabled_empty_extensions[index]
+                        .objects
+                        .get_or_create(cx, || create_dictionary_object(cx)),
+                )
             }
             Kind::NotImplemented => unreachable!("returned above"),
         }
