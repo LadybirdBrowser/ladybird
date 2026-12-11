@@ -47,6 +47,23 @@ fn rect_in_surface_of_tile(part_of_cell: IntRect, rect_in_layer_space: IntRect) 
     rect_in_layer_space.translated(-rect_surface_holds.x, -rect_surface_holds.y)
 }
 
+fn size_of_own_surface_holding(rect: IntRect) -> IntSize {
+    if rect.is_empty() {
+        return size_of(rect);
+    }
+    let next_power_of_two = |length: i32| {
+        u32::try_from(length)
+            .ok()
+            .and_then(u32::checked_next_power_of_two)
+            .and_then(|power_of_two| i32::try_from(power_of_two).ok())
+            .unwrap_or(length)
+    };
+    IntSize {
+        width: next_power_of_two(rect.width),
+        height: next_power_of_two(rect.height),
+    }
+}
+
 pub(super) struct TileShownInFrame {
     pub(super) coord: TileCoord,
     pub(super) content_hash: ContentHash,
@@ -511,8 +528,9 @@ impl LayerTiles {
     /// Keeps the surface that the window server shows the caret or scroll bar of the layer of `identity` from, and
     /// paints `painting` into it with `paint` where it holds something else, or is on another backend than `like`, as
     /// each time a caret blinks or a thumb moves. Nothing is painted into a surface the window server shows or still
-    /// reads, so the layer takes a spare surface and spares the one it held. Answers whether it painted. Where no
-    /// surface can be had, the window server shows nothing of the layer.
+    /// reads, so the layer takes a spare surface and spares the one it held. The sides of a surface are powers of two,
+    /// so that a scroll bar that grows or shrinks with the viewport mostly takes a spare one. Answers whether it
+    /// painted. Where no surface can be had, the window server shows nothing of the layer.
     pub(super) fn paint_own_surface(
         &mut self,
         env: &PresentingEnvironment<'_>,
@@ -535,7 +553,7 @@ impl LayerTiles {
             self.spare_surfaces.keep(left.surface, env.now);
             self.changed_since_eviction = true;
         }
-        let size = size_of(painting.rect);
+        let size = size_of_own_surface_holding(painting.rect);
         let surfaces_made = &mut self.surfaces_made;
         let Some(surface) = self.spare_surfaces.take(size, usable).or_else(|| {
             let surface = create_tile_surface_on_backend_of(env.raster, size, like, true, PixelRange::Standard);
@@ -546,9 +564,9 @@ impl LayerTiles {
         };
         let (raster, target) = (env.raster, surface.painting_surface());
         let save_count = raster.save(target);
+        raster.clear(target, Color::TRANSPARENT);
         raster.translate(target, -painting.rect.x as f32, -painting.rect.y as f32);
         raster.clip_rect(target, painting.rect);
-        raster.clear(target, Color::TRANSPARENT);
         paint(target);
         raster.restore_to_count(target, save_count);
         self.own_surface_by_layer
@@ -1419,6 +1437,18 @@ mod tests {
                 200
             )
         );
+    }
+
+    #[test]
+    fn the_surface_of_a_scroll_bar_has_sides_of_the_next_powers_of_two() {
+        let size_holding = |width, height| size_of_own_surface_holding(IntRect::new(7, 9, width, height));
+        let size = |width, height| IntSize { width, height };
+        assert_eq!(size_holding(40, 2310), size(64, 4096));
+        assert_eq!(size_holding(40, 2048), size(64, 2048));
+        assert_eq!(size_holding(3500, 43), size(4096, 64));
+        assert_eq!(size_holding(2, 38), size(2, 64));
+        assert_eq!(size_holding(0, 38), size(0, 38));
+        assert_eq!(size_holding(i32::MAX, 1), size(i32::MAX, 1));
     }
 
     #[test]
