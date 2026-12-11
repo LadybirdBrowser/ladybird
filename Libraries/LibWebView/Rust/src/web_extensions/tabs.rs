@@ -1,0 +1,620 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The Hub's side of the tabs API: what an extension sees of the browser's tabs, and what it asks the Hub to do with
+//! them. The Hub describes its tabs to each request, and does what the request asks for itself.
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
+//!
+//! An extension sees the URL, the title and the favicon of a tab only if it has the tabs permission or the host
+//! permission for the tab's URL.
+
+use liburl_rust::url::ExtensionFlavor;
+use liburl_rust::{BasicParseOptions, Url, basic_parse};
+use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
+use serde_json::{Map, Value, json};
+
+use super::api::MAX_ARGUMENTS_LENGTH;
+use super::manifest::Manifest;
+
+/// The ID of the window that a tab is in, as extensions name it with windowId.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/WINDOW_ID_CURRENT
+const WINDOW_ID_CURRENT: i64 = -2;
+
+/// The longest URL that an extension may open in a tab.
+const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
+
+/// The most tabs that one call may remove, and the most URL patterns of a query.
+const MAX_TAB_IDS: usize = 1024;
+const MAX_QUERY_URL_PATTERNS: usize = 1024;
+
+/// A tab, as the Hub describes it.
+#[derive(Clone, Debug, Default)]
+pub struct Tab<'a> {
+    pub id: u64,
+    /// The position of the tab in its window.
+    pub index: u32,
+    pub window_id: u64,
+    /// Whether the tab is the one that its window shows.
+    pub active: bool,
+    /// Whether the tab is the one that the user works in, which is the active tab of the window that has the focus.
+    pub focused: bool,
+    pub pinned: bool,
+    pub audible: bool,
+    pub loading: bool,
+    pub url: &'a str,
+    pub title: &'a str,
+    pub fav_icon_url: Option<&'a str>,
+}
+
+/// What a request asks the Hub to do.
+#[derive(Debug, PartialEq)]
+pub enum Action {
+    /// The call resolves with the JSON.
+    Result(String),
+    /// tabs.create(): opens a tab with the URL, or a blank one, and resolves with it.
+    Create { url: Option<String>, active: bool },
+    /// tabs.update(): loads the URL in the tab, or makes it active, and resolves with it.
+    Update {
+        tab_id: u64,
+        url: Option<String>,
+        active: Option<bool>,
+    },
+    /// tabs.remove(): closes the tabs.
+    Remove(Vec<u64>),
+    /// tabs.reload()
+    Reload { tab_id: u64, bypass_cache: bool },
+}
+
+/// What an extension may see of tabs and open in them.
+#[derive(Debug)]
+pub struct TabAccess {
+    has_tabs_permission: bool,
+    host_permissions: MatchPatternSet,
+    uuid: String,
+    flavor: ExtensionFlavor,
+    own_base_url: String,
+}
+
+fn parse_url(text: &str) -> Option<Url> {
+    basic_parse(text, BasicParseOptions::new())
+}
+
+fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(format!("{key} is not a boolean")),
+    }
+}
+
+fn optional_string<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, String> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value)),
+        Some(_) => Err(format!("{key} is not a string")),
+    }
+}
+
+/// The object of properties that a function takes, which may be left out.
+fn properties<'a>(value: &'a Value, name: &str) -> Result<Option<&'a Map<String, Value>>, String> {
+    match value {
+        Value::Null => Ok(None),
+        Value::Object(object) => Ok(Some(object)),
+        _ => Err(format!("The {name} are not an object")),
+    }
+}
+
+fn tab_id_of(value: &Value) -> Result<u64, String> {
+    value
+        .as_u64()
+        .filter(|id| *id <= (1 << 53))
+        .ok_or_else(|| format!("{value} is not a tab ID"))
+}
+
+/// Whether the title matches the pattern, in which `*` stands for any text and `?` for any character.
+fn title_matches(pattern: &str, title: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let title: Vec<char> = title.chars().collect();
+    let (mut p, mut t) = (0, 0);
+    // Where the last `*` was, and the position in the title that it matched up to.
+    let mut backtrack: Option<(usize, usize)> = None;
+    while t < title.len() {
+        // NB: A `*` of the pattern is a wildcard even where the title has a `*`.
+        if p < pattern.len() && pattern[p] == '*' {
+            backtrack = Some((p, t));
+            p += 1;
+        } else if p < pattern.len() && (pattern[p] == '?' || pattern[p] == title[t]) {
+            p += 1;
+            t += 1;
+        } else if let Some((star, matched)) = backtrack {
+            p = star + 1;
+            t = matched + 1;
+            backtrack = Some((star, matched + 1));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
+}
+
+impl TabAccess {
+    /// What the extension with the manifest, the flavor and the UUID may do with tabs.
+    pub fn new(manifest: &Manifest, flavor: ExtensionFlavor, uuid: &str) -> Self {
+        // NB: The manifest parser left out each host permission that is not a valid match pattern.
+        let host_permissions =
+            MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
+        Self {
+            has_tabs_permission: manifest.permissions.api.iter().any(|name| name == "tabs"),
+            host_permissions,
+            uuid: uuid.to_owned(),
+            flavor,
+            own_base_url: format!("{}://{uuid}/", flavor.scheme()),
+        }
+    }
+
+    /// Whether the extension sees the URL, the title and the favicon of a tab with the URL: with the tabs permission,
+    /// with the host permission for the URL, or if the tab shows a page of the extension itself.
+    fn sees_details_of(&self, url: &str) -> bool {
+        self.has_tabs_permission
+            || url.starts_with(&self.own_base_url)
+            || parse_url(url).is_some_and(|url| self.host_permissions.matches(&url))
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/Tab
+    pub fn tab_json(&self, tab: &Tab) -> Value {
+        let mut object = Map::new();
+        object.insert("id".to_owned(), json!(tab.id));
+        object.insert("index".to_owned(), json!(tab.index));
+        object.insert("windowId".to_owned(), json!(tab.window_id));
+        object.insert("active".to_owned(), json!(tab.active));
+        object.insert("highlighted".to_owned(), json!(tab.active));
+        object.insert("pinned".to_owned(), json!(tab.pinned));
+        object.insert("audible".to_owned(), json!(tab.audible));
+        object.insert("discarded".to_owned(), json!(false));
+        object.insert("incognito".to_owned(), json!(false));
+        object.insert(
+            "status".to_owned(),
+            json!(if tab.loading { "loading" } else { "complete" }),
+        );
+        if self.sees_details_of(tab.url) {
+            object.insert("url".to_owned(), json!(tab.url));
+            object.insert("title".to_owned(), json!(tab.title));
+            if let Some(fav_icon_url) = tab.fav_icon_url {
+                object.insert("favIconUrl".to_owned(), json!(fav_icon_url));
+            }
+        }
+        Value::Object(object)
+    }
+
+    /// The URL that an extension asked to open, relative to the extension's root: an http or https URL, about:blank,
+    /// or a page of the extension itself.
+    fn resolve_url(&self, text: &str) -> Result<String, String> {
+        if text.len() > MAX_URL_LENGTH {
+            return Err("The URL is too long".to_owned());
+        }
+        let base = parse_url(&self.own_base_url).ok_or("The extension has no URL")?;
+        let url = basic_parse(text, BasicParseOptions::new().base_url(&base)).ok_or("The URL is not valid")?;
+        let is_allowed = match url.scheme() {
+            "http" | "https" => true,
+            "about" => url.as_str() == "about:blank",
+            scheme if scheme == self.flavor.scheme() => url.serialized_host() == Some(self.uuid.as_str()),
+            _ => false,
+        };
+        if !is_allowed {
+            return Err(format!("The extension may not open {}", url.as_str()));
+        }
+        Ok(url.as_str().to_owned())
+    }
+
+    /// Runs the function of the tabs API that a page of the extension called, with its arguments as a JSON array, given
+    /// the tabs and the tab of the page, if it is in one.
+    pub fn handle_request(
+        &self,
+        function: &str,
+        arguments_json: &str,
+        tabs: &[Tab],
+        sender_tab: Option<u64>,
+    ) -> Result<Action, String> {
+        if arguments_json.len() > MAX_ARGUMENTS_LENGTH {
+            return Err("The arguments are too long".to_owned());
+        }
+        let Ok(Value::Array(arguments)) = serde_json::from_str::<Value>(arguments_json) else {
+            return Err("The arguments are not a list".to_owned());
+        };
+        self.handle(function, &arguments, tabs, sender_tab)
+    }
+
+    /// Runs the function of the tabs API that a page of the extension called, with its arguments, given the tabs and
+    /// the tab of the page, if it is in one.
+    pub fn handle(
+        &self,
+        function: &str,
+        arguments: &[Value],
+        tabs: &[Tab],
+        sender_tab: Option<u64>,
+    ) -> Result<Action, String> {
+        let find = |id: u64| {
+            tabs.iter()
+                .find(|tab| tab.id == id)
+                .ok_or_else(|| format!("Invalid tab ID: {id}"))
+        };
+        // NB: A function that takes an optional tab ID acts on the tab that the user works in without one.
+        let tab_or_current = |id: &Value| -> Result<u64, String> {
+            if id.is_null() {
+                let current = tabs
+                    .iter()
+                    .find(|tab| tab.focused)
+                    .or_else(|| tabs.iter().find(|tab| tab.active));
+                return current
+                    .map(|tab| tab.id)
+                    .ok_or_else(|| "There is no current tab".to_owned());
+            }
+            Ok(find(tab_id_of(id)?)?.id)
+        };
+        match (function, arguments) {
+            ("query", [query_info]) => {
+                let query_info = properties(query_info, "query properties")?;
+                let empty = Map::new();
+                let matching = self.query(query_info.unwrap_or(&empty), tabs)?;
+                Ok(Action::Result(Value::Array(matching).to_string()))
+            }
+            ("get", [id]) => Ok(Action::Result(self.tab_json(find(tab_id_of(id)?)?).to_string())),
+            ("getCurrent", []) => {
+                let tab = sender_tab.and_then(|id| tabs.iter().find(|tab| tab.id == id));
+                Ok(Action::Result(
+                    tab.map_or(Value::Null, |tab| self.tab_json(tab)).to_string(),
+                ))
+            }
+            // FIXME: Open the tab at the index, pinned, in the window, or with the opener that the properties name.
+            ("create", [create_properties]) => {
+                let create_properties = properties(create_properties, "create properties")?;
+                let (url, active) = match create_properties {
+                    Some(object) => (optional_string(object, "url")?, optional_bool(object, "active")?),
+                    None => (None, None),
+                };
+                Ok(Action::Create {
+                    url: url.map(|url| self.resolve_url(url)).transpose()?,
+                    active: active.unwrap_or(true),
+                })
+            }
+            // FIXME: Pin, mute, or highlight the tab if the properties ask for it.
+            ("update", [id, update_properties]) => {
+                let tab_id = tab_or_current(id)?;
+                let update_properties = properties(update_properties, "update properties")?
+                    .ok_or("The update properties are not an object")?;
+                let url = optional_string(update_properties, "url")?
+                    .map(|url| self.resolve_url(url))
+                    .transpose()?;
+                Ok(Action::Update {
+                    tab_id,
+                    url,
+                    active: optional_bool(update_properties, "active")?,
+                })
+            }
+            ("remove", [ids]) => {
+                let ids = match ids {
+                    Value::Array(ids) if ids.len() <= MAX_TAB_IDS => {
+                        ids.iter().map(tab_id_of).collect::<Result<Vec<_>, _>>()?
+                    }
+                    Value::Array(_) => return Err("There are too many tab IDs".to_owned()),
+                    id => vec![tab_id_of(id)?],
+                };
+                let mut tab_ids = Vec::with_capacity(ids.len());
+                for id in ids {
+                    find(id)?;
+                    if !tab_ids.contains(&id) {
+                        tab_ids.push(id);
+                    }
+                }
+                Ok(Action::Remove(tab_ids))
+            }
+            ("reload", [id, reload_properties]) => {
+                let tab_id = tab_or_current(id)?;
+                let bypass_cache = match properties(reload_properties, "reload properties")? {
+                    Some(object) => optional_bool(object, "bypassCache")?.unwrap_or(false),
+                    None => false,
+                };
+                Ok(Action::Reload { tab_id, bypass_cache })
+            }
+            ("query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload", _) => {
+                Err("Wrong number of arguments".to_owned())
+            }
+            _ => Err(format!("tabs.{function}() is not supported")),
+        }
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/query
+    fn query(&self, query_info: &Map<String, Value>, tabs: &[Tab]) -> Result<Vec<Value>, String> {
+        let active = optional_bool(query_info, "active")?;
+        let highlighted = optional_bool(query_info, "highlighted")?;
+        let current_window = optional_bool(query_info, "currentWindow")?;
+        let last_focused_window = optional_bool(query_info, "lastFocusedWindow")?;
+        let pinned = optional_bool(query_info, "pinned")?;
+        let audible = optional_bool(query_info, "audible")?;
+        let discarded = optional_bool(query_info, "discarded")?;
+        let title = optional_string(query_info, "title")?;
+        let window_id = match query_info.get("windowId") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(value.as_i64().ok_or("windowId is not an integer")?),
+        };
+        let index = match query_info.get("index") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(value.as_u64().ok_or("index is not an integer")?),
+        };
+        let loading = match optional_string(query_info, "status")? {
+            None => None,
+            Some("loading") => Some(true),
+            Some("complete") => Some(false),
+            Some(status) => return Err(format!("{status} is not a status")),
+        };
+        let urls = match query_info.get("url") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(pattern)) => Some(vec![pattern.as_str()]),
+            Some(Value::Array(patterns)) if patterns.len() <= MAX_QUERY_URL_PATTERNS => Some(
+                patterns
+                    .iter()
+                    .map(|pattern| pattern.as_str().ok_or("A URL pattern is not a string"))
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            Some(_) => return Err("url is not a URL pattern or a list of them".to_owned()),
+        };
+        let urls = urls
+            .map(|urls| MatchPatternSet::parse(urls).map_err(|error| format!("A URL pattern is not valid: {error}")))
+            .transpose()?;
+
+        // FIXME: Know which window each tab is in. Until the Hub does, a tab is in the current window unless it is the
+        //        active tab of another window, which it is if it is active while another tab has the focus.
+        let some_tab_has_focus = tabs.iter().any(|tab| tab.focused);
+        let is_in_current_window = |tab: &Tab| !(some_tab_has_focus && tab.active && !tab.focused);
+        let is_in_window = |tab: &Tab, id: i64| {
+            if id == WINDOW_ID_CURRENT {
+                is_in_current_window(tab)
+            } else {
+                u64::try_from(id) == Ok(tab.window_id)
+            }
+        };
+
+        Ok(tabs
+            .iter()
+            .filter(|tab| active.is_none_or(|active| tab.active == active))
+            .filter(|tab| highlighted.is_none_or(|highlighted| tab.active == highlighted))
+            .filter(|tab| current_window.is_none_or(|current| is_in_current_window(tab) == current))
+            .filter(|tab| last_focused_window.is_none_or(|current| is_in_current_window(tab) == current))
+            .filter(|tab| window_id.is_none_or(|id| is_in_window(tab, id)))
+            .filter(|tab| pinned.is_none_or(|pinned| tab.pinned == pinned))
+            .filter(|tab| audible.is_none_or(|audible| tab.audible == audible))
+            // FIXME: Tell extensions which tabs are discarded.
+            .filter(|_| discarded.is_none_or(|discarded| !discarded))
+            .filter(|tab| index.is_none_or(|index| u64::from(tab.index) == index))
+            .filter(|tab| loading.is_none_or(|loading| tab.loading == loading))
+            // NB: A tab whose URL and title the extension does not see matches no query for them.
+            .filter(|tab| {
+                (urls.is_none() && title.is_none())
+                    || (self.sees_details_of(tab.url)
+                        && urls
+                            .as_ref()
+                            .is_none_or(|urls| parse_url(tab.url).is_some_and(|url| urls.matches(&url)))
+                        && title.is_none_or(|title| title_matches(title, tab.title)))
+            })
+            .map(|tab| self.tab_json(tab))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCHEME: &str = ExtensionFlavor::Firefox.scheme();
+    const UUID: &str = "0b0c3e4a-5f6d-4e7a-8b9c-0d1e2f3a4b5c";
+
+    fn access(permissions: &[&str]) -> TabAccess {
+        let mut manifest = Manifest::default();
+        for permission in permissions {
+            if permission.contains(':') || *permission == "<all_urls>" {
+                manifest.permissions.hosts.push((*permission).to_owned());
+            } else {
+                manifest.permissions.api.push((*permission).to_owned());
+            }
+        }
+        TabAccess::new(&manifest, ExtensionFlavor::Firefox, UUID)
+    }
+
+    fn tabs() -> Vec<Tab<'static>> {
+        vec![
+            Tab {
+                id: 1,
+                index: 0,
+                window_id: 1,
+                active: true,
+                focused: true,
+                url: "https://a.example/page",
+                title: "Page A",
+                fav_icon_url: Some("https://a.example/favicon.ico"),
+                ..Tab::default()
+            },
+            Tab {
+                id: 2,
+                index: 1,
+                window_id: 1,
+                loading: true,
+                url: "https://b.example/",
+                title: "Page B",
+                ..Tab::default()
+            },
+            Tab {
+                id: 3,
+                index: 0,
+                window_id: 1,
+                active: true,
+                url: "https://a.example/other",
+                title: "Other window",
+                ..Tab::default()
+            },
+        ]
+    }
+
+    fn query(access: &TabAccess, query_info: Value) -> Result<Vec<Value>, String> {
+        match access.handle("query", &[query_info], &tabs(), None)? {
+            Action::Result(json) => Ok(serde_json::from_str::<Vec<Value>>(&json).unwrap()),
+            action => panic!("query() asks for {action:?}"),
+        }
+    }
+
+    fn ids(tabs: &[Value]) -> Vec<u64> {
+        tabs.iter().map(|tab| tab["id"].as_u64().unwrap()).collect()
+    }
+
+    #[test]
+    fn details_need_the_tabs_permission_or_a_host_permission() {
+        let tab = &tabs()[0];
+        let without = access(&[]).tab_json(tab);
+        assert_eq!(without["id"], 1);
+        assert_eq!(without["status"], "complete");
+        assert!(without.get("url").is_none());
+        assert!(without.get("title").is_none());
+        assert!(without.get("favIconUrl").is_none());
+        for permissions in [&["tabs"][..], &["*://a.example/*"][..]] {
+            let with = access(permissions).tab_json(tab);
+            assert_eq!(with["url"], "https://a.example/page");
+            assert_eq!(with["title"], "Page A");
+            assert_eq!(with["favIconUrl"], "https://a.example/favicon.ico");
+        }
+        assert!(access(&["*://b.example/*"]).tab_json(tab).get("url").is_none());
+    }
+
+    #[test]
+    fn queries_match_what_the_extension_sees() {
+        let with_tabs = access(&["tabs"]);
+        assert_eq!(ids(&query(&with_tabs, Value::Null).unwrap()), [1, 2, 3]);
+        assert_eq!(
+            ids(&query(&with_tabs, json!({"active": true, "currentWindow": true})).unwrap()),
+            [1]
+        );
+        assert_eq!(ids(&query(&with_tabs, json!({"active": true})).unwrap()), [1, 3]);
+        assert_eq!(ids(&query(&with_tabs, json!({"status": "loading"})).unwrap()), [2]);
+        assert_eq!(
+            ids(&query(&with_tabs, json!({"url": "*://a.example/*"})).unwrap()),
+            [1, 3]
+        );
+        assert_eq!(
+            ids(&query(
+                &with_tabs,
+                json!({"url": ["*://b.example/*", "https://a.example/page"]})
+            )
+            .unwrap()),
+            [1, 2]
+        );
+        assert_eq!(ids(&query(&with_tabs, json!({"title": "Page ?"})).unwrap()), [1, 2]);
+        assert_eq!(ids(&query(&with_tabs, json!({"title": "*window"})).unwrap()), [3]);
+        assert_eq!(ids(&query(&with_tabs, json!({"index": 1})).unwrap()), [2]);
+        assert_eq!(
+            ids(&query(&with_tabs, json!({"windowId": -2, "active": true})).unwrap()),
+            [1]
+        );
+
+        // NB: Without the permission, no tab matches a query for its URL or its title.
+        let without = access(&[]);
+        assert_eq!(
+            ids(&query(&without, json!({"url": "<all_urls>"})).unwrap()),
+            Vec::<u64>::new()
+        );
+        assert_eq!(ids(&query(&without, json!({"title": "*"})).unwrap()), Vec::<u64>::new());
+        assert_eq!(ids(&query(&without, json!({"active": false})).unwrap()), [2]);
+
+        assert!(query(&with_tabs, json!({"url": "not a pattern"})).is_err());
+        assert!(query(&with_tabs, json!({"status": "done"})).is_err());
+        assert!(query(&with_tabs, json!({"active": 1})).is_err());
+        assert!(query(&with_tabs, json!([])).is_err());
+    }
+
+    #[test]
+    fn titles_match_patterns() {
+        assert!(title_matches("*", ""));
+        assert!(title_matches("a*c", "abbbc"));
+        assert!(title_matches("a*b*c", "a-b-b-c"));
+        assert!(title_matches("?b", "ab"));
+        assert!(!title_matches("a*c", "abcd"));
+        assert!(!title_matches("abc", "ab"));
+        assert!(title_matches("*a", "*ba"));
+    }
+
+    #[test]
+    fn functions_name_existing_tabs() {
+        let access = access(&["tabs"]);
+        let handle =
+            |function: &str, arguments: Value| access.handle(function, arguments.as_array().unwrap(), &tabs(), Some(2));
+        let Ok(Action::Result(tab)) = handle("get", json!([3])) else {
+            panic!("get() fails");
+        };
+        assert_eq!(serde_json::from_str::<Value>(&tab).unwrap()["id"], 3);
+        assert!(handle("get", json!([4])).is_err());
+        assert!(handle("get", json!(["1"])).is_err());
+        assert!(handle("get", json!([-1])).is_err());
+        let Ok(Action::Result(tab)) = handle("getCurrent", json!([])) else {
+            panic!("getCurrent() fails");
+        };
+        assert_eq!(serde_json::from_str::<Value>(&tab).unwrap()["id"], 2);
+        assert_eq!(
+            access.handle("getCurrent", &[], &tabs(), None),
+            Ok(Action::Result("null".to_owned()))
+        );
+        assert_eq!(handle("remove", json!([[3, 1, 3]])), Ok(Action::Remove(vec![3, 1])));
+        assert_eq!(handle("remove", json!([2])), Ok(Action::Remove(vec![2])));
+        assert!(handle("remove", json!([[1, 4]])).is_err());
+        assert_eq!(
+            handle("reload", json!([null, {"bypassCache": true}])),
+            Ok(Action::Reload {
+                tab_id: 1,
+                bypass_cache: true
+            })
+        );
+        assert_eq!(
+            handle("update", json!([2, {"active": true}])),
+            Ok(Action::Update {
+                tab_id: 2,
+                url: None,
+                active: Some(true)
+            })
+        );
+        assert!(handle("update", json!([2, null])).is_err());
+        assert!(handle("nothing", json!([])).is_err());
+        assert!(handle("get", json!([])).is_err());
+    }
+
+    #[test]
+    fn tabs_open_only_web_pages_and_the_extensions_own() {
+        let access = access(&[]);
+        let create = |url: &str| access.handle("create", &[json!({ "url": url })], &[], None);
+        assert_eq!(
+            create("https://example.org/"),
+            Ok(Action::Create {
+                url: Some("https://example.org/".to_owned()),
+                active: true
+            })
+        );
+        assert_eq!(
+            create("page.html"),
+            Ok(Action::Create {
+                url: Some(format!("{SCHEME}://{UUID}/page.html")),
+                active: true
+            })
+        );
+        assert!(create("about:blank").is_ok());
+        assert!(create("javascript:alert(1)").is_err());
+        assert!(create("file:///etc/passwd").is_err());
+        assert!(create("data:text/html,hi").is_err());
+        assert!(create(&format!("{SCHEME}://other/page.html")).is_err());
+        assert!(create(&format!("https://example.org/{}", "a".repeat(MAX_URL_LENGTH))).is_err());
+        assert_eq!(
+            access.handle("create", &[json!({ "active": false })], &[], None),
+            Ok(Action::Create {
+                url: None,
+                active: false
+            })
+        );
+    }
+}

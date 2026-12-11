@@ -93,6 +93,50 @@ struct ExtensionBlockingResponse {
     Optional<Vector<HTTP::Header>> headers;
 };
 
+// A tab, as the Hub describes it to the tabs API of extensions.
+struct ExtensionTab {
+    u64 id { 0 };
+    // The position of the tab in its window.
+    u32 index { 0 };
+    u64 window_id { 0 };
+    // Whether the tab is the one that its window shows.
+    bool active { false };
+    // Whether the tab is the one that the user works in.
+    bool focused { false };
+    bool pinned { false };
+    bool audible { false };
+    bool loading { false };
+    ByteString url;
+    ByteString title;
+    // Empty if the tab has no favicon.
+    ByteString favicon_url;
+};
+
+// What the Hub does for a request of the tabs API.
+struct ExtensionTabsAction {
+    enum class Kind : u8 {
+        // The call resolves with the JSON.
+        Result,
+        // The call rejects with the message.
+        Error,
+        // Opens a tab with the URL, or a blank one, and resolves with it.
+        Create,
+        // Loads the URL in the tab, or makes it active, and resolves with it.
+        Update,
+        // Closes the tabs.
+        Remove,
+        Reload,
+    };
+    Kind kind { Kind::Error };
+    // The JSON of a Result, or the message of an Error.
+    String string;
+    u64 tab_id { 0 };
+    Optional<URL::URL> url;
+    Optional<bool> active;
+    bool bypass_cache { false };
+    Vector<u64> tab_ids;
+};
+
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
 class WEBVIEW_API Extension final : public RefCounted<Extension> {
 public:
@@ -155,6 +199,11 @@ public:
     // What the JSON answer of a blocking webRequest listener of the extension to the event of the request with the URL
     // asks for.
     ExtensionBlockingResponse parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const;
+    // Runs the function of the tabs API that a document of the extension called, with its arguments as a JSON array,
+    // given the tabs and the tab of the document, if it is in one.
+    ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, Optional<u64> sender_tab_id) const;
+    // The JSON of the tab, as the extension sees it.
+    String tab_json(ExtensionTab const&) const;
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();
     // Why the text is not JSON that a page may answer a message with, if it is not.

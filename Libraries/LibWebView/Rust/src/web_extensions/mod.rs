@@ -19,6 +19,7 @@ pub mod profile_files;
 pub mod registry;
 pub mod resource_path;
 pub mod storage;
+pub mod tabs;
 pub mod ui_text;
 pub mod web_accessible_resources;
 pub mod web_request;

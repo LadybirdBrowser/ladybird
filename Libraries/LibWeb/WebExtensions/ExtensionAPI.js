@@ -442,6 +442,14 @@
         throw new TypeErrorConstructor("runtime.sendMessage() takes one to three arguments");
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/update
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload
+    // The arguments are ([tabId,] properties), where the tab is the current one without an ID.
+    function normalizeTabArguments(args) {
+        if (args.length >= 2 || typeof args[0] === "number") return [args[0] ?? null, args[1] ?? null];
+        return [null, args[0] ?? null];
+    }
+
     // The keys of storage.*.get() and storage.*.getBytesInUse(): a key, a list of keys, an object of keys with their
     // defaults, or nothing for every key.
     function normalizeStorageKeysArguments(args) {
@@ -572,7 +580,17 @@
                 return bootstrap.uiLanguage;
             },
         };
-        const api = { runtime, i18n };
+        const tabs = {
+            TAB_ID_NONE: -1,
+            query: asyncFunction("tabs", "query", takesCallbacks, args => [args[0] ?? null]),
+            get: asyncFunction("tabs", "get", takesCallbacks, args => [args[0] ?? null]),
+            getCurrent: asyncFunction("tabs", "getCurrent", takesCallbacks, () => []),
+            create: asyncFunction("tabs", "create", takesCallbacks, args => [args[0] ?? null]),
+            update: asyncFunction("tabs", "update", takesCallbacks, normalizeTabArguments),
+            remove: asyncFunction("tabs", "remove", takesCallbacks, args => [args[0] ?? null]),
+            reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
+        };
+        const api = { runtime, i18n, tabs };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
         // NB: Only an extension with the webRequest permission has the webRequest API.

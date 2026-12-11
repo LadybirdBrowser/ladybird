@@ -17,6 +17,7 @@ use super::extension_files::FileReader;
 use super::popup;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
 use super::storage::ExtensionStorage;
+use super::tabs::{self, TabAccess};
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
 use super::web_accessible_resources::Requester;
 use super::web_request::{self, DocumentKey, RequestInfo, WebRequestListeners};
@@ -32,6 +33,8 @@ pub struct FfiExtension {
     storage: Option<ExtensionStorage>,
     /// The webRequest listeners of the extension's pages, if it may use webRequest.
     web_requests: Option<WebRequestListeners>,
+    /// What the extension may see of tabs and open in them.
+    tabs: TabAccess,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -109,12 +112,14 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                     )
                 });
                 let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
+                let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
                 Box::into_raw(Box::new(FfiExtension {
                     extension,
                     base_url,
                     background_page_url_path,
                     storage,
                     web_requests,
+                    tabs,
                 }))
             }
             Err(error) => {
@@ -706,6 +711,189 @@ pub unsafe extern "C" fn web_extensions_message_response_error(json: FfiBytes, c
 fn report_bytes(ctx: *mut c_void, on_bytes: OnString, bytes: &[u8]) {
     // SAFETY: The caller of the function that reports passes a callback for `ctx`.
     unsafe { on_bytes(ctx, FfiBytes::from_slice(bytes)) };
+}
+
+/// A tab, as the Hub describes it to the tabs API, see tabs::Tab.
+#[repr(C)]
+pub struct FfiTab {
+    pub id: u64,
+    pub index: u32,
+    pub window_id: u64,
+    pub active: bool,
+    pub focused: bool,
+    pub pinned: bool,
+    pub audible: bool,
+    pub loading: bool,
+    pub url: FfiBytes,
+    pub title: FfiBytes,
+    /// Empty if the tab has no favicon.
+    pub fav_icon_url: FfiBytes,
+}
+
+/// The strings of a tab that the C++ side lends.
+struct TabStrings {
+    url: String,
+    title: String,
+    fav_icon_url: String,
+}
+
+impl FfiTab {
+    /// # Safety
+    /// The strings of the tab must lend their bytes for the call.
+    unsafe fn strings(&self) -> TabStrings {
+        // SAFETY: The caller lends the bytes.
+        unsafe {
+            TabStrings {
+                url: self.url.to_string_lossy(),
+                title: self.title.to_string_lossy(),
+                fav_icon_url: self.fav_icon_url.to_string_lossy(),
+            }
+        }
+    }
+
+    fn tab<'a>(&self, strings: &'a TabStrings) -> tabs::Tab<'a> {
+        tabs::Tab {
+            id: self.id,
+            index: self.index,
+            window_id: self.window_id,
+            active: self.active,
+            focused: self.focused,
+            pinned: self.pinned,
+            audible: self.audible,
+            loading: self.loading,
+            url: &strings.url,
+            title: &strings.title,
+            fav_icon_url: (!strings.fav_icon_url.is_empty()).then_some(strings.fav_icon_url.as_str()),
+        }
+    }
+}
+
+/// What C++ does for a request of the tabs API, see tabs::Action.
+#[repr(u8)]
+pub enum FfiTabsActionKind {
+    Result,
+    Error,
+    Create,
+    Update,
+    Remove,
+    Reload,
+}
+
+/// A request of the tabs API, as C++ does it.
+#[repr(C)]
+pub struct FfiTabsAction {
+    pub kind: FfiTabsActionKind,
+    /// The tab that Update and Reload act on.
+    pub tab_id: u64,
+    /// The URL that Create and Update load, or empty.
+    pub url: FfiBytes,
+    /// Whether Create and Update make the tab active: 1 if so, 0 if not, and -1 if Update leaves it as it is.
+    pub active: i8,
+    pub bypass_cache: bool,
+    /// The tabs that Remove closes.
+    pub tab_ids: *const u64,
+    pub tab_id_count: usize,
+    /// The JSON of a Result, or the message of an Error.
+    pub string: FfiBytes,
+}
+
+/// Runs a request of the tabs API of a page of the extension, see tabs::TabAccess::handle(), given the tabs and the ID
+/// of the page's tab, or 0, and calls `on_action` with what to do.
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, `tabs` must point to `tab_count` tabs that
+/// lend their bytes for the call, and `on_action` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
+    extension: &FfiExtension,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    tabs: *const FfiTab,
+    tab_count: usize,
+    sender_tab_id: u64,
+    ctx: *mut c_void,
+    on_action: unsafe extern "C" fn(ctx: *mut c_void, action: &FfiTabsAction),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes and the tabs.
+        let (function, arguments_json, ffi_tabs) = unsafe {
+            (
+                function.to_string_lossy(),
+                arguments_json.to_string_lossy(),
+                ak::slice_from_raw_parts(tabs, tab_count),
+            )
+        };
+        // SAFETY: The caller lends the bytes of each tab.
+        let strings: Vec<TabStrings> = ffi_tabs.iter().map(|tab| unsafe { tab.strings() }).collect();
+        let tabs: Vec<tabs::Tab> = ffi_tabs
+            .iter()
+            .zip(&strings)
+            .map(|(tab, strings)| tab.tab(strings))
+            .collect();
+        let sender_tab = (sender_tab_id != 0).then_some(sender_tab_id);
+        let answer = extension
+            .tabs
+            .handle_request(&function, &arguments_json, &tabs, sender_tab);
+        let mut action = FfiTabsAction {
+            kind: FfiTabsActionKind::Result,
+            tab_id: 0,
+            url: FfiBytes::from_slice(&[]),
+            active: -1,
+            bypass_cache: false,
+            tab_ids: std::ptr::null(),
+            tab_id_count: 0,
+            string: FfiBytes::from_slice(&[]),
+        };
+        let active_of = |active: Option<bool>| active.map_or(-1, i8::from);
+        match &answer {
+            Ok(tabs::Action::Result(json)) => action.string = FfiBytes::from_slice(json.as_bytes()),
+            Err(message) => {
+                action.kind = FfiTabsActionKind::Error;
+                action.string = FfiBytes::from_slice(message.as_bytes());
+            }
+            Ok(tabs::Action::Create { url, active }) => {
+                action.kind = FfiTabsActionKind::Create;
+                action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
+                action.active = i8::from(*active);
+            }
+            Ok(tabs::Action::Update { tab_id, url, active }) => {
+                action.kind = FfiTabsActionKind::Update;
+                action.tab_id = *tab_id;
+                action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
+                action.active = active_of(*active);
+            }
+            Ok(tabs::Action::Remove(tab_ids)) => {
+                action.kind = FfiTabsActionKind::Remove;
+                action.tab_ids = tab_ids.as_ptr();
+                action.tab_id_count = tab_ids.len();
+            }
+            Ok(tabs::Action::Reload { tab_id, bypass_cache }) => {
+                action.kind = FfiTabsActionKind::Reload;
+                action.tab_id = *tab_id;
+                action.bypass_cache = *bypass_cache;
+            }
+        }
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_action(ctx, &action) };
+    });
+}
+
+/// Calls `on_json` with the tab as the extension sees it, see tabs::TabAccess::tab_json().
+///
+/// # Safety
+/// `extension` must be live, the tab must lend its bytes for the call, and `on_json` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_tab_json(
+    extension: &FfiExtension,
+    tab: &FfiTab,
+    ctx: *mut c_void,
+    on_json: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let strings = unsafe { tab.strings() };
+        report(ctx, on_json, &extension.tabs.tab_json(&tab.tab(&strings)).to_string());
+    });
 }
 
 #[cfg(test)]

@@ -39,6 +39,7 @@
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
@@ -1885,6 +1886,11 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     // NB: Extensions keep nothing from private sessions.
     if (client().is_private() == IsPrivate::Yes && namespace_name.starts_with_bytes("storage."sv)) {
         async_deliver_extension_api_response(document_id, request_id, "Storage is not available in private browsing"_string, {});
+        return;
+    }
+
+    if (namespace_name == "tabs"sv) {
+        ExtensionTabs::handle_request(*this, *extension, *sender, document_id, request_id, function_name, arguments_json);
         return;
     }
 

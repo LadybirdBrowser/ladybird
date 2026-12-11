@@ -22,6 +22,12 @@ pub const SMALL_ARGUMENTS_LENGTH: usize = 4 * 1024;
 /// The longest JSON of the arguments of webRequest.addListener().
 const MAX_WEB_REQUEST_FILTER_LENGTH: usize = 16 * 1024 * 1024;
 
+/// The longest JSON of the arguments of the functions of the tabs API that take URLs.
+const MAX_TABS_URL_ARGUMENTS_LENGTH: usize = 8 * 1024 * 1024;
+
+/// The longest JSON of the arguments of tabs.remove(), which takes many tab IDs.
+const MAX_TABS_REMOVE_ARGUMENTS_LENGTH: usize = 64 * 1024;
+
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
 
@@ -132,6 +138,10 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The filter of a listener may have many URL patterns.
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: The URLs of tabs, and the patterns of a query, may be long.
+        ("tabs", "query" | "create" | "update") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),
+        ("tabs", "remove") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
+        ("tabs", "get" | "getCurrent" | "reload") => Some(SMALL_ARGUMENTS_LENGTH),
         _ => None,
     }
 }
