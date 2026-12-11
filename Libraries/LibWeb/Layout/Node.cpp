@@ -552,28 +552,16 @@ void NodeWithStyle::did_update_style_record()
     document().forget_snapped_areas_of_scroll_container(*snap_container);
 }
 
-bool overflow_value_makes_box_a_scroll_container(CSS::Overflow overflow)
-{
-    switch (overflow) {
-    case CSS::Overflow::Clip:
-    case CSS::Overflow::Visible:
-        return false;
-    case CSS::Overflow::Auto:
-    case CSS::Overflow::Hidden:
-    case CSS::Overflow::Scroll:
-        return true;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 bool NodeWithStyle::is_scroll_container() const
 {
     // NOTE: This isn't in the spec, but we want the viewport to behave like a scroll container.
     if (is_viewport())
         return true;
 
-    return overflow_value_makes_box_a_scroll_container(overflow_x())
-        || overflow_value_makes_box_a_scroll_container(overflow_y());
+    auto makes_scroll_container = [](CSS::Overflow overflow) {
+        return (RustFFI::SCROLL_CONTAINER_OVERFLOW_KEYWORDS & (1u << to_underlying(overflow))) != 0;
+    };
+    return makes_scroll_container(overflow_x()) || makes_scroll_container(overflow_y());
 }
 
 DOM::Node const* Node::dom_node() const

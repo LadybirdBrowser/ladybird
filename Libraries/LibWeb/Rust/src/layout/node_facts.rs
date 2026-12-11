@@ -842,7 +842,7 @@ pub(crate) fn kind_and_style_make_scroll_container(kind: NodeKind, style: Option
 /// Whether the overflow values of `style` make a box other than the viewport a scroll container.
 pub(crate) fn style_makes_scroll_container(style: ComputedValuesView<'_>) -> bool {
     let overflow_value_makes_box_a_scroll_container =
-        |overflow_keyword: u8| matches!(overflow_keyword, overflow::AUTO | overflow::HIDDEN | overflow::SCROLL);
+        |overflow_keyword: u8| super::node_data::SCROLL_CONTAINER_OVERFLOW_KEYWORDS & (1 << overflow_keyword) != 0;
     overflow_value_makes_box_a_scroll_container(style.overflow_x())
         || overflow_value_makes_box_a_scroll_container(style.overflow_y())
 }
