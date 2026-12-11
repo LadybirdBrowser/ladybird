@@ -1955,40 +1955,47 @@ asm_handler_JumpIf:
     mov rax, rcx
     shr rax, 48
     cmp ax, 32761
-    jne .Lasm_JumpIf.ssa_block_7
+    jne .Lasm_JumpIf.ssa_block_6
     test ecx, 1
     jnz .Lasm_JumpIf.ssa_block_2
     jmp .Lasm_JumpIf.ssa_block_1
-.Lasm_JumpIf.ssa_block_7:
+.Lasm_JumpIf.ssa_block_6:
     cmp ax, 32762
-    je .Lasm_JumpIf.ssa_block_4
+    jne .Lasm_JumpIf.ssa_block_5
+    test ecx, ecx
+    jnz .Lasm_JumpIf.ssa_block_2
+    jmp .Lasm_JumpIf.ssa_block_1
+.Lasm_JumpIf.ssa_block_5:
     cmp ax, 65529
-    jne .Lasm_JumpIf.ssa_block_3
+    je .Lasm_JumpIf.ssa_block_11
+    mov rdx, rax
+    and dx, 65534
+    cmp dx, 32766
+    je .Lasm_JumpIf.ssa_block_1
+    cmp ax, 65530
+    jne .Lasm_JumpIf.ssa_block_10
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 12]
+    test eax, eax
+    jz .Lasm_JumpIf.ssa_block_1
+    jmp .Lasm_JumpIf.ssa_block_2
+.Lasm_JumpIf.ssa_block_11:
     movabs r11, 34359738367
     and rcx, r11
     add rcx, r15
     movzx eax, WORD PTR [rcx + 12]
     test eax, 8192
-    jnz .Lasm_JumpIf.ssa_block_1
-.Lasm_JumpIf.ssa_block_2:
-    mov r13d, DWORD PTR [r14 + r13 + 2]
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpIf.ssa_block_3:
-    mov rdi, rcx
-    call CSYM(asm_helper_to_boolean)
-    cmp rax, 2
-    jae .Lasm_JumpIf.assert_predicate_failure_7
-    test rax, rax
-    jnz .Lasm_JumpIf.ssa_block_2
+    jz .Lasm_JumpIf.ssa_block_2
 .Lasm_JumpIf.ssa_block_1:
     mov r13d, DWORD PTR [r14 + r13 + 6]
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_JumpIf.ssa_block_4:
-    test ecx, ecx
-    jnz .Lasm_JumpIf.ssa_block_2
-    jmp .Lasm_JumpIf.ssa_block_1
+.Lasm_JumpIf.ssa_block_2:
+    mov r13d, DWORD PTR [r14 + r13 + 2]
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
 asm_handler_JumpIf_hot_end:
 
 .p2align 6
@@ -2006,31 +2013,36 @@ asm_handler_JumpTrue:
     jmp [r12 + rax * 8]
 .Lasm_JumpTrue.ssa_block_6:
     cmp ax, 32762
-    je .Lasm_JumpTrue.ssa_block_3
+    jne .Lasm_JumpTrue.ssa_block_5
+    test ecx, ecx
+    jnz .Lasm_JumpTrue.ssa_block_1
+    add r13d, 6
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_JumpTrue.ssa_block_5:
     cmp ax, 65529
-    jne .Lasm_JumpTrue.ssa_block_2
+    je .Lasm_JumpTrue.ssa_block_11
+    mov rdx, rax
+    and dx, 65534
+    cmp dx, 32766
+    je .Lasm_JumpTrue.ssa_block_2
+    cmp ax, 65530
+    jne .Lasm_JumpTrue.ssa_block_10
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 12]
+    test eax, eax
+    jz .Lasm_JumpTrue.ssa_block_2
+    jmp .Lasm_JumpTrue.ssa_block_1
+.Lasm_JumpTrue.ssa_block_11:
     movabs r11, 34359738367
     and rcx, r11
     add rcx, r15
     movzx eax, WORD PTR [rcx + 12]
     test eax, 8192
     jz .Lasm_JumpTrue.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
 .Lasm_JumpTrue.ssa_block_2:
-    mov rdi, rcx
-    call CSYM(asm_helper_to_boolean)
-    cmp rax, 2
-    jae .Lasm_JumpTrue.assert_predicate_failure_6
-    test rax, rax
-    jnz .Lasm_JumpTrue.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpTrue.ssa_block_3:
-    test ecx, ecx
-    jnz .Lasm_JumpTrue.ssa_block_1
     add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -2055,36 +2067,41 @@ asm_handler_JumpFalse:
     jmp [r12 + rax * 8]
 .Lasm_JumpFalse.ssa_block_6:
     cmp ax, 32762
-    je .Lasm_JumpFalse.ssa_block_3
-    cmp ax, 65529
-    jne .Lasm_JumpFalse.ssa_block_2
-    movabs r11, 34359738367
-    and rcx, r11
-    add rcx, r15
-    movzx eax, WORD PTR [rcx + 12]
-    test eax, 8192
-    jnz .Lasm_JumpFalse.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpFalse.ssa_block_2:
-    mov rdi, rcx
-    call CSYM(asm_helper_to_boolean)
-    cmp rax, 2
-    jae .Lasm_JumpFalse.assert_predicate_failure_6
-    test rax, rax
-    jz .Lasm_JumpFalse.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpFalse.ssa_block_3:
+    jne .Lasm_JumpFalse.ssa_block_5
     test ecx, ecx
     jz .Lasm_JumpFalse.ssa_block_1
     add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
+.Lasm_JumpFalse.ssa_block_5:
+    cmp ax, 65529
+    je .Lasm_JumpFalse.ssa_block_11
+    mov rdx, rax
+    and dx, 65534
+    cmp dx, 32766
+    je .Lasm_JumpFalse.ssa_block_1
+    cmp ax, 65530
+    jne .Lasm_JumpFalse.ssa_block_10
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 12]
+    test eax, eax
+    jz .Lasm_JumpFalse.ssa_block_1
+    jmp .Lasm_JumpFalse.ssa_block_2
+.Lasm_JumpFalse.ssa_block_11:
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    movzx eax, WORD PTR [rcx + 12]
+    test eax, 8192
+    jz .Lasm_JumpFalse.ssa_block_2
 .Lasm_JumpFalse.ssa_block_1:
     mov r13d, DWORD PTR [r14 + r13 + 2]
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_JumpFalse.ssa_block_2:
+    add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_JumpFalse_hot_end:
@@ -2600,40 +2617,47 @@ asm_handler_JumpIfLoop:
     mov rax, rcx
     shr rax, 48
     cmp ax, 32761
-    jne .Lasm_JumpIfLoop.ssa_block_7
+    jne .Lasm_JumpIfLoop.ssa_block_6
     test ecx, 1
     jnz .Lasm_JumpIfLoop.ssa_block_2
     jmp .Lasm_JumpIfLoop.ssa_block_1
-.Lasm_JumpIfLoop.ssa_block_7:
+.Lasm_JumpIfLoop.ssa_block_6:
     cmp ax, 32762
-    je .Lasm_JumpIfLoop.ssa_block_4
+    jne .Lasm_JumpIfLoop.ssa_block_5
+    test ecx, ecx
+    jnz .Lasm_JumpIfLoop.ssa_block_2
+    jmp .Lasm_JumpIfLoop.ssa_block_1
+.Lasm_JumpIfLoop.ssa_block_5:
     cmp ax, 65529
-    jne .Lasm_JumpIfLoop.ssa_block_3
+    je .Lasm_JumpIfLoop.ssa_block_11
+    mov rdx, rax
+    and dx, 65534
+    cmp dx, 32766
+    je .Lasm_JumpIfLoop.ssa_block_1
+    cmp ax, 65530
+    jne .Lasm_JumpIfLoop.ssa_block_10
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 12]
+    test eax, eax
+    jz .Lasm_JumpIfLoop.ssa_block_1
+    jmp .Lasm_JumpIfLoop.ssa_block_2
+.Lasm_JumpIfLoop.ssa_block_11:
     movabs r11, 34359738367
     and rcx, r11
     add rcx, r15
     movzx eax, WORD PTR [rcx + 12]
     test eax, 8192
-    jnz .Lasm_JumpIfLoop.ssa_block_1
-.Lasm_JumpIfLoop.ssa_block_2:
-    mov r13d, DWORD PTR [r14 + r13 + 2]
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpIfLoop.ssa_block_3:
-    mov rdi, rcx
-    call CSYM(asm_helper_to_boolean)
-    cmp rax, 2
-    jae .Lasm_JumpIfLoop.assert_predicate_failure_7
-    test rax, rax
-    jnz .Lasm_JumpIfLoop.ssa_block_2
+    jz .Lasm_JumpIfLoop.ssa_block_2
 .Lasm_JumpIfLoop.ssa_block_1:
     mov r13d, DWORD PTR [r14 + r13 + 6]
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_JumpIfLoop.ssa_block_4:
-    test ecx, ecx
-    jnz .Lasm_JumpIfLoop.ssa_block_2
-    jmp .Lasm_JumpIfLoop.ssa_block_1
+.Lasm_JumpIfLoop.ssa_block_2:
+    mov r13d, DWORD PTR [r14 + r13 + 2]
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
 asm_handler_JumpIfLoop_hot_end:
 
 .p2align 6
@@ -2651,31 +2675,36 @@ asm_handler_JumpTrueLoop:
     jmp [r12 + rax * 8]
 .Lasm_JumpTrueLoop.ssa_block_6:
     cmp ax, 32762
-    je .Lasm_JumpTrueLoop.ssa_block_3
+    jne .Lasm_JumpTrueLoop.ssa_block_5
+    test ecx, ecx
+    jnz .Lasm_JumpTrueLoop.ssa_block_1
+    add r13d, 6
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_JumpTrueLoop.ssa_block_5:
     cmp ax, 65529
-    jne .Lasm_JumpTrueLoop.ssa_block_2
+    je .Lasm_JumpTrueLoop.ssa_block_11
+    mov rdx, rax
+    and dx, 65534
+    cmp dx, 32766
+    je .Lasm_JumpTrueLoop.ssa_block_2
+    cmp ax, 65530
+    jne .Lasm_JumpTrueLoop.ssa_block_10
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 12]
+    test eax, eax
+    jz .Lasm_JumpTrueLoop.ssa_block_2
+    jmp .Lasm_JumpTrueLoop.ssa_block_1
+.Lasm_JumpTrueLoop.ssa_block_11:
     movabs r11, 34359738367
     and rcx, r11
     add rcx, r15
     movzx eax, WORD PTR [rcx + 12]
     test eax, 8192
     jz .Lasm_JumpTrueLoop.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
 .Lasm_JumpTrueLoop.ssa_block_2:
-    mov rdi, rcx
-    call CSYM(asm_helper_to_boolean)
-    cmp rax, 2
-    jae .Lasm_JumpTrueLoop.assert_predicate_failure_6
-    test rax, rax
-    jnz .Lasm_JumpTrueLoop.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpTrueLoop.ssa_block_3:
-    test ecx, ecx
-    jnz .Lasm_JumpTrueLoop.ssa_block_1
     add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -2700,36 +2729,41 @@ asm_handler_JumpFalseLoop:
     jmp [r12 + rax * 8]
 .Lasm_JumpFalseLoop.ssa_block_6:
     cmp ax, 32762
-    je .Lasm_JumpFalseLoop.ssa_block_3
-    cmp ax, 65529
-    jne .Lasm_JumpFalseLoop.ssa_block_2
-    movabs r11, 34359738367
-    and rcx, r11
-    add rcx, r15
-    movzx eax, WORD PTR [rcx + 12]
-    test eax, 8192
-    jnz .Lasm_JumpFalseLoop.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpFalseLoop.ssa_block_2:
-    mov rdi, rcx
-    call CSYM(asm_helper_to_boolean)
-    cmp rax, 2
-    jae .Lasm_JumpFalseLoop.assert_predicate_failure_6
-    test rax, rax
-    jz .Lasm_JumpFalseLoop.ssa_block_1
-    add r13d, 6
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpFalseLoop.ssa_block_3:
+    jne .Lasm_JumpFalseLoop.ssa_block_5
     test ecx, ecx
     jz .Lasm_JumpFalseLoop.ssa_block_1
     add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
+.Lasm_JumpFalseLoop.ssa_block_5:
+    cmp ax, 65529
+    je .Lasm_JumpFalseLoop.ssa_block_11
+    mov rdx, rax
+    and dx, 65534
+    cmp dx, 32766
+    je .Lasm_JumpFalseLoop.ssa_block_1
+    cmp ax, 65530
+    jne .Lasm_JumpFalseLoop.ssa_block_10
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 12]
+    test eax, eax
+    jz .Lasm_JumpFalseLoop.ssa_block_1
+    jmp .Lasm_JumpFalseLoop.ssa_block_2
+.Lasm_JumpFalseLoop.ssa_block_11:
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    movzx eax, WORD PTR [rcx + 12]
+    test eax, 8192
+    jz .Lasm_JumpFalseLoop.ssa_block_2
 .Lasm_JumpFalseLoop.ssa_block_1:
     mov r13d, DWORD PTR [r14 + r13 + 2]
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_JumpFalseLoop.ssa_block_2:
+    add r13d, 6
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_JumpFalseLoop_hot_end:
@@ -3241,15 +3275,39 @@ asm_handler_Not:
     mov rax, rcx
     shr rax, 48
     cmp ax, 32761
-    jne .Lasm_Not.ssa_block_7
+    jne .Lasm_Not.ssa_block_6
     test ecx, 1
     jz .Lasm_Not.ssa_block_1
     jmp .Lasm_Not.ssa_block_2
-.Lasm_Not.ssa_block_7:
+.Lasm_Not.ssa_block_6:
     cmp ax, 32762
-    jne .Lasm_Not.ssa_block_6
+    jne .Lasm_Not.ssa_block_5
     test ecx, ecx
-    jnz .Lasm_Not.ssa_block_2
+    jz .Lasm_Not.ssa_block_1
+    jmp .Lasm_Not.ssa_block_2
+.Lasm_Not.ssa_block_5:
+    cmp ax, 65529
+    je .Lasm_Not.ssa_block_11
+    mov rdx, rax
+    and dx, 65534
+    cmp dx, 32766
+    je .Lasm_Not.ssa_block_1
+    cmp ax, 65530
+    jne .Lasm_Not.ssa_block_10
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    mov eax, DWORD PTR [rcx + 12]
+    test eax, eax
+    jz .Lasm_Not.ssa_block_1
+    jmp .Lasm_Not.ssa_block_2
+.Lasm_Not.ssa_block_11:
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    movzx eax, WORD PTR [rcx + 12]
+    test eax, 8192
+    jz .Lasm_Not.ssa_block_2
 .Lasm_Not.ssa_block_1:
     movabs r11, 9221401712017801217
     movzx eax, BYTE PTR [r14 + r13 + 1]
@@ -3257,27 +3315,6 @@ asm_handler_Not:
     add r13d, 3
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_Not.ssa_block_6:
-    mov rdx, rax
-    and dx, 65534
-    cmp dx, 32766
-    je .Lasm_Not.ssa_block_1
-    cmp ax, 65529
-    je .Lasm_Not.ssa_block_10
-    mov rdi, rcx
-    call CSYM(asm_helper_to_boolean)
-    cmp rax, 2
-    jae .Lasm_Not.assert_predicate_failure_9
-    test rax, rax
-    jz .Lasm_Not.ssa_block_1
-    jmp .Lasm_Not.ssa_block_2
-.Lasm_Not.ssa_block_10:
-    movabs r11, 34359738367
-    and rcx, r11
-    add rcx, r15
-    movzx eax, WORD PTR [rcx + 12]
-    test eax, 8192
-    jnz .Lasm_Not.ssa_block_1
 .Lasm_Not.ssa_block_2:
     movabs r11, 9221401712017801216
     movzx eax, BYTE PTR [r14 + r13 + 1]
@@ -9455,10 +9492,37 @@ asm_handler_NewClass_cold_end:
 asm_handler_Jump_cold:
 asm_handler_Jump_cold_end:
 asm_handler_JumpIf_cold:
+# Cold paths for JumpIf
+.Lasm_JumpIf.ssa_block_10:
+    mov rdi, rcx
+    call CSYM(asm_helper_to_boolean)
+    cmp rax, 2
+    jae .Lasm_JumpIf.assert_predicate_failure_11
+    test rax, rax
+    jnz .Lasm_JumpIf.ssa_block_2
+    jmp .Lasm_JumpIf.ssa_block_1
 asm_handler_JumpIf_cold_end:
 asm_handler_JumpTrue_cold:
+# Cold paths for JumpTrue
+.Lasm_JumpTrue.ssa_block_10:
+    mov rdi, rcx
+    call CSYM(asm_helper_to_boolean)
+    cmp rax, 2
+    jae .Lasm_JumpTrue.assert_predicate_failure_13
+    test rax, rax
+    jnz .Lasm_JumpTrue.ssa_block_1
+    jmp .Lasm_JumpTrue.ssa_block_2
 asm_handler_JumpTrue_cold_end:
 asm_handler_JumpFalse_cold:
+# Cold paths for JumpFalse
+.Lasm_JumpFalse.ssa_block_10:
+    mov rdi, rcx
+    call CSYM(asm_helper_to_boolean)
+    cmp rax, 2
+    jae .Lasm_JumpFalse.assert_predicate_failure_13
+    test rax, rax
+    jnz .Lasm_JumpFalse.ssa_block_2
+    jmp .Lasm_JumpFalse.ssa_block_1
 asm_handler_JumpFalse_cold_end:
 asm_handler_JumpNullish_cold:
 asm_handler_JumpNullish_cold_end:
@@ -9923,10 +9987,37 @@ asm_handler_JumpStrictlyInequals_cold_end:
 asm_handler_JumpLoop_cold:
 asm_handler_JumpLoop_cold_end:
 asm_handler_JumpIfLoop_cold:
+# Cold paths for JumpIfLoop
+.Lasm_JumpIfLoop.ssa_block_10:
+    mov rdi, rcx
+    call CSYM(asm_helper_to_boolean)
+    cmp rax, 2
+    jae .Lasm_JumpIfLoop.assert_predicate_failure_11
+    test rax, rax
+    jnz .Lasm_JumpIfLoop.ssa_block_2
+    jmp .Lasm_JumpIfLoop.ssa_block_1
 asm_handler_JumpIfLoop_cold_end:
 asm_handler_JumpTrueLoop_cold:
+# Cold paths for JumpTrueLoop
+.Lasm_JumpTrueLoop.ssa_block_10:
+    mov rdi, rcx
+    call CSYM(asm_helper_to_boolean)
+    cmp rax, 2
+    jae .Lasm_JumpTrueLoop.assert_predicate_failure_13
+    test rax, rax
+    jnz .Lasm_JumpTrueLoop.ssa_block_1
+    jmp .Lasm_JumpTrueLoop.ssa_block_2
 asm_handler_JumpTrueLoop_cold_end:
 asm_handler_JumpFalseLoop_cold:
+# Cold paths for JumpFalseLoop
+.Lasm_JumpFalseLoop.ssa_block_10:
+    mov rdi, rcx
+    call CSYM(asm_helper_to_boolean)
+    cmp rax, 2
+    jae .Lasm_JumpFalseLoop.assert_predicate_failure_13
+    test rax, rax
+    jnz .Lasm_JumpFalseLoop.ssa_block_2
+    jmp .Lasm_JumpFalseLoop.ssa_block_1
 asm_handler_JumpFalseLoop_cold_end:
 asm_handler_JumpLessThanLoop_cold:
 # Cold paths for JumpLessThanLoop
@@ -10529,6 +10620,15 @@ asm_handler_Decrement_cold:
     jmp [r12 + rax * 8]
 asm_handler_Decrement_cold_end:
 asm_handler_Not_cold:
+# Cold paths for Not
+.Lasm_Not.ssa_block_10:
+    mov rdi, rcx
+    call CSYM(asm_helper_to_boolean)
+    cmp rax, 2
+    jae .Lasm_Not.assert_predicate_failure_13
+    test rax, rax
+    jnz .Lasm_Not.ssa_block_2
+    jmp .Lasm_Not.ssa_block_1
 asm_handler_Not_cold_end:
 asm_handler_ToBoolean_cold:
 asm_handler_ToBoolean_cold_end:
@@ -20607,19 +20707,19 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_EnterWithOwnEnvironments.assert_predicate_failure_62:
     ud2
-.Lasm_JumpIf.assert_predicate_failure_7:
+.Lasm_JumpIf.assert_predicate_failure_11:
     ud2
-.Lasm_JumpTrue.assert_predicate_failure_6:
+.Lasm_JumpTrue.assert_predicate_failure_13:
     ud2
-.Lasm_JumpFalse.assert_predicate_failure_6:
+.Lasm_JumpFalse.assert_predicate_failure_13:
     ud2
-.Lasm_JumpIfLoop.assert_predicate_failure_7:
+.Lasm_JumpIfLoop.assert_predicate_failure_11:
     ud2
-.Lasm_JumpTrueLoop.assert_predicate_failure_6:
+.Lasm_JumpTrueLoop.assert_predicate_failure_13:
     ud2
-.Lasm_JumpFalseLoop.assert_predicate_failure_6:
+.Lasm_JumpFalseLoop.assert_predicate_failure_13:
     ud2
-.Lasm_Not.assert_predicate_failure_9:
+.Lasm_Not.assert_predicate_failure_13:
     ud2
 .Lasm_ToBoolean.assert_predicate_failure_3:
     ud2
