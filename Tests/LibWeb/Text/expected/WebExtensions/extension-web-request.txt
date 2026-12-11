@@ -4,6 +4,8 @@ blocked while a listener waits: TypeError
 redirected: target from target
 no host permission: not blocked from blocked-elsewhere
 preflighted: target from target
+cacheable: cacheable from cancel-when-again
+cacheable again: cacheable from cancel-when-again
 image fetched: <svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/> from image-blocked
 image loaded: error
 other image loaded: load

@@ -181,6 +181,18 @@ browser.webRequest.onBeforeRequest.addListener(
     { urls: ["<all_urls>"] },
     ["blocking"]
 );
+// The first request for each URL that ends with /cancel-when-again goes through, and each later one is canceled, as
+// after the filters of a content blocker changed.
+const seenBeforeCancel = new Set();
+browser.webRequest.onBeforeRequest.addListener(
+    details => {
+        if (!details.url.endsWith("/cancel-when-again")) return;
+        if (seenBeforeCancel.has(details.url)) return { cancel: true };
+        seenBeforeCancel.add(details.url);
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking"]
+);
 for (const type of ["main_frame", "sub_frame"]) {
     browser.webRequest.onBeforeRequest.addListener(
         details => {
