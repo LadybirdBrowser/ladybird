@@ -241,11 +241,6 @@ impl Layer {
         set!(self, "setContentsScale:", scale);
     }
 
-    pub fn contents_are_flipped(&self) -> bool {
-        // SAFETY: `-contentsAreFlipped` answers a BOOL.
-        unsafe { send::<_, ObjcBool>(self.as_ptr(), sel!("contentsAreFlipped"), ()) != 0 }
-    }
-
     pub fn set_masks_to_bounds(&self, masks: bool) {
         set!(self, "setMasksToBounds:", yes_or_no(masks));
     }
