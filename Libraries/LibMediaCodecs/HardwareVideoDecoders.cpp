@@ -9,9 +9,6 @@
 #ifdef USE_VULKAN_DMABUF_IMAGES
 #    include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoder.h>
 #endif
-#ifdef USE_VAAPI
-#    include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoder.h>
-#endif
 
 namespace Media {
 
@@ -22,22 +19,10 @@ static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_vulkan_video_decoder(C
 }
 #endif
 
-#ifdef USE_VAAPI
-static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_vaapi_video_decoder(CodecID codec_id, ReadonlyBytes codec_initialization_data)
-{
-    return NonnullOwnPtr<VideoDecoder> { TRY(FFmpeg::FFmpegVAAPIVideoDecoder::try_create(codec_id, codec_initialization_data)) };
-}
-#endif
-
 ReadonlySpan<VideoDecoderRegistration> hardware_video_decoders()
 {
 #if defined(USE_VULKAN_DMABUF_IMAGES)
-    // Without a VA-API display or a Vulkan device in the process, each answers no capabilities and creates nothing.
-    // VA-API is the more mature of the two, so it is tried first.
     static constexpr Array decoders {
-#    ifdef USE_VAAPI
-        VideoDecoderRegistration { FFmpeg::FFmpegVAAPIVideoDecoder::capabilities, create_vaapi_video_decoder },
-#    endif
         VideoDecoderRegistration { FFmpeg::FFmpegVulkanVideoDecoder::capabilities, create_vulkan_video_decoder },
     };
     return decoders;
