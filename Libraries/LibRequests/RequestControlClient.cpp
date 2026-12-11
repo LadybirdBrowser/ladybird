@@ -92,14 +92,14 @@ RequestControlClient::DecideWebRequest RequestControlClient::decide_web_request(
     };
 }
 
-void RequestControlClient::web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url)
+void RequestControlClient::web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url)
 {
     auto decide = decide_web_request(web_request_id);
     if (!on_web_request_will_start) {
         decide({});
         return;
     }
-    on_web_request_will_start(client_id, page_id, url, method, resource_type, document_url, move(decide));
+    on_web_request_will_start(client_id, page_id, extension_request_id, url, method, resource_type, document_url, move(decide));
 }
 
 void RequestControlClient::web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Vector<HTTP::Header> request_headers)
