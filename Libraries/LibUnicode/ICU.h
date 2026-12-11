@@ -116,9 +116,18 @@ inline void verify_icu_success(UErrorCode code, SourceLocation location = Source
     }
 }
 
+// The longest text that ICU takes. It adds to the lengths it is given, and refuses text close to the largest i32.
+static constexpr size_t MAX_ICU_LENGTH = NumericLimits<i32>::max() - 16;
+
+ALWAYS_INLINE i32 icu_length(size_t length)
+{
+    VERIFY(length <= MAX_ICU_LENGTH);
+    return static_cast<i32>(length);
+}
+
 ALWAYS_INLINE icu::StringPiece icu_string_piece(StringView string)
 {
-    return { string.characters_without_null_termination(), static_cast<i32>(string.length()) };
+    return { string.characters_without_null_termination(), icu_length(string.length()) };
 }
 
 ALWAYS_INLINE icu::UnicodeString icu_string(StringView string)
@@ -134,14 +143,23 @@ ALWAYS_INLINE icu::UnicodeString icu_string(Utf16View const& string)
         return icu::UnicodeString::fromUTF8(icu_string_piece(string.ascii_bytes()));
     if (string.has_latin1_storage()) {
         auto latin1 = string.latin1_span();
+        auto length = icu_length(latin1.size());
         icu::UnicodeString result;
-        auto* buffer = result.getBuffer(static_cast<i32>(latin1.size()));
+        auto* buffer = result.getBuffer(length);
+        VERIFY(buffer);
         for (size_t i = 0; i < latin1.size(); ++i)
             buffer[i] = latin1[i];
-        result.releaseBuffer(static_cast<i32>(latin1.size()));
+        result.releaseBuffer(length);
         return result;
     }
-    return { false, string.utf16_span().data(), static_cast<i32>(string.length_in_code_units()) };
+    return { false, string.utf16_span().data(), icu_length(string.length_in_code_units()) };
+}
+
+ALWAYS_INLINE icu::UnicodeString icu_string_copy(Utf16View const& string)
+{
+    if (string.has_latin1_storage())
+        return icu_string(string);
+    return { string.utf16_span().data(), icu_length(string.length_in_code_units()) };
 }
 
 Vector<icu::UnicodeString> icu_string_list(ReadonlySpan<Utf16String> strings);

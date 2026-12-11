@@ -1385,17 +1385,17 @@ impl ToJs for Gc<FunctionObject> {
 
 impl ToJs for Utf16String {
     fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
-        Ok(Value::from_string(PrimitiveString::create(cx.vm(), self)))
+        Ok(Value::from_string(PrimitiveString::try_create(cx.vm(), self)?))
     }
 }
 
 /// An interned string, converted through the VM's cache of JS strings for interned strings.
 impl ToJs for Utf16FlyString {
     fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<Value> {
-        Ok(Value::from_string(PrimitiveString::create_from_fly_string(
+        Ok(Value::from_string(PrimitiveString::try_create_from_fly_string(
             cx.vm(),
             &self,
-        )))
+        )?))
     }
 }
 

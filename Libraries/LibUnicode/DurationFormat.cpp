@@ -59,7 +59,7 @@ DigitalFormat digital_format(Utf16View locale)
 
     icu::UnicodeString formatted;
     icu::FieldPosition position;
-    measurement_formatter.formatMeasures(measures.data(), static_cast<i32>(measures.size()), formatted, position, status);
+    measurement_formatter.formatMeasures(measures.data(), icu_length(measures.size()), formatted, position, status);
     if (icu_failure(status))
         return {};
 

@@ -79,8 +79,10 @@ pub fn function_object_as_object(function: Gc<FunctionObject>) -> Gc<Object> {
     function.upcast()
 }
 
+pub const MAX_JS_STRING_LENGTH: u32 = crate::utf16::MAX_STRING_LENGTH as u32;
+
 pub fn max_js_string_length() -> usize {
-    u32::MAX as usize - 1
+    MAX_JS_STRING_LENGTH as usize
 }
 
 pub fn checked_js_string_length_sum(

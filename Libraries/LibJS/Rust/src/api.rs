@@ -83,7 +83,7 @@ pub use crate::parser_error::ParserError;
 pub use crate::raw_native;
 pub use crate::runtime::abstract_operations::{
     CanonicalIndexMode, call, can_be_held_weakly, canonical_numeric_index_string, construct, get_function_realm,
-    length_of_array_like, new_object_environment,
+    length_of_array_like, max_js_string_length, new_object_environment,
 };
 pub use crate::runtime::accessor::{AccessorPart, NativeAccessorFunctions};
 pub use crate::runtime::agent::{AgentRecord, agent_can_suspend};

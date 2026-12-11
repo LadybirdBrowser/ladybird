@@ -176,7 +176,7 @@ fn char_code_at(string: Gc<PrimitiveString>, index: u32) -> i32 {
     reason = "the steps of every builtin have the one type, and some can trap"
 )]
 mod js_string_builtins {
-    use libjs_rust::api::{Must, PrimitiveString, Vm};
+    use libjs_rust::api::{Must, PrimitiveString, Vm, max_js_string_length};
     use libwasm_engine::runtime::{Trap, Value as WasmValue};
 
     use super::{
@@ -395,7 +395,7 @@ mod js_string_builtins {
         // 3. Return ! Call(String.prototype.concat, first, « second »).
         // NB: String.prototype.concat makes a rope, so code that appends piece by piece does not copy the string so far
         //     on every append. It throws a RangeError if the result would be too long, which traps here instead.
-        if second.length_in_utf16_code_units() >= u32::MAX as usize - first.length_in_utf16_code_units() {
+        if first.length_in_utf16_code_units() + second.length_in_utf16_code_units() > max_js_string_length() {
             return Err(trap("Invalid string length"));
         }
         let result = PrimitiveString::create_from_concatenation(vm, first, second).must();

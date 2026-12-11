@@ -38,6 +38,7 @@ use crate::layout::primitive_string::PrimitiveString;
 use crate::layout::realm::Realm;
 use crate::layout::shape::Shape;
 use crate::layout::value::Value;
+use crate::runtime::abstract_operations::MAX_JS_STRING_LENGTH;
 use crate::runtime::array::Array;
 use crate::runtime::completion::Must;
 use crate::runtime::declarative_environment::{DECLARATIVE_ENVIRONMENT_CELL_SIZES, inline_binding_size_class};
@@ -226,6 +227,7 @@ pub fn allocation_infos<'d>(
         rhs_offset: offset(ROPE_STRING_RHS_OFFSET),
         length_offset: offset(core::mem::offset_of!(PrimitiveString, length_in_utf16_code_units)),
         min_length: ROPE_STRING_MIN_LENGTH,
+        max_length: MAX_JS_STRING_LENGTH,
         slow_path: jit_function_address!(libjs_jit_create_rope_string),
     };
 
@@ -677,7 +679,7 @@ pub extern "C" fn libjs_jit_allocate_object(vm: &Vm, shape: Gc<Shape>, reserve: 
 /// `lhs` and `rhs`.
 ///
 /// JIT code calls this with its VM and live non-empty strings, whose lengths add up to at least `ROPE_STRING_MIN_LENGTH`
-/// and less than `u32::MAX`.
+/// and at most `MAX_JS_STRING_LENGTH`.
 #[jit_abi]
 pub extern "C" fn libjs_jit_create_rope_string(
     vm: &Vm,

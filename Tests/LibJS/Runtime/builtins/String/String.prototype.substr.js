@@ -47,8 +47,8 @@ test("large deferred string suffix", () => {
         return value.substr(value.length - 2, 2).length;
     };
 
-    expect(suffix(31)).toBe(2);
-    expect(suffix(30)).toBe(2);
+    expect(suffix(29)).toBe(2);
+    expect(suffix(28)).toBe(2);
 });
 
 test("UTF-16", () => {

@@ -66,7 +66,8 @@ pub const HAS_UTF16_STORAGE: u32 = 1;
 /// Set in `Utf16StringDataHeader::flags` when Latin-1 storage holds a byte above 0x7F. Without it, Latin-1 storage is
 /// ASCII.
 pub const CONTAINS_NON_ASCII: u32 = 1 << 3;
-const UNKNOWN_CODE_POINT_LENGTH: u32 = u32::MAX;
+/// The most code units a string can have. Unicode libraries measure text with a signed 32-bit integer.
+pub const MAX_LENGTH_IN_CODE_UNITS: usize = i32::MAX as usize;
 
 /// Mirrors `AK::Detail::Utf16StringDataHeader`. The string's storage follows it directly.
 #[repr(C, align(8))]
@@ -719,7 +720,7 @@ impl Utf16String {
     }
 
     fn create_uninitialized(length: usize, kind: StorageKind) -> Self {
-        assert!(length < UNKNOWN_CODE_POINT_LENGTH as usize);
+        assert!(length <= MAX_LENGTH_IN_CODE_UNITS);
         let has_latin1_storage = kind != StorageKind::Utf16;
         let unit_size = if has_latin1_storage { 1 } else { size_of::<u16>() };
         assert!(

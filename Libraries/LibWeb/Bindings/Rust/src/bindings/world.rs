@@ -625,13 +625,14 @@ impl<T: ToWorldValue + Trace + Clone + 'static> ToWorldValue for &MarkedVec<'_, 
     }
 }
 
-/// Types whose ToJs conversion makes a primitive, which is of every world.
+/// Types whose ToJs conversion makes a primitive, which is of every world. `$reason` is why the conversion does not
+/// throw.
 macro_rules! primitive_to_world_value {
-    ($($type:ty),*) => {
+    ($reason:literal: $($type:ty),*) => {
         $(
             impl ToWorldValue for $type {
                 fn to_world_value<'w>(self, cx: &BrandedCallContext<'w>) -> Value<'w> {
-                    Value::new(self.to_js(cx).expect("converting a primitive to a JS value does not throw"))
+                    Value::new(self.to_js(cx).expect($reason))
                 }
             }
         )*
@@ -639,6 +640,7 @@ macro_rules! primitive_to_world_value {
 }
 
 primitive_to_world_value!(
+    "converting a primitive other than a string to a JS value does not throw":
     (),
     bool,
     u8,
@@ -649,7 +651,13 @@ primitive_to_world_value!(
     i64,
     u64,
     f32,
-    f64,
+    f64
+);
+
+// NB: Converting a string throws if it is longer than a JS string can be. This conversion cannot throw, so such a
+//     string aborts here, as it does wherever a string is created without checking its length first.
+primitive_to_world_value!(
+    "a string converted for a world is within the length limit of a JS string":
     Utf16String,
     Utf16FlyString,
     UsvString,

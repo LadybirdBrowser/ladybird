@@ -153,7 +153,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         slow: Label,
         done: Label,
     ) -> Result<(), CompileFailure> {
-        let scratch = self.pinned.scratch;
         let output = self.output(node);
         let rope = self.runtime.rope_allocation;
         let string_length = |string: Gpr| Address::new(string, rope.length_offset as i32);
@@ -186,9 +185,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if key {
             self.emit_key_concatenation_cache_lookup(node, [lhs, rhs], [cell, other], done);
         }
-        self.masm.add64_imm(scratch, length, 1);
-        self.masm.shr64_imm(scratch, scratch, 32);
-        self.masm.branch_test64(Condition::NonZero, scratch, u64::MAX, slow);
+        self.masm
+            .branch64_imm(Condition::Above, length, i64::from(rope.max_length), slow);
 
         // The cell, per the allocation contract.
         self.emit_check_heap_threshold(rope.cell_size, cell, other, no_free_cell);
