@@ -462,7 +462,7 @@ impl IDBCursor {
             let mut key_value: Option<Rc<Key>> = None;
             if let Some(key) = key {
                 // 1. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
-                let r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key, None))?;
+                let r = convert_a_value_to_a_key(realm_cx, key, None)?;
 
                 // 2. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
                 if r.is_invalid() {
@@ -644,7 +644,7 @@ impl IDBCursor {
             }
 
             // 7. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
-            let mut r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key_param, None))?;
+            let mut r = convert_a_value_to_a_key(realm_cx, key_param, None)?;
 
             // 8. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
             if r.is_invalid() {
@@ -655,7 +655,7 @@ impl IDBCursor {
             let key = r;
 
             // 10. Let r be the result of converting a value to a key with primaryKey. Rethrow any exceptions.
-            r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, primary_key_param, None))?;
+            r = convert_a_value_to_a_key(realm_cx, primary_key_param, None)?;
 
             // 11. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
             if r.is_invalid() {
@@ -793,7 +793,7 @@ impl IDBCursor {
             // NOTE: this is 'realm' above
 
             // 8. Let clone be a clone of value in targetRealm during transaction. Rethrow any exceptions.
-            let clone = realm_cx.with_brand(|cx| clone_in_realm(cx, value, transaction))?;
+            let clone = clone_in_realm(realm_cx, value, transaction)?;
 
             // 9. If this’s effective object store uses in-line keys, then:
             let effective_object_store = self.effective_object_store();

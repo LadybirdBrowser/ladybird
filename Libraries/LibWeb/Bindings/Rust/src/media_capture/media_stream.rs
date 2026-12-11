@@ -148,7 +148,7 @@ impl MediaStream {
         let tracks = self.tracks_of_kind(cx.vm(), kind);
         let result = MarkedVec::with_capacity(cx.vm(), tracks.len());
         for track in tracks.values().iter() {
-            result.push(cx.with_brand(|cx| wrap_cpp_cell(cx, track)));
+            result.push(wrap_cpp_cell(cx, track));
         }
         result
     }

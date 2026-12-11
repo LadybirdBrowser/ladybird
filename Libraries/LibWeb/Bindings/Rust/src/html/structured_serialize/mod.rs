@@ -1984,7 +1984,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
             TransferDataReader::with_shared_pixels(&mut transfer_data_holder, target_realm, &shared_pixels);
 
         // 1. Let value be an uninitialized value.
-        let value = cx.with_brand(|cx| structured_deserialize_with_transfer_internal(cx, &mut data_holder))?;
+        let value = structured_deserialize_with_transfer_internal(cx, &mut data_holder)?;
 
         // 5. Set memory[transferDataHolder] to value.
         memory.append(value);
@@ -1996,7 +1996,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
     // 6. Let deserialized be ? StructuredDeserialize(serializeWithTransferResult.[[Serialized]], targetRealm, memory).
     let serialized = StructuredSerializeReader::new_message_sharing_bytes(target_realm, serialized, shared_bytes);
     let deserialized = with_temporary_execution_context(target_realm, || {
-        cx.with_brand(|cx| structured_deserialize_internal(cx, &serialized, &memory, false))
+        structured_deserialize_internal(cx, &serialized, &memory, false)
     })?;
 
     // 7. Return { [[Deserialized]]: deserialized, [[TransferredValues]]: transferredValues }.

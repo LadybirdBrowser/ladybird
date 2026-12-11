@@ -245,7 +245,7 @@ impl FileSystemHandle {
                 paths.push(path);
             }
         }
-        let pending = cx.with_brand(|cx| self.hold(cx, paths));
+        let pending = self.hold(cx, paths);
 
         enqueue_steps(
             cx.vm(),
@@ -278,7 +278,7 @@ impl FileSystemHandle {
             },
             |cx, moved| match moved {
                 Ok(()) => Ok(Value::UNDEFINED),
-                Err(Some(error)) => Err(cx.with_brand(|cx| exception_for(cx, error))),
+                Err(Some(error)) => Err(exception_for(cx, error)),
                 Err(None) => Err(Exception::type_error("The name is not a valid file name")),
             },
         );
@@ -309,7 +309,7 @@ impl FileSystemHandle {
             },
             |cx, removed| match removed {
                 Ok(()) => Ok(Value::UNDEFINED),
-                Err(error) => Err(cx.with_brand(|cx| exception_for(cx, error))),
+                Err(error) => Err(exception_for(cx, error)),
             },
         );
         Ok(StoredPromise::from(result).load(cx))

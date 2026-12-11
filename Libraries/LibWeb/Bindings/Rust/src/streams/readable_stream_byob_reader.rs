@@ -259,7 +259,7 @@ pub(crate) fn readable_stream_byob_reader_read(
             let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
                 panic!("a stream with a BYOB reader has a ReadableByteStreamController");
             };
-            cx.with_brand(|cx| readable_byte_stream_controller_pull_into(cx, controller, view, min, read_into_request));
+            readable_byte_stream_controller_pull_into(cx, controller, view, min, read_into_request);
         }
     });
 }

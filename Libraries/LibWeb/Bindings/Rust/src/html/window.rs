@@ -575,7 +575,7 @@ macro_rules! object_attributes {
         $(
             $(#[$documentation])*
             pub(crate) fn $name(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-                cx.with_brand(|cx| global_scope_object(this, cx, GlobalScopeObject::$object))
+                global_scope_object(this, cx, GlobalScopeObject::$object)
             }
         )*
     };

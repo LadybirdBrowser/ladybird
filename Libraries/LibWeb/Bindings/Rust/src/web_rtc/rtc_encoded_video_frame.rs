@@ -104,7 +104,7 @@ pub(crate) fn frame_data_for_world_of_call(cx: &BrandedCallContext<'_>, data: Gc
         return empty();
     }
     let data = StoredValue::from(Value::from_object(data.upcast::<Object>()));
-    let data = cx.with_brand(|cx| data.load(cx).raw());
+    let data = data.load(cx).raw();
     if !data.is_object() {
         return empty();
     }

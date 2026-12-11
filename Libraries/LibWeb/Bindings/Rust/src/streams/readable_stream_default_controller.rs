@@ -180,7 +180,7 @@ impl ReadableStreamDefaultController {
                 }
                 // 3. Otherwise, perform ! ReadableStreamDefaultControllerCallPullIfNeeded(this).
                 else {
-                    cx.with_brand(|cx| readable_stream_default_controller_call_pull_if_needed(cx, this));
+                    readable_stream_default_controller_call_pull_if_needed(cx, this);
                 }
 
                 // 4. Perform readRequest’s chunk steps, given chunk.
@@ -192,7 +192,7 @@ impl ReadableStreamDefaultController {
                 readable_stream_add_read_request(vm, stream, read_request);
 
                 // 2. Perform ! ReadableStreamDefaultControllerCallPullIfNeeded(this).
-                cx.with_brand(|cx| readable_stream_default_controller_call_pull_if_needed(cx, this));
+                readable_stream_default_controller_call_pull_if_needed(cx, this);
             }
         });
     }

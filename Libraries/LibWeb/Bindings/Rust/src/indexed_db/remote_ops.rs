@@ -265,9 +265,7 @@ pub(crate) fn key_conversion(vm: &Vm, realm: Gc<Realm>) -> Conversion {
         // 2. If record was not found, return undefined.
         // 3. Return the result of converting a key to a value with record’s value.
         Ok(match key {
-            Some(key) => in_realm(vm, realm, |cx| {
-                cx.with_brand(|cx| convert_a_key_to_a_value(cx, &Rc::new(key)))
-            }),
+            Some(key) => in_realm(vm, realm, |cx| convert_a_key_to_a_value(cx, &Rc::new(key))),
             None => Value::UNDEFINED,
         })
     })
@@ -280,9 +278,7 @@ pub(crate) fn value_conversion(vm: &Vm, realm: Gc<Realm>, store: ObjectStoreRef)
     // 2. If record was not found, return undefined.
     // 4. Return ! StructuredDeserialize(serialized, targetRealm).
     create_conversion(vm, (realm, store), |vm, &(realm, store), result| match result {
-        OperationResult::Value(Some(record)) => in_realm(vm, realm, |cx| {
-            cx.with_brand(|cx| read_record_value(cx, store, &record))
-        }),
+        OperationResult::Value(Some(record)) => in_realm(vm, realm, |cx| read_record_value(cx, store, &record)),
         _ => Ok(Value::UNDEFINED),
     })
 }
@@ -323,7 +319,7 @@ pub(crate) fn records_conversion(
                             // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-index
                             // 5.1 ("key"): Let key be the result of converting a key to a value with record’s value.
                             let key = if from_index { &record.primary_key } else { &record.key };
-                            cx.with_brand(|cx| convert_a_key_to_a_value(cx, &Rc::new(key.clone())))
+                            convert_a_key_to_a_value(cx, &Rc::new(key.clone()))
                         }
                         // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-object-store
                         // 6.1 ("value"): Let serialized be record’s value.
@@ -331,7 +327,7 @@ pub(crate) fn records_conversion(
                         // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-index
                         // 5.1 ("value"): Let serialized be record’s referenced value.
                         // 5.2 ("value"): Let value be ! StructuredDeserialize(serialized, targetRealm).
-                        RecordKind::Value => cx.with_brand(|cx| read_record_value(cx, store, record))?,
+                        RecordKind::Value => read_record_value(cx, store, record)?,
                         RecordKind::Record => {
                             // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-object-store
                             // 6.1 ("record"): Let key be the record’s key.
@@ -342,7 +338,7 @@ pub(crate) fn records_conversion(
                             // 5.2 ("record"): Let key be the record’s value.
                             // 5.3 ("record"): Let serialized be record’s referenced value.
                             // 5.4 ("record"): Let value be ! StructuredDeserialize(serialized, targetRealm).
-                            let value = cx.with_brand(|cx| read_record_value(cx, store, record))?;
+                            let value = read_record_value(cx, store, record)?;
                             // https://w3c.github.io/IndexedDB/#retrieve-multiple-items-from-an-object-store
                             // 6.4 ("record"): Let recordSnapshot be a new record snapshot with its key set to key,
                             //                 value set to value, and primary key set to key.
@@ -398,7 +394,7 @@ pub(crate) fn cursor_conversion(vm: &Vm, realm: Gc<Realm>, cursor: AnyIDBCursor)
                 cursor.set_found(None, None);
 
                 // 9.2.4. Return null.
-                return Ok(cx.with_brand(|cx| idb_cursor_result(cx, None)));
+                return Ok(idb_cursor_result(cx, None));
             };
             // 13. If cursor’s key only flag is false, then:
             // 13.2. Set cursor’s value to ! StructuredDeserialize(serialized, targetRealm)
@@ -406,7 +402,7 @@ pub(crate) fn cursor_conversion(vm: &Vm, realm: Gc<Realm>, cursor: AnyIDBCursor)
             let value = if cursor.key_only() {
                 None
             } else {
-                Some(cx.with_brand(|cx| read_record_value(cx, cursor.effective_object_store(), &record))?)
+                Some(read_record_value(cx, cursor.effective_object_store(), &record)?)
             };
             cursor.set_found(
                 Some(IteratedRecord {
@@ -417,7 +413,7 @@ pub(crate) fn cursor_conversion(vm: &Vm, realm: Gc<Realm>, cursor: AnyIDBCursor)
             );
 
             // 15. Return cursor.
-            Ok(cx.with_brand(|cx| idb_cursor_result(cx, Some(cursor))))
+            Ok(idb_cursor_result(cx, Some(cursor)))
         })
     })
 }

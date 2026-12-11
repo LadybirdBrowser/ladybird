@@ -161,8 +161,7 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes(
         let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
             panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
         };
-        let result =
-            cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()));
+        let result = readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice());
         completed_normally(cx, result)
     })
 }
@@ -180,8 +179,7 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes_or_error(
         let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
             panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
         };
-        let Err(exception) =
-            cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice()))
+        let Err(exception) = readable_byte_stream_controller_enqueue_native_bytes(cx, controller, bytes.as_slice())
         else {
             return true;
         };
@@ -284,12 +282,10 @@ pub extern "C" fn web_rust_readable_stream_tee(
     let stream = stream.object::<ReadableStream>();
     stream.with_context(vm, |cx| {
         // To tee a ReadableStream stream, return ? ReadableStreamTee(stream, true).
-        let result = cx
-            .with_brand(|cx| readable_stream_tee(cx, stream, true))
-            .map(|(first, second)| {
-                *branch1 = cell_into_abi(first);
-                *branch2 = cell_into_abi(second);
-            });
+        let result = readable_stream_tee(cx, stream, true).map(|(first, second)| {
+            *branch1 = cell_into_abi(first);
+            *branch2 = cell_into_abi(second);
+        });
         completed_normally(cx, result)
     })
 }
@@ -354,10 +350,7 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read(reader: &Interfac
     let vm = reader.vm();
     let reader = reader.object::<ReadableStreamDefaultReader>();
     reader.generic().with_context(vm, |cx| {
-        promise_into_abi(
-            cx.with_brand(|cx| ReadableStreamDefaultReader::read_steps(&reader, cx))
-                .must(),
-        )
+        promise_into_abi(ReadableStreamDefaultReader::read_steps(&reader, cx).must())
     })
 }
 

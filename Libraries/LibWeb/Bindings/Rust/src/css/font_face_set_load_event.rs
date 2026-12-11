@@ -90,7 +90,7 @@ impl FontFaceSetLoadEvent {
     pub(crate) fn fontfaces<'vm>(&self, cx: &BrandedCallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
         let fontfaces = MarkedVec::with_capacity(cx.vm(), self.fontfaces.len());
         for font_face in &self.fontfaces {
-            fontfaces.push(cx.with_brand(|cx| font_face.interface(cx)));
+            fontfaces.push(font_face.interface(cx));
         }
         Ok(fontfaces)
     }

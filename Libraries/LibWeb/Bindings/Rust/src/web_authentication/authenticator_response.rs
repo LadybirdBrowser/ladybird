@@ -46,7 +46,7 @@ pub(crate) fn array_buffer_for_world_of_call(
     // NB: Script of the world that created the buffer gets the buffer itself, and script of another world a copy of it
     //     in the realm of the call, as StoredValue::load() makes it, or an empty buffer if script detached it, which
     //     the realm then keeps as the copy, since the attributes are [SameObject].
-    let loaded = cx.with_brand(|cx| buffer.load(cx).raw());
+    let loaded = buffer.load(cx).raw();
     if let Some(loaded) = loaded
         .is_object()
         .then(|| loaded.as_object().downcast::<ArrayBuffer>())
@@ -55,7 +55,7 @@ pub(crate) fn array_buffer_for_world_of_call(
         return Ok(loaded);
     }
     let empty = ArrayBuffer::create(cx.vm(), cx.realm(), 0, ArrayBufferShared::No)?;
-    cx.with_brand(|cx| buffer.keep_in_place_of_clone(cx, empty.upcast::<Object>()));
+    buffer.keep_in_place_of_clone(cx, empty.upcast::<Object>());
     Ok(empty)
 }
 

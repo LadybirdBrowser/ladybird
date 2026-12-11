@@ -195,7 +195,7 @@ impl HighlightRegistry {
                 //    getClientRects() on range, then append abstractRange to result.ranges.
                 // SAFETY: The range is live.
                 if unsafe { web_css_highlight_registry_range_is_hit(abstract_range.as_ptr(), x, y) } {
-                    ranges.push(cx.with_brand(|cx| wrap_cpp_cell(cx, abstract_range)));
+                    ranges.push(wrap_cpp_cell(cx, abstract_range));
                 }
             }
 

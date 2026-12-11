@@ -167,12 +167,11 @@ impl FileSystemDirectoryHandle {
                 // 10. Append child to entry's children.
                 // 11. If creating child in the underlying file system throws an exception, reject result with that
                 //     exception and abort these steps.
-                let child_locator =
-                    child_locator.map_err(|rejection| cx.with_brand(|cx| rejection.into_exception(cx)))?;
+                let child_locator = child_locator.map_err(|rejection| rejection.into_exception(cx))?;
 
                 // 12. Resolve result with the result of creating a child FileSystemFileHandle with locator
                 //     and child's name in realm.
-                cx.with_brand(|cx| create_handle(cx, child_locator))
+                create_handle(cx, child_locator)
             },
         );
 
@@ -244,12 +243,11 @@ impl FileSystemDirectoryHandle {
                 // 9. Append child to entry's children.
                 // 10. If creating child in the underlying file system throws an exception, reject result with that
                 //     exception and abort these steps.
-                let child_locator =
-                    child_locator.map_err(|rejection| cx.with_brand(|cx| rejection.into_exception(cx)))?;
+                let child_locator = child_locator.map_err(|rejection| rejection.into_exception(cx))?;
 
                 // 11. Resolve result with the result of creating a child FileSystemDirectoryHandle with locator
                 //     and child's name in realm.
-                cx.with_brand(|cx| create_handle(cx, child_locator))
+                create_handle(cx, child_locator)
             },
         );
 
@@ -311,7 +309,7 @@ impl FileSystemDirectoryHandle {
                 //            that exception and abort these steps.
                 //         4. Resolve result with undefined.
                 // 5. Reject result with a "NotFoundError" DOMException.
-                removed.map_err(|rejection| cx.with_brand(|cx| rejection.into_exception(cx)))?;
+                removed.map_err(|rejection| rejection.into_exception(cx))?;
                 Ok(Value::UNDEFINED)
             },
         );
@@ -346,7 +344,7 @@ impl FileSystemDirectoryHandle {
                     return Ok(Value::NULL);
                 };
                 Ok(sequence_to_js(cx, relative_path, |item| {
-                    cx.with_brand(|cx| UsvString::from_utf8(&item).to_js(cx))
+                    UsvString::from_utf8(&item).to_js(cx)
                 })?)
             },
         );
@@ -422,7 +420,7 @@ impl AsyncIterable for FileSystemDirectoryHandle {
                 //     1. Assert: directory is a directory entry.
                 // 3. Let child be a file system entry in directory's children, such that child's name is not contained
                 //    in iterator's past results, or null if no such entry exists.
-                let child = child.map_err(|error| cx.with_brand(|cx| exception_for(cx, error)))?;
+                let child = child.map_err(|error| exception_for(cx, error))?;
 
                 // 4. If child is null, resolve promise with undefined and abort these steps.
                 // NB: The promise is resolved with end of iteration, which is what ends the iteration.
@@ -437,8 +435,8 @@ impl AsyncIterable for FileSystemDirectoryHandle {
                 // 7. Otherwise:
                 //     1. Let result be the result of creating a child FileSystemDirectoryHandle with handle's locator
                 //        and child's name in handle's relevant Realm.
-                let name = cx.with_brand(|cx| UsvString::from_utf8(&name).to_js(cx))?;
-                let result = cx.with_brand(|cx| create_handle(cx, child_locator))?;
+                let name = UsvString::from_utf8(&name).to_js(cx)?;
+                let result = create_handle(cx, child_locator)?;
 
                 // 8. Resolve promise with (child's name, result).
                 Ok(pair_iteration_result(cx, name, result))
