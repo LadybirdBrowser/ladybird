@@ -77,7 +77,7 @@ impl Maplike for RTCStatsReport {
             map_entries.map_set(
                 cx.vm(),
                 key,
-                cx.with_brand(|cx| StoredValue::from(Value::from_object(*value)).load(cx).raw()),
+                StoredValue::from(Value::from_object(*value)).load(cx).raw(),
             );
         }
         map_entries

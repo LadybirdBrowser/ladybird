@@ -184,7 +184,7 @@ impl WaveShaperNode {
     pub(crate) fn curve(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Gc<TypedArrayBase>>> {
         // NB: Script of another world than that of the curve gets a copy of it in its own realm, as load() clones it.
         let curve = self.curve.get();
-        let curve = cx.with_brand(|cx| curve.load(cx).raw());
+        let curve = curve.load(cx).raw();
         Ok(curve.is_object().then(|| {
             curve
                 .as_object()

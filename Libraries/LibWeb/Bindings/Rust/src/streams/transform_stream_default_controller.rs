@@ -141,7 +141,7 @@ impl TransformStreamDefaultController {
     pub(crate) fn terminate(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         this.stream().with_context(cx.vm(), |cx| {
             // 1. Perform ? TransformStreamDefaultControllerTerminate(this).
-            cx.with_brand(|cx| transform_stream_default_controller_terminate(cx, *this));
+            transform_stream_default_controller_terminate(cx, *this);
             Ok(())
         })
     }

@@ -347,22 +347,22 @@ impl Transferable for WritableStream {
             // 2. Let port1 be a new MessagePort in the current Realm.
             // 3. Let port2 be a new MessagePort in the current Realm.
             // 4. Entangle port1 and port2.
-            let (port1, port2) = cx.with_brand(|cx| create_entangled_ports(cx));
+            let (port1, port2) = create_entangled_ports(cx);
 
             // 5. Let readable be a new ReadableStream in the current Realm.
             let readable = allocate(cx.vm(), |_| ReadableStream::new(cx.realm()));
 
             // 6. Perform ! SetUpCrossRealmTransformReadable(readable, port1).
-            cx.with_brand(|cx| set_up_cross_realm_transform_readable(cx, readable, port1));
+            set_up_cross_realm_transform_readable(cx, readable, port1);
 
             // 7. Let promise be ! ReadableStreamPipeTo(readable, value, false, false, false).
-            let promise = cx.with_brand(|cx| readable_stream_pipe_to(cx, readable, this, false, false, false, None));
+            let promise = readable_stream_pipe_to(cx, readable, this, false, false, false, None);
 
             // 8. Set promise.[[PromiseIsHandled]] to true.
             promise.mark_as_handled(cx.vm());
 
             // 9. Set dataHolder.[[port]] to ! StructuredSerializeWithTransfer(port2, « port2 »).
-            cx.with_brand(|cx| serialize_message_port(cx, data_holder, port2));
+            serialize_message_port(cx, data_holder, port2);
             Ok(())
         })
     }
@@ -378,10 +378,10 @@ impl Transferable for WritableStream {
             // 1. Let deserializedRecord be ! StructuredDeserializeWithTransfer(dataHolder.[[port]], the current
             //    Realm).
             // 2. Let port be deserializedRecord.[[Deserialized]].
-            let port = cx.with_brand(|cx| deserialize_message_port(cx, data_holder));
+            let port = deserialize_message_port(cx, data_holder);
 
             // 3. Perform ! SetUpCrossRealmTransformWritable(value, port).
-            cx.with_brand(|cx| set_up_cross_realm_transform_writable(cx, value, port));
+            set_up_cross_realm_transform_writable(cx, value, port);
             Ok(value)
         })
     }

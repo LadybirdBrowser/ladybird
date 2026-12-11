@@ -244,7 +244,7 @@ pub(crate) fn set_up_writable_stream_default_controller(
                 controller.started.set(true);
 
                 // 3. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
-                cx.with_brand(|cx| writable_stream_default_controller_advance_queue_if_needed(cx, controller));
+                writable_stream_default_controller_advance_queue_if_needed(cx, controller);
 
                 Ok(world::Value::UNDEFINED)
             })
@@ -262,7 +262,7 @@ pub(crate) fn set_up_writable_stream_default_controller(
                 controller.started.set(true);
 
                 // 3. Perform ! WritableStreamDealWithRejection(stream, r).
-                cx.with_brand(|cx| writable_stream_deal_with_rejection(cx, stream, reason.raw()));
+                writable_stream_deal_with_rejection(cx, stream, reason.raw());
 
                 Ok(world::Value::UNDEFINED)
             })

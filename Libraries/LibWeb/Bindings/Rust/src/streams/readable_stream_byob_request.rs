@@ -73,7 +73,7 @@ impl ReadableStreamBYOBRequest {
             return Ok(None);
         }
         let view = StoredValue::from(Value::from_object(view.upcast::<Object>()));
-        let view = cx.with_brand(|cx| view.load(cx).raw());
+        let view = view.load(cx).raw();
         Ok(view.is_object().then(|| {
             view.as_object()
                 .downcast::<TypedArrayBase>()

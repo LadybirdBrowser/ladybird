@@ -531,7 +531,7 @@ impl IDBObjectStore {
             // 8. If key was given, then:
             if key_was_given {
                 // 1. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
-                let r = realm_cx.with_brand(|cx| convert_a_value_to_a_key(cx, key.expect("key was given"), None))?;
+                let r = convert_a_value_to_a_key(realm_cx, key.expect("key was given"), None)?;
 
                 // 2. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
                 if r.is_invalid() {
@@ -546,15 +546,14 @@ impl IDBObjectStore {
             let target_cx = realm_cx;
 
             // 10. Let clone be a clone of value in targetRealm during transaction. Rethrow any exceptions.
-            let clone = target_cx.with_brand(|cx| clone_in_realm(cx, value, transaction))?;
+            let clone = clone_in_realm(target_cx, value, transaction)?;
 
             // 11. If store uses in-line keys, then:
             if store.uses_inline_keys() {
                 let store_key_path = store.key_path().expect("the store uses in-line keys");
 
                 // 1. Let kpk be the result of extracting a key from a value using a key path with clone and store’s key path. Rethrow any exceptions.
-                let maybe_kpk = realm_cx
-                    .with_brand(|cx| extract_a_key_from_a_value_using_a_key_path(cx, clone, store_key_path, false))?;
+                let maybe_kpk = extract_a_key_from_a_value_using_a_key_path(realm_cx, clone, store_key_path, false)?;
 
                 // NOTE: Step 2 and 3 is reversed here, since we check for failure before validity.
                 // 3. If kpk is not failure, let key be kpk.
@@ -573,9 +572,7 @@ impl IDBObjectStore {
                     }
 
                     // 2. If check that a key could be injected into a value with clone and store’s key path return false, throw a "DataError" DOMException.
-                    if realm_cx
-                        .with_brand(|cx| !check_that_a_key_could_be_injected_into_a_value(cx, clone, store_key_path))
-                    {
+                    if !check_that_a_key_could_be_injected_into_a_value(realm_cx, clone, store_key_path) {
                         return Err(data_error("Key could not be injected into value"));
                     }
                 }
@@ -669,7 +666,7 @@ impl IDBObjectStore {
             }
 
             // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+            let range = convert_a_value_to_a_key_range(realm_cx, query, false)?;
 
             // 6. Let operation be an algorithm to run count the records in a range with store and range.
             let operation = BackendOperation::Count {
@@ -715,7 +712,7 @@ impl IDBObjectStore {
             }
 
             // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
-            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
+            let range = convert_a_value_to_a_key_range(realm_cx, Some(query), true)?;
 
             // 6. Let operation be an algorithm to run retrieve a value from an object store with the current Realm record, store, and range.
             let operation = BackendOperation::Get {
@@ -764,7 +761,7 @@ impl IDBObjectStore {
             }
 
             // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+            let range = convert_a_value_to_a_key_range(realm_cx, query, false)?;
 
             // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction,
             //    got value flag set to false, undefined key and value, range set to range, and key only flag set to false.
@@ -844,7 +841,7 @@ impl IDBObjectStore {
             }
 
             // 6. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
-            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
+            let range = convert_a_value_to_a_key_range(realm_cx, Some(query), true)?;
 
             // 7. Let operation be an algorithm to run delete records from an object store with store and range.
             let operation = BackendOperation::Delete {
@@ -937,7 +934,7 @@ impl IDBObjectStore {
             }
 
             // 5. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
-            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, Some(query), true))?;
+            let range = convert_a_value_to_a_key_range(realm_cx, Some(query), true)?;
 
             // 6. Let operation be an algorithm to run retrieve a key from an object store with store and range.
             let operation = BackendOperation::GetKey {
@@ -1006,7 +1003,7 @@ impl IDBObjectStore {
             }
 
             // 5. Let range be the result of converting a value to a key range with query. Rethrow any exceptions.
-            let range = realm_cx.with_brand(|cx| convert_a_value_to_a_key_range(cx, query, false))?;
+            let range = convert_a_value_to_a_key_range(realm_cx, query, false)?;
 
             // 6. Let cursor be a new cursor with its source handle set to this, undefined position, direction set to direction, got value flag set to false, undefined key and value, range set to range, and key only flag set to true.
             let cursor = IDBCursor::create(

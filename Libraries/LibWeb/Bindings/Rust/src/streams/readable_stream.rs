@@ -299,9 +299,7 @@ impl ReadableStream {
             }
 
             // 2. Return ! ReadableStreamCancel(this, reason).
-            Ok(cx
-                .with_brand(|cx| readable_stream_cancel(cx, *this, reason.map_or(Value::UNDEFINED, world::Value::raw)))
-                .load(call_cx))
+            Ok(readable_stream_cancel(cx, *this, reason.map_or(Value::UNDEFINED, world::Value::raw)).load(call_cx))
         })
     }
 
@@ -315,7 +313,7 @@ impl ReadableStream {
             // 1. If options["mode"] does not exist, return ? AcquireReadableStreamDefaultReader(this).
             let Some(mode) = options.mode else {
                 return Ok(ReadableStreamReader::ReadableStreamDefaultReader(
-                    cx.with_brand(|cx| acquire_readable_stream_default_reader(cx, *this))?,
+                    acquire_readable_stream_default_reader(cx, *this)?,
                 ));
             };
 
@@ -324,7 +322,7 @@ impl ReadableStream {
 
             // 3. Return ? AcquireReadableStreamBYOBReader(this).
             Ok(ReadableStreamReader::ReadableStreamBYOBReader(
-                cx.with_brand(|cx| acquire_readable_stream_byob_reader(cx, *this))?,
+                acquire_readable_stream_byob_reader(cx, *this)?,
             ))
         })
     }
@@ -429,7 +427,7 @@ impl ReadableStream {
         let vm = cx.vm();
         this.with_context(vm, |cx| {
             // 1. Return ? ReadableStreamTee(this, false).
-            let (branch1, branch2) = cx.with_brand(|cx| readable_stream_tee(cx, *this, false))?;
+            let (branch1, branch2) = readable_stream_tee(cx, *this, false)?;
             let branches = MarkedVec::with_capacity(vm, 2);
             branches.push(branch1);
             branches.push(branch2);
@@ -446,7 +444,7 @@ impl ReadableStream {
         this.with_context(cx.vm(), |realm_cx| {
             // 1. Let reader be ? AcquireReadableStreamDefaultReader(stream).
             // 2. Set iterator’s reader to reader.
-            let reader = realm_cx.with_brand(|cx| acquire_readable_stream_default_reader(cx, *this))?;
+            let reader = acquire_readable_stream_default_reader(realm_cx, *this)?;
 
             // 3. Let preventCancel be args[0]["preventCancel"].
             // 4. Set iterator’s prevent cancel to preventCancel.
@@ -674,23 +672,19 @@ impl ReadableStream {
                     // 1. Perform ! ReadableByteStreamControllerClose(stream.[[controller]]).
                     // AD-HOC: This throws, having errored the stream, when a pending pull-into holds part of an element.
                     //         See: https://github.com/whatwg/streams/issues/1387
-                    if cx
-                        .with_brand(|cx| readable_byte_stream_controller_close(cx, controller))
-                        .is_err()
-                    {
+                    if readable_byte_stream_controller_close(cx, controller).is_err() {
                         return;
                     }
 
                     // 2. If stream.[[controller]].[[pendingPullIntos]] is not empty, perform
                     //    ! ReadableByteStreamControllerRespond(stream.[[controller]], 0).
                     if !controller.pending_pull_intos_is_empty() {
-                        cx.with_brand(|cx| readable_byte_stream_controller_respond(cx, controller, 0))
-                            .must();
+                        readable_byte_stream_controller_respond(cx, controller, 0).must();
                     }
                 }
                 // 2. Otherwise, perform ! ReadableStreamDefaultControllerClose(stream.[[controller]]).
                 ReadableStreamController::ReadableStreamDefaultController(controller) => {
-                    cx.with_brand(|cx| readable_stream_default_controller_close(cx, controller));
+                    readable_stream_default_controller_close(cx, controller);
                 }
             }
         });
@@ -703,11 +697,11 @@ impl ReadableStream {
                 // 1. If stream.[[controller]] implements ReadableByteStreamController, then perform
                 //    ! ReadableByteStreamControllerError(stream.[[controller]], e).
                 ReadableStreamController::ReadableByteStreamController(controller) => {
-                    cx.with_brand(|cx| readable_byte_stream_controller_error(cx, controller, error));
+                    readable_byte_stream_controller_error(cx, controller, error);
                 }
                 // 2. Otherwise, perform ! ReadableStreamDefaultControllerError(stream.[[controller]], e).
                 ReadableStreamController::ReadableStreamDefaultController(controller) => {
-                    cx.with_brand(|cx| readable_stream_default_controller_error(cx, controller, error));
+                    readable_stream_default_controller_error(cx, controller, error);
                 }
             }
         });
@@ -754,8 +748,7 @@ impl ReadableStream {
                 // 1. If stream.[[controller]] implements ReadableStreamDefaultController,
                 ReadableStreamController::ReadableStreamDefaultController(controller) => {
                     // 1. Perform ! ReadableStreamDefaultControllerEnqueue(stream.[[controller]], chunk).
-                    cx.with_brand(|cx| readable_stream_default_controller_enqueue(cx, controller, chunk))
-                        .must();
+                    readable_stream_default_controller_enqueue(cx, controller, chunk).must();
                 }
                 // 2. Otherwise,
                 ReadableStreamController::ReadableByteStreamController(controller) => {
@@ -789,7 +782,7 @@ impl ReadableStream {
                     }
                     // 5. Otherwise, perform ? ReadableByteStreamControllerEnqueue(stream.[[controller]], chunk).
                     else {
-                        cx.with_brand(|cx| readable_byte_stream_controller_enqueue(cx, controller, chunk_view))?;
+                        readable_byte_stream_controller_enqueue(cx, controller, chunk_view)?;
                     }
                 }
             }
@@ -833,14 +826,14 @@ impl ReadableStream {
                 extent.buffer.overwrite(extent.byte_offset, pulled);
 
                 // 2. Perform ? ReadableByteStreamControllerRespond(stream.[[controller]], pullSize).
-                cx.with_brand(|cx| readable_byte_stream_controller_respond(cx, controller, pull_size as u64))?;
+                readable_byte_stream_controller_respond(cx, controller, pull_size as u64)?;
             }
             // 9. Otherwise,
             else {
                 // 1. Set view to the result of creating a Uint8Array from pulled in stream’s relevant Realm.
                 // 2. Perform ? ReadableByteStreamControllerEnqueue(stream.[[controller]], view).
                 // NB: The bytes are enqueued without the view, which nothing could observe.
-                cx.with_brand(|cx| readable_byte_stream_controller_enqueue_native_bytes(cx, controller, pulled))?;
+                readable_byte_stream_controller_enqueue_native_bytes(cx, controller, pulled)?;
             }
 
             Ok(())

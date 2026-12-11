@@ -65,7 +65,7 @@ pub(crate) fn create_password_credential_from_form(
         }
 
         let string_value_of = |cx: &BrandedCallContext<'_>| -> WebIdlResult<Option<UsvString>> {
-            Ok(match cx.with_brand(|cx| form_data.get(cx, name.clone()))? {
+            Ok(match form_data.get(cx, name.clone())? {
                 Some(FormDataEntryValue::USVString(value)) => Some(value),
                 _ => None,
             })

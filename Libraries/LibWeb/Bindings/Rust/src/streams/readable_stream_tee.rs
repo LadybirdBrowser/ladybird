@@ -183,7 +183,7 @@ impl DefaultTeeState {
                     // 3. If canceled2 is false and cloneForBranch2 is true,
                     if !this.canceled2.get() && this.clone_for_branch2 {
                         // 1. Let cloneResult be StructuredClone(chunk2).
-                        let clone_result = cx.with_brand(|cx| structured_clone(cx, chunk2));
+                        let clone_result = structured_clone(cx, chunk2);
 
                         match clone_result {
                             // 2. If cloneResult is an abrupt completion,
@@ -192,14 +192,14 @@ impl DefaultTeeState {
 
                                 // 1. Perform ! ReadableStreamDefaultControllerError(branch1.[[controller]],
                                 //    cloneResult.[[Value]]).
-                                cx.with_brand(|cx| readable_stream_default_controller_error(cx, controller1, error));
+                                readable_stream_default_controller_error(cx, controller1, error);
 
                                 // 2. Perform ! ReadableStreamDefaultControllerError(branch2.[[controller]],
                                 //    cloneResult.[[Value]]).
-                                cx.with_brand(|cx| readable_stream_default_controller_error(cx, controller2, error));
+                                readable_stream_default_controller_error(cx, controller2, error);
 
                                 // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
-                                let cancel_result = cx.with_brand(|cx| readable_stream_cancel(cx, this.stream, error));
+                                let cancel_result = readable_stream_cancel(cx, this.stream, error);
 
                                 // Note: We need to manually convert the result to an ECMAScript value here, by extracting
                                 //       its [[Promise]] slot.
@@ -216,15 +216,13 @@ impl DefaultTeeState {
                     // 4. If canceled1 is false, perform ! ReadableStreamDefaultControllerEnqueue(branch1.[[controller]],
                     //    chunk1).
                     if !this.canceled1.get() {
-                        cx.with_brand(|cx| readable_stream_default_controller_enqueue(cx, controller1, chunk1))
-                            .must();
+                        readable_stream_default_controller_enqueue(cx, controller1, chunk1).must();
                     }
 
                     // 5. If canceled2 is false, perform ! ReadableStreamDefaultControllerEnqueue(branch2.[[controller]],
                     //    chunk2).
                     if !this.canceled2.get() {
-                        cx.with_brand(|cx| readable_stream_default_controller_enqueue(cx, controller2, chunk2))
-                            .must();
+                        readable_stream_default_controller_enqueue(cx, controller2, chunk2).must();
                     }
 
                     // 6. Set reading to false.
@@ -232,7 +230,7 @@ impl DefaultTeeState {
 
                     // 7. If readAgain is true, perform pullAlgorithm.
                     if this.read_again.get() {
-                        cx.with_brand(|cx| Self::pull_algorithm(this, cx));
+                        Self::pull_algorithm(this, cx);
                     }
                 });
             });
@@ -253,12 +251,12 @@ impl DefaultTeeState {
 
             // 2. If canceled1 is false, perform ! ReadableStreamDefaultControllerClose(branch1.[[controller]]).
             if !this.canceled1.get() {
-                cx.with_brand(|cx| readable_stream_default_controller_close(cx, controller1));
+                readable_stream_default_controller_close(cx, controller1);
             }
 
             // 3. If canceled2 is false, perform ! ReadableStreamDefaultControllerClose(branch2.[[controller]]).
             if !this.canceled2.get() {
-                cx.with_brand(|cx| readable_stream_default_controller_close(cx, controller2));
+                readable_stream_default_controller_close(cx, controller2);
             }
 
             // 4. If canceled1 is false or canceled2 is false, resolve cancelPromise with undefined.
@@ -572,7 +570,7 @@ impl ByteTeeState {
                     // 4. If canceled1 is false and canceled2 is false,
                     if !this.canceled1.get() && !this.canceled2.get() {
                         // 1. Let cloneResult be CloneAsUint8Array(chunk).
-                        let clone_result = cx.with_brand(|cx| clone_as_uint8_array(cx, array_buffer_view_of(chunk)));
+                        let clone_result = clone_as_uint8_array(cx, array_buffer_view_of(chunk));
 
                         match clone_result {
                             // 2. If cloneResult is an abrupt completion,
@@ -581,14 +579,14 @@ impl ByteTeeState {
 
                                 // 1. Perform ! ReadableByteStreamControllerError(branch1.[[controller]],
                                 //    cloneResult.[[Value]]).
-                                cx.with_brand(|cx| readable_byte_stream_controller_error(cx, controller1, error));
+                                readable_byte_stream_controller_error(cx, controller1, error);
 
                                 // 2. Perform ! ReadableByteStreamControllerError(branch2.[[controller]],
                                 //    cloneResult.[[Value]]).
-                                cx.with_brand(|cx| readable_byte_stream_controller_error(cx, controller2, error));
+                                readable_byte_stream_controller_error(cx, controller2, error);
 
                                 // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
-                                let cancel_result = cx.with_brand(|cx| readable_stream_cancel(cx, this.stream, error));
+                                let cancel_result = readable_stream_cancel(cx, this.stream, error);
                                 this.cancel_promise.resolve(vm, cancel_result);
 
                                 // 4. Return.
@@ -622,11 +620,11 @@ impl ByteTeeState {
 
                     // 8. If readAgainForBranch1 is true, perform pull1Algorithm.
                     if this.read_again_for_branch1.get() {
-                        cx.with_brand(|cx| Self::pull1_algorithm(this, cx));
+                        Self::pull1_algorithm(this, cx);
                     }
                     // 9. Otherwise, if readAgainForBranch2 is true, perform pull2Algorithm.
                     else if this.read_again_for_branch2.get() {
-                        cx.with_brand(|cx| Self::pull2_algorithm(this, cx));
+                        Self::pull2_algorithm(this, cx);
                     }
                 });
             });
@@ -647,28 +645,24 @@ impl ByteTeeState {
 
             // 2. If canceled1 is false, perform ! ReadableByteStreamControllerClose(branch1.[[controller]]).
             if !this.canceled1.get() {
-                cx.with_brand(|cx| readable_byte_stream_controller_close(cx, controller1))
-                    .must();
+                readable_byte_stream_controller_close(cx, controller1).must();
             }
 
             // 3. If canceled2 is false, perform ! ReadableByteStreamControllerClose(branch2.[[controller]]).
             if !this.canceled2.get() {
-                cx.with_brand(|cx| readable_byte_stream_controller_close(cx, controller2))
-                    .must();
+                readable_byte_stream_controller_close(cx, controller2).must();
             }
 
             // 4. If branch1.[[controller]].[[pendingPullIntos]] is not empty, perform
             //    ! ReadableByteStreamControllerRespond(branch1.[[controller]], 0).
             if !controller1.pending_pull_intos_is_empty() {
-                cx.with_brand(|cx| readable_byte_stream_controller_respond(cx, controller1, 0))
-                    .must();
+                readable_byte_stream_controller_respond(cx, controller1, 0).must();
             }
 
             // 5. If branch2.[[controller]].[[pendingPullIntos]] is not empty, perform
             //    ! ReadableByteStreamControllerRespond(branch2.[[controller]], 0).
             if !controller2.pending_pull_intos_is_empty() {
-                cx.with_brand(|cx| readable_byte_stream_controller_respond(cx, controller2, 0))
-                    .must();
+                readable_byte_stream_controller_respond(cx, controller2, 0).must();
             }
 
             // 6. If canceled1 is false or canceled2 is false, resolve cancelPromise with undefined.
@@ -742,7 +736,7 @@ impl ByteTeeBYOBReadRequest {
                         // 5. If otherCanceled is false,
                         if !other_canceled {
                             // 1. Let cloneResult be CloneAsUint8Array(chunk).
-                            let clone_result = cx.with_brand(|cx| clone_as_uint8_array(cx, chunk));
+                            let clone_result = clone_as_uint8_array(cx, chunk);
 
                             // 2. If cloneResult is an abrupt completion,
                             let cloned_chunk = match clone_result {
@@ -762,8 +756,7 @@ impl ByteTeeBYOBReadRequest {
                                     });
 
                                     // 3. Resolve cancelPromise with ! ReadableStreamCancel(stream, cloneResult.[[Value]]).
-                                    let cancel_result =
-                                        cx.with_brand(|cx| readable_stream_cancel(cx, state.stream, error));
+                                    let cancel_result = readable_stream_cancel(cx, state.stream, error);
                                     state.cancel_promise.resolve(vm, cancel_result);
 
                                     // 4. Return.
@@ -806,11 +799,11 @@ impl ByteTeeBYOBReadRequest {
 
                         // 8. If readAgainForBranch1 is true, perform pull1Algorithm.
                         if state.read_again_for_branch1.get() {
-                            cx.with_brand(|cx| ByteTeeState::pull1_algorithm(state, cx));
+                            ByteTeeState::pull1_algorithm(state, cx);
                         }
                         // 9. Otherwise, if readAgainForBranch2 is true, perform pull2Algorithm.
                         else if state.read_again_for_branch2.get() {
-                            cx.with_brand(|cx| ByteTeeState::pull2_algorithm(state, cx));
+                            ByteTeeState::pull2_algorithm(state, cx);
                         };
                     });
                 });
@@ -848,14 +841,12 @@ impl ByteTeeBYOBReadRequest {
 
             // 4. If byobCanceled is false, perform ! ReadableByteStreamControllerClose(byobBranch.[[controller]]).
             if !byob_canceled {
-                cx.with_brand(|cx| readable_byte_stream_controller_close(cx, byob_controller))
-                    .must();
+                readable_byte_stream_controller_close(cx, byob_controller).must();
             }
 
             // 5. If otherCanceled is false, perform ! ReadableByteStreamControllerClose(otherBranch.[[controller]]).
             if !other_canceled {
-                cx.with_brand(|cx| readable_byte_stream_controller_close(cx, other_controller))
-                    .must();
+                readable_byte_stream_controller_close(cx, other_controller).must();
             }
 
             // 6. If chunk is not undefined,
@@ -878,8 +869,7 @@ impl ByteTeeBYOBReadRequest {
                 // 3. If otherCanceled is false and otherBranch.[[controller]].[[pendingPullIntos]] is not empty,
                 //    perform ! ReadableByteStreamControllerRespond(otherBranch.[[controller]], 0).
                 if !other_canceled && !other_controller.pending_pull_intos_is_empty() {
-                    cx.with_brand(|cx| readable_byte_stream_controller_respond(cx, other_controller, 0))
-                        .must();
+                    readable_byte_stream_controller_respond(cx, other_controller, 0).must();
                 }
             }
 

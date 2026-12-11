@@ -79,9 +79,9 @@ impl ChapterInformation {
     // https://w3c.github.io/mediasession/#dom-chapterinformation-artwork
     pub(crate) fn artwork<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // On getting, it MUST return the ChapterInformation's artwork images.
-        let array = self.artwork_arrays.get_or_create(cx, |cx| {
-            cx.with_brand(|cx| frozen_array_of_images(cx, &self.artwork_images, false))
-        });
+        let array = self
+            .artwork_arrays
+            .get_or_create(cx, |cx| frozen_array_of_images(cx, &self.artwork_images, false));
         Ok(Value::from_object(array).to_world_value(cx))
     }
 }

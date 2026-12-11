@@ -282,9 +282,9 @@ impl MediaMetadata {
         //    3. Perform SetIntegrityLevel(frozenArtwork, "frozen").
         //    4. Set the MediaMetadata's converted artwork images to frozenArtwork.
         // 2. Return the MediaMetadata's converted artwork images.
-        let array = self.converted_artwork_images.get_or_create(cx, |cx| {
-            cx.with_brand(|cx| frozen_array_of_images(cx, &self.artwork_images.borrow(), true))
-        });
+        let array = self
+            .converted_artwork_images
+            .get_or_create(cx, |cx| frozen_array_of_images(cx, &self.artwork_images.borrow(), true));
         Ok(Value::from_object(array).to_world_value(cx))
     }
 
