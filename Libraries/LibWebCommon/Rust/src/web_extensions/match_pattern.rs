@@ -380,7 +380,13 @@ impl MatchPattern {
 
     /// Whether the pattern matches every URL of the scheme.
     pub fn matches_all_urls_with_scheme(&self, scheme: &str) -> bool {
-        self.schemes.contains(scheme) && self.host == HostPattern::Any && self.port.is_none() && self.path.is_none()
+        self.matches_every_host_with_scheme(scheme) && self.path.is_none()
+    }
+
+    /// Whether the pattern matches URLs of every host with the scheme, on any port, if only with some paths. A host
+    /// permission grants that, as it does not look at the path.
+    pub fn matches_every_host_with_scheme(&self, scheme: &str) -> bool {
+        self.schemes.contains(scheme) && self.host == HostPattern::Any && self.port.is_none()
     }
 }
 
