@@ -261,6 +261,8 @@ void ConnectionFromClient::release_agent_state()
     m_transformers.clear();
     m_pending_transform_inits.clear();
     m_requested_files.clear();
+    // NB: The callbacks of extension file reads still pending hold roots in the heap, which goes away next.
+    m_requested_extension_resources.clear();
     m_request_server_died_callback_for_testing = nullptr;
     if (m_compositor_connection)
         m_compositor_connection->on_compositor_lost = nullptr;
@@ -294,8 +296,10 @@ void ConnectionFromClient::request_extension_resource(URL::URL const& url, Web::
 
 void ConnectionFromClient::handle_extension_resource_return(i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
 {
+    // NB: The read is no longer pending once the agent shuts down.
     auto on_complete = m_requested_extension_resources.take(request_id);
-    VERIFY(on_complete.has_value());
+    if (!on_complete.has_value())
+        return;
     (*on_complete)(move(data), move(response_headers));
 }
 
