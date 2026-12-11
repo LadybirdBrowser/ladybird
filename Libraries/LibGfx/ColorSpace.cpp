@@ -26,6 +26,8 @@ static ErrorOr<void> check_color_primaries(Media::ColorPrimaries color_primaries
     case Media::ColorPrimaries::SMPTE432:
     case Media::ColorPrimaries::EBU3213:
         return {};
+    case Media::ColorPrimaries::Reserved:
+        return Error::from_string_literal("Illegal color primaries");
     }
     return Error::from_string_literal("Illegal color primaries");
 }
@@ -53,6 +55,8 @@ static ErrorOr<void> check_transfer_characteristics(Media::TransferCharacteristi
         return Error::from_string_literal("Logarithmic transfer characteristics are unsupported.");
     case Media::TransferCharacteristics::BT1361:
         return Error::from_string_literal("BT.1361 transfer characteristics are not supported.");
+    case Media::TransferCharacteristics::Reserved:
+        return Error::from_string_literal("Illegal transfer characteristics");
     }
     return Error::from_string_literal("Illegal transfer characteristics");
 }
@@ -109,8 +113,8 @@ ErrorOr<Gfx::ColorSpace> decode(Decoder& decoder)
     case ColorSpaceKind::SRGB:
         return Gfx::ColorSpace {};
     case ColorSpaceKind::CICP: {
-        auto color_primaries = static_cast<Media::ColorPrimaries>(TRY(decoder.decode<u8>()));
-        auto transfer_characteristics = static_cast<Media::TransferCharacteristics>(TRY(decoder.decode<u8>()));
+        auto color_primaries = Media::color_primaries_from_code_point(TRY(decoder.decode<u8>()));
+        auto transfer_characteristics = Media::transfer_characteristics_from_code_point(TRY(decoder.decode<u8>()));
         TRY(Gfx::check_color_primaries(color_primaries));
         TRY(Gfx::check_transfer_characteristics(transfer_characteristics));
         return Gfx::ColorSpace { Gfx::ColorSpace::CICP { color_primaries, transfer_characteristics } };

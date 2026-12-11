@@ -163,6 +163,7 @@ enum class WithColorElement : u8 {
     WithOnlyMasteringLuminances,
     WithOutOfRangeMasteringChromaticity,
     WithNineByteMaximumContentLightLevel,
+    WithCodePointsWiderThanAByte,
 };
 
 ByteBuffer make_matroska_with_av1_track(WithColorElement with_color_element, Function<void(ByteBuffer&)> const& append_cluster_contents = {}, u64 timestamp_scale = 1'000'000, Optional<double> duration = {})
@@ -190,11 +191,14 @@ ByteBuffer make_matroska_with_av1_track(WithColorElement with_color_element, Fun
     auto video = begin_ebml_master(data, Media::Matroska::TRACK_VIDEO_ID);
     append_ebml_uint(data, Media::Matroska::PIXEL_WIDTH_ID, 1920);
     append_ebml_uint(data, Media::Matroska::PIXEL_HEIGHT_ID, 1080);
-    if (with_color_element == WithColorElement::Yes) {
+    if (with_color_element == WithColorElement::Yes || with_color_element == WithColorElement::WithCodePointsWiderThanAByte) {
+        u64 code_point = 1;
+        if (with_color_element == WithColorElement::WithCodePointsWiderThanAByte)
+            code_point = 257;
         auto color = begin_ebml_master(data, Media::Matroska::COLOR_ENTRY_ID);
-        append_ebml_uint(data, Media::Matroska::PRIMARIES_ID, 1);
-        append_ebml_uint(data, Media::Matroska::TRANSFER_CHARACTERISTICS_ID, 1);
-        append_ebml_uint(data, Media::Matroska::MATRIX_COEFFICIENTS_ID, 1);
+        append_ebml_uint(data, Media::Matroska::PRIMARIES_ID, code_point);
+        append_ebml_uint(data, Media::Matroska::TRANSFER_CHARACTERISTICS_ID, code_point);
+        append_ebml_uint(data, Media::Matroska::MATRIX_COEFFICIENTS_ID, code_point);
         finish_ebml_master(data, color);
     } else if (with_color_element != WithColorElement::No) {
         auto color = begin_ebml_master(data, Media::Matroska::COLOR_ENTRY_ID);
@@ -1357,6 +1361,23 @@ TEST_CASE(color_element_overrides_the_codec_private_configuration_record)
     auto track = Media::Matroska::track_from_track_entry(*track_entry, true);
     EXPECT_EQ(track.video_data().color_metadata.cicp.color_primaries(), Media::ColorPrimaries::BT709);
     EXPECT_EQ(track.video_data().color_metadata.cicp.transfer_characteristics(), Media::TransferCharacteristics::BT709);
+}
+
+TEST_CASE(color_element_code_points_wider_than_a_byte_are_reserved_instead_of_truncated)
+{
+    auto data = make_matroska_with_av1_track(WithColorElement::WithCodePointsWiderThanAByte);
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(data);
+    auto reader = MUST(Media::Matroska::Reader::from_stream(stream->create_cursor()));
+    auto track_entry = MUST(reader.track_for_track_number(1));
+
+    auto color_format = track_entry->video_track().value().color_format;
+    EXPECT_EQ(color_format.color_primaries, Media::ColorPrimaries::Reserved);
+    EXPECT_EQ(color_format.transfer_characteristics, Media::TransferCharacteristics::Reserved);
+    EXPECT_EQ(color_format.matrix_coefficients, Media::MatrixCoefficients::Reserved);
+
+    auto track = Media::Matroska::track_from_track_entry(*track_entry, true);
+    EXPECT_EQ(track.video_data().color_metadata.cicp.color_primaries(), Media::ColorPrimaries::BT2020);
+    EXPECT_EQ(track.video_data().color_metadata.cicp.transfer_characteristics(), Media::TransferCharacteristics::SMPTE2084);
 }
 
 TEST_CASE(color_element_adds_high_dynamic_range_metadata_to_the_codec_private_colors)

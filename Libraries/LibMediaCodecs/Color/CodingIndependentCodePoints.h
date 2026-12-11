@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Format.h>
+#include <AK/NumericLimits.h>
 #include <AK/StringView.h>
 #include <LibIPC/Forward.h>
 #include <LibMediaCodecs/Export.h>
@@ -22,7 +23,7 @@ enum class ColorPrimaries : u8 {
     // Reserved
     BT709 = 1,
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used.
-    // Reserved
+    Reserved = 3,
     BT470M = 4,
     BT470BG = 5,
     BT601 = 6,
@@ -39,7 +40,7 @@ enum class TransferCharacteristics : u8 {
     // Reserved
     BT709 = 1,
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used
-    // Reserved
+    Reserved = 3,
     BT470M = 4,
     BT470BG = 5,
     BT601 = 6, // BT.601 or Rec. 601
@@ -61,7 +62,7 @@ enum class MatrixCoefficients : u8 {
     Identity = 0,
     BT709 = 1,
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used.
-    // Reserved
+    Reserved = 3,
     FCC = 4,
     BT470BG = 5,
     BT601 = 6,
@@ -79,12 +80,14 @@ enum class VideoFullRangeFlag : u8 {
     Studio = 0,      // Y range 16..235, UV range 16..240
     Full = 1,        // 0..255
     Unspecified = 2, // Used by codecs to indicate that an alternative value may be used.
+    Unknown = 3,
 };
 
 static constexpr bool color_primaries_valid(ColorPrimaries color_primaries)
 {
     switch (color_primaries) {
     case ColorPrimaries::Unspecified:
+    case ColorPrimaries::Reserved:
         return false;
     case ColorPrimaries::BT709:
     case ColorPrimaries::BT470M:
@@ -106,6 +109,7 @@ static constexpr bool transfer_characteristics_valid(TransferCharacteristics tra
 {
     switch (transfer_characteristics) {
     case TransferCharacteristics::Unspecified:
+    case TransferCharacteristics::Reserved:
         return false;
     case TransferCharacteristics::BT709:
     case TransferCharacteristics::BT470M:
@@ -132,6 +136,7 @@ static constexpr bool matrix_coefficients_valid(MatrixCoefficients matrix_coeffi
 {
     switch (matrix_coefficients) {
     case MatrixCoefficients::Unspecified:
+    case MatrixCoefficients::Reserved:
         return false;
     case MatrixCoefficients::Identity:
     case MatrixCoefficients::BT709:
@@ -155,12 +160,53 @@ static constexpr bool video_full_range_flag_valid(VideoFullRangeFlag video_full_
 {
     switch (video_full_range_flag) {
     case VideoFullRangeFlag::Unspecified:
+    case VideoFullRangeFlag::Unknown:
         return false;
     case VideoFullRangeFlag::Studio:
     case VideoFullRangeFlag::Full:
         return true;
     }
     return false;
+}
+
+constexpr ColorPrimaries color_primaries_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return ColorPrimaries::Reserved;
+    auto color_primaries = static_cast<ColorPrimaries>(code_point);
+    if (color_primaries_valid(color_primaries) || color_primaries == ColorPrimaries::Unspecified)
+        return color_primaries;
+    return ColorPrimaries::Reserved;
+}
+
+constexpr TransferCharacteristics transfer_characteristics_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return TransferCharacteristics::Reserved;
+    auto transfer_characteristics = static_cast<TransferCharacteristics>(code_point);
+    if (transfer_characteristics_valid(transfer_characteristics) || transfer_characteristics == TransferCharacteristics::Unspecified)
+        return transfer_characteristics;
+    return TransferCharacteristics::Reserved;
+}
+
+constexpr MatrixCoefficients matrix_coefficients_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return MatrixCoefficients::Reserved;
+    auto matrix_coefficients = static_cast<MatrixCoefficients>(code_point);
+    if (matrix_coefficients_valid(matrix_coefficients) || matrix_coefficients == MatrixCoefficients::Unspecified)
+        return matrix_coefficients;
+    return MatrixCoefficients::Reserved;
+}
+
+constexpr VideoFullRangeFlag video_full_range_flag_from_code_point(u64 code_point)
+{
+    if (code_point > NumericLimits<u8>::max())
+        return VideoFullRangeFlag::Unknown;
+    auto video_full_range_flag = static_cast<VideoFullRangeFlag>(code_point);
+    if (video_full_range_flag_valid(video_full_range_flag) || video_full_range_flag == VideoFullRangeFlag::Unspecified)
+        return video_full_range_flag;
+    return VideoFullRangeFlag::Unknown;
 }
 
 // https://en.wikipedia.org/wiki/Coding-independent_code_points
@@ -241,6 +287,8 @@ constexpr StringView color_primaries_to_string(ColorPrimaries color_primaries)
         return "Display P3"sv;
     case ColorPrimaries::EBU3213:
         return "EBU 3213"sv;
+    case ColorPrimaries::Reserved:
+        return "Reserved"sv;
     }
     return "Reserved"sv;
 }
@@ -282,6 +330,8 @@ constexpr StringView transfer_characteristics_to_string(TransferCharacteristics 
         return "SMPTE 428"sv;
     case TransferCharacteristics::HLG:
         return "HLG"sv;
+    case TransferCharacteristics::Reserved:
+        return "Reserved"sv;
     }
     return "Reserved"sv;
 }
@@ -317,6 +367,8 @@ constexpr StringView matrix_coefficients_to_string(MatrixCoefficients matrix_coe
         return "Chromaticity-derived (CL)"sv;
     case MatrixCoefficients::ICtCp:
         return "ICtCp"sv;
+    case MatrixCoefficients::Reserved:
+        return "Reserved"sv;
     }
     return "Reserved"sv;
 }
@@ -330,6 +382,8 @@ constexpr StringView video_full_range_flag_to_string(VideoFullRangeFlag video_fu
         return "Full"sv;
     case VideoFullRangeFlag::Unspecified:
         return "Unspecified"sv;
+    case VideoFullRangeFlag::Unknown:
+        return "Unknown"sv;
     }
     return "Unknown"sv;
 }

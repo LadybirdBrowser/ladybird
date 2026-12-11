@@ -743,9 +743,9 @@ DecoderErrorOr<SampleEntry> Reader::parse_sample_entry(Streamer& streamer, BoxHe
                 auto matrix_coefficients = TRY(streamer.read<u16>());
                 auto is_full_range = (TRY(streamer.read<u8>()) & 0x80) != 0;
                 color_from_colour_information_box = CodingIndependentCodePoints {
-                    static_cast<ColorPrimaries>(colour_primaries),
-                    static_cast<TransferCharacteristics>(transfer_characteristics),
-                    static_cast<MatrixCoefficients>(matrix_coefficients),
+                    color_primaries_from_code_point(colour_primaries),
+                    transfer_characteristics_from_code_point(transfer_characteristics),
+                    matrix_coefficients_from_code_point(matrix_coefficients),
                     is_full_range ? VideoFullRangeFlag::Full : VideoFullRangeFlag::Studio,
                 };
             }
