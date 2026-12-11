@@ -30,6 +30,7 @@ pub mod event_handlers;
 pub mod event_listeners;
 pub mod event_target;
 pub mod fullscreen;
+pub mod highlight_states;
 pub mod hooks;
 pub mod html_serialization;
 pub mod id_map;

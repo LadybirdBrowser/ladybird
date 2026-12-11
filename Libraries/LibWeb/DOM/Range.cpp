@@ -53,6 +53,10 @@ Range::Range(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, G
     VERIFY(start_offset <= start_container->length());
     VERIFY(end_offset <= end_container->length());
 
+    // NB: libweb_rust reads a GC::Ref<Range> as a pointer to an AbstractRange, which a Range starts with: its core is
+    //     where an AbstractRange has it, as AbstractRange.cpp asserts.
+    static_assert(offsetof(Range, m_range_core) == RustFFI::RANGE_CORE_OFFSET);
+
     update_owner_document();
 }
 

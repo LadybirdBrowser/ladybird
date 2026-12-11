@@ -1289,6 +1289,19 @@ pub unsafe extern "C" fn rust_editing_for_each_spelling_marked_text(
     let main_thread = unsafe { main_thread() };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    for_each_spelling_marked_text(&main_thread, document, |text, markers| {
+        // SAFETY: The callback reads the markers during the call, and calls nothing that changes them.
+        unsafe { callback(context, text, ak::Span::new(markers)) };
+    });
+}
+
+/// Calls `callback` with each live text node of `document` that holds spelling markers and its markers. `callback`
+/// must not change the markers.
+pub(crate) fn for_each_spelling_marked_text(
+    _main_thread: &MainThread<'_>,
+    document: NodeRef,
+    mut callback: impl FnMut(NodeRef, &[SpellingMarker]),
+) {
     let Some(spelling) = spelling_of(&document) else {
         return;
     };
@@ -1301,8 +1314,7 @@ pub unsafe extern "C" fn rust_editing_for_each_spelling_marked_text(
                 continue;
             };
             if !entry.markers.is_empty() {
-                // SAFETY: The callback reads the markers during the call, and calls nothing that changes them.
-                unsafe { callback(context, text, ak::Span::new(&entry.markers)) };
+                callback(text, &entry.markers);
             }
         }
     }

@@ -63,14 +63,7 @@ public:
     void append_recording_trace(String trace) { m_recording_traces.append(move(trace)); }
     Vector<String> take_recording_traces() { return exchange(m_recording_traces, {}); }
 
-    void recompute_selection_states(Layout::BegunRead const& read, DOM::Document&, DOM::Range&);
-    void reset_selection_states(Layout::BegunRead const& read, DOM::Document&);
-    void recompute_search_text_states(Layout::BegunRead const& read, DOM::Document&, GC::Ptr<DOM::Range> active_match, Vector<GC::Ref<DOM::Range>> const& highlighted_matches);
-    void reset_search_text_states();
-    void recompute_spelling_error_states(Layout::BegunRead const& read, DOM::Document&);
-    void reset_spelling_error_states();
     void recompute_custom_highlight_states(Layout::BegunRead const& read, DOM::Document&, CSS::HighlightRegistry&);
-    void reset_custom_highlight_states();
 
     void set_boxes_with_auto_content_visibility(Vector<Compositing::RustFFI::NodeSlotId> boxes) { m_boxes_with_auto_content_visibility = move(boxes); }
     Vector<Compositing::RustFFI::NodeSlotId> const& boxes_with_auto_content_visibility() const { return m_boxes_with_auto_content_visibility; }

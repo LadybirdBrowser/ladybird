@@ -262,41 +262,39 @@ pub extern "C" fn render_state_set_viewport_scroll_offset(host: &DocumentHost, o
     queue(host, PaintChange::SetViewportScrollOffset(offset.into()));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_apply_selection(
+/// Hands the render state the boxes the selection highlights, ending in a range from `start_offset` to `end_offset`.
+pub(crate) fn apply_selection(
     host: &DocumentHost,
     viewport: NodeSlotId,
-    entries: ak::Span<'_, FfiSelectionEntry>,
+    entries: Box<[FfiSelectionEntry]>,
     start_offset: usize,
     end_offset: usize,
 ) {
     let change = PaintChange::ApplySelection {
         viewport,
-        entries: entries.as_slice().into(),
+        entries,
         start_offset,
         end_offset,
     };
     queue(host, change);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_clear_selection(host: &DocumentHost, viewport: NodeSlotId) {
+pub(crate) fn clear_selection(host: &DocumentHost, viewport: NodeSlotId) {
     queue(host, PaintChange::ClearSelection { viewport });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_apply_search_text(
+/// Hands the render state the boxes the find-in-page matches `ranges` highlight.
+pub(crate) fn apply_search_text(
     host: &DocumentHost,
     viewport: NodeSlotId,
-    ranges: ak::Span<'_, FfiSearchTextRange>,
-    entries: ak::Span<'_, FfiSelectionEntry>,
+    ranges: Box<[FfiSearchTextRange]>,
+    entries: Box<[FfiSelectionEntry]>,
 ) {
-    let ranges: Box<[FfiSearchTextRange]> = ranges.as_slice().into();
     host.host_tables().shows_search_text.set(!ranges.is_empty());
     let change = PaintChange::ApplySearchText {
         viewport,
         ranges,
-        entries: entries.as_slice().into(),
+        entries,
     };
     queue(host, change);
 }
@@ -311,13 +309,8 @@ pub extern "C" fn render_state_clear_search_text(host: &DocumentHost) {
     queue(host, PaintChange::ClearSearchText);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_apply_spelling_errors(
-    host: &DocumentHost,
-    viewport: NodeSlotId,
-    errors: ak::Span<'_, FfiSpellingError>,
-) {
-    let errors: Box<[FfiSpellingError]> = errors.as_slice().into();
+/// Hands the render state the boxes of the text the spelling markers `errors` mark.
+pub(crate) fn apply_spelling_errors(host: &DocumentHost, viewport: NodeSlotId, errors: Box<[FfiSpellingError]>) {
     host.host_tables().shows_spelling_errors.set(!errors.is_empty());
     queue(host, PaintChange::ApplySpellingErrors { viewport, errors });
 }
@@ -331,23 +324,23 @@ pub extern "C" fn render_state_clear_spelling_errors(host: &DocumentHost) {
     queue(host, PaintChange::ClearSpellingErrors);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_apply_custom_highlights(
+/// Hands the render state the boxes the custom highlights of `layers` highlight.
+pub(crate) fn apply_custom_highlights(
     host: &DocumentHost,
     viewport: NodeSlotId,
-    layers: ak::Span<'_, u32>,
-    text_entries: ak::Span<'_, FfiCustomHighlightTextEntry>,
-    replaced_entries: ak::Span<'_, FfiCustomHighlightReplacedEntry>,
+    layers: Box<[StyleAtomID]>,
+    text_entries: Box<[FfiCustomHighlightTextEntry]>,
+    replaced_entries: Box<[FfiCustomHighlightReplacedEntry]>,
 ) {
     let tables = host.host_tables();
     tables
         .shows_custom_highlights
-        .set(!text_entries.as_slice().is_empty() || !replaced_entries.as_slice().is_empty());
+        .set(!text_entries.is_empty() || !replaced_entries.is_empty());
     let change = PaintChange::ApplyCustomHighlights {
         viewport,
-        layers: layers.as_slice().iter().copied().map(StyleAtomID).collect(),
-        text_entries: text_entries.as_slice().into(),
-        replaced_entries: replaced_entries.as_slice().into(),
+        layers,
+        text_entries,
+        replaced_entries,
     };
     queue(host, change);
 }

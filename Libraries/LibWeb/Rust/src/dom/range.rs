@@ -154,6 +154,31 @@ impl RangeCell {
     }
 }
 
+/// A GC::Ref<DOM::Range> as C++ stores it, which C++ hands over in the traced storage it keeps it in. A Range starts with
+/// its AbstractRange, which Range.cpp asserts, so the range's cell is that of an abstract range.
+#[repr(transparent)]
+pub struct RangeRef(NonNull<RangeCell>);
+
+impl RangeRef {
+    #[inline(always)]
+    pub(crate) fn cell(&self) -> &RangeCell {
+        // SAFETY: The storage C++ hands over keeps the range alive for as long as it lends the reference.
+        unsafe { self.0.as_ref() }
+    }
+}
+
+/// A GC::Ref<DOM::AbstractRange> as C++ stores it, which C++ hands over in the traced storage it keeps it in.
+#[repr(transparent)]
+pub struct AbstractRangeRef(NonNull<RangeCell>);
+
+impl AbstractRangeRef {
+    #[inline(always)]
+    pub(crate) fn cell(&self) -> &RangeCell {
+        // SAFETY: The storage C++ hands over keeps the range alive for as long as it lends the reference.
+        unsafe { self.0.as_ref() }
+    }
+}
+
 /// The start and the end of `range`.
 pub(crate) fn range_boundary_points<'a>(
     main_thread: &'a MainThread<'_>,

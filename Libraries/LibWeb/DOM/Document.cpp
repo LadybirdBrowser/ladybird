@@ -1369,10 +1369,8 @@ void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
     // A document without a browsing context has no selection.
     if (exchange(m_selection_states_are_stale, false) && has_committed_viewport_box()) {
         auto selection = get_selection();
-        if (auto range = selection ? selection->range() : nullptr)
-            paint_state().recompute_selection_states(read, *this, *range);
-        else
-            paint_state().reset_selection_states(read, *this);
+        auto range = selection ? selection->range() : nullptr;
+        RustFFI::rust_paint_selection_states(this, layout_node_arena().host(), &read, range.ptr());
         // The viewport's box paints again too, not just the display list.
         Node::set_needs_repaint(InvalidateDisplayList::PaintCommands);
     }
@@ -1432,7 +1430,7 @@ void Document::recompute_custom_highlight_paint_states(Layout::BegunRead const& 
         m_custom_highlight_states_row_generation = Layout::RustFFI::render_state_custom_highlight_row_generation(m_layout_node_arena->host(), &read);
     }
     if (!has_custom_highlights()) {
-        paint_state().reset_custom_highlight_states();
+        Layout::RustFFI::render_state_clear_custom_highlights(layout_node_arena().host());
         return;
     }
     paint_state().recompute_custom_highlight_states(read, *this, *m_highlight_registry);
@@ -1454,10 +1452,10 @@ void Document::set_find_in_page_highlighted_matches(GC::RootVector<GC::Ref<Range
 void Document::recompute_search_text_paint_states(Layout::BegunRead const& read)
 {
     if (!m_find_in_page_active_match && m_find_in_page_highlighted_matches.is_empty()) {
-        paint_state().reset_search_text_states();
+        Layout::RustFFI::render_state_clear_search_text(layout_node_arena().host());
         return;
     }
-    paint_state().recompute_search_text_states(read, *this, m_find_in_page_active_match, m_find_in_page_highlighted_matches);
+    RustFFI::rust_paint_search_text_states(this, layout_node_arena().host(), &read, m_find_in_page_active_match.ptr(), m_find_in_page_highlighted_matches.span(), page().is_dimmed_for_find_in_page(*this));
 }
 
 static Optional<Bindings::ScrollLogicalPosition> scroll_position_for_snap_alignment(CSS::StyleValue const& value)
@@ -1572,10 +1570,10 @@ void Document::note_spelling_markers_changed()
 void Document::recompute_spelling_error_paint_states(Layout::BegunRead const& read)
 {
     if (!has_spelling_markers()) {
-        paint_state().reset_spelling_error_states();
+        Layout::RustFFI::render_state_clear_spelling_errors(layout_node_arena().host());
         return;
     }
-    paint_state().recompute_spelling_error_states(read, *this);
+    RustFFI::rust_paint_spelling_error_states(this, layout_node_arena().host(), &read);
 }
 
 void Document::remove_find_in_page_highlighted_matches_whose_text_changed()
@@ -2511,7 +2509,7 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
 
     // A tree update can replace layout nodes referenced by selection state.
     if (auto range = get_selection()->range())
-        paint_state().recompute_selection_states(read, *this, *range);
+        RustFFI::rust_paint_selection_states(this, layout_node_arena().host(), &read, range.ptr());
     collapse_find_in_page_active_match_if_its_text_changed();
     remove_find_in_page_highlighted_matches_whose_text_changed();
     recompute_search_text_paint_states(read);

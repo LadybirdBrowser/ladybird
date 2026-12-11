@@ -181,10 +181,21 @@ pub unsafe extern "C" fn rust_layout_user_select_used_value(
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
     let rows = host.fresh_rows(read);
+    box_user_select_used_value(&mut main_thread, document, &rows, id)
+}
+
+/// The used value of `user-select` of the box of the row `id` of `rows`, the layout of `document`, as CSS::UserSelect
+/// numbers it. Runs no script.
+pub(crate) fn box_user_select_used_value(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    rows: &RowSnapshot,
+    id: NodeSlotId,
+) -> u8 {
     BoxReads {
-        main_thread: &mut main_thread,
+        main_thread,
         document,
-        rows: &rows,
+        rows,
     }
     .used_value(id)
 }
