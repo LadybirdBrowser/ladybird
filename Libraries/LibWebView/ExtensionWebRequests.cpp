@@ -145,8 +145,7 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
         HashMap<Web::HTML::CrossProcessId, NonnullRefPtr<WebContentPage>> pages;
         WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
             documents.append(document_id);
-            pages.set(document_id, page);
-        });
+            pages.set(document_id, page); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         extension->for_each_web_request_recipient(event_name, request, documents, [&](Web::HTML::CrossProcessId document_id, bool blocking, String arguments_json) {
             auto page = pages.get(document_id);
             if (!page.has_value())

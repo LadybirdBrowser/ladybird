@@ -36,6 +36,8 @@ void add_to_population(WebContentPage&, CanonicalDocument const* populated_docum
 // Whether the content scripts of the extension run in the active document of the navigable, which the page hosts, as
 // they do if the manifest has them go into it, or the extension put a script into it.
 bool run_in(Extension const&, WebContentPage const&, CanonicalNavigable const&);
+// Whether they run in the document, which is the active document of the navigable or the one it commits next.
+bool run_in(Extension const&, WebContentPage const&, CanonicalNavigable const&, CanonicalDocument const&);
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS

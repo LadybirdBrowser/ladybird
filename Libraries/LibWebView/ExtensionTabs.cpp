@@ -156,8 +156,7 @@ static void fire(Event event, String const& event_name, Function<Optional<String
             if (!arguments.has_value())
                 arguments = arguments_of(*extension);
             if (arguments->has_value())
-                page.async_deliver_extension_event(document_id, {}, 0, event_name, arguments->value());
-        });
+                page.async_deliver_extension_event(document_id, {}, 0, event_name, arguments->value()); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     }
 }
 
@@ -301,9 +300,7 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, bool 
         // NB: The documents that are gone listen to nothing.
         HashTable<Web::HTML::CrossProcessId> live_documents;
         for (auto const& extension : Application::extension_registry().extensions()) {
-            WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId id) {
-                live_documents.set(id);
-            });
+            WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId id) { live_documents.set(id); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         }
         documents.remove_all_matching([&](auto const& id, auto const&) { return !live_documents.contains(id); });
         documents.ensure(document_id, [] { return 0; }) |= to_underlying(*event);

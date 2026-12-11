@@ -1860,9 +1860,43 @@ void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::
     });
 }
 
-// NB: Only the active documents of the extension's own origin, in the process that hosts its pages, get its API. A
-//     request that claims to come from any other document, or from one that is no longer active, gets an error, so that
-//     the promise of its call settles.
+namespace {
+
+// The document that sent a request of the API of an extension, with its navigable and its URL.
+struct ExtensionRequestSender {
+    CanonicalNavigable const& navigable;
+    CanonicalDocument const& document;
+    URL::URL const& url;
+};
+
+}
+
+// NB: A document sends requests before it is active too: the page runs its scripts, and the content scripts that run at
+//     document_start, as it creates it. The Hub takes a request of a document that the page hosts only if it is the
+//     active document of its navigable, or the document that the navigable commits next, and the predicate accepts
+//     it. Its URL is that of its history entry when it is active, and the URL it was created with before.
+static Optional<ExtensionRequestSender> extension_request_sender(WebContentPage const& page, Web::HTML::CrossProcessId document_id, Function<bool(CanonicalNavigable const&, CanonicalDocument const&)> const& predicate)
+{
+    Optional<ExtensionRequestSender> sender;
+    page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+        if (page.hosts_active_document_of(navigable) && navigable.active_document().id() == document_id) {
+            if (predicate(navigable, navigable.active_document()))
+                sender = ExtensionRequestSender { navigable, navigable.active_document(), navigable.active_document_url() };
+            return IterationDecision::Break;
+        }
+        auto document = navigable.document_to_commit();
+        if (!document || document->id() != document_id)
+            return IterationDecision::Continue;
+        if (document->host() == &page && predicate(navigable, *document))
+            sender = ExtensionRequestSender { navigable, *document, document->creation_url() };
+        return IterationDecision::Break;
+    });
+    return sender;
+}
+
+// NB: Only the documents of the extension's own origin, in the process that hosts its pages, get its API. A request
+//     that claims to come from any other document, or from one that is no longer active or to become active next,
+//     gets an error, so that the promise of its call settles.
 void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json)
 {
     // NB: The Hub reads only what it has a function for, and no more of it than that function takes.
@@ -1877,15 +1911,10 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     auto extension = client().hosted_extension();
-    CanonicalNavigable const* sender = nullptr;
-    for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-        if (navigable.active_document().id() != document_id)
-            return IterationDecision::Continue;
-        if (extension && navigable.active_document().extension_uuid() == extension->uuid())
-            sender = &navigable;
-        return IterationDecision::Break;
+    auto sender = extension_request_sender(*this, document_id, [&](CanonicalNavigable const&, CanonicalDocument const& document) {
+        return extension && document.extension_uuid() == extension->uuid();
     });
-    if (!sender) {
+    if (!sender.has_value()) {
         async_deliver_extension_api_response(document_id, {}, request_id, "The document cannot use the API of the extension"_string, {});
         return;
     }
@@ -1897,7 +1926,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     if (namespace_name == "tabs"sv) {
-        ExtensionTabs::handle_request(*this, *extension, *sender, document_id, request_id, function_name, arguments_json);
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, document_id, request_id, function_name, arguments_json);
         return;
     }
 
@@ -1916,7 +1945,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::SendMessage: {
         JsonObject message_sender;
         message_sender.set("id"sv, extension->id());
-        message_sender.set("url"sv, sender->active_document_url().serialize());
+        message_sender.set("url"sv, sender->url.serialize());
         send_extension_message(*extension, document_id, {}, message_sender, request_id, answer.value);
         break;
     }
@@ -1929,21 +1958,17 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
 // NB: The process may be compromised, and claim to run the content scripts of any extension in any document. The Hub
-//     believes it only for an active document that this page hosts, in which the content scripts of the extension run,
-//     and runs only the functions of the API of content scripts for it. Any other request gets an error, so that the
+//     believes it only for a document that this page hosts, which is active or which its navigable commits next, and
+//     in which the content scripts of the extension run, and runs only the functions of the API of content scripts for
+//     it. Any other request gets an error, so that the
 //     promise of its call settles.
 void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcessId document_id, String const& extension_uuid, u64 request_id, String const& namespace_name, String const& function_name, String const& arguments_json)
 {
     auto extension = Application::extension_registry().find_by_uuid(extension_uuid);
-    CanonicalNavigable const* sender = nullptr;
-    for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-        if (navigable.active_document().id() != document_id)
-            return IterationDecision::Continue;
-        if (extension && ExtensionContentScripts::run_in(*extension, *this, navigable))
-            sender = &navigable;
-        return IterationDecision::Break;
+    auto sender = extension_request_sender(*this, document_id, [&](CanonicalNavigable const& navigable, CanonicalDocument const& document) {
+        return extension && ExtensionContentScripts::run_in(*extension, *this, navigable, document);
     });
-    if (!sender) {
+    if (!sender.has_value()) {
         async_deliver_extension_api_response(document_id, extension_uuid, request_id, "The content scripts of the document cannot use the API of the extension"_string, {});
         return;
     }
@@ -1971,8 +1996,8 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         // NB: The Hub tells who sent the message from what it knows, never from what the process claims.
         JsonObject message_sender;
         message_sender.set("id"sv, extension->id());
-        message_sender.set("url"sv, sender->active_document_url().serialize());
-        message_sender.set("frameId"sv, sender->extension_frame_id());
+        message_sender.set("url"sv, sender->url.serialize());
+        message_sender.set("frameId"sv, sender->navigable.extension_frame_id());
         if (auto tab = ExtensionTabs::tab_json_of_page(*extension, *this); tab.has_value())
             message_sender.set("tab"sv, MUST(JsonValue::from_string(*tab)));
         send_extension_message(*extension, document_id, extension_uuid, message_sender, request_id, answer.value);
@@ -2020,7 +2045,7 @@ void WebContentPage::fire_alarm(Extension const& extension, String const& argume
     }
 }
 
-void WebContentPage::for_each_extension_document(Extension const& extension, IsPrivate is_private, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback)
+void WebContentPage::for_each_extension_document(Extension const& extension, IsPrivate is_private, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback, IncludeDocumentsToCommit include_documents_to_commit)
 {
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (!client.is_open() || client.is_private() != is_private || client.hosted_extension_uuid() != extension.uuid())
@@ -2029,10 +2054,13 @@ void WebContentPage::for_each_extension_document(Extension const& extension, IsP
             // NB: A page that is not open never answers.
             if (!page.is_open())
                 return IterationDecision::Continue;
-            page.for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-                auto const& document = navigable.active_document();
-                if (document.extension_uuid() == extension.uuid())
-                    callback(page, document.id());
+            page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+                if (page.hosts_active_document_of(navigable) && navigable.active_document().extension_uuid() == extension.uuid())
+                    callback(page, navigable.active_document().id());
+                if (include_documents_to_commit == IncludeDocumentsToCommit::No)
+                    return IterationDecision::Continue;
+                if (auto document = navigable.document_to_commit(); document && document->host() == &page && document->extension_uuid() == extension.uuid())
+                    callback(page, document->id());
                 return IterationDecision::Continue;
             });
             return IterationDecision::Continue;
