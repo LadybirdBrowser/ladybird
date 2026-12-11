@@ -17,6 +17,7 @@ getrandom = "0.4"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libcrypto_rust = { path = "../../LibCrypto/Rust" }
 libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
+liburl_rust = { path = "../../LibURL/Rust", default-features = false }
 rustc-demangle = "0.1"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 

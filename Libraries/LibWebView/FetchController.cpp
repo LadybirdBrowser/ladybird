@@ -154,7 +154,7 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load(Web::Fetc
         return nullptr;
     }
 
-    if (url.scheme() == URL::extension_scheme()) {
+    if (URL::is_extension_scheme(url.scheme())) {
         load_extension_resource(request, move(on_headers_received), move(on_data_received), move(on_complete));
         return nullptr;
     }

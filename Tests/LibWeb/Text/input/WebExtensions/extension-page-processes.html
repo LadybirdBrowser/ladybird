@@ -15,7 +15,7 @@
 
         const extensionPageTree = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
         const iframe = document.createElement("iframe");
-        iframe.src = `ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/embeds-web.html#${encodeURIComponent(webPageUrl)}`;
+        iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/embeds-web.html#${encodeURIComponent(webPageUrl)}`;
         document.body.appendChild(iframe);
         const tree = await extensionPageTree;
 
@@ -26,7 +26,7 @@
 
         // An extension page in a tab of its own goes to the process of the extension's other pages too. The tab has no
         // opener, so that it shares no agent with them, and reports through the test server.
-        const pageUrl = "ladybird-extension://c0ffee00-0000-4000-8000-000000000001/war/reports-process.html";
+        const pageUrl = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/reports-process.html";
         const embeddedProcessId = await new Promise(resolve => {
             addEventListener("message", event => resolve(event.data.processId), { once: true });
             const frame = document.createElement("iframe");

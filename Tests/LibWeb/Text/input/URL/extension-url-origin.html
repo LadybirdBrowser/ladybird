@@ -3,14 +3,16 @@
 <script>
     test(() => {
         const inputs = [
-            "ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/pages/options.html?x#y",
-            "LADYBIRD-EXTENSION://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/",
-            "ladybird-extension://user:password@0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/",
-            "blob:ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/5d6f4a3e-0000-4000-8000-000000000000",
-            "ladybird-extension:///path",
-            "ladybird-extension:path",
-            "ladybird-extension://[::1]/",
-            "ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51:8080/",
+            "moz-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/pages/options.html?x#y",
+            "MOZ-EXTENSION://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/",
+            "moz-extension://user:password@0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/",
+            "blob:moz-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/5d6f4a3e-0000-4000-8000-000000000000",
+            "moz-extension:///path",
+            "moz-extension:path",
+            "moz-extension://[::1]/",
+            "moz-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51:8080/",
+            "ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/",
+            "chrome-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51/",
         ];
         for (const input of inputs)
             println(`${input} -> ${new URL(input).origin}`);

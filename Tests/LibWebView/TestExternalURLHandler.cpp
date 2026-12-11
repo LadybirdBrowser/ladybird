@@ -25,7 +25,7 @@ TEST_CASE(denied_schemes)
         "ie.http"sv,
         "javascript"sv,
         "mk"sv,
-        "ladybird-extension"sv,
+        "moz-extension"sv,
         "ms-help"sv,
         "nntp"sv,
         "res"sv,

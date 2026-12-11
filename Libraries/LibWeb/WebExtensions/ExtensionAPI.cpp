@@ -158,7 +158,7 @@ void document_was_created(DOM::Document& document)
         return;
     // Only the documents of the extension's own origin are its pages. A web page that one of them embeds is not.
     auto const& origin = document.origin();
-    if (origin.is_opaque() || origin.scheme() != URL::extension_scheme() || origin.host().serialize() != extension->uuid)
+    if (origin.is_opaque() || !URL::is_extension_scheme(origin.scheme().value_or({})) || origin.host().serialize() != extension->uuid)
         return;
     auto window = document.window();
     if (!window || &window->associated_document() != &document)

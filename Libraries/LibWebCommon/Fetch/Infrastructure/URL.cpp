@@ -24,7 +24,7 @@ bool is_fetch_scheme(StringView scheme)
 {
     // A fetch scheme is "about", "blob", "data", "file", or an HTTP(S) scheme.
     // AD-HOC: The browser also fetches the files of WebExtensions, under their own scheme.
-    return any_of(FETCH_SCHEMES, [&](auto fetch_scheme) { return scheme == fetch_scheme; }) || scheme == URL::extension_scheme();
+    return any_of(FETCH_SCHEMES, [&](auto fetch_scheme) { return scheme == fetch_scheme; }) || URL::is_extension_scheme(scheme);
 }
 
 // https://fetch.spec.whatwg.org/#http-scheme

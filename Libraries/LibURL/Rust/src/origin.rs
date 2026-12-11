@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use crate::url::{BasicParseOptions, EXTENSION_SCHEME, HostKind, Url, basic_parse};
+use crate::url::{BasicParseOptions, HostKind, Url, basic_parse, is_extension_scheme};
 
 unsafe extern "C" {
     // NB: LibWeb's library links its own copy of this crate, so process-wide state lives in LibURL's C++.
@@ -231,7 +231,7 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
 
                 // 4. If pathURL’s scheme is "http", "https", or "file", then return pathURL’s origin.
                 // AD-HOC: So is the origin of a WebExtension's URL, since the extension's pages make blob: URLs too.
-                if matches!(path_url.scheme(), "http" | "https" | "file" | EXTENSION_SCHEME) {
+                if matches!(path_url.scheme(), "http" | "https" | "file") || is_extension_scheme(path_url.scheme()) {
                     return path_url.origin();
                 }
 
@@ -250,9 +250,9 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
             "resource" => Origin::new_tuple("resource", empty_host(), None),
             // AD-HOC: A WebExtension's URL has the tuple origin of the extension, which the host of the URL names. A URL
             //         of the scheme with no such host, or with a port, is no extension's.
-            EXTENSION_SCHEME => {
+            scheme if is_extension_scheme(scheme) => {
                 if self.host_kind() == HostKind::Opaque && !self.has_empty_host() && self.port().is_none() {
-                    Origin::new_tuple(EXTENSION_SCHEME, self.host(), None)
+                    Origin::new_tuple(scheme, self.host(), None)
                 } else {
                     Origin::new_opaque(OpaqueOriginKind::Standard)
                 }
@@ -295,6 +295,7 @@ fn empty_host() -> Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::url::ExtensionFlavor;
 
     const EXTENSION_ID: &str = "0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51";
 
@@ -306,15 +307,13 @@ mod tests {
 
     #[test]
     fn extension_urls_have_the_tuple_origin_of_their_host() {
-        let origin = origin_of(&format!("ladybird-extension://{EXTENSION_ID}/pages/options.html?x#y"));
+        let origin = origin_of(&format!("moz-extension://{EXTENSION_ID}/pages/options.html?x#y"));
         assert!(!origin.is_opaque());
-        assert_eq!(origin.serialize(), format!("ladybird-extension://{EXTENSION_ID}"));
-        assert!(origin.is_same_origin(&origin_of(&format!("ladybird-extension://{EXTENSION_ID}/other.js"))));
-        assert!(origin.is_same_origin(&origin_of(&format!(
-            "ladybird-extension://user:password@{EXTENSION_ID}/"
-        ))));
+        assert_eq!(origin.serialize(), format!("moz-extension://{EXTENSION_ID}"));
+        assert!(origin.is_same_origin(&origin_of(&format!("moz-extension://{EXTENSION_ID}/other.js"))));
+        assert!(origin.is_same_origin(&origin_of(&format!("moz-extension://user:password@{EXTENSION_ID}/"))));
         assert!(!origin.is_same_origin(&origin_of(
-            "ladybird-extension://8f1c0a4e-2b0d-4a8e-9e5b-3c7d1f0e6a29/other.js"
+            "moz-extension://8f1c0a4e-2b0d-4a8e-9e5b-3c7d1f0e6a29/other.js"
         )));
         assert!(!origin.is_same_origin(&origin_of(&format!("http://{EXTENSION_ID}/"))));
     }
@@ -324,33 +323,55 @@ mod tests {
         // NB: The host of a URL of a scheme that is not special is opaque, so another case is another extension.
         let upper = EXTENSION_ID.to_ascii_uppercase();
         assert!(
-            !origin_of(&format!("ladybird-extension://{upper}/"))
-                .is_same_origin(&origin_of(&format!("ladybird-extension://{EXTENSION_ID}/")))
+            !origin_of(&format!("moz-extension://{upper}/"))
+                .is_same_origin(&origin_of(&format!("moz-extension://{EXTENSION_ID}/")))
         );
     }
 
     #[test]
     fn extension_urls_that_name_no_extension_have_an_opaque_origin() {
         for input in [
-            "ladybird-extension:///path",
-            "ladybird-extension:path",
-            "ladybird-extension:",
-            "ladybird-extension://[::1]/",
-            "ladybird-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51:8080/",
-            "LADYBIRD-EXTENSION:",
+            "moz-extension:///path",
+            "moz-extension:path",
+            "moz-extension:",
+            "moz-extension://[::1]/",
+            "moz-extension://0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51:8080/",
+            "MOZ-EXTENSION:",
         ] {
             assert!(origin_of(input).is_opaque(), "{input}");
         }
         // NB: The URL parser lowercases the scheme.
-        assert!(!origin_of(&format!("LADYBIRD-EXTENSION://{EXTENSION_ID}/")).is_opaque());
+        assert!(!origin_of(&format!("MOZ-EXTENSION://{EXTENSION_ID}/")).is_opaque());
+    }
+
+    #[test]
+    fn urls_of_schemes_that_no_flavor_has_are_no_extension_urls() {
+        // NB: No extension that the browser loads has these schemes, so their URLs have the opaque origin of any
+        //     other scheme that is not special.
+        for scheme in ["ladybird-extension", "chrome-extension"] {
+            assert!(!is_extension_scheme(scheme), "{scheme}");
+            assert!(
+                origin_of(&format!("{scheme}://{EXTENSION_ID}/")).is_opaque(),
+                "{scheme}"
+            );
+            assert!(
+                origin_of(&format!("blob:{scheme}://{EXTENSION_ID}/x")).is_opaque(),
+                "{scheme}"
+            );
+        }
+        assert_eq!(
+            ExtensionFlavor::of_scheme("moz-extension"),
+            Some(ExtensionFlavor::Firefox)
+        );
+        assert_eq!(ExtensionFlavor::Firefox.scheme(), "moz-extension");
     }
 
     #[test]
     fn blob_urls_of_extension_pages_have_the_extension_origin() {
         let origin = origin_of(&format!(
-            "blob:ladybird-extension://{EXTENSION_ID}/5d6f4a3e-0000-4000-8000-000000000000"
+            "blob:moz-extension://{EXTENSION_ID}/5d6f4a3e-0000-4000-8000-000000000000"
         ));
-        assert_eq!(origin.serialize(), format!("ladybird-extension://{EXTENSION_ID}"));
-        assert!(origin_of("blob:ladybird-extension:///5d6f4a3e-0000-4000-8000-000000000000").is_opaque());
+        assert_eq!(origin.serialize(), format!("moz-extension://{EXTENSION_ID}"));
+        assert!(origin_of("blob:moz-extension:///5d6f4a3e-0000-4000-8000-000000000000").is_opaque());
     }
 }

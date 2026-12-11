@@ -68,6 +68,9 @@ public:
     String const& id() const { return m_id; }
     // The host of the extension's URLs, which the extension has in this profile.
     String const& uuid() const { return m_uuid; }
+    // The URL that the URLs of the extension's files are relative to, as <scheme>://<UUID>/, where the scheme is that
+    // of the extension's flavor.
+    URL::URL const& base_url() const { return m_base_url; }
     String const& name() const { return m_name; }
     String const& version() const { return m_version; }
     ByteString const& root_path() const { return m_root_path; }
@@ -111,6 +114,7 @@ private:
     FFI::FfiExtension* m_extension { nullptr };
     String m_id;
     String m_uuid;
+    URL::URL m_base_url;
     String m_name;
     String m_version;
     ByteString m_root_path;

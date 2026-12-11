@@ -46,9 +46,39 @@ impl SchemeType {
     }
 }
 
-// The scheme of the URLs that WebExtensions serve their files under, as ladybird-extension://<extension id>/<path>.
-// It is not a special scheme. This is the one place that names it: C++ reads it with URL::extension_scheme().
-pub const EXTENSION_SCHEME: &str = "ladybird-extension";
+/// The kind of a WebExtension, which decides the scheme of the URLs that it serves its files under, as
+/// <scheme>://<extension UUID>/<path>. None of these schemes is special.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExtensionFlavor {
+    /// An extension in the format of Firefox, whose files are moz-extension: URLs.
+    Firefox,
+    // FIXME: Add the flavor of extensions in the format of Chrome, whose files are chrome-extension: URLs, once the
+    //        browser loads them. The Hub then has to check that the scheme of a document's origin is that of the
+    //        extension that the host of the origin names, wherever it finds an extension by the UUID of a document.
+}
+
+impl ExtensionFlavor {
+    const ALL: [Self; 1] = [Self::Firefox];
+
+    /// The scheme of the URLs of the extensions of the flavor. This is the one place that names these schemes: all
+    /// other code finds them through this function.
+    pub const fn scheme(self) -> &'static str {
+        match self {
+            Self::Firefox => "moz-extension",
+        }
+    }
+
+    /// The flavor whose extensions have URLs of the scheme, if any.
+    pub fn of_scheme(scheme: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|flavor| flavor.scheme() == scheme)
+    }
+}
+
+/// Whether the scheme is that of the URLs of WebExtensions of some flavor.
+pub fn is_extension_scheme(scheme: &str) -> bool {
+    ExtensionFlavor::of_scheme(scheme).is_some()
+}
 
 // https://url.spec.whatwg.org/#special-scheme
 pub(crate) fn special_schemes() -> &'static [&'static str] {

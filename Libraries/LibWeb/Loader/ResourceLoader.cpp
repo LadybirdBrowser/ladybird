@@ -188,7 +188,7 @@ static Optional<HTTP::NetworkIsolationKey> speculative_network_isolation_key(GC:
 
 void ResourceLoader::prefetch_dns(GC::Ptr<DOM::Document> document, URL::URL const& url, URL::URL const& source_url)
 {
-    if (url.scheme().is_one_of("file"sv, "data"sv) || url.scheme() == URL::extension_scheme())
+    if (url.scheme().is_one_of("file"sv, "data"sv) || URL::is_extension_scheme(url.scheme()))
         return;
 
     if (!document || document->content_blocking_enabled()) {
@@ -209,7 +209,7 @@ void ResourceLoader::prefetch_dns(GC::Ptr<DOM::Document> document, URL::URL cons
 
 void ResourceLoader::preconnect(GC::Ptr<DOM::Document> document, URL::URL const& url, URL::URL const& source_url)
 {
-    if (url.scheme().is_one_of("file"sv, "data"sv) || url.scheme() == URL::extension_scheme())
+    if (url.scheme().is_one_of("file"sv, "data"sv) || URL::is_extension_scheme(url.scheme()))
         return;
 
     if (!document || document->content_blocking_enabled()) {
@@ -520,7 +520,7 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
     }
 
     // The Hub process serves the files of WebExtensions, and only those that this process may load.
-    if (url.scheme() == URL::extension_scheme()) {
+    if (URL::is_extension_scheme(url.scheme())) {
         if (!page) {
             on_complete(false, {}, "No page for an extension URL request"sv, {});
             return nullptr;

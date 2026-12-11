@@ -47,7 +47,7 @@ Trustworthiness is_origin_potentially_trustworthy(URL::Origin const& origin)
     // 7. If origin’s scheme component is one which the user agent considers to be authenticated, return "Potentially Trustworthy".
     // Note: See § 7.1 Packaged Applications for detail here.
     // NB: The user agent serves the files of a WebExtension from the extension's own directory.
-    if (origin.scheme() == URL::extension_scheme())
+    if (URL::is_extension_scheme(origin.scheme().value_or({})))
         return Trustworthiness::PotentiallyTrustworthy;
 
     // 8. If origin has been configured as a trustworthy origin, return "Potentially Trustworthy".

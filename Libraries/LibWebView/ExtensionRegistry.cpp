@@ -73,9 +73,13 @@ RefPtr<Extension> ExtensionRegistry::find_by_uuid(StringView uuid) const
 RefPtr<Extension> ExtensionRegistry::extension_for_url(URL::URL const& url) const
 {
     // NB: A page can name an extension URL without a host, which names no extension.
-    if (url.scheme() != URL::extension_scheme() || !url.host().has_value())
+    if (!URL::is_extension_scheme(url.scheme()) || !url.host().has_value())
         return nullptr;
-    return find_by_uuid(url.serialized_host());
+    // NB: A URL of another flavor's scheme names no extension, even with the UUID of one.
+    auto extension = find_by_uuid(url.serialized_host());
+    if (!extension || extension->base_url().scheme() != url.scheme())
+        return nullptr;
+    return extension;
 }
 
 }

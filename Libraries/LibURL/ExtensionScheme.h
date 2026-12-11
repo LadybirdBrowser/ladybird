@@ -10,8 +10,8 @@
 
 namespace URL {
 
-// The scheme of the URLs that WebExtensions serve their files under, as ladybird-extension://<extension id>/<path>.
-// liburl_rust names it, as EXTENSION_SCHEME.
-StringView extension_scheme();
+// Whether the scheme is that of the URLs that WebExtensions serve their files under, as
+// <scheme>://<extension UUID>/<path>. liburl_rust names these schemes, by the flavor of the extension.
+bool is_extension_scheme(StringView scheme);
 
 }
