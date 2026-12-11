@@ -67,6 +67,7 @@ public:
 
     void request_file(Web::PageId page_id, Web::FileRequest);
     void request_extension_resource(Web::PageId page_id, URL::URL const&, Web::PageClient::ExtensionResourceCallback);
+    void drop_requested_extension_resources(Web::PageId page_id);
     void request_file_for_webdriver(Web::PageId page_id, u64 command_id, Web::FileRequest);
 
     PageHost& page_host() { return *m_page_host; }
@@ -421,7 +422,11 @@ private:
     OwnPtr<DevToolsDebugger> m_devtools_debugger;
 
     HashMap<int, Web::FileRequest> m_requested_files {};
-    HashMap<int, Web::PageClient::ExtensionResourceCallback> m_requested_extension_resources {};
+    struct RequestedExtensionResource {
+        Web::PageId page_id { 0 };
+        Web::PageClient::ExtensionResourceCallback on_complete {};
+    };
+    HashMap<int, RequestedExtensionResource> m_requested_extension_resources {};
     int last_id { 0 };
 
     void enqueue_input_event(Web::QueuedInputEvent);
