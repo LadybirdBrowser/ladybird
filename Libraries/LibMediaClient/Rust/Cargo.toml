@@ -17,6 +17,7 @@ libaudio_rust = { path = "../../LibAudio/Rust" }
 libcore_rust = { path = "../../LibCore/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
 libmedia_rust = { path = "../../LibMedia/Rust" }
+libmediadecoders_rust = { path = "../../LibMediaCodecs/Rust", default-features = false }
 
 [dev-dependencies]
 libmedia_rust = { path = "../../LibMedia/Rust", features = ["test-support"] }

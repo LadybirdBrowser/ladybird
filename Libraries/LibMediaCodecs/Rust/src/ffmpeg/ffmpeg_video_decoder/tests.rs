@@ -20,6 +20,7 @@ mod h264_decode;
 mod h265_decode;
 #[cfg(target_os = "linux")]
 mod system_ffmpeg;
+#[cfg(feature = "platform-decoders")]
 mod vp9_decode;
 
 pub(crate) struct DemuxedTrack {

@@ -14,8 +14,9 @@ const ENDPOINTS: [(&str, &str); 2] = [
     ("Services/MediaServer", "MediaServer"),
 ];
 
-// The files that declare the C ABI and its types: the client's, and the shared vocabulary that crosses as it is.
-const FFI_SOURCES: [&str; 14] = [
+// The files that declare the C ABI and its types: the client's, the shared vocabulary that crosses as it is, and the
+// decoder that C++ holds by a handle.
+const FFI_SOURCES: [&str; 15] = [
     "src/ffi.rs",
     "src/client.rs",
     "src/connection.rs",
@@ -30,6 +31,7 @@ const FFI_SOURCES: [&str; 14] = [
     "../../LibMedia/Rust/src/playback_states/playback_state.rs",
     "../../LibMedia/Rust/src/track.rs",
     "../../LibMedia/Rust/src/track_type.rs",
+    "../../LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_audio_decoder.rs",
 ];
 
 fn generate_ffi_header(manifest_dir: &Path, out_dir: &Path) {
@@ -50,6 +52,9 @@ fn generate_ffi_header(manifest_dir: &Path, out_dir: &Path) {
             "AK/Span.h".to_string(),
             "LibIPC/TransportHandleFFI.h".to_string(),
         ],
+        after_includes: Some(
+            "namespace Audio {\nclass SampleSpecification;\n}\n\nnamespace Media {\nclass AudioBlock;\n}".to_string(),
+        ),
         usize_is_size_t: true,
         namespaces: Some(vec!["MediaClient".to_string(), "RustFFI".to_string()]),
         ..cbindgen::Config::default()
@@ -57,6 +62,8 @@ fn generate_ffi_header(manifest_dir: &Path, out_dir: &Path) {
     for (rust_name, cpp_name) in [
         ("Span", "AK::ReadonlySpan"),
         ("FfiTransportHandle", "LadybirdIPCTransportHandle"),
+        ("SampleSpecification", "Audio::SampleSpecification"),
+        ("AudioBlock", "Media::AudioBlock"),
         (
             "DurationRepresentation",
             "AK::SharedMemoryCodec<AK::Duration>::Representation",

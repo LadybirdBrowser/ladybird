@@ -850,5 +850,5 @@ impl Drop for VideoFramePool {
     }
 }
 
-#[cfg(all(test, cpp_media_libraries))]
+#[cfg(all(test, cpp_media_libraries, feature = "platform-decoders"))]
 pub(crate) mod tests;

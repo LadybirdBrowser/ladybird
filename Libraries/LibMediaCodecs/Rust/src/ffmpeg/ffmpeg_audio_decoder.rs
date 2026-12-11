@@ -216,6 +216,10 @@ impl FFmpegAudioDecoder {
         })
     }
 
+    pub fn codec_id(&self) -> CodecID {
+        self.codec_id
+    }
+
     pub fn capabilities(codec: &ParsedCodec) -> Option<DecoderCapabilities> {
         Self::capabilities_of_library(FFmpegLibrary::bundled(), codec)
     }
