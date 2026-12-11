@@ -33,8 +33,6 @@ public:
     // run pending animation frame callbacks and commit OffscreenCanvas frames.
     void schedule_rendering_update();
 
-    void set_onmessage(WebIDL::CallbackType* callback);
-
     virtual void finalize() override;
 
 private:

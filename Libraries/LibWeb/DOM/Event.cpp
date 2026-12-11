@@ -102,6 +102,7 @@ Event::Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp
 {
     // NB: libweb_rust finds the core of an event at this offset into the event's cell.
     static_assert(offsetof(Event, m_event_core) == RustFFI::EVENT_CORE_OFFSET);
+    static_assert(offsetof(Event, m_type) == RustFFI::EVENT_TYPE_OFFSET);
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.

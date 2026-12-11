@@ -359,7 +359,6 @@ void Node::visit_edges(Cell::Visitor& visitor)
 void Node::visit_cxx_slot_edges(Cell::Visitor& visitor)
 {
     visit_preserved_wrapper_edges(visitor);
-    visit_data_edges(visitor);
     if (m_rare_data)
         m_rare_data->visit_edges(visitor);
 }
@@ -4815,15 +4814,6 @@ public:
         });
     }
 
-    static void event_handler_content_attribute_changed(Node* element, QualifiedName::Impl* name_parts, size_t raw_value, bool has_value)
-    {
-        QualifiedName name { *name_parts };
-        Optional<Utf16String> value;
-        if (has_value)
-            value = Utf16String::from_raw(raw_value);
-        element->element_event_handler_attribute_changed(name.local_name(), value);
-    }
-
     static Node* navigable_container(Node* node)
     {
         auto navigable = node->document().navigable();
@@ -5052,7 +5042,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
         .invalidate_cached_accessibility_data = RustDOMHooks::invalidate_cached_accessibility_data,
         .set_link_color = RustDOMHooks::set_link_color,
-        .event_handler_content_attribute_changed = RustDOMHooks::event_handler_content_attribute_changed,
         .encoding_parse_url = RustDOMHooks::encoding_parse_url,
         .serialize_origin_of_url = RustDOMHooks::serialize_origin_of_url,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,

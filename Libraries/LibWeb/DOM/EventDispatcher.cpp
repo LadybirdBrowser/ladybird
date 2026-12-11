@@ -9,6 +9,7 @@
 #include <AK/Optional.h>
 #include <AK/TypeCasts.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -27,6 +28,9 @@
 #include <LibWeb/UIEvents/Touch.h>
 
 namespace Web::DOM {
+
+// Defined in Bindings/Rust/src/dom/event_handlers.rs.
+extern "C" WebIDL::CallbackType* web_dom_create_event_handler_listener_callback(WebIDL::CallbackType* event_handler_value, HTML::EnvironmentSettingsObject*, Bindings::WrapperWorld* other_world);
 
 // NB: Step 13 of inner invoke, which the Rust bindings implement in
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
@@ -182,6 +186,53 @@ struct RustEventHooks {
     {
         activation_target->activation_behavior(*event);
     }
+
+    // Steps 4 and 5 of https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
+    static DOMEventListener* create_event_handler_listener(EventTarget* target, size_t name, void* raw_value, void* other_world)
+    {
+        // 4. Let callback be the result of creating a Web IDL EventListener instance representing a reference to a
+        //    function of one argument that executes the steps of the event handler processing algorithm, given
+        //    eventTarget, name, and its argument.
+        // NB: The Rust bindings create the callback, in Libraries/LibWeb/Bindings/Rust/src/dom/event_handlers.rs, in the
+        //     realm of the event handler's value if that is a callback, and otherwise in the realm of the relevant settings
+        //     object of the document of eventTarget, an element or a Window, whose handler is uncompiled.
+        auto* value = static_cast<WebIDL::CallbackType*>(raw_value);
+        HTML::EnvironmentSettingsObject* settings_object = nullptr;
+        if (!value) {
+            if (auto* node = as_if<Node>(*target))
+                settings_object = &node->document().relevant_settings_object();
+            else
+                settings_object = &as<HTML::Window>(*target).associated_document().relevant_settings_object();
+        }
+        auto& callback = *web_dom_create_event_handler_listener_callback(value, settings_object, static_cast<Bindings::WrapperWorld*>(other_world));
+
+        // 5. Let listener be a new event listener whose type is the event handler event type corresponding to
+        //    eventHandler and callback is callback.
+        auto listener = GC::Heap::the().allocate<DOMEventListener>();
+        listener->type = Utf16FlyString::from_raw(name);
+        listener->callback = IDLEventListener::create(callback);
+        return listener.ptr();
+    }
+
+    static bool inline_event_handler_is_blocked(Node* element, size_t value)
+    {
+        auto blocked = ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(
+                           as<Element>(*element),
+                           ContentSecurityPolicy::Directives::Directive::InlineType::ScriptAttribute,
+                           Utf16String::from_raw(value))
+            == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
+        if (blocked)
+            dbgln("EventTarget: Refusing to add inline event handler as it violates the Content Security Policy.");
+        return blocked;
+    }
+
+    static EventTarget* window_of_document(Node* document, RustFFI::WindowOfDocument which)
+    {
+        auto& node_document = as<Document>(*document);
+        if (which == RustFFI::WindowOfDocument::IfActive && !node_document.is_active())
+            return nullptr;
+        return node_document.window().ptr();
+    }
 };
 
 static constexpr RustFFI::EventHooks s_rust_event_hooks {
@@ -195,6 +246,9 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .set_touch_target_list = RustEventHooks::set_touch_target_list,
     .set_target_of_coalesced_events = RustEventHooks::set_target_of_coalesced_events,
     .run_activation_behavior = RustEventHooks::run_activation_behavior,
+    .create_event_handler_listener = RustEventHooks::create_event_handler_listener,
+    .inline_event_handler_is_blocked = RustEventHooks::inline_event_handler_is_blocked,
+    .window_of_document = RustEventHooks::window_of_document,
 };
 
 static struct RustEventHooksRegistration {

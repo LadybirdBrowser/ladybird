@@ -12,7 +12,9 @@
 //! https://dom.spec.whatwg.org/#concept-event-dispatch
 
 use core::cell::UnsafeCell;
+use core::ffi::c_void;
 use core::ops::ControlFlow;
+use core::ptr::NonNull;
 use std::collections::VecDeque;
 
 use super::element_steps;
@@ -25,6 +27,7 @@ use super::event::EventCell;
 use super::event::EventPathItem;
 use super::event::EventRef;
 use super::event::RawEventRef;
+use super::event_handlers::WindowOfDocument;
 use super::event_listeners;
 use super::event_listeners::ClonedListeners;
 use super::event_listeners::EventListenerRef;
@@ -42,6 +45,7 @@ use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
@@ -120,6 +124,18 @@ pub struct EventHooks {
     pub set_target_of_coalesced_events: unsafe extern "C" fn(event: RawEventRef),
     /// See [`run_activation_behavior`].
     pub run_activation_behavior: unsafe extern "C" fn(event: RawEventRef, activation_target: RawEventTargetRef),
+    /// See [`create_event_handler_listener`].
+    pub create_event_handler_listener: unsafe extern "C" fn(
+        target: RawEventTargetRef,
+        name: usize,
+        value: *mut c_void,
+        other_world: *mut c_void,
+    ) -> RawEventListenerRef,
+    /// See [`inline_event_handler_is_blocked`].
+    pub inline_event_handler_is_blocked: unsafe extern "C" fn(element: RawNodeRef, value: usize) -> bool,
+    /// See [`window_of_document`].
+    pub window_of_document:
+        unsafe extern "C" fn(document: RawNodeRef, which: WindowOfDocument) -> RawNullableEventTargetRef,
 }
 
 /// The registered table, which C++ sets once, before any event exists, and never changes after that.
@@ -199,6 +215,59 @@ pub(super) fn event_listener_list_changed(
 ) {
     // SAFETY: The callback is called on the main thread with a live target and listener.
     unsafe { (hooks(main_thread).event_listener_list_changed)(target, listener, added) };
+}
+
+/// The listener of an event handler of `target` named `name`, the raw word of an interned string, whose value is the
+/// WebIDL::CallbackType `value`, or an internal raw uncompiled handler where it is null, as steps 4 and 5 of activating
+/// the event handler create it, which C++ allocates, with the callback the Rust bindings create: of the event handler
+/// of `other_world`, a wrapper world other than the main one, if given.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(super) fn create_event_handler_listener(
+    main_thread: &mut MainThread<'_>,
+    target: EventTargetRef,
+    name: usize,
+    value: Option<NonNull<c_void>>,
+    other_world: Option<NonNull<c_void>>,
+) -> EventListenerRef {
+    // SAFETY: The callback is called on the main thread with a live target, a name the caller holds a reference to, and
+    //         a live callback and world, if given.
+    unsafe {
+        (hooks(main_thread).create_event_handler_listener)(
+            target,
+            name,
+            value.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            other_world.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+        )
+    }
+}
+
+/// Whether the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked" when
+/// executed upon `element`, "script attribute", and the string whose raw word is `value`, which C++ runs.
+/// https://w3c.github.io/webappsec-csp/#should-block-inline
+///
+/// Runs no script, and leaves the tree as it is.
+pub(super) fn inline_event_handler_is_blocked(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    value: usize,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element and a value the caller holds a reference
+    //         to.
+    unsafe { (hooks(main_thread).inline_event_handler_is_blocked)(element, value) }
+}
+
+/// The Window of `document` that `which` asks for, if any, which C++ keeps.
+///
+/// Runs no script, and leaves the tree as it is.
+pub(super) fn window_of_document(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    which: WindowOfDocument,
+) -> Option<EventTargetRef> {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).window_of_document)(document, which) }.into()
 }
 
 /// Sets `event`'s type attribute value to the interned string whose raw word is `event_type`, which C++ keeps.

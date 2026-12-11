@@ -280,7 +280,8 @@ impl WrappablePrefix {
 pub struct EventTargetPrefix {
     pub(super) wrappable: WrappablePrefix,
     pub(super) core: EventTargetCore,
-    /// The target's DOM::EventTarget::Data, which C++ allocates as the target first needs it, and frees.
+    /// The target's EventTargetData, which Rust allocates as the target first needs it, and frees as C++ destroys the
+    /// target.
     pub(super) data: EventTargetDataField,
 }
 
@@ -555,8 +556,8 @@ impl ElementPrefix {
         }
     }
 
-    /// Whether C++ keeps cells in the slots of the element, which only it can visit: a preserved wrapper, the event
-    /// handlers of its event target data, its rare data, its animations or the CSSOM object of its style attribute.
+    /// Whether C++ keeps cells in the slots of the element, which only it can visit: a preserved wrapper, its rare data,
+    /// its animations or the CSSOM object of its style attribute.
     ///
     /// # Safety
     ///
@@ -568,7 +569,6 @@ impl ElementPrefix {
         // SAFETY: Guaranteed by the caller.
         unsafe {
             !event_target.wrappable.preservation_flags.holds([0])
-                || !event_target.data.is_null()
                 || !node.rare_data.is_null()
                 || !self.animations.holds([0])
                 || !self.inline_style.holds([0])

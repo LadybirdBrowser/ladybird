@@ -170,10 +170,6 @@ public:
     static u8 rust_aria_step(DOM::Node*, DOM::RustFFI::AriaStep);
     static bool rust_offset_parent_step(void const* read, DOM::Node*, DOM::RustFFI::OffsetParentStep);
 
-    // The event target whose event handler of the name the event handler IDL attributes of HTML::GlobalEventHandlers
-    // get and set on the element.
-    GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const& event_name);
-
     static void update_inertness_after_modal_blocking_change(HTMLElement& dialog);
     static HTMLElement const* blocking_modal_dialog(DOM::Document const&);
     static void update_inertness_after_assigned_slot_change(DOM::Node& slottable, DOM::Node* old_slot, DOM::Node* new_slot);

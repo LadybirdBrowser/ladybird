@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/MessagePort.h>
 #include <LibWeb/HTML/AnimationFrameCallbackDriver.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
-#include <LibWeb/HTML/EventHandler.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/MessageEvent.h>
@@ -19,6 +18,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::HTML {
@@ -178,19 +178,6 @@ void DedicatedWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_animation_frame_callback_driver);
     visitor.visit(m_rendering_update_timer);
-}
-
-// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage
-void DedicatedWorkerGlobalScope::set_onmessage(WebIDL::CallbackType* callback)
-{
-    set_event_handler_attribute(EventNames::message, callback);
-
-    // NOTE: This onmessage attribute setter implicitly sets worker's underlying MessagePort's onmessage attribute, so this
-    //       spec behavior also applies here:
-    // https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports:handler-messageeventtarget-onmessage
-    // The first time a MessagePort object's onmessage IDL attribute is set, the port's port message queue must be enabled,
-    // as if the start() method had been called.
-    m_internal_port->enable();
 }
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs.

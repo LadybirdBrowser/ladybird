@@ -13,6 +13,7 @@ use super::microsyntaxes::parse_legacy_color_value;
 use super::presentational_hints::attribute;
 use super::title::body_element;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::event_handlers;
 use crate::dom::hooks;
 use crate::dom::hooks::LinkColor;
 use crate::dom::node_class::NodeClassId;
@@ -80,7 +81,15 @@ pub(crate) fn attribute_change_steps(
     }
     if WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {
         let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
-        hooks::event_handler_content_attribute_changed(main_thread, element, name, value);
+        // SAFETY: The name holds a reference to its local name for the call.
+        let local_name = unsafe { BorrowedString::from_raw(name.local_name().raw_identity()) };
+        event_handlers::element_event_handler_attribute_changed(
+            main_thread,
+            element,
+            event_handlers::EventHandlerContentAttributes::GlobalAndWindow,
+            &local_name,
+            value,
+        );
     }
 }
 

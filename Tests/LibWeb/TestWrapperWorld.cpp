@@ -224,7 +224,8 @@ TEST_CASE(extension_world_event_listener_has_principal_settings_object_as_callba
 
     // The callback of a listener that script of a world other than the main one adds has the settings object of the
     // principal realm as its callback context.
-    auto listeners = event_target->event_listener_list_matching("world-callback-test"_utf16_fly_string);
-    EXPECT_EQ(listeners.size(), 1u);
-    EXPECT(&listeners[0]->callback->callback().callback_context() == &worlds.principal_settings());
+    EXPECT_EQ(event_target->event_listener_count(), 1u);
+    auto& listener = event_target->event_listener_at(0);
+    EXPECT(listener.type == "world-callback-test"_utf16_fly_string);
+    EXPECT(&listener.callback->callback().callback_context() == &worlds.principal_settings());
 }
