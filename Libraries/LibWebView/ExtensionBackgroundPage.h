@@ -7,7 +7,9 @@
 #pragma once
 
 #include <AK/NonnullOwnPtr.h>
+#include <AK/Optional.h>
 #include <AK/OwnPtr.h>
+#include <AK/Time.h>
 #include <AK/Weakable.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -31,6 +33,8 @@ public:
 
     static constexpr u32 max_restarts_after_crashes = 3;
     static constexpr u32 max_restarts_in_total = 20;
+    // A page that crashes after it ran for this long since its load finished is not in a crash loop.
+    static constexpr AK::Duration crash_loop_run_time = AK::Duration::from_seconds(10 * 60);
 
 private:
     explicit ExtensionBackgroundPage(Extension&);
@@ -41,6 +45,8 @@ private:
     OwnPtr<BackgroundPageView> m_view;
     u32 m_restarts_after_crashes { 0 };
     u32 m_restarts_in_total { 0 };
+    // When the load of the page finished last, if it did since the page started.
+    Optional<MonotonicTime> m_load_finished_at;
 };
 
 }

@@ -857,6 +857,8 @@ void WebContentClient::did_lose_process()
 // Deferred like the loss itself, so the view reads this after it has taken on its crash state. A crash makes one report,
 // so one of the views it took down is offered it. Offering it to several would let each send it, uploading it more than
 // once and removing it from under the others.
+// FIXME: A crash that takes down only the background page of an extension offers its report to no view, as that page
+//        has no tab. The page that manages extensions should offer it, once the browser has one.
 void WebContentClient::did_save_crash_report(ByteString const& report_name)
 {
     Core::deferred_invoke([view_ids = m_crashed_view_ids, report_name] {
