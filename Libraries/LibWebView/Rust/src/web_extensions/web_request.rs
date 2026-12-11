@@ -48,6 +48,14 @@ const RESPONSE_HEADERS_EVENTS: [&str; 5] = [
     "onCompleted",
 ];
 
+/// The bit of a type of `RESOURCE_TYPES` in the set of the types that a listener sees.
+fn resource_type_bit(name: &str) -> Option<u32> {
+    RESOURCE_TYPES
+        .iter()
+        .position(|known| *known == name)
+        .map(|index| 1 << index)
+}
+
 /// The types of request, as Chromium and Firefox name them, that a filter may name.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/ResourceType
 pub const RESOURCE_TYPES: [&str; 20] = [
@@ -110,7 +118,8 @@ struct Listener {
     urls: MatchPatternSet,
     /// The patterns of `urls`, as the extension gave them.
     url_patterns: Vec<String>,
-    types: Option<Vec<String>>,
+    /// The types of `RESOURCE_TYPES` that the listener sees, one bit each, or all if there is no such list.
+    types: Option<u32>,
     blocking: bool,
     /// Whether the listener sees the headers of the request or the response that the event is for.
     with_headers: bool,
@@ -245,18 +254,14 @@ impl WebRequestListeners {
         let urls = MatchPatternSet::parse(urls).map_err(|error| format!("A URL pattern is not valid: {error}"))?;
         let types = match filter.get("types") {
             None | Some(Value::Null) => None,
-            Some(Value::Array(types)) => Some(
-                types
-                    .iter()
-                    .map(|resource_type| {
-                        resource_type
-                            .as_str()
-                            .filter(|name| RESOURCE_TYPES.contains(name))
-                            .map(str::to_owned)
-                            .ok_or_else(|| format!("{resource_type} is not a type of request"))
-                    })
-                    .collect::<Result<Vec<_>, _>>()?,
-            ),
+            // NB: A set of the known types, so a long list with repeats costs nothing to keep.
+            Some(Value::Array(types)) => Some(types.iter().try_fold(0u32, |set, resource_type| {
+                resource_type
+                    .as_str()
+                    .and_then(resource_type_bit)
+                    .map(|bit| set | bit)
+                    .ok_or_else(|| format!("{resource_type} is not a type of request"))
+            })?),
             Some(_) => return Err("The types of the filter are not a list".to_owned()),
         };
         let mut blocking = false;
@@ -454,10 +459,9 @@ impl WebRequestListeners {
                             && listener.blocking == blocking
                             && listener.with_headers == with_headers
                             && listener.urls.matches(&url)
-                            && listener
-                                .types
-                                .as_ref()
-                                .is_none_or(|types| types.iter().any(|name| name == resource_type))
+                            && listener.types.is_none_or(|types| {
+                                resource_type_bit(resource_type).is_some_and(|bit| types & bit != 0)
+                            })
                     })
                     .map(|(id, _)| *id)
                     .collect();
@@ -728,7 +732,21 @@ mod tests {
         assert!(
             add(
                 &mut listeners,
-                r#"["onBeforeRequest",2,{"urls":["*://*/*.js"],"types":["script"]},null]"#
+                r#"["onBeforeRequest",2,{"urls":["*://*/*.js"],"types":["script","script"]},null]"#
+            )
+            .is_ok()
+        );
+        assert!(
+            add(
+                &mut listeners,
+                r#"["onBeforeRequest",3,{"urls":["*://*/*.js"],"types":["font","media","font"]},null]"#
+            )
+            .is_ok()
+        );
+        assert!(
+            add(
+                &mut listeners,
+                r#"["onBeforeRequest",4,{"urls":["*://*/*.js"],"types":[]},null]"#
             )
             .is_ok()
         );
@@ -776,6 +794,11 @@ mod tests {
 
         let image = request("https://a.example.com/x.js", "image", None);
         assert_eq!(recipient_ids(&listeners, &image), [(true, json!([1]))]);
+        let font = request("https://a.example.com/x.js", "font", None);
+        assert_eq!(
+            recipient_ids(&listeners, &font),
+            [(true, json!([1])), (false, json!([3]))]
+        );
         // No host permission.
         let other_host = request("https://other.org/x.js", "script", None);
         assert!(recipient_ids(&listeners, &other_host).is_empty());
