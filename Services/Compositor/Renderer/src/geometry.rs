@@ -27,6 +27,11 @@ pub(crate) fn union(a: Edges, b: Edges) -> Edges {
 }
 
 #[inline]
+pub(crate) fn outset(edges: Edges, x: i64, y: i64) -> Edges {
+    [edges[0] - x, edges[1] - y, edges[2] + x, edges[3] + y]
+}
+
+#[inline]
 pub(crate) fn to_int_rect([left, top, right, bottom]: Edges) -> Option<IntRect> {
     let left = i32::try_from(left).ok()?;
     let top = i32::try_from(top).ok()?;

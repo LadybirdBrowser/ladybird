@@ -4,14 +4,17 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::atlas::{AtlasBytes, AtlasFormat, PageTexels};
+use crate::atlas::{Atlas, AtlasBytes, AtlasFormat, PageTexels};
 use crate::blend::{self, DestinationReads, Output, Program, RareKey, Route, SourceOverAlpha};
-use crate::blur::{self, BlurFormat, PooledTexture, Shelves, TexturePool};
+use crate::blur::{
+    self, BlurEdge, BlurFormat, BlurInstance, BlurPass, KERNEL_TEXTURE_WIDTH, KernelTable, MAX_KERNEL_TEXTURE_ROWS,
+    PooledTexture, Shelves, TexturePool,
+};
 use crate::clip::{self, Clip, ClipElement, ClipMode, ClipShape, Mechanism, PlannedClip};
 use crate::coverage::Coverage;
 use crate::draw::{
-    AlphaType, BlendMode, Color, Draw, IntRect, Paint, Rect, RoundedRect, RoundedRectRing, TargetPart, Tiling,
-    Transform,
+    AlphaType, BlendMode, Color, Draw, IntRect, MaskPlacement, Paint, Rect, RoundedRect, RoundedRectRing, Shadow,
+    TargetPart, Tiling, Transform,
 };
 use crate::frame::{self, FrameCounters, PendingFrame};
 use crate::gain_map::{ImageGainMap, SampledGainMap};
@@ -22,7 +25,8 @@ use crate::image::{self, ImageInstance, ImageVariant, SourceTexture};
 use crate::instance::{self, Fitted, Instance, LocalOrigin, QuadInstance, QuadKind, Target};
 use crate::mipmap::{self, ImageBindings, MipGenerator, MipJob, TextureState};
 use crate::pipelines::{Key, Layouts, Pipelines};
-use crate::shadow;
+use crate::shadow::{self, CacheRequest, JobShape, ShadowJob};
+use crate::shadow_cache::{NewRegions, PageWrites, PlacementFailure, ShadowCache, ShadowCacheCounters};
 use crate::source_color::{self, ColorSpace};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -83,6 +87,10 @@ const KEPT_ARRAY_BYTES: u64 = 1 << 20;
 /// The binding of the origin of the part of the target in group 0, see clip.wgsl, and its size: a vec4 of floats.
 const ORIGIN_BINDING: u32 = 2 + MAX_CLIP_PAGES as u32;
 const ORIGIN_SIZE: u64 = 16;
+/// The bindings of the page of the cache of shadows in group 0, and of the sampler that filters it, see
+/// primitives.wgsl.
+const SHADOW_PAGE_BINDING: u32 = ORIGIN_BINDING + 1;
+const SHADOW_SAMPLER_BINDING: u32 = ORIGIN_BINDING + 2;
 
 /// The most nonzero origins in one frame. At 256 bytes per slot, 256 slots including (0, 0) take 64 KiB.
 const MAX_ORIGINS: usize = 255;
@@ -108,12 +116,17 @@ const GRADIENT_TEXTURE_WIDTH: u32 = 1024;
 const FIRST_GRADIENT_TEXTURE_ROWS: u32 = 16;
 const MAX_GRADIENT_TEXTURE_ROWS: u32 = 512;
 
+const FIRST_KERNEL_TEXTURE_ROWS: u32 = 4;
+
+const FIRST_BUFFER_SIZE: u64 = 4096;
+
 // The texture of gradient data must fit the texture limits of every device.
 const _: () = {
     let limits = wgpu::Limits::downlevel_webgl2_defaults();
     // A copy from a buffer into a texture needs rows of a multiple of 256 bytes, see `DataWriter::texel_rows()`.
     let row_alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
     assert!((GRADIENT_TEXTURE_WIDTH as usize * size_of::<[f32; 4]>()).is_multiple_of(row_alignment));
+    assert!((KERNEL_TEXTURE_WIDTH as usize * size_of::<[f32; 4]>()).is_multiple_of(row_alignment));
     assert!((ALPHA_TEXTURE_WIDTH as usize).is_multiple_of(row_alignment));
     assert!(MAX_KEPT_READBACK_BYTES <= limits.max_buffer_size);
     assert!(GRADIENT_TEXTURE_WIDTH.is_power_of_two());
@@ -306,6 +319,11 @@ pub struct RenderStats {
     pub image_instances: u32,
     pub mip_levels_made: u32,
     pub passes: u32,
+    pub shadows: u32,
+    /// Shadows that the fill pipelines drew from the cache of regions of shadows, and the regions that the list placed
+    /// in the cache, which the next flush makes. See shadow_cache.rs.
+    pub cached_shadows: u32,
+    pub cache_regions_placed: u32,
     /// The most bytes of textures of the pool in use at once during the list.
     pub blur_texture_bytes: u64,
     pub clips: u32,
@@ -340,6 +358,9 @@ impl RenderStats {
             image_instances,
             mip_levels_made,
             passes,
+            shadows,
+            cached_shadows,
+            cache_regions_placed,
             clips,
             clip_masks,
             clip_mask_bytes,
@@ -363,6 +384,8 @@ pub struct MemoryReport {
     /// The vertex buffers of instances and of the passes of blurs and filters, including the pool of mapped buffers.
     /// Also includes the buffer of the origins of parts of targets.
     pub instance_buffers: u64,
+    pub shadow_cache: u64,
+    pub shadow_scratch: u64,
     pub atlas_pages: u64,
     pub atlas_copies: u64,
     /// Live wrapped textures, including textures that the caller made.
@@ -381,6 +404,8 @@ impl MemoryReport {
             + self.pool_in_use
             + self.data_textures
             + self.instance_buffers
+            + self.shadow_cache
+            + self.shadow_scratch
             + self.atlas_pages
     }
 
@@ -396,6 +421,8 @@ impl MemoryReport {
             pool_in_use: self.pool_in_use.saturating_sub(other.pool_in_use),
             data_textures: self.data_textures.saturating_sub(other.data_textures),
             instance_buffers: self.instance_buffers.saturating_sub(other.instance_buffers),
+            shadow_cache: self.shadow_cache.saturating_sub(other.shadow_cache),
+            shadow_scratch: self.shadow_scratch.saturating_sub(other.shadow_scratch),
             atlas_pages: self.atlas_pages.saturating_sub(other.atlas_pages),
             atlas_copies: self.atlas_copies.saturating_sub(other.atlas_copies),
             live_textures: self.live_textures.saturating_sub(other.live_textures),
@@ -587,6 +614,9 @@ impl<'a> RareSource<'a> {
 
 pub(crate) enum MaskStep {
     Scissor(IntRect),
+    Fills {
+        instances: Range<u32>,
+    },
     Quads {
         pipeline: MaskQuads,
         alpha_texture: Option<u32>,
@@ -596,6 +626,7 @@ pub(crate) enum MaskStep {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum MaskQuads {
+    Over,
     /// The product of the shapes of a clip, which replaces what the page holds.
     ClipShapes,
     /// Coverage that multiplies what the page holds: the coverage c of a path that a clip intersects with.
@@ -627,6 +658,7 @@ impl MaskQuads {
             })
         };
         match self {
+            Self::Over => add(wgpu::BlendFactor::OneMinusDst, wgpu::BlendFactor::One),
             Self::ClipShapes => None,
             Self::Multiply => add(wgpu::BlendFactor::Zero, wgpu::BlendFactor::Src),
             Self::MultiplyInverse => add(wgpu::BlendFactor::Zero, wgpu::BlendFactor::OneMinusSrc),
@@ -776,9 +808,15 @@ pub struct Renderer {
     gradient_texture: Option<DataTexture>,
     gradient_texels: Vec<[f32; 4]>,
     gradient_headers: HashMap<(usize, u64), u32>,
+    empty_gradient_bind_group: wgpu::BindGroup,
     empty_texture_bind_group: wgpu::BindGroup,
     pool: TexturePool,
     paint_layers: Option<PaintLayers>,
+    kernels: KernelTable,
+    kernel_texture: Option<DataTexture>,
+    blur_instances: Vec<BlurInstance>,
+    blur_buffer: Option<wgpu::Buffer>,
+    shadow_cache: Option<ShadowCache>,
     /// Group 0 of the pipelines that draw: the data texture, the pages of masks and the copy of the destination.
     clip_bind_group_layout: wgpu::BindGroupLayout,
     /// The data texture of the last list, with a transparent texel as each page and as the copy, for lists without
@@ -801,13 +839,24 @@ pub struct Renderer {
 #[derive(Default)]
 struct FirstInstanceBuffers {
     entries: [usize; 3],
+    blur_bytes: u64,
 }
 
 /// The recorded passes read the old resource, so the flush writes the data that fits into it too.
 enum Replaced {
     Instances(usize, wgpu::Buffer),
+    Blurs(wgpu::Buffer),
     Gradients(wgpu::Texture),
+    Kernels(wgpu::Texture),
     Alphas(usize, wgpu::Texture),
+}
+
+/// The work of the cache of shadows that a flush records, see `Renderer::take_shadow_regions()`: the page before it
+/// grew, which the flush copies into the new page, and the new regions of the frame with the ranges of the blur
+/// instances of their passes: the averages, the blurs along x and y, and the chunk averages.
+struct RegionWork {
+    old_page: Option<PooledTexture>,
+    new: Option<(NewRegions, [std::ops::Range<u32>; 4])>,
 }
 
 /// The lengths of the arrays of the frame's data when a draw list began, so that its statistics count its own data.
@@ -816,7 +865,9 @@ struct DataMarks {
     instances: usize,
     quads: usize,
     images: usize,
+    blurs: usize,
     gradient_texels: usize,
+    kernel_texels: usize,
     alpha_textures: usize,
     alpha_bytes: usize,
 }
@@ -857,6 +908,11 @@ impl Renderer {
             },
             count: None,
         });
+        clip_entries.push(gpu::texture_entry(SHADOW_PAGE_BINDING, true));
+        clip_entries.push(gpu::sampler_entry(
+            SHADOW_SAMPLER_BINDING,
+            wgpu::SamplerBindingType::Filtering,
+        ));
         let clip_bind_group_layout = gpu::bind_group_layout(device, "compositor_renderer clip", &clip_entries);
         let origins = TargetOrigins::new(device);
         let clip = &clip_bind_group_layout;
@@ -864,7 +920,7 @@ impl Renderer {
         let quad_bind_group_layout =
             gpu::bind_group_layout(device, "compositor_renderer quads", &[gpu::texture_entry(0, false)]);
         let texture = &texture_bind_group_layout;
-        let quads = &quad_bind_group_layout;
+        let (gradients, quads) = (&gradient_bind_group_layout, &quad_bind_group_layout);
         // Fills do not read group 1, but a gap in the layout can leave group 2 unbound after a quad pass.
         let fill_layout = gpu::pipeline_layout(device, "compositor_renderer fill", &[clip, texture, quads, quads]);
         let texture_layout = gpu::pipeline_layout(device, "compositor_renderer texture", &[clip, texture]);
@@ -893,6 +949,8 @@ impl Renderer {
                 &[clip, quads, &image_bindings.layout],
             ),
 
+            blur: gpu::pipeline_layout(device, "compositor_renderer blur", &[texture, gradients]),
+            blur_copy: gpu::pipeline_layout(device, "compositor_renderer blur copy", &[texture]),
             mip_levels: gpu::pipeline_layout(device, "compositor_renderer mip levels", &[&mip_generator.layout]),
         };
         let radv = frame::is_radv(device);
@@ -914,6 +972,8 @@ impl Renderer {
             Some(&bilinear_sampler),
         );
         let empty_gradient_texture = create_gradient_texture(device, 1, 1);
+        let empty_gradient_bind_group =
+            create_gradient_bind_group(device, &gradient_bind_group_layout, &empty_gradient_texture);
         let clip_bind_group = create_clip_bind_group(
             device,
             &clip_bind_group_layout,
@@ -921,6 +981,15 @@ impl Renderer {
             &[],
             (&empty_view, &empty_view),
             &origins.buffer,
+            (&empty_view, &bilinear_sampler),
+        );
+
+        let shadow_cache = ShadowCache::new(
+            device,
+            &texture_bind_group_layout,
+            &bilinear_sampler,
+            device.limits().max_texture_dimension_2d,
+            if radv { PageWrites::Copies } else { PageWrites::Draws },
         );
 
         let device_type = device.adapter_info().device_type;
@@ -954,9 +1023,15 @@ impl Renderer {
             gradient_texture: None,
             gradient_texels: Vec::new(),
             gradient_headers: HashMap::new(),
+            empty_gradient_bind_group,
             empty_texture_bind_group,
             pool: TexturePool::default(),
             paint_layers: None,
+            kernels: KernelTable::default(),
+            kernel_texture: None,
+            blur_instances: Vec::new(),
+            blur_buffer: None,
+            shadow_cache: Some(shadow_cache),
             clip_bind_group_layout,
             clip_bind_group,
             empty_gradient_texture,
@@ -997,6 +1072,14 @@ impl Renderer {
             self.first_instance_buffers = FirstInstanceBuffers::default();
             self.frame_data_in_place = enabled;
         }
+    }
+
+    pub fn shadow_cache_counters(&self) -> (ShadowCacheCounters, usize) {
+        self.shadow_cache
+            .as_ref()
+            .map_or((ShadowCacheCounters::default(), 0), |cache| {
+                (cache.counters, cache.len())
+            })
     }
 
     /// LCD masks require dual-source blending on the opened device.
@@ -1246,12 +1329,14 @@ impl Renderer {
     pub fn memory_report(&self) -> MemoryReport {
         let buffer_bytes = |buffers: &[wgpu::Buffer]| buffers.iter().map(wgpu::Buffer::size).sum::<u64>();
         let replaced = self.replaced.iter().map(|replaced| match replaced {
-            Replaced::Instances(_, buffer) => (0, buffer.size()),
-            Replaced::Gradients(texture) | Replaced::Alphas(_, texture) => (mipmap::texture_bytes(texture), 0),
+            Replaced::Instances(_, buffer) | Replaced::Blurs(buffer) => (0, buffer.size()),
+            Replaced::Gradients(texture) | Replaced::Kernels(texture) | Replaced::Alphas(_, texture) => {
+                (mipmap::texture_bytes(texture), 0)
+            }
         });
         let (replaced_textures, replaced_buffers) =
             replaced.fold((0, 0), |sums, bytes| (sums.0 + bytes.0, sums.1 + bytes.1));
-        let data_textures = [&self.gradient_texture]
+        let data_textures = [&self.gradient_texture, &self.kernel_texture]
             .into_iter()
             .flatten()
             .chain(&self.alpha_textures)
@@ -1269,8 +1354,15 @@ impl Renderer {
                 buffer_bytes(&self.instance_buffers)
                     + buffer_bytes(&self.quad_buffers)
                     + buffer_bytes(&self.image_buffers)
+                    + [&self.blur_buffer]
+                        .into_iter()
+                        .flatten()
+                        .map(wgpu::Buffer::size)
+                        .sum::<u64>()
                     + replaced_buffers
             }),
+            shadow_cache: self.shadow_cache.as_ref().map_or(0, ShadowCache::page_bytes),
+            shadow_scratch: self.shadow_cache.as_ref().map_or(0, ShadowCache::scratch_bytes),
             atlas_pages: self.atlas_bytes.textures.load(Ordering::Relaxed),
             atlas_copies: self.atlas_bytes.copies.load(Ordering::Relaxed),
             live_textures: self.live_textures(),
@@ -1281,7 +1373,7 @@ impl Renderer {
 
     /// Gives back the memory that the next frame can make again cheaply: the staging buffers, the buffer of read backs,
     /// the free textures of the pool, the data textures and the buffers of instances, the textures of planes of video
-    /// frames, and the arrays of the
+    /// frames, the page and the scratch textures of the cache of shadows with all its regions, and the arrays of the
     /// frame in CPU memory. Submits the pending frame first, so that none of them holds its data. The pipelines stay,
     /// and so do the bind groups that the textures of the caller hold. For a tab that goes to the background, and when
     /// the system is low on memory.
@@ -1289,7 +1381,7 @@ impl Renderer {
     /// Returns the memory before, and what it gave back by kind. The GPU frees the memory once it is done with the work
     /// that reads it.
     pub fn trim(&mut self) -> (MemoryReport, MemoryReport) {
-        self.release()
+        self.release(true)
     }
 
     /// Gives back what `trim()` gives back, but keeps a small shadow cache page and its regions.
@@ -1297,7 +1389,7 @@ impl Renderer {
         if self.has_pending_work() {
             return (self.memory_report(), MemoryReport::default());
         }
-        self.release()
+        self.release(false)
     }
 
     pub fn has_pending_work(&self) -> bool {
@@ -1305,9 +1397,10 @@ impl Renderer {
             || !self.atlas_pages.is_empty()
             || !self.frame_data_is_empty()
             || !self.replaced.is_empty()
+            || self.shadow_cache.as_ref().is_some_and(ShadowCache::has_work)
     }
 
-    fn release(&mut self) -> (MemoryReport, MemoryReport) {
+    fn release(&mut self, with_cache: bool) -> (MemoryReport, MemoryReport) {
         self.flush();
         let before = self.memory_report();
         self.frame.staging.trim();
@@ -1315,9 +1408,17 @@ impl Renderer {
         self.readback_buffer = None;
         self.pool.trim();
         self.gradient_texture = None;
+        self.kernel_texture = None;
         self.alpha_textures.clear();
         self.clear_instance_buffers();
         self.first_instance_buffers = FirstInstanceBuffers::default();
+        if let Some(cache) = &mut self.shadow_cache {
+            if with_cache {
+                cache.trim();
+            } else {
+                cache.release_idle();
+            }
+        }
         self.update_clip_bind_group();
         self.drop_arrays();
         let after = self.memory_report();
@@ -1328,6 +1429,7 @@ impl Renderer {
         self.instance_buffers.clear();
         self.quad_buffers.clear();
         self.image_buffers.clear();
+        self.blur_buffer = None;
     }
 
     fn update_clip_bind_group(&mut self) {
@@ -1342,7 +1444,15 @@ impl Renderer {
             &[],
             (&self.empty_view, &self.empty_view),
             &self.origins.buffer,
+            (self.shadow_page_view(), &self.bilinear_sampler),
         );
+    }
+
+    fn shadow_page_view(&self) -> &wgpu::TextureView {
+        self.shadow_cache
+            .as_ref()
+            .and_then(ShadowCache::page)
+            .map_or(&self.empty_view, |page| &page.view)
     }
 
     fn array_bytes(&self) -> (u64, u64) {
@@ -1358,7 +1468,9 @@ impl Renderer {
             bytes(&self.instances),
             bytes(&self.quads),
             bytes(&self.images),
+            bytes(&self.blur_instances),
             bytes(&self.gradient_texels),
+            bytes(&self.kernels.texels),
         ]
         .into_iter()
         .chain(alphas)
@@ -1369,7 +1481,9 @@ impl Renderer {
         self.instances = Vec::new();
         self.quads = Vec::new();
         self.images = Vec::new();
+        self.blur_instances = Vec::new();
         self.gradient_texels = Vec::new();
+        self.kernels = KernelTable::default();
         self.alpha_bytes = Vec::new();
     }
 
@@ -1384,6 +1498,7 @@ impl Renderer {
         };
         let texel = size_of::<[f32; 4]>() as u64;
         let data_bytes = |data: &DataTexture| mipmap::texture_bytes(&data.texture);
+        let buffer_bytes = |buffer: &Option<wgpu::Buffer>, first| buffer.as_ref().map_or(first, wgpu::Buffer::size);
         let gradients = (
             self.gradient_texels.len() as u64 * texel,
             self.gradient_texture.as_ref().map_or(0, data_bytes),
@@ -1401,6 +1516,23 @@ impl Renderer {
         );
         if !keeps(&mut self.data_needed.alphas, alphas) {
             self.alpha_textures.clear();
+        }
+        let kernels = (
+            self.kernels.texels.len() as u64 * texel,
+            self.kernel_texture.as_ref().map_or(0, data_bytes),
+            u64::from(KERNEL_TEXTURE_WIDTH * FIRST_KERNEL_TEXTURE_ROWS) * texel,
+        );
+        if !keeps(&mut self.data_needed.kernels, kernels) {
+            self.kernel_texture = None;
+        }
+        let blurs = (
+            size_of_val(self.blur_instances.as_slice()) as u64,
+            buffer_bytes(&self.blur_buffer, self.first_instance_buffers.blur_bytes),
+            FIRST_BUFFER_SIZE,
+        );
+        if !keeps(&mut self.data_needed.blurs, blurs) {
+            self.blur_buffer = None;
+            self.first_instance_buffers.blur_bytes = 0;
         }
         let instance_buffers = [
             (
@@ -1501,6 +1633,23 @@ impl Renderer {
 
     pub fn texture_allocation_id(name: &str) -> Option<u64> {
         name.rsplit_once(" #")?.1.parse().ok()
+    }
+
+    pub fn shadow_page_allocation_id(&self) -> Option<u64> {
+        self.shadow_cache.as_ref()?.page().map(|page| page.allocation_id)
+    }
+
+    pub fn release_shadow_page(&mut self) {
+        if let Some(cache) = &mut self.shadow_cache {
+            cache.trim();
+            self.update_clip_bind_group();
+        }
+    }
+
+    pub fn move_shadow_page(&mut self) {
+        if self.shadow_cache.as_mut().is_some_and(ShadowCache::move_page) {
+            self.update_clip_bind_group();
+        }
     }
 
     /// Both textures must have the same size and format and allow the copy. Answers false, and copies nothing, otherwise.
@@ -1869,7 +2018,11 @@ impl Renderer {
     /// Submits the caller's command buffers after the renderer's, even where no work is pending.
     pub fn flush_with(&mut self, last: impl IntoIterator<Item = wgpu::CommandBuffer>) -> Option<wgpu::SubmissionIndex> {
         self.record_atlas_uploads();
-        let data = self.write_frame_data().map(wgpu::CommandEncoder::finish);
+        // The early encoder holds copies of frame data and the passes that make new regions of the cache of shadows.
+        // The passes read the data of the frame and go after its copies.
+        let regions = self.take_shadow_regions();
+        let data = self.write_frame_data(regions.is_some());
+        let data = self.record_shadow_regions(data, regions);
         let (first, work) = self.frame.finish(&self.device);
         let mut command_buffers: Vec<wgpu::CommandBuffer> = first.into_iter().chain(data).chain(work).collect();
         command_buffers.extend(last);
@@ -1885,6 +2038,9 @@ impl Renderer {
         self.frame.instance_buffers.map_again();
         self.frame.counters.submissions += 1;
         self.end_frame_data(true);
+        if self.shadow_cache.as_mut().is_some_and(ShadowCache::end_frame) {
+            self.update_clip_bind_group();
+        }
         Some(submission)
     }
 
@@ -2009,9 +2165,17 @@ impl Renderer {
         let mut segment = draws.len();
         loop {
             let frame_had_data = !self.frame_data_is_empty();
-            let list = self.plan(target, part, &draws[..segment], start);
+            let list = self.plan(target, part, &draws[..segment], start, retry);
+            let reason = list.batches.shadow_retry;
             // Earlier lists can leave too little room for this one. Retry once with a fresh batch.
-            if retry && list.batches.over_budget() && frame_had_data {
+            if retry
+                && (matches!(
+                    reason,
+                    Some(PlacementFailure::Pressure | PlacementFailure::Grow | PlacementFailure::Allocation)
+                ) || (list.batches.over_budget() && frame_had_data))
+            {
+                self.frame.counters.shadow_pressure_retries += u64::from(reason == Some(PlacementFailure::Pressure));
+                self.frame.counters.shadow_growth_retries += u64::from(reason == Some(PlacementFailure::Grow));
                 self.abandon(list);
                 self.flush();
                 retry = false;
@@ -2024,7 +2188,9 @@ impl Renderer {
                 self.last_stats.render_list_splits += 1;
                 continue;
             }
-            let consumed = if list.batches.region_refusals != 0 {
+            let consumed = if list.batches.region_refusals != 0
+                || (reason.is_some_and(|reason| reason != PlacementFailure::Allocation) && list.consumed == 0)
+            {
                 let leaves = &draws[..list.consumed.max(1).min(segment)];
                 let region = geometry::intersect(list.batches.scissor, list.batches.part);
                 if let ([draw], Some(region)) = (leaves, region)
@@ -2046,7 +2212,9 @@ impl Renderer {
             start.continue_after(&draws[..consumed]);
             draws = &draws[consumed..];
             segment = draws.len();
-            self.flush();
+            if self.flush().is_some() {
+                self.frame.counters.shadow_list_breaks += 1;
+            }
             retry = false;
         }
     }
@@ -2056,8 +2224,12 @@ impl Renderer {
         target: &Texture,
         part: TargetPart,
         start: ListStart<'_>,
-        list: PlannedList<'_>,
+        mut list: PlannedList<'_>,
     ) -> usize {
+        if list.consumed == 0 && list.batches.shadow_retry.is_some() {
+            list.batches.region_refusals += 1;
+            list.consumed = 1;
+        }
         let origin_offset = self.origins.slot(part).unwrap_or(0);
         let consumed = list.consumed;
         self.record(target, (part, origin_offset), start.leading.load, list);
@@ -2085,7 +2257,7 @@ impl Renderer {
             clip: None,
             ..start
         };
-        let list = self.plan(target, part, &[], leading);
+        let list = self.plan(target, part, &[], leading, false);
         self.record_segment(target, part, leading, list);
     }
 
@@ -2109,14 +2281,21 @@ impl Renderer {
             let draws = [draw];
             let refusals = self.pool.paint_refusals();
             let had_data = !self.frame_data_is_empty();
-            let mut list = self.plan(target, part, &draws, start);
-            if (had_data && list.batches.over_budget()) || self.pool.paint_refusals() > refusals {
+            let mut list = self.plan(target, part, &draws, start, true);
+            if (had_data && list.batches.over_budget())
+                || list.batches.shadow_retry.is_some()
+                || self.pool.paint_refusals() > refusals
+            {
                 self.abandon(list);
                 self.pool.trim();
                 self.retire_paint_memory();
-                list = self.plan(target, part, &draws, start);
+                list = self.plan(target, part, &draws, start, false);
             }
-            if list.batches.region_refusals != 0
+            if (list.batches.region_refusals != 0
+                || list
+                    .batches
+                    .shadow_retry
+                    .is_some_and(|reason| reason != PlacementFailure::Allocation))
                 && let Some(parts) = split_render_region(region)
             {
                 self.abandon(list);
@@ -2135,6 +2314,7 @@ impl Renderer {
         part: TargetPart,
         draws: &[Draw<'a>],
         start: ListStart<'a>,
+        retry_shadow_placement: bool,
     ) -> PlannedList<'a> {
         let ListStart {
             leading,
@@ -2142,6 +2322,15 @@ impl Renderer {
             scissor,
             clip,
         } = start;
+        // The cache of shadows makes its page before the first list that draws a shadow, and a larger one before the
+        // first such list of a frame after its page was too small.
+        if let Some(cache) = self.shadow_cache.as_mut()
+            && draws.iter().any(|draw| matches!(draw, Draw::Shadow(_)))
+            && cache.begin_list(retry_shadow_placement)
+        {
+            self.frame.counters.shadow_page_growths = cache.counters.growths;
+            self.update_clip_bind_group();
+        }
         let marks = self.data_marks();
         let space = part_space(part, (target.width(), target.height()));
         let (x, y) = (i64::from(part.x), i64::from(part.y));
@@ -2162,7 +2351,14 @@ impl Renderer {
             conversion_headers: HashMap::new(),
             images: std::mem::take(&mut self.images),
             mip_jobs: Vec::new(),
+            shadow_cache: self.shadow_cache.take(),
+            shadow_retry: None,
+            cached_shadows: 0,
+            analytic_shadows: 0,
+            cache_regions_placed: 0,
+            kernels: std::mem::take(&mut self.kernels),
             max_region_side,
+            zeros_under_shapes: self.frame.clear_alone,
             device: self.device.clone(),
             image_bindings: self.image_bindings.clone(),
             target: target.texture.clone(),
@@ -2232,12 +2428,18 @@ impl Renderer {
             }
             if !leading.skipped.contains(&Some(index)) {
                 batches.add(&draws[index]);
+                if batches.shadow_retry.is_some() {
+                    break;
+                }
             }
             index += 1;
         }
+        let blur_instances = std::mem::take(&mut self.blur_instances);
         let mut resources = RegionResources {
             device: &self.device,
             pool: &mut self.pool,
+            texture_layout: &self.texture_bind_group_layout,
+            sampler: &self.bilinear_sampler,
         };
         let clip_pages = batches.place_clips(&mut resources);
         let destination_copy = if batches.destination.breaks.is_empty() {
@@ -2245,6 +2447,8 @@ impl Renderer {
         } else {
             let copy = resources.pool.acquire(
                 resources.device,
+                resources.texture_layout,
+                resources.sampler,
                 BlurFormat::for_color_format(target.texture.format()),
                 batches.destination.size,
             );
@@ -2269,6 +2473,7 @@ impl Renderer {
 
             clip_pages,
             destination_copy,
+            blur_instances,
             marks,
             consumed: index,
         }
@@ -2281,6 +2486,7 @@ impl Renderer {
 
             clip_pages,
             destination_copy,
+            blur_instances,
             ..
         } = list;
         if !batches.mip_jobs.is_empty() {
@@ -2297,7 +2503,7 @@ impl Renderer {
             self.pool.release(copy);
         }
         self.pool.end_round();
-        self.give_back(&mut batches);
+        self.give_back(&mut batches, blur_instances);
     }
 
     /// `origin_offset` selects the larger-target origin bound for the list. Preparation passes precede the draws.
@@ -2314,6 +2520,7 @@ impl Renderer {
 
             clip_pages,
             destination_copy,
+            blur_instances,
             marks,
             ..
         } = list;
@@ -2328,14 +2535,17 @@ impl Renderer {
             invalid_render_draws: batches.invalid_draws,
             render_sources_unavailable: batches.unavailable_sources,
             image_instances: (batches.images.len() - marks.images) as u32,
+            shadows: batches.cached_shadows + batches.analytic_shadows,
+            cached_shadows: batches.cached_shadows,
+            cache_regions_placed: batches.cache_regions_placed,
             clips: batches.clips.len() as u32,
             clip_masks: batches.clips.iter().filter(|clip| clip.page.is_some()).count() as u32,
             clip_mask_bytes: clip_pages.iter().map(|page| page.texture.bytes()).sum(),
-            upload_bytes: list_data_bytes(&batches, &marks),
+            upload_bytes: list_data_bytes(&batches, &blur_instances, &marks),
             ..RenderStats::default()
         };
         // The arrays go back to the renderer at once, as the reservation below reads them.
-        self.give_back(&mut batches);
+        self.give_back(&mut batches, blur_instances);
         self.reserve_frame_resources();
         stats.pipelines_made = pipelines_made;
         let data_texture = self
@@ -2354,6 +2564,7 @@ impl Renderer {
                     destination_copy.as_ref().map_or(&self.empty_view, |copy| &copy.view),
                 ),
                 &self.origins.buffer,
+                (self.shadow_page_view(), &self.bilinear_sampler),
             )
         });
 
@@ -2463,7 +2674,7 @@ impl Renderer {
         self.last_stats.add_segment(stats);
     }
 
-    fn give_back(&mut self, batches: &mut Batches<'_>) {
+    fn give_back(&mut self, batches: &mut Batches<'_>, blur_instances: Vec<BlurInstance>) {
         self.instances = std::mem::take(&mut batches.instances);
         self.quads = std::mem::take(&mut batches.quads);
         self.alpha_bytes = std::mem::take(&mut batches.alpha_bytes);
@@ -2471,13 +2682,24 @@ impl Renderer {
         self.gradient_texels = std::mem::take(&mut batches.gradient_texels);
         self.gradient_headers = std::mem::take(&mut batches.gradient_headers);
         self.images = std::mem::take(&mut batches.images);
+        self.shadow_cache = batches.shadow_cache.take();
+        if let Some(cache) = &self.shadow_cache
+            && cache.counters.growths != self.frame.counters.shadow_page_growths
+        {
+            self.frame.counters.shadow_page_growths = cache.counters.growths;
+            self.update_clip_bind_group();
+        }
+        self.kernels = std::mem::take(&mut batches.kernels);
+        self.blur_instances = blur_instances;
     }
 
     fn frame_data_is_empty(&self) -> bool {
         self.instances.is_empty()
             && self.quads.is_empty()
             && self.images.is_empty()
+            && self.blur_instances.is_empty()
             && self.gradient_texels.is_empty()
+            && self.kernels.texels.is_empty()
             && self.used_alpha_textures == 0
             && self.origins.used.is_empty()
     }
@@ -2487,7 +2709,9 @@ impl Renderer {
             instances: self.instances.len(),
             quads: self.quads.len(),
             images: self.images.len(),
+            blurs: self.blur_instances.len(),
             gradient_texels: self.gradient_texels.len(),
+            kernel_texels: self.kernels.texels.len(),
             alpha_textures: self.used_alpha_textures,
             alpha_bytes: self
                 .used_alpha_textures
@@ -2567,6 +2791,15 @@ impl Renderer {
                 buffers.push(create((entries * size) as u64, label));
             }
         }
+        let blur_bytes = size_of_val(self.blur_instances.as_slice()) as u64;
+        if let Some(old) = grow_buffer(
+            &mut self.blur_buffer,
+            blur_bytes,
+            self.first_instance_buffers.blur_bytes,
+            |size| create(size, "compositor_renderer blurs"),
+        ) {
+            self.replaced.push(Replaced::Blurs(old));
+        }
 
         let counters = &mut frame.counters;
         let rows = self.gradient_texels.len().div_ceil(GRADIENT_TEXTURE_WIDTH as usize) as u32;
@@ -2582,6 +2815,11 @@ impl Renderer {
             counters.data_textures_made += 1;
             let texture = create_gradient_texture(device, GRADIENT_TEXTURE_WIDTH, height);
             let bind_group = create_gradient_bind_group(device, &self.gradient_bind_group_layout, &texture);
+            let shadow_page = self
+                .shadow_cache
+                .as_ref()
+                .and_then(ShadowCache::page)
+                .map_or(&self.empty_view, |page| &page.view);
             self.clip_bind_group = create_clip_bind_group(
                 device,
                 &self.clip_bind_group_layout,
@@ -2589,6 +2827,7 @@ impl Renderer {
                 &[],
                 (&self.empty_view, &self.empty_view),
                 &self.origins.buffer,
+                (shadow_page, &self.bilinear_sampler),
             );
             if let Some(old) = self.gradient_texture.replace(DataTexture::new(texture, bind_group)) {
                 self.replaced.push(Replaced::Gradients(old.texture));
@@ -2615,11 +2854,28 @@ impl Renderer {
                 self.alpha_textures.push(alpha_texture);
             }
         }
+        let rows = self.kernels.texels.len().div_ceil(KERNEL_TEXTURE_WIDTH as usize) as u32;
+        if rows > 0
+            && self
+                .kernel_texture
+                .as_ref()
+                .is_none_or(|texture| texture.texture.height() < rows)
+        {
+            let height = rows
+                .next_power_of_two()
+                .clamp(FIRST_KERNEL_TEXTURE_ROWS, MAX_KERNEL_TEXTURE_ROWS);
+            counters.data_textures_made += 1;
+            let texture = create_gradient_texture(device, KERNEL_TEXTURE_WIDTH, height);
+            let bind_group = create_gradient_bind_group(device, &self.gradient_bind_group_layout, &texture);
+            if let Some(old) = self.kernel_texture.replace(DataTexture::new(texture, bind_group)) {
+                self.replaced.push(Replaced::Kernels(old.texture));
+            }
+        }
     }
 
     /// Copies go into an encoder before the work of the frame.
-    fn write_frame_data(&mut self) -> Option<wgpu::CommandEncoder> {
-        if self.frame_data_is_empty() && self.replaced.is_empty() {
+    fn write_frame_data(&mut self, always: bool) -> Option<wgpu::CommandEncoder> {
+        if self.frame_data_is_empty() && self.replaced.is_empty() && !always {
             return None;
         }
         self.reserve_frame_resources();
@@ -2655,8 +2911,14 @@ impl Renderer {
                 writer.vertex_buffer(buffer, chunk);
             }
         }
+        let blur_instances: &[u8] = bytemuck::cast_slice(&self.blur_instances);
         let gradient_texels: &[u8] = bytemuck::cast_slice(&self.gradient_texels);
+        let kernel_texels: &[u8] = bytemuck::cast_slice(&self.kernels.texels);
         let gradient_row = GRADIENT_TEXTURE_WIDTH * size_of::<[f32; 4]>() as u32;
+        let kernel_row = KERNEL_TEXTURE_WIDTH * size_of::<[f32; 4]>() as u32;
+        if let Some(buffer) = &self.blur_buffer {
+            writer.vertex_buffer(buffer, blur_instances);
+        }
         if let Some(texture) = &mut self.gradient_texture {
             writer.data_texture(texture, gradient_row, gradient_texels);
         }
@@ -2667,6 +2929,9 @@ impl Renderer {
         {
             writer.data_texture(texture, ALPHA_TEXTURE_WIDTH, bytes);
         }
+        if let Some(texture) = &mut self.kernel_texture {
+            writer.data_texture(texture, kernel_row, kernel_texels);
+        }
         if !self.origins.used.is_empty() {
             writer.buffer(&self.origins.buffer, &self.origins.bytes());
         }
@@ -2674,8 +2939,12 @@ impl Renderer {
             match replaced {
                 // The bytes that fit, which are those of the passes recorded with it.
                 Replaced::Instances(kind, buffer) => writer.vertex_buffer(buffer, instance_data[*kind]),
+                Replaced::Blurs(buffer) => writer.vertex_buffer(buffer, blur_instances),
                 Replaced::Gradients(texture) => {
                     writer.texel_rows(texture, gradient_row, gradient_texels);
+                }
+                Replaced::Kernels(texture) => {
+                    writer.texel_rows(texture, kernel_row, kernel_texels);
                 }
                 Replaced::Alphas(index, texture) => {
                     if let Some(bytes) = self.alpha_bytes[..self.used_alpha_textures].get(*index) {
@@ -2683,6 +2952,9 @@ impl Renderer {
                     }
                 }
             }
+        }
+        if always {
+            writer.encoder();
         }
         writer.encoder
     }
@@ -2725,23 +2997,217 @@ impl Renderer {
                 buffers.truncate(count.div_ceil(per_buffer).max(1));
             }
         }
+        if self.frame_data_in_place
+            && let Some(buffer) = self.blur_buffer.take()
+        {
+            self.first_instance_buffers.blur_bytes = buffer.size();
+        }
         self.instances.clear();
         self.quads.clear();
         self.images.clear();
+        self.blur_instances.clear();
         self.gradient_texels.clear();
+        self.kernels.clear();
         self.used_alpha_textures = 0;
         self.replaced.clear();
         self.origins.used.clear();
     }
 
+    fn take_shadow_regions(&mut self) -> Option<RegionWork> {
+        let cache = self.shadow_cache.as_mut()?;
+        let old_page = cache.take_old_page();
+        let new = (!cache.new.is_empty()).then(|| cache.take_new());
+        if old_page.is_none() && new.is_none() {
+            return None;
+        }
+        let Some(new) = new else {
+            return Some(RegionWork { old_page, new: None });
+        };
+        let device = &self.device;
+        let zeros = new.zeros.iter().chain(&new.staged_zeros);
+        let chunks = new.chunks.iter().flat_map(|(steps, _)| steps);
+        for step in new.shapes.iter().chain(&new.staged_shapes).chain(zeros).chain(chunks) {
+            match step {
+                MaskStep::Fills { .. } => self.pipelines.make(device, Key::MaskFill),
+                MaskStep::Quads { pipeline, .. } => self.pipelines.make(device, Key::MaskQuads(*pipeline)),
+                MaskStep::Scissor(_) => false,
+            };
+        }
+        if !new.prepares.is_empty() || !new.chunks.is_empty() {
+            self.pipelines
+                .make(device, Key::Blur(BlurPass::Prepare(BlurFormat::Mask)));
+        }
+        self.pipelines.make(device, Key::Blur(BlurPass::Blur(BlurFormat::Mask)));
+        let start = self.blur_instances.len() as u32;
+        let prepares = start..start + new.prepares.len() as u32;
+        let horizontal = prepares.end..prepares.end + new.horizontal.len() as u32;
+        let vertical = horizontal.end..horizontal.end + new.vertical.len() as u32;
+        let chunks = vertical.end..vertical.end + new.chunks.len() as u32;
+        let instances = new.prepares.iter().chain(&new.horizontal).chain(&new.vertical);
+        self.blur_instances.extend(instances.copied());
+        self.blur_instances
+            .extend(new.chunks.iter().map(|(_, instance)| *instance));
+        Some(RegionWork {
+            old_page,
+            new: Some((new, [prepares, horizontal, vertical, chunks])),
+        })
+    }
+
+    /// The work of the shadow cache goes after the data upload and before frame draws can sample its new regions.
+    fn record_shadow_regions(
+        &mut self,
+        encoder: Option<wgpu::CommandEncoder>,
+        work: Option<RegionWork>,
+    ) -> Option<wgpu::CommandBuffer> {
+        let mut encoder = encoder?;
+        if let Some(work) = work
+            && let Some(mut cache) = self.shadow_cache.take()
+        {
+            self.encode_shadow_regions(&mut encoder, &mut cache, work);
+            self.shadow_cache = Some(cache);
+        }
+        Some(encoder.finish())
+    }
+
+    fn encode_shadow_regions(&mut self, encoder: &mut wgpu::CommandEncoder, cache: &mut ShadowCache, work: RegionWork) {
+        if let (Some(old_page), Some(page)) = (&work.old_page, cache.page()) {
+            encoder.copy_texture_to_texture(
+                old_page.texture.as_image_copy(),
+                page.texture.as_image_copy(),
+                old_page.texture.size(),
+            );
+        }
+        let Some((new, [prepares, horizontal, vertical, chunks])) = work.new else {
+            return;
+        };
+        let copies = cache.page_writes == PageWrites::Copies;
+        let (page, [first, second]) = cache.region_textures();
+        let Some(blur_buffer) = self.blur_buffer.as_ref() else {
+            return;
+        };
+        let kernels = self
+            .kernel_texture
+            .as_ref()
+            .map_or(&self.empty_gradient_bind_group, |texture| &texture.bind_group);
+        // When the device needs a separate clear, shapes need it because they blend into reused scratch. Averages and blurs do not blend.
+        let clear_alone = self.frame.clear_alone;
+        let mut passes = 0;
+        if !new.staged_shapes.is_empty() {
+            let mut pass = blur::begin_pass(
+                encoder,
+                "compositor_renderer shadow shapes",
+                &second.view,
+                (true, clear_alone),
+            );
+            self.encode_mask_steps(&mut pass, &new.staged_zeros);
+            self.encode_mask_steps(&mut pass, &new.staged_shapes);
+            passes += 1;
+        }
+        {
+            let mut pass = blur::begin_pass(
+                encoder,
+                "compositor_renderer shadow shapes",
+                &first.view,
+                (true, clear_alone && !new.shapes.is_empty()),
+            );
+            self.encode_mask_steps(&mut pass, &new.zeros);
+            self.encode_mask_steps(&mut pass, &new.shapes);
+            if let (false, Some(pipeline)) = (
+                prepares.is_empty(),
+                self.pipelines.get(Key::Blur(BlurPass::Prepare(BlurFormat::Mask))),
+            ) {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &second.bind_group, &[]);
+                pass.set_vertex_buffer(0, blur_buffer.slice(..));
+                pass.draw(0..6, prepares);
+            }
+            passes += 1;
+        }
+        if let Some(pipeline) = self.pipelines.get(Key::Blur(BlurPass::Prepare(BlurFormat::Mask))) {
+            for ((steps, _), index) in new.chunks.iter().zip(chunks) {
+                let mut pass = blur::begin_pass(
+                    encoder,
+                    "compositor_renderer shadow chunk",
+                    &second.view,
+                    (true, clear_alone),
+                );
+                self.encode_mask_steps(&mut pass, steps);
+                drop(pass);
+                let mut pass =
+                    blur::begin_pass(encoder, "compositor_renderer shadow level", &first.view, (false, false));
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &second.bind_group, &[]);
+                pass.set_vertex_buffer(0, blur_buffer.slice(..));
+                pass.draw(0..6, index..index + 1);
+                passes += 2;
+            }
+        }
+        // Along x from the first scratch texture into the second. Then along y into the page, whose other regions stay,
+        // or back into the first scratch texture, whose shapes the blur along x has read.
+        let last = if copies { first } else { page };
+        for (source, target, instances, clear) in [(first, second, horizontal, true), (second, last, vertical, copies)]
+        {
+            let mut pass = blur::begin_pass(encoder, "compositor_renderer shadow blur", &target.view, (clear, false));
+            passes += 1;
+            let Some(pipeline) = self.pipelines.get(Key::Blur(BlurPass::Blur(BlurFormat::Mask))) else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &source.bind_group, &[]);
+            pass.set_bind_group(1, kernels, &[]);
+            pass.set_vertex_buffer(0, blur_buffer.slice(..));
+            pass.draw(0..6, instances);
+        }
+        for (from, to) in &new.copies {
+            let at = |texture, rect: &IntRect| wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: rect.x as u32,
+                    y: rect.y as u32,
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            };
+            let size = wgpu::Extent3d {
+                width: from.width as u32,
+                height: from.height as u32,
+                depth_or_array_layers: 1,
+            };
+            encoder.copy_texture_to_texture(at(&first.texture, from), at(&page.texture, to), size);
+        }
+        self.frame.counters.render_passes += passes;
+        self.frame.counters.shadow_region_passes += passes;
+    }
+
     fn encode_mask_steps(&self, pass: &mut wgpu::RenderPass<'_>, steps: &[MaskStep]) -> u32 {
         let mut draw_calls = 0;
+        let mut bound_fills = false;
         let mut bound_quads = None;
         pass.set_bind_group(CLIP_GROUP, &self.clip_bind_group, &[0]);
         for step in steps {
             match step {
                 MaskStep::Scissor(rect) => {
                     pass.set_scissor_rect(rect.x as u32, rect.y as u32, rect.width as u32, rect.height as u32);
+                }
+                MaskStep::Fills { instances } => {
+                    if !bound_fills {
+                        let Some(pipeline) = self.pipelines.get(Key::MaskFill) else {
+                            continue;
+                        };
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(1, &self.empty_texture_bind_group, &[]);
+                        pass.set_bind_group(2, &self.empty_bind_group, &[]);
+                        pass.set_bind_group(3, &self.empty_bind_group, &[]);
+                        bound_fills = true;
+                        bound_quads = None;
+                    }
+                    // A step never spans two buffers
+                    let buffer = instances.start as usize / INSTANCES_PER_BUFFER;
+                    pass.set_vertex_buffer(0, self.instance_buffers[buffer].slice(..));
+                    let first = (buffer * INSTANCES_PER_BUFFER) as u32;
+                    pass.draw(0..6, instances.start - first..instances.end - first);
+                    draw_calls += 1;
                 }
                 MaskStep::Quads {
                     pipeline,
@@ -2754,6 +3220,7 @@ impl Renderer {
                         };
                         pass.set_pipeline(render_pipeline);
                         bound_quads = Some(*pipeline);
+                        bound_fills = false;
                     }
                     let alpha = alpha_texture
                         .and_then(|index| self.alpha_textures.get(index as usize))
@@ -3030,6 +3497,7 @@ impl Renderer {
             .iter()
             .flat_map(|page| &page.steps)
             .filter_map(|step| match step {
+                MaskStep::Fills { .. } => Some(Key::MaskFill),
                 MaskStep::Quads { pipeline, .. } => Some(Key::MaskQuads(*pipeline)),
                 MaskStep::Scissor(_) => None,
             });
@@ -3052,6 +3520,8 @@ struct DataNeeded {
     instances: Instant,
     gradients: Instant,
     alphas: Instant,
+    kernels: Instant,
+    blurs: Instant,
     arrays: Instant,
 }
 
@@ -3062,6 +3532,8 @@ impl DataNeeded {
             instances: now,
             gradients: now,
             alphas: now,
+            kernels: now,
+            blurs: now,
             arrays: now,
         }
     }
@@ -3188,6 +3660,7 @@ struct PlannedList<'a> {
     batches: Batches<'a>,
     clip_pages: Vec<ClipPage>,
     destination_copy: Option<PooledTexture>,
+    blur_instances: Vec<BlurInstance>,
     marks: DataMarks,
     consumed: usize,
 }
@@ -3287,13 +3760,15 @@ fn leading_clear(draws: &[Draw], space: Edges, texture_edges: Edges) -> Leading 
     }
 }
 
-fn list_data_bytes(batches: &Batches<'_>, marks: &DataMarks) -> u64 {
+fn list_data_bytes(batches: &Batches<'_>, blur_instances: &[BlurInstance], marks: &DataMarks) -> u64 {
     let added = |length: usize, mark: usize, size: usize| ((length - mark) * size) as u64;
     let texel = size_of::<[f32; 4]>();
     let mut bytes = added(batches.instances.len(), marks.instances, size_of::<Instance>())
         + added(batches.quads.len(), marks.quads, size_of::<QuadInstance>())
         + added(batches.images.len(), marks.images, size_of::<ImageInstance>())
-        + added(batches.gradient_texels.len(), marks.gradient_texels, texel);
+        + added(blur_instances.len(), marks.blurs, size_of::<BlurInstance>())
+        + added(batches.gradient_texels.len(), marks.gradient_texels, texel)
+        + added(batches.kernels.texels.len(), marks.kernel_texels, texel);
     if let Some(first) = batches.first_alpha_texture {
         for index in first..batches.used_alpha_textures {
             let length = batches.alpha_bytes[index].len();
@@ -3309,6 +3784,18 @@ fn list_data_bytes(batches: &Batches<'_>, marks: &DataMarks) -> u64 {
         }
     }
     bytes
+}
+
+fn grow_buffer(
+    buffer: &mut Option<wgpu::Buffer>,
+    bytes: u64,
+    first: u64,
+    create: impl FnOnce(u64) -> wgpu::Buffer,
+) -> Option<wgpu::Buffer> {
+    if bytes == 0 || buffer.as_ref().is_some_and(|buffer| buffer.size() >= bytes) {
+        return None;
+    }
+    buffer.replace(create(bytes.next_power_of_two().max(FIRST_BUFFER_SIZE).max(first)))
 }
 
 struct DataWriter<'r> {
@@ -3474,7 +3961,8 @@ fn create_gradient_bind_group(
 }
 
 /// The bind group of the clip: the data texture, the pages of masks, with `empty` where a list has fewer, the copy of
-/// the destination, and the buffer of the origins of parts of targets.
+/// the destination, the buffer of the origins of parts of targets, and the page of the cache of shadows with the
+/// sampler that filters it.
 fn create_clip_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -3482,6 +3970,7 @@ fn create_clip_bind_group(
     pages: &[&wgpu::TextureView],
     (empty, destination): (&wgpu::TextureView, &wgpu::TextureView),
     origins: &wgpu::Buffer,
+    (shadow_page, sampler): (&wgpu::TextureView, &wgpu::Sampler),
 ) -> wgpu::BindGroup {
     let data = data.create_view(&wgpu::TextureViewDescriptor::default());
     let mut resources = vec![(0, wgpu::BindingResource::TextureView(&data))];
@@ -3500,6 +3989,8 @@ fn create_clip_bind_group(
             wgpu::BindingResource::TextureView(destination),
         ),
         (ORIGIN_BINDING, wgpu::BindingResource::Buffer(origins)),
+        (SHADOW_PAGE_BINDING, wgpu::BindingResource::TextureView(shadow_page)),
+        (SHADOW_SAMPLER_BINDING, wgpu::BindingResource::Sampler(sampler)),
     ]);
     gpu::bind_group(device, "compositor_renderer clip", layout, &resources)
 }
@@ -3597,8 +4088,15 @@ struct Batches<'a> {
     /// The first texel of the data of the conversion of each texture whose texels the list converts, in the gradient
     /// data, by the address of the state of the texture.
     conversion_headers: HashMap<usize, u32>,
+    shadow_cache: Option<ShadowCache>,
+    shadow_retry: Option<PlacementFailure>,
+    cached_shadows: u32,
+    analytic_shadows: u32,
+    cache_regions_placed: u32,
+    kernels: KernelTable,
     max_region_side: u32,
     /// True where the shapes of a region need a draw of zeros under them, see `push_mask_zero()`.
+    zeros_under_shapes: bool,
     steps: Vec<Step<'a>>,
     /// The pixels of the space of the draws, see `part_space()`, and those of the larger target, (0, 0) to its size.
     space: Edges,
@@ -3649,6 +4147,8 @@ struct ListBindings<'b> {
 struct RegionResources<'r> {
     device: &'r wgpu::Device,
     pool: &'r mut TexturePool,
+    texture_layout: &'r wgpu::BindGroupLayout,
+    sampler: &'r wgpu::Sampler,
 }
 
 impl<'a> Batches<'a> {
@@ -4006,6 +4506,25 @@ impl<'a> Batches<'a> {
                     Some(output)
                 };
                 self.push_any_quad(route, (rect, kind, source, inside), color, 0, None, Some(texture));
+            }
+            Draw::Shadow(shadow) => {
+                if matches!(shadow.shape, crate::draw::ShadowShape::Masks { atlas, .. } if atlas.format() != AtlasFormat::Mask)
+                {
+                    self.invalid_draws += 1;
+                    return;
+                }
+                let axis_aligned = shadow.transform.scales_and_translates();
+                if (!axis_aligned && self.add_analytic_shadow(shadow))
+                    || self.add_fill_shadow(shadow)
+                    || (axis_aligned
+                        && (self.shadow_retry.is_none() || self.shadow_retry == Some(PlacementFailure::Allocation))
+                        && self.add_analytic_shadow(shadow))
+                    || self.shadow_retry.is_some()
+                    || shadow::is_invisible(shadow, self.scissor, &mut self.kernels)
+                {
+                    return;
+                }
+                self.region_refusals += 1;
             }
         }
     }
@@ -5140,10 +5659,13 @@ impl<'a> Batches<'a> {
         let mut pages = Vec::new();
         for shelf in &shelves {
             let height = blur::pool_side(shelf.used_height()).min(self.max_region_side);
-            let Some(texture) = resources
-                .pool
-                .acquire(resources.device, BlurFormat::Mask, (width, height))
-            else {
+            let Some(texture) = resources.pool.acquire(
+                resources.device,
+                resources.texture_layout,
+                resources.sampler,
+                BlurFormat::Mask,
+                (width, height),
+            ) else {
                 for page in pages.drain(..) {
                     let ClipPage { texture, .. } = page;
                     resources.pool.release(texture);
@@ -5231,6 +5753,380 @@ impl<'a> Batches<'a> {
             }
         }
         pages
+    }
+
+    #[inline(never)]
+    fn add_analytic_shadow(&mut self, shadow: &'a Shadow<'a>) -> bool {
+        let Some(planned) = shadow::plan_analytic(shadow) else {
+            return false;
+        };
+        if self.gradient_texels.len() + planned.data.len() > self.gradient_capacity {
+            return false;
+        }
+        let first = self.gradient_texels.len() as u32;
+        self.gradient_texels.extend_from_slice(&planned.data);
+        let target = self.draw_target;
+        instance::analytic_shadow(
+            (planned.quad, &planned.parts),
+            planned.clip_shape,
+            &planned.transform,
+            (planned.color, first),
+            &target,
+            |fitted| self.push_shadow_fill(&fitted.instance, fitted.needs_scissor, None),
+        );
+        self.analytic_shadows += 1;
+        self.shadow_retry = None;
+        true
+    }
+
+    #[inline(never)]
+    fn add_fill_shadow(&mut self, shadow: &'a Shadow<'a>) -> bool {
+        let cache = self.shadow_cache.as_ref();
+        let alpha_bytes = self.alpha_texture_capacity * MAX_ALPHA_TEXTURES / 2;
+        let Some(planned) = shadow::plan_fill(shadow, self.scissor, &mut self.kernels, cache, alpha_bytes) else {
+            return false;
+        };
+        let texels = if planned.clip.is_some() { 6 } else { 4 };
+        if planned.shape.is_some() && self.gradient_texels.len() + texels > self.gradient_capacity {
+            self.shadow_retry = Some(PlacementFailure::BatchFull);
+            return false;
+        }
+        let mut data = planned.data;
+        let edges =
+            |place: IntRect| [place.x, place.y, place.x + place.width, place.y + place.height].map(|edge| edge as f32);
+        if let Some(shape) = &planned.shape {
+            let Some(place) = self.cache_region(shape) else {
+                return false;
+            };
+            data[0] = edges(place);
+        }
+        if let Some(request) = &planned.clip {
+            let Some(place) = self.cache_region(request) else {
+                return false;
+            };
+            let region = request.job.region;
+            data[4] = edges(place);
+            data[5] = [
+                (i64::from(place.x) - i64::from(region.x)) as f32,
+                (i64::from(place.y) - i64::from(region.y)) as f32,
+                0.0,
+                0.0,
+            ];
+        }
+        let Some(first) = self.push_texels(&data[..texels]) else {
+            return true;
+        };
+        if let Some((coverage, region, inside)) = planned.clip_path {
+            self.add_shadow_path(coverage, region, inside, planned.color, first);
+        } else {
+            let parts = instance::shadow(
+                planned.quad,
+                (planned.clip_shape, planned.holes),
+                (&planned.transform, planned.target_quad),
+                planned.color,
+                first,
+                &self.draw_target,
+            );
+            for fitted in parts.into_iter().flatten() {
+                self.push_shadow_fill(&fitted.instance, fitted.needs_scissor, None);
+            }
+        }
+        self.cached_shadows += u32::from(planned.shape.is_some());
+        self.analytic_shadows += u32::from(planned.shape.is_none());
+        true
+    }
+
+    fn push_shadow_fill(&mut self, instance: &Instance, needs_scissor: bool, alpha: Option<u32>) {
+        self.push_draw(
+            Pipeline::FillSourceOver,
+            None,
+            (alpha, None),
+            instance,
+            needs_scissor,
+            true,
+        );
+    }
+
+    fn add_shadow_path(&mut self, coverage: &Coverage, region: Edges, inside: bool, color: [f32; 4], data: u32) {
+        if coverage.alpha_bytes_in(region) > self.free_alpha_bytes() {
+            self.region_refusals += 1;
+            return;
+        }
+        let target = Target {
+            scissor: Some(region),
+            ..self.draw_target
+        };
+        let push = |batches: &mut Self, rect, kind, source, alpha: Option<u32>| {
+            if let Some(instance) = instance::quad(rect, kind, source, color, 0, &target, false) {
+                let instance = instance.with_shadow(data, alpha.is_some());
+                batches.push_shadow_fill(&instance, false, alpha);
+            }
+        };
+        self.add_coverage_quads(
+            coverage,
+            (0, 0),
+            region,
+            |_, rect| geometry::intersect(edges_of(rect), region).is_some().then_some(false),
+            |batches, (rect, kind, source, _), alpha| {
+                if inside || alpha.is_some() {
+                    push(batches, rect, kind, source, alpha);
+                }
+            },
+        );
+        if !inside {
+            let mut uncovered = Vec::new();
+            clip::uncovered_rects(coverage, region, &mut uncovered);
+            for rect in uncovered {
+                push(self, rect, QuadKind::Solid, 0, None);
+            }
+        }
+    }
+
+    fn cache_region(&mut self, request: &CacheRequest<'a>) -> Option<IntRect> {
+        let mut cache = self.shadow_cache.take()?;
+        let place = self.place_in_cache(&mut cache, request);
+        self.shadow_cache = Some(cache);
+        place
+    }
+
+    fn place_in_cache(&mut self, cache: &mut ShadowCache, request: &CacheRequest<'a>) -> Option<IntRect> {
+        if let Some(place) = cache.find(&request.key) {
+            return Some(place);
+        }
+        if cache.page().is_none() || !cache.reserve_scratch() {
+            self.shadow_retry = Some(PlacementFailure::Allocation);
+            return None;
+        }
+        let job = &request.job;
+        let kernel = job.kernel?;
+        let side = cache.max_region_side();
+        let bytes = job.cache_alpha_bytes(side);
+        if bytes > self.free_alpha_bytes() {
+            if bytes <= self.alpha_texture_capacity * MAX_ALPHA_TEXTURES {
+                self.shadow_retry = Some(PlacementFailure::BatchFull);
+            }
+            return None;
+        }
+        let chunks = job.chunks(side);
+        let staging =
+            (job.needs_staging() && chunks.is_none()).then_some((job.region.width as u32, job.region.height as u32));
+        let place = match cache.place(request.key, job.level_size(), staging) {
+            Ok(place) => place,
+            Err(reason) => {
+                self.shadow_retry = (reason != PlacementFailure::Refused).then_some(reason);
+                return None;
+            }
+        };
+        let page_size = cache.page()?.size();
+        let (first, second) = (cache.scratch_size(), cache.scratch_size());
+        if let Some(chunks) = chunks {
+            let params = blur::prepare_params(BlurEdge::Transparent, false, (job.scale, job.scale));
+            for (region, (x, y)) in chunks {
+                let target = IntRect::new(0, 0, region.width, region.height);
+                let mut steps = vec![MaskStep::Scissor(target)];
+                if self.zeros_under_shapes {
+                    self.push_mask_zero(&mut steps, target, second);
+                }
+                let before = steps.len();
+                let chunk = ShadowJob { region, ..*job };
+                self.draw_job_shape(&mut steps, &chunk, target, 1, second);
+                if steps.len() == before {
+                    continue;
+                }
+                let (width, height) = chunk.level_size();
+                let level = IntRect::new(place.scratch.x + x, place.scratch.y + y, width as i32, height as i32);
+                let prepare = BlurInstance::new(level, first, [0, 0], target, params, [0.0; 4]);
+                cache.new.chunks.push((steps, prepare));
+            }
+        } else {
+            let (target, scale) = match place.staging {
+                Some(staging) => (staging, 1),
+                None => (place.scratch, job.scale),
+            };
+            let target_size = if place.staging.is_some() { second } else { first };
+            if self.zeros_under_shapes {
+                let zeros = if place.staging.is_some() {
+                    &mut cache.new.staged_zeros
+                } else {
+                    &mut cache.new.zeros
+                };
+                let mut taken = std::mem::take(zeros);
+                self.push_mask_zero(&mut taken, target, target_size);
+                *zeros = taken;
+            }
+            let steps = if place.staging.is_some() {
+                &mut cache.new.staged_shapes
+            } else {
+                &mut cache.new.shapes
+            };
+            let mut taken = std::mem::take(steps);
+            if job.needs_scissor {
+                taken.push(MaskStep::Scissor(target));
+            }
+            self.draw_job_shape(&mut taken, job, target, scale, target_size);
+            if job.needs_scissor {
+                taken.push(MaskStep::Scissor(IntRect::new(
+                    0,
+                    0,
+                    target_size.0 as i32,
+                    target_size.1 as i32,
+                )));
+            }
+            *steps = taken;
+            if let Some(staging) = place.staging {
+                let params = blur::prepare_params(BlurEdge::Transparent, false, (job.scale, job.scale));
+                let prepare =
+                    BlurInstance::new(place.scratch, first, [staging.x, staging.y], staging, params, [0.0; 4]);
+                cache.new.prepares.push(prepare);
+            }
+        }
+        let new = &mut cache.new;
+        let corner = |rect: IntRect| [rect.x, rect.y];
+        let params = blur::blur_params(kernel, false);
+        let horizontal = BlurInstance::new(
+            place.scratch,
+            second,
+            corner(place.scratch),
+            place.scratch,
+            params,
+            [0.0; 4],
+        );
+        new.horizontal.push(horizontal);
+        let params = blur::blur_params(kernel, true);
+        let (target, target_size) = match cache.page_writes {
+            PageWrites::Draws => (place.page, page_size),
+            PageWrites::Copies => (place.scratch, first),
+        };
+        let vertical = BlurInstance::new(
+            target,
+            target_size,
+            corner(place.scratch),
+            place.scratch,
+            params,
+            [0.0; 4],
+        );
+        new.vertical.push(vertical);
+        if cache.page_writes == PageWrites::Copies {
+            new.copies.push((place.scratch, place.page));
+        }
+        self.cache_regions_placed += 1;
+        Some(place.page)
+    }
+
+    /// Shadow passes run before the atlas changes are uploaded, so they read the copies of the atlas pages in memory.
+    fn draw_masks_as_columns(
+        &mut self,
+        steps: &mut Vec<MaskStep>,
+        atlas: &Atlas,
+        masks: &[MaskPlacement],
+        region: IntRect,
+        target: IntRect,
+        target_size: (u32, u32),
+    ) {
+        let (mut texels, mut columns) = (Vec::new(), Vec::new());
+        let bounds = edges_of(region);
+        for mask in masks {
+            texels.clear();
+            if !shadow::mask_in_region(mask, bounds) {
+                continue;
+            }
+            if !atlas.read_rows(mask.location, |row| texels.extend_from_slice(row)) {
+                self.unavailable_sources += 1;
+                continue;
+            }
+            let (width, height) = (mask.location.rect.width as usize, mask.location.rect.height as usize);
+            let (x, y) = (mask.x - region.x + target.x, mask.y - region.y + target.y);
+            // Each band of 4 rows becomes columns of 4 bytes, from the top.
+            for band in (0..height).step_by(4) {
+                let rows = (height - band).min(4);
+                columns.clear();
+                columns.resize(width * 4, 0);
+                for column in 0..width {
+                    for row in 0..rows {
+                        columns[column * 4 + row] = texels[(band + row) * width + column];
+                    }
+                }
+                let rect = IntRect::new(x, y + band as i32, width as i32, rows as i32);
+                self.add_alpha_columns(&columns, rect, |batches, part, texture, first_column| {
+                    let quad = page_quad(part, QuadKind::AlphaColumns, first_column, [1.0; 4], target_size);
+                    batches.push_mask_quad(steps, MaskQuads::Over, quad, Some(texture));
+                });
+            }
+        }
+    }
+
+    /// On radv, blending can read stale values after a clear, even in a separate pass. This draw multiplies by zero before the shapes blend.
+    fn push_mask_zero(&mut self, steps: &mut Vec<MaskStep>, rect: IntRect, page_size: (u32, u32)) {
+        let quad = page_quad(rect, QuadKind::Solid, 0, [0.0; 4], page_size);
+        self.push_mask_quad(steps, MaskQuads::Multiply, quad, None);
+    }
+
+    fn draw_job_shape(
+        &mut self,
+        steps: &mut Vec<MaskStep>,
+        job: &ShadowJob<'a>,
+        target: IntRect,
+        scale: u32,
+        page_size: (u32, u32),
+    ) {
+        let region = job.region;
+        let white = [1.0; 4];
+        let level_scale = 1.0 / scale as f32;
+        let to_page = |rect: Rect, transform: &Transform| {
+            let origin = LocalOrigin::of(rect, transform);
+            let transform = shadow::then_scale_and_translate(
+                &origin.transform(transform),
+                level_scale,
+                target.x as f32 - region.x as f32 * level_scale,
+                target.y as f32 - region.y as f32 * level_scale,
+            );
+            (origin.rect(rect), transform)
+        };
+        match job.shape {
+            JobShape::RoundedRect { rect, radii, transform } => {
+                let page = Target::whole(page_size);
+                let (rect, transform) = to_page(rect, &transform);
+                if let Some(fitted) = instance::fill(rect, radii, &transform, white, 0, true, &page) {
+                    self.push_mask_fill(steps, fitted.instance);
+                }
+            }
+            JobShape::Coverage(coverage) => {
+                let offset = (
+                    i64::from(target.x) - i64::from(region.x),
+                    i64::from(target.y) - i64::from(region.y),
+                );
+                let overlapping = |_: &Self, rect: IntRect| overlaps(rect, target).then_some(false);
+                self.add_coverage_quads(
+                    coverage,
+                    offset,
+                    edges_of(target),
+                    overlapping,
+                    |batches, (rect, kind, source, _), texture| {
+                        let instance = page_quad(rect, kind, source, white, page_size);
+                        batches.push_mask_quad(steps, MaskQuads::Over, instance, texture);
+                    },
+                );
+            }
+            JobShape::Masks { atlas, masks } => {
+                self.draw_masks_as_columns(steps, atlas, masks, region, target, page_size);
+            }
+        }
+    }
+
+    fn push_mask_fill(&mut self, steps: &mut Vec<MaskStep>, instance: Instance) {
+        let index = self.instances.len() as u32;
+        self.instances.push(instance);
+        let starts_buffer = (index as usize).is_multiple_of(INSTANCES_PER_BUFFER);
+        if !starts_buffer
+            && let Some(MaskStep::Fills { instances }) = steps.last_mut()
+            && instances.end == index
+        {
+            instances.end = index + 1;
+            return;
+        }
+        steps.push(MaskStep::Fills {
+            instances: index..index + 1,
+        });
     }
 
     fn push_mask_quad(

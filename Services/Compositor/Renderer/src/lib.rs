@@ -25,14 +25,15 @@ mod path;
 mod pipelines;
 mod renderer;
 mod shadow;
+mod shadow_cache;
 mod source_color;
 
 pub use atlas::{Atlas, AtlasFormat, AtlasLocation, AtlasRegion, PageUsage};
 pub use clip::{Clip, ClipElement, ClipMode, ClipShape};
 pub use coverage::{Coverage, CoverageOp, CoverageQuad};
 pub use draw::{
-    AlphaType, BlendMode, Color, CornerRadii, CornerRadius, Draw, Filter, IntRect, Paint, Pattern, Rect, RoundedRect,
-    RoundedRectRing, SourceConstraint, TargetPart, Tiling, Transform,
+    AlphaType, BlendMode, Color, CornerRadii, CornerRadius, Draw, Filter, IntRect, MaskPlacement, Paint, Pattern, Rect,
+    RoundedRect, RoundedRectRing, Shadow, ShadowClip, ShadowShape, SourceConstraint, TargetPart, Tiling, Transform,
 };
 pub use frame::FrameCounters;
 pub use gain_map::ImageGainMap;
@@ -49,6 +50,11 @@ pub use renderer::{
     EXTENDED_TEXTURE_FORMAT, ImageError, MemoryReport, PendingReadBack, ReadbackError, RenderStats, Renderer,
     TEXTURE_FORMAT, Texture,
 };
+pub use shadow::{
+    MAX_SHADOW_REGION_TEXELS, ShadowCacheRequirements, effective_shadow_sigma, shadow_cache_requirements,
+    shadow_sigma_in_pixels,
+};
+pub use shadow_cache::ShadowCacheCounters;
 pub use source_color::{
     Chromaticities, ColorSpace, MAX_TABLE_SAMPLES, ParametricCurve, TransferFunction, srgb_to_xyz_d50, to_xyz_d50_of,
 };

@@ -8,6 +8,7 @@
 
 use crate::draw::{CornerRadii, Filter, IntRect, Rect, RoundedRect, Transform};
 use crate::geometry::{Edges, Matrix3, apply, intersect, invert, multiply};
+use crate::shadow::ClampedRoundedRect;
 use bytemuck::{Pod, Zeroable};
 
 /// The draw shaders reserve the last vertex attribute location for the u32 clip index.
@@ -90,6 +91,8 @@ pub(crate) struct Instance {
 const FILTERED_OR_ANTIALIASED: u32 = 1;
 /// In primitives.wgsl, the bits from `PAINT_SHIFT` up hold the first texel of the inner rounded rect plus 1.
 const RING: u32 = 8;
+/// In primitives.wgsl, the bits from `PAINT_SHIFT` up hold the first texel of the cached shadow's data.
+const SHADOW: u32 = 16;
 
 /// The paint bits hold 0 for the color of the instance, or the first texel of a gradient in the gradient texture plus 1.
 pub(crate) const PAINT_SHIFT: u32 = 5;
@@ -138,7 +141,7 @@ impl Instance {
     }
 
     pub(crate) fn has_pattern(&self) -> bool {
-        self.flags & RING == 0 && (self.flags >> PAINT_SHIFT) & PATTERN_PAINT != 0
+        self.flags & (RING | SHADOW) == 0 && (self.flags >> PAINT_SHIFT) & PATTERN_PAINT != 0
     }
 
     pub(crate) fn pixel_area(&self, target: &Target) -> f32 {
@@ -169,9 +172,15 @@ impl Instance {
 
     pub(crate) fn with_white_color(mut self) -> Self {
         self.color = [1.0; 4];
-        if self.flags & RING == 0 {
+        if self.flags & (RING | SHADOW) == 0 {
             self.flags &= (1 << PAINT_SHIFT) - 1;
         }
+        self
+    }
+
+    /// The ring bit of a shadow quad tells the shader to read its alpha columns.
+    pub(crate) fn with_shadow(mut self, data: u32, coverage: bool) -> Self {
+        self.flags = SHADOW | data << PAINT_SHIFT | if coverage { RING } else { 0 };
         self
     }
 }
@@ -511,6 +520,27 @@ impl Projection {
         parts
     }
 
+    /// The rect of whole target pixels that holds a rect in local space, as (left, top, right, bottom), under a
+    /// transform that only scales and translates. None for other transforms, or for edges far outside any target.
+    fn target_bounds(&self, rect: [f32; 4]) -> Option<Edges> {
+        let [x, y, w] = &self.local_to_target;
+        if x[1] != 0.0 || y[0] != 0.0 || w[0] != 0.0 || w[1] != 0.0 || w[2] != 1.0 {
+            return None;
+        }
+        let (x0, x1) = (x[0] * f64::from(rect[0]) + x[2], x[0] * f64::from(rect[2]) + x[2]);
+        let (y0, y1) = (y[1] * f64::from(rect[1]) + y[2], y[1] * f64::from(rect[3]) + y[2]);
+        let bounds = [
+            floor(x0.min(x1)),
+            floor(y0.min(y1)),
+            -floor(-x0.max(x1)),
+            -floor(-y0.max(y1)),
+        ];
+        bounds
+            .iter()
+            .all(|edge| edge.abs() < 1e9)
+            .then(|| bounds.map(|edge| edge as i64))
+    }
+
     /// Maps a rect of target pixels into local space, under a transform that only scales and translates, and cuts it to
     /// `quad`. Returns None for other transforms, or if nothing is left.
     fn local_hole(&self, hole: Edges, quad: [f32; 4]) -> Option<[f32; 4]> {
@@ -683,6 +713,103 @@ pub(crate) fn fill(
         instance,
         needs_scissor,
     })
+}
+
+/// A shadow outside its clip draws nothing at the pixels that the clip covers fully. Past the fringe the clip leaves each pixel whole.
+pub(crate) fn shadow(
+    quad: [f32; 4],
+    (clip, holes): (Option<ClampedRoundedRect>, Option<[Edges; 2]>),
+    (transform, target_quad): (&Transform, bool),
+    color: [f32; 4],
+    data: u32,
+    target: &Target,
+) -> [Option<Fitted<Instance>>; 12] {
+    let Some(projection) = Projection::new(transform) else {
+        return [None; 12];
+    };
+    let (rect, (radii_x, radii_y)) = clip.map_or(([0.0; 4], ([0.0; 4], [0.0; 4])), |(rect, radii)| {
+        (rect.edges(), radii.unwrap_or_default())
+    });
+    let flags = SHADOW | data << PAINT_SHIFT | if clip.is_some() { FILTERED_OR_ANTIALIASED } else { 0 };
+    if target_quad {
+        let pixels = Projection::new(&Transform::IDENTITY).unwrap();
+        let mut instance = pixels.instance(target, (quad, rect), (radii_x, radii_y), color, flags);
+        instance.to_local = rows_to_f32(&projection.target_to_local);
+        return pixels.cut_parts(target, [(quad, instance)]);
+    }
+    let instance = projection.instance(target, (quad, rect), (radii_x, radii_y), color, flags);
+    let empty = [0.0; 4];
+    let near = holes
+        .and_then(|_| projection.target_bounds(rect))
+        .map(|bounds| [bounds[0] - 1, bounds[1] - 1, bounds[2] + 1, bounds[3] + 1]);
+    let (near, far) = match near.map(|near| projection.local_hole(near, quad)) {
+        Some(Some(near)) => (
+            near,
+            [
+                [quad[0], quad[1], quad[2], near[1]],
+                [quad[0], near[3], quad[2], quad[3]],
+                [quad[0], near[1], near[0], near[3]],
+                [near[2], near[1], quad[2], near[3]],
+            ],
+        ),
+        Some(None) => (empty, [quad, empty, empty, empty]),
+        None => (quad, [empty; 4]),
+    };
+    let far_instance = Instance {
+        flags: instance.flags & !FILTERED_OR_ANTIALIASED,
+        ..instance
+    };
+    let quads = parts_around(&projection, near, holes)
+        .into_iter()
+        .map(|quad| (quad, instance))
+        .chain(far.into_iter().map(|quad| (quad, far_instance)));
+    projection.cut_parts(target, quads)
+}
+
+/// Each part is a quad in local space with whether it takes the coverage of the rounded rect of the clip.
+pub(crate) fn analytic_shadow(
+    (quad, parts): ([f32; 4], &[([f32; 4], bool)]),
+    clip: Option<ClampedRoundedRect>,
+    transform: &Transform,
+    (color, data): ([f32; 4], u32),
+    target: &Target,
+    mut push: impl FnMut(&Fitted<Instance>),
+) {
+    let Some(projection) = Projection::new(transform) else {
+        return;
+    };
+    let Some((_, needs_scissor)) = projection.cut(quad, target) else {
+        return;
+    };
+    let (rect, (radii_x, radii_y)) = clip.map_or(([0.0; 4], ([0.0; 4], [0.0; 4])), |(rect, radii)| {
+        (rect.edges(), radii.unwrap_or_default())
+    });
+    let flags = SHADOW | data << PAINT_SHIFT;
+    let far = projection.instance(target, (quad, rect), (radii_x, radii_y), color, flags);
+    let near = Instance {
+        flags: flags | FILTERED_OR_ANTIALIASED,
+        ..far
+    };
+    for &(part, clipped) in parts {
+        if !(part[0] < part[2] && part[1] < part[3]) {
+            continue;
+        }
+        let instance = if clipped && clip.is_some() { near } else { far };
+        let fitted = if needs_scissor {
+            projection.cut(part, target).map(|(part, needs_scissor)| Fitted {
+                instance: Instance { quad: part, ..instance },
+                needs_scissor,
+            })
+        } else {
+            Some(Fitted {
+                instance: Instance { quad: part, ..instance },
+                needs_scissor: false,
+            })
+        };
+        if let Some(fitted) = fitted {
+            push(&fitted);
+        }
+    }
 }
 
 /// `radii` must be clamped already. The holes are in target pixels, with edges half a pixel away from the pixel centers.

@@ -26,10 +26,27 @@ const PAINT_SHIFT: u32 = 5u;
 const QUAD_SHIFT: u32 = 1u;
 const RING: u32 = 8u;
 const COLOR_QUAD: u32 = 8u;
+// Shadow data matches shadow.rs. Cached shadows hold the region, map, stretch and clip. Analytic shadows hold the local
+// rect, the radii and 1 / sigma in target pixels.
+const SHADOW: u32 = 16u;
+// The mode bits in shadow.rs tell whether the shader computes the value and whether to subtract it from 1.
+// The clip starts at SHADOW_CLIP_SHIFT.
+const SHADOW_INVERTED: u32 = 1u;
+const SHADOW_CLOSED_FORM: u32 = 2u;
+const SHADOW_ANALYTIC: u32 = 4u;
+const SHADOW_CLIP_SHIFT: u32 = 3u;
+const SHADOW_INSIDE_ROUNDED_RECT: u32 = 1u;
+const SHADOW_OUTSIDE_ROUNDED_RECT: u32 = 2u;
+const SHADOW_INSIDE_COVERAGE: u32 = 3u;
+const SHADOW_OUTSIDE_COVERAGE: u32 = 4u;
+
 @group(1) @binding(0) var source_texture: texture_2d<f32>;
 @group(1) @binding(1) var bilinear_sampler: sampler;
 @group(2) @binding(0) var mask_texture: texture_2d<f32>;
 @group(3) @binding(0) var alpha_texture: texture_2d<f32>;
+// The page of the cache of shadows, and the sampler that filters it. Bindings 0 to 6 of group 0 are in clip.wgsl.
+@group(0) @binding(7) var shadow_page: texture_2d<f32>;
+@group(0) @binding(8) var shadow_sampler: sampler;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -88,6 +105,9 @@ struct Painted {
 // False in the variants for batches without rings and shadows. Their code takes more registers, so the driver leaves it out.
 override RINGS: bool = true;
 
+// False in the pipelines of fills that read the destination. Leaving the analytic shadow out of these shaders reduces compile time.
+override ANALYTIC_SHADOWS: bool = true;
+
 fn ring_inner(inner: u32, to_local_rows: array<vec3<f32>, 3>, pixel: vec2<f32>) -> f32 {
     let shape = Shape(to_local_rows, clip_texel(inner), clip_texel(inner + 1u), clip_texel(inner + 2u));
     return select(0.0, fill_coverage(shape, pixel), to_local(to_local_rows, pixel).z > 0.0);
@@ -98,8 +118,14 @@ fn fill_painted(varyings: Varyings, draw_clip: f32) -> Painted {
     var clip = draw_clip;
     let to_local_rows = array<vec3<f32>, 3>(varyings.to_local_x, varyings.to_local_y, varyings.to_local_w);
     var paint = varyings.flags >> PAINT_SHIFT;
+    var outside = false;
     var inner = 0.0;
-    if RINGS && (varyings.flags & RING) != 0u {
+    if RINGS && (varyings.flags & SHADOW) != 0u {
+        let header = clip_texel(paint + 2u);
+        outside = (u32(header.w) >> SHADOW_CLIP_SHIFT) == SHADOW_OUTSIDE_ROUNDED_RECT;
+        clip *= shadow_value(paint, header, to_local_rows, varyings);
+        paint = 0u;
+    } else if RINGS && (varyings.flags & RING) != 0u {
         inner = ring_inner(paint - 1u, to_local_rows, varyings.position.xy);
         paint = 0u;
     }
@@ -119,6 +145,9 @@ fn fill_painted(varyings: Varyings, draw_clip: f32) -> Painted {
     }
     let shape = Shape(to_local_rows, varyings.rect, varyings.radii_x, varyings.radii_y);
     var coverage = fill_coverage(shape, varyings.position.xy);
+    if outside {
+        coverage = 1.0 - coverage;
+    }
     coverage = max(coverage - inner, 0.0) * clip;
     if coverage <= 0.0 {
         discard;
@@ -141,6 +170,144 @@ fn fill_color(varyings: Varyings, clip: f32) -> vec4<f32> {
     }
     let painted = fill_painted(varyings, clip);
     return painted.color * painted.coverage;
+}
+
+// `header` is texel 2. Closed forms use target edges in texel 0 and sigma in header.x.
+fn shadow_value(data: u32, header: vec4<f32>, to_local_rows: array<vec3<f32>, 3>, varyings: Varyings) -> f32 {
+    let mode = u32(header.w);
+    let pixel = varyings.position.xy;
+    let shape = clip_texel(data);
+    let clip = mode >> SHADOW_CLIP_SHIFT;
+    if (mode & SHADOW_CLOSED_FORM) != 0u {
+        let edge = (pixel.xyxy - shape) / header.x;
+        var value = (triple_box_distribution(edge.x) - triple_box_distribution(edge.z)) *
+            (triple_box_distribution(edge.y) - triple_box_distribution(edge.w));
+        if (varyings.flags & RING) != 0u {
+            let offset = vec2<u32>(vec2<i32>(floor(pixel)) - vec2<i32>(varyings.rect.xy));
+            let coverage = whole_pixel_coverage(ALPHA_COLUMNS, offset, vec2<u32>(varyings.rect.zw));
+            value *= select(1.0 - coverage, coverage, clip == SHADOW_INSIDE_COVERAGE);
+        }
+        return value;
+    }
+    let texels = array<vec4<f32>, 4>(shape, clip_texel(data + 1u), header, clip_texel(data + 3u));
+    var value: f32;
+    if (mode & SHADOW_ANALYTIC) == 0u {
+        let map_x = texels[1];
+        let map_y = texels[2];
+        let stretch = texels[3];
+        var position = vec2<f32>(dot(map_x.xyz, vec3<f32>(pixel, 1.0)), dot(map_y.xyz, vec3<f32>(pixel, 1.0)));
+        position -= clamp(position - stretch.xy, vec2<f32>(0.0), stretch.zw);
+        value = read_region(shadow_page, shadow_sampler, position, vec4<i32>(texels[0]), vec2<u32>(u32(map_x.w))).r;
+    } else if ANALYTIC_SHADOWS {
+        // The sigma in local units is the sigma in target pixels times the length of the gradient of local x or y by target position.
+        let local = to_local(to_local_rows, pixel);
+        let point = local.xy / local.z;
+        let gradient_x = (to_local_rows[0].xy - point.x * to_local_rows[2].xy) / local.z;
+        let gradient_y = (to_local_rows[1].xy - point.y * to_local_rows[2].xy) / local.z;
+        let lengths = vec2<f32>(length(gradient_x), length(gradient_y));
+        // The correlation of the blur along local x and along local y: the cosine of the angle between the gradients.
+        let correlation = dot(gradient_x, gradient_y) / (lengths.x * lengths.y);
+        value = select(0.0, analytic_shadow(texels, point, texels[2].x / lengths, correlation), local.z > 0.0);
+    }
+    if (mode & SHADOW_INVERTED) != 0u {
+        value = 1.0 - value;
+    }
+    if clip == SHADOW_INSIDE_COVERAGE || clip == SHADOW_OUTSIDE_COVERAGE {
+        let clip_place = vec4<i32>(clip_texel(data + 4u));
+        let texel = vec2<i32>(floor(pixel)) + vec2<i32>(clip_texel(data + 5u).xy);
+        let coverage = load_in_region(shadow_page, texel, clip_place).r;
+        value *= select(1.0 - coverage, coverage, clip == SHADOW_INSIDE_COVERAGE);
+    }
+    return value;
+}
+
+fn triple_box_density(t: f32) -> f32 {
+    let near = abs(t);
+    let far = max(3.0 - near, 0.0);
+    return select(far * far / 16.0, (3.0 - near * near) / 8.0, near < 1.0);
+}
+
+fn triple_box_slope(t: f32) -> f32 {
+    let near = abs(t);
+    return -sign(t) * select(max(3.0 - near, 0.0) / 8.0, near / 4.0, near < 1.0);
+}
+
+fn arc_parameter(a: f32, rx: f32) -> f32 {
+    let m = saturate(1.0 - a / rx);
+    return sqrt(1.0 - sqrt(1.0 - m * m));
+}
+
+// Lengths are in units of the sigma of their axis, the radii too. With y = ry s^2 the arc is smooth in s. The blur
+// along x is exact. Gauss-Legendre quadrature sums the rows along y near the arc.
+fn corner_cut(u: f32, v: f32, rx: f32, ry: f32, correlation: f32) -> f32 {
+    let first = sqrt(saturate((v - 3.0) / ry));
+    let last = min(sqrt(saturate((v + 3.0) / ry)), arc_parameter(u - 3.0, rx));
+    let middle = clamp(arc_parameter(u + 3.0, rx), first, max(last, first));
+    let half = 0.5 * (max(last, middle) - middle);
+    let center = middle + half;
+    let along_x = vec3<f32>(triple_box_distribution(u), correlation * triple_box_density(u), correlation);
+    let ends = vec2<f32>(v - ry * first * first, v - ry * middle * middle);
+    var cut = along_x.x * (triple_box_distribution(ends.x) - triple_box_distribution(ends.y));
+    cut += along_x.y * (triple_box_density(ends.x) - triple_box_density(ends.y));
+    // The nodes on [0, 1] of the pairs on either side of the center, and their weights.
+    let radius = max(rx, ry);
+    let pairs = 1u + u32(radius > 1.0) + u32(radius > 3.0) + u32(radius > 8.0);
+    var nodes = vec4<f32>(0.1834346425, 0.5255324099, 0.7966664774, 0.9602898565);
+    var weights = vec4<f32>(0.3626837834, 0.3137066459, 0.2223810345, 0.1012285363);
+    if pairs == 1u {
+        nodes = vec4<f32>(0.5773502692, 0.0, 0.0, 0.0);
+        weights = vec4<f32>(1.0, 0.0, 0.0, 0.0);
+    } else if pairs == 2u {
+        nodes = vec4<f32>(0.3399810436, 0.8611363116, 0.0, 0.0);
+        weights = vec4<f32>(0.6521451549, 0.3478548451, 0.0, 0.0);
+    } else if pairs == 3u {
+        nodes = vec4<f32>(0.2386191861, 0.6612093865, 0.9324695142, 0.0);
+        weights = vec4<f32>(0.4679139346, 0.3607615730, 0.1713244924, 0.0);
+    }
+    for (var pair = 0u; pair < pairs; pair++) {
+        let offset = half * nodes[pair];
+        let rows = corner_rows(center - offset, u, v, rx, ry, along_x) + corner_rows(center + offset, u, v, rx, ry, along_x);
+        cut += weights[pair] * half * rows;
+    }
+    return cut;
+}
+
+// The blurred coverage per unit of s of the rows of a corner at s, see corner_cut(). `along_x` holds the profile along
+// x at u, the correlation times the density there, and the correlation.
+fn corner_rows(s: f32, u: f32, v: f32, rx: f32, ry: f32, along_x: vec3<f32>) -> f32 {
+    let a = rx * (1.0 - s * sqrt(2.0 - s * s));
+    let t = v - ry * s * s;
+    let along = triple_box_density(t) * (along_x.x - triple_box_distribution(u - a));
+    let correlated = triple_box_slope(t) * (along_x.y - along_x.z * triple_box_density(u - a));
+    return 2.0 * ry * s * (along + correlated);
+}
+
+// The blur of the rect less the blur of the parts that the corner arcs cut off. `scale` is 1 / sigma in local units along x and y.
+fn analytic_shadow(texels: array<vec4<f32>, 4>, local: vec2<f32>, scale: vec2<f32>, correlation: f32) -> f32 {
+    let rect = texels[0];
+    let radii_x = texels[1];
+    let radii_y = texels[3];
+    let low = (local - rect.xy) * scale;
+    let high = (rect.zw - local) * scale;
+    let along = triple_box_distribution(low.x) + triple_box_distribution(high.x) - 1.0;
+    let across = triple_box_distribution(low.y) + triple_box_distribution(high.y) - 1.0;
+    // Correlated axes add terms of first and second order in the correlation to the product of the two profiles.
+    let low_density = vec2<f32>(triple_box_density(low.x), triple_box_density(low.y));
+    let high_density = vec2<f32>(triple_box_density(high.x), triple_box_density(high.y));
+    let first = high_density - low_density;
+    let second = high * high_density + low * low_density;
+    var value = along * across + correlation * (first.x * first.y + 0.5 * correlation * second.x * second.y);
+    for (var corner = 0u; corner < 4u; corner++) {
+        let u = select(low.x, high.x, corner == 1u || corner == 2u);
+        let v = select(low.y, high.y, corner >= 2u);
+        let rx = radii_x[corner] * scale.x;
+        let ry = radii_y[corner] * scale.y;
+        // Measured from the edges of a corner, the correlation changes sign where one axis turns.
+        if rx > 0.0 && ry > 0.0 && min(u, v) > -3.0 && max(u - 3.0, 0.0) * ry + max(v - 3.0, 0.0) * rx < rx * ry {
+            value -= corner_cut(u, v, rx, ry, select(correlation, -correlation, corner == 1u || corner == 3u));
+        }
+    }
+    return saturate(value);
 }
 
 fn quad_color(varyings: Varyings, kind: u32, clip: f32) -> vec4<f32> {
