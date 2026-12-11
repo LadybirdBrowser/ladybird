@@ -20,6 +20,8 @@
 extern "C" {
 // Defined in Bindings/Rust/src/bindings/world_realms.rs.
 GC::Cell* web_bindings_realm_of_wrapper_world_for_window(Web::Bindings::Wrappable* window, Web::Bindings::WrapperWorld* wrapper_world);
+// Defined in Bindings/Rust/src/html/running_scripts.rs.
+bool web_html_run_a_classic_script_for_json_result(Web::HTML::ClassicScript&, FlatPtr* result);
 }
 
 namespace Web::WebExtensions {
@@ -39,6 +41,16 @@ struct DocumentContentScripts {
     Ran ran { Ran::Nothing };
 };
 
+struct PendingInjection {
+    ContentInjection injection;
+    ContentInjectionCallback callback;
+};
+
+struct DocumentInjections {
+    GC::Weak<DOM::Document> document;
+    Vector<PendingInjection> injections;
+};
+
 }
 
 // NB: A document whose content scripts all ran, or that goes away, has no entry. A document that is collected before
@@ -49,6 +61,13 @@ static HashMap<HTML::CrossProcessId, DocumentContentScripts>& documents()
     return *documents;
 }
 
+// The injections whose time did not come yet, of each document.
+static HashMap<HTML::CrossProcessId, DocumentInjections>& pending_injections()
+{
+    static NeverDestroyed<HashMap<HTML::CrossProcessId, DocumentInjections>> injections;
+    return *injections;
+}
+
 void document_has_content_scripts(DOM::Document& document, Vector<ContentScriptsOfExtension> scripts)
 {
     if (scripts.is_empty())
@@ -57,21 +76,104 @@ void document_has_content_scripts(DOM::Document& document, Vector<ContentScripts
     documents().set(document.id(), { document, move(scripts), Ran::Nothing });
 }
 
+// Makes the script of the extension with the file, to run in the extension's wrapper world of the document, or nothing
+// if the document is no longer fully active.
+static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, String const& extension_uuid, String const& api_bootstrap_json, ContentScriptFile const& file)
+{
+    auto window = document.window();
+    if (!window || !document.is_fully_active())
+        return {};
+    auto& world = HTML::relevant_agent(document).extension_world(Utf16String::from_utf8(extension_uuid));
+    auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), &world);
+    // NB: The scripts of the extension get their API before the first of them runs.
+    create_content_script_context(document, extension_uuid, api_bootstrap_json, *world_realm);
+    auto& settings = document.relevant_settings_object();
+    return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
+}
+
 static void run_scripts(DOM::Document& document, ContentScriptsOfExtension const& scripts, Vector<ContentScriptFile> const& files)
 {
-    auto& world = HTML::relevant_agent(document).extension_world(Utf16String::from_utf8(scripts.extension_uuid));
     for (auto const& file : files) {
         // NB: A script before this one may have made the document inactive.
-        auto window = document.window();
-        if (!window || !document.is_fully_active())
+        auto script = create_script(document, scripts.extension_uuid, scripts.api_bootstrap_json, file);
+        if (!script)
             return;
-        auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), &world);
-        // NB: The scripts of the extension get their API before the first of them runs.
-        create_content_script_context(document, scripts.extension_uuid, scripts.api_bootstrap_json, *world_realm);
-        auto& settings = document.relevant_settings_object();
-        auto script = HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
         (void)script->run();
     }
+}
+
+static CSS::CascadeOrigin cascade_origin_of(ContentInjection const& injection)
+{
+    return injection.is_user_style_sheet ? CSS::CascadeOrigin::User : CSS::CascadeOrigin::Author;
+}
+
+static void inject_now(DOM::Document& document, ContentInjection const& injection, ContentInjectionCallback const& callback)
+{
+    switch (injection.kind) {
+    case ContentInjectionKind::Script: {
+        auto script = create_script(document, injection.extension_uuid, injection.api_bootstrap_json, { injection.url, injection.source });
+        if (!script) {
+            callback(false, {});
+            return;
+        }
+        // NB: The result goes to the extension as JSON. A result that has none, such as undefined, is null.
+        FlatPtr result = 0;
+        if (!web_html_run_a_classic_script_for_json_result(*script, &result)) {
+            callback(true, {});
+            return;
+        }
+        callback(false, Utf16String::adopt_raw(result).to_utf8());
+        return;
+    }
+    case ContentInjectionKind::InsertStyleSheet:
+        document.style_scope().add_injected_style_sheet(Utf16String::from_utf8(injection.source), cascade_origin_of(injection));
+        callback(false, {});
+        return;
+    case ContentInjectionKind::RemoveStyleSheet:
+        // FIXME: Take out only the style sheets that the extension put in.
+        (void)document.style_scope().remove_injected_style_sheets(Utf16String::from_utf8(injection.source), cascade_origin_of(injection));
+        callback(false, {});
+        return;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static bool time_came(DOM::Document const& document, ContentInjectionTime time)
+{
+    switch (time) {
+    case ContentInjectionTime::DocumentStart:
+        return true;
+    case ContentInjectionTime::DocumentEnd:
+        return document.readiness() != HTML::DocumentReadyState::Loading;
+    case ContentInjectionTime::DocumentIdle:
+        return document.readiness() == HTML::DocumentReadyState::Complete;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void inject_content(DOM::Document& document, ContentInjection injection, ContentInjectionCallback callback)
+{
+    // NB: The injections of a document that went away or became inactive before their time came do nothing.
+    Vector<PendingInjection> abandoned;
+    pending_injections().remove_all_matching([&](auto const&, auto& entry) {
+        if (entry.document && entry.document->is_fully_active())
+            return false;
+        abandoned.extend(move(entry.injections));
+        return true;
+    });
+    for (auto const& pending : abandoned)
+        pending.callback(false, {});
+
+    if (!document.is_fully_active()) {
+        callback(false, {});
+        return;
+    }
+    if (time_came(document, injection.run_at)) {
+        inject_now(document, injection, callback);
+        return;
+    }
+    auto& entry = pending_injections().ensure(document.id(), [&] { return DocumentInjections { document, {} }; });
+    entry.injections.append({ move(injection), move(callback) });
 }
 
 void document_stopped_being_active(DOM::Document& document)
@@ -81,14 +183,38 @@ void document_stopped_being_active(DOM::Document& document)
     // NB: Destroying a document aborts its parser, which changes its readiness, and no content script may run then.
     if (auto entry = documents().find(document.id()); entry != documents().end() && entry->value.document.ptr().ptr() == &document)
         documents().remove(entry);
+    if (pending_injections().is_empty())
+        return;
+    auto entry = pending_injections().find(document.id());
+    if (entry == pending_injections().end() || entry->value.document.ptr().ptr() != &document)
+        return;
+    auto injections = move(entry->value.injections);
+    pending_injections().remove(entry);
+    for (auto const& pending : injections)
+        pending.callback(false, {});
 }
 
-void run_content_scripts_whose_time_came(DOM::Document& document)
+static void run_injections_whose_time_came(DOM::Document& document)
 {
-    // NB: A document of no browsing context, as one that DOMParser or an SVG image makes, has no ID, and gets no content
-    //     scripts.
-    if (!document.optional_id().has_value())
-        return;
+    // NB: An injection can change the readiness of the document, or make it go away, so each round looks the document
+    //     up again, and takes the injection that it does out of the entry first.
+    while (true) {
+        auto entry = pending_injections().find(document.id());
+        if (entry == pending_injections().end() || entry->value.document.ptr().ptr() != &document || !document.is_fully_active())
+            return;
+        auto& injections = entry->value.injections;
+        auto index = injections.find_first_index_if([&](auto const& pending) { return time_came(document, pending.injection.run_at); });
+        if (!index.has_value())
+            return;
+        auto pending = injections.take(*index);
+        if (injections.is_empty())
+            pending_injections().remove(entry);
+        inject_now(document, pending.injection, pending.callback);
+    }
+}
+
+static void run_declared_content_scripts_whose_time_came(DOM::Document& document)
+{
     if (documents().is_empty())
         return;
 
@@ -140,6 +266,17 @@ void run_content_scripts_whose_time_came(DOM::Document& document)
             run_scripts(document, files, files.document_idle_scripts);
         }
     }
+}
+
+void run_content_scripts_whose_time_came(DOM::Document& document)
+{
+    // NB: A document of no browsing context, as one that DOMParser or an SVG image makes, has no ID, and gets no content
+    //     scripts.
+    if (!document.optional_id().has_value())
+        return;
+    run_declared_content_scripts_whose_time_came(document);
+    if (!pending_injections().is_empty())
+        run_injections_whose_time_came(document);
 }
 
 }

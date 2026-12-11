@@ -17,7 +17,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::MAX_ARGUMENTS_LENGTH;
-use super::manifest::Manifest;
+use super::manifest::{Manifest, RunAt};
 
 /// The ID of the window that a tab is in, as extensions name it with windowId.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/WINDOW_ID_CURRENT
@@ -73,6 +73,49 @@ pub enum Action {
         frame_id: Option<u64>,
         message_json: String,
     },
+    /// tabs.executeScript(), tabs.insertCSS() and tabs.removeCSS(): put the script or the style sheet into the frames
+    /// of the tab that the injection names, or take the style sheet out of them, if the extension has the host
+    /// permission for them.
+    Inject { tab_id: u64, injection: Injection },
+}
+
+/// What an injection does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum InjectionKind {
+    /// tabs.executeScript(), which resolves with the result of the script in each frame.
+    Script,
+    /// tabs.insertCSS()
+    InsertStyleSheet,
+    /// tabs.removeCSS(), which takes out the style sheets with the same text that tabs.insertCSS() put in.
+    RemoveStyleSheet,
+}
+
+/// The text of an injection.
+#[derive(Debug, PartialEq)]
+pub enum InjectionSource {
+    Code(String),
+    /// A file of the extension, with its URL and the path of that URL.
+    File {
+        url: String,
+        path: String,
+    },
+}
+
+/// The details of an injection.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extensionTypes/InjectDetails
+#[derive(Debug, PartialEq)]
+pub struct Injection {
+    pub kind: InjectionKind,
+    pub source: InjectionSource,
+    /// Whether it goes into every frame of the tab rather than its top-level frame only.
+    pub all_frames: bool,
+    /// The one frame that it goes into, if it names one.
+    pub frame_id: Option<u64>,
+    /// Whether it goes into about:blank and about:srcdoc frames, as the document that they inherit their origin from.
+    pub match_about_blank: bool,
+    pub run_at: RunAt,
+    /// Whether a style sheet is of the user origin rather than the author origin.
+    pub is_user_style_sheet: bool,
 }
 
 /// Which parts of a tab changed, for tabs.onUpdated.
@@ -120,6 +163,19 @@ fn properties<'a>(value: &'a Value, name: &str) -> Result<Option<&'a Map<String,
         Value::Null => Ok(None),
         Value::Object(object) => Ok(Some(object)),
         _ => Err(format!("The {name} are not an object")),
+    }
+}
+
+/// The frameId of the object, if it has one.
+fn optional_frame_id(object: Option<&Map<String, Value>>) -> Result<Option<u64>, String> {
+    match object.and_then(|object| object.get("frameId")) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => Ok(Some(
+            value
+                .as_u64()
+                .filter(|id| *id <= (1 << 53))
+                .ok_or_else(|| format!("{value} is not a frame ID"))?,
+        )),
     }
 }
 
@@ -254,6 +310,69 @@ impl TabAccess {
         Ok(url.as_str().to_owned())
     }
 
+    /// Whether the extension may put scripts and style sheets into a document with the URL, which it may with the host
+    /// permission for the URL. An about:blank or about:srcdoc document counts as the document that it inherits its
+    /// origin from, whose URL is `principal_url`, if the injection asks for it with `match_about_blank`.
+    // FIXME: Let an extension with the activeTab permission inject into the tab that the user invoked it in, once
+    //        something grants activeTab.
+    pub fn may_inject_into(&self, url: &str, principal_url: Option<&str>, match_about_blank: bool) -> bool {
+        let Some(url) = parse_url(url) else {
+            return false;
+        };
+        if url.scheme() == "about" {
+            return match_about_blank
+                && principal_url
+                    .and_then(parse_url)
+                    .is_some_and(|url| self.host_permissions.matches(&url));
+        }
+        self.host_permissions.matches(&url)
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extensionTypes/InjectDetails
+    fn injection(&self, kind: InjectionKind, details: &Value) -> Result<Injection, String> {
+        let details = properties(details, "details")?.ok_or("The details are not an object")?;
+        let source = match (optional_string(details, "code")?, optional_string(details, "file")?) {
+            (Some(code), None) => InjectionSource::Code(code.to_owned()),
+            (None, Some(file)) => {
+                let url = self.resolve_url(file)?;
+                let parsed = parse_url(&url).ok_or("The URL is not valid")?;
+                if parsed.scheme() != self.flavor.scheme() {
+                    return Err(format!("{url} is not a file of the extension"));
+                }
+                InjectionSource::File {
+                    path: parsed.serialize_path().to_owned(),
+                    url,
+                }
+            }
+            _ => return Err("The details must have either code or file".to_owned()),
+        };
+        let all_frames = optional_bool(details, "allFrames")?.unwrap_or(false);
+        let frame_id = optional_frame_id(Some(details))?;
+        if all_frames && frame_id.is_some() {
+            return Err("allFrames and frameId may not both be given".to_owned());
+        }
+        let run_at = match optional_string(details, "runAt")? {
+            None | Some("document_idle") => RunAt::DocumentIdle,
+            Some("document_start") => RunAt::DocumentStart,
+            Some("document_end") => RunAt::DocumentEnd,
+            Some(run_at) => return Err(format!("{run_at} is not a value of runAt")),
+        };
+        let is_user_style_sheet = match optional_string(details, "cssOrigin")? {
+            None | Some("author") => false,
+            Some("user") => true,
+            Some(origin) => return Err(format!("{origin} is not a value of cssOrigin")),
+        };
+        Ok(Injection {
+            kind,
+            source,
+            all_frames,
+            frame_id,
+            match_about_blank: optional_bool(details, "matchAboutBlank")?.unwrap_or(false),
+            run_at,
+            is_user_style_sheet,
+        })
+    }
+
     /// Runs the function of the tabs API that a page of the extension called, with its arguments as a JSON array, given
     /// the tabs and the tab of the page, if it is in one.
     pub fn handle_request(
@@ -367,24 +486,33 @@ impl TabAccess {
             // FIXME: Send the message to the document that options.documentId names.
             ("sendMessage", [id, message, options]) => {
                 let tab_id = find(tab_id_of(id)?)?.id;
-                let frame_id = match properties(options, "options")?.and_then(|options| options.get("frameId")) {
-                    None | Some(Value::Null) => None,
-                    Some(value) => Some(
-                        value
-                            .as_u64()
-                            .filter(|id| *id <= (1 << 53))
-                            .ok_or_else(|| format!("{value} is not a frame ID"))?,
-                    ),
-                };
+                let frame_id = optional_frame_id(properties(options, "options")?)?;
                 Ok(Action::SendMessage {
                     tab_id,
                     frame_id,
                     message_json: message.to_string(),
                 })
             }
-            ("query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage", _) => {
-                Err("Wrong number of arguments".to_owned())
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
+            ("executeScript" | "insertCSS" | "removeCSS", [id, details]) => {
+                let kind = match function {
+                    "executeScript" => InjectionKind::Script,
+                    "insertCSS" => InjectionKind::InsertStyleSheet,
+                    _ => InjectionKind::RemoveStyleSheet,
+                };
+                let tab_id = tab_or_current(id)?;
+                Ok(Action::Inject {
+                    tab_id,
+                    injection: self.injection(kind, details)?,
+                })
             }
+            (
+                "query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage"
+                | "executeScript" | "insertCSS" | "removeCSS",
+                _,
+            ) => Err("Wrong number of arguments".to_owned()),
             _ => Err(format!("tabs.{function}() is not supported")),
         }
     }
@@ -709,6 +837,93 @@ mod tests {
         assert!(send(json!([2, "hi", {"frameId": -1}])).is_err());
         assert!(send(json!([2, "hi", "frame"])).is_err());
         assert!(send(json!([2, "hi"])).is_err());
+    }
+
+    #[test]
+    fn injections_go_into_frames_with_host_permission() {
+        let access = access(&["*://a.example/*"]);
+        assert!(access.may_inject_into("https://a.example/page", None, false));
+        assert!(!access.may_inject_into("https://b.example/page", None, false));
+        assert!(!access.may_inject_into("about:blank", Some("https://a.example/page"), false));
+        assert!(access.may_inject_into("about:blank", Some("https://a.example/page"), true));
+        assert!(access.may_inject_into("about:srcdoc", Some("https://a.example/page"), true));
+        assert!(!access.may_inject_into("about:blank", Some("https://b.example/page"), true));
+        assert!(!access.may_inject_into("about:blank", None, true));
+        assert!(!access.may_inject_into(&format!("{SCHEME}://{UUID}/page.html"), None, true));
+        assert!(!access.may_inject_into("data:text/html,hi", None, true));
+        assert!(!access.may_inject_into("not a URL", None, true));
+        // NB: The tabs permission shows tabs, but lets nothing in.
+        assert!(!self::access(&["tabs"]).may_inject_into("https://a.example/page", None, false));
+    }
+
+    #[test]
+    fn injection_details_are_checked() {
+        let access = access(&[]);
+        let inject = |function: &str, arguments: Value| {
+            let Value::Array(arguments) = arguments else {
+                unreachable!()
+            };
+            access.handle(function, &arguments, &tabs(), None)
+        };
+        assert_eq!(
+            inject("executeScript", json!([null, {"code": "1"}])),
+            Ok(Action::Inject {
+                tab_id: 1,
+                injection: Injection {
+                    kind: InjectionKind::Script,
+                    source: InjectionSource::Code("1".to_owned()),
+                    all_frames: false,
+                    frame_id: None,
+                    match_about_blank: false,
+                    run_at: RunAt::DocumentIdle,
+                    is_user_style_sheet: false,
+                }
+            })
+        );
+        assert_eq!(
+            inject(
+                "insertCSS",
+                json!([2, {"file": "/a/../b.css", "frameId": 3, "runAt": "document_start", "cssOrigin": "user", "matchAboutBlank": true}])
+            ),
+            Ok(Action::Inject {
+                tab_id: 2,
+                injection: Injection {
+                    kind: InjectionKind::InsertStyleSheet,
+                    source: InjectionSource::File {
+                        url: format!("{SCHEME}://{UUID}/b.css"),
+                        path: "/b.css".to_owned()
+                    },
+                    all_frames: false,
+                    frame_id: Some(3),
+                    match_about_blank: true,
+                    run_at: RunAt::DocumentStart,
+                    is_user_style_sheet: true,
+                }
+            })
+        );
+        let Ok(Action::Inject { injection, .. }) = inject("removeCSS", json!([1, {"code": "", "allFrames": true}]))
+        else {
+            panic!("removeCSS() fails");
+        };
+        assert_eq!(injection.kind, InjectionKind::RemoveStyleSheet);
+        assert!(injection.all_frames);
+
+        assert!(inject("executeScript", json!([7, {"code": "1"}])).is_err());
+        assert!(inject("executeScript", json!([1, {}])).is_err());
+        assert!(inject("executeScript", json!([1, {"code": "1", "file": "a.js"}])).is_err());
+        assert!(
+            inject(
+                "executeScript",
+                json!([1, {"code": "1", "allFrames": true, "frameId": 0}])
+            )
+            .is_err()
+        );
+        assert!(inject("executeScript", json!([1, {"code": "1", "runAt": "later"}])).is_err());
+        assert!(inject("insertCSS", json!([1, {"code": "", "cssOrigin": "agent"}])).is_err());
+        assert!(inject("executeScript", json!([1, {"file": "https://a.example/a.js"}])).is_err());
+        assert!(inject("executeScript", json!([1, {"file": format!("{SCHEME}://other/a.js")}])).is_err());
+        assert!(inject("executeScript", json!([1, null])).is_err());
+        assert!(inject("executeScript", json!([1])).is_err());
     }
 
     #[test]

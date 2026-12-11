@@ -25,6 +25,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/PictureInPictureManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ViewImplementation.h>
@@ -1797,6 +1798,7 @@ void CanonicalNavigable::activate_history_entry(CanonicalSessionHistoryEntry& en
 {
     NonnullRefPtr displaced_document_state = m_active_session_history_entry->document_state;
     auto activates_another_document = displaced_document_state->document.ptr() != new_document.ptr();
+    RefPtr displaced_document = displaced_document_state->document;
 
     // AD-HOC: For a reload, entry is already the active entry, which the active document and its URL derive from. So
     //         what populating its document changed, and steps 2 and 3 of afterDocumentPopulated, are applied here, on
@@ -1817,8 +1819,11 @@ void CanonicalNavigable::activate_history_entry(CanonicalSessionHistoryEntry& en
     m_active_session_history_entry = entry;
 
     // 5. Make active newDocument.
-    if (activates_another_document)
+    if (activates_another_document) {
+        if (displaced_document)
+            ExtensionContentScripts::document_did_go_away(displaced_document->id());
         new_document->make_active();
+    }
 }
 
 void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates, Web::HTML::HostedNavigableState hosted_state, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host)

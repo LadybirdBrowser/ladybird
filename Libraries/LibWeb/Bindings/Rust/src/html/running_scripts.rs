@@ -13,8 +13,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, OwnedExecutionContext, ScriptOrModule, Throw,
-    ThrowCompletionOr, Trace, Value, Vm, log_exception_if_enabled,
+    EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, JSONObject, Must, OwnedExecutionContext, Realm,
+    ScriptOrModule, Throw, ThrowCompletionOr, Trace, Value, Vm, log_exception_if_enabled,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -187,6 +187,34 @@ pub unsafe extern "C" fn web_html_run_a_classic_script_for_string_result(
     }
     // SAFETY: The caller passes a pointer that is valid for a write.
     unsafe { result.write(value.as_string().utf16_string().into_raw()) };
+    true
+}
+
+/// run_a_classic_script(), for C++: runs the HTML::ClassicScript with rethrow errors set to false. Returns true,
+/// writing the JSON of the value as a string that the caller owns, if its evaluation status is a normal completion. A
+/// value that has no JSON, such as undefined, or whose serialization throws, is null.
+///
+/// # Safety
+/// The result must be valid for a write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_run_a_classic_script_for_json_result(
+    script: NonNull<c_void>,
+    result: *mut usize,
+) -> bool {
+    let vm = Vm::of_this_thread();
+    let Ok(value) = run_a_classic_script(vm, script, false, None) else {
+        return false;
+    };
+    // NB: The value is serialized in a realm of its own, as nothing of the realm of the script needs to see it.
+    let execution_context = Realm::initialize_host_defined_realm(vm, None, None).must();
+    let json = JSONObject::stringify_impl(vm, value, Value::UNDEFINED, Value::UNDEFINED);
+    assert_eq!(vm.pop_execution_context(), execution_context.as_non_null());
+    let json = match json {
+        Ok(Some(json)) => json,
+        _ => ak::Utf16String::from_utf8("null"),
+    };
+    // SAFETY: The caller passes a pointer that is valid for a write.
+    unsafe { result.write(json.into_raw()) };
     true
 }
 

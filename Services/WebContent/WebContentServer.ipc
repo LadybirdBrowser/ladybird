@@ -69,6 +69,7 @@
 #include <LibWebCommon/WebDriver/Capabilities.h>
 #include <LibWebCommon/WebDriver/Response.h>
 #include <LibWebCommon/WebDriver/UserPrompt.h>
+#include <LibWebCommon/WebExtensions/ContentScriptsCodecs.h>
 #include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/BrowsingBehavior.h>
 #include <LibWebCommon/WebView/DOMNodeProperties.h>
@@ -324,6 +325,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     deliver_extension_api_response(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json) =|
     deliver_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, String event_name, String arguments_json) =|
     retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token) =|
+    inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjection injection) =|
     blob_url_entry_removed(Utf16String url) =|
     did_delete_all_cookies(Web::PageId page_id, u64 request_id) =|
 

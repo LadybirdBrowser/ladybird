@@ -646,6 +646,12 @@
                 args[1],
                 args[2] ?? null,
             ]),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
+            executeScript: asyncFunction("tabs", "executeScript", takesCallbacks, normalizeTabArguments),
+            insertCSS: asyncFunction("tabs", "insertCSS", takesCallbacks, normalizeTabArguments),
+            removeCSS: asyncFunction("tabs", "removeCSS", takesCallbacks, normalizeTabArguments),
         };
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;

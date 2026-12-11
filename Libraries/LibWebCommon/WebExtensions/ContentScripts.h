@@ -34,4 +34,34 @@ struct ContentScriptsOfExtension {
     Vector<ContentScriptFile> document_idle_scripts;
 };
 
+// What tabs.executeScript(), tabs.insertCSS() and tabs.removeCSS() do in a document.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
+enum class ContentInjectionKind : u8 {
+    Script,
+    InsertStyleSheet,
+    // Takes out the style sheets with the same text that InsertStyleSheet put in.
+    RemoveStyleSheet,
+};
+
+// When an injection happens in a document, as the run_at of content scripts tells.
+enum class ContentInjectionTime : u8 {
+    DocumentStart,
+    DocumentEnd,
+    DocumentIdle,
+};
+
+// A script or a style sheet that an extension puts into a document, or a style sheet that it takes out of it.
+struct ContentInjection {
+    ContentInjectionKind kind { ContentInjectionKind::Script };
+    // As for ContentScriptsOfExtension.
+    String extension_uuid;
+    String api_bootstrap_json;
+    // The extension URL that names the script in its errors.
+    String url;
+    String source;
+    ContentInjectionTime run_at { ContentInjectionTime::DocumentIdle };
+    // Whether the style sheet is of the user origin rather than the author origin.
+    bool is_user_style_sheet { false };
+};
+
 }
