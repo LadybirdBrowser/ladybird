@@ -16,11 +16,9 @@
 #include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibMain/Main.h>
-#include <LibMediaCodecs/DecoderRegistrationsFFI.h>
 #include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibMediaCodecs/FFmpeg/MallocTuning.h>
-#include <LibMediaCodecs/HardwareVideoDecoders.h>
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
 #include <LibMediaCodecs/Vulkan/VulkanVideoDevice.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
@@ -32,7 +30,7 @@
 
 // Serves the connections of the process on the event loop of this thread, which runs once this returns 0. The hardware
 // decoders are hosted for as long as the process runs.
-extern "C" int video_decoder_server_initialize(ReadonlyBytes mach_server_name, LadybirdMediaVideoDecoderRegistrations hardware_decoders, bool host_software_decoders);
+extern "C" int video_decoder_server_initialize(ReadonlyBytes mach_server_name, bool host_software_decoders);
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -139,14 +137,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     }
 #endif
 
-    auto hardware_decoders = Media::hardware_video_decoders();
-
     Core::CrashHandler::refresh_loaded_images();
 
     if (!disable_sandbox)
         TRY(VideoDecoderServer::apply_sandbox(mach_server_name));
 
-    if (auto result = video_decoder_server_initialize(mach_server_name.bytes(), { hardware_decoders.data(), hardware_decoders.size() }, host_software_decoders); result != 0)
+    if (auto result = video_decoder_server_initialize(mach_server_name.bytes(), host_software_decoders); result != 0)
         return result;
 
     if (stats_log)

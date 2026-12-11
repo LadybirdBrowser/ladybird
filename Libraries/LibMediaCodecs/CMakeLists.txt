@@ -24,8 +24,6 @@ set(SOURCES
     Color/CodingIndependentCodePoints.cpp
     Color/ColorMetadata.cpp
     DecoderFFI.cpp
-    DecoderRegistrations.cpp
-    DecoderRegistrationsFFI.cpp
     FFmpeg/FFmpegAudioConverter.cpp
     FFmpeg/FFmpegAudioConverterFFI.cpp
     FFmpeg/FFmpegAudioEncoder.cpp
@@ -37,7 +35,6 @@ set(SOURCES
     FFmpeg/MallocTuning.cpp
     FFmpeg/VideoFramesAwaitingOutput.cpp
     GpuDeviceFailure.cpp
-    HardwareVideoDecoders.cpp
     I420Picture.cpp
     PlatformFeaturesFFI.cpp
     RustProcessState.cpp

@@ -185,12 +185,6 @@ fn decode_with_every_audio_decoder_for(stream: &CodedAudioStream) -> Vec<String>
     decoder_names
 }
 
-#[cfg(not(windows))]
-#[test]
-fn there_are_no_platform_software_video_decoders() {
-    assert!(platform_software_video_decoders().is_empty());
-}
-
 #[test]
 fn the_audio_decoders_decode_into_blocks() {
     load_bundled_ffmpeg().unwrap();
