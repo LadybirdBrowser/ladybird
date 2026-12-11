@@ -943,6 +943,7 @@ bool unicode_code_point_matches_range_ignoring_case(u32, u32, u32, bool);
 u32 unicode_get_case_closure(u32, u32*, u32);
 
 u8 unicode_layout_line_break_class(u32);
+u8 unicode_layout_general_category(u32);
 size_t unicode_layout_find_forced_line_break(u16 const*, size_t, bool);
 u8 unicode_layout_joining_type(u32);
 bool unicode_layout_code_point_has_emoji_property(u32);
@@ -1171,6 +1172,12 @@ extern "C" u32 unicode_get_case_closure(
 extern "C" u8 unicode_layout_line_break_class(u32 code_point)
 {
     return to_underlying(Unicode::line_break_class(code_point));
+}
+
+// LibWeb's layout code mirrors the values of ICU's UCharCategory.
+extern "C" u8 unicode_layout_general_category(u32 code_point)
+{
+    return static_cast<u8>(u_charType(static_cast<UChar32>(code_point)));
 }
 
 extern "C" size_t unicode_layout_find_forced_line_break(u16 const* text, size_t length, bool preserve_line_feeds)

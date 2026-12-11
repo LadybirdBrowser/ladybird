@@ -41,9 +41,6 @@ void publish_element_scroll_offset(DOM::Element const&);
 
 }
 
-// The general category facts of a code point, for finding the first letter of a block.
-extern "C" WEB_API Web::Layout::RustFFI::FfiCodePointCategoryFacts ladybird_layout_code_point_category_facts(u32);
-
 extern "C" WEB_API void ladybird_layout_node_shell_destroy(void*);
 extern "C" WEB_API void ladybird_layout_owned_image_provider_destroy(void*);
 extern "C" WEB_API void ladybird_layout_image_observers_destroy(void*);

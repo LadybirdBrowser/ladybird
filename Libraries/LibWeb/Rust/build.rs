@@ -3890,7 +3890,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     tree_builder_config.export.include = vec![
         "DomPaintFact".to_string(),
         "FfiDomTextRange".to_string(),
-        "FfiCodePointCategoryFacts".to_string(),
         "FfiGeneratedImage".to_string(),
         "FfiNodeIdentity".to_string(),
         "FfiPseudoElement".to_string(),
@@ -3904,7 +3903,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "NodeKind".to_string(),
     ];
     tree_builder_config.export.exclude = vec![
-        "ladybird_layout_code_point_category_facts".to_string(),
         "ladybird_layout_node_shell_destroy".to_string(),
         "rust_calc_resolve".to_string(),
     ];

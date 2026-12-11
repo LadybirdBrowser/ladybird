@@ -1096,8 +1096,7 @@ impl FirstLetterTarget {
 }
 
 #[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiCodePointCategoryFacts {
+pub struct CodePointCategoryFacts {
     pub is_space_separator: bool,
     pub is_punctuation: bool,
     pub is_letter: bool,
@@ -1108,7 +1107,40 @@ pub struct FfiCodePointCategoryFacts {
 }
 
 unsafe extern "C" {
-    pub(crate) safe fn ladybird_layout_code_point_category_facts(code_point: u32) -> FfiCodePointCategoryFacts;
+    safe fn unicode_layout_general_category(code_point: u32) -> u8;
+}
+
+// NB: The values of ICU's UCharCategory, which LibUnicode hands back.
+mod general_category {
+    pub const UPPERCASE_LETTER: u8 = 1;
+    pub const OTHER_LETTER: u8 = 5;
+    pub const DECIMAL_DIGIT_NUMBER: u8 = 9;
+    pub const OTHER_NUMBER: u8 = 11;
+    pub const SPACE_SEPARATOR: u8 = 12;
+    pub const DASH_PUNCTUATION: u8 = 19;
+    pub const START_PUNCTUATION: u8 = 20;
+    pub const OTHER_PUNCTUATION: u8 = 23;
+    pub const MATH_SYMBOL: u8 = 24;
+    pub const OTHER_SYMBOL: u8 = 27;
+    pub const INITIAL_PUNCTUATION: u8 = 28;
+    pub const FINAL_PUNCTUATION: u8 = 29;
+}
+
+pub(crate) fn code_point_category_facts(code_point: u32) -> CodePointCategoryFacts {
+    use general_category::*;
+    let category = unicode_layout_general_category(code_point);
+    CodePointCategoryFacts {
+        is_space_separator: category == SPACE_SEPARATOR,
+        is_punctuation: matches!(
+            category,
+            DASH_PUNCTUATION..=OTHER_PUNCTUATION | INITIAL_PUNCTUATION | FINAL_PUNCTUATION
+        ),
+        is_letter: matches!(category, UPPERCASE_LETTER..=OTHER_LETTER),
+        is_number: matches!(category, DECIMAL_DIGIT_NUMBER..=OTHER_NUMBER),
+        is_symbol: matches!(category, MATH_SYMBOL..=OTHER_SYMBOL),
+        is_open_punctuation: category == START_PUNCTUATION,
+        is_dash_punctuation: category == DASH_PUNCTUATION,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1510,7 +1542,7 @@ pub(crate) fn find_first_letter_in_text(
     text: &[u16],
     preserves_segment_breaks: bool,
     next_grapheme_boundary: impl Fn(usize) -> usize,
-    code_point_facts: impl Fn(u32) -> FfiCodePointCategoryFacts,
+    code_point_facts: impl Fn(u32) -> CodePointCategoryFacts,
 ) -> FirstLetterTarget {
     // NB: Matches the first-letter text pattern: (P (Zs|P)*)? (L|N|S) ((Zs|P-(Ps|Pd))* (P-(Ps|Pd))?)?
 
@@ -1620,7 +1652,7 @@ fn find_first_letter_in_layout_text(host: &TreeBuilderHost<'_>, node: LayoutNode
         &text,
         preserves_segment_breaks,
         |index| segmenter.next_boundary(index, false).unwrap_or(text.len()),
-        |code_point| ladybird_layout_code_point_category_facts(code_point),
+        code_point_category_facts,
     );
     if target.found {
         target.text_layout_node = node;
@@ -2093,7 +2125,7 @@ mod tests {
     use crate::css::style::bridge::element_adjustment_fact;
     use crate::layout::node_data::NodeSlotId;
     use crate::layout::tree_builder::{
-        ComputedContentType, ElementLayoutKind, FfiCodePointCategoryFacts, FfiPseudoElement, PseudoElementDecision,
+        CodePointCategoryFacts, ComputedContentType, ElementLayoutKind, FfiPseudoElement, PseudoElementDecision,
         PseudoElementFacts, display_contents_text_needs_style_wrapper, element_layout_kind, find_first_letter_in_text,
         pseudo_element_decision,
     };
@@ -2154,8 +2186,8 @@ mod tests {
             .destroy_shells_and_invoke_callbacks(&main_thread);
     }
 
-    fn code_point_facts(code_point: u32) -> FfiCodePointCategoryFacts {
-        FfiCodePointCategoryFacts {
+    fn code_point_facts(code_point: u32) -> CodePointCategoryFacts {
+        CodePointCategoryFacts {
             is_space_separator: code_point == b' ' as u32,
             is_punctuation: matches!(code_point, 0x21 | 0x22 | 0x27..=0x2f | 0x3a | 0x3b | 0x3f | 0x40),
             is_letter: matches!(code_point, 0x41..=0x5a | 0x61..=0x7a),
