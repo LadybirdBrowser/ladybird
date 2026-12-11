@@ -1333,20 +1333,26 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     // We need to wait for the initial about:blank load to complete before starting the tests, otherwise we may load the
     // test URL before the about:blank load completes. WebContent currently cannot handle this, and will drop the test URL.
     // Nothing else bounds this wait, so it gets the per-test timeout.
+    // NB: A signal stops the run, as it does once the tests run, which it does by rejecting this promise.
+    s_all_tests_complete = Core::Promise<Empty>::construct();
     bool initial_load_timed_out = false;
     auto initial_load_timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(app.per_test_timeout_in_seconds), [&] {
         initial_load_timed_out = true;
     });
     initial_load_timer->start();
     Core::EventLoop::current().spin_until([&]() {
-        return initial_load_tracker.all_ready() || initial_load_timed_out;
+        return initial_load_tracker.all_ready() || initial_load_timed_out || test_run_was_stopped();
     });
     initial_load_timer->stop();
+    if (test_run_was_stopped())
+        return s_all_tests_complete->await().release_error();
     if (!initial_load_tracker.all_ready()) {
         warnln("test-web: {} of {} views did not finish their initial about:blank load within {} seconds", concurrency - initial_load_tracker.ready_count(), concurrency, app.per_test_timeout_in_seconds);
         return Error::from_string_literal("Timed out waiting for the initial about:blank loads");
     }
-    TRY(app.wait_for_test_extensions());
+    TRY(app.wait_for_test_extensions(test_run_was_stopped));
+    if (test_run_was_stopped())
+        return s_all_tests_complete->await().release_error();
 
     // Initialize view display states (used for idle tracking even when not on TTY)
     s_view_display_states.resize(concurrency);
@@ -1367,7 +1373,6 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     // Initialize per-view functions (for waking idle views)
     s_view_run_next_test.resize_and_keep_capacity(concurrency);
 
-    s_all_tests_complete = Core::Promise<Empty>::construct();
     auto current_test = 0uz;
 
     Vector<TestCompletion> non_passing_tests;
