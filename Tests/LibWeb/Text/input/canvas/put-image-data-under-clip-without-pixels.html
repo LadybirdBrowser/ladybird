@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // putImageData() ignores the clip, also one that leaves no pixel.
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 20;
+        canvas.height = 20;
+        const context = canvas.getContext("2d");
+        const imageData = context.createImageData(10, 10);
+        for (let i = 0; i < imageData.data.length; i += 4) {
+            imageData.data[i] = 255;
+            imageData.data[i + 3] = 255;
+        }
+        context.beginPath();
+        context.clip();
+        context.putImageData(imageData, 0, 0);
+        println(`inside: ${Array.from(context.getImageData(5, 5, 1, 1).data).join(",")}`);
+        println(`outside: ${Array.from(context.getImageData(15, 15, 1, 1).data).join(",")}`);
+    });
+</script>

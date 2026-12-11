@@ -722,6 +722,21 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     ) -> Result<ReadBackCanvas2dPixelsResponse, Misbehavior> {
         let pixels = self.map_shared_memory(message.pixels)?;
         let size = pixels.and_then(|pixels| {
+            // SAFETY: The mapping holds as many writable bytes, which nothing else touches while WebContent waits for the
+            // answer.
+            let bytes = unsafe { ak::slice_from_raw_parts_mut(pixels.as_ptr(), pixels.len()) };
+            let native = self.core.canvas_2d_contexts().read_back(
+                self.client_id,
+                self.core.raster(),
+                message.canvas_id,
+                message.rect,
+                message.alpha_type,
+                message.color_space,
+                bytes,
+            );
+            if let Some(result) = native {
+                return result;
+            }
             self.core.raster().read_back_canvas_2d_pixels(
                 self.client_id.0,
                 message.canvas_id,
