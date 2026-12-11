@@ -319,6 +319,32 @@ pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
     });
 }
 
+/// Checks a request of an extension page before the Hub reads its arguments, see api::check_request(), and calls
+/// `on_error` with the message of its error if it fails.
+///
+/// # Safety
+/// The strings must lend their bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_check_api_request(
+    namespace: FfiBytes,
+    function: FfiBytes,
+    arguments_length: usize,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (namespace, function) = unsafe { (namespace.to_string_lossy(), function.to_string_lossy()) };
+        match api::check_request(&namespace, &function, arguments_length) {
+            Ok(()) => true,
+            Err(error) => {
+                report(ctx, on_error, &error);
+                false
+            }
+        }
+    })
+}
+
 /// What C++ does for a request of an extension page, which it gets with the JSON or the message, see api::Answer.
 #[repr(u8)]
 pub enum FfiAnswerKind {

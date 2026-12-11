@@ -93,6 +93,8 @@ public:
 
     // What the pages of the extension need from their start, as JSON, from which their renderer builds their API.
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
+    // The error of a request that the Hub refuses before it reads its arguments, if it does.
+    static Optional<String> check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length);
     // Runs the function of the namespace that a page of the extension called, with its arguments as a JSON array.
     ExtensionAPIAnswer handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json) const;
     // Why the text is not JSON that a page may answer a message with, if it is not.
