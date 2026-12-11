@@ -906,6 +906,8 @@ pub enum Intrinsic {
     ArrayIsArray,
     /// `Array.prototype.push`.
     ArrayPrototypePush,
+    /// `Array.prototype.shift`.
+    ArrayPrototypeShift,
     /// `Array.prototype.slice`.
     ArrayPrototypeSlice,
     /// `Array.prototype.splice`.
@@ -1087,6 +1089,13 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NAMED_SLOTS,
+            }),
+            Intrinsic::ArrayPrototypeShift => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::ELEMENTS_AND_COUNTS.union(Locations::SHAPES),
+                writes: Locations::ELEMENTS_AND_COUNTS,
             }),
             // NB: The helpers decline for receivers that are no Map, which
             //     the slow path throws for.
