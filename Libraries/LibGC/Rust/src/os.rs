@@ -6,7 +6,7 @@
 
 //! The virtual memory operations the collector needs: reserving zero-filled address space that is only backed by
 //! memory where it is touched, committing the chunks of the heap region that C++ reserved, and handing the pages of
-//! unused blocks back to the system while keeping them committed.
+//! unused blocks back to the system while keeping their addresses reserved.
 
 use core::ptr::NonNull;
 
@@ -170,8 +170,7 @@ mod platform {
 mod platform {
     use core::ptr::NonNull;
     use windows_sys::Win32::System::Memory::{
-        MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, MEM_RESET, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc, VirtualFree,
-        VirtualUnlock,
+        MEM_COMMIT, MEM_DECOMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc, VirtualFree,
     };
 
     pub fn reserve_zeroed(size: usize) -> Option<NonNull<u8>> {
@@ -207,7 +206,7 @@ mod platform {
     pub unsafe fn commit(address: NonNull<u8>, size: usize) {
         // SAFETY: The caller guarantees the range is reserved.
         let committed = unsafe { VirtualAlloc(address.as_ptr().cast(), size, MEM_COMMIT, PAGE_READWRITE) };
-        assert!(!committed.is_null(), "commit a chunk of the heap region");
+        assert!(!committed.is_null(), "commit pages of the heap region");
     }
 
     /// # Safety
@@ -217,22 +216,18 @@ mod platform {
 
     /// # Safety
     ///
-    /// The range must be committed memory whose contents nothing needs any more.
+    /// The range must consist of whole, committed blocks whose contents nothing needs any more.
     pub unsafe fn discard(address: NonNull<u8>, size: usize) {
-        // NB: DiscardVirtualMemory() validates its range with VirtualQuery(), which makes the kernel check every page in
-        //     the run of identical pages that starts at the block. All chunks are committed back to back in one
-        //     reservation, so that run is the whole committed heap. MEM_RESET drops the contents without that walk, and
-        //     VirtualUnlock() on pages that are not locked takes them out of the working set right away.
-        // SAFETY: The caller guarantees the contents are unused.
-        let reset = unsafe { VirtualAlloc(address.as_ptr().cast(), size, MEM_RESET, PAGE_READWRITE) };
-        assert!(!reset.is_null(), "VirtualAlloc(MEM_RESET) failed");
-        // SAFETY: As above.
-        unsafe { VirtualUnlock(address.as_ptr().cast(), size) };
+        // MEM_RESET leaves the process charged for every block it has ever used. Decommitting the pages keeps
+        // the block's address reserved for its pool, and reuse() commits them again before the next allocation.
+        // SAFETY: The range consists of whole, unused blocks aligned to page boundaries.
+        let decommitted = unsafe { VirtualFree(address.as_ptr().cast(), size, MEM_DECOMMIT) };
+        assert!(decommitted != 0, "VirtualFree(MEM_DECOMMIT) failed");
     }
 
     /// # Safety
     ///
-    /// The range must be committed memory whose contents nothing needs any more.
+    /// The range must consist of whole, committed blocks whose contents nothing needs any more.
     pub unsafe fn return_to_system(address: NonNull<u8>, size: usize) {
         // SAFETY: Forwarded from the caller.
         unsafe { discard(address, size) }
@@ -240,8 +235,11 @@ mod platform {
 
     /// # Safety
     ///
-    /// The range must be committed memory.
-    pub unsafe fn reuse(_address: NonNull<u8>, _size: usize) {}
+    /// The range must consist of blocks that discard() decommitted.
+    pub unsafe fn reuse(address: NonNull<u8>, size: usize) {
+        // SAFETY: The blocks are still reserved and nothing uses them yet.
+        unsafe { commit(address, size) }
+    }
 }
 
 pub fn reserve_zeroed(size: usize) -> Option<NonNull<u8>> {
@@ -289,12 +287,11 @@ pub unsafe fn populate(address: NonNull<u8>, size: usize) {
     unsafe { platform::populate(address, size) }
 }
 
-/// Lets the system take back the pages of a committed range when it runs short of memory. Until then, they keep their
-/// contents and cost no fault when they are written again.
+/// Gives up the pages of unused blocks. Where possible, the system keeps them until it runs short of memory.
 ///
 /// # Safety
 ///
-/// The range must be committed memory whose contents nothing needs any more.
+/// The range must consist of whole, committed blocks whose contents nothing needs any more.
 pub unsafe fn discard(address: NonNull<u8>, size: usize) {
     // SAFETY: Forwarded from the caller.
     unsafe { platform::discard(address, size) }
@@ -305,17 +302,17 @@ pub unsafe fn discard(address: NonNull<u8>, size: usize) {
 ///
 /// # Safety
 ///
-/// The range must be committed memory whose contents nothing needs any more.
+/// The range must consist of whole, committed blocks whose contents nothing needs any more.
 pub unsafe fn return_to_system(address: NonNull<u8>, size: usize) {
     // SAFETY: Forwarded from the caller.
     unsafe { platform::return_to_system(address, size) }
 }
 
-/// Tells the system that a range that discard() was called on is in use again.
+/// Makes discarded blocks usable again, recommitting their pages on Windows.
 ///
 /// # Safety
 ///
-/// The range must be committed memory.
+/// The range must consist of blocks previously given to discard() or return_to_system().
 pub unsafe fn reuse(address: NonNull<u8>, size: usize) {
     // SAFETY: Forwarded from the caller.
     unsafe { platform::reuse(address, size) }
