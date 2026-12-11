@@ -64,6 +64,9 @@ public:
 #if defined(USE_VULKAN_DMABUF_IMAGES) || defined(AK_OS_WINDOWS)
 
 #    include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+#        include <LibGfx/LinuxDmaBufHandle.h>
+#    endif
 
 namespace FFMPEG_ABI_NAMESPACE {
 
@@ -123,6 +126,9 @@ protected:
     static AVFrame const& frame_of(FFmpegHardwareFrame const&);
     // What the completed frame is handed out with.
     static LadybirdMediaFFmpegHardwareCompletedFrame completed_frame(AVFrame const&, u64 surface_key);
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+    static LadybirdMediaFFmpegHardwareSurface dma_buf_surface(u64 id, Gfx::LinuxDmaBufHandle);
+#    endif
 
 private:
     DecoderErrorOr<AVCodecContext*> create_codec_context(ReadonlyBytes configuration);

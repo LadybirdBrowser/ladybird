@@ -244,6 +244,31 @@ LadybirdMediaFFmpegHardwareCompletedFrame FFmpegHardwareDecoderSessionImplementa
     };
 }
 
+#ifdef USE_VULKAN_DMABUF_IMAGES
+LadybirdMediaFFmpegHardwareSurface FFmpegHardwareDecoderSessionImplementation::dma_buf_surface(u64 id, Gfx::LinuxDmaBufHandle dma_buf)
+{
+    LadybirdMediaFFmpegHardwareSurface surface {};
+    VERIFY(dma_buf.objects.size() <= array_size(surface.objects));
+    VERIFY(dma_buf.planes.size() <= array_size(surface.planes));
+
+    surface.kind = LadybirdMediaFFmpegHardwareSurfaceKind::DmaBuf;
+    surface.id = id;
+    surface.width = dma_buf.size.width();
+    surface.height = dma_buf.size.height();
+    surface.modifier = dma_buf.modifier;
+    surface.drm_format = dma_buf.drm_format;
+    surface.object_count = static_cast<u32>(dma_buf.objects.size());
+    for (size_t index = 0; index < dma_buf.objects.size(); index++)
+        surface.objects[index] = dma_buf.objects[index].take_fd();
+    surface.plane_count = static_cast<u32>(dma_buf.planes.size());
+    for (size_t index = 0; index < dma_buf.planes.size(); index++) {
+        auto const& plane = dma_buf.planes[index];
+        surface.planes[index] = { plane.object_index, plane.offset, plane.pitch };
+    }
+    return surface;
+}
+#endif
+
 DecoderErrorOr<void> FFmpegHardwareDecoderSessionImplementation::use_frames_context_of(FFmpegHardwareFrame const& hardware_frame, bool& frames_context_changed)
 {
     auto const& frame = frame_of(hardware_frame);

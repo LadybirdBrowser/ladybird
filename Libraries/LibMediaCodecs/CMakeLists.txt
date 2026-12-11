@@ -53,6 +53,12 @@ if (LINUX)
     )
 endif()
 
+if (WIN32 OR (LINUX AND NOT ANDROID))
+    list(APPEND SOURCES
+        FFmpeg/FFmpegHardwareDecoderShim.cpp
+    )
+endif()
+
 if (APPLE)
     list(APPEND SOURCES
         AudioToolbox/CoreAudioChannelLayoutFFI.cpp
@@ -64,7 +70,6 @@ if (WIN32)
         Direct3D12/D3D12VideoDevice.cpp
         FFmpeg/FFmpegD3D12VAVideoDecoder.cpp
         FFmpeg/FFmpegHardwareDecoderSession.cpp
-        FFmpeg/FFmpegHardwareDecoderShim.cpp
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
         WindowsMediaFoundation/WindowsChannelMaskFFI.cpp
     )
@@ -72,6 +77,7 @@ endif()
 
 if (USE_VULKAN_DMABUF_IMAGES)
     list(APPEND SOURCES
+        FFmpeg/FFmpegHardwareDecoderSession.cpp
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
         FFmpeg/FFmpegVulkanVideoDecoder.cpp
         FFmpeg/FFmpegVulkanVideoDecoderImplementation.cpp
@@ -98,6 +104,7 @@ foreach(major IN LISTS SYSTEM_FFMPEG_HEADER_MAJORS)
     set(objects LibMediaCodecsForLibAVCodec${major})
     add_library(${objects} OBJECT
         FFmpeg/FFmpegFunctions.cpp
+        FFmpeg/FFmpegHardwareDecoderSession.cpp
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
         FFmpeg/FFmpegHelpers.cpp
         FFmpeg/FFmpegVulkanVideoDecoderImplementation.cpp
