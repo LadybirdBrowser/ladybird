@@ -8,6 +8,8 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 
 #ifndef LADYBIRD_SYSTEM_FFMPEG_NAMESPACE
+#    include <AK/NeverDestroyed.h>
+#    include <AK/Once.h>
 #    include <AK/OwnPtr.h>
 #    include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #endif
@@ -93,13 +95,24 @@ static constexpr FFmpegFunctions linked_functions {
 
 ErrorOr<void> load_bundled_ffmpeg()
 {
-    if (s_bundled_functions != nullptr)
-        return {};
+    static NeverDestroyed<OnceFlag> once;
+    Optional<Error> error;
+    call_once(*once, [&] {
 #    ifdef LADYBIRD_BUNDLED_LIBAVCODEC
-    s_bundled_functions = TRY(load_bundled_ffmpeg_libraries());
+        auto functions = load_bundled_ffmpeg_libraries();
+        if (functions.is_error()) {
+            error = functions.release_error();
+            return;
+        }
+        s_bundled_functions = functions.value();
 #    else
-    s_bundled_functions = &linked_functions;
+        s_bundled_functions = &linked_functions;
 #    endif
+    });
+    if (error.has_value())
+        return error.release_value();
+    if (s_bundled_functions == nullptr)
+        return Error::from_string_literal("Could not load the bundled FFmpeg");
     return {};
 }
 
