@@ -13,6 +13,7 @@ use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
 use super::registry::{Extension, ExtensionRegistry};
+use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
 
@@ -20,6 +21,11 @@ type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
 pub struct FfiExtension {
     extension: Extension,
     background_page_url_path: Option<String>,
+}
+
+/// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
+fn terminal_text(text: &str) -> String {
+    sanitize_ui_text(text, MAX_TEXT_LENGTH)
 }
 
 fn report(ctx: *mut c_void, on_string: OnString, string: &str) {
@@ -91,7 +97,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                 }))
             }
             Err(error) => {
-                report(ctx, on_error, &error.to_string());
+                report(ctx, on_error, &terminal_text(&error.to_string()));
                 std::ptr::null_mut()
             }
         }
@@ -142,8 +148,6 @@ pub struct FfiExtensionInfo {
     pub version: FfiBytes,
     pub root: FfiBytes,
     pub content_security_policy: FfiBytes,
-    /// Why the manifest's own policy is not used, or empty.
-    pub content_security_policy_error: FfiBytes,
     pub has_background: bool,
     pub background_page_url_path: FfiBytes,
     pub background_is_persistent: bool,
@@ -163,7 +167,6 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             version: bytes(&inner.manifest.version),
             root: FfiBytes::from_slice(inner.root.as_os_str().as_encoded_bytes()),
             content_security_policy: bytes(inner.manifest.content_security_policy()),
-            content_security_policy_error: bytes(inner.manifest.content_security_policy_error.as_deref().unwrap_or("")),
             has_background: extension.background_page_url_path.is_some(),
             background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
             background_is_persistent: inner
@@ -186,8 +189,16 @@ pub unsafe extern "C" fn web_extensions_extension_for_each_warning(
     on_warning: OnString,
 ) {
     abort_on_panic(|| {
-        for warning in &extension.extension.manifest.warnings {
-            report(ctx, on_warning, warning);
+        let manifest = &extension.extension.manifest;
+        if let Some(error) = &manifest.content_security_policy_error {
+            report(
+                ctx,
+                on_warning,
+                &terminal_text(&format!("content_security_policy is not used: {error}")),
+            );
+        }
+        for warning in &manifest.warnings {
+            report(ctx, on_warning, &terminal_text(warning));
         }
     });
 }
@@ -218,5 +229,10 @@ mod tests {
         };
         assert!(extension.is_null());
         assert!(error.contains("is not a directory"), "{error}");
+    }
+
+    #[test]
+    fn text_of_extensions_reaches_the_terminal_without_control_characters() {
+        assert_eq!(super::terminal_text("bad\u{1b}[2Jname\nnext"), "bad[2Jname next");
     }
 }

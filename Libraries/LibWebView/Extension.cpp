@@ -39,8 +39,6 @@ Extension::Extension(FFI::FfiExtension* extension)
         m_background_page_url_path = string_of(info.background_page_url_path);
     m_background_is_persistent = info.background_is_persistent;
 
-    if (info.content_security_policy_error.length != 0)
-        warnln("Extension {}: content_security_policy is not used: {}", m_id, string_view_of(info.content_security_policy_error));
     FFI::web_extensions_extension_for_each_warning(m_extension, &m_id, [](void* context, FFI::FfiBytes warning) {
         warnln("Extension {}: {}", *static_cast<String const*>(context), string_view_of(warning));
     });
