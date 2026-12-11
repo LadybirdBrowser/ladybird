@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    #context {
+        position: relative;
+        width: 300px;
+        height: 300px;
+        perspective: 400px;
+    }
+    .plane {
+        position: absolute;
+        left: 50px;
+        top: 50px;
+        width: 200px;
+        height: 200px;
+    }
+    .left {
+        clip-path: inset(-10px 50% -10px -10px);
+    }
+    .right {
+        clip-path: inset(-10px -10px -10px 50%);
+    }
+    .holding {
+        transform: rotateY(40deg);
+        opacity: 0.5;
+        background: rgb(255, 255, 0);
+    }
+    .crossing {
+        transform: rotateY(-40deg);
+        background: rgba(0, 0, 255, 0.5);
+    }
+    .group {
+        opacity: 0.5;
+    }
+    .box {
+        position: absolute;
+        left: 20px;
+        width: 160px;
+        height: 70px;
+    }
+    .top {
+        top: 20px;
+        background: rgb(0, 128, 0);
+    }
+    .bottom {
+        top: 110px;
+        background: rgb(255, 0, 0);
+    }
+</style>
+<!-- Each half of a plane is drawn alone, the halves behind first. -->
+<div id="context">
+    <div class="plane crossing left"></div>
+    <div class="plane holding right">
+        <div class="group">
+            <div class="box top"></div>
+            <div class="box bottom"></div>
+        </div>
+    </div>
+    <div class="plane holding left">
+        <div class="group">
+            <div class="box top"></div>
+            <div class="box bottom"></div>
+        </div>
+    </div>
+    <div class="plane crossing right"></div>
+</div>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/split-3d-plane-with-opacity-group-ref.html" />
+<meta name="fuzzy" content="maxDifference=0-16;totalPixels=0-600" />
+<style>
+    body {
+        margin: 0;
+    }
+    #scene {
+        perspective: 400px;
+        width: 300px;
+        height: 300px;
+    }
+    #context {
+        position: relative;
+        width: 300px;
+        height: 300px;
+        transform-style: preserve-3d;
+    }
+    .plane {
+        position: absolute;
+        left: 50px;
+        top: 50px;
+        width: 200px;
+        height: 200px;
+    }
+    #holding {
+        transform: rotateY(40deg);
+        opacity: 0.5;
+        background: rgb(255, 255, 0);
+    }
+    #crossing {
+        transform: rotateY(-40deg);
+        background: rgba(0, 0, 255, 0.5);
+    }
+    #group {
+        opacity: 0.5;
+    }
+    .box {
+        position: absolute;
+        left: 20px;
+        width: 160px;
+        height: 70px;
+    }
+    #top {
+        top: 20px;
+        background: rgb(0, 128, 0);
+    }
+    #bottom {
+        top: 110px;
+        background: rgb(255, 0, 0);
+    }
+</style>
+<!-- The crossing plane splits the holding plane, which is a group with opacity: each part draws the same group. -->
+<div id="scene">
+    <div id="context">
+        <div id="holding" class="plane">
+            <div id="group">
+                <div id="top" class="box"></div>
+                <div id="bottom" class="box"></div>
+            </div>
+        </div>
+        <div id="crossing" class="plane"></div>
+    </div>
+</div>

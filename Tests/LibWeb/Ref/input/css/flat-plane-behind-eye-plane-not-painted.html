@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/transform-behind-eye-plane-not-painted-ref.html" />
+<style>
+#container {
+    perspective: 100px;
+    width: 100px;
+    height: 100px;
+}
+#behind {
+    transform: rotateX(20deg) translateZ(200px);
+    width: 100px;
+    height: 100px;
+    background: linear-gradient(blue, green);
+    box-shadow: inset 4px 4px 6px black, 0 0 8px red;
+    filter: blur(2px);
+    color: white;
+    text-shadow: 2px 2px 3px red;
+}
+</style>
+<div id="container">
+    <div id="behind">Behind the eye</div>
+</div>
