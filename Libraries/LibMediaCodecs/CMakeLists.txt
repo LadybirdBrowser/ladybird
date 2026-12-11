@@ -63,6 +63,8 @@ if (WIN32)
     list(APPEND SOURCES
         Direct3D12/D3D12VideoDevice.cpp
         FFmpeg/FFmpegD3D12VAVideoDecoder.cpp
+        FFmpeg/FFmpegHardwareDecoderSession.cpp
+        FFmpeg/FFmpegHardwareDecoderShim.cpp
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
         WindowsMediaFoundation/WindowsChannelMaskFFI.cpp
     )
