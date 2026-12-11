@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<canvas id="canvas" width="400" height="60"></canvas>
+<script>
+    const context = canvas.getContext("2d");
+    context.lineWidth = 4;
+    context.setLineDash([50]);
+    context.beginPath();
+    context.moveTo(0, 50);
+    context.lineTo(300, 50);
+    context.stroke();
+</script>
