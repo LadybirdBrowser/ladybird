@@ -1,0 +1,6 @@
+While a select’s picker is open, Ladybird sends the picker the select’s
+options again whenever script changes them, and the picker updates in
+place. Blink does the same: Its MenuListSelectType keeps a PopupUpdater
+that observes the select’s subtree while the popup shows, and updates
+the popup from the element. Firefox 151 and WebKit 26.5 show native
+pickers that a headless run can’t inspect, so they weren’t compared.
