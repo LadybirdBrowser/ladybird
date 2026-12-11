@@ -1,0 +1,15 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The namespaces that the browser has no feature for yet are stubs, whose functions settle at once and whose events
+    // never fire, in the pages of an extension with their permissions.
+    promiseTest(async () => {
+        const report = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/stubs-page.html";
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>

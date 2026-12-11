@@ -35,6 +35,7 @@
     const PromisePrototypeThen = Promise.prototype.then;
     const ReflectApply = Reflect.apply;
     const StringConstructor = String;
+    const StringPrototypeEndsWith = String.prototype.endsWith;
     const StringPrototypeSlice = String.prototype.slice;
     const StringPrototypeStartsWith = String.prototype.startsWith;
     const StringPrototypeToLowerCase = String.prototype.toLowerCase;
@@ -449,23 +450,16 @@
         }
     }
 
-    // A function that the Hub runs. Functions of the chrome namespace take a callback as their last argument, and
-    // return a promise without one.
-    function asyncFunction(
-        namespaceName,
-        functionName,
-        takesCallback,
-        normalizeArguments = args => args,
-        normalizeResult = null
-    ) {
+    // A function that returns the promise that makePromise() makes of its arguments. Functions of the chrome namespace
+    // take a callback as their last argument instead, and return nothing.
+    function promiseFunction(takesCallback, makePromise) {
         return function (...args) {
             let callback = null;
             if (takesCallback && args.length > 0 && typeof args[args.length - 1] === "function") {
                 callback = args[args.length - 1];
                 args.length -= 1;
             }
-            let promise = request(namespaceName, functionName, normalizeArguments(args));
-            if (normalizeResult !== null) promise = call(PromisePrototypeThen, promise, normalizeResult);
+            const promise = makePromise(args);
             if (callback === null) return promise;
             call(
                 PromisePrototypeThen,
@@ -474,6 +468,26 @@
                 error => callWithLastError(callback, error, [])
             );
         };
+    }
+
+    // A function that the Hub runs.
+    function asyncFunction(
+        namespaceName,
+        functionName,
+        takesCallback,
+        normalizeArguments = args => args,
+        normalizeResult = null
+    ) {
+        return promiseFunction(takesCallback, args => {
+            const promise = request(namespaceName, functionName, normalizeArguments(args));
+            return normalizeResult === null ? promise : call(PromisePrototypeThen, promise, normalizeResult);
+        });
+    }
+
+    // A function of a stub, which does nothing in the Hub: its promise settles at once with what the implementation
+    // returns for the arguments, or rejects with what it throws.
+    function stubFunction(takesCallback, implementation) {
+        return promiseFunction(takesCallback, args => new PromiseConstructor(resolve => resolve(implementation(args))));
     }
 
     // Whether the value can be the options of runtime.sendMessage(): null, undefined, or an object with no other
@@ -583,12 +597,23 @@
                 set: asyncFunction(namespaceName, "set", takesCallbacks, normalizeStorageSetArguments),
                 remove: asyncFunction(namespaceName, "remove", takesCallbacks, args => [args[0]]),
                 clear: asyncFunction(namespaceName, "clear", takesCallbacks, () => []),
+                // https://developer.chrome.com/docs/extensions/reference/api/storage#method-StorageArea-setAccessLevel
+                // NB: A stub. Content scripts may not use storage.session here anyway, whatever the level.
+                setAccessLevel: stubFunction(takesCallbacks, () => undefined),
                 onChanged: call(MapPrototypeGet, onStorageAreaChanged, areaName).event,
             };
             const constants = ObjectEntries(bootstrap.storage[areaName]);
             for (let j = 0; j < constants.length; ++j) area[constants[j][0]] = constants[j][1];
             storage[areaName] = area;
         }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/managed
+        // NB: A stub. No policy manages the storage of an extension.
+        storage.managed = {
+            get: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor("Managed storage manifest not found");
+            }),
+            onChanged: makeEvent().event,
+        };
         return storage;
     }
 
@@ -623,6 +648,229 @@
             i = end;
         }
         return result;
+    }
+
+    // Whether the manifest asks for the API permission, as the Hub read it.
+    function hasPermission(name) {
+        const permissions = bootstrap.permissions.api;
+        for (let i = 0; i < permissions.length; ++i) {
+            if (permissions[i] === name) return true;
+        }
+        return false;
+    }
+
+    // A string of the manifest, with the message that "__MSG_name__" names in the user's locale.
+    function localizedManifestString(value) {
+        if (typeof value !== "string") return "";
+        if (!call(StringPrototypeStartsWith, value, "__MSG_") || !call(StringPrototypeEndsWith, value, "__"))
+            return value;
+        return getMessage(call(StringPrototypeSlice, value, 6, value.length - 2));
+    }
+
+    // NB: The Hub has one window, whose ID is that of the windows of the tabs API.
+    const windowId = 1;
+    const windowIdCurrent = -2;
+
+    // The namespaces of extension pages that the browser has no feature for yet. Their functions do nothing and settle
+    // at once with what the browser would answer when it has nothing to show, and their events never fire, so that an
+    // extension that uses them goes on. Each has only the members that the browsers have, and only with the
+    // permission or the key of the manifest that it needs.
+    function addStubs(api, takesCallbacks) {
+        const manifest = bootstrap.manifest;
+        const nothing = () => undefined;
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
+        // NB: A stub. No notification is shown, so none is ever clicked or closed.
+        if (hasPermission("notifications")) {
+            let nextNotificationId = 1;
+            api.notifications = {
+                create: stubFunction(takesCallbacks, args =>
+                    typeof args[0] === "string" ? args[0] : `notification-${nextNotificationId++}`
+                ),
+                update: stubFunction(takesCallbacks, () => false),
+                clear: stubFunction(takesCallbacks, () => false),
+                getAll: stubFunction(takesCallbacks, () => ({})),
+                onClicked: makeEvent().event,
+                onButtonClicked: makeEvent().event,
+                onClosed: makeEvent().event,
+                onShown: makeEvent().event,
+            };
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
+        // NB: A stub. The items are shown in no menu, so none is ever clicked.
+        const menuPermissions = ["contextMenus", "menus"];
+        for (let i = 0; i < menuPermissions.length; ++i) {
+            if (!hasPermission(menuPermissions[i])) continue;
+            let nextMenuItemId = 1;
+            api[menuPermissions[i]] = {
+                ACTION_MENU_TOP_LEVEL_LIMIT: 6,
+                // NB: create() returns the ID of the item, and calls its callback once the item is created.
+                create(createProperties, callback) {
+                    const id =
+                        createProperties !== null &&
+                        typeof createProperties === "object" &&
+                        createProperties.id !== undefined
+                            ? createProperties.id
+                            : nextMenuItemId++;
+                    if (typeof callback === "function") {
+                        call(PromisePrototypeThen, new PromiseConstructor(resolve => resolve()), () =>
+                            callWithLastError(callback, null, [])
+                        );
+                    }
+                    return id;
+                },
+                update: stubFunction(takesCallbacks, nothing),
+                remove: stubFunction(takesCallbacks, nothing),
+                removeAll: stubFunction(takesCallbacks, nothing),
+                onClicked: makeEvent().event,
+            };
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands
+        // NB: A stub. The commands of the manifest have no shortcuts, so none is ever run.
+        if (manifest.commands !== null && typeof manifest.commands === "object") {
+            const commands = ObjectEntries(manifest.commands);
+            api.commands = {
+                getAll: stubFunction(takesCallbacks, () => {
+                    const result = [];
+                    for (let i = 0; i < commands.length; ++i) {
+                        const command = commands[i][1];
+                        const description = command !== null && typeof command === "object" ? command.description : "";
+                        result[i] = {
+                            name: commands[i][0],
+                            description: localizedManifestString(description),
+                            shortcut: "",
+                        };
+                    }
+                    return result;
+                }),
+                update: stubFunction(takesCallbacks, nothing),
+                reset: stubFunction(takesCallbacks, nothing),
+                onCommand: makeEvent().event,
+                onChanged: makeEvent().event,
+            };
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
+        // NB: A stub. There is one window, which the extension can neither create, change nor close.
+        const describeWindow = () => ({
+            id: windowId,
+            focused: true,
+            incognito: false,
+            alwaysOnTop: false,
+            type: "normal",
+            state: "normal",
+        });
+        const getWindow = args => {
+            const id = args[0];
+            if (id !== windowId && id !== windowIdCurrent) throw new ErrorConstructor(`Invalid window ID: ${id}`);
+            return describeWindow();
+        };
+        const notSupported = name => () => {
+            throw new ErrorConstructor(`${name}() is not supported`);
+        };
+        api.windows = {
+            WINDOW_ID_NONE: -1,
+            WINDOW_ID_CURRENT: windowIdCurrent,
+            get: stubFunction(takesCallbacks, getWindow),
+            getCurrent: stubFunction(takesCallbacks, describeWindow),
+            getLastFocused: stubFunction(takesCallbacks, describeWindow),
+            getAll: stubFunction(takesCallbacks, () => [describeWindow()]),
+            create: stubFunction(takesCallbacks, notSupported("windows.create")),
+            update: stubFunction(takesCallbacks, notSupported("windows.update")),
+            remove: stubFunction(takesCallbacks, notSupported("windows.remove")),
+            onCreated: makeEvent().event,
+            onRemoved: makeEvent().event,
+            onFocusChanged: makeEvent().event,
+        };
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
+        // NB: A stub. The user is always active.
+        if (hasPermission("idle")) {
+            api.idle = {
+                queryState: stubFunction(takesCallbacks, () => "active"),
+                setDetectionInterval: nothing,
+                onStateChanged: makeEvent().event,
+            };
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/management
+        // NB: A stub. The extension sees itself, and nothing else of the extensions.
+        const describeSelf = () => ({
+            id: bootstrap.id,
+            name: localizedManifestString(manifest.name),
+            shortName: localizedManifestString(manifest.short_name),
+            description: localizedManifestString(manifest.description),
+            version: typeof manifest.version === "string" ? manifest.version : "",
+            homepageUrl: typeof manifest.homepage_url === "string" ? manifest.homepage_url : "",
+            optionsUrl: "",
+            enabled: true,
+            mayDisable: true,
+            type: "extension",
+            installType: "development",
+            permissions: JSONParse(JSONStringify(bootstrap.permissions.api)),
+            hostPermissions: JSONParse(JSONStringify(bootstrap.permissions.hosts)),
+        });
+        api.management = { getSelf: stubFunction(takesCallbacks, describeSelf) };
+        if (hasPermission("management")) {
+            api.management.getAll = stubFunction(takesCallbacks, () => [describeSelf()]);
+            api.management.get = stubFunction(takesCallbacks, args => {
+                if (args[0] !== bootstrap.id) throw new ErrorConstructor(`No such addon ${args[0]}`);
+                return describeSelf();
+            });
+            api.management.setEnabled = stubFunction(takesCallbacks, notSupported("management.setEnabled"));
+            api.management.onInstalled = makeEvent().event;
+            api.management.onUninstalled = makeEvent().event;
+            api.management.onEnabled = makeEvent().event;
+            api.management.onDisabled = makeEvent().event;
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/privacy/services
+        // NB: A stub. The browser saves no passwords, and no extension can change that.
+        if (hasPermission("privacy")) {
+            api.privacy = {
+                services: {
+                    passwordSavingEnabled: {
+                        get: stubFunction(takesCallbacks, () => ({ value: false, levelOfControl: "not_controllable" })),
+                        set: stubFunction(takesCallbacks, () => false),
+                        clear: stubFunction(takesCallbacks, () => false),
+                        onChange: makeEvent().event,
+                    },
+                },
+            };
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
+        // NB: A stub. The toolbar button shows what the manifest gives it, so setting what it shows does nothing, and
+        //     onClicked never fires.
+        const browserAction = manifest.browser_action;
+        if (browserAction !== null && typeof browserAction === "object") {
+            const title =
+                localizedManifestString(browserAction.default_title) || localizedManifestString(manifest.name);
+            const popup = typeof browserAction.default_popup === "string" ? browserAction.default_popup : "";
+            api.browserAction = {
+                setIcon: stubFunction(takesCallbacks, nothing),
+                setTitle: stubFunction(takesCallbacks, nothing),
+                getTitle: stubFunction(takesCallbacks, () => title),
+                setPopup: stubFunction(takesCallbacks, nothing),
+                getPopup: stubFunction(takesCallbacks, () =>
+                    popup === "" ? "" : new URLConstructor(popup, bootstrap.baseURL).href
+                ),
+                setBadgeText: stubFunction(takesCallbacks, nothing),
+                getBadgeText: stubFunction(takesCallbacks, () => ""),
+                setBadgeBackgroundColor: stubFunction(takesCallbacks, nothing),
+                getBadgeBackgroundColor: stubFunction(takesCallbacks, () => [0, 0, 0, 0]),
+                setBadgeTextColor: stubFunction(takesCallbacks, nothing),
+                getBadgeTextColor: stubFunction(takesCallbacks, () => [255, 255, 255, 255]),
+                enable: stubFunction(takesCallbacks, nothing),
+                disable: stubFunction(takesCallbacks, nothing),
+                isEnabled: stubFunction(takesCallbacks, () => true),
+                getUserSettings: stubFunction(takesCallbacks, () => ({ isOnToolbar: false })),
+                openPopup: stubFunction(takesCallbacks, notSupported("browserAction.openPopup")),
+                onClicked: makeEvent().event,
+            };
+        }
     }
 
     function buildAPI(takesCallbacks) {
@@ -698,6 +946,7 @@
         api.tabs = tabs;
         // NB: Only an extension with the alarms permission has the alarms API.
         if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
+        addStubs(api, takesCallbacks);
         // NB: Only an extension with the webRequest permission has the webRequest API.
         if (bootstrap.webRequest !== null) {
             const resourceTypes = {};

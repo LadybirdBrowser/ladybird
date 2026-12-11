@@ -47,8 +47,8 @@ pub fn has_permission(extension: &Extension, permission: &str) -> bool {
 }
 
 /// What the pages of the extension need from their start, as JSON, from which the renderer builds their API: the
-/// extension's ID, the base of its URLs, its manifest, its messages in the user's locale, what the browser is, and the
-/// quotas of its storage if it may use storage.
+/// extension's ID, the base of its URLs, its manifest and the permissions it asks for, its messages in the user's
+/// locale, what the browser is, and the quotas of its storage if it may use storage.
 pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -> String {
     let storage = if has_permission(extension, "storage") {
         storage::quota_constants()
@@ -72,6 +72,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "storage": storage,
         "webRequest": web_request,
         "alarms": has_permission(extension, "alarms"),
+        "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
     })
     .to_string()
 }
