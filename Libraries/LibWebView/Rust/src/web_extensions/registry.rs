@@ -117,9 +117,20 @@ fn id_for_directory(root: &Path) -> String {
     format!("{hash:016x}@unpacked-extension")
 }
 
-// Makes a path that the manifest names, which may start with "/", into the path of an extension URL.
-fn url_path_of(manifest_path: &str) -> String {
-    format!("/{}", manifest_path.trim_start_matches('/'))
+// Makes a path that the manifest names into the path of an extension URL, as a URL relative to the extension's root
+// resolves it, but with empty segments dropped too. Nothing for a path that leaves the root.
+fn url_path_of(manifest_path: &str) -> Option<String> {
+    let mut segments = Vec::new();
+    for segment in manifest_path.split('/') {
+        match segment.to_ascii_lowercase().as_str() {
+            "" | "." | "%2e" => {}
+            ".." | ".%2e" | "%2e." | "%2e%2e" => {
+                segments.pop()?;
+            }
+            _ => segments.push(segment),
+        }
+    }
+    Some(format!("/{}", segments.join("/")))
 }
 
 fn read_text(root: &Path, manifest_path: &str, key: &str) -> Result<String, LoadError> {
@@ -127,7 +138,8 @@ fn read_text(root: &Path, manifest_path: &str, key: &str) -> Result<String, Load
         key: key.to_owned(),
         path: manifest_path.to_owned(),
     };
-    let resource = resource_path::resolve(root, &url_path_of(manifest_path)).map_err(|_| missing())?;
+    let url_path = url_path_of(manifest_path).ok_or_else(missing)?;
+    let resource = resource_path::resolve(root, &url_path).map_err(|_| missing())?;
     let contents = resource_path::read(&resource).map_err(|_| missing())?;
     Ok(String::from_utf8_lossy(&contents).into_owned())
 }
@@ -264,13 +276,13 @@ impl Extension {
                     .iter()
                     .enumerate()
                     .map(|(file_index, path)| {
+                        let contents =
+                            read_text(&root, path, &format!("content_scripts[{index}].{kind}[{file_index}]"))?;
+                        // NB: The file was found, so its path does not leave the extension's directory.
+                        let url_path = url_path_of(path).unwrap_or_default();
                         Ok(ContentScriptFile {
-                            path: path.trim_start_matches('/').to_owned(),
-                            contents: read_text(
-                                &root,
-                                path,
-                                &format!("content_scripts[{index}].{kind}[{file_index}]"),
-                            )?,
+                            path: url_path.trim_start_matches('/').to_owned(),
+                            contents,
                         })
                     })
                     .collect::<Result<Vec<_>, LoadError>>()
@@ -322,7 +334,7 @@ impl Extension {
     /// The path of the extension URL that the background page has, if the extension has one.
     pub fn background_page_url_path(&self) -> Option<String> {
         match self.manifest.background.as_ref()? {
-            Background::Page { page, .. } => Some(url_path_of(page)),
+            Background::Page { page, .. } => url_path_of(page),
             Background::Scripts { .. } => Some(GENERATED_BACKGROUND_PAGE_PATH.to_owned()),
         }
     }
@@ -333,8 +345,9 @@ impl Extension {
             return None;
         };
         let mut page = String::from("<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"></head>\n<body>\n");
-        for script in scripts {
-            let source = html_escape_attribute(&url_path_of(script));
+        // NB: Each script was read when the extension loaded, so each has a path.
+        for path in scripts.iter().filter_map(|script| url_path_of(script)) {
+            let source = html_escape_attribute(&path);
             if *is_module {
                 page.push_str(&format!("<script type=\"module\" src=\"{source}\"></script>\n"));
             } else {
@@ -600,6 +613,35 @@ mod tests {
             registry().load(&directory.path).unwrap_err(),
             LoadError::InvalidLocale { .. }
         ));
+    }
+
+    #[test]
+    fn manifest_paths_are_relative_urls() {
+        assert_eq!(url_path_of("./background.js").as_deref(), Some("/background.js"));
+        assert_eq!(url_path_of("/js//a.js").as_deref(), Some("/js/a.js"));
+        assert_eq!(url_path_of("js/%2E/../b.js").as_deref(), Some("/b.js"));
+        assert_eq!(url_path_of("../a.js"), None);
+        assert_eq!(url_path_of("js/../../a.js"), None);
+
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "content_scripts": [{ "matches": ["<all_urls>"], "js": ["./js//a.js"] }] }"#,
+        );
+        directory.write("js/a.js", "a");
+        let extension = ExtensionRegistry::new(None, "en").load(&directory.path).unwrap();
+        assert_eq!(extension.content_scripts[0].js[0].path, "js/a.js");
+
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "background": { "scripts": ["./js/a.js"] } }"#,
+        );
+        directory.write("js/a.js", "a");
+        let extension = registry().load(&directory.path).unwrap();
+        assert!(
+            extension
+                .generated_background_page()
+                .unwrap()
+                .contains("src=\"/js/a.js\"")
+        );
     }
 
     #[test]
