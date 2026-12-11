@@ -177,26 +177,27 @@ ErrorOr<void> Application::create_service_worker_store()
 ErrorOr<void> Application::load_test_extensions()
 {
     struct TestExtension {
-        StringView directory;
+        StringView path;
         StringView id;
         StringView uuid;
     };
     static constexpr Array test_extensions {
         TestExtension { "basic"sv, "basic@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000001"sv },
+        TestExtension { "packed.xpi"sv, "packed@extensions.tests.ladybird.org"sv, "c0ffee00-0000-4000-8000-000000000002"sv },
     };
 
     for (auto const& test_extension : test_extensions) {
         // NB: A test root without the extension, such as one that only lists its tests or that has tests of its own,
         //     runs without it. The tests that need it then fail on their own.
-        auto directory = LexicalPath::join(test_root_path, "Extensions"sv, test_extension.directory).string();
-        if (!FileSystem::is_directory(directory))
+        auto path = LexicalPath::join(test_root_path, "Extensions"sv, test_extension.path).string();
+        if (!FileSystem::exists(path))
             continue;
         if (auto result = extension_registry().pin_uuid_for_testing(test_extension.id, test_extension.uuid); result.is_error()) {
             warnln("Unable to pin the UUID of the test extension {}: {}", test_extension.id, result.error());
             return Error::from_string_literal("Unable to pin the UUID of a test extension");
         }
-        if (auto result = load_extension(directory); result.is_error()) {
-            warnln("Unable to load the test extension in {}: {}", directory, result.error());
+        if (auto result = load_extension(path); result.is_error()) {
+            warnln("Unable to load the test extension in {}: {}", path, result.error());
             return Error::from_string_literal("Unable to load a test extension");
         }
     }

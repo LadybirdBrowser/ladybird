@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension may be loaded from a packed file, a ZIP archive such as an .xpi file. A page may load the files that
+    // it makes web-accessible, and no others.
+    const base = "moz-extension://c0ffee00-0000-4000-8000-000000000002";
+
+    function loadScript(path) {
+        return new Promise(resolve => {
+            const script = document.createElement("script");
+            script.src = `${base}${path}`;
+            script.onload = () => resolve("loaded");
+            script.onerror = () => resolve("error");
+            document.head.appendChild(script);
+        });
+    }
+
+    promiseTest(async () => {
+        for (const path of ["/war/exposed.js", "/private.txt", "/war/../private.txt", "/war/%2e%2e/private.txt"])
+            println(`script ${path}: ${await loadScript(path)}`);
+        println(`exposed script ran: ${window.packedScriptRan === true}`);
+
+        for (const path of [
+            "/war/exposed.txt",
+            "/private.txt",
+            "/missing.txt",
+            "/WAR/exposed.txt",
+            "/war//exposed.txt",
+            "/war%2fexposed.txt",
+            "/manifest.json",
+        ]) {
+            const result = await fetch(`${base}${path}`).then(
+                async response => `${response.status} ${response.headers.get("Content-Type")} ${(await response.text()).trim()}`,
+                error => error.name
+            );
+            println(`fetch ${path}: ${result}`);
+        }
+    });
+</script>

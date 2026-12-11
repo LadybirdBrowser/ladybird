@@ -1,0 +1,12 @@
+script /war/exposed.js: loaded
+script /private.txt: error
+script /war/../private.txt: error
+script /war/%2e%2e/private.txt: error
+exposed script ran: true
+fetch /war/exposed.txt: 200 text/plain Text from a packed extension, text from a packed extension
+fetch /private.txt: TypeError
+fetch /missing.txt: TypeError
+fetch /WAR/exposed.txt: TypeError
+fetch /war//exposed.txt: TypeError
+fetch /war%2fexposed.txt: TypeError
+fetch /manifest.json: TypeError
