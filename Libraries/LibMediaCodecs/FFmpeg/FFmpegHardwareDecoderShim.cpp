@@ -17,8 +17,13 @@
 #ifdef AK_OS_WINDOWS
 #    include <LibMediaCodecs/FFmpeg/FFmpegD3D12VAVideoDecoder.h>
 #endif
-#ifdef USE_VAAPI
+#ifdef USE_VULKAN_DMABUF_IMAGES
 #    include <LibGfx/VulkanContext.h>
+#    include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoder.h>
+#    include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoderBackend.h>
+#    include <LibMediaCodecs/Vulkan/VulkanVideoDevice.h>
+#endif
+#ifdef USE_VAAPI
 #    include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoder.h>
 #    include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
 #endif
@@ -35,10 +40,12 @@ static_assert(sizeof(LadybirdMediaFFmpegHardwareDecodingFrame) == 24);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareDecodingFrame, color_primaries) == 8);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareDecodingFrame, video_full_range_flag) == 11);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareDecodingFrame, completion_value) == 16);
-static_assert(sizeof(LadybirdMediaFFmpegHardwareCompletedFrame) == 24);
+static_assert(sizeof(LadybirdMediaFFmpegHardwareCompletedFrame) == 152);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, width) == 8);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, height) == 12);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, bit_depth) == 16);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, copy) == 24);
+static_assert(offsetof(LadybirdMediaFFmpegHardwareCompletedFrame, copy_surface) == 32);
 static_assert(sizeof(LadybirdMediaFFmpegHardwareSurface) == 120);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, texture) == 8);
 static_assert(offsetof(LadybirdMediaFFmpegHardwareSurface, id) == 16);
@@ -119,7 +126,11 @@ FFmpegHardwareDecoderBackend const* ladybird_media_ffmpeg_hardware_backend(Ladyb
         return nullptr;
 #endif
     case LadybirdMediaFFmpegHardwareAcceleration::Vulkan:
+#ifdef USE_VULKAN_DMABUF_IMAGES
+        return vulkan_hardware_decoder_backend(library);
+#else
         return nullptr;
+#endif
     }
     VERIFY_NOT_REACHED();
 }
@@ -272,7 +283,7 @@ bool ladybird_media_vaapi_display_decodes_profile([[maybe_unused]] LadybirdMedia
 #endif
 }
 
-#ifdef USE_VAAPI
+#ifdef USE_VULKAN_DMABUF_IMAGES
 // Creates the process's device on the first of the machine's Vulkan devices that it can be created on.
 static bool create_on_first_capable_vulkan_device(u32 api_version, Function<bool(VkPhysicalDevice)> const& create_on)
 {
@@ -310,6 +321,39 @@ bool ladybird_media_vaapi_display_create_for_testing()
     return create_on_first_capable_vulkan_device(VK_API_VERSION_1_1, [](VkPhysicalDevice physical_device) {
         auto render_node = Gfx::render_node_of(physical_device);
         return render_node.has_value() && !VAAPIDisplay::create_for_process(render_node.value()).is_error();
+    });
+#else
+    return false;
+#endif
+}
+
+bool ladybird_media_vulkan_video_device_exists()
+{
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    return VulkanVideoDevice::the() != nullptr;
+#else
+    return false;
+#endif
+}
+
+bool ladybird_media_vulkan_video_device_decodes([[maybe_unused]] CodecID codec_id, [[maybe_unused]] u8 profile, [[maybe_unused]] u8 bit_depth, [[maybe_unused]] u32 library_version, [[maybe_unused]] bool checks_exportable_format)
+{
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    return vulkan_video_device_decodes(codec_id, profile, bit_depth, library_version, checks_exportable_format);
+#else
+    return false;
+#endif
+}
+
+bool ladybird_media_vulkan_video_device_create_for_testing()
+{
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    static NeverDestroyed<Mutex> mutex;
+    MutexLocker locker { *mutex };
+    if (VulkanVideoDevice::the() != nullptr)
+        return true;
+    return create_on_first_capable_vulkan_device(VK_API_VERSION_1_3, [](VkPhysicalDevice physical_device) {
+        return !VulkanVideoDevice::create_for_process(Gfx::gpu_device_identity_of(physical_device)).is_error();
     });
 #else
     return false;

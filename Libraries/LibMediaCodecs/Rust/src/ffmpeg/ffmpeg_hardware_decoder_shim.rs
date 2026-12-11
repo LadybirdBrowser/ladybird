@@ -71,15 +71,6 @@ struct FfiHardwareDecodingFrame {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct FFmpegHardwareCompletedFrame {
-    pub surface_key: u64,
-    pub width: u32,
-    pub height: u32,
-    pub bit_depth: u8,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 struct FfiDmaBufPlane {
     object_index: u32,
     offset: u32,
@@ -101,6 +92,34 @@ struct FfiHardwareSurface {
     planes: [FfiDmaBufPlane; 4],
 }
 
+impl FfiHardwareSurface {
+    fn empty() -> Self {
+        Self {
+            kind: 0,
+            texture: std::ptr::null_mut(),
+            id: 0,
+            width: 0,
+            height: 0,
+            modifier: 0,
+            drm_format: 0,
+            object_count: 0,
+            objects: [-1; 4],
+            plane_count: 0,
+            planes: [FfiDmaBufPlane::default(); 4],
+        }
+    }
+}
+
+#[repr(C)]
+struct FfiHardwareCompletedFrame {
+    surface_key: u64,
+    width: u32,
+    height: u32,
+    bit_depth: u8,
+    copy: *mut CppFFmpegHardwareFrame,
+    copy_surface: FfiHardwareSurface,
+}
+
 const _: () = assert!(size_of::<FfiHardwareResult>() == 24);
 const _: () = assert!(offset_of!(FfiHardwareResult, error_code) == 4);
 const _: () = assert!(offset_of!(FfiHardwareResult, description) == 8);
@@ -109,10 +128,12 @@ const _: () = assert!(size_of::<FfiHardwareDecodingFrame>() == 24);
 const _: () = assert!(offset_of!(FfiHardwareDecodingFrame, color_primaries) == 8);
 const _: () = assert!(offset_of!(FfiHardwareDecodingFrame, video_full_range_flag) == 11);
 const _: () = assert!(offset_of!(FfiHardwareDecodingFrame, completion_value) == 16);
-const _: () = assert!(size_of::<FFmpegHardwareCompletedFrame>() == 24);
-const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, width) == 8);
-const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, height) == 12);
-const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, bit_depth) == 16);
+const _: () = assert!(size_of::<FfiHardwareCompletedFrame>() == 152);
+const _: () = assert!(offset_of!(FfiHardwareCompletedFrame, width) == 8);
+const _: () = assert!(offset_of!(FfiHardwareCompletedFrame, height) == 12);
+const _: () = assert!(offset_of!(FfiHardwareCompletedFrame, bit_depth) == 16);
+const _: () = assert!(offset_of!(FfiHardwareCompletedFrame, copy) == 24);
+const _: () = assert!(offset_of!(FfiHardwareCompletedFrame, copy_surface) == 32);
 const _: () = assert!(size_of::<FfiHardwareSurface>() == 120);
 const _: () = assert!(offset_of!(FfiHardwareSurface, texture) == 8);
 const _: () = assert!(offset_of!(FfiHardwareSurface, id) == 16);
@@ -183,7 +204,7 @@ unsafe extern "C" {
         session: *mut CppFFmpegHardwareDecoderSession,
         frame: *mut CppFFmpegHardwareFrame,
         completion_value: u64,
-        completed_frame: *mut FFmpegHardwareCompletedFrame,
+        completed_frame: *mut FfiHardwareCompletedFrame,
     ) -> FfiHardwareResult;
     fn ladybird_media_ffmpeg_hardware_session_use_frames_context_of(
         session: *mut CppFFmpegHardwareDecoderSession,
@@ -259,6 +280,20 @@ pub enum FFmpegHardwareSurface {
     Direct3D12Texture(*mut c_void),
     #[cfg(target_os = "linux")]
     DmaBuf { id: u64, dma_buf: LinuxDmaBufHandle },
+}
+
+// Takes over the file descriptors of a DmaBuf.
+fn surface_from_ffi(surface: &FfiHardwareSurface) -> FFmpegHardwareSurface {
+    match surface.kind {
+        #[cfg(windows)]
+        0 => FFmpegHardwareSurface::Direct3D12Texture(surface.texture),
+        #[cfg(target_os = "linux")]
+        1 => FFmpegHardwareSurface::DmaBuf {
+            id: surface.id,
+            dma_buf: dma_buf_from_ffi(surface),
+        },
+        _ => unreachable!(),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -340,6 +375,22 @@ impl Drop for FFmpegHardwareFrame {
         // SAFETY: This owns the frame.
         unsafe { ladybird_media_ffmpeg_hardware_frame_release(self.0.as_ptr()) };
     }
+}
+
+pub struct FFmpegHardwareCopiedFrame {
+    pub frame: FFmpegHardwareFrame,
+    pub surface: FFmpegHardwareSurface,
+}
+
+pub struct FFmpegHardwareCompletedFrame {
+    // Names the surface that the frame was decoded into, among those of the frame's frames context.
+    pub surface_key: u64,
+    pub width: u32,
+    pub height: u32,
+    pub bit_depth: u8,
+    // Set when the frame was copied into an image that goes out in its place. The frame itself is then no longer
+    // needed.
+    pub copy: Option<FFmpegHardwareCopiedFrame>,
 }
 
 pub struct FFmpegHardwareDecodingFrame {
@@ -500,7 +551,14 @@ impl FFmpegHardwareCompletionSide {
         frame: &FFmpegHardwareFrame,
         completion_value: u64,
     ) -> DecoderErrorOr<FFmpegHardwareCompletedFrame> {
-        let mut completed_frame = FFmpegHardwareCompletedFrame::default();
+        let mut completed_frame = FfiHardwareCompletedFrame {
+            surface_key: 0,
+            width: 0,
+            height: 0,
+            bit_depth: 0,
+            copy: std::ptr::null_mut(),
+            copy_surface: FfiHardwareSurface::empty(),
+        };
         // SAFETY: The decoder's Drop stops this thread before the session goes, and `frame` owns the frame.
         let result = FFmpegHardwareResult(unsafe {
             ladybird_media_ffmpeg_hardware_session_complete_frame(
@@ -511,7 +569,17 @@ impl FFmpegHardwareCompletionSide {
             )
         });
         result.into_decoder_error_or()?;
-        Ok(completed_frame)
+        let copy = NonNull::new(completed_frame.copy).map(|copy| FFmpegHardwareCopiedFrame {
+            frame: FFmpegHardwareFrame(copy),
+            surface: surface_from_ffi(&completed_frame.copy_surface),
+        });
+        Ok(FFmpegHardwareCompletedFrame {
+            surface_key: completed_frame.surface_key,
+            width: completed_frame.width,
+            height: completed_frame.height,
+            bit_depth: completed_frame.bit_depth,
+            copy,
+        })
     }
 
     pub fn use_frames_context_of(
@@ -531,19 +599,7 @@ impl FFmpegHardwareCompletionSide {
     }
 
     pub fn export_frame(&mut self, frame: &FFmpegHardwareFrame) -> DecoderErrorOr<FFmpegHardwareSurface> {
-        let mut surface = FfiHardwareSurface {
-            kind: 0,
-            texture: std::ptr::null_mut(),
-            id: 0,
-            width: 0,
-            height: 0,
-            modifier: 0,
-            drm_format: 0,
-            object_count: 0,
-            objects: [-1; 4],
-            plane_count: 0,
-            planes: [FfiDmaBufPlane::default(); 4],
-        };
+        let mut surface = FfiHardwareSurface::empty();
         // SAFETY: The decoder's Drop stops this thread before the session goes, and `frame` owns the frame.
         let result = FFmpegHardwareResult(unsafe {
             ladybird_media_ffmpeg_hardware_session_export_frame(
@@ -553,15 +609,6 @@ impl FFmpegHardwareCompletionSide {
             )
         });
         result.into_decoder_error_or()?;
-        match surface.kind {
-            #[cfg(windows)]
-            0 => Ok(FFmpegHardwareSurface::Direct3D12Texture(surface.texture)),
-            #[cfg(target_os = "linux")]
-            1 => Ok(FFmpegHardwareSurface::DmaBuf {
-                id: surface.id,
-                dma_buf: dma_buf_from_ffi(&surface),
-            }),
-            _ => unreachable!(),
-        }
+        Ok(surface_from_ffi(&surface))
     }
 }
