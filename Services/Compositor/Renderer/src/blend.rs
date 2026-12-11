@@ -195,6 +195,11 @@ pub(crate) enum Program {
     Fill,
     Texture,
     Quads,
+    Image,
+    ConvertedImage,
+    GainImage,
+    PatternFill,
+    PatternQuads,
 }
 
 impl Program {
@@ -207,8 +212,14 @@ impl Program {
             (Self::Fill, true) => "fill_destination_fragment",
             (Self::Texture, false) => "texture_fragment",
             (Self::Texture, true) => "texture_destination_fragment",
-            (Self::Quads, false) => "fragment_main",
-            (Self::Quads, true) => "destination_fragment",
+            (Self::Quads | Self::Image, false) => "fragment_main",
+            (Self::Quads | Self::Image, true) => "destination_fragment",
+            (Self::ConvertedImage, false) => "converted_fragment",
+            (Self::ConvertedImage, true) => "converted_destination_fragment",
+            (Self::GainImage, false) => "gain_fragment",
+            (Self::GainImage, true) => "gain_destination_fragment",
+            (Self::PatternFill | Self::PatternQuads, false) => "pattern_fragment",
+            (Self::PatternFill | Self::PatternQuads, true) => "pattern_destination_fragment",
         }
     }
 }
@@ -219,10 +230,18 @@ impl Program {
             return Module::LcdQuads;
         }
         match (self, output.reads()) {
+            (Self::PatternFill, _) => Module::PatternFills,
+            (Self::PatternQuads, _) => Module::PatternQuads,
             (Self::Fill | Self::Texture, true) => Module::PrimitivesDestination,
             (Self::Quads, true) => Module::QuadsDestination,
+            (Self::Image, true) => Module::ImagesDestination,
+            (Self::ConvertedImage, true) => Module::ConvertedImagesDestination,
+            (Self::GainImage, true) => Module::GainImagesDestination,
             (Self::Fill | Self::Texture, false) => Module::Primitives,
             (Self::Quads, false) => Module::Quads,
+            (Self::Image, false) => Module::Images,
+            (Self::ConvertedImage, false) => Module::ConvertedImages,
+            (Self::GainImage, false) => Module::GainImages,
         }
     }
 }

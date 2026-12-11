@@ -10,6 +10,7 @@ use crate::atlas::{Atlas, AtlasLocation};
 use crate::clip::Clip;
 use crate::coverage::Coverage;
 use crate::gradient::Gradient;
+use crate::path::AffineTransform;
 use crate::renderer::Texture;
 
 /// An 8-bit color that is not premultiplied.
@@ -51,6 +52,20 @@ impl Color {
 pub enum Paint<'a> {
     Color(Color),
     Gradient(&'a Gradient),
+    Pattern(&'a Pattern<'a>),
+}
+
+/// The texels are filtered as the alpha type says and premultiplied after.
+#[derive(Clone, Copy, Debug)]
+pub struct Pattern<'a> {
+    pub texture: &'a Texture,
+    /// Maps texels to the space where the draw fills: the local space of a rect or rounded rect, or target pixels for path coverage.
+    pub transform: AffineTransform,
+    /// Repeated copies touch, and the filter reads across their seams. An axis without repeat has one copy with transparent texels around it.
+    pub repeat_x: bool,
+    pub repeat_y: bool,
+    /// `Filter::BilinearMipmap` filters as `Filter::Bilinear`.
+    pub filter: Filter,
 }
 
 impl From<Color> for Paint<'_> {
@@ -229,6 +244,30 @@ pub enum Filter {
     #[default]
     Nearest,
     Bilinear,
+    /// Only whole-texture fast and repeated image draws read mip levels. Strict image and texture draws filter as bilinear.
+    BilinearMipmap,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlphaType {
+    /// Color times alpha. Render targets and atlas pages always hold this.
+    #[default]
+    Premultiplied,
+    /// Image draws filter the texels and mix the mip levels as they are, and multiply color by alpha after that.
+    Unpremultiplied,
+    /// Image draws take the alpha channel as 1, whatever it holds.
+    Opaque,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SourceConstraint {
+    /// Only the texels that the source rect touches. Past the edge of those texels, filters repeat the edge texels.
+    #[default]
+    Strict,
+    /// Only the texels touched by the given rect, independent of the drawn source rect.
+    Subset(Rect),
+    /// Any texel of the texture. Filters at the edge of the source rect read the texels next to it.
+    Fast,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -246,6 +285,18 @@ pub struct RoundedRectRing<'a> {
     pub transform: Transform,
     pub paint: Paint<'a>,
     pub blend_mode: BlendMode,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tiling {
+    /// Where one copy of the source lands, in local space.
+    pub tile: Rect,
+    /// The step is in local space. A larger step leaves a transparent gap, and a smaller one counts as the size of the tile.
+    pub step_x: f32,
+    pub step_y: f32,
+    /// Without a repeat on an axis, only the copies at the tile are drawn on that axis, and the rest is transparent.
+    pub repeat_x: bool,
+    pub repeat_y: bool,
 }
 
 /// A blend or backdrop filter reads the target as the list drew it up to that draw. Draws with no shared pixels can share a break.
@@ -304,6 +355,34 @@ pub enum Draw<'a> {
         y: i32,
         color: Color,
         opacity: f32,
+        blend_mode: BlendMode,
+    },
+    DrawImage {
+        texture: &'a Texture,
+        /// In texels.
+        source: Rect,
+        destination: Rect,
+        transform: Transform,
+        filter: Filter,
+        constraint: SourceConstraint,
+        antialias: bool,
+        /// Limits the draw to a rounded rect in local space, always with antialiasing.
+        clip: Option<&'a RoundedRect>,
+        opacity: f32,
+        blend_mode: BlendMode,
+    },
+    /// At a seam where two copies touch, the filter reads the texels of the next copy. At a gap it reads transparent texels.
+    DrawImageRepeated {
+        texture: &'a Texture,
+        /// Nothing is drawn if it is not a rect of whole texels inside the texture.
+        source: Rect,
+        tiling: Tiling,
+        /// In local space.
+        area: Rect,
+        transform: Transform,
+        filter: Filter,
+        antialias: bool,
+        clip: Option<&'a RoundedRect>,
         blend_mode: BlendMode,
     },
 }
