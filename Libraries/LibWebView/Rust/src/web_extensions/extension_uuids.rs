@@ -213,6 +213,11 @@ impl ExtensionUuids {
         })
     }
 
+    /// Whether the file binds the ID to a UUID, as it held it when it was last read. A pinned UUID is never bound.
+    pub fn is_bound(&self, id: &str) -> bool {
+        !self.pinned_uuids.contains_key(id) && self.entries.contains_key(id)
+    }
+
     /// Binds the ID to the directory with the UUID that lookup() gave, and writes it to the file if that is new. Keeps
     /// nothing if the file cannot be written.
     pub fn bind(&mut self, id: &str, directory: &Path, uuid: &str) -> Result<(), UuidError> {

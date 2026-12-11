@@ -26,6 +26,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/PictureInPictureManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
@@ -704,8 +705,11 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
 
 CanonicalNavigable::~CanonicalNavigable()
 {
-    if (m_active_session_history_entry)
+    if (m_active_session_history_entry) {
+        if (auto const& document = m_active_session_history_entry->document_state->document)
+            ExtensionPorts::document_did_go_away(document->id());
         m_active_session_history_entry->document_state->document = nullptr;
+    }
 }
 
 bool CanonicalNavigable::has_remote_host() const
@@ -1423,6 +1427,9 @@ void CanonicalNavigable::abandon_populated_document(NonnullRefPtr<CanonicalDocum
     if (!document_state->populated_document)
         return;
     auto document = document_state->populated_document.release_nonnull();
+    // NB: The scripts of a document that was about to be committed may have opened ports already.
+    if (!m_active_session_history_entry || m_active_session_history_entry->document_state->document != document.ptr())
+        ExtensionPorts::document_did_go_away(document->id());
     RefPtr<WebContentPage> host = document->host();
     if (!host || top_level_traversable().hosts(*this, *host) || pending_host_matches(*host))
         return;
@@ -1909,6 +1916,7 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     // The displaced document is gone, and its child navigables with it. When another page hosts the activated
     // document, the page that hosted the displaced one holds the navigable remotely from now on.
     if (document != previous_document) {
+        ExtensionPorts::document_did_go_away(previous_document->id());
         auto& traversable = top_level_traversable();
         auto previous_host = previous_document->host();
         traversable.remove_child_navigables_of(*this, *previous_document);

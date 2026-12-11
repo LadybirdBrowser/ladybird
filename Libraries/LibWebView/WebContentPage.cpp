@@ -38,7 +38,9 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
@@ -783,6 +785,7 @@ void WebContentPage::close()
     PictureInPictureManager::the().close_window(*this);
     NotificationManager::the().page_did_close(*this);
     forget_extension_message_receivers_of(*this);
+    ExtensionPorts::page_did_close(*this);
     ExtensionContentScripts::page_did_close(*this);
     ExtensionWebRequests::page_did_close(*this);
     // NB: What the user is being asked for a request of this page goes away with the page.
@@ -1951,7 +1954,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     if (namespace_name == "tabs"sv) {
-        ExtensionTabs::handle_request(*this, *extension, sender->navigable, document_id, request_id, function_name, arguments_json);
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, function_name, arguments_json);
         return;
     }
 
@@ -1978,6 +1981,25 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         fire_storage_changed(*extension, client().is_private(), answer.value);
         async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
         break;
+    case ExtensionAPIAnswer::Kind::Connect: {
+        JsonObject port_sender;
+        port_sender.set("id"sv, extension->id());
+        port_sender.set("url"sv, sender->url.serialize());
+        ExtensionPorts::connect(*extension, { this, document_id, {} }, port_sender.serialized(), request_id, answer.value);
+        break;
+    }
+    case ExtensionAPIAnswer::Kind::PostPortMessage:
+        ExtensionPorts::post_message(*extension, { this, document_id, {} }, request_id, answer.port_id, answer.value);
+        break;
+    case ExtensionAPIAnswer::Kind::DisconnectPort:
+        ExtensionPorts::disconnect(*extension, { this, document_id, {} }, request_id, answer.port_id);
+        break;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/reload
+    case ExtensionAPIAnswer::Kind::Reload:
+        async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
+        if (auto* background_page = extension->background_page())
+            background_page->restart();
+        break;
     }
 }
 
@@ -2002,7 +2024,8 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         async_deliver_extension_api_response(document_id, extension_uuid, request_id, move(error), move(result_json));
     };
     // NB: storage.session holds what an extension keeps from the processes of web pages, where content scripts run.
-    auto is_content_script_function = (namespace_name == "runtime"sv && function_name == "sendMessage"sv) || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv);
+    auto is_content_script_function = (namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv))
+        || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv);
     if (!is_content_script_function) {
         respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         return;
@@ -2016,7 +2039,8 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     case ExtensionAPIAnswer::Kind::Error:
         respond(move(answer.value), {});
         break;
-    case ExtensionAPIAnswer::Kind::SendMessage: {
+    case ExtensionAPIAnswer::Kind::SendMessage:
+    case ExtensionAPIAnswer::Kind::Connect: {
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender
         // NB: The Hub tells who sent the message from what it knows, never from what the process claims.
         JsonObject message_sender;
@@ -2025,12 +2049,24 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         message_sender.set("frameId"sv, sender->navigable.extension_frame_id());
         if (auto tab = ExtensionTabs::tab_json_of_page(*extension, *this); tab.has_value())
             message_sender.set("tab"sv, MUST(JsonValue::from_string(*tab)));
-        send_extension_message(*extension, document_id, extension_uuid, message_sender, request_id, answer.value);
+        if (answer.kind == ExtensionAPIAnswer::Kind::Connect)
+            ExtensionPorts::connect(*extension, { this, document_id, extension_uuid }, message_sender.serialized(), request_id, answer.value);
+        else
+            send_extension_message(*extension, document_id, extension_uuid, message_sender, request_id, answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::StorageChanged:
         fire_storage_changed(*extension, IsPrivate::No, answer.value);
         respond({}, {});
+        break;
+    case ExtensionAPIAnswer::Kind::PostPortMessage:
+        ExtensionPorts::post_message(*extension, { this, document_id, extension_uuid }, request_id, answer.port_id, answer.value);
+        break;
+    case ExtensionAPIAnswer::Kind::DisconnectPort:
+        ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, request_id, answer.port_id);
+        break;
+    case ExtensionAPIAnswer::Kind::Reload:
+        respond("runtime.reload() is not available to content scripts"_string, {});
         break;
     }
 }
@@ -2250,6 +2286,8 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
 void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
 {
     if (!content_script_extension_uuid.has_value() && ExtensionWebRequests::did_reply_to_event(*this, document_id, token, has_response, response_json))
+        return;
+    if (ExtensionPorts::did_reply_to_connect(*this, document_id, content_script_extension_uuid, token, has_listeners))
         return;
     auto it = pending_extension_messages().find(token);
     if (it == pending_extension_messages().end())

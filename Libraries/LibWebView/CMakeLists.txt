@@ -38,6 +38,7 @@ set(SOURCES
     ExtensionBackgroundPage.cpp
     ExtensionContentScripts.cpp
     ExtensionPopup.cpp
+    ExtensionPorts.cpp
     ExtensionRegistry.cpp
     ExtensionTabs.cpp
     ExtensionWebNavigation.cpp

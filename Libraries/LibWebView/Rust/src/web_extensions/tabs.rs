@@ -16,7 +16,7 @@ use liburl_rust::{BasicParseOptions, Url, basic_parse};
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
-use super::api::MAX_ARGUMENTS_LENGTH;
+use super::api::{self, MAX_ARGUMENTS_LENGTH};
 use super::manifest::{Manifest, RunAt};
 
 /// The ID of the window that a tab is in, as extensions name it with windowId.
@@ -72,6 +72,13 @@ pub enum Action {
         tab_id: u64,
         frame_id: Option<u64>,
         message_json: String,
+    },
+    /// tabs.connect(): opens a port with the name, as JSON, to the content scripts of the extension in the tab, or in
+    /// the frame of the tab with the ID, and resolves with the ID of the port.
+    Connect {
+        tab_id: u64,
+        frame_id: Option<u64>,
+        name_json: String,
     },
     /// tabs.executeScript(), tabs.insertCSS() and tabs.removeCSS(): put the script or the style sheet into the frames
     /// of the tab that the injection names, or take the style sheet out of them, if the extension has the host
@@ -493,6 +500,16 @@ impl TabAccess {
                     message_json: message.to_string(),
                 })
             }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
+            ("connect", [id, connect_info]) => {
+                let tab_id = find(tab_id_of(id)?)?.id;
+                let frame_id = optional_frame_id(properties(connect_info, "connectInfo")?)?;
+                Ok(Action::Connect {
+                    tab_id,
+                    frame_id,
+                    name_json: api::port_name_of(connect_info)?,
+                })
+            }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
@@ -807,6 +824,34 @@ mod tests {
                 active: false
             })
         );
+    }
+
+    #[test]
+    fn ports_connect_to_a_tab_that_exists_and_to_a_frame_of_it() {
+        let connect = |arguments: Value| {
+            let Value::Array(arguments) = arguments else {
+                unreachable!()
+            };
+            access(&[]).handle("connect", &arguments, &tabs(), None)
+        };
+        assert_eq!(
+            connect(json!([2, {"name": "port", "frameId": 0}])),
+            Ok(Action::Connect {
+                tab_id: 2,
+                frame_id: Some(0),
+                name_json: r#""port""#.to_owned()
+            })
+        );
+        assert_eq!(
+            connect(json!([2, null])),
+            Ok(Action::Connect {
+                tab_id: 2,
+                frame_id: None,
+                name_json: "\"\"".to_owned()
+            })
+        );
+        assert!(connect(json!([1000, null])).is_err());
+        assert!(connect(json!([2, {"name": 1}])).is_err());
     }
 
     #[test]
