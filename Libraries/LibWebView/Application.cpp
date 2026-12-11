@@ -733,6 +733,9 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         auto replace_from_before = replace_browser_from_before.map([](auto milliseconds) { return UnixDateTime::from_milliseconds_since_epoch(milliseconds); });
         auto disposition = TRY(m_browser_process->connect(m_browser_options.raw_urls, m_browser_options.new_window, profile().paths().runtime, profile_identity, ui_process_id(), replace_from_before));
         if (disposition != BrowserProcess::ProcessDisposition::ContinueMainProcess) {
+            // NB: Only a browser that starts loads or forgets extensions, and the one that runs already has.
+            if (!m_extension_directories.is_empty() || !m_extension_ids_to_forget.is_empty())
+                warnln("A browser is already running with this profile, so --load-extension and --forget-extension are ignored");
             m_should_exit_after_profile_coordination = true;
             m_browser_is_unresponsive = disposition == BrowserProcess::ProcessDisposition::BrowserIsUnresponsive;
             return {};
