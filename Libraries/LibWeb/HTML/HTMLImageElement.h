@@ -85,8 +85,6 @@ public:
     // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
     Utf16String current_src() const;
 
-    GC::Ptr<HTMLMapElement> associated_map_element();
-
     // The first img element in tree order that uses the image map the area element `area` belongs to, and matches the
     // predicate.
     static GC::Ptr<HTMLImageElement> first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate);
@@ -211,9 +209,6 @@ private:
     // NB: decode() calls on a deferred lazy image, which wait until its lazy load resumption steps run. Each is a cell
     //     of the Rust bindings, see Bindings/Rust/src/html/html_image_element.rs.
     Vector<GC::Ref<GC::Cell>> m_decodes_waiting_for_lazy_load;
-
-    GC::Ptr<HTMLMapElement> m_cached_associated_map_element;
-    Optional<u64> m_cached_associated_map_element_dom_tree_version;
 };
 
 }

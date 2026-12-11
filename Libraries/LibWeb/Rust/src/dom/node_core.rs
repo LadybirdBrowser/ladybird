@@ -462,6 +462,9 @@ pub const DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL: u8 = 1 << 0;
 /// Whether the user has edited the document, which C++ sets as it records the first user edit, see
 /// DOM::Document::did_make_user_edit(). It is never cleared.
 pub const DOCUMENT_EXTRA_HAD_USER_EDITS: u8 = 1 << 1;
+/// Whether the areas of the image maps of the document's images need to be published again before its next hit test,
+/// which Rust keeps.
+const DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION: u8 = 1 << 2;
 
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
@@ -762,6 +765,22 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn had_user_edits(&self) -> bool {
         self.extra_flags.get() & DOCUMENT_EXTRA_HAD_USER_EDITS != 0
+    }
+
+    /// Makes the document publish the areas of the image maps of its images again before its next hit test.
+    #[inline(always)]
+    pub(crate) fn set_image_map_areas_need_publication(&self) {
+        self.extra_flags
+            .set(self.extra_flags.get() | DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION);
+    }
+
+    /// Whether the document is to publish the areas of the image maps of its images again, which it then no longer is.
+    #[inline(always)]
+    pub(crate) fn take_image_map_areas_need_publication(&self) -> bool {
+        let flags = self.extra_flags.get();
+        self.extra_flags
+            .set(flags & !DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION);
+        flags & DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION != 0
     }
 
     /// The elements of the document tree by their IDs.

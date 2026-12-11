@@ -39,6 +39,7 @@ use crate::dom::hooks::ImageRequestStep;
 use crate::dom::hooks::ImageStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -76,6 +77,11 @@ pub struct ImageCore {
     pub cors_setting: Cell<u8>,
     /// The IMAGE_* flags of the img element.
     pub flags: Cell<u8>,
+    /// The map element the img element was found to be associated with, or null, as of the DOM tree version one less
+    /// than `associated_map_dom_tree_version`. HTMLImageElement::visit_edges() traces it.
+    pub associated_map: NodeMember,
+    /// One more than the DOM tree version as of which `associated_map` was found, or 0 where nothing was found.
+    pub associated_map_dom_tree_version: Cell<u64>,
 }
 
 /// Whether the img element resumed lazy loading once, after which it does not defer a fetch anymore.
@@ -1759,7 +1765,10 @@ pub(crate) fn attribute_change_steps(
             }
         }
         b"usemap" => {
-            hooks::image_step(main_thread, img, ImageStep::UsemapChanged, 0, None);
+            forget_associated_map_element(img);
+            img.read(main_thread)
+                .document_core()
+                .set_image_map_areas_need_publication();
         }
         _ => {}
     }
@@ -1937,22 +1946,98 @@ pub unsafe extern "C" fn rust_html_image_allows_auto_sizes(img: &NodeCell) -> bo
     allows_auto_sizes(&main_thread, img)
 }
 
-/// The map element that parsing `usemap`, the raw word of the live value of the usemap attribute of `img`, as a
-/// hash-name reference to a map element with `img` as the context node gives, or null. Runs no script.
+/// The map element the img element `img` is associated with, or none.
 /// https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
+pub(crate) fn associated_map_element(main_thread: &MainThread<'_>, img: NodeRef) -> Option<NodeRef> {
+    // If an img element has a usemap attribute specified, user agents must process it as follows:
+    let usemap = attribute(img.read(main_thread).as_element()?, "usemap")?;
+
+    // OPTIMIZATION: Resolving the map element walks the entire tree, so the result is cached until the DOM changes.
+    let image = image_of(img);
+    let version = crate::dom::tree_version::dom_tree_version(img) + 1;
+    if image.core.associated_map_dom_tree_version.get() == version {
+        // SAFETY: The img element traces the map element it holds, which keeps it alive.
+        return image
+            .core
+            .associated_map
+            .get()
+            .map(|map| unsafe { NodeRef::from_pointer(map) });
+    }
+
+    // 1. Parse the attribute's value using the rules for parsing a hash-name reference to a map element, with the
+    //    element as the context node. This will return either an element (the map) or null.
+    // 2. If that returned null, then return. The image is not associated with an image map after all.
+    // NB: Step 3 is performed when the image's areas are published for hit testing, and the Rust
+    //     ImageMapAreaColumn::area_for_point() answers which of them a pointing device interacts with.
+    let map = parse_a_hash_name_reference_to_a_map_element(main_thread, usemap.units(), img);
+    image.core.associated_map.set(map.map(NodeRef::pointer));
+    image.core.associated_map_dom_tree_version.set(version);
+    map
+}
+
+/// Forgets the map element the img element `img` was found to be associated with.
+fn forget_associated_map_element(img: NodeRef) {
+    let image = image_of(img);
+    image.core.associated_map.set(None);
+    image.core.associated_map_dom_tree_version.set(0);
+}
+
+/// Forgets the map element the img element `img` was found to be associated with, as it moves to another document.
 ///
 /// # Safety
 ///
-/// The img element and the string must be live, and the call must be made on the main thread.
+/// The img element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_map_element_for_usemap(img: &NodeCell, usemap: usize) -> Option<&NodeCell> {
+pub unsafe extern "C" fn rust_html_image_forget_associated_map_element(img: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
-    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    forget_associated_map_element(unsafe { NodeRef::from_cell(img, &main_thread) });
+}
+
+/// The first img element in the tree of the map element that is an ancestor of the area element `area`, in tree order,
+/// that is associated with that map element and for which `predicate` holds, or none.
+pub(crate) fn first_image_associated_with_area(
+    main_thread: &MainThread<'_>,
+    area: NodeRef,
+    mut predicate: impl FnMut(NodeRef) -> bool,
+) -> Option<NodeRef> {
+    let map = core::iter::successors(area.parent(), |node| node.parent())
+        .find(|node| node.class_id() == NodeClassId::HTMLMapElement)?;
+    let root = map.root();
+    let mut node = Some(root);
+    while let Some(current) = node {
+        if current.class_id() == NodeClassId::HTMLImageElement
+            && associated_map_element(main_thread, current) == Some(map)
+            && predicate(current)
+        {
+            return Some(current);
+        }
+        node = current.next_in_subtree(root);
+    }
+    None
+}
+
+/// The first img element associated with the map element that is an ancestor of the area element `area`, in tree
+/// order, for which `predicate` answers true when called with `context`, or null. Runs no script, unless `predicate`
+/// does.
+///
+/// # Safety
+///
+/// The area element must be live, the call must be made on the main thread, and `predicate` must leave the tree as it
+/// is.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_first_image_associated_with_area(
+    area: &NodeCell,
+    context: *mut c_void,
+    predicate: unsafe extern "C" fn(*mut c_void, &NodeCell) -> bool,
+) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let usemap = unsafe { BorrowedString::from_raw(usemap) };
-    parse_a_hash_name_reference_to_a_map_element(&main_thread, usemap.units(), img)
-        // SAFETY: The map element is in the tree of the img element, which keeps it alive.
-        .map(|map| unsafe { &*core::ptr::from_ref(map.cell()) })
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let area = unsafe { NodeRef::from_cell(area, &main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    first_image_associated_with_area(&main_thread, area, |img| unsafe { predicate(context, img.cell()) })
+        // SAFETY: The img element is in the tree of the area element, which keeps it alive.
+        .map(|img| unsafe { &*core::ptr::from_ref(img.cell()) })
 }

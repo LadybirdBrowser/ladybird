@@ -610,8 +610,6 @@ pub struct EditingHooks {
 pub struct ElementStepHooks {
     /// See [`document_title_changed`].
     pub document_title_changed: unsafe extern "C" fn(document: RawNodeRef),
-    /// See [`image_map_areas_need_publication`].
-    pub image_map_areas_need_publication: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`disabled_state_may_have_changed`].
     pub disabled_state_may_have_changed: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`form_owner_changed`].
@@ -1074,15 +1072,6 @@ pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, n
 pub(crate) fn schedule_list_item_renumbering_for_list_owner(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).schedule_list_item_renumbering_for_list_owner)(element) }
-}
-
-/// Makes `document` publish the areas of the image maps of its images again before its next layout.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn image_map_areas_need_publication(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).element_steps.image_map_areas_need_publication)(document) }
 }
 
 /// Tells the page of the title of `document`, which may have changed, where the document is the active document of a
@@ -2932,9 +2921,6 @@ pub enum ImageStep {
     BeginUpdateTheImageDataForMutation,
     /// Updates the shadow tree that the node, an img element, renders its alternative text in, and the box it asks for.
     UpdateAltTextShadowTree,
-    /// Forgets the map element that the node, an img element, was associated with, and tells its node document that
-    /// the areas of its image maps need to be published again, as its usemap attribute changed.
-    UsemapChanged,
 }
 
 /// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `other`.

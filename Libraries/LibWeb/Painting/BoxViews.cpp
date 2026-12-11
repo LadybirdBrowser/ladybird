@@ -14,7 +14,6 @@
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Box.h>
@@ -313,29 +312,16 @@ Layout::RustFFI::FfiCaretPaint resolve_document_caret_paint(Layout::BegunRead co
 
 Layout::RustFFI::FfiFocusedAreaOutline resolve_focused_area_outline(Layout::BegunRead const& read, DOM::Document const& document)
 {
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    // The shapes of area elements in an image map associated with an img element that is being rendered and is not
-    // inert. Focused area elements have no box of their own, so the image whose rendering makes the area's shape a
-    // focusable area paints the focus outline along that shape.
-    Layout::RustFFI::FfiFocusedAreaOutline outline {};
     auto const* area_element = as_if<HTML::HTMLAreaElement>(document.focused_area().ptr());
     if (!area_element)
-        return outline;
-    auto image_element = HTML::HTMLImageElement::first_associated_with_area(*area_element, [&read](HTML::HTMLImageElement& image_element) {
-        auto const* layout_node = image_element.layout_node(read);
-        return layout_node && has_committed_box(*layout_node) && !image_element.is_inert();
-    });
-    if (!image_element)
-        return outline;
-    auto const* layout_node = image_element->layout_node(read);
-    if (!layout_node || !has_committed_box(*layout_node))
-        return outline;
+        return {};
     auto area_computed_values = area_element->computed_style();
     if (!area_computed_values || area_computed_values->outline_style() != CSS::OutlineStyle::Auto)
-        return outline;
-    outline.image = committed_row_slot(*layout_node);
-    outline.area = DOM::NodeIdentity::of(*area_element).style_node().value();
-    return outline;
+        return {};
+    auto const* arena = document.layout_node_arena_if_created();
+    if (!arena)
+        return {};
+    return Layout::RustFFI::render_state_focused_area_outline(area_element, arena->host(), &read);
 }
 
 CSSPixelRect transform_reference_box(Layout::Node const& node)

@@ -10734,7 +10734,7 @@ Painting::DisplayListRecording Document::commit_display_list_recording(Layout::B
 Optional<Painting::DisplayListRecording> Document::start_recording(Layout::BegunRead const& read, HTML::PaintConfig config, Painting::PaintCommandCacheMode cache_mode, Optional<Compositor::FlightPresentation>&& committed)
 {
     update_highlight_states_if_needed(read);
-    Painting::publish_image_map_area_facts_if_needed(read, *this);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
     VERIFY(has_committed_viewport_box());
 
     bool const line_box_border_overlays_replace_cacheable_content = config.should_show_line_box_borders;
@@ -10839,9 +10839,9 @@ Painting::HitTestItemsAdoption Document::adopt_published_recording(Painting::Hit
 
 bool Document::hit_test_items_on_screen_are_current(Layout::BegunRead const& read)
 {
-    Painting::publish_image_map_area_facts_if_needed(read, *this);
     if (!has_committed_viewport_box())
         return false;
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
     // Reading the epoch prepares the paint properties, which can change what the rows say can be hit.
     auto structural_epoch = paint_state().visual_context_tree_structural_epoch(read);
     return hit_test_items_on_screen_are_as_adopted() && m_hit_test_items_on_screen->visual_context_tree_structural_epoch == structural_epoch;
@@ -10871,9 +10871,9 @@ void Document::set_drag_image_overlay(Optional<Painting::DragImageOverlay> overl
 
 Optional<Painting::HitTestQuery> Document::prepare_hit_test_query(Layout::BegunRead const& read, Optional<i64> visual_animation_sample_time_nanoseconds)
 {
-    Painting::publish_image_map_area_facts_if_needed(read, *this);
     if (!has_committed_viewport_box())
         return {};
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
 
     // A hit test reads the document's rows as they are now, so it waits for no recording and makes none.
     Layout::RustFFI::render_state_prepare_paint_properties_before_hit_test(layout_node_arena().host(), &read);
@@ -11280,7 +11280,7 @@ Optional<Painting::ElementRaster> Document::rasterize_element(Element& element, 
         return {};
 
     update_highlight_states_if_needed(read);
-    Painting::publish_image_map_area_facts_if_needed(read, *this);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), read);
     // Reading the epoch brings the visual context tree up to date, which the recording freezes.
     (void)paint_state().visual_context_tree_structural_epoch(read);
 
