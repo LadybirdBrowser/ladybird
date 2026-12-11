@@ -21,8 +21,6 @@
 #include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/SVG/SVGTextElement.h>
-#include <LibWeb/SVG/SVGUseElement.h>
 
 namespace Web::Layout {
 
@@ -98,81 +96,32 @@ bool css_box_references_clip_path(DOM::Element const& element, Utf16FlyString co
         || css_box_clip_path_fragment(element, CSS::PseudoElement::After) == id;
 }
 
-// The SVG attributes an element parses, as the layout stage reads them.
+// What an <svg>'s natural size is negotiated from: its width and height where they are a <length>, which layout
+// resolves against the box's style, and the aspect ratio its active SVG view or viewBox gives it. Everything else an SVG
+// element's attributes parse to, rust_svg_publish_attribute_facts() writes.
 static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom_node)
 {
-    auto const* svg_element = as_if<SVG::SVGElement>(dom_node);
+    RustFFI::FfiSvgAttributeFacts facts {};
+    auto const* svg_element = as_if<SVG::SVGSVGElement>(dom_node);
     if (!svg_element)
-        return {};
-    // What an <svg>'s natural size is negotiated from: its width and height where they are a <length>, which layout
-    // resolves against the box's style, and the aspect ratio its active SVG view or viewBox gives it.
-    RustFFI::FfiSvgLengthValue natural_width { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
-    RustFFI::FfiSvgLengthValue natural_height { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
-    Optional<CSSPixelFraction> view_box_aspect_ratio;
-    Optional<RustFFI::FfiSvgViewBox> active_view_box;
-    if (auto const* svg_element = as_if<SVG::SVGSVGElement>(dom_node)) {
-        auto to_ffi_length = [](Optional<CSS::Length> const& length) -> RustFFI::FfiSvgLengthValue {
-            if (!length.has_value())
-                return { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
-            return { .value = length->raw_value(), .kind = RustFFI::SVG_LENGTH_KIND_LENGTH, .unit = static_cast<u8>(to_underlying(length->unit())) };
-        };
-        natural_width = to_ffi_length(svg_element->width_attribute_length());
-        natural_height = to_ffi_length(svg_element->height_attribute_length());
-        view_box_aspect_ratio = SVG::SVGSVGElement::view_box_natural_aspect_ratio(*svg_element);
-        active_view_box = svg_element->active_view_box();
-    }
-
-    return {
-        .is_graphics_element = is<SVG::SVGGraphicsElement>(dom_node),
-        .is_use_element = is<SVG::SVGUseElement>(dom_node),
-        .is_text_element = is<SVG::SVGTextElement>(dom_node),
-        // NB: rust_svg_publish_attribute_facts() writes whether an element fits its content into a viewport, by which
-        //     view box and preserveAspectRatio, but for the active view box of an <svg>.
-        .is_fit_to_view_box = false,
-        .has_active_view_box = active_view_box.has_value(),
-        .active_view_box = active_view_box.value_or({}),
-        .preserve_aspect_ratio_align = 0,
-        .preserve_aspect_ratio_meet_or_slice = 0,
-        // NB: rust_svg_publish_attribute_facts() writes the areas and coordinate systems of a <mask>, <clipPath> or
-        //     <pattern>.
-        .content_units = 0,
-        .pattern_units = 0,
-        .pattern_width = {},
-        .pattern_height = {},
-        .mask_units = 0,
-        .mask_x = {},
-        .mask_y = {},
-        .mask_width = {},
-        .mask_height = {},
-        // NB: rust_svg_publish_attribute_facts() writes the geometry of a shape element.
-        .geometry_kind = 0,
-        .line_x1 = {},
-        .line_y1 = {},
-        .line_x2 = {},
-        .line_y2 = {},
-        .has_path_length = false,
-        .path_length = 0,
-        // NB: rust_svg_publish_attribute_facts() writes what positions, fits and references text, and the pattern a
-        //     <pattern> references.
-        .text_length = {},
-        .text_length_adjusts_glyphs = false,
-        .reference_fragment_atom = 0,
-        // NB: rust_svg_publish_attribute_facts() writes the resources the element's style names. They live with the
-        //     presentation attributes because both are read as a box is built, but they change with the element's style
-        //     rather than with an attribute, so they have a republication of their own.
-        .mask_reference_atom = 0,
-        .clip_path_reference_atom = 0,
-        .fill_reference_atom = 0,
-        .stroke_reference_atom = 0,
-        .before_clip_path_reference_atom = 0,
-        .after_clip_path_reference_atom = 0,
-        .text_path_start_offset = {},
-        .natural_width = natural_width,
-        .natural_height = natural_height,
-        .has_view_box_aspect_ratio = view_box_aspect_ratio.has_value(),
-        .view_box_aspect_ratio_numerator = view_box_aspect_ratio.has_value() ? view_box_aspect_ratio->numerator() : 0,
-        .view_box_aspect_ratio_denominator = view_box_aspect_ratio.has_value() ? view_box_aspect_ratio->denominator() : 0,
+        return facts;
+    auto to_ffi_length = [](Optional<CSS::Length> const& length) -> RustFFI::FfiSvgLengthValue {
+        if (!length.has_value())
+            return { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
+        return { .value = length->raw_value(), .kind = RustFFI::SVG_LENGTH_KIND_LENGTH, .unit = static_cast<u8>(to_underlying(length->unit())) };
     };
+    facts.natural_width = to_ffi_length(svg_element->width_attribute_length());
+    facts.natural_height = to_ffi_length(svg_element->height_attribute_length());
+    if (auto view_box_aspect_ratio = SVG::SVGSVGElement::view_box_natural_aspect_ratio(*svg_element); view_box_aspect_ratio.has_value()) {
+        facts.has_view_box_aspect_ratio = true;
+        facts.view_box_aspect_ratio_numerator = view_box_aspect_ratio->numerator();
+        facts.view_box_aspect_ratio_denominator = view_box_aspect_ratio->denominator();
+    }
+    if (auto active_view_box = svg_element->active_view_box(); active_view_box.has_value()) {
+        facts.has_active_view_box = true;
+        facts.active_view_box = *active_view_box;
+    }
+    return facts;
 }
 
 void publish_element_scroll_offset(DOM::Element const& element)

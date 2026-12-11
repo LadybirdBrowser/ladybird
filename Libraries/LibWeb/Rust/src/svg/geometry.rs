@@ -106,8 +106,9 @@ pub(crate) unsafe fn shape_of(element: NodeRef) -> (FfiSvgAttributeFacts, Box<[F
     (facts, shape_points(element))
 }
 
-/// Publishes what the attributes of the SVG element `element` parse to: `facts`, which C++ parsed, with the geometry of
-/// a shape, the areas and coordinate systems of a mask, clip path or pattern, the view box and ‘preserveAspectRatio’ of
+/// Publishes what the attributes of the SVG element `element` parse to: `facts`, the natural size and active view box
+/// of an `<svg>`, which C++ parsed, with what kind of graphics element it is, the resources its style names, the
+/// geometry of a shape, the areas and coordinate systems of a mask, clip path or pattern, the view box and ‘preserveAspectRatio’ of
 /// an element that fits its content into a viewport, and what positions, fits and references text written into it.
 ///
 /// # Safety
@@ -125,6 +126,10 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     let mut facts = *facts;
+    let class_id = element.class_id();
+    facts.is_graphics_element = class_id.is_a(NodeClassId::SVGGraphicsElement);
+    facts.is_use_element = class_id.is_a(NodeClassId::SVGUseElement);
+    facts.is_text_element = class_id.is_a(NodeClassId::SVGTextElement);
     write_pattern_facts(&mut main_thread, element, &mut facts);
     write_text_facts(&mut main_thread, host, element, &mut facts);
     crate::svg::style_references::write_style_reference_facts(&main_thread, host, element, &mut facts);
