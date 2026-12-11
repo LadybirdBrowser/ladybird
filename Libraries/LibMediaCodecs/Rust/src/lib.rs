@@ -21,3 +21,7 @@ pub mod test_support;
 #[cfg(test)]
 pub mod tests;
 pub mod video_bitstream_analysis;
+#[cfg(target_os = "macos")]
+pub mod video_surface_budget;
+#[cfg(target_os = "macos")]
+pub mod video_toolbox;

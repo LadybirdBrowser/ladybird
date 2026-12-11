@@ -10,7 +10,10 @@ use ak::error::ErrorOr;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
 #[cfg(target_os = "macos")]
-pub use io_surface::{IOSurfaceHandle, VideoSurfacePixelFormat, validate_video_surface, video_surface_pixel_format};
+pub use io_surface::{
+    IOSurfaceHandle, VideoSurfacePixelFormat, validate_video_surface, video_surface_pixel_format,
+    video_surface_pixel_formats_holding,
+};
 #[cfg(target_os = "linux")]
 pub use linux_dma_buf::{LinuxDmaBufFormat, LinuxDmaBufHandle, LinuxDmaBufPlane};
 
@@ -240,6 +243,8 @@ impl Decode for VideoSurface {
 
 #[cfg(target_os = "macos")]
 mod io_surface {
+    use crate::color::coding_independent_code_points::VideoFullRangeFlag;
+    use crate::core_foundation::{CFRelease, CFRetain};
     use crate::gfx::Size;
     use crate::limits::MAX_VIDEO_FRAME_DIMENSION;
     use crate::subsampling::Subsampling;
@@ -249,12 +254,6 @@ mod io_surface {
     use std::ptr::NonNull;
 
     type IOSurfaceRef = *mut c_void;
-
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        fn CFRetain(object: *const c_void) -> *const c_void;
-        fn CFRelease(object: *const c_void);
-    }
 
     #[link(name = "IOSurface", kind = "framework")]
     unsafe extern "C" {
@@ -378,15 +377,23 @@ mod io_surface {
         pub pixel_format: u32,
         pub bit_depth: u8,
         pub subsampling: Subsampling,
+        pub range: VideoFullRangeFlag,
         pub has_alpha: bool,
     }
 
     impl VideoSurfacePixelFormat {
-        const fn new(code: &[u8; 4], bit_depth: u8, subsampling: Subsampling, has_alpha: bool) -> Self {
+        const fn new(
+            code: &[u8; 4],
+            bit_depth: u8,
+            subsampling: Subsampling,
+            range: VideoFullRangeFlag,
+            has_alpha: bool,
+        ) -> Self {
             Self {
                 pixel_format: four_character_code(code),
                 bit_depth,
                 subsampling,
+                range,
                 has_alpha,
             }
         }
@@ -397,20 +404,40 @@ mod io_surface {
     }
 
     const VIDEO_SURFACE_PIXEL_FORMATS: [VideoSurfacePixelFormat; 13] = [
-        VideoSurfacePixelFormat::new(b"420v", 8, Subsampling::yuv420(), false),
-        VideoSurfacePixelFormat::new(b"420f", 8, Subsampling::yuv420(), false),
-        VideoSurfacePixelFormat::new(b"x420", 10, Subsampling::yuv420(), false),
-        VideoSurfacePixelFormat::new(b"xf20", 10, Subsampling::yuv420(), false),
-        VideoSurfacePixelFormat::new(b"422v", 8, Subsampling::yuv422(), false),
-        VideoSurfacePixelFormat::new(b"422f", 8, Subsampling::yuv422(), false),
-        VideoSurfacePixelFormat::new(b"x422", 10, Subsampling::yuv422(), false),
-        VideoSurfacePixelFormat::new(b"xf22", 10, Subsampling::yuv422(), false),
-        VideoSurfacePixelFormat::new(b"444v", 8, Subsampling::yuv444(), false),
-        VideoSurfacePixelFormat::new(b"444f", 8, Subsampling::yuv444(), false),
-        VideoSurfacePixelFormat::new(b"x444", 10, Subsampling::yuv444(), false),
-        VideoSurfacePixelFormat::new(b"xf44", 10, Subsampling::yuv444(), false),
-        VideoSurfacePixelFormat::new(b"v0a8", 8, Subsampling::yuv420(), true),
+        VideoSurfacePixelFormat::new(b"420v", 8, Subsampling::yuv420(), VideoFullRangeFlag::Studio, false),
+        VideoSurfacePixelFormat::new(b"420f", 8, Subsampling::yuv420(), VideoFullRangeFlag::Full, false),
+        VideoSurfacePixelFormat::new(b"x420", 10, Subsampling::yuv420(), VideoFullRangeFlag::Studio, false),
+        VideoSurfacePixelFormat::new(b"xf20", 10, Subsampling::yuv420(), VideoFullRangeFlag::Full, false),
+        VideoSurfacePixelFormat::new(b"422v", 8, Subsampling::yuv422(), VideoFullRangeFlag::Studio, false),
+        VideoSurfacePixelFormat::new(b"422f", 8, Subsampling::yuv422(), VideoFullRangeFlag::Full, false),
+        VideoSurfacePixelFormat::new(b"x422", 10, Subsampling::yuv422(), VideoFullRangeFlag::Studio, false),
+        VideoSurfacePixelFormat::new(b"xf22", 10, Subsampling::yuv422(), VideoFullRangeFlag::Full, false),
+        VideoSurfacePixelFormat::new(b"444v", 8, Subsampling::yuv444(), VideoFullRangeFlag::Studio, false),
+        VideoSurfacePixelFormat::new(b"444f", 8, Subsampling::yuv444(), VideoFullRangeFlag::Full, false),
+        VideoSurfacePixelFormat::new(b"x444", 10, Subsampling::yuv444(), VideoFullRangeFlag::Studio, false),
+        VideoSurfacePixelFormat::new(b"xf44", 10, Subsampling::yuv444(), VideoFullRangeFlag::Full, false),
+        VideoSurfacePixelFormat::new(b"v0a8", 8, Subsampling::yuv420(), VideoFullRangeFlag::Studio, true),
     ];
+
+    // The formats that hold a picture of the given bit depth and subsampling, one per range. Empty if there are none.
+    pub fn video_surface_pixel_formats_holding(
+        bit_depth: u8,
+        subsampling: Subsampling,
+        has_alpha: bool,
+    ) -> Vec<VideoSurfacePixelFormat> {
+        // A picture deeper than any format is held in the deepest one.
+        let format_bit_depth = if bit_depth > 8 { 10 } else { 8 };
+        let mut formats = Vec::with_capacity(2);
+        for format in &VIDEO_SURFACE_PIXEL_FORMATS {
+            if format.bit_depth == format_bit_depth
+                && format.subsampling == subsampling
+                && format.has_alpha == has_alpha
+            {
+                formats.push(*format);
+            }
+        }
+        formats
+    }
 
     pub fn video_surface_pixel_format(pixel_format: u32) -> Option<VideoSurfacePixelFormat> {
         VIDEO_SURFACE_PIXEL_FORMATS
