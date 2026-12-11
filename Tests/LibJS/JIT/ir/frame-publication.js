@@ -19,7 +19,8 @@ function callOut(f) {
     return f() + 1;
 }
 jit.prepare(callOut);
-for (let i = 0; i < 10; ++i) callOut(() => i);
+// Use two different functions so that the call stays out of line.
+for (let i = 0; i < 10; ++i) callOut(i % 2 ? () => 1 : () => 2);
 jit.compile(callOut);
 
 // CHECK-FUNCTION: callOut

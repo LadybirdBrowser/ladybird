@@ -1044,7 +1044,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Flow::Continue)
     }
 
-    /// Inlines a `Call`, if its callee is a function the code knows, or its feedback saw a single callee that qualifies,
+    /// Inlines a `Call`, if its callee is a function the code knows, or its feedback saw closures of a single function that qualifies,
     /// or a single function its callee forwarded every call to: through
     /// `Function.prototype.call` (`f.call(this_arg, ...)`), through
     /// `Function.prototype.apply` with the arguments object the code never
@@ -1066,26 +1066,32 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if let Some(flow) = self.try_inline_closure_call(instruction)? {
             return Ok(Some(flow));
         }
+        let call_site = |builder: &Self, index, callback| InlinedCallSite {
+            callback,
+            ..InlinedCallSite::new(
+                index,
+                InlineValue::Operand(*this_value),
+                builder.inline_operands(arguments),
+                *argument_count,
+                *dst,
+            )
+        };
         // NB: A callee the code knows exactly is what the call calls, whatever callees its feedback saw.
         if let Some(index) = self.constant_inlinable_function(*callee) {
             let callback = self
                 .call_feedback(*call_feedback)
                 .filter(|feedback| feedback.inline_executable == Some(index))
                 .and_then(|feedback| forwarded_callback(&feedback));
-            let call = InlinedCallSite {
-                callback,
-                ..InlinedCallSite::new(
-                    index,
-                    InlineValue::Operand(*this_value),
-                    self.inline_operands(arguments),
-                    *argument_count,
-                    *dst,
-                )
-            };
+            let call = call_site(self, index, callback);
             if let Some(flow) = self.inline_call(call)? {
                 return Ok(Some(flow));
             }
         }
+        let checked_call = |builder: &mut Self, index, closures, callback| {
+            let call = call_site(builder, index, callback);
+            let call = builder.checked_call_target(call, *callee, closures)?;
+            builder.inline_call(call)
+        };
         // NB: The feedback of a builtin's calls comes from all its callers,
         //     whose callbacks it calls, so it says nothing about this one.
         //     Calls of its callback inline what its call site passed it.
@@ -1095,24 +1101,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             let Some(callback) = callback.filter(|_| *callee == callback_argument) else {
                 return Ok(None);
             };
-            let closure = if callback.closures {
-                Some(self.read(*callee)?)
-            } else {
-                None
-            };
-            let call = InlinedCallSite {
-                callee: closure.is_none().then_some(*callee),
-                closure,
-                check_closure: closure.is_some(),
-                ..InlinedCallSite::new(
-                    callback.index,
-                    InlineValue::Operand(*this_value),
-                    self.inline_operands(arguments),
-                    *argument_count,
-                    *dst,
-                )
-            };
-            return self.inline_call(call);
+            return checked_call(self, callback.index, callback.closures, None);
         }
         if let Some(flow) = self.try_inline_callee_cases(instruction)? {
             return Ok(Some(flow));
@@ -1121,19 +1110,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(None);
         };
         if let Some(index) = feedback.inline_executable {
-            let callback = forwarded_callback(&feedback);
-            let call = InlinedCallSite {
-                callee: Some(*callee),
-                callback,
-                ..InlinedCallSite::new(
-                    index,
-                    InlineValue::Operand(*this_value),
-                    self.inline_operands(arguments),
-                    *argument_count,
-                    *dst,
-                )
-            };
-            return self.inline_call(call);
+            let closures = feedback.flags & call_feedback_flags::POLYMORPHIC != 0;
+            return checked_call(self, index, closures, forwarded_callback(&feedback));
         }
         if feedback.forwarded.is_none()
             && let Some(flow) = self.try_inline_constant_callee(instruction)?
@@ -1158,7 +1136,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
                 let call = InlinedCallSite::through_call(index, arguments, *argument_count, *dst, self.work);
-                self.forwarded_call_target(call, *this_value, forwarded_closures)?
+                self.checked_call_target(call, *this_value, forwarded_closures)?
             }
             Forwarding::Apply => {
                 let [this, forwarded_arguments] = *arguments else {
@@ -1178,7 +1156,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     None => return Ok(None),
                 };
                 let call = InlinedCallSite::forwarded(index, InlineValue::Operand(*this), arguments, count, *dst);
-                self.forwarded_call_target(call, *this_value, forwarded_closures)?
+                self.checked_call_target(call, *this_value, forwarded_closures)?
             }
             Forwarding::Bound => {
                 let Some(bound_function) = feedback.target else {
@@ -1228,10 +1206,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.inline_call(call)
     }
 
-    /// `call`, a call through `Function.prototype.call` or `apply` of the
-    /// function in `function`, checking it is the function the calls went
-    /// to, or with `closures`, any closure of that function's code.
-    fn forwarded_call_target(
+    /// Check the callee against the observed target, or for multiple closures
+    /// of the same function, check their shared code and use the actual closure.
+    fn checked_call_target(
         &mut self,
         call: InlinedCallSite<'a>,
         function: Operand,
@@ -2475,7 +2452,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
         };
 
-        self.embed(function.function);
+        // NB: A closure check uses the shared code. Its frames carry the actual callee,
+        //     so embedding the sampled closure would only keep its environment alive.
+        if !check_closure {
+            self.embed(function.function);
+        }
         // NB: The code uses the executable as a constant, for its caches, which collections move.
         self.embed(callee_executable.cell);
         // NB: Frames of inlined calls without a closure start with the words of the function (see
@@ -2500,11 +2481,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
             closure => closure,
         };
-        let expected_callee = expected_callee.unwrap_or(function.function);
-        self.embed(expected_callee);
         // NB: A callee folded to this function (a method from a prototype)
         //     needs no check.
         if let Some(callee) = callee {
+            let expected_callee = expected_callee.unwrap_or(function.function);
+            self.embed(expected_callee);
             self.check_callee(callee, expected_callee)?;
         }
         // NB: super() creates `this` of a derived constructor.

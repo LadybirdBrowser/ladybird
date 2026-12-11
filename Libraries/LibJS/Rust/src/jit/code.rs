@@ -268,7 +268,7 @@ impl JitCode {
         tables: DataMemory,
         layout: Layout,
         embedded_cells: Vec<Gc<CellHeader>>,
-        snapshot_executables: Vec<SnapshotExecutable>,
+        mut snapshot_executables: Vec<SnapshotExecutable>,
         defer_gc: &DeferGc<'_>,
     ) -> Self {
         let entry = entry_at(&memory, entry_offset);
@@ -285,6 +285,16 @@ impl JitCode {
             slots
                 .entry(cell.as_ptr() as u64)
                 .or_insert(CellSlot::Function(index(position)));
+        }
+        // NB: Inlining a particular function embeds it. For calls guarded by shared
+        //     code, exits recover the actual closure from the frame. Drop samples
+        //     that no call needs so the snapshot does not retain their environments.
+        for snapshot in &mut snapshot_executables {
+            if let Some(InlinedFunction::Ecmascript(function)) = snapshot.function
+                && !slots.contains_key(&(function.as_ptr() as u64))
+            {
+                snapshot.function = None;
+            }
         }
         let relocated_cells = addresses
             .into_iter()

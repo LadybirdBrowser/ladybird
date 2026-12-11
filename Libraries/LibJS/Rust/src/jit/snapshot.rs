@@ -1249,8 +1249,11 @@ impl SnapshotBuilder<'_> {
                 .map(|builtin| builtin as u8),
             ..CallFeedbackSnapshot::default()
         };
-        if monomorphic {
+        let direct_target = direct_call_target(call);
+        if monomorphic || direct_target.is_some() {
             snapshot.inline_executable = self.inline_executable_index(target, entry);
+        }
+        if monomorphic {
             if flags & call_feedback_flags::SAW_CONSTRUCT != 0 {
                 snapshot.construct = self.construct_target(target, entry);
             }
@@ -1260,7 +1263,7 @@ impl SnapshotBuilder<'_> {
         }
         // NB: The environment of a direct call's function environment is the target's, so closures with their own
         //     environments are only called directly if they need no function environment.
-        if let Some((function, closures)) = direct_call_target(call)
+        if let Some((function, closures)) = direct_target
             && let Some(environment) = self.direct_call_environment(function)
             && !(closures && environment.is_some())
         {
