@@ -457,6 +457,15 @@ void WorkerAgentManager::for_each_client_with_inside_settings(Function<Iteration
     }
 }
 
+void WorkerAgentManager::for_each_client(Function<IterationDecision(WebWorkerClient&)> const& callback) const
+{
+    auto clients = m_clients;
+    for (auto& client : clients) {
+        if (callback(*client) == IterationDecision::Break)
+            return;
+    }
+}
+
 void WorkerAgentManager::for_each_agent_environment(Function<void(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const&, BrowsingSession const*, Web::HTML::AgentType)> const& callback) const
 {
     auto clients = m_clients;

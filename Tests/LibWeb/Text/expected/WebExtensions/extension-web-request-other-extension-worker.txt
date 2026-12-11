@@ -1,0 +1,2 @@
+of this page: TypeError
+of a worker of another extension: not blocked

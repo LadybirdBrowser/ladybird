@@ -108,6 +108,7 @@ public:
     void set_extended_lifetime_shared_worker_timeout_for_testing(AK::Duration timeout) { m_extended_lifetime_shared_worker_timeout = timeout; }
 
     void update_permission_snapshot(PermissionManager const&);
+    void for_each_client(Function<IterationDecision(WebWorkerClient&)> const&) const;
     void for_each_agent_environment(Function<void(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const&, BrowsingSession const*, Web::HTML::AgentType)> const&) const;
 
 private:

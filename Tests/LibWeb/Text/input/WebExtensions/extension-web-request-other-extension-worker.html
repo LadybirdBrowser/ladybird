@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The test extension cancels the requests to the hosts that it has the host permission for, but not those of a
+    // worker of another extension's page, which are that extension's own business.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const echo = async (path, body, protocol = "http:") => {
+            const url = new URL(
+                await server.createEcho("GET", path, {
+                    status: 200,
+                    headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" },
+                    body,
+                })
+            );
+            url.hostname = "a.webrequest.localhost";
+            if (protocol === "https:") {
+                url.protocol = protocol;
+                url.port = internals.getHttpsEchoServerPort();
+            }
+            return url.href;
+        };
+        const describe = async url => {
+            try {
+                return await (await fetch(url)).text();
+            } catch (error) {
+                return error.name;
+            }
+        };
+
+        // NB: The background page may still be loading.
+        const ready = await echo("/ready", "ready");
+        while ((await describe(ready)) !== "TypeError") await new Promise(resolve => setTimeout(resolve, 10));
+
+        // NB: Other copies of the test may run at the same time.
+        const id = crypto.randomUUID();
+        println(`of this page: ${await describe(await echo(`/${id}/blocked`, "not blocked"))}`);
+        // NB: The pages of extensions are secure contexts, so the worker fetches over HTTPS.
+        const url = await echo(`/${id}/secure/blocked`, "not blocked", "https:");
+        const result = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data && "workerFetch" in event.data) resolve(event.data.workerFetch);
+            })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000004/probe/worker-fetch.html#${encodeURIComponent(url)}`;
+        document.body.appendChild(iframe);
+        println(`of a worker of another extension: ${await result}`);
+    });
+</script>

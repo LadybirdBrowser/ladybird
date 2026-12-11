@@ -530,6 +530,9 @@ pub fn start_request(request_id: u64, url: &str) -> request_server::messages::St
         },
         web_request_type: ByteString(Vec::new()),
         web_request_document_url: None,
+        web_request_document_namespace_id: None,
+        web_request_document_local_id: None,
+        web_request_chain_id: 0,
     }
 }
 

@@ -181,6 +181,26 @@ browser.webRequest.onBeforeRequest.addListener(
     { urls: ["<all_urls>"] },
     ["blocking"]
 );
+// A listener holds the answer for each URL that ends with /events-held, until a page of the extension tells it to cancel
+// the request, and tells the pages of the extension that it holds the request.
+const heldRequests = new Map();
+browser.webRequest.onBeforeRequest.addListener(
+    details => {
+        if (!details.url.endsWith("/events-held")) return;
+        browser.runtime.sendMessage({ kind: "held", url: details.url });
+        return new Promise(resolve => heldRequests.set(details.url, resolve));
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking"]
+);
+browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.kind !== "cancel held") return;
+    heldRequests.get(message.url)?.({ cancel: true });
+    heldRequests.delete(message.url);
+    // NB: The Hub takes the answer of the listener before it takes a later call of the API, which it answers after.
+    browser.storage.local.get("held").then(() => sendResponse(true));
+    return true;
+});
 // A navigation of a tab that ends with /to-exposed-page goes to a web-accessible page of the extension instead.
 browser.webRequest.onBeforeRequest.addListener(
     details => {

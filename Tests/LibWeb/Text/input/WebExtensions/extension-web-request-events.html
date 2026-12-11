@@ -2,12 +2,14 @@
 <script src="../include.js"></script>
 <script>
     // An extension page sees the events of its requests that are not for blocking listeners: the headers that went out,
-    // the start of the response, a redirect, a request for authentication, the end of a request, and an error.
+    // the start of the response, a redirect, a request for authentication, the end of a request, an error, a request
+    // that the page stopped, a redirect that the page does not follow, and the redirect of a frame to another site.
     promiseTest(async () => {
         const server = httpTestServer();
-        const echo = async (path, status, headers = {}) => {
+        const echo = async (path, status, headers = {}, options = {}) => {
             const url = new URL(
                 await server.createEcho("GET", path, {
+                    ...options,
                     status,
                     headers: {
                         "Access-Control-Allow-Origin": "*",
@@ -31,6 +33,21 @@
         // NB: Nothing listens on port 2, which fetches may use. The path is that of an echo of this copy of the test, as
         //     other copies may run at the same time.
         urls.refused = `http://a.webrequest.localhost:2${new URL(urls.completed).pathname}-refused`;
+        const token = `events-aborted-${crypto.randomUUID()}`;
+        urls.aborted = await echo("/events-aborted", 200, {}, { wait_for_unblock: token });
+        urls.held = await echo("/events-held", 200);
+        urls.manualTarget = await echo("/events-manual-target", 200);
+        urls.manual = await echo("/events-manual", 302, { Location: urls.manualTarget });
+        // NB: The pages of extensions are secure contexts, so the frame loads over HTTPS.
+        const secure = async (path, hostname, status, headers) => {
+            const url = new URL(await echo(path, status, headers));
+            url.protocol = "https:";
+            url.port = internals.getHttpsEchoServerPort();
+            url.hostname = hostname;
+            return url.href;
+        };
+        urls.frameTarget = await secure("/events-frame-target", "b.webrequest.localhost", 200, { "Content-Type": "text/html" });
+        urls.frame = await secure("/events-frame", "a.webrequest.localhost", 302, { Location: urls.frameTarget });
 
         const report = new Promise(resolve =>
             addEventListener("message", event => {
@@ -41,5 +58,6 @@
         iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/web-request-events-page.html#${encodeURIComponent(JSON.stringify(urls))}`;
         document.body.appendChild(iframe);
         for (const line of await report) println(line);
+        await fetch(`${server.baseURL}/unblock/${token}`);
     });
 </script>

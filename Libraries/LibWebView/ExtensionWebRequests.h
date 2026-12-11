@@ -42,23 +42,27 @@ void listeners_may_have_changed();
 // A document of an extension may have gone away, whose webRequest listeners are forgotten once the current task ends.
 void documents_may_have_gone_away();
 
-// The URL of the document that a request of the RequestServer client is for, as the client's process names it, if the
-// Hub takes it.
-Optional<URL::URL> document_url_of_request(int client_id, Optional<URL::URL> document_url);
+// The URL of the document that a request of the RequestServer client is for, as far as the Hub knows it.
+Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<URL::URL> document_url);
 
 // The request of a RequestServer client of the session is about to start, and waits for the decision.
-void will_start_request(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+void will_start_request(RefPtr<BrowsingSession> const&, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The request, with the ID that the Hub gave it if it saw it before, is about to go out with its headers, and waits for
 // the decision.
-void will_send_headers(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+void will_send_headers(RefPtr<BrowsingSession> const&, u64 web_request_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The headers of the response to the request, with the ID that the Hub gave it if it saw it before, arrived, and the
 // response waits for the decision.
-void headers_received(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+void headers_received(RefPtr<BrowsingSession> const&, u64 web_request_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
-// The request, with the ID that the Hub gave it if it saw it before, finished, or failed with the error.
-void request_did_finish(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Optional<Requests::NetworkError>);
+// The request, with the ID that the Hub gave it if it saw it before, finished, failed with the error, or was stopped by
+// its client, while RequestServer waited for the decision with the ID, if any.
+enum class WasStopped : u8 {
+    No,
+    Yes,
+};
+void request_did_finish(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Optional<Requests::NetworkError>, WasStopped, u64 awaited_web_request_id);
 
 // The documents of the page answer none of the events they got.
 void page_did_close(WebContentPage&);

@@ -14,6 +14,7 @@
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
+#include <AK/Random.h>
 #include <AK/kmalloc.h>
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
@@ -1914,6 +1915,11 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
     // 1. Let request be fetchParams’s request.
     auto request = fetch_params.request();
 
+    // NB: The request goes on with the same ID after a redirect, which it follows as the same request. The clones of the
+    //     request that go out have it too.
+    while (request->web_request_chain_id() == 0)
+        request->set_web_request_chain_id(get_random<u64>());
+
     // AD-HOC: Fetch has no step that runs the WebDriver BiDi cache behavior steps, so they run here. Their "bypass",
     //         which network.setCacheBehavior leaves to the implementation, sets the request's cache mode to "no-store".
     if (webdriver_bidi_bypasses_cache(fetch_params))
@@ -2440,8 +2446,10 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     //          decide on the request that the preflight is for.
     // NB: No page may set the Access-Control-Request-Method header, so only a preflight has it.
     bool is_cors_preflight = request->method() == "OPTIONS"sv && request->header_list()->contains("Access-Control-Request-Method"sv);
-    if (!is_cors_preflight)
+    if (!is_cors_preflight) {
         load_request.set_web_request_type(ContentBlocker::web_request_type_from_fetch_metadata(request->destination(), request->initiator_type(), request->mode()));
+        load_request.set_web_request_chain_id(request->web_request_chain_id());
+    }
     // NB: The document of a navigation is the one that started it, not the one that it navigates to.
     if (auto const& client = request->client_snapshot())
         load_request.set_web_request_document_url(client->content_blocker_source_url);
