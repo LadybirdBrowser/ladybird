@@ -22,7 +22,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::create_rejected_promise;
-use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
+use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world::{
     self, ArgumentValues, BrandedCallContext, CallbackArguments, StoredPromise, StoredValue, ToWorldValue,
 };
@@ -932,17 +932,4 @@ pub unsafe extern "C" fn web_bindings_callback_associated_window(callback: *mut 
     let callback = unsafe { CallbackType::from_raw(callback) };
     window_from_global_object(callback.associated_realm().global_object())
         .map_or(core::ptr::null_mut(), |window| window.as_ptr())
-}
-
-/// The Web::Bindings::WrapperWorld of the associated realm of the WebIDL::CallbackType, for C++,
-/// https://webidl.spec.whatwg.org/#dfn-associated-realm
-///
-/// # Safety
-///
-/// `callback` must be a live WebIDL::CallbackType.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_callback_associated_wrapper_world(callback: *mut c_void) -> *mut c_void {
-    // SAFETY: The caller passes a live callback.
-    let callback = unsafe { CallbackType::from_raw(callback) };
-    wrapper_world_of(Vm::of_this_thread(), callback.associated_realm()).as_ptr()
 }

@@ -97,13 +97,16 @@ enum InvocationPhase {
 /// targets it acts on as DOM::Event and DOM::EventTarget pointers.
 #[repr(C)]
 pub struct EventHooks {
-    /// See [`run_listener`].
+    /// Steps 6 to 15 of inner invoke for a listener whose callback is the WebIDL::CallbackType `callback`, which the
+    /// Rust bindings run, in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs, as only they know the
+    /// global objects of the event's currentTarget and of the callback. Answers whether the callback threw. C++
+    /// registers the function of the bindings itself, so that the call goes from Rust to Rust.
     pub run_listener: unsafe extern "C" fn(
         event: RawEventRef,
-        listener: RawEventListenerRef,
+        callback: *mut c_void,
         invocation_target_in_shadow_tree: bool,
-        legacy_output_did_listeners_throw: &mut bool,
-    ),
+        passive: bool,
+    ) -> bool,
     /// See [`listener_is_of_world_of_event`].
     pub listener_is_of_world_of_event: unsafe extern "C" fn(event: RawEventRef, listener: RawEventListenerRef) -> bool,
     /// See [`event_listener_list_changed`].
@@ -164,10 +167,10 @@ pub unsafe extern "C" fn rust_dom_register_event_hooks(hooks: &'static EventHook
     unsafe { *HOOKS.0.get() = Some(hooks) };
 }
 
-/// Steps 6 to 15 of inner invoke for `listener`, which C++ runs as they need state it keeps: works out the global
-/// objects of the event's currentTarget and of the listener's callback, skips the listener if either is a Window whose
-/// associated Document is not fully active, and otherwise calls the listener's callback with `event`, reporting what
-/// it throws and setting `legacy_output_did_listeners_throw` if it does.
+/// Steps 6 to 15 of inner invoke for `listener`: works out the global objects of the event's currentTarget and of the
+/// listener's callback, skips the listener if either is a Window whose associated Document is not fully active, and
+/// otherwise calls the listener's callback with `event`, reporting what it throws and setting
+/// `legacy_output_did_listeners_throw` if it does.
 /// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
 ///
 /// Can run script, allocate and change the tree.
@@ -178,14 +181,21 @@ fn run_listener(
     invocation_target_in_shadow_tree: bool,
     legacy_output_did_listeners_throw: &mut bool,
 ) {
-    // SAFETY: The callback is called on the main thread with a live event, and a listener a clone of a list keeps alive.
-    unsafe {
+    let fields = listener.fields();
+    // SAFETY: The callback is called on the main thread with a live event, and with the callback of a listener that a
+    //         clone of a list keeps alive.
+    let threw = unsafe {
         (hooks(main_thread).run_listener)(
             event,
-            listener,
+            fields.callback_type().as_ptr(),
             invocation_target_in_shadow_tree,
-            legacy_output_did_listeners_throw,
-        );
+            fields.passive() == Some(true),
+        )
+    };
+    // 13. ... If this throws an exception, then:
+    //     2. Set legacyOutputDidListenersThrowFlag if given.
+    if threw {
+        *legacy_output_did_listeners_throw = true;
     }
 }
 

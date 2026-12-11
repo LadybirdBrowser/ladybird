@@ -32,14 +32,13 @@ namespace Web::DOM {
 // Defined in Bindings/Rust/src/dom/event_handlers.rs.
 extern "C" WebIDL::CallbackType* web_dom_create_event_handler_listener_callback(WebIDL::CallbackType* event_handler_value, HTML::EnvironmentSettingsObject*, Bindings::WrapperWorld* other_world);
 
+// NB: Steps 6 to 15 of inner invoke, which the dispatch in libweb_rust calls through its event hooks, and which the Rust
+//     bindings implement in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
+extern "C" bool web_dom_run_listener(Event*, void* callback, bool invocation_target_in_shadow_tree, bool passive);
+
 // NB: Step 13 of inner invoke, which the Rust bindings implement in
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
 extern "C" bool web_dom_invoke_event_listener(WebIDL::CallbackType&, Event&);
-
-// NB: targetGlobal of inner invoke for an event whose currentTarget is not a node, if it is a Window: the
-//     currentTarget's relevant global object. The Rust bindings find it in
-//     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
-extern "C" EventTarget* web_dom_current_target_global(WebIDL::CallbackType&, Event&);
 
 // NB: Whether the listener's callback is of the wrapper world of an event that is for one world, given the object of
 //     the interface implemented in Rust that owns the event, which the Rust bindings find the world in, in
@@ -65,42 +64,36 @@ static Optional<Utf16FlyString> legacy_event_type_for_event_type(Utf16FlyString 
     return {};
 }
 
-// Steps 6 to 15 of https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke, which inner invoke in libweb_rust
-// runs for each listener it gets to, after steps 1 to 5.
-static void run_listener(Event& event, DOMEventListener& listener, bool invocation_target_in_shadow_tree, bool& legacy_output_did_listeners_throw)
+// Steps 8 to 15 of https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke, for the Rust bindings, which ran
+// steps 6 and 7 in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs and call this where
+// listenerGlobal is a Window, given as listener_global, or where event's currentTarget is a node, or where its relevant
+// global object is a Window, given as non_node_target_global. Returns whether the callback threw.
+extern "C" bool web_dom_run_listener_with_window(Event&, WebIDL::CallbackType&, EventTarget* listener_global, Bindings::WrapperWorld* listener_world, EventTarget* non_node_target_global, bool invocation_target_in_shadow_tree, bool passive);
+bool web_dom_run_listener_with_window(Event& event, WebIDL::CallbackType& callback, EventTarget* listener_global, Bindings::WrapperWorld* listener_world, EventTarget* non_node_target_global, bool invocation_target_in_shadow_tree, bool passive)
 {
-    auto& callback = listener.callback->callback();
+    // NB: Step 6 for a node: targetGlobal is event's currentTarget's node document's relevant global object.
+    auto* target_global = non_node_target_global;
+    if (auto* current_target_node = as_if<Node>(event.current_target().ptr()))
+        target_global = current_target_node->document().relevant_global_event_target().ptr();
 
-    // 6. Let targetGlobal be event's currentTarget's node document's relevant global object if event's currentTarget
-    //    is a node; otherwise event's currentTarget's relevant global object.
-    auto* current_target_node = as_if<Node>(event.current_target().ptr());
-    auto* target_global = current_target_node
-        ? current_target_node->document().relevant_global_event_target().ptr()
-        : web_dom_current_target_global(callback, event);
-
-    // 7. Let listenerGlobal be listener callback's associated realm's global object.
-    auto* listener_window = Bindings::window_from_callback(callback);
+    auto* listener_window = static_cast<HTML::Window*>(listener_global);
 
     // 8. If targetGlobal or listenerGlobal is a Window object whose associated Document is not fully active, then
     //    continue.
     if (listener_window && !listener_window->associated_document().is_fully_active())
-        return;
+        return false;
     // NB: Mostly, targetGlobal is listenerGlobal, which was just checked.
     if (target_global != listener_window) {
         if (auto* target_window = as_if<HTML::Window>(target_global); target_window && !target_window->associated_document().is_fully_active())
-            return;
+            return false;
     }
 
     // 9. Let currentEvent be undefined.
     Event* current_event = nullptr;
 
-    // NB: Each world has a current event of its own, see Window::m_current_event_of_other_worlds.
-    GC::Ptr<Bindings::WrapperWorld> listener_world;
-
     // 10. If listenerGlobal is a Window object:
+    // NB: Each world has a current event of its own, see Window::m_current_event_of_other_worlds.
     if (listener_window) {
-        listener_world = Bindings::wrapper_world_from_callback(callback);
-
         // 1. Set currentEvent to listenerGlobal's current event.
         current_event = listener_window->current_event(*listener_world);
 
@@ -110,7 +103,7 @@ static void run_listener(Event& event, DOMEventListener& listener, bool invocati
     }
 
     // 11. If listener’s passive is true, then set event’s in passive listener flag.
-    if (listener.passive() == true)
+    if (passive)
         event.set_in_passive_listener(true);
 
     // FIXME: 12. If listenerGlobal is a Window object, then record timing info for event listener given event and listener.
@@ -118,11 +111,9 @@ static void run_listener(Event& event, DOMEventListener& listener, bool invocati
     // 13. Call a user object’s operation with listener’s callback, "handleEvent", « event », and event’s currentTarget attribute value.
     // If this throws an exception, then:
     //     1. Report exception for listener’s callback’s corresponding JavaScript object’s associated realm’s global object.
-    // NB: The Rust bindings do these steps, and answer whether the callback threw.
-    if (web_dom_invoke_event_listener(callback, event)) {
-        // 2. Set legacyOutputDidListenersThrowFlag if given. (Only used by IndexedDB currently)
-        legacy_output_did_listeners_throw = true;
-    }
+    //     2. Set legacyOutputDidListenersThrowFlag if given. (Only used by IndexedDB currently)
+    // NB: The Rust bindings do step 1, and the dispatch in libweb_rust step 2, given whether the callback threw.
+    bool threw = web_dom_invoke_event_listener(callback, event);
 
     // 14. Unset event’s in passive listener flag.
     event.set_in_passive_listener(false);
@@ -130,15 +121,12 @@ static void run_listener(Event& event, DOMEventListener& listener, bool invocati
     // 15. If listenerGlobal is a Window object, then set listenerGlobal's current event to currentEvent.
     if (listener_window)
         listener_window->set_current_event(*listener_world, current_event);
+
+    return threw;
 }
 
 // The callbacks of the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
 struct RustEventHooks {
-    static void run_listener(Event* event, DOMEventListener* listener, bool invocation_target_in_shadow_tree, bool* legacy_output_did_listeners_throw)
-    {
-        DOM::run_listener(*event, *listener, invocation_target_in_shadow_tree, *legacy_output_did_listeners_throw);
-    }
-
     static bool listener_is_of_world_of_event(Event* event, DOMEventListener* listener)
     {
         auto* error_event = event->rust_event_owner(Bindings::InterfaceName::ErrorEvent);
@@ -236,7 +224,7 @@ struct RustEventHooks {
 };
 
 static constexpr RustFFI::EventHooks s_rust_event_hooks {
-    .run_listener = RustEventHooks::run_listener,
+    .run_listener = web_dom_run_listener,
     .listener_is_of_world_of_event = RustEventHooks::listener_is_of_world_of_event,
     .event_listener_list_changed = RustEventHooks::event_listener_list_changed,
     .set_event_type = RustEventHooks::set_event_type,

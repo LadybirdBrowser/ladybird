@@ -83,7 +83,6 @@ HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
 u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
-HTML::Window* web_bindings_wrappable_as_window(Wrappable*);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
 DOM::Document* web_bindings_window_associated_document(HTML::Window*);
 HTML::EnvironmentSettingsObject* web_bindings_window_relevant_settings_object(HTML::Window*);
@@ -239,11 +238,6 @@ void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReac
 u8 web_navigator_compatibility_mode()
 {
     return to_underlying(ResourceLoader::navigator_compatibility_mode());
-}
-
-HTML::Window* web_bindings_wrappable_as_window(Wrappable* wrappable)
-{
-    return wrappable ? as_if<HTML::Window>(*wrappable) : nullptr;
 }
 
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*))

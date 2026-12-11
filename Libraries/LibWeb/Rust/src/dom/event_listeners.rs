@@ -130,7 +130,7 @@ impl EventListenerFields {
 
     /// https://dom.spec.whatwg.org/#event-listener-passive
     #[inline(always)]
-    fn passive(&self) -> Option<bool> {
+    pub(super) fn passive(&self) -> Option<bool> {
         let flags = self.flags.get();
         (flags & EVENT_LISTENER_PASSIVE_IS_SET != 0).then_some(flags & EVENT_LISTENER_PASSIVE != 0)
     }
@@ -165,6 +165,25 @@ impl EventListenerFields {
         let idl_event_listener = decompress(NodePointer::from_compressed(compressed.get()));
         // SAFETY: The listener keeps its callback alive.
         Some(unsafe { idl_event_listener_callback_identity(idl_event_listener.cast()) })
+    }
+}
+
+impl EventListenerFields {
+    /// The WebIDL::CallbackType of the listener's callback, which is not null for a listener in a list.
+    /// https://dom.spec.whatwg.org/#event-listener-callback
+    #[inline(always)]
+    pub(super) fn callback_type(&self) -> NonNull<c_void> {
+        let compressed = NonZeroU32::new(self.callback.get()).expect("a listener in a list has a callback");
+        let idl_event_listener = decompress(NodePointer::from_compressed(compressed.get()));
+        // SAFETY: The listener keeps its IDLEventListener alive, which keeps its CallbackType alive, at the offset that
+        //         IDLEventListener.cpp asserts.
+        unsafe {
+            *idl_event_listener
+                .as_ptr()
+                .cast::<u8>()
+                .add(IDL_EVENT_LISTENER_CALLBACK_OFFSET)
+                .cast::<NonNull<c_void>>()
+        }
     }
 }
 
