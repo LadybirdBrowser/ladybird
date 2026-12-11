@@ -9,6 +9,12 @@
 #include <AK/Utf16FlyString.h>
 #include <LibWeb/Export.h>
 
+namespace Web::DOM::RustFFI {
+
+enum class InputType : uint8_t;
+
+}
+
 namespace Web::UIEvents::InputTypes {
 
 // https://w3c.github.io/input-events/#interface-InputEvent-Attributes
@@ -31,5 +37,8 @@ namespace Web::UIEvents::InputTypes {
 #define __ENUMERATE_INPUT_TYPE(name) extern WEB_API Utf16FlyString const& name;
 ENUMERATE_INPUT_TYPES
 #undef __ENUMERATE_INPUT_TYPE
+
+// NB: The interned name of an input type that libweb_rust fires an input event of.
+WEB_API Utf16FlyString const& input_type_name(DOM::RustFFI::InputType);
 
 }

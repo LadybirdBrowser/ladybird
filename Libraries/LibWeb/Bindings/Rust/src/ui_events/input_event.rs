@@ -18,12 +18,17 @@ use libjs_rust::api::{MarkedVec, Trace, Vm};
 use super::ui_event::UIEventInit;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use libweb_rust::dom::bindings::{PlatformInputEvent, UserInputEventType};
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_ref::NodeRef;
+
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::static_range::create_static_range;
 use crate::html::data_transfer::DataTransfer;
 
 unsafe extern "C" {
@@ -194,4 +199,55 @@ pub(crate) extern "C" fn web_ui_events_initialize_input_event(
             unsafe { CppCell::from_raw(range.as_ptr()) }
         }),
     );
+}
+
+/// Creates the trusted beforeinput event of user input `platform_event` that is to be fired at `target`, and sets the
+/// raw word of the interned name of its input type in it, which the dispatch in libweb_rust calls through its event
+/// hooks.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_dom_create_beforeinput_event(
+    target: &NodeCell,
+    platform_event: &mut PlatformInputEvent,
+) -> NonNull<c_void> {
+    let target_range = &platform_event.target_range;
+    let target_range = match (
+        Option::<NodeRef>::from(target_range.start_container),
+        Option::<NodeRef>::from(target_range.end_container),
+    ) {
+        (Some(start_container), Some(end_container)) => Some(create_static_range(
+            start_container.cell(),
+            target_range.start_offset,
+            end_container.cell(),
+            target_range.end_offset,
+        )),
+        _ => None,
+    };
+    let (event, input_type_name) = CppEvent::create_user_input_event(
+        target,
+        UserInputEventType::BeforeInput,
+        platform_event.input_type,
+        false,
+    );
+    platform_event.input_type_name = input_type_name;
+    let cell = NonNull::new(event.as_ptr()).expect("LibWeb returns an event");
+    let data = platform_event.has_data.then(|| {
+        // SAFETY: libweb_rust keeps the data alive for the call.
+        unsafe { Utf16String::from_raw_borrowed(platform_event.data) }
+    });
+    // SAFETY: The name of an input type lives as long as the process.
+    let input_type = unsafe { Utf16FlyString::from_raw_borrowed(input_type_name) };
+    InputEvent::create(
+        // SAFETY: The event is live, as the CppEvent keeps it.
+        unsafe { vm_of_cell(cell.as_ptr()) },
+        event,
+        data,
+        false,
+        input_type,
+        None,
+        target_range.into_iter().map(|range| {
+            // SAFETY: The StaticRange was just made, and the stack keeps it alive until the event does.
+            unsafe { CppCell::from_raw(range.as_ptr()) }
+        }),
+    );
+    cell
 }

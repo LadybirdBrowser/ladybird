@@ -18,7 +18,10 @@ use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use libweb_rust::dom::bindings::{InputType, UserInputEventType};
+use libweb_rust::dom::node::NodeCell;
+
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16String;
@@ -86,4 +89,24 @@ pub(crate) extern "C" fn web_ui_events_initialize_text_event(
     });
     // SAFETY: The event is the RustUIEvent of the object, whose which attribute is the one of UIEvent.
     unsafe { object.event.set_ui_event_owner(object, None) };
+}
+
+/// Creates the trusted textInput event of user input whose data is the string whose raw word is `data`, which is to be
+/// fired at `target`, and which the dispatch in libweb_rust calls through its event hooks.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn web_dom_create_text_input_event(target: &NodeCell, data: usize) -> NonNull<c_void> {
+    let (event, _) =
+        CppEvent::create_user_input_event(target, UserInputEventType::TextInput, InputType::InsertText, false);
+    let cell = NonNull::new(event.as_ptr()).expect("LibWeb returns an event");
+    // SAFETY: The event is live, as the CppEvent keeps it.
+    let vm = unsafe { vm_of_cell(cell.as_ptr()) };
+    // SAFETY: libweb_rust keeps the data alive for the call.
+    let data = unsafe { Utf16String::from_raw_borrowed(data) };
+    let object = allocate(vm, |_| TextEvent {
+        event,
+        data: RefCell::new(data),
+    });
+    // SAFETY: The event is the RustUIEvent of the object, whose which attribute is the one of UIEvent.
+    unsafe { object.event.set_ui_event_owner(object, None) };
+    cell
 }

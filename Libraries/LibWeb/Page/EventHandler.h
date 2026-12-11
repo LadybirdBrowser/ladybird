@@ -38,21 +38,16 @@
 
 namespace Web::DOM::RustFFI {
 
-struct BeforeInputEventDescription;
 struct InputData;
-struct InputEventSequence;
-struct KeyEventDescription;
 struct KeyInputState;
 struct TargetRange;
 enum class ClipboardAction : uint8_t;
 enum class EventHandlerStep : uint8_t;
 enum class EventResult : uint8_t;
-enum class InputEventSequenceOutcome : uint8_t;
 enum class InputEventsTargetEdit : uint8_t;
 enum class InputEventsTargetKind : uint8_t;
 enum class InputEventsTargetMovement : uint8_t;
 enum class InputType : uint8_t;
-enum class KeyEventOutcome : uint8_t;
 enum class KeyScroll : uint8_t;
 enum class SelectedContentsCopy : uint8_t;
 enum class KeyboardActivationStep : uint8_t;
@@ -157,10 +152,6 @@ public:
     // The handling of keys runs in Rust, see Rust/src/html/key_input.rs. These are the callbacks through which it
     // reaches the event handler of a navigable, the events and the input events targets that C++ keeps.
     static void key_input_state(EventHandler*, DOM::RustFFI::KeyInputState*);
-    static DOM::RustFFI::KeyEventOutcome fire_key_event(DOM::Node* target, DOM::RustFFI::KeyEventDescription const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
-    static bool fire_text_input_event(DOM::Node* target, DOM::RustFFI::InputData const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
-    static bool fire_beforeinput_event(DOM::Node* target, DOM::RustFFI::BeforeInputEventDescription const*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
-    static DOM::RustFFI::InputEventSequenceOutcome fire_input_event_sequence(DOM::Node* target, DOM::RustFFI::InputEventSequence*, EventHandler* state_handler, DOM::RustFFI::KeyInputState*);
     static bool input_events_target_edit(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetEdit, DOM::RustFFI::InputType, DOM::RustFFI::InputData const*, u32 typed_code_point, DOM::RustFFI::TargetRange*);
     static void input_events_target_move(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetMovement, bool collapse);
     static DOM::RustFFI::EventResult key_input_step(EventHandler*, DOM::RustFFI::EventHandlerStep, DOM::Node* document, u32 modifiers);

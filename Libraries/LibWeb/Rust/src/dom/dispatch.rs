@@ -57,6 +57,8 @@ use crate::html::button::popover_target_element;
 use crate::html::form_controls::is_disabled_form_control as is_disabled_form_control_element;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
+use crate::html::key_input::InputType;
+use crate::html::key_input::TargetRange;
 use crate::html::label;
 use crate::html::radio_button_group::forget_legacy_pre_activation_state;
 use crate::stage::MainThread;
@@ -187,6 +189,114 @@ pub struct EventHooks {
         target: RawEventTargetRef,
         processing_end: f64,
     ),
+    /// Creates the trusted KeyboardEvent `event` of user input that is to be fired at `target`, which the Rust bindings
+    /// do, in Libraries/LibWeb/Bindings/Rust/src/ui_events/keyboard_event.rs. C++ registers the function of the
+    /// bindings itself, so that the call goes from Rust to Rust.
+    pub create_keyboard_event: unsafe extern "C" fn(target: RawNodeRef, event: &PlatformKeyboardEvent) -> RawEventRef,
+    /// Creates the trusted textInput event of user input whose data is the string whose raw word is `data`, which is to
+    /// be fired at `target`, which the Rust bindings do, in Libraries/LibWeb/Bindings/Rust/src/ui_events/text_event.rs,
+    /// as for the above.
+    pub create_text_input_event: unsafe extern "C" fn(target: RawNodeRef, data: usize) -> RawEventRef,
+    /// Creates the trusted beforeinput event `event` of user input that is to be fired at `target`, and sets the raw
+    /// word of the interned name of its input type in it, which the Rust bindings do, in
+    /// Libraries/LibWeb/Bindings/Rust/src/ui_events/input_event.rs, as for the above.
+    pub create_beforeinput_event:
+        unsafe extern "C" fn(target: RawNodeRef, event: &mut PlatformInputEvent) -> RawEventRef,
+}
+
+/// The type of a trusted event of user input that the Rust bindings create, which C++ turns into its interned string.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UserInputEventType {
+    Keydown,
+    Keypress,
+    Keyup,
+    TextInput,
+    BeforeInput,
+}
+
+/// A KeyboardEvent of a key that the user pressed, as the platform reports it.
+#[repr(C)]
+pub struct PlatformKeyboardEvent {
+    /// Keydown, Keypress or Keyup.
+    pub event_type: UserInputEventType,
+    pub key: u32,
+    pub modifiers: u32,
+    pub code_point: u32,
+    pub repeat: bool,
+    pub physical_key: u32,
+    /// Whether the event gets `input_method_key_code` as its keyCode, which an input method's keydown has.
+    pub has_input_method_key_code: bool,
+    pub input_method_key_code: u32,
+}
+
+/// A beforeinput event of user input.
+#[repr(C)]
+pub struct PlatformInputEvent {
+    pub input_type: InputType,
+    /// The raw word of the event's data, a string, where `has_data`.
+    pub data: usize,
+    pub has_data: bool,
+    /// The event's target range, if it has a start container.
+    pub target_range: TargetRange,
+    /// Where the bindings leave the raw word of the interned name of the input type, which lives as long as the
+    /// process.
+    pub input_type_name: usize,
+}
+
+/// Creates the trusted KeyboardEvent `event` of user input that is to be fired at `target`.
+///
+/// Allocates. Runs no script.
+pub(crate) fn create_keyboard_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    event: &PlatformKeyboardEvent,
+) -> EventRef {
+    // SAFETY: The target is live, and the bindings return a live event.
+    unsafe { (hooks(main_thread).create_keyboard_event)(target, event) }
+}
+
+/// Creates the trusted textInput event of user input with the data `data`, which is to be fired at `target`.
+///
+/// Allocates. Runs no script.
+pub(crate) fn create_text_input_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    data: &ak::Utf16String,
+) -> EventRef {
+    // SAFETY: The target is live, the caller keeps the data alive, and the bindings return a live event.
+    unsafe { (hooks(main_thread).create_text_input_event)(target, data.raw_identity()) }
+}
+
+/// Creates the trusted beforeinput event `event` of user input that is to be fired at `target`, and sets the name of
+/// its input type in it.
+///
+/// Allocates. Runs no script.
+pub(crate) fn create_beforeinput_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    event: &mut PlatformInputEvent,
+) -> EventRef {
+    // SAFETY: The target and the nodes of the target range are live, the caller keeps the data alive, and the bindings
+    //         return a live event.
+    unsafe { (hooks(main_thread).create_beforeinput_event)(target, event) }
+}
+
+/// Fires the trusted event `event` of user input, which is no MouseEvent, at `target`, and answers false if its
+/// canceled flag is set, and true otherwise.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_user_input_event(main_thread: &mut MainThread<'_>, event: EventRef, target: NodeRef) -> bool {
+    let target = EventTargetRef::from(target);
+    let mut legacy_output_did_listeners_throw = false;
+    dispatch_event(
+        main_thread,
+        event,
+        target,
+        target,
+        || EventKind::Other,
+        &mut legacy_output_did_listeners_throw,
+    )
 }
 
 /// The registered table, which C++ sets once, before any event exists, and never changes after that.
