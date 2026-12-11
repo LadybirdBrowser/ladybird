@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension page opens, loads, reloads and closes tabs, and sees the URL and the title of a tab only if it has
+    // the host permission for the tab's URL.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its pages with an ID of its own.
+        const id = crypto.randomUUID();
+        const page = async (name, hostname) => {
+            const url = new URL(
+                await server.createEcho("GET", `/tab-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<title>${id} ${name}</title>`,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+        const urls = {
+            id,
+            first: await page("first", "a.webrequest.localhost"),
+            second: await page("second", "a.webrequest.localhost"),
+            hidden: await page("hidden", "localhost"),
+        };
+
+        const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/tabs-page.html";
+        iframe.onload = () => iframe.contentWindow.postMessage(urls, "*");
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>

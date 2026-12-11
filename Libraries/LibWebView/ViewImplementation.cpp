@@ -566,6 +566,10 @@ void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon, Optio
     if (cause == Web::HTML::FaviconChangeCause::Page && shows_background_activity() && !have_same_pixels(m_favicon.ptr(), new_favicon))
         m_changed_favicon_while_hidden = true;
     m_favicon = new_favicon;
+    if (!new_favicon)
+        m_favicon_url.clear();
+    else if (icon_url.has_value())
+        m_favicon_url = *icon_url;
     if (on_favicon_change)
         on_favicon_change(favicon, icon_url);
 }
@@ -1098,6 +1102,17 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
     dump_session_history("load"sv);
+}
+
+Optional<ViewImplementation&> ViewImplementation::open_blank_new_tab_for_extension(Web::HTML::ActivateTab activate_tab)
+{
+    // NB: A background page is in no window, so the tabs it opens go to the active one.
+    auto const* related_view = is_extension_background_page() ? nullptr : this;
+    if (auto view = Application::the().open_blank_new_tab(activate_tab, related_view); view.has_value())
+        return view;
+    if (auto* view = create_view_for_new_tab_or_window(is_private()))
+        return *view;
+    return {};
 }
 
 void ViewImplementation::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab activate_tab)

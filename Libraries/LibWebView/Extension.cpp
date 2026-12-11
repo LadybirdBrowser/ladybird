@@ -343,6 +343,84 @@ ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, St
     return move(context.response);
 }
 
+static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
+{
+    return {
+        .id = tab.id,
+        .index = tab.index,
+        .window_id = tab.window_id,
+        .active = tab.active,
+        .focused = tab.focused,
+        .pinned = tab.pinned,
+        .audible = tab.audible,
+        .loading = tab.loading,
+        .url = bytes_of(tab.url),
+        .title = bytes_of(tab.title),
+        .fav_icon_url = bytes_of(tab.favicon_url),
+    };
+}
+
+ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab> tabs, Optional<u64> sender_tab_id) const
+{
+    // NB: A page of the extension can still send requests after the extension is unloaded.
+    if (!m_extension) {
+        ExtensionTabsAction action;
+        action.string = "The extension is not loaded"_string;
+        return action;
+    }
+    Vector<FFI::FfiTab> ffi_tabs;
+    ffi_tabs.ensure_capacity(tabs.size());
+    for (auto const& tab : tabs)
+        ffi_tabs.unchecked_append(ffi_tab_of(tab));
+    ExtensionTabsAction action;
+    FFI::web_extensions_extension_handle_tabs_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), ffi_tabs.data(), ffi_tabs.size(), sender_tab_id.value_or(0), &action, [](void* context, FFI::FfiTabsAction const* ffi_action) {
+        auto& action = *static_cast<ExtensionTabsAction*>(context);
+        switch (ffi_action->kind) {
+        case FFI::FfiTabsActionKind::Result:
+            action.kind = ExtensionTabsAction::Kind::Result;
+            break;
+        case FFI::FfiTabsActionKind::Error:
+            action.kind = ExtensionTabsAction::Kind::Error;
+            break;
+        case FFI::FfiTabsActionKind::Create:
+            action.kind = ExtensionTabsAction::Kind::Create;
+            break;
+        case FFI::FfiTabsActionKind::Update:
+            action.kind = ExtensionTabsAction::Kind::Update;
+            break;
+        case FFI::FfiTabsActionKind::Remove:
+            action.kind = ExtensionTabsAction::Kind::Remove;
+            break;
+        case FFI::FfiTabsActionKind::Reload:
+            action.kind = ExtensionTabsAction::Kind::Reload;
+            break;
+        }
+        action.string = string_of(ffi_action->string);
+        action.tab_id = ffi_action->tab_id;
+        // NB: The FFI gives a URL that it parsed, or nothing.
+        if (ffi_action->url.length > 0)
+            action.url = URL::Parser::basic_parse(string_view_of(ffi_action->url));
+        if (ffi_action->active >= 0)
+            action.active = ffi_action->active > 0;
+        action.bypass_cache = ffi_action->bypass_cache;
+        if (ffi_action->tab_id_count > 0)
+            action.tab_ids.append(ffi_action->tab_ids, ffi_action->tab_id_count);
+    });
+    return action;
+}
+
+String Extension::tab_json(ExtensionTab const& tab) const
+{
+    if (!m_extension)
+        return "null"_string;
+    String json;
+    auto ffi_tab = ffi_tab_of(tab);
+    FFI::web_extensions_extension_tab_json(m_extension, &ffi_tab, &json, [](void* context, FFI::FfiBytes string) {
+        *static_cast<String*>(context) = string_of(string);
+    });
+    return json;
+}
+
 u64 Extension::allocate_event_token()
 {
     static u64 s_next_token = 1;
