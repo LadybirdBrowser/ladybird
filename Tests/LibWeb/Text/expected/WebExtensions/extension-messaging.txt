@@ -17,5 +17,6 @@ response too long: error: The response is too long
 throwing then: undefined
 throwing message: error: An unexpected error occurred
 receiver: "received without the iterator of arrays"
+after a sender with held messages is gone: "received without the iterator of arrays"
 one message too many: error: Too many messages are waiting for an answer
 held messages once the receiver is gone: undefined

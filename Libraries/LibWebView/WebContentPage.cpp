@@ -1906,11 +1906,32 @@ static void answer_extension_message(PendingExtensionMessage const& message, Opt
         message.sender_page->async_deliver_extension_api_response(message.sender_document_id, message.request_id, move(error), move(response_json));
 }
 
+// NB: A document that kept a message waiting, but that another document answered, or whose sender went away, waits
+//     for nothing any more.
+static void retire_extension_message(u64 token, PendingExtensionMessage const& message)
+{
+    for (auto const& [document_id, page] : message.awaited_documents) {
+        if (page->is_open())
+            page->async_retire_extension_event(document_id, token);
+    }
+}
+
+// Forgets the messages that the page sent, which the predicate picks, as nobody waits for their answers any more.
+static void forget_extension_messages_of_sender(WebContentPage const& page, Function<bool(PendingExtensionMessage const&)> const& predicate)
+{
+    pending_extension_messages().remove_all_matching([&](u64 token, auto const& message) {
+        if (message.sender_page != &page || !predicate(message))
+            return false;
+        retire_extension_message(token, message);
+        return true;
+    });
+}
+
 // NB: The documents of a page that closes answer none of the messages they got, so they count as documents without
 //     listeners. The messages that the page sent have nobody to answer any more.
 static void forget_extension_message_receivers_of(WebContentPage& page)
 {
-    pending_extension_messages().remove_all_matching([&](auto const&, auto const& message) { return message.sender_page == &page; });
+    forget_extension_messages_of_sender(page, [](auto const&) { return true; });
     Vector<u64> answered_tokens;
     for (auto& [token, message] : pending_extension_messages()) {
         message.awaited_documents.remove_all_matching([&](auto const&, auto const& receiver) { return receiver == &page; });
@@ -1933,10 +1954,24 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
 {
     // NB: A listener can keep a message waiting for as long as its page is open, so a page has only so many waiting.
     static constexpr size_t max_pending_messages_per_page = 1024;
-    size_t pending_messages_of_page = 0;
-    for (auto const& [token, message] : pending_extension_messages()) {
-        if (message.sender_page == this)
-            ++pending_messages_of_page;
+    auto count_pending_messages_of_page = [&] {
+        size_t count = 0;
+        for (auto const& [token, message] : pending_extension_messages()) {
+            if (message.sender_page == this)
+                ++count;
+        }
+        return count;
+    };
+    auto pending_messages_of_page = count_pending_messages_of_page();
+    if (pending_messages_of_page >= max_pending_messages_per_page) {
+        // NB: The messages of a document of the page that went away wait for nobody, so they make way first.
+        HashTable<Web::HTML::CrossProcessId> active_documents;
+        for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
+            active_documents.set(navigable.active_document().id());
+            return IterationDecision::Continue;
+        });
+        forget_extension_messages_of_sender(*this, [&](auto const& message) { return !active_documents.contains(message.sender_document_id); });
+        pending_messages_of_page = count_pending_messages_of_page();
     }
     if (pending_messages_of_page >= max_pending_messages_per_page) {
         async_deliver_extension_api_response(sender_document_id, request_id, "Too many messages are waiting for an answer"_string, {});
@@ -2000,6 +2035,7 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
             }
         }
         answer_extension_message(message, move(error), move(response_json));
+        retire_extension_message(token, message);
     } else if (message.awaited_documents.is_empty()) {
         Optional<String> no_receiver_error;
         if (!message.has_receiver)
