@@ -365,11 +365,18 @@ unsafe extern "C" fn configure_ssl_context(
         // keeps those servers working. curl stays responsible for detecting incomplete HTTP framing.
         SSL_CTX_set_options(ssl_context, SSL_OP_IGNORE_UNEXPECTED_EOF);
 
-        // Keep curl's verify mode: it sets SSL_VERIFY_NONE and checks the verification result once the handshake is
-        // done.
+        // On macOS, a certificate that OpenSSL refuses must not fail the handshake, as curl asks SecTrust about it once
+        // the handshake is done. curl has a verify callback that ignores the refusal for this, but ours replaces it.
+        // Note that curl still checks the verification result after the handshake, and refuses the connection if
+        // neither OpenSSL nor SecTrust trusts the certificate.
+        let verify_mode = if cfg!(target_os = "macos") {
+            SSL_VERIFY_NONE
+        } else {
+            SSL_CTX_get_verify_mode(ssl_context)
+        };
         SSL_CTX_set_verify(
             ssl_context,
-            SSL_CTX_get_verify_mode(ssl_context),
+            verify_mode,
             Some(verify_server_certificate_has_subject_alt_name),
         );
 

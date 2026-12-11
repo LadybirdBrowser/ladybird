@@ -129,6 +129,7 @@ pub const X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE: c_int = 21;
 pub const X509_V_ERR_CERT_UNTRUSTED: c_int = 27;
 pub const X509_V_ERR_HOSTNAME_MISMATCH: c_int = 62;
 
+pub const SSL_VERIFY_NONE: c_int = 0x00;
 pub const SSL_VERIFY_PEER: c_int = 0x01;
 pub const SSL_OP_IGNORE_UNEXPECTED_EOF: u64 = 1 << 7;
 pub const SSL_CTRL_SET_GROUPS_LIST: c_int = 92;
