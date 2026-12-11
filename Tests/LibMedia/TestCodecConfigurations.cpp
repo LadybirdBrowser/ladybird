@@ -1121,7 +1121,6 @@ TEST_CASE(h265_streams_are_only_copied_to_restrict_them_where_they_declare_more_
     Media::Codecs::H265::BaseLayerRestriction restriction;
     auto opaque_sample = first_video_sample_of("./hevc_10bit.mp4"sv);
     EXPECT(!MUST(restriction.restricted_configuration(opaque_sample.new_codec_configuration().value())).has_value());
-    EXPECT(!MUST(restriction.restricted_frame(opaque_sample)).has_value());
 
     auto sample_with_alpha = first_video_sample_of("./hevc_alpha_ramp_premultiplied.mp4"sv);
     auto configuration = sample_with_alpha.new_codec_configuration().value();
@@ -1132,15 +1131,6 @@ TEST_CASE(h265_streams_are_only_copied_to_restrict_them_where_they_declare_more_
     if (restricted_configuration.has_value()) {
         EXPECT_EQ(restricted_configuration.value().size(), configuration.size());
         EXPECT(!declares_enhancement_layers(restricted_configuration.value()));
-    }
-
-    // The frame brings the configuration, so it is copied with that restricted and its data as it was.
-    auto restricted_frame = MUST(restriction.restricted_frame(sample_with_alpha));
-    EXPECT(restricted_frame.has_value());
-    if (restricted_frame.has_value()) {
-        EXPECT_EQ(restricted_frame.value().new_codec_configuration().value(), restricted_configuration.value().bytes());
-        EXPECT_EQ(restricted_frame.value().data().size(), sample_with_alpha.data().size());
-        EXPECT_EQ(restricted_frame.value().presentation_timestamp(), sample_with_alpha.presentation_timestamp());
     }
 }
 

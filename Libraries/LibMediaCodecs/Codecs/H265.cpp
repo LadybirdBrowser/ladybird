@@ -263,7 +263,6 @@ ErrorOr<Optional<ByteBuffer>> H265::BaseLayerRestriction::restricted_configurati
     auto sets = parse_parameter_sets_from_configuration_record(configuration_record);
     if (!sets.has_value())
         return OptionalNone {};
-    m_nal_unit_length_size = sets.value().nal_unit_length_size;
     if (!any_of(sets.value().video, video_parameter_set_declares_enhancement_layers))
         return OptionalNone {};
     auto restricted_record = TRY(ByteBuffer::copy(configuration_record));
@@ -272,42 +271,6 @@ ErrorOr<Optional<ByteBuffer>> H265::BaseLayerRestriction::restricted_configurati
         restrict_video_parameter_set_to_base_layer(restricted_record.bytes().slice(offset, nal_unit.size()));
     }
     return restricted_record;
-}
-
-static ErrorOr<Optional<ByteBuffer>> restricted_frame_data(ReadonlyBytes frame_data, u8 nal_unit_length_size)
-{
-    Optional<ByteBuffer> restricted_data;
-    NALUnitIterator iterator { frame_data, nal_unit_length_size };
-    for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next()) {
-        if (!H265::video_parameter_set_declares_enhancement_layers(nal_unit.value()))
-            continue;
-        if (!restricted_data.has_value())
-            restricted_data = TRY(ByteBuffer::copy(frame_data));
-        auto offset = static_cast<size_t>(nal_unit.value().data() - frame_data.data());
-        H265::restrict_video_parameter_set_to_base_layer(restricted_data.value().bytes().slice(offset, nal_unit.value().size()));
-    }
-    return restricted_data;
-}
-
-ErrorOr<Optional<CodedFrame>> H265::BaseLayerRestriction::restricted_frame(CodedFrame const& frame)
-{
-    auto configuration = frame.new_codec_configuration();
-    Optional<ByteBuffer> restricted_configuration;
-    if (configuration.has_value())
-        restricted_configuration = TRY(this->restricted_configuration(configuration.value()));
-    auto restricted_data = TRY(restricted_frame_data(frame.data(), m_nal_unit_length_size));
-    if (!restricted_configuration.has_value() && !restricted_data.has_value())
-        return OptionalNone {};
-
-    auto data = frame.data();
-    if (restricted_data.has_value())
-        data = restricted_data.value().bytes();
-    if (restricted_configuration.has_value())
-        configuration = restricted_configuration.value().bytes();
-    Optional<FixedArray<u8>> new_codec_configuration;
-    if (configuration.has_value())
-        new_codec_configuration = TRY(FixedArray<u8>::create(configuration.value()));
-    return frame.with_data(TRY(FixedArray<u8>::create(data)), move(new_codec_configuration));
 }
 
 Optional<Gfx::AlphaType> H265::alpha_type_of_nal_unit(ReadonlyBytes nal_unit)
