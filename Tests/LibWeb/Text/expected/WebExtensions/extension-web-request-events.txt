@@ -10,6 +10,7 @@ redirect: 200
     target: onSendHeaders headers
     target: onResponseStarted 200 false
     target: onCompleted 200 text/plain
+    one requestId for both: false
 auth: 401
     onSendHeaders headers
     onAuthRequired basic events false true
