@@ -9,11 +9,14 @@
 use ak::Utf16StringUnits;
 
 use crate::css::css_enums::user_select;
-use crate::dom::node::NodeCell;
+use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::queries::is_before;
-use crate::dom::range::{RangeCell, RangeException, compare_point, range_boundary_points};
+use crate::dom::range::{
+    RangeCell, RangeException, RelativeBoundaryPointPosition, compare_point, position_of_boundary_point,
+    range_boundary_points,
+};
 use crate::editing::algorithms::paragraph_bounds_containing;
 use crate::editing::clipboard::used_user_select_of_node;
 use crate::selection::core::get_selection;
@@ -386,6 +389,66 @@ pub unsafe extern "C" fn rust_selection_line_bounds(
     // SAFETY: The node is live.
     let text = unsafe { NodeRef::from_cell(text, &main_thread) };
     (*start, *end) = line_bounds_in_text(&main_thread, text, offset);
+}
+
+/// Whether the focus of a selection that is extended from `anchor` takes the secondary boundary of a caret position
+/// rather than its primary one, where the caret position is at an atomic or replaced box, which exposes both of its DOM
+/// edges as possible caret positions.
+fn focus_takes_secondary_boundary(
+    anchor: (Node<'_>, u32),
+    primary: (Node<'_>, u32),
+    secondary: (Node<'_>, u32),
+) -> bool {
+    use RelativeBoundaryPointPosition::*;
+
+    // When extending a selection, use the edge that keeps the new focus on the side of the box away from the existing
+    // anchor.
+    let anchor_root = anchor.0.shadow_including_root();
+    if anchor_root != primary.0.shadow_including_root() || anchor_root != secondary.0.shadow_including_root() {
+        return false;
+    }
+
+    let anchor_to_primary = position_of_boundary_point(anchor, primary);
+    let anchor_to_secondary = position_of_boundary_point(anchor, secondary);
+    let primary_to_secondary = position_of_boundary_point(primary, secondary);
+
+    if anchor_to_primary == Before && anchor_to_secondary == Before {
+        return primary_to_secondary == Before;
+    }
+
+    if anchor_to_primary == After && anchor_to_secondary == After {
+        return primary_to_secondary != Before;
+    }
+
+    false
+}
+
+/// Whether the focus of a selection that is extended from (`anchor`, `anchor_offset`) takes the secondary boundary
+/// (`secondary`, `secondary_offset`) of a caret position rather than its primary one (`primary`, `primary_offset`), for
+/// C++.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_selection_focus_takes_secondary_boundary(
+    anchor: &NodeCell,
+    anchor_offset: u32,
+    primary: &NodeCell,
+    primary_offset: u32,
+    secondary: &NodeCell,
+    secondary_offset: u32,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live, and nothing changes the DOM while the token is borrowed.
+    let [anchor, primary, secondary] =
+        [anchor, primary, secondary].map(|cell| unsafe { Node::from_cell(cell, &main_thread) });
+    focus_takes_secondary_boundary(
+        (anchor, anchor_offset),
+        (primary, primary_offset),
+        (secondary, secondary_offset),
+    )
 }
 
 #[cfg(test)]
