@@ -44,6 +44,7 @@ set(SOURCES
     HardwareVideoDecoders.cpp
     I420Picture.cpp
     RustProcessState.cpp
+    VideoBitstreamMetadata.cpp
     VideoDecoderRegistry.cpp
     VideoDecoderServerConnection.cpp
     VideoFrame.cpp

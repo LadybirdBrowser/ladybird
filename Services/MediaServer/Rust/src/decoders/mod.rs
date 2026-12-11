@@ -11,3 +11,4 @@ pub mod raw_yuv;
 pub mod raw_yuv_video_decoder;
 pub mod registry;
 pub mod separate_alpha_video_decoder;
+pub mod video_bitstream_analysis;

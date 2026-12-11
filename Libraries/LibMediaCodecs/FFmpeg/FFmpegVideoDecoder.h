@@ -34,6 +34,7 @@ public:
     virtual void set_decode_completed_callback(Function<void(DecodeCompletion)>) override { }
     virtual bool has_any_decode_in_progress() const override { return false; }
 
+    virtual bool restricts_to_base_layer() const override { return m_base_layer_restriction.has_value(); }
     virtual DecoderErrorOr<void> receive_coded_data(CodedFrame const&, DecodeIntent) override;
     virtual void signal_end_of_stream() override;
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) override;

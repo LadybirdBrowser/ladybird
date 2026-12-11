@@ -43,6 +43,10 @@ public:
     // callback is called when a decode finishing makes this stop returning true.
     virtual bool has_any_decode_in_progress() const = 0;
 
+    // An H.265 decoder that answers true is given frames, and new configurations with them, whose video parameter sets
+    // declare the base layer alone.
+    virtual bool restricts_to_base_layer() const { return false; }
+
     virtual DecoderErrorOr<void> receive_coded_data(CodedFrame const&, DecodeIntent) = 0;
     virtual void signal_end_of_stream() = 0;
 

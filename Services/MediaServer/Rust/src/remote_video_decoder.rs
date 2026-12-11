@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::decoders::video_bitstream_analysis::VideoBitstreamAnalysis;
 use crate::ipc_types::video_decoder_client;
 use crate::ipc_types::video_decoder_server;
 use ak::error::{Error, ErrorOr};
@@ -107,6 +108,7 @@ struct State {
     decoder_search: DecoderSearch,
     // Which of the server's decoders it created, once it has, and that decoder's latest name.
     created_hosted_decoder_index: Option<u32>,
+    created_decoder_restricts_to_base_layer: bool,
     decoder_name: String,
     failure: Option<DecoderError>,
     drained: bool,
@@ -195,6 +197,7 @@ impl SharedState {
                 first_hosted_decoder_index: 0,
                 decoder_search: DecoderSearch::FromIndexOnward,
                 created_hosted_decoder_index: None,
+                created_decoder_restricts_to_base_layer: false,
                 decoder_name: String::new(),
                 failure: None,
                 drained: false,
@@ -704,6 +707,7 @@ impl video_decoder_client::Handler for Arc<VideoDecoderClientConnection> {
             decoder_id,
             hosted_decoder_index,
             name,
+            restricts_to_base_layer,
         } = message;
         let mut index_is_valid = true;
         self.with_decoder(decoder_id, |state| {
@@ -717,6 +721,7 @@ impl video_decoder_client::Handler for Arc<VideoDecoderClientConnection> {
             }
             state.note_progress_while_locked();
             state.created_hosted_decoder_index = Some(hosted_decoder_index);
+            state.created_decoder_restricts_to_base_layer = restricts_to_base_layer;
             state.decoder_name = String::from_utf8_lossy(name.as_bytes()).into_owned();
             CallerWakeup::default()
         });
@@ -806,6 +811,8 @@ pub struct RemoteVideoDecoder {
     state: Arc<SharedState>,
 
     // Only the caller's thread uses these.
+    // Follows the frames given to the server's decoder, from its creation on.
+    bitstream_analysis: Option<VideoBitstreamAnalysis>,
     reached_end_of_stream: bool,
     server_loss_was_reported: bool,
     output_target: Option<Duration>,
@@ -895,6 +902,7 @@ impl RemoteVideoDecoder {
             decoder_search,
             name: String::new(),
             state,
+            bitstream_analysis: None,
             reached_end_of_stream: false,
             server_loss_was_reported: false,
             output_target: None,
@@ -908,9 +916,15 @@ impl RemoteVideoDecoder {
         // A server lost before it answered is replaced like one lost later, for as long as new servers are launched.
         loop {
             self.request_server_decoder()?;
-            if self.wait_for_server_decoder_creation()? {
-                return Ok(());
-            }
+            let Some(restricts_to_base_layer) = self.wait_for_server_decoder_creation()? else {
+                continue;
+            };
+            self.bitstream_analysis = Some(VideoBitstreamAnalysis::new(
+                self.codec.codec_id(),
+                &self.codec_configuration,
+                restricts_to_base_layer,
+            )?);
+            return Ok(());
         }
     }
 
@@ -970,8 +984,9 @@ impl RemoteVideoDecoder {
         Ok(())
     }
 
-    // Returns false if the server was lost before it answered.
-    fn wait_for_server_decoder_creation(&mut self) -> DecoderErrorOr<bool> {
+    // Returns whether the created decoder restricts H.265 streams to their base layer, or nothing if the server was lost
+    // before it answered.
+    fn wait_for_server_decoder_creation(&mut self) -> DecoderErrorOr<Option<bool>> {
         let time_without_progress_until_stuck =
             Duration::from_milliseconds(MILLISECONDS_WITHOUT_PROGRESS_UNTIL_SERVER_IS_STUCK.load(Ordering::Relaxed));
         let mut server_was_found_stuck = false;
@@ -980,12 +995,12 @@ impl RemoteVideoDecoder {
         state.caller_is_waiting_for_output = true;
         let result = loop {
             if state.connection_was_lost {
-                break Ok(false);
+                break Ok(None);
             }
             if let Some(created_hosted_decoder_index) = state.created_hosted_decoder_index {
                 self.hosted_decoder_index = created_hosted_decoder_index;
                 self.name = state.decoder_name.clone();
-                break Ok(true);
+                break Ok(Some(state.created_decoder_restricts_to_base_layer));
             }
             if let Some(failure) = state.failure.take() {
                 break Err(failure);
@@ -1163,11 +1178,13 @@ impl VideoDecoder for RemoteVideoDecoder {
             self.codec_configuration = try_copy_bytes(new_codec_configuration)?.into_vec();
         }
 
-        let ring_offset = self.write_to_ring(coded_frame.data())?;
+        let analyzed_frame = self.bitstream_analysis.as_mut().unwrap().analyze(coded_frame)?;
+        let frame_to_send = analyzed_frame.restricted_frame.as_ref().unwrap_or(coded_frame);
+        let ring_offset = self.write_to_ring(frame_to_send.data())?;
 
         let mut new_codec_configuration = None;
-        if coded_frame.new_codec_configuration().is_some() {
-            new_codec_configuration = Some(self.codec_configuration.clone());
+        if let Some(configuration) = frame_to_send.new_codec_configuration() {
+            new_codec_configuration = Some(try_copy_bytes(configuration)?.into_vec());
         }
 
         let mut state = self.state.mutex.lock().unwrap();
@@ -1175,7 +1192,7 @@ impl VideoDecoder for RemoteVideoDecoder {
         state.submissions_in_flight.push_back(SubmissionInFlight {
             ring_serial: self.ring_serial,
             offset: ring_offset,
-            size: coded_frame.data().len() as u64,
+            size: frame_to_send.data().len() as u64,
             generation,
         });
         state.note_progress_while_locked();
@@ -1186,12 +1203,13 @@ impl VideoDecoder for RemoteVideoDecoder {
                     decoder_id: state.decoder_id,
                     generation: state.generation,
                     ring_offset,
-                    size: coded_frame.data().len() as u64,
+                    size: frame_to_send.data().len() as u64,
                     presentation_timestamp: coded_frame.presentation_timestamp(),
                     decode_timestamp: coded_frame.decode_timestamp(),
                     duration: coded_frame.duration(),
                     flags: coded_frame.flags(),
                     maximum_scene_luminance: coded_frame.maximum_scene_luminance(),
+                    bitstream_metadata: analyzed_frame.bitstream_metadata,
                     new_codec_configuration,
                     intent,
                     output_target: self.output_target,
@@ -1325,6 +1343,9 @@ impl VideoDecoder for RemoteVideoDecoder {
     fn flush(&mut self) {
         self.reached_end_of_stream = false;
         self.output_target = None;
+        if let Some(bitstream_analysis) = &mut self.bitstream_analysis {
+            bitstream_analysis.forget_stream();
+        }
 
         let outputs;
         {

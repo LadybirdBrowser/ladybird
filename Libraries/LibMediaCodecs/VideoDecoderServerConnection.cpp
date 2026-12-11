@@ -30,6 +30,7 @@ public:
         AK::Duration duration;
         FrameFlags flags { FrameFlags::None };
         Optional<float> maximum_scene_luminance;
+        VideoBitstreamMetadata bitstream_metadata;
         Optional<ByteBuffer> new_codec_configuration;
         DecodeIntent intent { DecodeIntent::Output };
         Optional<AK::Duration> output_target;
@@ -152,7 +153,7 @@ private:
         m_decoder = move(decoder.decoder);
         m_reported_decoder_name = m_decoder->name();
         m_connection.with_target([&](auto& connection) {
-            connection.async_decoder_created(m_decoder_id, decoder.index, m_reported_decoder_name);
+            connection.async_decoder_created(m_decoder_id, decoder.index, m_reported_decoder_name, m_decoder->restricts_to_base_layer());
         });
         m_decoder->set_storage_freed_callback([wait_state = m_wait_state] {
             MutexLocker locker { wait_state->mutex };
@@ -232,6 +233,7 @@ private:
             new_codec_configuration = DECODER_TRY_ALLOC(FixedArray<u8>::create(submission.new_codec_configuration->bytes()));
         CodedFrame coded_frame { m_codec.codec_id(), submission.presentation_timestamp, submission.decode_timestamp, submission.duration, submission.flags, move(data), move(new_codec_configuration) };
         coded_frame.set_maximum_scene_luminance(submission.maximum_scene_luminance);
+        coded_frame.set_bitstream_metadata(submission.bitstream_metadata);
         return coded_frame;
     }
 
@@ -452,7 +454,7 @@ void VideoDecoderServerConnection::replace_coded_data_ring(u64 decoder_id, Core:
         (*session)->enqueue(DecoderSession::ReplaceRing { move(ring) });
 }
 
-void VideoDecoderServerConnection::submit_coded_frame(u64 decoder_id, u32 generation, u64 ring_offset, u64 size, AK::Duration presentation_timestamp, AK::Duration decode_timestamp, AK::Duration duration, FrameFlags flags, Optional<float> maximum_scene_luminance, Optional<ByteBuffer> new_codec_configuration, DecodeIntent intent, Optional<AK::Duration> output_target)
+void VideoDecoderServerConnection::submit_coded_frame(u64 decoder_id, u32 generation, u64 ring_offset, u64 size, AK::Duration presentation_timestamp, AK::Duration decode_timestamp, AK::Duration duration, FrameFlags flags, Optional<float> maximum_scene_luminance, VideoBitstreamMetadata bitstream_metadata, Optional<ByteBuffer> new_codec_configuration, DecodeIntent intent, Optional<AK::Duration> output_target)
 {
     auto session = m_sessions.get(decoder_id);
     if (!session.has_value())
@@ -466,6 +468,7 @@ void VideoDecoderServerConnection::submit_coded_frame(u64 decoder_id, u32 genera
         .duration = duration,
         .flags = flags,
         .maximum_scene_luminance = maximum_scene_luminance,
+        .bitstream_metadata = bitstream_metadata,
         .new_codec_configuration = move(new_codec_configuration),
         .intent = intent,
         .output_target = output_target,
