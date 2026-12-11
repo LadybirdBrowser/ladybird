@@ -6,6 +6,7 @@
 
 //! https://wicg.github.io/entries-api/#api-fileentry
 
+use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::file_system_entry::{EntryType, FileSystemEntry};
@@ -37,7 +38,12 @@ impl Inherits<FileSystemEntry> for FileSystemFileEntry {
 
 impl FileSystemFileEntry {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, file: Ref<File>) -> Ref<Self> {
-        let entry = FileSystemEntry::new(realm, EntryType::File, file.name_string().clone());
+        let name = file.name_string().clone();
+        // NB: Every file entry is a member of its drag data store's root directory, whose name is empty, so its full
+        //     path is "/" followed by its name.
+        let separator = Utf16String::from_utf8("/");
+        let full_path = Utf16String::from_units_concatenation([separator.as_units(), name.as_units()]);
+        let entry = FileSystemEntry::new(realm, EntryType::File, name, full_path);
         allocate(vm, |_| Self { entry, file })
     }
 
