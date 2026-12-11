@@ -371,6 +371,13 @@ OwnPtr<IPC::Message> ConnectionBase::wait_for_specific_endpoint_message_impl(u32
     };
 
     auto take_matching_message = [&]() -> OwnPtr<IPC::Message> {
+        // A handler can wait while older messages still await dispatch in its batch, which they're taken out of here.
+        for (auto batch : m_dispatching_message_batches) {
+            for (auto& message : batch) {
+                if (message && message->endpoint_magic() == endpoint_magic && message->message_id() == message_id)
+                    return message.release_nonnull();
+            }
+        }
         for (size_t i = 0; i < m_unprocessed_messages.size(); ++i) {
             auto& message = m_unprocessed_messages[i];
             if (message->endpoint_magic() != endpoint_magic)
