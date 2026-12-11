@@ -39,6 +39,16 @@ pub enum LoadError {
         key: String,
         path: String,
     },
+    /// A file that the manifest names is larger than the browser reads.
+    FileTooLarge {
+        key: String,
+        path: String,
+    },
+    /// The files of the content scripts are larger together than the browser keeps for an extension.
+    ContentScriptsTooLarge {
+        key: String,
+        path: String,
+    },
     /// An extension with the same ID is loaded.
     AlreadyLoaded(String),
     /// The UUID of the extension could not be kept.
@@ -59,6 +69,16 @@ impl fmt::Display for LoadError {
             Self::InvalidManifest(error) => write!(formatter, "Invalid manifest.json: {error}"),
             Self::InvalidLocale { path, message } => write!(formatter, "Invalid {path}: {message}"),
             Self::MissingFile { key, path } => write!(formatter, "{key}: The file \"{path}\" does not exist"),
+            Self::FileTooLarge { key, path } => write!(
+                formatter,
+                "{key}: The file \"{path}\" is larger than {} MiB",
+                resource_path::MAX_RESOURCE_LENGTH / (1024 * 1024)
+            ),
+            Self::ContentScriptsTooLarge { key, path } => write!(
+                formatter,
+                "{key}: With \"{path}\", the content scripts take more than {} MiB, a file counting once per listing",
+                MAX_CONTENT_SCRIPT_BYTES / (1024 * 1024)
+            ),
             Self::AlreadyLoaded(id) => write!(formatter, "An extension with the ID {id} is loaded already"),
             Self::Uuid(message) => formatter.write_str(message),
             Self::IdOfAnotherDirectory {
@@ -133,14 +153,29 @@ fn url_path_of(manifest_path: &str) -> Option<String> {
     Some(format!("/{}", segments.join("/")))
 }
 
-fn read_text(root: &Path, manifest_path: &str, key: &str) -> Result<String, LoadError> {
+/// The most bytes of the files of its content scripts that the browser keeps for an extension.
+pub const MAX_CONTENT_SCRIPT_BYTES: u64 = 256 * 1024 * 1024;
+
+fn resolve_file(root: &Path, manifest_path: &str, key: &str) -> Result<resource_path::ResolvedResource, LoadError> {
     let missing = || LoadError::MissingFile {
         key: key.to_owned(),
         path: manifest_path.to_owned(),
     };
     let url_path = url_path_of(manifest_path).ok_or_else(missing)?;
-    let resource = resource_path::resolve(root, &url_path).map_err(|_| missing())?;
-    let contents = resource_path::read(&resource).map_err(|_| missing())?;
+    resource_path::resolve(root, &url_path).map_err(|_| missing())
+}
+
+fn read_text(resource: &resource_path::ResolvedResource, manifest_path: &str, key: &str) -> Result<String, LoadError> {
+    let contents = resource_path::read(resource).map_err(|error| match error {
+        resource_path::ResourcePathError::TooLarge => LoadError::FileTooLarge {
+            key: key.to_owned(),
+            path: manifest_path.to_owned(),
+        },
+        _ => LoadError::MissingFile {
+            key: key.to_owned(),
+            path: manifest_path.to_owned(),
+        },
+    })?;
     Ok(String::from_utf8_lossy(&contents).into_owned())
 }
 
@@ -259,39 +294,68 @@ impl Extension {
         let manifest = Manifest::from_json(&object).map_err(LoadError::InvalidManifest)?;
         let manifest_json = object;
 
-        let mut content_scripts = Vec::new();
+        // NB: The files of the content scripts are kept for as long as the extension is loaded, so their total length
+        //     is checked before any of them is read, and again as they are read, since a file can grow.
+        let mut content_script_files = Vec::new();
+        let mut total_length = 0u64;
         for (index, entry) in manifest.content_scripts.iter().enumerate() {
-            let read_files = |paths: &[String], kind: &str| {
-                paths
-                    .iter()
-                    .enumerate()
-                    .map(|(file_index, path)| {
-                        let contents =
-                            read_text(&root, path, &format!("content_scripts[{index}].{kind}[{file_index}]"))?;
-                        // NB: The file was found, so its path does not leave the extension's directory.
-                        let url_path = url_path_of(path).unwrap_or_default();
-                        Ok(ContentScriptFile {
-                            path: url_path.trim_start_matches('/').to_owned(),
-                            contents,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, LoadError>>()
-            };
-            content_scripts.push(ContentScript {
+            for (kind, paths) in [("js", &entry.js), ("css", &entry.css)] {
+                for (file_index, path) in paths.iter().enumerate() {
+                    let key = format!("content_scripts[{index}].{kind}[{file_index}]");
+                    let resource = resolve_file(&root, path, &key)?;
+                    let length = std::fs::metadata(&resource.path).map_or(0, |metadata| metadata.len());
+                    total_length = total_length.saturating_add(length);
+                    if total_length > MAX_CONTENT_SCRIPT_BYTES {
+                        return Err(LoadError::ContentScriptsTooLarge {
+                            key,
+                            path: path.clone(),
+                        });
+                    }
+                    content_script_files.push((index, kind, key, path, resource));
+                }
+            }
+        }
+        let mut content_scripts: Vec<ContentScript> = manifest
+            .content_scripts
+            .iter()
+            .map(|entry| ContentScript {
                 entry: entry.clone(),
-                js: read_files(&entry.js, "js")?,
-                css: read_files(&entry.css, "css")?,
-            });
+                js: Vec::new(),
+                css: Vec::new(),
+            })
+            .collect();
+        let mut total_length = 0u64;
+        for (index, kind, key, path, resource) in content_script_files {
+            let contents = read_text(&resource, path, &key)?;
+            total_length = total_length.saturating_add(contents.len() as u64);
+            if total_length > MAX_CONTENT_SCRIPT_BYTES {
+                return Err(LoadError::ContentScriptsTooLarge {
+                    key,
+                    path: path.clone(),
+                });
+            }
+            // NB: The file was found, so its path does not leave the extension's directory.
+            let file = ContentScriptFile {
+                path: url_path_of(path).unwrap_or_default().trim_start_matches('/').to_owned(),
+                contents,
+            };
+            let script = &mut content_scripts[index];
+            if kind == "js" {
+                script.js.push(file);
+            } else {
+                script.css.push(file);
+            }
         }
 
         // The files of the background are loaded when the background page is, but a missing one is reported now.
         match &manifest.background {
             Some(Background::Page { page, .. }) => {
-                read_text(&root, page, "background.page")?;
+                read_text(&resolve_file(&root, page, "background.page")?, page, "background.page")?;
             }
             Some(Background::Scripts { scripts, .. }) => {
                 for (index, script) in scripts.iter().enumerate() {
-                    read_text(&root, script, &format!("background.scripts[{index}]"))?;
+                    let key = format!("background.scripts[{index}]");
+                    read_text(&resolve_file(&root, script, &key)?, script, &key)?;
                 }
             }
             None => {}
@@ -602,6 +666,19 @@ mod tests {
         ));
 
         let directory = full_extension();
+        std::fs::File::create(directory.path.join("js/b.js"))
+            .unwrap()
+            .set_len(resource_path::MAX_RESOURCE_LENGTH + 1)
+            .unwrap();
+        assert_eq!(
+            registry().load(&directory.path).unwrap_err(),
+            LoadError::FileTooLarge {
+                key: "background.scripts[1]".to_owned(),
+                path: "js/b.js".to_owned()
+            }
+        );
+
+        let directory = full_extension();
         std::fs::remove_file(directory.path.join("_locales/en/messages.json")).unwrap();
         assert!(matches!(
             registry().load(&directory.path).unwrap_err(),
@@ -684,6 +761,27 @@ mod tests {
             r#"{ "extName": { "message": "American" } }"#,
         );
         assert_eq!(registry.load(&directory.path).unwrap().name(), "American");
+    }
+
+    #[test]
+    fn content_scripts_are_kept_only_up_to_a_total_length() {
+        let directory = extension_directory(&format!(
+            r#"{{ "manifest_version": 2, "name": "T", "version": "1",
+                 "content_scripts": [{{ "matches": ["<all_urls>"], "js": [{}] }}] }}"#,
+            vec![r#""big.js""#; 256].join(", ")
+        ));
+        // NB: A sparse file, so that nothing of it is written.
+        std::fs::File::create(directory.path.join("big.js"))
+            .unwrap()
+            .set_len(32 * 1024 * 1024)
+            .unwrap();
+        assert_eq!(
+            registry().load(&directory.path).unwrap_err(),
+            LoadError::ContentScriptsTooLarge {
+                key: "content_scripts[0].js[8]".to_owned(),
+                path: "big.js".to_owned()
+            }
+        );
     }
 
     #[test]
