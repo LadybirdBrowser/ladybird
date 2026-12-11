@@ -833,15 +833,13 @@ void LocationEdit::contextMenuEvent(QContextMenuEvent* event)
 
     bool has_search_engine = m_settings.search_engine_settings().engine.has_value();
     auto paste_and_go_text = WebView::Omnibox::text_for_paste_and_go_action(clipboard_text, has_search_engine);
-    // Escape any &s so Qt doesn't treat them as mnemonics.
-    paste_and_go_text = MUST(paste_and_go_text.replace("&"sv, "&&"sv, ReplaceMode::All));
 
     bool clipboard_holds_url = !has_search_engine || (!clipboard_text.is_empty() && WebView::location_looks_like_url(clipboard_text));
     auto paste_and_go_icon = clipboard_holds_url
         ? create_chrome_icon(ChromeIcon::Forward, Theme::chrome_palette(*this))
         : QIcon::fromTheme(QIcon::ThemeIcon::SystemSearch);
 
-    auto* paste_and_go_action = new QAction(paste_and_go_icon, qstring_from_ak_string(paste_and_go_text), menu);
+    auto* paste_and_go_action = new QAction(paste_and_go_icon, escape_ampersands(qstring_from_ak_string(paste_and_go_text)), menu);
     paste_and_go_action->setEnabled(!isReadOnly() && !qt_clipboard_text.isEmpty());
     connect(paste_and_go_action, &QAction::triggered, this, [this, clipboard_text, qt_clipboard_text] {
         setText(qt_clipboard_text);

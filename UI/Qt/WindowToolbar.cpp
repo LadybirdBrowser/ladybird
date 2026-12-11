@@ -56,6 +56,7 @@
 #include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QStyleOptionToolButton>
 #include <QStylePainter>
@@ -2239,7 +2240,8 @@ void WindowToolbar::update_extensions_button()
         m_extensions_menu->addSeparator();
     }
     for (auto const& action : actions) {
-        auto* item = m_extensions_menu->addAction(qstring_from_ak_string(action.display_name));
+        // NB: The menu takes '&' as the start of a shortcut, so the name escapes it to show as written.
+        auto* item = m_extensions_menu->addAction(escape_ampersands(qstring_from_ak_string(action.display_name)));
         // FIXME: Send action.onClicked to an extension whose toolbar button has no popup.
         // FIXME: Give the toolbar button of an extension a keyboard shortcut.
         item->setEnabled(action.has_popup && !in_private_window);
@@ -2256,7 +2258,7 @@ void WindowToolbar::show_extension_popup(RemoteView const& owner_view, u64 view_
     if (m_extension_popover)
         m_extension_popover->close_immediately();
 
-    auto* popover = new ExtensionPopover(this, owner_view, view_id, extension_name, page_size);
+    auto* popover = new ExtensionPopover(this, owner_view, view_id, extension_name);
     m_extension_popover = popover;
     popover->on_visibility_change = [this](bool visible) {
         m_extensions_button->setChecked(visible);
@@ -2265,6 +2267,12 @@ void WindowToolbar::show_extension_popup(RemoteView const& owner_view, u64 view_
         if (popover->isVisible())
             move_popover_to_button(*popover, *m_extensions_button);
     };
+    popover->room_for_card = [this, popover] {
+        auto* screen = m_extensions_button->screen();
+        auto width = screen ? screen->availableGeometry().width() : NumericLimits<int>::max();
+        return QSize { width, room_for_popover_at_button(*popover, *m_extensions_button) };
+    };
+    popover->set_page_size(page_size);
     popover->update_chrome_style(palette());
     popover->show();
     move_popover_to_button(*popover, *m_extensions_button);
