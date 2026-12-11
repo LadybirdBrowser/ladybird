@@ -5,13 +5,14 @@
  */
 
 use super::*;
-use crate::decoders::decoder_registrations::{audio_decoders, ffmpeg_video_decoders};
-use crate::decoders::ffi::load_bundled_ffmpeg;
+use crate::decoders::decoder_registrations::audio_decoders;
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::decoder_capabilities::CodecQuery;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::track_type::TrackType;
+use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 
 // FFmpeg's audio decoder comes after the platform's, where there is one.
 #[cfg(any(target_os = "macos", windows))]

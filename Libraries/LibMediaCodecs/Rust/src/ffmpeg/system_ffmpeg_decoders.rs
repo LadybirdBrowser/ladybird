@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
-use crate::decoders::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
-use crate::decoders::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
+use crate::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
+use crate::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
+use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libmedia_rust::audio_decoder::AudioDecoder;
 use libmedia_rust::codec_id::CodecID;

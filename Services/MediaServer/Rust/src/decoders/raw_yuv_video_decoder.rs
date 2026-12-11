@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 #[cfg(any(not(test), cpp_media_libraries))]
-pub(crate) use crate::decoders::ffi::VideoFramePool;
+pub(crate) use libmediadecoders_rust::ffi::VideoFramePool;
 // Unit tests that are built without the C++ libraries cannot reach the pool, which is C++.
 #[cfg(all(test, not(cpp_media_libraries)))]
 pub(crate) use crate::tests::video_frame_pool_stand_in::VideoFramePoolStandIn as VideoFramePool;

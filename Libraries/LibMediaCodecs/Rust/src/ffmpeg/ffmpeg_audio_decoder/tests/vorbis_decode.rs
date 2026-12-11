@@ -6,9 +6,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::ffi::load_bundled_ffmpeg;
-use crate::decoders::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
-use crate::decoders::ffmpeg::ffmpeg_video_decoder::tests::demux_preferred_track;
+use crate::ffi::load_bundled_ffmpeg;
+use crate::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
+use crate::ffmpeg::ffmpeg_video_decoder::tests::demux_preferred_track;
 use libmedia_rust::decoder_error::DecoderErrorCategory;
 use libmedia_rust::track_type::TrackType;
 

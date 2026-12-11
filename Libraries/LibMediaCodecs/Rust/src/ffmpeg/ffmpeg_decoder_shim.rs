@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::ffi::decoder_error_category_from_ffi;
+use crate::ffi::decoder_error_category_from_ffi;
 use libaudio_rust::channel_map::ChannelMap;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::color::coding_independent_code_points::{

@@ -33,7 +33,7 @@ compile_ipc(../../Services/AudioServer/AudioServerControlClient.ipc ../../Servic
 ladybird_lib(LibAudio audio EXPLICIT_SYMBOL_EXPORT)
 # The Rust client of the AudioServer, which the crates of the processes that play through it link.
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libaudio_rust
-    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_FILE_DIR:LibAudio>")
+    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibAudio>")
 target_link_libraries(LibAudio PRIVATE LibCore LibIPC LibThreading)
 
 if (APPLE)

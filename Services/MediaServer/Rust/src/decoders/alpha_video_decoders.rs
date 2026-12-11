@@ -65,3 +65,6 @@ pub fn alpha_video_decoders() -> WrappingVideoDecoderSet {
         create: create_alpha_video_decoder,
     }
 }
+
+#[cfg(all(test, cpp_media_libraries))]
+mod tests;

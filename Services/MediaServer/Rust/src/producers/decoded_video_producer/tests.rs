@@ -5,10 +5,6 @@
  */
 
 use super::*;
-#[cfg(cpp_media_libraries)]
-use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
-#[cfg(cpp_media_libraries)]
-use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::registry::install_video_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::tests::streams::load_test_file;
@@ -21,6 +17,10 @@ use libmedia_rust::media_stream::{MediaStream, ReadBlockedChangeHandler};
 use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_decoder_registry::VideoDecoderSet;
+#[cfg(cpp_media_libraries)]
+use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
+#[cfg(cpp_media_libraries)]
+use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use std::sync::Weak;
 use std::sync::atomic::AtomicUsize;
 use std::thread::JoinHandle;

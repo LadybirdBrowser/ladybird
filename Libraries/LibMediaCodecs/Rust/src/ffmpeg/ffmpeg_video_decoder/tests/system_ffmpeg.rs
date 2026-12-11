@@ -5,9 +5,9 @@
  */
 
 use super::demux_preferred_track;
-use crate::decoders::ffi::load_bundled_ffmpeg;
-use crate::decoders::ffmpeg::ffmpeg_decoder_shim::{FFmpegLibrary, LoadedFFmpegLibrary, load_system_library};
-use crate::decoders::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
+use crate::ffi::load_bundled_ffmpeg;
+use crate::ffmpeg::ffmpeg_decoder_shim::{FFmpegLibrary, LoadedFFmpegLibrary, load_system_library};
+use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::decoder_error::DecoderErrorCategory;

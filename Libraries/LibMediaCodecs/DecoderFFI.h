@@ -18,8 +18,7 @@
 #include <LibMediaCodecs/VideoDecoderRegistry.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 
-// The decoders as MediaServer calls them. Services/MediaServer/Rust/src/decoders/ffi.rs declares the same structures
-// and functions.
+// The decoders as Rust calls them. Libraries/LibMediaCodecs/Rust/src/ffi.rs declares the same structures and functions.
 
 extern "C" {
 

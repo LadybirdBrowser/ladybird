@@ -5,16 +5,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::ffi::{AcquiredSlot, VideoFramePool};
-use crate::decoders::ffmpeg::ffmpeg_decoder_shim::{
+use crate::ffi::{AcquiredSlot, VideoFramePool};
+use crate::ffmpeg::ffmpeg_decoder_shim::{
     FFmpegDecoderOptions, FFmpegDecoderSession, FFmpegLibrary, FFmpegPixelFormat, FFmpegStatus, FFmpegVideoFrame,
     decodes_h265_alpha_layers,
 };
-use crate::decoders::ffmpeg::ffmpeg_helpers::{
+use crate::ffmpeg::ffmpeg_helpers::{
     ffmpeg_decoder_name, hardware_concurrency, hexadecimal_with_sign, send_coded_frame,
 };
-use crate::decoders::ffmpeg::video_frames_awaiting_output::{Frame, VideoFramesAwaitingOutput};
-use crate::decoders::video_bitstream_analysis::VideoBitstreamAnalysis;
+use crate::ffmpeg::video_frames_awaiting_output::{Frame, VideoFramesAwaitingOutput};
+use crate::video_bitstream_analysis::VideoBitstreamAnalysis;
 use ak::time::Duration;
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::ParsedCodec;

@@ -49,14 +49,14 @@ mod ogg_demuxer {
 
     #[test]
     fn theora_frames_decode_to_the_end() {
-        use crate::decoders::decoder_registrations::ffmpeg_video_decoders;
-        use crate::decoders::ffi::load_bundled_ffmpeg;
         use crate::decoders::registry::install_video_decoders;
         use crate::decoders::registry::tests::lock_installed_decoders_for_test;
         use crate::producers::decoded_video_producer::DecodedVideoProducer;
         use libmedia_rust::pipeline_status::PipelineStatus;
         use libmedia_rust::producers::video_producer::VideoProducer;
         use libmedia_rust::video_decoder_registry::VideoDecoderSet;
+        use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
+        use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 
         let _installed_decoders = lock_installed_decoders_for_test();
         load_bundled_ffmpeg().unwrap();

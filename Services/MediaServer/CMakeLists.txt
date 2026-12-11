@@ -6,8 +6,8 @@ if (APPLE)
     target_link_libraries(mediaserver_service INTERFACE "-framework AudioToolbox")
 endif()
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service
-    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_FILE_DIR:LibMediaCodecs>"
-        "LADYBIRD_BUNDLED_LIBAVCODEC=${LADYBIRD_BUNDLED_AVCODEC_SONAME}")
+    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibMediaCodecs>"
+        "LADYBIRD_LINKS_AK=1")
 # The unit tests call into the C++ decoders, and so link what the executable does.
 add_dependencies(mediaserver_service-test LibCore LibIPC LibMediaCodecs)
 if (TARGET LibMediaTestSupport)

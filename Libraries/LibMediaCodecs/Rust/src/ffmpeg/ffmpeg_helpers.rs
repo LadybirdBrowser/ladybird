@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::ffmpeg::ffmpeg_decoder_shim::{FFmpegDecoderSession, FFmpegLibrary, FFmpegPacket, FFmpegStatus};
+use crate::ffmpeg::ffmpeg_decoder_shim::{FFmpegDecoderSession, FFmpegLibrary, FFmpegPacket, FFmpegStatus};
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
