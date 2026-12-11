@@ -973,6 +973,10 @@ fn read_declared_id(reader: &Reader<'_>) -> Result<Option<String>> {
             format!("IDs that end with \"{UNDECLARED_ID_SUFFIX}\" are for extensions that declare none"),
         ));
     }
+    // NB: The ID that an extension is bound to is the one the manifest declares, before its messages fill it in.
+    if id.as_ref().is_some_and(|id| id.contains("__MSG_")) {
+        return Err(ManifestError::new(gecko.key_path("id"), "An ID may not name a message"));
+    }
     Ok(id)
 }
 
@@ -1500,6 +1504,12 @@ mod tests {
             error_of(r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": { "gecko": { "id": "0123456789abcdef@unpacked-extension" } } }"#)
                 .message
                 .contains("@unpacked-extension")
+        );
+        let object =
+            parse_json(r#"{ "browser_specific_settings": { "gecko": { "id": "__MSG_id__@example.com" } } }"#).unwrap();
+        assert_eq!(
+            declared_id(&object).unwrap_err().message,
+            "An ID may not name a message"
         );
     }
 
