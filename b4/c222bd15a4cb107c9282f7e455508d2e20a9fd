@@ -1,0 +1,22 @@
+With antialias, Ladybird multisamples a WebGL 2 context’s default
+framebuffer with min(4, MAX_SAMPLES) samples, resolves it with a blit
+(scissor test off) before presenting or reading it back, and resolves
+it again before page reads such as readPixels and copyTexImage2D.
+
+Chrome 158, Firefox 151, and WebKit 26.5 all answer SAMPLES 4 and
+SAMPLE_BUFFERS 1 for an antialiased WebGL 2 context, give the same
+results as Ladybird for readPixels, copies, and blits from it, and
+reject a scaled blit from it with INVALID_OPERATION. In Blink,
+DrawingBuffer caps WebGraphicsContext3DProvider’s msaa_sample_count
+(4) at GL_MAX_SAMPLES_ANGLE, and resolves with the scissor test off in
+DrawingBuffer::ResolveMultisampleFramebufferInternal(). In Gecko, the
+webgl.msaa-samples pref is 4, WebGLContext::EnsureDefaultFB() drops
+multisampling when the multisampled framebuffer can’t be made, and
+GetDefaultFBForRead() resolves into mResolvedDefaultFB for reads. And
+WebKit’s WebGLDefaultFramebuffer uses min(4, maxSamples()), and
+resolves with blitFramebuffer() under a ScopedDisableScissorTest.
+
+For WebGL 1, WebKit’s GraphicsContextGLANGLE enables the ANGLE
+extensions GL_ANGLE_framebuffer_multisample, GL_ANGLE_framebuffer_blit,
+and GL_OES_rgb8_rgba8, and WebKit validates the page’s calls itself —
+which is what multisampling WebGL 1 contexts here would take.
