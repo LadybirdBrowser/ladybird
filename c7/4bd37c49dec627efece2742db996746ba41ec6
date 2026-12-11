@@ -1,0 +1,18 @@
+When a WebGL page deletes a framebuffer that it has bound, Ladybird’s
+Compositor binds the drawing buffer’s framebuffer in its place, on each
+target that had it: the draw and read targets in WebGL 2, FRAMEBUFFER
+in WebGL 1. Blink does the same: The deleteFramebuffer() methods of
+WebGLRenderingContextBase and WebGL2RenderingContextBase clear the
+framebuffer_binding_ and read_framebuffer_binding_, and then call
+DrawingBuffer::Bind() for each target that had the framebuffer. And
+WebKit’s deleteFramebuffer() methods, in WebGLRenderingContextBase and
+WebGL2RenderingContext, call setFramebuffer() with null, which
+GraphicsContextGLANGLE::bindFramebuffer() then turns into its m_fbo.
+Gecko’s ClientWebGLContext::DeleteFramebuffer() binds null to each
+target that had the framebuffer, and WebGLContext::DoBindFB() resolves
+a null binding to mDefaultFB, Gecko’s drawing buffer.
+
+Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5 all clear the
+drawing buffer after such a deletion, with no error, and then return
+null for FRAMEBUFFER_BINDING — in WebGL 1 and 2, with and without a
+resize of the canvas before it.
