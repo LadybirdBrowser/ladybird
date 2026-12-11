@@ -100,7 +100,7 @@ extern "C" void ladybird_did_end_short_lived_thread()
 
 #else
 
-#    if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
+#    if defined(AK_OS_LINUX) || defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
 static struct MimallocConfiguration {
     MimallocConfiguration()
     {
@@ -111,6 +111,9 @@ static struct MimallocConfiguration {
         mi_option_set_default(mi_option_eager_commit, 0);
         mi_option_set_default(mi_option_arena_eager_commit, 0);
         mi_option_set_default(mi_option_abandoned_page_purge, 1);
+#        elif defined(AK_OS_WINDOWS)
+        mi_option_set_default(mi_option_eager_commit, 0);
+        mi_option_set_default(mi_option_purge_delay, 100);
 #        else
         // mimalloc otherwise purges with MADV_DONTNEED, and every later reuse of a purged page takes a page fault.
         mi_option_set_default(mi_option_purge_decommits, 0);
