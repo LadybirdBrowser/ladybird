@@ -172,10 +172,14 @@
     }
 
     const onBeforeRequest = makeWebRequestEvent("onBeforeRequest");
+    const onBeforeSendHeaders = makeWebRequestEvent("onBeforeSendHeaders");
+    const onHeadersReceived = makeWebRequestEvent("onHeadersReceived");
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
     // A blocking listener answers with what to do with the request, or with a promise of it. The first answer that
-    // cancels the request decides, or else the first that redirects it. An event without a token wants no answer.
+    // cancels the request decides, or else the first that redirects it, and the first that replaces its headers. An
+    // event without a token wants no answer.
+    const blockingResponseParts = ["redirectUrl", "requestHeaders", "responseHeaders"];
     function dispatchWebRequestEvent(token, ids, details) {
         // NB: The answers are kept by the position of their listener, in a Map, as arrays use built-ins that the page
         //     can change.
@@ -189,32 +193,53 @@
             isAnswered = true;
             reply(token, true, json !== null, json, null);
         };
+        // The answer of each listener, as the JSON of each part that it gives.
         const decide = () => {
             if (!isDispatched || pending > 0) return;
-            for (let i = 0; i < ids.length; ++i) {
-                const redirectUrl = call(MapPrototypeGet, results, i);
-                if (redirectUrl !== undefined) {
-                    answer(`{"redirectUrl":${JSONStringify(redirectUrl)}}`);
-                    return;
+            let json = "";
+            for (let n = 0; n < blockingResponseParts.length; ++n) {
+                const name = blockingResponseParts[n];
+                for (let i = 0; i < ids.length; ++i) {
+                    const parts = call(MapPrototypeGet, results, i);
+                    const part = parts === undefined ? undefined : parts[name];
+                    if (part === undefined) continue;
+                    json = `${json}${json === "" ? "{" : ","}"${name}":${part}`;
+                    break;
                 }
             }
-            answer(null);
+            answer(json === "" ? null : `${json}}`);
         };
         // A cancel decides at once, as nothing that other listeners answer changes it.
         const settle = (i, result) => {
             --pending;
             if (result !== null && typeof result === "object") {
-                // NB: The answer comes from the page, whose getters can throw.
-                try {
-                    if (result.cancel === true) {
-                        answer(`{"cancel":true}`);
-                        return;
+                const parts = ObjectCreate(null);
+                // NB: The answer comes from the page, whose getters can throw, and whose values may have no JSON. Only
+                //     the part that fails is left out.
+                const read = (name, isValid) => {
+                    try {
+                        const value = result[name];
+                        if (value === undefined || !isValid(value)) return;
+                        const json = JSONStringify(value);
+                        if (typeof json === "string") parts[name] = json;
+                    } catch (exception) {
+                        report(exception);
                     }
-                    const redirectUrl = result.redirectUrl;
-                    if (typeof redirectUrl === "string") call(MapPrototypeSet, results, i, redirectUrl);
+                };
+                let cancel = false;
+                try {
+                    cancel = result.cancel === true;
                 } catch (exception) {
                     report(exception);
                 }
+                if (cancel) {
+                    answer(`{"cancel":true}`);
+                    return;
+                }
+                read("redirectUrl", value => typeof value === "string");
+                read("requestHeaders", () => true);
+                read("responseHeaders", () => true);
+                call(MapPrototypeSet, results, i, parts);
             }
             decide();
         };
@@ -335,7 +360,7 @@
             return;
         }
         if (kind !== "event") return;
-        if (text === "webRequest.onBeforeRequest") {
+        if (call(StringPrototypeStartsWith, text, "webRequest.")) {
             const idsAndDetails = JSONParse(json);
             dispatchWebRequestEvent(id, idsAndDetails[0], idsAndDetails[1]);
             return;
@@ -555,7 +580,12 @@
             const resourceTypes = {};
             const types = bootstrap.webRequest.resourceTypes;
             for (let i = 0; i < types.length; ++i) resourceTypes[call(StringPrototypeToUpperCase, types[i])] = types[i];
-            api.webRequest = { onBeforeRequest: onBeforeRequest, ResourceType: ObjectFreeze(resourceTypes) };
+            api.webRequest = {
+                onBeforeRequest: onBeforeRequest,
+                onBeforeSendHeaders: onBeforeSendHeaders,
+                onHeadersReceived: onHeadersReceived,
+                ResourceType: ObjectFreeze(resourceTypes),
+            };
         }
         return api;
     }

@@ -480,16 +480,53 @@ pub struct FfiWebRequest {
     pub resource_type: FfiBytes,
     /// Empty if the request is for no document.
     pub document_url: FfiBytes,
+    /// The headers of the request, for onBeforeSendHeaders, as `request_header_count` names and values each.
+    pub request_headers: *const FfiHeader,
+    pub request_header_count: usize,
+    /// The status code of the response, for onHeadersReceived, or 0.
+    pub status_code: u32,
+    /// The headers of the response, for onHeadersReceived, as `response_header_count` names and values each.
+    pub response_headers: *const FfiHeader,
+    pub response_header_count: usize,
 }
 
-/// Whether a page of the extension has a webRequest listener.
+/// A header of a request or a response.
+#[repr(C)]
+pub struct FfiHeader {
+    pub name: FfiBytes,
+    pub value: FfiBytes,
+}
+
+/// The headers that the C++ side lends.
+///
+/// # Safety
+/// `headers` must point to `count` headers that lend their bytes for as long as the result lives.
+unsafe fn headers_of(headers: *const FfiHeader, count: usize) -> Vec<web_request::Header> {
+    // SAFETY: The caller lends the headers.
+    let headers = unsafe { ak::slice_from_raw_parts(headers, count) };
+    headers
+        .iter()
+        // SAFETY: The caller lends the bytes of each header.
+        .map(|header| unsafe { (header.name.as_slice().to_vec(), header.value.as_slice().to_vec()) })
+        .collect()
+}
+
+/// Whether a page of the extension has a listener of the webRequest event.
+///
+/// # Safety
+/// `extension` must be live, and `event` must lend its bytes for the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_extensions_extension_has_web_request_listeners(extension: &FfiExtension) -> bool {
+pub unsafe extern "C" fn web_extensions_extension_has_web_request_listeners(
+    extension: &FfiExtension,
+    event: FfiBytes,
+) -> bool {
     abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let event = unsafe { event.to_string_lossy() };
         extension
             .web_requests
             .as_ref()
-            .is_some_and(WebRequestListeners::has_listeners)
+            .is_some_and(|web_requests| web_requests.has_listeners(&event))
     })
 }
 
@@ -538,12 +575,22 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             .map(|&[namespace_id, local_id]| (namespace_id, local_id))
             .collect();
         web_requests.retain_documents(&documents);
+        // SAFETY: The caller lends the headers.
+        let (request_headers, response_headers) = unsafe {
+            (
+                headers_of(request.request_headers, request.request_header_count),
+                headers_of(request.response_headers, request.response_header_count),
+            )
+        };
         let request = RequestInfo {
             web_request_id: request.web_request_id,
             url: &url,
             method: &method,
             resource_type: &resource_type,
             document_url: (!document_url.is_empty()).then_some(document_url.as_str()),
+            request_headers: &request_headers,
+            status_code: (request.status_code != 0).then_some(request.status_code),
+            response_headers: &response_headers,
         };
         for recipient in web_requests.recipients(&event, &request) {
             let (namespace_id, local_id) = recipient.document;
@@ -554,25 +601,56 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
     });
 }
 
-/// Reads the answer of a blocking listener to the request with the URL, see web_request::parse_blocking_response(),
-/// and calls `on_response` with whether it cancels the request and the URL it redirects the request to, if any.
+/// Reads the answer of a blocking listener of the extension to the event of the request with the URL, see
+/// web_request::parse_blocking_response(). Calls `on_response` with whether it cancels the request, the URL it
+/// redirects the request to, if any, and whether it replaces the headers, which `on_header` gets first, one by one.
+/// A listener redirects to its own extension only, to a web-accessible file.
 ///
 /// # Safety
-/// The strings must lend their bytes for the call, and `on_response` must be safe to call with `ctx`.
+/// `extension` must be live, the strings must lend their bytes for the call, and the callbacks must be safe to call
+/// with `ctx`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_parse_blocking_response(
+pub unsafe extern "C" fn web_extensions_extension_parse_blocking_response(
+    extension: &FfiExtension,
     json: FfiBytes,
+    event: FfiBytes,
     request_url: FfiBytes,
     ctx: *mut c_void,
-    on_response: unsafe extern "C" fn(ctx: *mut c_void, cancel: bool, redirect_url: FfiBytes),
+    on_header: unsafe extern "C" fn(ctx: *mut c_void, name: FfiBytes, value: FfiBytes),
+    on_response: unsafe extern "C" fn(ctx: *mut c_void, cancel: bool, redirect_url: FfiBytes, has_headers: bool),
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (json, request_url) = unsafe { (json.to_string_lossy(), request_url.to_string_lossy()) };
-        let response = web_request::parse_blocking_response(&json, &request_url);
+        let (json, event, request_url) = unsafe {
+            (
+                json.to_string_lossy(),
+                event.to_string_lossy(),
+                request_url.to_string_lossy(),
+            )
+        };
+        let extension = &extension.extension;
+        let may_redirect_to_extension_url = |url: &liburl_rust::Url| {
+            url.serialized_host() == Some(extension.uuid.as_str())
+                && extension
+                    .locate_resource(url.serialize_path(), ResourceAccess::WebAccessibleOnly)
+                    .is_ok()
+        };
+        let response =
+            web_request::parse_blocking_response(&json, &event, &request_url, &may_redirect_to_extension_url);
+        for (name, value) in response.headers.iter().flatten() {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_header(ctx, FfiBytes::from_slice(name), FfiBytes::from_slice(value)) };
+        }
         let redirect_url = response.redirect_url.unwrap_or_default();
         // SAFETY: The caller passes a callback for `ctx`.
-        unsafe { on_response(ctx, response.cancel, FfiBytes::from_slice(redirect_url.as_bytes())) };
+        unsafe {
+            on_response(
+                ctx,
+                response.cancel,
+                FfiBytes::from_slice(redirect_url.as_bytes()),
+                response.headers.is_some(),
+            );
+        };
     });
 }
 

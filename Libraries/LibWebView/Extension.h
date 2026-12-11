@@ -69,12 +69,20 @@ struct ExtensionWebRequest {
     // The type of the request, as the webRequest API names it.
     ByteString resource_type;
     Optional<URL::URL> document_url;
+    // The headers of the request, for onBeforeSendHeaders.
+    Vector<HTTP::Header> request_headers;
+    // The status code and the headers of the response, for onHeadersReceived.
+    Optional<u32> status_code;
+    Vector<HTTP::Header> response_headers;
 };
 
 // What a blocking webRequest listener asked for.
 struct ExtensionBlockingResponse {
     bool cancel { false };
     Optional<URL::URL> redirect_url;
+    // The headers that replace those of the request, for onBeforeSendHeaders, or of the response, for
+    // onHeadersReceived.
+    Optional<Vector<HTTP::Header>> headers;
 };
 
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
@@ -129,14 +137,15 @@ public:
 
     // Whether the extension has the webRequest permission.
     bool uses_web_requests() const { return m_uses_web_requests; }
-    // Whether a page of the extension has a webRequest listener.
-    bool has_web_request_listeners() const;
+    // Whether a page of the extension has a listener of the webRequest event.
+    bool has_web_request_listeners(StringView event_name) const;
     // Calls the callback for each of the documents whose webRequest listeners the event of the request goes to, with
     // whether they block the request and the JSON of the event's arguments. The documents are those of the extension
     // that are active, and it forgets the listeners of any other.
     void for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const&, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const&);
-    // What the JSON answer of a blocking webRequest listener to the request with the URL asks for.
-    static ExtensionBlockingResponse parse_blocking_response(StringView json, URL::URL const& request_url);
+    // What the JSON answer of a blocking webRequest listener of the extension to the event of the request with the URL
+    // asks for.
+    ExtensionBlockingResponse parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const;
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();
     // Why the text is not JSON that a page may answer a message with, if it is not.

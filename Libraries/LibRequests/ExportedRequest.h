@@ -51,6 +51,9 @@ struct ExportedRequest {
     // The exporter could only reach the server through a certificate exception, so the response must not be cached.
     bool may_rely_on_certificate_exception { false };
 
+    // A webRequest listener of an extension changed the request or the response, so the response must not be cached.
+    bool is_changed_by_extension { false };
+
     Variant<StreamedBody, BodyFile> body;
 };
 
