@@ -33,7 +33,6 @@ set(SOURCES
     FFmpeg/FFmpegHelpers.cpp
     FFmpeg/FFmpegVideoEncoder.cpp
     FFmpeg/MallocTuning.cpp
-    FFmpeg/VideoFramesAwaitingOutput.cpp
     GpuDeviceFailure.cpp
     I420Picture.cpp
     PlatformFeaturesFFI.cpp
