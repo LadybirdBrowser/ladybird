@@ -2322,11 +2322,17 @@ TEST_CASE(h265_frame_that_brings_a_configuration_says_what_alpha_type_the_config
 
 TEST_CASE(h265_alpha_type_persists_in_the_order_frames_come_out_in)
 {
-    Media::FFmpeg::VideoFramesAwaitingOutput frames { Media::CodecID::H265, {} };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
+    auto with_bitstream_metadata = [&](Media::CodedFrame frame) {
+        auto const& high_dynamic_range_metadata = tracker.apply_coded_frame(frame);
+        frame.set_bitstream_metadata({ high_dynamic_range_metadata, tracker.alpha_type_declared_by_frame(), tracker.alpha_type_of_configuration() });
+        return frame;
+    };
+    Media::FFmpeg::VideoFramesAwaitingOutput frames;
     // The frames are decoded in the order of the first, the third and then the second to come out.
-    auto first = TRY_OR_FAIL(frames.add(h265_coded_frame({ h265_premultiplied_alpha_sei, h265_idr_slice }, 0), Media::DecodeIntent::Output));
-    auto third = TRY_OR_FAIL(frames.add(h265_coded_frame({ h265_straight_alpha_sei, h265_trailing_slice }, 67), Media::DecodeIntent::Output));
-    auto second = TRY_OR_FAIL(frames.add(h265_coded_frame({ h265_trailing_slice }, 33), Media::DecodeIntent::Output));
+    auto first = TRY_OR_FAIL(frames.add(with_bitstream_metadata(h265_coded_frame({ h265_premultiplied_alpha_sei, h265_idr_slice }, 0)), Media::DecodeIntent::Output));
+    auto third = TRY_OR_FAIL(frames.add(with_bitstream_metadata(h265_coded_frame({ h265_straight_alpha_sei, h265_trailing_slice }, 67)), Media::DecodeIntent::Output));
+    auto second = TRY_OR_FAIL(frames.add(with_bitstream_metadata(h265_coded_frame({ h265_trailing_slice }, 33)), Media::DecodeIntent::Output));
 
     EXPECT(frames.take(static_cast<i64>(first)).value().alpha_type == Gfx::AlphaType::Premultiplied);
     EXPECT(frames.take(static_cast<i64>(second)).value().alpha_type == Gfx::AlphaType::Premultiplied);

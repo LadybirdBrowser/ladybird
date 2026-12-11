@@ -7,6 +7,7 @@
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 namespace {
@@ -26,15 +27,16 @@ DemuxerAndVideoTrack create_demuxer_and_video_track(StringView path)
 }
 
 // Windows N editions ship without the H.264 decoder, and HEVC needs an extension from the Store.
-OwnPtr<Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder> create_decoder_if_available(Media::CodedFrame const& first_sample)
+OwnPtr<Media::VideoDecoder> create_decoder_if_available(Media::CodedFrame const& first_sample)
 {
-    auto decoder_or_error = Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::try_create(first_sample.codec_id(), first_sample.new_codec_configuration().value_or({}), Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::Mode::Software);
+    auto codec_initialization_data = first_sample.new_codec_configuration().value_or({});
+    auto decoder_or_error = Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::try_create(first_sample.codec_id(), codec_initialization_data, Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::Mode::Software);
     if (decoder_or_error.is_error()) {
         EXPECT_EQ(decoder_or_error.error().category(), Media::DecoderErrorCategory::NotImplemented);
         warnln("Media Foundation has no decoder for {}, skipping", first_sample.codec_id());
         return nullptr;
     }
-    return decoder_or_error.release_value();
+    return reading_bitstream_of(decoder_or_error.release_value(), first_sample.codec_id(), codec_initialization_data);
 }
 
 struct DecodeResult {
