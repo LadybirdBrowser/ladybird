@@ -8,6 +8,7 @@
 
 #include <AK/RefPtr.h>
 #include <AK/String.h>
+#include <AK/Time.h>
 #include <AK/Weakable.h>
 #include <AK/kmalloc.h>
 #include <LibCore/Forward.h>

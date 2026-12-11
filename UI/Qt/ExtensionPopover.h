@@ -1,0 +1,75 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/HashTable.h>
+#include <AK/Optional.h>
+#include <AK/Time.h>
+#include <AK/Vector.h>
+#include <AK/kmalloc.h>
+#include <LibGfx/Size.h>
+#include <UI/Qt/HubConnection.h>
+#include <UI/Qt/Popover.h>
+
+class QLabel;
+class QMoveEvent;
+
+namespace Ladybird {
+
+class RemoteView;
+class WebContentView;
+class WindowScreenObserver;
+
+// The toolbar buttons of the extensions that are loaded, as the Hub last told them.
+Vector<Hub::ExtensionAction> const& extension_actions();
+void set_extension_actions(Vector<Hub::ExtensionAction>);
+
+// The popup of an extension: a card that hangs from the extensions button, and shows the extension's page. Its header
+// names the extension, as the Hub knows it, so that the page cannot pass as part of the browser.
+class ExtensionPopover final : public Popover {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    ExtensionPopover(QWidget* parent, RemoteView const& owner_view, u64 view_id, QString const& extension_name, Gfx::IntSize page_size);
+    virtual ~ExtensionPopover() override;
+
+    static ExtensionPopover* find(u64 view_id);
+
+    u64 view_id() const { return m_view_id; }
+    u64 owner_view_id() const { return m_owner_view_id; }
+
+    void set_page_size(Gfx::IntSize);
+    void update_chrome_style(QPalette const&);
+
+    // The popover moves to stay at its button as its size changes.
+    Function<void()> on_size_change;
+
+private:
+    virtual bool eventFilter(QObject*, QEvent*) override;
+    virtual void showEvent(QShowEvent*) override;
+    virtual void hideEvent(QHideEvent*) override;
+    virtual void moveEvent(QMoveEvent*) override;
+
+    void block_input_for_a_moment();
+    bool completes_delivered_press(QEvent const&) const;
+    void did_deliver(QEvent const&);
+    void tell_hub_it_is_dismissed();
+
+    u64 m_view_id { 0 };
+    u64 m_owner_view_id { 0 };
+    WebContentView* m_view { nullptr };
+    WindowScreenObserver* m_screen_observer { nullptr };
+    QLabel* m_title_label { nullptr };
+    MonotonicTime m_takes_input_at { MonotonicTime::now() };
+    Optional<QPoint> m_position_after_page_resize;
+    Qt::MouseButtons m_delivered_mouse_buttons;
+    HashTable<int> m_delivered_keys;
+    bool m_did_show { false };
+    bool m_is_dismissed { false };
+};
+
+}

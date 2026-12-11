@@ -19,6 +19,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DownloadPresentation.h>
 #include <UI/Qt/ElidedLabel.h>
+#include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/FeedbackPopover.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
@@ -1277,6 +1278,35 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
         });
     }
 
+    m_extensions_button = new ToolbarButton(m_toolbar);
+    m_extensions_button->setObjectName("LadybirdExtensionsButton");
+    m_extensions_button->setToolTip("Extensions");
+    m_extensions_button->setAccessibleName("Extensions");
+    // NB: The button stays checked while the popup of an extension is open.
+    m_extensions_button->setCheckable(true);
+    m_extensions_button->setAutoRaise(true);
+    m_extensions_button->setFocusPolicy(Qt::NoFocus);
+    m_extensions_button->setIconSize({ TOOLBAR_ICON_SIZE, TOOLBAR_ICON_SIZE });
+    m_extensions_button->setFixedSize(TOOLBAR_BUTTON_SIZE);
+    m_extensions_button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    m_extensions_button->hide();
+    m_extensions_menu = new QMenu(m_extensions_button);
+    QObject::connect(m_extensions_button, &QToolButton::clicked, this, [this] {
+        m_extensions_button->setChecked(m_extension_popover && m_extension_popover->isVisible());
+        if (m_extension_popover && m_extension_popover->isVisible()) {
+            m_extension_popover->close();
+            return;
+        }
+        update_extensions_button();
+        if (m_extensions_menu->isEmpty())
+            return;
+        auto below = m_arrangement == ToolbarArrangement::Row;
+        auto position = m_extensions_button->mapToGlobal(below ? m_extensions_button->rect().bottomLeft() : m_extensions_button->rect().topLeft());
+        if (!below)
+            position.ry() -= m_extensions_menu->sizeHint().height();
+        m_extensions_menu->popup(position);
+    });
+
     m_update_button = new QPushButton(m_toolbar);
     m_update_button->setObjectName("LadybirdUpdateButton");
     m_update_button->setCheckable(true);
@@ -1418,6 +1448,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
     update_chrome_style();
     set_window_controls_visible(false);
     update_feedback_button();
+    update_extensions_button();
     config_variable_changed(WebView::ConfigVariableID::ShowFeedbackButton);
 }
 
@@ -1493,6 +1524,7 @@ void WindowToolbar::lay_out_as_row()
     toolbar_layout->addWidget(m_navigation_buttons, 0, Qt::AlignVCenter);
     m_navigation_buttons->show();
     toolbar_layout->addWidget(&field_slot(), 1);
+    toolbar_layout->addWidget(m_extensions_button, 0, Qt::AlignVCenter);
     toolbar_layout->addWidget(m_downloads_button, 0, Qt::AlignVCenter);
     if (m_feedback_button)
         toolbar_layout->addWidget(m_feedback_button, 0, Qt::AlignVCenter);
@@ -1532,6 +1564,7 @@ void WindowToolbar::lay_out_in_sidebar()
     m_window_controls_separator->hide();
 
     auto* footer_layout = static_cast<QBoxLayout*>(m_sidebar_footer->layout());
+    footer_layout->addWidget(m_extensions_button, 0, Qt::AlignVCenter);
     footer_layout->addWidget(m_downloads_button, 0, Qt::AlignVCenter);
     if (m_feedback_button)
         footer_layout->addWidget(m_feedback_button, 0, Qt::AlignVCenter);
@@ -1820,6 +1853,9 @@ void WindowToolbar::bind(Tab* tab)
 {
     if (m_tab)
         QObject::disconnect(m_tab, nullptr, this, nullptr);
+    // The popup of an extension is part of the tab that it opened for, so it closes as another tab is shown.
+    if (m_extension_popover && m_tab != tab)
+        m_extension_popover->close();
     m_tab = tab;
 
     // A tab that hasn't loaded has no page yet, so it is shown once it has one.
@@ -2110,6 +2146,8 @@ void WindowToolbar::update_chrome_style()
         m_downloads_popover->update_chrome_style(palette());
     if (m_feedback_popover)
         m_feedback_popover->update_chrome_style(palette());
+    if (m_extension_popover)
+        m_extension_popover->update_chrome_style(palette());
     update_update_button_corner();
     if (m_update_popover)
         m_update_popover->update_chrome_style(palette());
@@ -2127,6 +2165,7 @@ void WindowToolbar::recreate_icons()
     m_downloads_button->setIcon(create_chrome_icon(ChromeIcon::Download, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
     if (m_feedback_button)
         m_feedback_button->setIcon(create_chrome_icon(ChromeIcon::Feedback, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
+    m_extensions_button->setIcon(create_chrome_icon(ChromeIcon::Extensions, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE));
     update_window_control_icons();
 }
 
@@ -2178,6 +2217,58 @@ void WindowToolbar::update_feedback_button()
         m_feedback_popover->set_crash_report_count(crash_report_count);
         fit_feedback_popover();
     }
+}
+
+// The extensions button lists the extensions that have a toolbar button. It shows only while there are any.
+void WindowToolbar::update_extensions_button()
+{
+    auto const& actions = extension_actions();
+    m_extensions_button->setVisible(!actions.is_empty());
+    if (actions.is_empty() && m_extension_popover)
+        m_extension_popover->close();
+
+    m_extensions_menu->clear();
+    if (actions.is_empty())
+        return;
+    // FIXME: Let the user allow an extension to run in private windows. Until then, none does, so the menu of a private
+    //        window shows the extensions disabled.
+    auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
+    if (in_private_window) {
+        auto* note = m_extensions_menu->addAction("Extensions do not run in private windows");
+        note->setEnabled(false);
+        m_extensions_menu->addSeparator();
+    }
+    for (auto const& action : actions) {
+        auto* item = m_extensions_menu->addAction(qstring_from_ak_string(action.display_name));
+        // FIXME: Send action.onClicked to an extension whose toolbar button has no popup.
+        // FIXME: Give the toolbar button of an extension a keyboard shortcut.
+        item->setEnabled(action.has_popup && !in_private_window);
+        QObject::connect(item, &QAction::triggered, this, [this, extension_id = action.extension_id] {
+            if (m_tab && m_tab->is_loaded())
+                HubConnection::the().async_extension_action_clicked(m_tab->view().view_id(), extension_id);
+        });
+    }
+}
+
+// NB: The popup opens only for the tab that the window shows, as the user opened it there.
+void WindowToolbar::show_extension_popup(RemoteView const& owner_view, u64 view_id, QString const& extension_name, Gfx::IntSize page_size)
+{
+    if (m_extension_popover)
+        m_extension_popover->close_immediately();
+
+    auto* popover = new ExtensionPopover(this, owner_view, view_id, extension_name, page_size);
+    m_extension_popover = popover;
+    popover->on_visibility_change = [this](bool visible) {
+        m_extensions_button->setChecked(visible);
+    };
+    popover->on_size_change = [this, popover] {
+        if (popover->isVisible())
+            move_popover_to_button(*popover, *m_extensions_button);
+    };
+    popover->update_chrome_style(palette());
+    popover->show();
+    move_popover_to_button(*popover, *m_extensions_button);
+    popover->raise();
 }
 
 void WindowToolbar::fit_feedback_popover()
