@@ -49,9 +49,9 @@ use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
-    BeforeInputEventDescription, EventHandlerRef, EventHandlerStep, EventResult, InputData, InputEventsTargetEdit,
-    InputEventsTargetKind, InputEventsTargetMovement, InputType, KeyEventDescription, KeyInputState,
-    KeyboardActivationStep, TargetRange,
+    BeforeInputEventDescription, EventHandlerRef, EventHandlerStep, EventResult, InputData, InputEventSequence,
+    InputEventSequenceOutcome, InputEventsTargetEdit, InputEventsTargetKind, InputEventsTargetMovement, InputType,
+    KeyEventDescription, KeyEventOutcome, KeyInputState, KeyboardActivationStep, TargetRange,
 };
 use crate::html::media_data::MediaBufferedAhead;
 use crate::html::text_control::SelectionSource;
@@ -490,7 +490,7 @@ pub struct KeyInputHooks {
         event: &KeyEventDescription,
         state_handler: EventHandlerRef,
         state: &mut KeyInputState,
-    ) -> bool,
+    ) -> KeyEventOutcome,
     /// See [`fire_text_input_event`].
     pub fire_text_input_event: unsafe extern "C" fn(
         target: RawNodeRef,
@@ -505,6 +505,13 @@ pub struct KeyInputHooks {
         state_handler: EventHandlerRef,
         state: &mut KeyInputState,
     ) -> bool,
+    /// See [`fire_input_event_sequence`].
+    pub fire_input_event_sequence: unsafe extern "C" fn(
+        target: RawNodeRef,
+        sequence: &InputEventSequence,
+        state_handler: EventHandlerRef,
+        state: &mut KeyInputState,
+    ) -> InputEventSequenceOutcome,
     /// See [`input_events_target_edit`].
     pub input_events_target_edit: unsafe extern "C" fn(
         target: RawNodeRef,
@@ -5608,15 +5615,15 @@ pub(crate) fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHa
     unsafe { (hooks(main_thread).key_input.state)(handler, state) }
 }
 
-/// Fires the key event at `target`, and fills `state` with what the event handler `state_handler` sees after it.
-/// Answers whether the event was not canceled. Runs script.
+/// Fires the key event at `target`, and the keypress event that follows it where the event asks for one, and fills
+/// `state` with what the event handler `state_handler` sees after each of them. Runs script.
 pub(crate) fn fire_key_event(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
     event: &KeyEventDescription,
     state_handler: EventHandlerRef,
     state: &mut KeyInputState,
-) -> bool {
+) -> KeyEventOutcome {
     // SAFETY: The callback is called on the main thread with a live node and event handler.
     unsafe { (hooks(main_thread).key_input.fire_key_event)(target, event, state_handler, state) }
 }
@@ -5647,6 +5654,20 @@ pub(crate) fn fire_beforeinput_event(
     // SAFETY: The callback is called on the main thread with live nodes and event handler, and the caller keeps the
     //         string of the data alive.
     unsafe { (hooks(main_thread).key_input.fire_beforeinput_event)(target, event, state_handler, state) }
+}
+
+/// Fires the beforeinput event of the sequence at `target`, then its textInput event and edit as the sequence says,
+/// and fills `state` with what the event handler `state_handler` sees after each event. Runs script.
+pub(crate) fn fire_input_event_sequence(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    sequence: &InputEventSequence,
+    state_handler: EventHandlerRef,
+    state: &mut KeyInputState,
+) -> InputEventSequenceOutcome {
+    // SAFETY: The callback is called on the main thread with live nodes and event handler, and the caller keeps the
+    //         strings of the data alive.
+    unsafe { (hooks(main_thread).key_input.fire_input_event_sequence)(target, sequence, state_handler, state) }
 }
 
 /// Makes the edit with the InputEventsTarget of the kind whose node is `target`, and answers as the edit says. Runs

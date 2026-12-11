@@ -5161,6 +5161,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_key_event = Web::EventHandler::fire_key_event,
         .fire_text_input_event = Web::EventHandler::fire_text_input_event,
         .fire_beforeinput_event = Web::EventHandler::fire_beforeinput_event,
+        .fire_input_event_sequence = Web::EventHandler::fire_input_event_sequence,
         .input_events_target_edit = Web::EventHandler::input_events_target_edit,
         .input_events_target_move = Web::EventHandler::input_events_target_move,
         .event_handler_step = Web::EventHandler::key_input_step,
