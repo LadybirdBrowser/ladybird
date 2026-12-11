@@ -39,6 +39,7 @@ use crate::fast_hash::FastMap;
 use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::presentational_hints::{attribute, equals_ignoring_case};
+use crate::layout::layout_changes;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -251,8 +252,36 @@ fn set_showing(main_thread: &mut MainThread<'_>, document: NodeRef, showing: Opt
             }
         };
         let old_text = (!old.is_empty()).then(|| old.get(0));
-        hooks::writing_suggestion_changed(main_thread, document, old_text, new_text, offset, &remainder);
+        if let Some(old_text) = old_text {
+            hooks::writing_suggestion_changed(main_thread, old_text);
+        }
+        publish_showing(main_thread, document, new_text, offset, &remainder);
+        if let Some(new_text) = new_text {
+            hooks::writing_suggestion_changed(main_thread, new_text);
+        }
     });
+}
+
+/// Publishes the writing suggestion showing after the caret, `remainder` at `offset` in `text`, or that none shows where
+/// there is no `text`. The tree build splits the text's box around it.
+fn publish_showing(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    text: Option<NodeRef>,
+    offset: usize,
+    remainder: &Utf16String,
+) {
+    let document = document.read(main_thread);
+    let Some(host) = document.document_core().style_engine_host() else {
+        return;
+    };
+    // A text node without a style node identity has no box to show a suggestion in, so it publishes that none shows.
+    let text = text.and_then(|text| text.read(main_thread).core().style_node_id());
+    // Nothing is published before a layout tree exists, so there's nothing to withdraw.
+    if text.is_none() && !host.host_tables().has_layout_arena() {
+        return;
+    }
+    layout_changes::set_writing_suggestion(host, text, offset, &remainder.to_utf16());
 }
 
 fn dismiss(main_thread: &mut MainThread<'_>, document: NodeRef) {

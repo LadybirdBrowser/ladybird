@@ -975,6 +975,40 @@ fn non_negative_integer_digits_value<T: Copy + Into<u16>>(input: &[T]) -> Option
     Some(integer_digits_value(&input[start..start + length]))
 }
 
+/// See non_negative_integer_digits_value().
+fn non_negative_integer_digits_value_of_units(input: Utf16StringUnits<'_>) -> Option<Option<i64>> {
+    match input {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => non_negative_integer_digits_value(units),
+        Utf16StringUnits::Utf16(units) => non_negative_integer_digits_value(units),
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/tables.html#dom-colgroup-span
+/// NB: The span of a column or column group element, which the table forming algorithm reads, is the value its span IDL
+///     attribute reflects, for its span attribute's value `value`.
+pub(crate) fn table_column_span(value: Option<Utf16StringUnits<'_>>) -> u32 {
+    // The span IDL attribute must reflect the content attribute of the same name. It is clamped to the range [1, 1000],
+    // and its default value is 1.
+    fn span<T: Copy + Into<u16>>(input: &[T]) -> u32 {
+        let Some((start, length)) = integer_digits_range(input, true) else {
+            return 1;
+        };
+        let digits = &input[start..start + length];
+        match integer_digits_value(digits) {
+            Some(span) => span.clamp(1, 1000) as u32,
+            // NB: If there is no value at this point, its magnitude is larger than i64::MAX. The digits can have a
+            //     minus sign in front of leading zeros, and a negative value is clamped to 1 like any other.
+            None if digits.first().is_some_and(|&unit| unit.into() == u16::from(b'-')) => 1,
+            None => 1000,
+        }
+    }
+    match value {
+        None => 1,
+        Some(Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units)) => span(units),
+        Some(Utf16StringUnits::Utf16(units)) => span(units),
+    }
+}
+
 /// Step 8 of the algorithm for processing rows: the colspan of a cell whose colspan attribute has the value C++ passes
 /// as a view, see with_view(), where `present`, and that has none otherwise.
 /// https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
@@ -989,22 +1023,20 @@ pub unsafe extern "C" fn rust_html_table_cell_column_span(
     utf16: *const u16,
     length: usize,
 ) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let value = present.then(|| unsafe { units_of_view(latin1, utf16, length) });
+    table_cell_column_span(value)
+}
+
+/// Step 8 of the algorithm for processing rows: the colspan of a cell whose colspan attribute has the value `value`.
+/// https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
+pub(crate) fn table_cell_column_span(value: Option<Utf16StringUnits<'_>>) -> u32 {
     // If the current cell has a colspan attribute, then parse that attribute's value, and let colspan be the result.
     // If parsing that value failed, or returned zero, or if the attribute is absent, then let colspan be 1, instead.
-    if !present {
+    let Some(value) = value else {
         return 1;
-    }
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            non_negative_integer_digits_value,
-            non_negative_integer_digits_value,
-        )
     };
-    match value {
+    match non_negative_integer_digits_value_of_units(value) {
         None | Some(Some(0)) => 1,
         // NB: If there is no value at this point the value must be larger than i64::MAX, so return the maximum value of
         //     1000.
@@ -1028,22 +1060,20 @@ pub unsafe extern "C" fn rust_html_table_cell_row_span(
     utf16: *const u16,
     length: usize,
 ) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let value = present.then(|| unsafe { units_of_view(latin1, utf16, length) });
+    table_cell_row_span(value)
+}
+
+/// Step 9 of the algorithm for processing rows: the rowspan of a cell whose rowspan attribute has the value `value`.
+/// https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
+pub(crate) fn table_cell_row_span(value: Option<Utf16StringUnits<'_>>) -> u32 {
     // If the current cell has a rowspan attribute, then parse that attribute's value, and let rowspan be the result.
     // If parsing that value failed or if the attribute is absent, then let rowspan be 1, instead.
-    if !present {
+    let Some(value) = value else {
         return 1;
-    }
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            non_negative_integer_digits_value,
-            non_negative_integer_digits_value,
-        )
     };
-    match value {
+    match non_negative_integer_digits_value_of_units(value) {
         None => 1,
         // If rowspan is greater than 65534, let it be 65534 instead.
         // NB: If there is no value at this point the value must be larger than i64::MAX, so return the maximum value of

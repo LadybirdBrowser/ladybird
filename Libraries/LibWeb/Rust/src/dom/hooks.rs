@@ -599,13 +599,7 @@ pub struct EditingHooks {
     pub request_writing_suggestion:
         unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize, caret_offset: u32),
     /// See [`writing_suggestion_changed`].
-    pub writing_suggestion_changed: unsafe extern "C" fn(
-        document: RawNodeRef,
-        old_text: RawNullableNodeRef,
-        new_text: RawNullableNodeRef,
-        offset: usize,
-        remainder: usize,
-    ),
+    pub writing_suggestion_changed: unsafe extern "C" fn(text: RawNodeRef),
     /// See [`can_draw_writing_suggestion_at`].
     pub can_draw_writing_suggestion_at: unsafe extern "C" fn(text: RawNodeRef) -> bool,
 }
@@ -5280,28 +5274,15 @@ pub(crate) fn request_writing_suggestion(
     }
 }
 
-/// Tells `document` that the writing suggestion that shows left `old_text`, if any, and shows `remainder` at `offset` in
-/// `new_text`, if any: Layout of both nodes' parents is updated, and the suggestion is published to the render state.
+/// Tells the document of `text` that the writing suggestion that shows left or entered `text`: Layout of the node's
+/// parent is updated.
 ///
 /// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn writing_suggestion_changed(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    old_text: Option<NodeRef>,
-    new_text: Option<NodeRef>,
-    offset: usize,
-    remainder: &ak::Utf16String,
-) {
-    // SAFETY: The callback is called on the main thread with live nodes, and reads the string during the call.
+pub(crate) fn writing_suggestion_changed(main_thread: &mut MainThread<'_>, text: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
     unsafe {
-        (hooks(main_thread).editing.writing_suggestion_changed)(
-            document,
-            old_text.into(),
-            new_text.into(),
-            offset,
-            remainder.raw_identity(),
-        );
+        (hooks(main_thread).editing.writing_suggestion_changed)(text);
     }
 }
 

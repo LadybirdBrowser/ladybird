@@ -35,7 +35,7 @@ struct RustEditingHooks {
     static bool is_accepted_spelling_word(DOM::Node* document, size_t word);
     static void spelling_markers_changed(DOM::Node* document);
     static void request_writing_suggestion(DOM::Node* document, u64 request_id, size_t text, u32 caret_offset);
-    static void writing_suggestion_changed(DOM::Node* document, DOM::Node* old_text, DOM::Node* new_text, size_t offset, size_t remainder);
+    static void writing_suggestion_changed(DOM::Node* text);
     static bool can_draw_writing_suggestion_at(DOM::Node* text);
 };
 

@@ -44,6 +44,7 @@
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLTableCellElement.h>
+#include <LibWeb/HTML/HTMLTableColElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
@@ -792,7 +793,8 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
                 auto identity = identities[next_element_identity++];
                 element->set_style_node_id(identity);
                 style_computer.register_style_node(identity, *element);
-                Layout::publish_table_spans(*element);
+                if (is<HTML::HTMLTableCellElement>(*element) || is<HTML::HTMLTableColElement>(*element))
+                    DOM::RustFFI::rust_html_table_publish_spans(element);
                 if (is<HTML::HTMLFrameSetElement>(*element))
                     DOM::RustFFI::rust_html_frameset_element_publish_layout_data(element);
                 if (element->is_size_query_container() || element->style_depends_on_size_container_query())

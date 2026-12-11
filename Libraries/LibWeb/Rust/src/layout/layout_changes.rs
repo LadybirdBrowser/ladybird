@@ -662,18 +662,12 @@ pub extern "C" fn render_state_set_element_scroll_offset(host: &DocumentHost, el
 }
 
 /// Publishes the writing suggestion showing after the caret: `remainder` is what it would add at `offset` in the text
-/// node `text`. A zero `text` publishes that none shows.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_writing_suggestion(
-    host: &DocumentHost,
-    text: u32,
-    offset: usize,
-    remainder: ak::Span<'_, u16>,
-) {
-    let suggestion = StyleNodeID::from_raw(text).map(|text| super::layout_node_arena::PublishedWritingSuggestion {
+/// node `text`. No `text` publishes that none shows.
+pub(crate) fn set_writing_suggestion(host: &DocumentHost, text: Option<StyleNodeID>, offset: usize, remainder: &[u16]) {
+    let suggestion = text.map(|text| super::layout_node_arena::PublishedWritingSuggestion {
         text,
         offset,
-        remainder: remainder.as_slice().to_vec(),
+        remainder: remainder.to_vec(),
     });
     queue(host, LayoutChange::SetWritingSuggestion(suggestion));
 }

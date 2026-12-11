@@ -1121,7 +1121,7 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
                 svg_element->publish_svg_attribute_facts();
         }
         if (local_name.is_one_of(HTML::AttributeNames::colspan, HTML::AttributeNames::rowspan, HTML::AttributeNames::span)) {
-            Layout::publish_table_spans(*this);
+            RustFFI::rust_html_table_publish_spans(this);
             Layout::ForcedReadScope read { document() };
             if (auto* layout_node = unsafe_layout_node(read))
                 layout_node->synchronize_table_span_data();
