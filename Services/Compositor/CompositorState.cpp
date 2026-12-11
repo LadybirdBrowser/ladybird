@@ -1193,6 +1193,17 @@ struct SharedImageToPublish {
 
 }
 
+#ifdef AK_OS_MACOS
+static RustFFI::FfiRendererImage renderer_image_of(OwnPtr<Gfx::MetalTexture> texture)
+{
+    return {
+        .image = reinterpret_cast<u64>(texture->texture()),
+        .owner = texture.leak_ptr(),
+        .release = [](void* texture) { delete static_cast<Gfx::MetalTexture*>(texture); },
+    };
+}
+#endif
+
 bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore& new_store)
 {
     auto store_or_error = create_backing_store(kind, size, m_skia_backend_context);
@@ -1217,6 +1228,9 @@ bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI:
             .release = [](void* image) { static_cast<Gfx::VulkanImage*>(image)->unref(); },
         };
     }
+#elif defined(AK_OS_MACOS)
+    if (store.renderer_texture)
+        new_store.renderer_image = renderer_image_of(move(store.renderer_texture));
 #endif
     return true;
 }
@@ -1682,6 +1696,10 @@ u64 CompositorState::submit_frame(Gfx::PaintingSurface* surface, bool is_in_text
         DisplayListPlayerSkia::flush_async(*surface, move(did_finish));
     else if (m_skia_backend_context)
         m_skia_backend_context->flush_and_submit_async(move(did_finish));
+#ifdef AK_OS_MACOS
+    else if (m_renderer_gpu_device)
+        RustFFI::compositor_renderer_gpu_device_call_when_work_is_done(m_renderer_gpu_device, call_function_and_delete_it, new Function<void()>(move(did_finish)));
+#endif
     else
         did_finish();
     m_frame_being_submitted = {};
@@ -1735,7 +1753,9 @@ void CompositorState::hand_off_once_gpu_work_is_scheduled(u64 token)
 #endif
 #ifdef AK_OS_MACOS
     // The window server's reads of an IOSurface wait for GPU work that is already scheduled to write it.
-    m_skia_backend_context->metal_context().when_committed_work_is_scheduled(move(deliver));
+    auto* metal_context = m_skia_backend_context ? &m_skia_backend_context->metal_context() : metal_context_of_renderer_device();
+    VERIFY(metal_context);
+    metal_context->when_committed_work_is_scheduled(move(deliver));
 #elif defined(AK_OS_WINDOWS) && defined(USE_DIRECTX)
     Core::deferred_invoke(move(deliver));
 #else
@@ -1977,7 +1997,17 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .create_store = [](void* host, u64 context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore* new_store) { return state_of(host).create_store(Context { context_id }, kind, size, *new_store); },
         .publish_stores = [](void* host, u64 presentation_id, u64 context_id, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images) { state_of(host).publish_stores(PresentationId { presentation_id }, Context { context_id }, added, bitmap_ids, images); },
         .retire_published_stores = [](void* host, u64 presentation_id, u64 context_id, ReadonlySpan<i32> bitmap_ids) { state_of(host).retire_published_stores(PresentationId { presentation_id }, Context { context_id }, bitmap_ids); },
-        .create_presentable_surface = [](void*, Gfx::IntSize size, Gfx::PaintingSurface const* like, RustFFI::PixelRange pixel_range) -> PresentableSurface const* {
+        .create_presentable_surface = [](void*, Gfx::IntSize size, Gfx::PaintingSurface const* like, RustFFI::PixelRange pixel_range, [[maybe_unused]] RustFFI::FfiRendererImage* renderer_image) -> PresentableSurface const* {
+#ifdef AK_OS_MACOS
+            if (pixel_range == RustFFI::PixelRange::Standard && !like->skia_backend_context() && metal_context_of_renderer_device()) {
+                OwnPtr<Gfx::MetalTexture> texture;
+                auto surface = create_presentable_surface_on_renderer_device(size, texture);
+                if (!surface.is_error() && texture) {
+                    *renderer_image = renderer_image_of(move(texture));
+                    return &surface.release_value().leak_ref();
+                }
+            }
+#endif
             auto surface = PresentableSurfacePool::create_surface(size, like->skia_backend_context(), static_cast<Gfx::PixelRange>(pixel_range));
             if (surface.is_error())
                 return nullptr;

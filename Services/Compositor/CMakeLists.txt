@@ -76,7 +76,8 @@ if (HAS_DIRECTX)
     target_sources(compositorservice PRIVATE Direct3DCompletionFence.cpp)
 endif()
 
-if (LINUX AND HAS_FONTCONFIG)
+# The same mask code builds on macOS for the fonts of fontconfig.
+if ((LINUX AND HAS_FONTCONFIG) OR APPLE)
     find_package(Freetype REQUIRED)
     target_sources(compositorservice PRIVATE GlyphMasksColr.cpp GlyphMasksFreeType.cpp)
     target_link_libraries(compositorservice PRIVATE Freetype::Freetype)
@@ -96,8 +97,8 @@ if (HAS_DIRECTX)
 endif()
 
 if (APPLE)
-    target_sources(compositorservice PRIVATE MainDispatchQueue.mm VideoFrameSkia.mm)
-    target_link_libraries(compositorservice PUBLIC "-framework AVFoundation" "-framework CoreGraphics" "-framework CoreMedia" "-framework CoreVideo" "-framework IOSurface" "-framework QuartzCore")
+    target_sources(compositorservice PRIVATE GlyphMasksCoreText.cpp MainDispatchQueue.mm VideoFrameSkia.mm)
+    target_link_libraries(compositorservice PUBLIC "-framework AVFoundation" "-framework CoreGraphics" "-framework CoreMedia" "-framework CoreText" "-framework CoreVideo" "-framework IOSurface" "-framework QuartzCore")
 endif()
 
 if (WIN32)

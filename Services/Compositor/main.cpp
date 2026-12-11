@@ -186,6 +186,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
                 warnln("Compositor: The wgpu device cannot make images to share, so frames are presented from shared memory");
         }
 #    endif
+#    ifdef AK_OS_MACOS
+        Compositor::RustFFI::FfiRendererMetalDevice renderer_metal_device {};
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_metal_device(renderer_gpu_device, &renderer_metal_device)) {
+            Compositor::draw_stores_on_renderer_device(renderer_metal_device);
+            warnln("Compositor: Frames are presented from IOSurfaces that the wgpu device draws into");
+        }
+#    endif
 #else
         warnln("Compositor: Painting through wgpu is not done on this platform yet, so the Compositor paints without it");
 #endif

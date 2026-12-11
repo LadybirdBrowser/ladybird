@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <Compositor/BackingStoreFactory.h>
 #include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/PresentableSurface.h>
 #include <Compositor/SkiaBackendContext.h>
@@ -196,6 +197,8 @@ ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurfacePool::create_surfac
 #ifdef AK_OS_MACOS
     if (gpu_can_hold_surface_as_one_texture)
         return PresentableSurface::try_create_over_new_iosurface(size, skia_backend_context, pixel_range);
+    if (!skia_backend_context && makes_shared_gpu_backing_stores_on_renderer_device())
+        return PresentableSurface::try_create_over_new_iosurface(size, nullptr, pixel_range);
 #elif defined(USE_DIRECTX)
     if (pixel_range == Gfx::PixelRange::Standard && gpu_can_hold_surface_as_one_texture)
         return create_surface_shown_by_window_server(size, *skia_backend_context);

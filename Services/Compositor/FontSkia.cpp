@@ -280,6 +280,11 @@ void set_font_rasterizer(FontRasterizer rasterizer)
     s_font_rasterizer = rasterizer;
 }
 
+FontRasterizer font_rasterizer()
+{
+    return s_font_rasterizer;
+}
+
 void use_test_font_rendering()
 {
     s_use_test_font_rendering = true;

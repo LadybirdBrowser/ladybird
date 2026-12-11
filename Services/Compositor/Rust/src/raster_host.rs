@@ -8,7 +8,9 @@
 //! stores of each context, the surfaces the window server shows, the media that live content comes from, GPU
 //! submission, and the display ticks. None of these calls comes back into the core before it returns.
 
-use crate::backing_stores::{FfiNewStore, NewStore, Publication, RendererImage, SharedImageToPublish, StoreKind};
+use crate::backing_stores::{
+    FfiNewStore, FfiRendererImage, NewStore, Publication, RendererImage, SharedImageToPublish, StoreKind,
+};
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
 use crate::surfaces::gpu_composition::{GpuComposition, StagedPaint, rect_of_size};
@@ -529,9 +531,14 @@ pub struct FfiRasterHost {
     pub retire_published_stores: unsafe extern "C" fn(*mut c_void, u64, u64, ak::Span<'_, i32>),
 
     /// A new surface of the size, made like the one given, with one reference that the caller takes over, or null
-    /// where none could be made.
-    pub create_presentable_surface:
-        unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, PixelRange) -> *const PresentableSurface,
+    /// where none could be made. A returned image for window-server presentation transfers ownership to the caller.
+    pub create_presentable_surface: unsafe extern "C" fn(
+        *mut c_void,
+        IntSize,
+        *const PaintingSurface,
+        PixelRange,
+        *mut FfiRendererImage,
+    ) -> *const PresentableSurface,
 
     pub set_iosurface_content_headroom: unsafe extern "C" fn(*mut c_void, f32),
 
@@ -1050,15 +1057,27 @@ impl RasterHost {
         like: &Rc<PaintingSurface>,
         pixel_range: PixelRange,
     ) -> Option<Rc<PresentableSurface>> {
-        // SAFETY: The host outlives this, and hands over a new surface or null.
-        unsafe {
-            PresentableSurface::adopted_from_ffi((self.0.create_presentable_surface)(
+        let mut image = FfiRendererImage::default();
+        // SAFETY: The host outlives this, and hands over a new surface or null, with the image that it writes.
+        let (surface, image) = unsafe {
+            let surface = PresentableSurface::adopted_from_ffi((self.0.create_presentable_surface)(
                 self.host(),
                 size,
                 Rc::as_ptr(like),
                 pixel_range,
-            ))
-        }
+                &raw mut image,
+            ));
+            (surface, RendererImage::adopt(image))
+        };
+        let Some(image) = image else {
+            return surface;
+        };
+        // The window server shows the memory that the image is over, so the surface is of no use where the renderer cannot draw into the image.
+        let surface = surface?;
+        self.1
+            .as_ref()
+            .is_some_and(|composition| composition.show_from_texture(surface.painting_surface(), image))
+            .then_some(surface)
     }
 
     pub fn set_surface_content_headroom(&self, surface: &PresentableSurface, headroom: f32) {
