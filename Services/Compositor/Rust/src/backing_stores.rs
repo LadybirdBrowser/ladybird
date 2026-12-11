@@ -83,6 +83,53 @@ pub struct FfiNewStore {
     /// Null for a store the presentation does not import.
     pub shared_image: *mut c_void,
     pub destroy_shared_image: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub renderer_image: FfiRendererImage,
+}
+
+/// C++ hands over one reference to the owner of the image and its memory, with a matching release callback.
+#[repr(C)]
+pub struct FfiRendererImage {
+    pub image: u64,
+    /// Null where there is no image.
+    pub owner: *mut c_void,
+    pub release: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+impl Default for FfiRendererImage {
+    fn default() -> Self {
+        Self {
+            image: 0,
+            owner: std::ptr::null_mut(),
+            release: None,
+        }
+    }
+}
+
+/// An image that C++ made on the device of the renderer, which lives until this gives up its reference.
+pub struct RendererImage {
+    pub image: u64,
+    owner: NonNull<c_void>,
+    release: unsafe extern "C" fn(*mut c_void),
+}
+
+impl RendererImage {
+    /// # Safety
+    ///
+    /// The image must be null, or live and handed over with the function that releases it.
+    pub unsafe fn adopt(image: FfiRendererImage) -> Option<Self> {
+        Some(Self {
+            image: image.image,
+            owner: NonNull::new(image.owner)?,
+            release: image.release.expect("an image comes with its release function"),
+        })
+    }
+}
+
+impl Drop for RendererImage {
+    fn drop(&mut self) {
+        // SAFETY: This owns the one reference to the image.
+        unsafe { (self.release)(self.owner.as_ptr()) };
+    }
 }
 
 pub struct NewStore {

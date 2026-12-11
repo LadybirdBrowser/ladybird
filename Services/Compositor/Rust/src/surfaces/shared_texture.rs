@@ -1,0 +1,504 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The renderer wraps backing stores and decoder planes without owning their native allocations. Vulkan uses separate
+//! command buffers to transfer ownership and keeps the GENERAL layout that wgpu tracks. Metal shares IOSurfaces. Direct3D
+//! presents shared textures in the COMMON state on the same adapter.
+
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
+pub use vulkan::{FrameSignal, SharedTexture, SharedTextures};
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
+pub use unsupported::{FrameSignal, SharedTexture, SharedTextures};
+
+/// A file that becomes readable once the GPU is done with the submission of a frame. Its owner closes it.
+#[cfg(unix)]
+pub type WorkDoneFile = std::os::fd::OwnedFd;
+#[cfg(not(unix))]
+pub type WorkDoneFile = std::convert::Infallible;
+
+/// Gives up the file as a raw file descriptor, which the receiver then closes, or -1 where there is no file.
+#[cfg(unix)]
+pub fn into_raw_file_descriptor(file: Option<WorkDoneFile>) -> i32 {
+    file.map_or(-1, std::os::fd::IntoRawFd::into_raw_fd)
+}
+
+#[cfg(not(unix))]
+pub fn into_raw_file_descriptor(file: Option<WorkDoneFile>) -> i32 {
+    file.map_or(-1, |never| match never {})
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
+mod vulkan {
+    use super::WorkDoneFile;
+    use crate::backing_stores::RendererImage;
+    use crate::ffi::FfiRendererVulkanDevice;
+    use ash::vk::{self, Handle};
+    use compositor_renderer::device::GpuDevice;
+    use compositor_renderer::{Renderer, TEXTURE_FORMAT, Texture, wgpu};
+    use libgfx_rust::IntSize;
+    use std::cell::Cell;
+    use std::ffi::CStr;
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::task::{Context, Poll, Waker};
+
+    const SYNC_FILE: vk::ExternalSemaphoreHandleTypeFlags = vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD;
+
+    /// The state of a texture, as wgpu tracks it, whose layout is the general one: read as a resource and as the source
+    /// of a copy.
+    const GENERAL_LAYOUT_STATE: wgpu::TextureUses = wgpu::TextureUses::RESOURCE.union(wgpu::TextureUses::COPY_SRC);
+
+    const EXTENSIONS_TO_SHARE_IMAGES: [&CStr; 3] = [
+        ash::khr::external_memory_fd::NAME,
+        ash::ext::external_memory_dma_buf::NAME,
+        ash::ext::image_drm_format_modifier::NAME,
+    ];
+
+    #[derive(Clone)]
+    pub struct SharedTextures {
+        device: ash::Device,
+        queue_family: u32,
+        /// The queue family that the presentation takes the images over from.
+        receiving_queue_family: u32,
+        presentation_is_on_this_device: bool,
+        /// Whether the device has `VK_KHR_external_semaphore_fd`, which a `FrameSignal` needs.
+        exports_sync_files: bool,
+    }
+
+    pub struct SharedTexture {
+        image: vk::Image,
+        is_handed_off: bool,
+    }
+
+    impl SharedTexture {
+        pub fn is_handed_off(&self) -> bool {
+            self.is_handed_off
+        }
+
+        /// The pixels in memory of the surface are a copy of the image, see rule 6 in gpu_composition.rs.
+        pub fn memory_is_texture(&self) -> bool {
+            false
+        }
+    }
+
+    /// The release of a C++ image, which wgpu runs when it destroys the texture over the image.
+    struct ReleaseWhenDestroyed(RendererImage);
+
+    // SAFETY: Nothing but the texture holds the image. wgpu destroys textures on the thread that drops the last handle,
+    //         polls the device or submits work, which in the Compositor is always the main thread.
+    unsafe impl Send for ReleaseWhenDestroyed {}
+    // SAFETY: As for Send. The release is only run once, by value.
+    unsafe impl Sync for ReleaseWhenDestroyed {}
+
+    impl ReleaseWhenDestroyed {
+        fn run(self) {
+            drop(self.0);
+        }
+    }
+
+    impl SharedTextures {
+        pub fn new(device: &GpuDevice, presentation_is_on_this_device: bool) -> Option<Self> {
+            // SAFETY: Reading what the device enabled leaves it as it was, and the handle of the device stays valid for
+            //         as long as wgpu keeps the device, which outlives every texture of it.
+            let hal_device = unsafe { device.device.as_hal::<wgpu::hal::api::Vulkan>() }?;
+            let enabled = hal_device.enabled_device_extensions();
+            let is_enabled = |name: &CStr| enabled.contains(&name);
+            if !EXTENSIONS_TO_SHARE_IMAGES.into_iter().all(is_enabled) {
+                return None;
+            }
+            let receiving_queue_family =
+                if !presentation_is_on_this_device && is_enabled(ash::ext::queue_family_foreign::NAME) {
+                    vk::QUEUE_FAMILY_FOREIGN_EXT
+                } else {
+                    vk::QUEUE_FAMILY_EXTERNAL
+                };
+            Some(Self {
+                device: hal_device.raw_device().clone(),
+                queue_family: hal_device.queue_family_index(),
+                receiving_queue_family,
+                presentation_is_on_this_device,
+                exports_sync_files: is_enabled(ash::khr::external_semaphore_fd::NAME),
+            })
+        }
+
+        pub fn frame_signal(&self, device: &wgpu::Device) -> Option<FrameSignal> {
+            if !self.exports_sync_files {
+                return None;
+            }
+            // SAFETY: Reading the handles leaves the device as it was, and they stay valid for as long as wgpu keeps
+            //         the device, which the signal keeps.
+            let hal_device = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }?;
+            let instance = hal_device.shared_instance();
+            if instance.instance_api_version() < vk::API_VERSION_1_1 {
+                return None;
+            }
+            let info = vk::PhysicalDeviceExternalSemaphoreInfo::default().handle_type(SYNC_FILE);
+            let mut properties = vk::ExternalSemaphoreProperties::default();
+            // SAFETY: The physical device belongs to the instance, whose version has this call.
+            unsafe {
+                instance
+                    .raw_instance()
+                    .get_physical_device_external_semaphore_properties(
+                        hal_device.raw_physical_device(),
+                        &info,
+                        &mut properties,
+                    );
+            }
+            if !properties
+                .external_semaphore_features
+                .contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE)
+            {
+                return None;
+            }
+            let raw_device = hal_device.raw_device().clone();
+            let mut export = vk::ExportSemaphoreCreateInfo::default().handle_types(SYNC_FILE);
+            let create_info = vk::SemaphoreCreateInfo::default().push_next(&mut export);
+            // SAFETY: The device is live, and a binary semaphore of it can export sync files, as checked above. The
+            //         `FrameSignal` destroys the semaphore.
+            let semaphore = unsafe { raw_device.create_semaphore(&create_info, None) }.ok()?;
+            Some(FrameSignal {
+                device: device.clone(),
+                semaphore_fd: ash::khr::external_semaphore_fd::Device::new(instance.raw_instance(), &raw_device),
+                raw_device,
+                semaphore,
+                failed: Cell::new(false),
+            })
+        }
+
+        pub fn makes_gpu_images(&self) -> bool {
+            true
+        }
+
+        pub fn vulkan_device(&self, device: &GpuDevice) -> Option<FfiRendererVulkanDevice> {
+            Some(FfiRendererVulkanDevice {
+                presentation_is_on_this_device: self.presentation_is_on_this_device,
+                ..vulkan_device_of(device)?
+            })
+        }
+
+        /// Wraps the image, of the size, as a texture that the renderer draws into. The texture gives the image up once
+        /// wgpu destroys it.
+        pub fn wrap(
+            &self,
+            device: &wgpu::Device,
+            renderer: &Renderer,
+            image: RendererImage,
+            size: IntSize,
+        ) -> Result<(Texture, SharedTexture), String> {
+            let (Ok(width), Ok(height)) = (u32::try_from(size.width), u32::try_from(size.height)) else {
+                return Err("The size of the image is negative".to_string());
+            };
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            let raw_image = vk::Image::from_raw(image.image);
+            // SAFETY: Reading the handle leaves the device as it was.
+            let hal_device = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }
+                .ok_or("The device of the renderer is not a Vulkan device")?;
+            let release = ReleaseWhenDestroyed(image);
+            // SAFETY: C++ made the image on this device as 2D B8G8R8A8_UNORM of the size, with one level and one layer,
+            //         to be a color attachment, sampled, and the source and the destination of copies, without other
+            //         formats for its views. The memory is bound and stays with the image, which lives until the
+            //         callback runs, and wgpu owns neither.
+            let hal_texture = unsafe {
+                hal_device.texture_from_raw(
+                    raw_image,
+                    &wgpu::hal::TextureDescriptor {
+                        label: Some("Shared store"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: TEXTURE_FORMAT,
+                        usage: wgpu::TextureUses::COLOR_TARGET
+                            | wgpu::TextureUses::RESOURCE
+                            | wgpu::TextureUses::COPY_SRC
+                            | wgpu::TextureUses::COPY_DST,
+                        memory_flags: wgpu::hal::MemoryFlags::empty(),
+                        view_formats: Vec::new(),
+                    },
+                    Some(Box::new(move || release.run())),
+                    wgpu::hal::vulkan::TextureMemory::External,
+                )
+            };
+            drop(hal_device);
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            // SAFETY: The texture is of this device and fits the descriptor. Nothing used the image yet, so wgpu can take
+            //         its contents to be undefined.
+            let texture = unsafe {
+                device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
+                    hal_texture,
+                    &wgpu::TextureDescriptor {
+                        label: Some("Shared store"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: TEXTURE_FORMAT,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC
+                            | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                    },
+                    wgpu::TextureUses::UNINITIALIZED,
+                )
+            };
+            match std::pin::pin!(scope.pop()).poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(None) => {}
+                Poll::Ready(Some(error)) => return Err(error.to_string()),
+                Poll::Pending => return Err("wgpu did not answer at once".to_string()),
+            }
+            Ok((
+                renderer.wrap_texture(texture).ok_or("too many live textures")?,
+                SharedTexture {
+                    image: raw_image,
+                    is_handed_off: false,
+                },
+            ))
+        }
+
+        /// Hands the image to the presentation in the GENERAL layout, after the pending frame.
+        pub fn hand_off(
+            &self,
+            device: &wgpu::Device,
+            renderer: &mut Renderer,
+            texture: &Texture,
+            shared: &mut SharedTexture,
+        ) -> Vec<wgpu::CommandBuffer> {
+            if shared.is_handed_off {
+                return Vec::new();
+            }
+            renderer.transition(texture, GENERAL_LAYOUT_STATE);
+            let release = self.transfer(device, shared.image, self.queue_family, self.receiving_queue_family);
+            shared.is_handed_off = true;
+            vec![release]
+        }
+
+        /// The command buffer that takes the image back from the presentation, which must come before any other GPU
+        /// work on it in submission order.
+        pub fn take_back(&self, device: &wgpu::Device, shared: &mut SharedTexture) -> Option<wgpu::CommandBuffer> {
+            if !shared.is_handed_off {
+                return None;
+            }
+            shared.is_handed_off = false;
+            Some(self.transfer(device, shared.image, self.receiving_queue_family, self.queue_family))
+        }
+
+        fn transfer(&self, device: &wgpu::Device, image: vk::Image, from: u32, to: u32) -> wgpu::CommandBuffer {
+            let is_release = from == self.queue_family;
+            // A release makes the writes before it available. An acquire makes them visible to what comes after it.
+            let (source_stage, source_access, destination_stage, destination_access) = if is_release {
+                (
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::AccessFlags::MEMORY_WRITE,
+                    vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+                    vk::AccessFlags::empty(),
+                )
+            } else {
+                (
+                    vk::PipelineStageFlags::TOP_OF_PIPE,
+                    vk::AccessFlags::empty(),
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE,
+                )
+            };
+            let barrier = vk::ImageMemoryBarrier::default()
+                .src_access_mask(source_access)
+                .dst_access_mask(destination_access)
+                .old_layout(vk::ImageLayout::GENERAL)
+                .new_layout(vk::ImageLayout::GENERAL)
+                .src_queue_family_index(from)
+                .dst_queue_family_index(to)
+                .image(image)
+                .subresource_range(vk::ImageSubresourceRange {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    base_mip_level: 0,
+                    level_count: 1,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                });
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Queue family transfer of a shared store"),
+            });
+            // SAFETY: The encoder is new and records only this barrier, into a command buffer of this device that wgpu
+            //         began and ends. The image is of this device, and the texture over it outlives the submission.
+            unsafe {
+                encoder.as_hal_mut::<wgpu::hal::api::Vulkan, _, _>(|encoder| {
+                    let encoder = encoder.expect("a new encoder of a Vulkan device records");
+                    self.device.cmd_pipeline_barrier(
+                        encoder.raw_handle(),
+                        source_stage,
+                        destination_stage,
+                        vk::DependencyFlags::empty(),
+                        &[],
+                        &[],
+                        &[barrier],
+                    );
+                });
+            }
+            encoder.finish()
+        }
+    }
+
+    fn vulkan_device_of(device: &GpuDevice) -> Option<FfiRendererVulkanDevice> {
+        // SAFETY: Reading the handles leaves the adapter, the device and the queue as they were.
+        let (adapter, hal_device, queue) = unsafe {
+            (
+                device.adapter.as_hal::<wgpu::hal::api::Vulkan>()?,
+                device.device.as_hal::<wgpu::hal::api::Vulkan>()?,
+                device.queue.as_hal::<wgpu::hal::api::Vulkan>()?,
+            )
+        };
+        let instance = adapter.shared_instance();
+        Some(FfiRendererVulkanDevice {
+            api_version: instance.instance_api_version(),
+            instance: instance.raw_instance().handle().as_raw() as usize as *mut std::ffi::c_void,
+            physical_device: adapter.raw_physical_device().as_raw() as usize as *mut std::ffi::c_void,
+            device: hal_device.raw_device().handle().as_raw() as usize as *mut std::ffi::c_void,
+            queue: queue.as_raw().as_raw() as usize as *mut std::ffi::c_void,
+            queue_family: hal_device.queue_family_index(),
+            presentation_is_on_this_device: false,
+        })
+    }
+
+    /// The signal goes out as a sync file, which becomes readable once the GPU is done with that submission.
+    pub struct FrameSignal {
+        /// Keeps the device of the semaphore alive until the semaphore is destroyed.
+        device: wgpu::Device,
+        raw_device: ash::Device,
+        semaphore_fd: ash::khr::external_semaphore_fd::Device,
+        semaphore: vk::Semaphore,
+        /// Where a sync file could not be taken out, the semaphore can have a signal, so it is not used again.
+        failed: Cell<bool>,
+    }
+
+    impl FrameSignal {
+        /// Returns None if `submit` submitted nothing or no sync file could be made.
+        pub fn submit_with_signal(&self, queue: &wgpu::Queue, submit: impl FnOnce()) -> Option<WorkDoneFile> {
+            if self.failed.get() {
+                submit();
+                return None;
+            }
+            // SAFETY: Adding a semaphore to the next submission leaves the queue as it was otherwise. The semaphore
+            //         is unsignaled, and no other submission signals it.
+            let armed = unsafe { queue.as_hal::<wgpu::hal::api::Vulkan>() }
+                .map(|hal_queue| hal_queue.add_signal_semaphore(self.semaphore, None))
+                .is_some();
+            submit();
+            if !armed {
+                return None;
+            }
+            // SAFETY: As above.
+            let hal_queue = unsafe { queue.as_hal::<wgpu::hal::api::Vulkan>() }?;
+            // A submission takes the semaphore off the list of the queue, so its presence means nothing was submitted.
+            if hal_queue.remove_signal_semaphore(self.semaphore) {
+                return None;
+            }
+            drop(hal_queue);
+            let info = vk::SemaphoreGetFdInfoKHR::default()
+                .semaphore(self.semaphore)
+                .handle_type(SYNC_FILE);
+            // SAFETY: The submission above has the signal of the semaphore pending, and the semaphore can export sync
+            //         files. The file that this makes is ours.
+            let Ok(fd) = (unsafe { self.semaphore_fd.get_semaphore_fd(&info) }) else {
+                ak::warnln!(
+                    "Compositor: Unable to take a sync file out of the semaphore of frames, so frames are polled"
+                );
+                self.failed.set(true);
+                return None;
+            };
+            // A sync file of -1 tells that the GPU is done already. The caller then learns it by polling. SAFETY: A
+            // sync file that is not -1 is a file descriptor that nothing else owns.
+            (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+        }
+    }
+
+    impl Drop for FrameSignal {
+        fn drop(&mut self) {
+            // A semaphore that a submission in flight signals cannot be destroyed.
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+            // SAFETY: No submission signals the semaphore any more, and nothing uses it after this.
+            unsafe { self.raw_device.destroy_semaphore(self.semaphore, None) };
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
+mod unsupported {
+    use crate::backing_stores::RendererImage;
+    use crate::ffi::FfiRendererVulkanDevice;
+    use compositor_renderer::device::GpuDevice;
+    use compositor_renderer::{Renderer, Texture, wgpu};
+    use libgfx_rust::IntSize;
+
+    #[derive(Clone)]
+    pub enum SharedTextures {}
+
+    pub enum SharedTexture {}
+
+    impl SharedTexture {
+        pub fn is_handed_off(&self) -> bool {
+            match *self {}
+        }
+
+        pub fn memory_is_texture(&self) -> bool {
+            match *self {}
+        }
+    }
+
+    impl SharedTextures {
+        pub fn new(_: &GpuDevice, _: bool) -> Option<Self> {
+            None
+        }
+
+        pub fn makes_gpu_images(&self) -> bool {
+            match *self {}
+        }
+
+        pub fn vulkan_device(&self, _: &GpuDevice) -> Option<FfiRendererVulkanDevice> {
+            match *self {}
+        }
+
+        pub fn wrap(
+            &self,
+            _: &wgpu::Device,
+            _: &Renderer,
+            _: RendererImage,
+            _: IntSize,
+        ) -> Result<(Texture, SharedTexture), String> {
+            match *self {}
+        }
+
+        pub fn hand_off(
+            &self,
+            _: &wgpu::Device,
+            _: &mut Renderer,
+            _: &Texture,
+            _: &mut SharedTexture,
+        ) -> Vec<wgpu::CommandBuffer> {
+            match *self {}
+        }
+
+        pub fn take_back(&self, _: &wgpu::Device, _: &mut SharedTexture) -> Option<wgpu::CommandBuffer> {
+            match *self {}
+        }
+
+        pub fn frame_signal(&self, _: &wgpu::Device) -> Option<FrameSignal> {
+            match *self {}
+        }
+    }
+
+    pub enum FrameSignal {}
+
+    impl FrameSignal {
+        pub fn submit_with_signal(&self, _: &wgpu::Queue, _: impl FnOnce()) -> Option<super::WorkDoneFile> {
+            match *self {}
+        }
+    }
+}

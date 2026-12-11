@@ -9,15 +9,16 @@
 use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
 use crate::context_state::ContextState;
-use crate::host::{PendingFrame, PresentScheduling, WebContentClientId};
+use crate::host::{PendingFrame, PresentScheduling, Timer, WebContentClientId};
 use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
 use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment};
 use crate::raster_host::{FrameHandOff, RasterHost};
 use crate::remote_layers::{RemoteLayer, ResizeNotice};
+use crate::surfaces::gpu_composition;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::window_server::{Frame, FrameSublayer};
-use ak::time::MonotonicTime;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::replay::{
     CompositedContextUnavailable, CompositedContexts, NoCompositedContexts, ResolvedCompositedContext,
@@ -33,6 +34,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
 use std::rc::Rc;
+
+/// How long the renderer of wgpu submits no work before it gives back the memory that frames make again cheaply, and
+/// the spare textures.
+const RENDERER_IDLE_TIME: Duration = Duration::from_milliseconds(1000);
 
 /// A frame submitted to the GPU, which is delivered once its work is done, or once it is scheduled where the window
 /// server waits for it.
@@ -285,6 +290,11 @@ impl CompositorCore {
                     PresentScheduling::WithDisplayTickInProgress => presenting.borrow_mut().queue_present_frame(frame),
                 }
             }
+        }
+        if let Some(composition) = gpu_composition::main_composition()
+            && composition.needs_idle_release()
+        {
+            self.host.schedule(Timer::RendererIdle, RENDERER_IDLE_TIME);
         }
     }
 

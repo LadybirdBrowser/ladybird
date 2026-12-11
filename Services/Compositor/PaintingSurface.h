@@ -50,6 +50,7 @@ class sk_sp;
 namespace Compositor::RustFFI {
 
 enum class SurfaceAccess : u8;
+struct FfiSurfacePixels;
 
 }
 
@@ -93,6 +94,11 @@ public:
     static NonnullRefPtr<PaintingSurface> create_from_vkimage(NonnullRefPtr<SkiaBackendContext> context, NonnullRefPtr<VulkanImage> vulkan_image, Origin origin, TextAntialiasing = TextAntialiasing::Grayscale);
 #endif
 
+#if defined(USE_VULKAN_DMABUF_IMAGES) || defined(AK_OS_MACOS)
+    // A surface in memory whose pixels take no memory until they are written
+    static ErrorOr<NonnullRefPtr<PaintingSurface>> create_with_discardable_pixels(IntSize, TextAntialiasing = TextAntialiasing::Grayscale);
+#endif
+
 #ifdef USE_DIRECTX
     // Wrap the texture so Skia can sample it directly as well as draw into it.
     static ErrorOr<NonnullRefPtr<PaintingSurface>> create_from_d3d_texture_also_drawn_from(NonnullRefPtr<SkiaBackendContext>, NonnullRefPtr<D3DSharedTexture>, Origin = Origin::TopLeft);
@@ -115,6 +121,9 @@ public:
     void set_holds_unpremultiplied_pixels();
 
     void set_is_drawn_outside_skia();
+    // Gives the memory of the pixels of a surface made with discardable pixels back to the system, after which they
+    // read as transparent. Answers false, and does nothing, for other surfaces.
+    bool discard_pixels();
 
     IntSize size() const;
     PixelRange pixel_range() const;
@@ -124,6 +133,8 @@ public:
     SkCanvas& host_canvas() const;
     sk_sp<SkImage> host_image_snapshot() const;
     void write_host_pixels(Bitmap const&, IntPoint destination_position = {}, ColorSpace const& = {});
+
+    bool lend_backing_pixels(Compositor::RustFFI::FfiSurfacePixels&, bool will_write) const;
 
     RefPtr<SkiaBackendContext> skia_backend_context() const;
 

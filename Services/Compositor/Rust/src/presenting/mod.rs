@@ -77,6 +77,7 @@ impl NestedContexts for NoCompositedContexts {
 }
 
 /// What presenting a frame of a context works with besides the context's own state.
+#[derive(Clone)]
 pub struct PresentingEnvironment<'a> {
     pub context_id: CompositorContextId,
     /// The remote layer that the context belongs to, if it belongs to one.
@@ -1657,10 +1658,12 @@ impl ContextPresenting {
         target: &Rc<PaintingSurface>,
         frame_inputs: &FrameInputs,
     ) {
-        frame_inputs.overlays.with_paint_source(|source| {
-            env.raster
-                .paint(env.context_id, target, PaintingResources::Overlays, false, source);
-        });
+        if !frame_inputs.overlays.bounds.is_empty() {
+            frame_inputs.overlays.with_paint_source(|source| {
+                env.raster
+                    .paint(env.context_id, target, PaintingResources::Overlays, false, source);
+            });
+        }
         let Some(layer_overlay_frame) = self.layer_overlay.latest_frame() else {
             return;
         };

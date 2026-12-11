@@ -19,6 +19,10 @@
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/Size.h>
 
+#ifdef USE_VULKAN_DMABUF_IMAGES
+#    include <LibGfx/VulkanImage.h>
+#endif
+
 namespace Compositor {
 
 // A store of the kind that the backing stores of a context in the Rust core asked for: the surface frames are rendered
@@ -28,11 +32,24 @@ struct NewBackingStore {
     NonnullRefPtr<Gfx::PaintingSurface> surface;
     RefPtr<PresentableSurface> window_server_surface;
     Optional<Gfx::SharedImage> shared_image;
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    // For a store of the renderer that draws through wgpu: the image that the surface is shown from, which the renderer
+    // draws into.
+    RefPtr<Gfx::VulkanImage> renderer_image {};
+#endif
 };
 
 // The layouts that the presentation can import shared GPU backing stores in. Any layout the GPU renders to goes while
 // this is empty.
 void set_presentation_drm_format_modifiers(Vector<u64>);
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+// Shares backing stores on the renderer's device while the host painter paints on the CPU. Fails where the device cannot share images.
+bool make_shared_gpu_backing_stores_on_renderer_device(RustFFI::FfiRendererVulkanDevice const&);
+#endif
+// Whether shared GPU backing stores are made on the device of the renderer: images that the presentation imports, or on
+// macOS, IOSurfaces with a texture over them.
+bool makes_shared_gpu_backing_stores_on_renderer_device();
 
 ErrorOr<NewBackingStore> create_backing_store(RustFFI::StoreKind, Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
 

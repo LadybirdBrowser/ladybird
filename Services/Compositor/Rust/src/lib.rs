@@ -20,6 +20,7 @@ pub mod backing_stores;
 pub mod canvas_2d_contexts;
 pub mod canvas_activity;
 pub mod client_work_queues;
+pub mod color_spaces;
 pub mod context_scene;
 pub mod context_state;
 pub mod core;
