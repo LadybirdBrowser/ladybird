@@ -31,6 +31,7 @@ pub use crate::seek_mode::SeekDecision as Media_SeekDecision;
 pub use crate::seek_mode::SeekMode as Media_SeekMode;
 pub use crate::time_ranges::Range as Media_TimeRanges_Range;
 pub use crate::track::Track as Media_Track;
+pub use crate::video_bitstream_metadata::VideoBitstreamMetadata as Media_VideoBitstreamMetadata;
 pub use crate::video_decoder::DecodeIntent as Media_DecodeIntent;
 pub use crate::video_decoder_registry::DecoderSearch as Media_DecoderSearch;
 pub use crate::video_frame::VideoFramePixels as Media_VideoFramePixels;

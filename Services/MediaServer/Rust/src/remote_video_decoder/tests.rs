@@ -403,6 +403,7 @@ impl DecoderSessionThread {
             decoder_id: self.decoder_id,
             hosted_decoder_index: index,
             name: self.reported_decoder_name.as_str().into(),
+            restricts_to_base_layer: false,
         });
         let wait_state = self.wait_state.clone();
         decoder.set_storage_freed_callback(Some(Box::new(move || {

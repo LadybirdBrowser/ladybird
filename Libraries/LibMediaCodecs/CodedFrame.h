@@ -11,6 +11,7 @@
 #include <AK/Time.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/FrameFlags.h>
+#include <LibMediaCodecs/VideoBitstreamMetadata.h>
 
 namespace Media {
 
@@ -61,6 +62,7 @@ public:
         m_leading_discard = other.m_leading_discard;
         m_trailing_discard = other.m_trailing_discard;
         m_maximum_scene_luminance = other.m_maximum_scene_luminance;
+        m_bitstream_metadata = other.m_bitstream_metadata;
         if (auto alpha_data = other.alpha_data(); alpha_data.has_value())
             m_alpha_data = MUST(FixedArray<u8>::create(alpha_data.value()));
     }
@@ -76,6 +78,7 @@ public:
         , m_duration(other.m_duration)
         , m_leading_discard(other.m_leading_discard)
         , m_trailing_discard(other.m_trailing_discard)
+        , m_bitstream_metadata(other.m_bitstream_metadata)
         , m_data(move(other.m_data))
         , m_new_codec_configuration(move(other.m_new_codec_configuration))
     {
@@ -92,6 +95,7 @@ public:
         frame.m_leading_discard = m_leading_discard;
         frame.m_trailing_discard = m_trailing_discard;
         frame.m_maximum_scene_luminance = m_maximum_scene_luminance;
+        frame.m_bitstream_metadata = m_bitstream_metadata;
         return frame;
     }
 
@@ -134,6 +138,9 @@ public:
         return {};
     }
     void set_maximum_scene_luminance(Optional<float> luminance) { m_maximum_scene_luminance = luminance.value_or(0); }
+    // Read from the bitstream by whoever hands the frame to a video decoder, which takes it from here.
+    VideoBitstreamMetadata const& bitstream_metadata() const { return m_bitstream_metadata; }
+    void set_bitstream_metadata(VideoBitstreamMetadata const& metadata) { m_bitstream_metadata = metadata; }
     // The alpha of the frame's picture, coded as a separate frame that the container carries beside this one.
     Optional<ReadonlyBytes> alpha_data() const LIFETIME_BOUND
     {
@@ -194,6 +201,7 @@ private:
     AK::Duration m_duration;
     AK::Duration m_leading_discard;
     AK::Duration m_trailing_discard;
+    VideoBitstreamMetadata m_bitstream_metadata;
     FixedArray<u8> m_data;
     FixedArray<u8> m_new_codec_configuration;
     // A frame that borrows its data has no storage of its own to keep any in, so what it borrows takes the place of

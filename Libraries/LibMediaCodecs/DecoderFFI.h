@@ -14,6 +14,7 @@
 #include <LibMediaCodecs/AudioDecoderRegistry.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
+#include <LibMediaCodecs/VideoBitstreamMetadata.h>
 #include <LibMediaCodecs/VideoDecoderRegistry.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 
@@ -43,6 +44,19 @@ struct LadybirdMediaDecoderCapabilities {
     bool power_efficient { false };
 };
 
+// A Media::VideoBitstreamMetadata, whose coding-independent code points are left unspecified.
+struct LadybirdMediaBitstreamMetadata {
+    bool has_mastering_display_color_volume { false };
+    bool has_content_light_level_information { false };
+    bool has_maximum_scene_luminance { false };
+    bool has_declared_alpha_type { false };
+    Gfx::AlphaType declared_alpha_type { Gfx::AlphaType::Premultiplied };
+    Gfx::AlphaType alpha_type_of_configuration { Gfx::AlphaType::Unpremultiplied };
+    Media::MasteringDisplayColorVolume mastering_display_color_volume;
+    Media::ContentLightLevelInformation content_light_level_information;
+    float maximum_scene_luminance { 0 };
+};
+
 struct LadybirdMediaCodedFrame {
     LadybirdMediaDuration presentation_timestamp;
     LadybirdMediaDuration decode_timestamp;
@@ -58,6 +72,7 @@ struct LadybirdMediaCodedFrame {
     Media::CodecID codec_id { Media::CodecID::Unknown };
     Media::FrameFlags flags { Media::FrameFlags::None };
     bool has_new_codec_configuration { false };
+    LadybirdMediaBitstreamMetadata bitstream_metadata {};
 };
 
 struct LadybirdMediaColorMetadata {
@@ -129,6 +144,8 @@ MEDIACODECS_API bool ladybird_media_video_decoder_registration_capabilities(Medi
 MEDIACODECS_API Media::DecoderError* ladybird_media_video_decoder_registration_create(Media::VideoDecoderRegistration const*, Media::CodecID, LadybirdMediaBytes codec_initialization_data, Media::VideoDecoder**);
 
 MEDIACODECS_API void ladybird_media_video_decoder_destroy(Media::VideoDecoder*);
+// Whether the decoder is to be given H.265 frames whose video parameter sets declare the base layer alone.
+MEDIACODECS_API bool ladybird_media_video_decoder_restricts_to_base_layer(Media::VideoDecoder const*);
 MEDIACODECS_API void ladybird_media_video_decoder_set_storage_freed_callback(Media::VideoDecoder*, LadybirdMediaStorageFreedCallback);
 MEDIACODECS_API void ladybird_media_video_decoder_set_decode_completed_callback(Media::VideoDecoder*, LadybirdMediaDecodeCompletedCallback);
 MEDIACODECS_API bool ladybird_media_video_decoder_has_any_decode_in_progress(Media::VideoDecoder const*);
@@ -169,6 +186,7 @@ MEDIACODECS_API LadybirdMediaError to_ffi_error(Error const&);
 MEDIACODECS_API DecoderError* to_ffi_decoder_error(DecoderError&&);
 
 MEDIACODECS_API ColorMetadata color_metadata_from_ffi(LadybirdMediaColorMetadata const&);
+MEDIACODECS_API VideoBitstreamMetadata bitstream_metadata_from_ffi(LadybirdMediaBitstreamMetadata const&);
 MEDIACODECS_API LadybirdMediaColorMetadata color_metadata_to_ffi(ColorMetadata const&);
 
 }

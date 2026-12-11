@@ -62,6 +62,7 @@ pub mod thread_safe_weakable;
 pub mod time_ranges;
 pub mod track;
 pub mod track_type;
+pub mod video_bitstream_metadata;
 pub mod video_decoder;
 pub mod video_decoder_registry;
 pub mod video_frame;
