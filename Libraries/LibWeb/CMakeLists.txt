@@ -557,7 +557,6 @@ set(SOURCES
     TrustedTypes/TrustedTypePolicyFactory.cpp
     UIEvents/CompositionEvent.cpp
     UIEvents/EventNames.cpp
-    UIEvents/FocusEvent.cpp
     UIEvents/InputEvent.cpp
     UIEvents/InputTypes.cpp
     UIEvents/KeyboardEvent.cpp

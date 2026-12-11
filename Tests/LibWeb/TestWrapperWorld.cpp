@@ -13,11 +13,12 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/IDLEventListener.h>
+#include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/UIEvents/FocusEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 // NB: What script sees of the wrappers of objects that script reaches in several worlds is covered by
@@ -203,8 +204,8 @@ TEST_CASE(wrappers_with_expandos_are_preserved)
 TEST_CASE(wrappers_of_objects_of_rust_interfaces_with_expandos_are_preserved)
 {
     TwoWorlds worlds;
-    // FocusEvent is implemented in Rust, and its object owns the C++ event that it wraps.
-    auto event = GC::make_root(Web::UIEvents::create_focus_event("focus"_utf16_fly_string, {}, nullptr, 0));
+    // MessageEvent is implemented in Rust, and its object owns the C++ event that it wraps.
+    auto event = GC::make_root(Web::HTML::create_message_event(0, "message"_utf16_fly_string, {}));
     expect_wrappers_with_expandos_are_preserved(worlds, *event);
 }
 

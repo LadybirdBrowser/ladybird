@@ -155,7 +155,6 @@
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/FocusEvent.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/UIEvents/UIEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
@@ -4293,35 +4292,6 @@ public:
         static_assert(to_underlying(HTML::FocusTrigger::Other) == to_underlying(RustFFI::FocusTrigger::Other));
 
         switch (action) {
-        case RustFFI::FocusAction::FireFocusEvent:
-        case RustFFI::FocusAction::FireBlurEvent:
-        case RustFFI::FocusAction::FireFocusinEvent:
-        case RustFFI::FocusAction::FireFocusoutEvent: {
-            // https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
-            auto const& event_name = [&]() -> Utf16FlyString const& {
-                switch (action) {
-                case RustFFI::FocusAction::FireFocusEvent:
-                    return HTML::EventNames::focus;
-                case RustFFI::FocusAction::FireBlurEvent:
-                    return HTML::EventNames::blur;
-                case RustFFI::FocusAction::FireFocusinEvent:
-                    return HTML::EventNames::focusin;
-                default:
-                    return HTML::EventNames::focusout;
-                }
-            }();
-            UIEvents::UIEventInit focus_event_init {};
-            focus_event_init.bubbles = action == RustFFI::FocusAction::FireFocusinEvent || action == RustFFI::FocusAction::FireFocusoutEvent;
-            focus_event_init.composed = true;
-            auto& view = HTML::relevant_window(node->document());
-            focus_event_init.view = view.window();
-            GC::Ref<EventTarget> target = *node;
-            if (value)
-                target = view;
-            auto focus_event = UIEvents::create_focus_event(event_name, focus_event_init, other, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(view)));
-            target->dispatch_event(focus_event);
-            return;
-        }
         case RustFFI::FocusAction::SetFocusedArea:
             as<Document>(*node).set_focused_area(other, value ? Document::InvalidateFocusPseudoClasses::Yes : Document::InvalidateFocusPseudoClasses::No);
             return;

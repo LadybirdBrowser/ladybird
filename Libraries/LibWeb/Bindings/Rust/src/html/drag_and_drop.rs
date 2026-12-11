@@ -35,8 +35,8 @@ use crate::bindings::services::web_bindings_node_document;
 use crate::ui_events::mouse_event::{MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEventData};
 
 unsafe extern "C" {
-    /// The WindowProxy of the relevant Window of the node.
-    fn web_html_relevant_window_proxy(node: *mut c_void) -> *mut c_void;
+    /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
+    fn web_html_relevant_window_proxy(node: *mut c_void, window: *mut *mut c_void) -> *mut c_void;
     /// The drag data store default feedback for a drag of the element that started at the point, in the coordinates of
     /// the viewport: an image that LibWeb allocates with new, and the point in it under the drag origin. Null if the
     /// element has no rendering.
@@ -239,7 +239,7 @@ impl DragAndDropOperation {
         // NB: The view is the WindowProxy of that Window, and none where there is no target.
         // SAFETY: The target is a live node.
         let view = target.map_or(core::ptr::null_mut(), |target| unsafe {
-            web_html_relevant_window_proxy(target.as_ptr())
+            web_html_relevant_window_proxy(target.as_ptr(), core::ptr::null_mut())
         });
 
         // 9. Let event be the result of creating an event using DragEvent.
