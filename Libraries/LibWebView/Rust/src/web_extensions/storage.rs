@@ -16,7 +16,7 @@
 //! did. The directory of the files is made as the extension loads, and a call fails once it is gone, as when the
 //! extension was forgotten meanwhile, rather than make it again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -212,10 +212,11 @@ fn changes_json(changes: &[Change], area: AreaName) -> Option<String> {
 }
 
 /// The keys of a request, which can be a key, a list of keys, or null for every key.
-fn keys_of<'a>(keys: &'a Value, items: &'a Items) -> Result<Vec<&'a str>, String> {
+/// The keys that the argument names, each once, so that a key that is named many times costs no more than its name.
+fn keys_of<'a>(keys: &'a Value, items: &'a Items) -> Result<BTreeSet<&'a str>, String> {
     match keys {
         Value::Null => Ok(items.values.keys().map(String::as_str).collect()),
-        Value::String(key) => Ok(vec![key.as_str()]),
+        Value::String(key) => Ok(BTreeSet::from([key.as_str()])),
         Value::Array(keys) => keys
             .iter()
             .map(|key| key.as_str().ok_or_else(|| "A key is not a string".to_owned()))
@@ -415,14 +416,10 @@ impl Area {
                 let items = self.items()?;
                 let bytes = match keys {
                     Value::Null => items.bytes_in_use,
-                    _ => {
-                        let mut keys = keys_of(keys, items)?;
-                        keys.sort_unstable();
-                        keys.dedup();
-                        keys.iter()
-                            .filter_map(|key| items.values.get(*key).map(|value_json| item_size(key, value_json)))
-                            .sum()
-                    }
+                    _ => keys_of(keys, items)?
+                        .into_iter()
+                        .filter_map(|key| items.values.get(key).map(|value_json| item_size(key, value_json)))
+                        .sum(),
                 };
                 Ok(Outcome::Result(bytes.to_string()))
             }
@@ -747,6 +744,24 @@ mod tests {
         assert_eq!(get(&mut first, AreaName::Local, "null"), r#"{"a":1,"b":2}"#);
         assert!(call(&mut first, AreaName::Local, "remove", r#"["b"]"#).is_ok());
         assert_eq!(get(&mut second, AreaName::Local, "null"), r#"{"a":1}"#);
+    }
+
+    #[test]
+    fn a_key_that_is_named_many_times_is_read_once() {
+        let mut storage = ExtensionStorage::new(None, false);
+        assert!(call(&mut storage, AreaName::Local, "set", r#"[{"k":[1,2]}]"#).is_ok());
+        let keys = Value::Array(vec![Value::String("k".to_owned()); 10000]).to_string();
+        assert_eq!(get(&mut storage, AreaName::Local, &keys), r#"{"k":[1,2]}"#);
+        let Ok(Outcome::Result(bytes)) = call(&mut storage, AreaName::Local, "getBytesInUse", &format!("[{keys}]"))
+        else {
+            panic!("getBytesInUse() fails");
+        };
+        assert_eq!(bytes, "8");
+        let Ok(Outcome::Changed(Some(changes))) = call(&mut storage, AreaName::Local, "remove", &format!("[{keys}]"))
+        else {
+            panic!("remove() changes nothing");
+        };
+        assert_eq!(changes.matches("oldValue").count(), 1, "{changes}");
     }
 
     #[test]
