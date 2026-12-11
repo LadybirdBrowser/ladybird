@@ -1995,21 +1995,27 @@ pub unsafe extern "C" fn rust_html_image_forget_associated_map_element(img: &Nod
     forget_associated_map_element(unsafe { NodeRef::from_cell(img, &main_thread) });
 }
 
-/// The first img element in the tree of the map element that is an ancestor of the area element `area`, in tree order,
-/// that is associated with that map element and for which `predicate` holds, or none.
-pub(crate) fn first_image_associated_with_area(
+/// The map element that is an ancestor of the area element `area`, if any.
+fn map_of_area(area: NodeRef) -> Option<NodeRef> {
+    core::iter::successors(area.parent(), |node| node.parent())
+        .find(|node| node.class_id() == NodeClassId::HTMLMapElement)
+}
+
+/// The first img element after `after`, or from `root` where that is none, in tree order in the tree of `root`, that is
+/// associated with the map element `map`, or none.
+fn next_image_associated_with_map(
     main_thread: &MainThread<'_>,
-    area: NodeRef,
-    mut predicate: impl FnMut(NodeRef) -> bool,
+    map: NodeRef,
+    root: NodeRef,
+    after: Option<NodeRef>,
 ) -> Option<NodeRef> {
-    let map = core::iter::successors(area.parent(), |node| node.parent())
-        .find(|node| node.class_id() == NodeClassId::HTMLMapElement)?;
-    let root = map.root();
-    let mut node = Some(root);
+    let mut node = match after {
+        Some(after) => after.next_in_subtree(root),
+        None => Some(root),
+    };
     while let Some(current) = node {
         if current.class_id() == NodeClassId::HTMLImageElement
             && associated_map_element(main_thread, current) == Some(map)
-            && predicate(current)
         {
             return Some(current);
         }
@@ -2018,26 +2024,112 @@ pub(crate) fn first_image_associated_with_area(
     None
 }
 
-/// The first img element associated with the map element that is an ancestor of the area element `area`, in tree
-/// order, for which `predicate` answers true when called with `context`, or null. Runs no script, unless `predicate`
-/// does.
+/// The first img element in the tree of the map element that is an ancestor of the area element `area`, in tree order,
+/// that is associated with that map element and for which `predicate` holds, or none.
+pub(crate) fn first_image_associated_with_area(
+    main_thread: &MainThread<'_>,
+    area: NodeRef,
+    mut predicate: impl FnMut(NodeRef) -> bool,
+) -> Option<NodeRef> {
+    let map = map_of_area(area)?;
+    let root = map.root();
+    let mut image = next_image_associated_with_map(main_thread, map, root, None);
+    while let Some(current) = image {
+        if predicate(current) {
+            return Some(current);
+        }
+        image = next_image_associated_with_map(main_thread, map, root, Some(current));
+    }
+    None
+}
+
+/// Whether an img element associated with the map element that is an ancestor of the area element `area` is being
+/// rendered and is not inert, as makes the shapes of the area a focusable area.
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+///
+/// Updates the style of the img elements it asks about. Runs no script, and leaves the tree as it is.
+pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_>, area: NodeRef) -> bool {
+    let Some(map) = map_of_area(area) else {
+        return false;
+    };
+    let root = map.root();
+    let mut image = next_image_associated_with_map(main_thread, map, root, None);
+    while let Some(current) = image {
+        // The shapes of area elements in an image map associated with an img element that is being rendered and is
+        // not inert.
+        if hooks::focus_step(
+            main_thread,
+            current,
+            hooks::FocusStep::MeetsFocusableAreaRenderingRequirements,
+        )
+        .0 && !crate::html::focus::is_inert(current)
+        {
+            return true;
+        }
+        image = next_image_associated_with_map(main_thread, map, root, Some(current));
+    }
+    false
+}
+
+/// Whether an img element associated with the map element that is an ancestor of the area element `area` is being
+/// rendered and is not inert. Updates the style of the img elements it asks about, and runs no script.
 ///
 /// # Safety
 ///
-/// The area element must be live, the call must be made on the main thread, and `predicate` must leave the tree as it
-/// is.
+/// The area element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_first_image_associated_with_area(
+pub unsafe extern "C" fn rust_html_area_has_rendered_associated_image(area: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let area = unsafe { NodeRef::from_cell(area, &main_thread) };
+    area_has_rendered_associated_image(&mut main_thread, area)
+}
+
+/// No img element is associated with the map of the area element, or the document has no layout node arena.
+pub const AREA_IMAGES_NONE: u8 = 0;
+/// The document repaints, and records its display list again for none of the img elements.
+pub const AREA_IMAGES_REPAINT_DOCUMENT: u8 = 1;
+/// The document repaints, and records its paint commands and hit test list again.
+pub const AREA_IMAGES_RECORD_DISPLAY_LIST: u8 = 2;
+
+/// Marks the box of each img element associated with the map element that is an ancestor of the area element `area`
+/// to paint and be hit-tested again, in the document whose layout node arena has the host `host`, and answers how the
+/// document repaints for them: an AREA_IMAGES_* value.
+///
+/// # Safety
+///
+/// The area element must be live, `host` must be the host of the layout node arena of its document, and the call must
+/// be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_mark_boxes_of_images_associated_with_area(
     area: &NodeCell,
-    context: *mut c_void,
-    predicate: unsafe extern "C" fn(*mut c_void, &NodeCell) -> bool,
-) -> Option<&NodeCell> {
+    host: &crate::render_state::DocumentHost,
+) -> u8 {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
     let area = unsafe { NodeRef::from_cell(area, &main_thread) };
-    // SAFETY: Guaranteed by the caller.
-    first_image_associated_with_area(&main_thread, area, |img| unsafe { predicate(context, img.cell()) })
-        // SAFETY: The img element is in the tree of the area element, which keeps it alive.
-        .map(|img| unsafe { &*core::ptr::from_ref(img.cell()) })
+    let marks = crate::layout::tree_update_marks::FfiBoxMarks {
+        repaint: true,
+        repaint_hit_testing: true,
+        ..Default::default()
+    };
+    let mut repaint = AREA_IMAGES_NONE;
+    first_image_associated_with_area(&main_thread, area, |img| {
+        // NB: An img element the style mirror has not named has no box to mark.
+        let core = img.read(&main_thread).core();
+        let Some(style_node) = core.style_node_id() else {
+            return false;
+        };
+        // The node is marked whether or not the host knows of a box for it: a frame in flight may have built one.
+        crate::layout::tree_update_marks::render_state_mark_node_box(host, style_node.raw(), marks);
+        repaint = repaint.max(if core.has_layout_box() {
+            AREA_IMAGES_RECORD_DISPLAY_LIST
+        } else {
+            AREA_IMAGES_REPAINT_DOCUMENT
+        });
+        false
+    });
+    repaint
 }

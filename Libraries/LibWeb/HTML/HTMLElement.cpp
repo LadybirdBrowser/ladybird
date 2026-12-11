@@ -192,9 +192,7 @@ bool HTMLElement::is_focusable() const
         // not inert.
         // NB: Area elements are never rendered themselves, so the rendering and inertness requirements apply to an
         //     associated image element instead.
-        return HTMLImageElement::first_associated_with_area(*this, [](HTMLImageElement& image_element) {
-            return image_element.meets_focusable_area_rendering_requirements() && !image_element.is_inert();
-        }) != nullptr;
+        return DOM::RustFFI::rust_html_area_has_rendered_associated_image(this);
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element

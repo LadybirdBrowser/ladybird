@@ -42,6 +42,7 @@
 #include <LibWeb/HTML/SupportedImageTypes.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Box.h>
+#include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Namespace.h>
@@ -566,22 +567,24 @@ Utf16String HTMLImageElement::current_src() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_image_current_src(&m_image_core));
 }
 
-// https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
-GC::Ptr<HTMLImageElement> HTMLImageElement::first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate)
-{
-    VERIFY(area.is_html_area_element());
-    auto const* image = DOM::RustFFI::rust_html_first_image_associated_with_area(&area, const_cast<void*>(static_cast<void const*>(&predicate)), [](void* context, DOM::Node const* image) {
-        return (*static_cast<Function<bool(HTMLImageElement&)> const*>(context))(const_cast<HTMLImageElement&>(as<HTMLImageElement>(*image)));
-    });
-    return const_cast<HTMLImageElement*>(as_if<HTMLImageElement>(image));
-}
-
 void HTMLImageElement::repaint_images_associated_with_area(HTMLElement const& area)
 {
-    first_associated_with_area(area, [](HTMLImageElement& image_element) {
-        image_element.set_needs_repaint();
-        return false;
-    });
+    // NB: A document with no layout node arena has no boxes to mark.
+    auto& document = area.document();
+    auto* arena = document.layout_node_arena_if_created();
+    if (!arena)
+        return;
+    switch (DOM::RustFFI::rust_html_mark_boxes_of_images_associated_with_area(&area, arena->host())) {
+    case DOM::RustFFI::AREA_IMAGES_NONE:
+        return;
+    case DOM::RustFFI::AREA_IMAGES_REPAINT_DOCUMENT:
+        Painting::request_document_repaint(document, InvalidateDisplayList::No);
+        return;
+    case DOM::RustFFI::AREA_IMAGES_RECORD_DISPLAY_LIST:
+        Painting::request_document_repaint(document, InvalidateDisplayList::PaintCommandsAndHitTestList);
+        return;
+    }
+    VERIFY_NOT_REACHED();
 }
 
 // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data

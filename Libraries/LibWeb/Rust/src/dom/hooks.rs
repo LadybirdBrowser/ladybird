@@ -2012,6 +2012,10 @@ pub enum FocusStep {
     /// Gives the sequential focus navigation starting point of the node, a document, or null where it has none.
     /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
     SequentialFocusNavigationStartingPoint,
+    /// Answers whether the node, an element, meets the rendering requirements of a focusable area: whether it is being
+    /// rendered, as its style has it once updated.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    MeetsFocusableAreaRenderingRequirements,
 }
 
 /// A step that C++ takes for the focus algorithms in Rust that changes state or fires events, see [`focus_action`].
