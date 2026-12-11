@@ -24,8 +24,6 @@ set(SOURCES
     Codecs/VP9.cpp
     Color/CodingIndependentCodePoints.cpp
     Color/ColorMetadata.cpp
-    DecoderCapabilities.cpp
-    DecoderError.cpp
     DecoderFFI.cpp
     DecoderRegistrations.cpp
     DecoderRegistrationsFFI.cpp
@@ -44,9 +42,6 @@ set(SOURCES
     HardwareVideoDecoders.cpp
     I420Picture.cpp
     RustProcessState.cpp
-    VideoBitstreamMetadata.cpp
-    VideoDecoderRegistry.cpp
-    VideoDecoderServerConnection.cpp
     VideoFrame.cpp
     VideoFrameMetadata.cpp
     VideoFramePool.cpp
@@ -122,18 +117,6 @@ foreach(major IN LISTS SYSTEM_FFMPEG_HEADER_MAJORS)
     target_link_libraries(${objects} PRIVATE LibCore LibGfx LibIPC LibPlatformFeatures LibThreading LibAudio Vulkan::Vulkan)
     list(APPEND SOURCES $<TARGET_OBJECTS:${objects}>)
 endforeach()
-
-set(GENERATED_SOURCES
-    VideoDecoderClientEndpoint.h
-    VideoDecoderServerEndpoint.h
-    ../../Services/VideoDecoderServer/VideoDecoderServerControlClientEndpoint.h
-    ../../Services/VideoDecoderServer/VideoDecoderServerControlEndpoint.h
-)
-
-compile_ipc(VideoDecoderClient.ipc VideoDecoderClientEndpoint.h)
-compile_ipc(VideoDecoderServer.ipc VideoDecoderServerEndpoint.h)
-compile_ipc(../../Services/VideoDecoderServer/VideoDecoderServerControl.ipc ../../Services/VideoDecoderServer/VideoDecoderServerControlEndpoint.h)
-compile_ipc(../../Services/VideoDecoderServer/VideoDecoderServerControlClient.ipc ../../Services/VideoDecoderServer/VideoDecoderServerControlClientEndpoint.h)
 
 ladybird_lib(LibMediaCodecs mediacodecs EXPLICIT_SYMBOL_EXPORT)
 add_dependencies(LibMediaCodecs libmedia_vocabulary_headers-ffi-headers)

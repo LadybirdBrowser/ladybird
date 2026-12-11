@@ -8,7 +8,6 @@
 
 #include <AK/Optional.h>
 #include <LibGfx/Color.h>
-#include <LibIPC/Forward.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/Export.h>
 
@@ -25,15 +24,5 @@ struct MEDIACODECS_API VideoBitstreamMetadata {
 
     bool operator==(VideoBitstreamMetadata const&) const = default;
 };
-
-}
-
-namespace IPC {
-
-template<>
-MEDIACODECS_API ErrorOr<void> encode(Encoder&, Media::VideoBitstreamMetadata const&);
-
-template<>
-MEDIACODECS_API ErrorOr<Media::VideoBitstreamMetadata> decode(Decoder&);
 
 }
