@@ -31,6 +31,7 @@ use libmedia_rust::video_decoder::{
 use libmedia_rust::video_decoder_registry::{VideoDecoderRegistration, VideoDecoderRegistrationObject};
 use libmedia_rust::video_frame::{VideoFrame, VideoFramePixels};
 use libmedia_rust::video_frame_pool::VideoFrameStorage;
+use libmedia_rust::video_surface::VideoSurface;
 use std::mem::{ManuallyDrop, MaybeUninit, offset_of};
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -86,6 +87,32 @@ struct FfiVideoFrame {
     pixels: *const u8,
     pixels_size: usize,
     storage: *const CppVideoFrameStorage,
+    has_surface: bool,
+    surface: FfiVideoSurface,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FfiDmaBufPlane {
+    object_index: u32,
+    offset: u32,
+    pitch: u32,
+}
+
+#[repr(C)]
+struct FfiVideoSurface {
+    id: u64,
+    io_surface: *mut c_void,
+    shared_texture_handle: isize,
+    width: i32,
+    height: i32,
+    modifier: u64,
+    drm_format: u32,
+    object_count: u32,
+    objects: [i32; 4],
+    plane_count: u32,
+    planes: [FfiDmaBufPlane; 4],
+    bit_depth: u8,
 }
 
 #[repr(C)]
@@ -118,11 +145,17 @@ const _: () = assert!(offset_of!(FfiCodedFrame, data) == 80);
 const _: () = assert!(offset_of!(FfiCodedFrame, maximum_scene_luminance) == 128);
 const _: () = assert!(offset_of!(FfiCodedFrame, has_new_codec_configuration) == 134);
 const _: () = assert!(offset_of!(FfiCodedFrame, bitstream_metadata) == 136);
-const _: () = assert!(size_of::<FfiVideoFrame>() == 136);
+const _: () = assert!(size_of::<FfiVideoSurface>() == 120);
+const _: () = assert!(offset_of!(FfiVideoSurface, width) == 24);
+const _: () = assert!(offset_of!(FfiVideoSurface, objects) == 48);
+const _: () = assert!(offset_of!(FfiVideoSurface, planes) == 68);
+const _: () = assert!(offset_of!(FfiVideoSurface, bit_depth) == 116);
+const _: () = assert!(size_of::<FfiVideoFrame>() == 264);
 const _: () = assert!(offset_of!(FfiVideoFrame, color_metadata) == 40);
 const _: () = assert!(offset_of!(FfiVideoFrame, bit_depth) == 96);
 const _: () = assert!(offset_of!(FfiVideoFrame, shared_memory) == 104);
 const _: () = assert!(offset_of!(FfiVideoFrame, storage) == 128);
+const _: () = assert!(offset_of!(FfiVideoFrame, surface) == 144);
 const _: () = assert!(size_of::<FfiVideoFramePoolSlot>() == 32);
 const _: () = assert!(size_of::<CppVideoDecoderRegistration>() == 16);
 const _: () = assert!(size_of::<CppAudioDecoderRegistration>() == 16);
@@ -435,9 +468,90 @@ unsafe fn pool_slot_storage(
     Arc::new(unsafe { VideoFrameStorage::new_borrowing_buffer(pixels, 0, Box::new(move || drop(storage_reference))) })
 }
 
-fn video_frame_from_ffi(ffi_frame: &FfiVideoFrame) -> Arc<VideoFrame> {
-    // SAFETY: The decoder gave the frame one reference to the C++ storage, whose pixel buffer holds the handle open.
-    let storage = unsafe { pool_slot_storage(ffi_frame.storage, ffi_frame.shared_memory, ffi_frame.pixels_size) };
+// Makes a Rust surface that holds its own references to a surface that C++ lends.
+#[cfg(target_os = "macos")]
+fn video_surface_from_ffi(surface: &FfiVideoSurface) -> ErrorOr<VideoSurface> {
+    // SAFETY: The C++ storage keeps the IOSurface alive while it lends it, and the handle retains it.
+    let io_surface = unsafe { libmedia_rust::video_surface::IOSurfaceHandle::from_ref(surface.io_surface) };
+    VideoSurface::create(io_surface)
+}
+
+#[cfg(target_os = "linux")]
+fn video_surface_from_ffi(surface: &FfiVideoSurface) -> ErrorOr<VideoSurface> {
+    use libipc_rust::wire::File;
+    use libmedia_rust::video_surface::{LinuxDmaBufHandle, LinuxDmaBufPlane};
+    use std::os::fd::BorrowedFd;
+
+    let object_count = (surface.object_count as usize).min(LinuxDmaBufHandle::MAXIMUM_PLANE_COUNT);
+    let plane_count = (surface.plane_count as usize).min(LinuxDmaBufHandle::MAXIMUM_PLANE_COUNT);
+    let mut dma_buf = LinuxDmaBufHandle {
+        size: libmedia_rust::gfx::IntSize::new(surface.width, surface.height),
+        drm_format: surface.drm_format,
+        modifier: surface.modifier,
+        ..LinuxDmaBufHandle::default()
+    };
+    for object in &surface.objects[..object_count] {
+        // SAFETY: The C++ storage keeps the descriptor open while it lends it, which is longer than this call.
+        let object = unsafe { BorrowedFd::borrow_raw(*object) };
+        dma_buf.objects.push(File(object.try_clone_to_owned()?));
+    }
+    for plane in &surface.planes[..plane_count] {
+        dma_buf.planes.push(LinuxDmaBufPlane {
+            object_index: plane.object_index,
+            offset: plane.offset,
+            pitch: plane.pitch,
+        });
+    }
+    VideoSurface::create_from_dma_buf(surface.id, dma_buf)
+}
+
+#[cfg(windows)]
+fn video_surface_from_ffi(surface: &FfiVideoSurface) -> ErrorOr<VideoSurface> {
+    use libipc_rust::wire::File;
+    use std::os::windows::io::{BorrowedHandle, RawHandle};
+
+    // SAFETY: The C++ storage keeps the handle open while it lends it, which is longer than this call.
+    let handle = unsafe { BorrowedHandle::borrow_raw(surface.shared_texture_handle as RawHandle) };
+    VideoSurface::create_from_shared_texture(
+        surface.id,
+        File(handle.try_clone_to_owned()?.into()),
+        libmedia_rust::gfx::IntSize::new(surface.width, surface.height),
+        surface.bit_depth,
+    )
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn video_surface_from_ffi(_: &FfiVideoSurface) -> ErrorOr<VideoSurface> {
+    Err(Error::from_string_literal("This platform has no video surfaces"))
+}
+
+// Makes the storage of a Rust frame out of a reference to the C++ storage of a surface, which it gives back when the
+// last frame that shares it is dropped.
+fn surface_storage(
+    storage: *const CppVideoFrameStorage,
+    surface: &FfiVideoSurface,
+) -> DecoderErrorOr<Arc<VideoFrameStorage>> {
+    let storage_reference = VideoFrameStorageReference(storage);
+    let surface = video_surface_from_ffi(surface).map_err(|error| {
+        DecoderError::format(
+            DecoderErrorCategory::Memory,
+            format_args!("Could not hold a decoded surface: {error}"),
+        )
+    })?;
+    Ok(Arc::new(VideoFrameStorage::new(
+        VideoFramePixels::Surface(Arc::new(surface)),
+        0,
+        Some(Box::new(move || drop(storage_reference))),
+    )))
+}
+
+fn video_frame_from_ffi(ffi_frame: &FfiVideoFrame) -> DecoderErrorOr<Arc<VideoFrame>> {
+    let storage = if ffi_frame.has_surface {
+        surface_storage(ffi_frame.storage, &ffi_frame.surface)?
+    } else {
+        // SAFETY: The decoder gave the frame one reference to the C++ storage, whose pixel buffer holds the handle open.
+        unsafe { pool_slot_storage(ffi_frame.storage, ffi_frame.shared_memory, ffi_frame.pixels_size) }
+    };
 
     let alpha_type = match (ffi_frame.has_alpha_type, ffi_frame.alpha_type) {
         (false, _) => None,
@@ -445,7 +559,7 @@ fn video_frame_from_ffi(ffi_frame: &FfiVideoFrame) -> Arc<VideoFrame> {
         (true, 1) => Some(AlphaType::Unpremultiplied),
         _ => unreachable!(),
     };
-    Arc::new(VideoFrame::new(
+    Ok(Arc::new(VideoFrame::new(
         Duration::from_shared_memory_representation(ffi_frame.timestamp).unwrap(),
         Duration::from_shared_memory_representation(ffi_frame.duration).unwrap(),
         Size::new(ffi_frame.width, ffi_frame.height),
@@ -454,7 +568,7 @@ fn video_frame_from_ffi(ffi_frame: &FfiVideoFrame) -> Arc<VideoFrame> {
         ffi_frame.color_metadata.to_color_metadata(),
         storage,
         alpha_type,
-    ))
+    )))
 }
 
 unsafe extern "C" fn call_storage_freed_callback(context: *mut c_void) {
@@ -611,7 +725,7 @@ impl VideoDecoder for CppVideoDecoderHandle {
             ))
         }?;
         // SAFETY: The decoder returned no error, so it wrote the frame.
-        Ok(video_frame_from_ffi(&unsafe { ffi_frame.assume_init() }))
+        video_frame_from_ffi(&unsafe { ffi_frame.assume_init() })
     }
 
     fn flush(&mut self) {

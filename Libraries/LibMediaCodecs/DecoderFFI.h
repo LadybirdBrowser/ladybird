@@ -87,7 +87,35 @@ struct LadybirdMediaColorMetadata {
     float maximum_scene_luminance { 0 };
 };
 
-// A decoded frame whose pixels are in a slot of the decoder's frame pool.
+struct LadybirdMediaDmaBufPlane {
+    u32 object_index;
+    u32 offset;
+    u32 pitch;
+};
+
+// The surface that a frame was decoded into, borrowed from the frame's storage as its shared memory would be. Only the
+// fields of this platform's kind of surface are set.
+struct LadybirdMediaVideoSurface {
+    u64 id;
+    // An IOSurfaceRef.
+    void* io_surface;
+    // The NT handle that a Direct3D 12 texture is shared through.
+    intptr_t shared_texture_handle;
+    // The size of a dma-buf's image or of a shared texture.
+    i32 width;
+    i32 height;
+    u64 modifier;
+    u32 drm_format;
+    u32 object_count;
+    // The file descriptors of a dma-buf's objects.
+    i32 objects[4];
+    u32 plane_count;
+    LadybirdMediaDmaBufPlane planes[4];
+    // The bit depth of a shared texture.
+    u8 bit_depth;
+};
+
+// A decoded frame whose pixels are in a slot of the decoder's frame pool, or in a surface.
 struct LadybirdMediaVideoFrame {
     LadybirdMediaDuration timestamp;
     LadybirdMediaDuration duration;
@@ -106,6 +134,8 @@ struct LadybirdMediaVideoFrame {
     size_t pixels_size { 0 };
     // One reference, which ladybird_media_video_frame_storage_release() gives back.
     Media::VideoFrameStorage const* storage { nullptr };
+    bool has_surface { false };
+    LadybirdMediaVideoSurface surface {};
 };
 
 // The context is destroyed once the decoder and the frames it made can no longer call the callback, on whichever
