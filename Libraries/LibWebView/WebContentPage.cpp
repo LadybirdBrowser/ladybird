@@ -1846,7 +1846,8 @@ void WebContentPage::did_request_extension_resource(URL::URL url, i32 request_id
 }
 
 // NB: Only the active documents of the extension's own origin, in the process that hosts its pages, get its API. A
-//     request that claims to come from any other document gets no answer.
+//     request that claims to come from any other document, or from one that is no longer active, gets an error, so that
+//     the promise of its call settles.
 void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId document_id, u64 request_id, String namespace_name, String function_name, String arguments_json)
 {
     // NB: The Hub reads only what it has a function for, and no more of it than that function takes.
@@ -1856,18 +1857,18 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     auto extension = client().hosted_extension();
-    if (!extension)
-        return;
     CanonicalNavigable const* sender = nullptr;
     for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
         if (navigable.active_document().id() != document_id)
             return IterationDecision::Continue;
-        if (navigable.active_document().extension_uuid() == extension->uuid())
+        if (extension && navigable.active_document().extension_uuid() == extension->uuid())
             sender = &navigable;
         return IterationDecision::Break;
     });
-    if (!sender)
+    if (!sender) {
+        async_deliver_extension_api_response(document_id, request_id, "The document cannot use the API of the extension"_string, {});
         return;
+    }
 
     auto answer = extension->handle_api_request(namespace_name, function_name, arguments_json);
     switch (answer.kind) {
