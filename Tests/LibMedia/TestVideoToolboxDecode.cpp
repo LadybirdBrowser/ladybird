@@ -14,12 +14,13 @@
 #include <LibMediaCodecs/VideoSurface.h>
 #include <LibMediaCodecs/VideoToolbox/VideoToolboxVideoDecoder.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 namespace {
 
 struct Decoding {
-    NonnullOwnPtr<Media::VideoToolbox::VideoToolboxVideoDecoder> decoder;
+    NonnullOwnPtr<Media::VideoDecoder> decoder;
     NonnullRefPtr<RustDemuxer> demuxer;
     TestTrack track;
 
@@ -47,7 +48,7 @@ Decoding open_decoding(StringView path, Media::CodecID codec_id)
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));
 
-    auto decoder = MUST(Media::VideoToolbox::VideoToolboxVideoDecoder::try_create(codec_id, {}));
+    auto decoder = reading_bitstream_of(MUST(Media::VideoToolbox::VideoToolboxVideoDecoder::try_create(codec_id, {})), codec_id, {});
     return Decoding { move(decoder), move(demuxer), track.release_value() };
 }
 
@@ -409,7 +410,7 @@ TEST_CASE(h264_parameter_sets_can_arrive_separately_and_outlive_their_frames)
         MUST(initial_configuration.try_append(static_cast<u8>(sequence_in_band ? initial_picture.size() : 0)));
         if (sequence_in_band)
             append_sets(initial_configuration, initial_picture);
-        decoding.decoder = MUST(Media::VideoToolbox::VideoToolboxVideoDecoder::try_create(Media::CodecID::H264, initial_configuration));
+        decoding.decoder = reading_bitstream_of(MUST(Media::VideoToolbox::VideoToolboxVideoDecoder::try_create(Media::CodecID::H264, initial_configuration)), Media::CodecID::H264, initial_configuration);
 
         {
             ByteBuffer data;

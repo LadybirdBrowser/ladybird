@@ -113,7 +113,6 @@ FFmpegHardwareVideoDecoder::FFmpegHardwareVideoDecoder(FFmpegFunctions const& fu
     , m_codec_id(codec_id)
     , m_name(ffmpeg_decoder_name(functions, acceleration_name, codec_id))
     , m_device_context(device_context)
-    , m_frames_awaiting_output(codec_id, codec_configuration.span())
     , m_codec_configuration(move(codec_configuration))
 {
     if (m_codec_id == CodecID::H265)
@@ -316,16 +315,11 @@ DecoderErrorOr<void> FFmpegHardwareVideoDecoder::decode_coded_frame(CodedFrame c
 {
     m_completion_queue.wait_until_decodes_in_progress_are_fewer_than(maximum_frames_decoding());
 
-    Optional<CodedFrame> restricted_frame;
-    if (m_base_layer_restriction.has_value())
-        restricted_frame = DECODER_TRY_ALLOC(m_base_layer_restriction.value().restricted_frame(coded_frame));
-    auto const& frame_to_send = restricted_frame.has_value() ? restricted_frame.value() : coded_frame;
-
-    auto result = send_coded_frame(m_functions, *m_codec_context, *m_packet, frame_to_send, key);
+    auto result = send_coded_frame(m_functions, *m_codec_context, *m_packet, coded_frame, key);
     // FFmpeg takes no more until the frames it has decoded are taken out.
     if (result.is_error() && result.error().category() == DecoderErrorCategory::TryAgain) {
         TRY(receive_decoded_frames());
-        result = send_coded_frame(m_functions, *m_codec_context, *m_packet, frame_to_send, key);
+        result = send_coded_frame(m_functions, *m_codec_context, *m_packet, coded_frame, key);
     }
     if (result.is_error() && m_pixel_format_error.has_value())
         return *m_pixel_format_error;

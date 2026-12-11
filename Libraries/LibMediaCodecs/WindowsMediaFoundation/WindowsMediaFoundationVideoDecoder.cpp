@@ -367,9 +367,7 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
     if (frame_pool_result.is_error())
         return DecoderError::format(DecoderErrorCategory::Memory, "Failed to create a video frame pool: {}", frame_pool_result.release_error());
 
-    // The tracker can only start following HDR metadata before it is given the configuration.
     auto format_tracker = TRY(Codecs::StreamFormatTracker::create(configured_codec, {}));
-    format_tracker->follow_bitstream_metadata();
     TRY(format_tracker->apply_configuration(codec_initialization_data));
 
     auto* ready_event = transform->ready_event;
@@ -497,11 +495,11 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::receive_coded_data(Code
         TRY(apply_codec_configuration(configuration.value()));
 
     auto access_unit = TRY(annex_b_access_unit_for(coded_frame));
-    // In software, a frame whose headers cannot all be read still goes to the transform, with the metadata that could be.
+    // In software, a frame whose headers cannot all be read still goes to the transform.
     auto format_tracking = m_format_tracker->apply_coded_frame(coded_frame);
     if (m_surface_budget)
         TRY(refuse_sizes_that_cannot_be_decoded_into_textures(format_tracking));
-    auto const& high_dynamic_range_metadata = m_format_tracker->bitstream_metadata_tracker().metadata();
+    auto const& high_dynamic_range_metadata = coded_frame.bitstream_metadata().high_dynamic_range_metadata;
 
     auto changes_format = m_surface_budget && coded_frame.is_keyframe() && !format_tracking.is_error() && format_tracking.value();
     auto transform_holds_frames = !m_submitted_frames.is_empty();
@@ -875,7 +873,6 @@ void WindowsMediaFoundationVideoDecoder::flush()
     m_transform->pending_input = nullptr;
     m_transform->pending_input_awaits_drain = false;
     m_submitted_frames.clear();
-    m_format_tracker->bitstream_metadata_tracker().forget_stream();
     m_draining = false;
     m_drained = false;
 }

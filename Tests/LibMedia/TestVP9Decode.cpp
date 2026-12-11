@@ -6,11 +6,12 @@
 
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 
+#include "BitstreamReadingVideoDecoder.h"
 #include "TestMediaCommon.h"
 
 static NonnullOwnPtr<Media::VideoDecoder> make_decoder(ReadonlyBytes codec_initialization_data)
 {
-    return MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(Media::CodecID::VP9, codec_initialization_data));
+    return reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(Media::CodecID::VP9, codec_initialization_data)), Media::CodecID::VP9, codec_initialization_data);
 }
 
 TEST_CASE(webm_in_vp9)
@@ -32,7 +33,7 @@ TEST_CASE(input_after_the_end_of_stream_is_rejected_until_flushed)
 
     auto first_frame = MUST(demuxer->get_next_sample_for_track(*track));
     auto second_frame = MUST(demuxer->get_next_sample_for_track(*track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), *first_frame.new_codec_configuration()));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), *first_frame.new_codec_configuration())), first_frame.codec_id(), *first_frame.new_codec_configuration());
 
     MUST(decoder->receive_coded_data(first_frame, Media::DecodeIntent::Output));
     decoder->signal_end_of_stream();
@@ -55,7 +56,7 @@ TEST_CASE(frames_carry_their_own_hdr10_plus_scene_peaks_from_block_additions)
     MUST(demuxer->create_context_for_track(*track));
 
     auto first_frame = MUST(demuxer->get_next_sample_for_track(*track));
-    auto decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), *first_frame.new_codec_configuration()));
+    auto decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_frame.codec_id(), *first_frame.new_codec_configuration())), first_frame.codec_id(), *first_frame.new_codec_configuration());
     MUST(decoder->receive_coded_data(first_frame, Media::DecodeIntent::Output));
 
     size_t frame_count = 0;
@@ -110,7 +111,7 @@ static OutputDelay measure_output_delay(StringView path)
         if (frame.is_error())
             break;
         if (!decoder)
-            decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(frame.value().codec_id(), *frame.value().new_codec_configuration()));
+            decoder = reading_bitstream_of(MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(frame.value().codec_id(), *frame.value().new_codec_configuration())), frame.value().codec_id(), *frame.value().new_codec_configuration());
         MUST(decoder->receive_coded_data(frame.value(), Media::DecodeIntent::Output));
         frames_in++;
         size_t came_out = 0;
