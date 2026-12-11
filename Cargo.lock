@@ -2191,6 +2191,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "libmedia_vocabulary_headers"
+version = "0.1.0"
+dependencies = [
+ "cbindgen",
+ "ladybird_build_support",
+]
+
+[[package]]
 name = "libmediaclient_rust"
 version = "0.1.0"
 dependencies = [

@@ -1,3 +1,12 @@
+# The header of the vocabulary that libmedia_rust defines and C++ shares, LibMediaCodecs/VocabularyRustFFI.h. A crate of
+# its own writes it, so that the C++ that includes it waits for the header alone, not for libmedia_rust.
+generate_rust_ffi_headers(
+    MANIFEST_PATH ../LibMedia/Rust/vocabulary_headers/Cargo.toml
+    CRATE_NAME libmedia_vocabulary_headers
+    FFI_OUTPUT_DIR ${CMAKE_BINARY_DIR}/Libraries
+    FFI_HEADERS LibMediaCodecs/VocabularyRustFFI.h
+)
+
 set(SOURCES
     AudioDiscardIntervals.cpp
     CodecParameters.cpp
@@ -105,6 +114,7 @@ foreach(major IN LISTS SYSTEM_FFMPEG_HEADER_MAJORS)
         target_include_directories(${objects} SYSTEM PRIVATE $<TARGET_PROPERTY:PkgConfig::LIBVA,INTERFACE_INCLUDE_DIRECTORIES>)
     endif()
     ladybird_library_setup(${objects})
+    add_dependencies(${objects} libmedia_vocabulary_headers-ffi-headers)
     target_compile_definitions(${objects} PRIVATE LADYBIRD_SYSTEM_FFMPEG_NAMESPACE=AVCodec${major} LibMediaCodecs_EXPORTS)
     set_target_properties(${objects} PROPERTIES DEFINE_SYMBOL LibMediaCodecs_EXPORTS)
     target_include_directories(${objects} SYSTEM BEFORE PRIVATE "${SYSTEM_FFMPEG_${major}_INCLUDE_DIRECTORY}")
@@ -126,6 +136,7 @@ compile_ipc(../../Services/VideoDecoderServer/VideoDecoderServerControl.ipc ../.
 compile_ipc(../../Services/VideoDecoderServer/VideoDecoderServerControlClient.ipc ../../Services/VideoDecoderServer/VideoDecoderServerControlClientEndpoint.h)
 
 ladybird_lib(LibMediaCodecs mediacodecs EXPLICIT_SYMBOL_EXPORT)
+add_dependencies(LibMediaCodecs libmedia_vocabulary_headers-ffi-headers)
 target_link_libraries(LibMediaCodecs PRIVATE LibAudio LibCore LibGfx LibIPC LibPlatformFeatures LibThreading)
 
 if (ANDROID)

@@ -9,6 +9,7 @@ use libipc_rust::wire::{Decode, Encode};
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
+#[repr(transparent)]
 pub struct FrameFlags(u8);
 
 #[allow(non_upper_case_globals)]
