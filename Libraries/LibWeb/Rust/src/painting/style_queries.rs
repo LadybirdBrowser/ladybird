@@ -18,7 +18,7 @@ use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
 use crate::painting::paint_read::{PaintRead, PaintRow};
 
-const SEPARATOR_COMMA: u8 = 1;
+pub(crate) const SEPARATOR_COMMA: u8 = 1;
 
 fn has_flag(arena: &impl PaintRead, node: NodeSlotId, flag: NodeFlag) -> bool {
     arena.node_flags_if_live(node) & flag as u32 != 0

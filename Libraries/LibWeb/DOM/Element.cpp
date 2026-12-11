@@ -1644,8 +1644,7 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
         // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
         // attributes for the layout tree build to resolve, so they follow every record the element takes.
         if (Layout::element_publishes_svg_style_references(*this)) {
-            Layout::publish_svg_style_references(*this);
-            if (old_style && Layout::svg_style_references_differ(*this, old_style, m_installed_style))
+            if (Layout::publish_svg_style_references(*this, old_style))
                 set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
         }
         if (auto* svg_element = as_if<SVG::SVGElement>(*this)) {
@@ -1779,7 +1778,7 @@ void Element::clear_computed_style_below_display_none(Layout::BegunRead const& r
     auto const had_css_box_clip_path = !is<SVG::SVGElement>(*this) && Layout::clip_path_is_url(m_installed_style);
     m_installed_style = {};
     if (had_css_box_clip_path)
-        Layout::publish_svg_style_references(*this);
+        Layout::publish_svg_style_references(*this, {});
 
     // NB: SVG resources can still affect rendering when a DOM ancestor has display:none.
     //     Restore their styles in this style update, so painting never needs to materialize
@@ -4279,8 +4278,7 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
             || (!is<SVG::SVGElement>(*this) && ((held_before && Layout::clip_path_is_url(held_before)) || Layout::clip_path_is_url(m_installed_style)));
     };
     if (!!style_record_identity && style_names_svg_resources()) {
-        Layout::publish_svg_style_references(*this);
-        if (held_before && Layout::svg_style_references_differ(*this, held_before, m_installed_style))
+        if (Layout::publish_svg_style_references(*this, held_before))
             set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
     }
     if (auto* svg_element = as_if<SVG::SVGElement>(*this))

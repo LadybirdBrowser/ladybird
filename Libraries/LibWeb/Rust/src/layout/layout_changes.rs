@@ -728,11 +728,12 @@ pub extern "C" fn render_state_set_svg_style_references(
     let Some(element) = StyleNodeID::from_raw(element) else {
         return;
     };
-    let change = LayoutChange::SvgStyleReferences {
-        element,
-        references: [mask, clip_path, fill, stroke],
-    };
-    queue(host, change);
+    set_svg_style_references(host, element, [mask, clip_path, fill, stroke]);
+}
+
+/// Publishes the resources the `mask`, `clip-path`, `fill` and `stroke` of the style of the element `element` name.
+pub(crate) fn set_svg_style_references(host: &DocumentHost, element: StyleNodeID, references: [u32; 4]) {
+    queue(host, LayoutChange::SvgStyleReferences { element, references });
 }
 
 /// Publishes the clip paths the styles of an element's `::before` and `::after` name.

@@ -4209,6 +4209,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .push_str("\nnamespace Web::Layout::RustFFI { struct InlineContent; }");
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut layout_config);
+    // The style an SVG element held before its references are published is named by its groups.
+    declare_style_record_groups_of_computed_values_header(&mut layout_config);
     generate_ffi_header(
         layout_config,
         &[
@@ -4260,6 +4262,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/svg_graphics_element.rs"),
             manifest_dir.join("src/svg/paint_servers.rs"),
             manifest_dir.join("src/svg/resources.rs"),
+            manifest_dir.join("src/svg/style_references.rs"),
             manifest_dir.join("src/svg/view_box.rs"),
         ],
         &out_dir,

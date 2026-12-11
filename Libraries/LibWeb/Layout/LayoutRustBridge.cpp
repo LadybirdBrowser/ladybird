@@ -58,31 +58,6 @@ static Optional<Utf16FlyString> svg_style_reference_fragment(Optional<CSS::URL> 
     return Utf16FlyString::from_utf16(fragment.utf16_view());
 }
 
-static CSS::StyleAtomID svg_style_reference_fragment_atom(DOM::Element& element, Optional<CSS::URL> const& url)
-{
-    auto fragment = svg_style_reference_fragment(url);
-    if (!fragment.has_value())
-        return {};
-    return element.document().style_computer().style_engine().intern_atom(*fragment);
-}
-
-// The four resources `mask`, `clip-path`, `fill` and `stroke` name. Read from the record's group payloads rather than
-// through a materialized view: this runs for every SVG graphics element whose style record is replaced, and pinning a
-// record to look at four properties is most of the cost of looking at them.
-static Array<Optional<CSS::URL>, 4> svg_style_reference_urls(CSS::ComputedValuesFFI::StyleRecordGroups const* record_groups)
-{
-    if (!record_groups)
-        return {};
-    auto const& mask = CSS::style_record_group<CSS::ComputedValues::MaskValues>(record_groups);
-    auto const& svg = CSS::style_record_group<CSS::ComputedValues::InheritedSVGValues>(record_groups);
-    return {
-        mask.mask_url_value(),
-        mask.clip_path_value(),
-        svg.fill_url_value(),
-        svg.stroke_url_value(),
-    };
-}
-
 static Optional<CSS::URL> clip_path_url(CSS::ComputedValuesFFI::StyleRecordGroups const* record_groups)
 {
     if (!record_groups)
@@ -99,31 +74,6 @@ static Optional<CSS::URL> css_box_clip_path_url(DOM::Element const& element, Opt
     if (!resolved_url.has_value() || !resolved_url->equals(element.document().url(), URL::ExcludeFragment::Yes))
         return {};
     return url;
-}
-
-static Array<CSS::StyleAtomID, 4> svg_style_reference_atoms(DOM::Element& element)
-{
-    if (!is<SVG::SVGElement>(element)) {
-        Array<CSS::StyleAtomID, 4> atoms {};
-        atoms[1] = svg_style_reference_fragment_atom(element, css_box_clip_path_url(element));
-        return atoms;
-    }
-    // NB: A <clipPath> is clipped by the clipping path its own clip-path references.
-    //     https://drafts.fxtf.org/css-masking/#ClipPathElement
-    if (is<SVG::SVGClipPathElement>(element)) {
-        Array<CSS::StyleAtomID, 4> atoms {};
-        atoms[1] = svg_style_reference_fragment_atom(element, clip_path_url(element.style_record_groups()));
-        return atoms;
-    }
-    if (!is<SVG::SVGGraphicsElement>(element))
-        return {};
-    auto urls = svg_style_reference_urls(element.style_record_groups());
-    return {
-        svg_style_reference_fragment_atom(element, urls[0]),
-        svg_style_reference_fragment_atom(element, urls[1]),
-        svg_style_reference_fragment_atom(element, urls[2]),
-        svg_style_reference_fragment_atom(element, urls[3]),
-    };
 }
 
 bool element_publishes_svg_style_references(DOM::Element const& element)
@@ -148,43 +98,12 @@ bool css_box_references_clip_path(DOM::Element const& element, Utf16FlyString co
         || css_box_clip_path_fragment(element, CSS::PseudoElement::After) == id;
 }
 
-bool svg_style_references_differ(DOM::Element const& element, CSS::InstalledStyle const& old_style, CSS::InstalledStyle const& new_style)
-{
-    auto const* old_groups = old_style.groups();
-    auto const* new_groups = new_style.groups();
-    if (old_groups && new_groups
-        && CSS::style_record_group_payload<CSS::ComputedValues::MaskValues::style_group_index>(old_groups) == CSS::style_record_group_payload<CSS::ComputedValues::MaskValues::style_group_index>(new_groups)
-        && CSS::style_record_group_payload<CSS::ComputedValues::InheritedSVGValues::style_group_index>(old_groups) == CSS::style_record_group_payload<CSS::ComputedValues::InheritedSVGValues::style_group_index>(new_groups))
-        return false;
-
-    if (!is<SVG::SVGElement>(element)) {
-        auto old_url = clip_path_url(old_groups);
-        auto new_url = clip_path_url(new_groups);
-        return old_url.has_value() != new_url.has_value() || (old_url.has_value() && old_url->url() != new_url->url());
-    }
-
-    auto old_urls = svg_style_reference_urls(old_groups);
-    auto new_urls = svg_style_reference_urls(new_groups);
-    for (size_t i = 0; i < old_urls.size(); ++i) {
-        if (old_urls[i].has_value() != new_urls[i].has_value())
-            return true;
-        if (old_urls[i].has_value() && old_urls[i]->url() != new_urls[i]->url())
-            return true;
-    }
-    return false;
-}
-
 // The SVG attributes an element parses, as the layout stage reads them.
 static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom_node)
 {
     auto const* svg_element = as_if<SVG::SVGElement>(dom_node);
     if (!svg_element)
         return {};
-    // The resources an element's style names. They live with the presentation attributes because both are read as a
-    // box is built, but they change with the element's style rather than with an attribute, so they have a
-    // republication of their own.
-    auto style_references = svg_style_reference_atoms(dom_node);
-
     // What an <svg>'s natural size is negotiated from: its width and height where they are a <length>, which layout
     // resolves against the box's style, and the aspect ratio its active SVG view or viewBox gives it.
     RustFFI::FfiSvgLengthValue natural_width { .value = 0, .kind = RustFFI::SVG_LENGTH_KIND_NONE, .unit = 0 };
@@ -238,10 +157,13 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         .text_length = {},
         .text_length_adjusts_glyphs = false,
         .reference_fragment_atom = 0,
-        .mask_reference_atom = style_references[0].value(),
-        .clip_path_reference_atom = style_references[1].value(),
-        .fill_reference_atom = style_references[2].value(),
-        .stroke_reference_atom = style_references[3].value(),
+        // NB: rust_svg_publish_attribute_facts() writes the resources the element's style names. They live with the
+        //     presentation attributes because both are read as a box is built, but they change with the element's style
+        //     rather than with an attribute, so they have a republication of their own.
+        .mask_reference_atom = 0,
+        .clip_path_reference_atom = 0,
+        .fill_reference_atom = 0,
+        .stroke_reference_atom = 0,
         .before_clip_path_reference_atom = 0,
         .after_clip_path_reference_atom = 0,
         .text_path_start_offset = {},
@@ -274,24 +196,34 @@ void publish_svg_attribute_facts(DOM::Element& element)
     RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element, &facts);
 }
 
-// Republished on its own when an element's style record is replaced: the presentation attributes it sits beside are
-// unchanged, and parsing all of them again for four names would make every style change on every SVG element pay for
-// it.
-void publish_svg_style_references(DOM::Element& element)
+// An SVG element's references are published by rust_svg_publish_style_references(). A CSS box names only the clip path
+// its clip-path references.
+bool publish_svg_style_references(DOM::Element& element, CSS::InstalledStyle const& old_style)
 {
     VERIFY(element.style_node_id() != 0);
-    auto references = svg_style_reference_atoms(element);
-    if (!is<SVG::SVGElement>(element)) {
-        if (auto fragment = css_box_clip_path_fragment(element); fragment.has_value())
-            element.document().register_css_box_clip_path_referrer(*fragment, element);
+    auto* host = element.document().layout_node_arena().host();
+    if (is<SVG::SVGElement>(element))
+        return RustFFI::rust_svg_publish_style_references(host, &element, old_style.groups());
+
+    auto fragment = css_box_clip_path_fragment(element);
+    CSS::StyleAtomID clip_path_reference;
+    if (fragment.has_value()) {
+        clip_path_reference = element.document().style_computer().style_engine().intern_atom(*fragment);
+        element.document().register_css_box_clip_path_referrer(*fragment, element);
     }
-    RustFFI::render_state_set_svg_style_references(
-        element.document().layout_node_arena().host(),
-        element.style_node_id().value(),
-        references[0].value(),
-        references[1].value(),
-        references[2].value(),
-        references[3].value());
+    RustFFI::render_state_set_svg_style_references(host, element.style_node_id().value(), 0, clip_path_reference.value(), 0, 0);
+
+    auto const* old_groups = old_style.groups();
+    if (!old_groups)
+        return false;
+    auto const* new_groups = element.style_record_groups();
+    if (new_groups
+        && CSS::style_record_group_payload<CSS::ComputedValues::MaskValues::style_group_index>(old_groups) == CSS::style_record_group_payload<CSS::ComputedValues::MaskValues::style_group_index>(new_groups)
+        && CSS::style_record_group_payload<CSS::ComputedValues::InheritedSVGValues::style_group_index>(old_groups) == CSS::style_record_group_payload<CSS::ComputedValues::InheritedSVGValues::style_group_index>(new_groups))
+        return false;
+    auto old_url = clip_path_url(old_groups);
+    auto new_url = clip_path_url(new_groups);
+    return old_url.has_value() != new_url.has_value() || (old_url.has_value() && old_url->url() != new_url->url());
 }
 
 void publish_pseudo_element_clip_path_references(DOM::Element& element)
