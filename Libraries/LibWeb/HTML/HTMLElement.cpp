@@ -241,7 +241,7 @@ static bool is_followed_by_table_cell_box(Layout::Node const& cell)
         auto const* box = as_if<Layout::NodeWithStyle>(*sibling);
         // AD-HOC: The cells that complete a row shorter than its table hold no content, so they do not count, matching
         //         other engines.
-        if (box && box->display().is_table_cell() && !box->is_missing_table_cell())
+        if (box && box->display().is_table_cell() && !(Layout::RustFFI::layout_row_flags(box->document_host(), Layout::Node::slot_id(box)) & static_cast<u32>(Layout::RustFFI::NodeFlag::IsMissingTableCell)))
             return true;
     }
     return false;
