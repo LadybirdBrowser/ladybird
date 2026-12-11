@@ -7,6 +7,7 @@
 use crate::codec_id::CodecID;
 use crate::codec_parameters::{ParsedCodec, parse_configuration_record};
 use crate::codecs::nal_unit::{AnnexBNALUnitIterator, NALUnitFraming, NALUnitIterator};
+use crate::codecs::video_bitstream_metadata_tracker::VideoBitstreamMetadataTracker;
 use crate::codecs::{av1, h264, h265, vp8, vp9};
 use crate::coded_frame::CodedFrame;
 use crate::color::coding_independent_code_points::{
@@ -23,6 +24,7 @@ pub struct StreamFormatTrackerState {
     bitstream_codec: Option<ParsedCodec>,
     parsed_codec: ParsedCodec,
     format_changed: bool,
+    bitstream_metadata_tracker: Option<VideoBitstreamMetadataTracker>,
 }
 
 impl StreamFormatTrackerState {
@@ -37,6 +39,19 @@ impl StreamFormatTrackerState {
 
     fn has_bitstream_codec(&self) -> bool {
         self.bitstream_codec.is_some()
+    }
+
+    // A frame whose headers are not split into NAL units is handed to the metadata tracker whole.
+    fn apply_frame_data_to_metadata(&mut self, data: &[u8]) {
+        if let Some(tracker) = &mut self.bitstream_metadata_tracker {
+            tracker.apply_frame_data(data);
+        }
+    }
+
+    fn apply_nal_unit_to_metadata(&mut self, nal_unit: &[u8]) {
+        if let Some(tracker) = &mut self.bitstream_metadata_tracker {
+            tracker.apply_nal_unit(nal_unit);
+        }
     }
 
     fn update_parsed_codec(&mut self) {
@@ -91,9 +106,20 @@ impl StreamFormatTracker {
                 bitstream_codec: None,
                 parsed_codec: *configured_codec,
                 format_changed: false,
+                bitstream_metadata_tracker: None,
             },
             implementation,
         }
+    }
+
+    // Also follows the metadata each frame carries alongside its picture, in the same pass over its data. Call before
+    // anything is applied.
+    pub fn follow_bitstream_metadata(&mut self) {
+        self.state.bitstream_metadata_tracker = Some(VideoBitstreamMetadataTracker::new(self.codec_id(), &[]));
+    }
+
+    pub fn bitstream_metadata_tracker(&mut self) -> &mut VideoBitstreamMetadataTracker {
+        self.state.bitstream_metadata_tracker.as_mut().unwrap()
     }
 
     // Each returns whether the format may have changed. A change made before an error is returned by the next call.
@@ -108,6 +134,9 @@ impl StreamFormatTracker {
         }
         self.state.note_format_change();
         self.start_from_configuration(configuration)?;
+        if let Some(tracker) = &mut self.state.bitstream_metadata_tracker {
+            tracker.apply_configuration(configuration);
+        }
         if let Some(codec) = parse_configuration_record(self.codec_id(), configuration) {
             self.state.configured_codec = codec;
         }
@@ -121,12 +150,16 @@ impl StreamFormatTracker {
         if let Some(configuration) = coded_frame.new_codec_configuration() {
             self.start_configuration(configuration)?;
         }
+        if let Some(tracker) = &mut self.state.bitstream_metadata_tracker {
+            tracker.begin_frame(coded_frame);
+        }
         self.apply_frame_headers(coded_frame.data())?;
         Ok(std::mem::take(&mut self.state.format_changed))
     }
 
     // Takes what a frame's headers say about the format, for a stream whose metadata is not followed.
     pub fn apply_frame_data(&mut self, data: &[u8]) -> DecoderErrorOr<bool> {
+        assert!(self.state.bitstream_metadata_tracker.is_none());
         self.apply_frame_headers(data)?;
         Ok(std::mem::take(&mut self.state.format_changed))
     }
@@ -295,6 +328,7 @@ impl H264StreamFormatTracker {
         let nal_unit_framing = self.nal_unit_framing;
         let nal_unit_length_size = self.nal_unit_length_size;
         apply_nal_units(data, nal_unit_framing, nal_unit_length_size, "H.264", |nal_unit| {
+            state.apply_nal_unit_to_metadata(nal_unit);
             if !has_found_slice && let Some(id) = h264::picture_parameter_set_id_of_slice(nal_unit) {
                 self.slice_picture_parameter_set_id = Some(id);
                 has_found_slice = true;
@@ -436,6 +470,7 @@ impl H265StreamFormatTracker {
         let nal_unit_framing = self.nal_unit_framing;
         let nal_unit_length_size = self.nal_unit_length_size;
         apply_nal_units(data, nal_unit_framing, nal_unit_length_size, "H.265", |nal_unit| {
+            state.apply_nal_unit_to_metadata(nal_unit);
             if let Some(header) = h265::parse_nal_unit_header(nal_unit)
                 && h265::is_coded_slice(&header)
             {
@@ -587,6 +622,7 @@ impl AV1StreamFormatTracker {
     }
 
     fn apply_frame_headers(&mut self, state: &mut StreamFormatTrackerState, data: &[u8]) {
+        state.apply_frame_data_to_metadata(data);
         self.apply_sequence_header(state, data);
     }
 

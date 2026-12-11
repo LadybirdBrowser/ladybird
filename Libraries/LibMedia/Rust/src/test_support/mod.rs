@@ -47,6 +47,124 @@ pub fn hexadecimal(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+pub fn assert_approximate(value: impl Into<f64>, expected: f64) {
+    assert_approximate_with_error(value, expected, 0.0000005);
+}
+
+pub fn assert_approximate_with_error(value: impl Into<f64>, expected: f64, error: f64) {
+    let value = value.into();
+    assert!(
+        (value - expected).abs() <= error,
+        "{value} is not within {error} of {expected}"
+    );
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExpectedScenePeak {
+    pub milliseconds: i64,
+    pub luminance: Option<f64>,
+}
+
+// The frames of these files were given scene peaks in decoding order, so a peak that does not follow its frame through
+// reordering lands on a frame expecting another.
+pub const HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS: [ExpectedScenePeak; 6] = [
+    ExpectedScenePeak {
+        milliseconds: 0,
+        luminance: Some(100.0),
+    },
+    ExpectedScenePeak {
+        milliseconds: 33,
+        luminance: Some(400.0),
+    },
+    ExpectedScenePeak {
+        milliseconds: 67,
+        luminance: Some(500.0),
+    },
+    ExpectedScenePeak {
+        milliseconds: 100,
+        luminance: Some(300.0),
+    },
+    ExpectedScenePeak {
+        milliseconds: 133,
+        luminance: Some(600.0),
+    },
+    ExpectedScenePeak {
+        milliseconds: 167,
+        luminance: Some(200.0),
+    },
+];
+// Each frame's RPU takes another path through the syntax: a polynomial mapping, floating point coefficients, a reused
+// mapping with compressed display management, nonlinear quantization, no display management at all, and MMR.
+pub const HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS: [ExpectedScenePeak; 6] = [
+    ExpectedScenePeak {
+        milliseconds: 0,
+        luminance: Some(100.1),
+    },
+    ExpectedScenePeak {
+        milliseconds: 33,
+        luminance: Some(300.33),
+    },
+    ExpectedScenePeak {
+        milliseconds: 67,
+        luminance: Some(599.56),
+    },
+    ExpectedScenePeak {
+        milliseconds: 100,
+        luminance: Some(500.44),
+    },
+    ExpectedScenePeak {
+        milliseconds: 133,
+        luminance: None,
+    },
+    ExpectedScenePeak {
+        milliseconds: 167,
+        luminance: Some(399.72),
+    },
+];
+
+// Each expected frame has to be checked exactly once, whatever order the frames come in.
+pub struct ScenePeakChecker<'a> {
+    expected_scene_peaks: &'a [ExpectedScenePeak],
+    checked: Vec<bool>,
+}
+
+impl<'a> ScenePeakChecker<'a> {
+    pub fn new(expected_scene_peaks: &'a [ExpectedScenePeak]) -> Self {
+        Self {
+            expected_scene_peaks,
+            checked: vec![false; expected_scene_peaks.len()],
+        }
+    }
+
+    pub fn check(&mut self, timestamp: Duration, maximum_scene_luminance: Option<f32>) {
+        let mut expected_index = None;
+        for (index, expected) in self.expected_scene_peaks.iter().enumerate() {
+            if expected.milliseconds == timestamp.to_milliseconds() {
+                expected_index = Some(index);
+            }
+        }
+        assert!(expected_index.is_some());
+        let expected_index = expected_index.unwrap();
+        assert!(!self.checked[expected_index]);
+        self.checked[expected_index] = true;
+
+        let expected = &self.expected_scene_peaks[expected_index];
+        assert_eq!(maximum_scene_luminance.is_some(), expected.luminance.is_some());
+        let (Some(maximum_scene_luminance), Some(expected_luminance)) = (maximum_scene_luminance, expected.luminance)
+        else {
+            return;
+        };
+        assert!(maximum_scene_luminance.is_finite());
+        assert!((f64::from(maximum_scene_luminance) - expected_luminance).abs() <= 0.5);
+    }
+
+    pub fn expect_every_frame_checked(&self) {
+        for checked in &self.checked {
+            assert!(checked);
+        }
+    }
+}
+
 pub fn milliseconds(count: i64) -> Duration {
     Duration::from_milliseconds(count)
 }
@@ -262,4 +380,16 @@ pub fn has_data_or_already_suspended(status: PipelineStatus) -> bool {
 fn test_media_is_found_by_relative_paths() {
     assert!(test_media_path("./vp9_in_webm.webm").is_file());
     assert_eq!(&read_test_file("vp9_in_webm.webm")[..4], [0x1a, 0x45, 0xdf, 0xa3]);
+}
+
+#[test]
+fn scene_peaks_are_checked_once_each() {
+    let mut checker = ScenePeakChecker::new(&HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS);
+    for expected in HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS.iter().rev() {
+        checker.check(
+            Duration::from_milliseconds(expected.milliseconds),
+            expected.luminance.map(|luminance| luminance as f32),
+        );
+    }
+    checker.expect_every_frame_checked();
 }
