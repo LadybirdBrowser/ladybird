@@ -123,7 +123,7 @@ static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 232;
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
 // The line between the sidebar's pinned tiles and its other tabs, with the room around it.
-static constexpr int PINNED_TABS_SEPARATOR_HEIGHT = 15;
+static constexpr int PINNED_TABS_SEPARATOR_HEIGHT = 16;
 // Rows in the sidebar are 30 px, a point apart.
 static constexpr int VERTICAL_TAB_HEIGHT = 31;
 static constexpr qreal VERTICAL_TAB_RADIUS = 6;
@@ -154,6 +154,9 @@ static constexpr int TAB_CARD_SHAPE_TOP_INSET = 0;
 static constexpr int TAB_CARD_SHAPE_BOTTOM_INSET = 1;
 // The sidebar's tab bar leaves this much room above its first tab and below its last.
 static constexpr int VERTICAL_TAB_BAR_END_ROOM = 2;
+// Between the cards on either side of it, the line has as much room above it as below it.
+static constexpr int PINNED_TABS_SEPARATOR_ROOM = TAB_CARD_SHAPE_BOTTOM_INSET + PINNED_TABS_SEPARATOR_HEIGHT + TAB_CARD_SHAPE_TOP_INSET;
+static_assert(PINNED_TABS_SEPARATOR_ROOM % 2 == 1);
 // With everything in the sidebar, the toolbar's rows and footer keep this far from the sidebar's edges, like its tabs.
 static constexpr int SIDEBAR_CONTENT_INSET = 8;
 // The gap between the address field's row and the sidebar's tabs below it.
@@ -1590,11 +1593,11 @@ void TabBar::paintEvent(QPaintEvent*)
             paint_fade(width() - HORIZONTAL_TAB_STRIP_FADE_WIDTH, true);
     }
     if (is_vertical && (region.count > 0 || pinned_region_growth > 0)) {
-        painter.setPen(ChromeStyle::chrome_separator(Theme::chrome_palette(*this)));
-        auto separator_y = VERTICAL_TAB_BAR_END_ROOM + region.height + pinned_region_growth - (PINNED_TABS_SEPARATOR_HEIGHT / 2) - (region.scrolls ? m_scroll_offset : 0);
+        auto room_top = VERTICAL_TAB_BAR_END_ROOM + region.height + pinned_region_growth - PINNED_TABS_SEPARATOR_HEIGHT - TAB_CARD_SHAPE_BOTTOM_INSET - (region.scrolls ? m_scroll_offset : 0);
         QRect tabs_rect { vertical_tabs_left(), 0, vertical_bar_width(), VERTICAL_TAB_HEIGHT };
         auto cards_rect = is_collapsed_vertical ? collapsed_vertical_tab_shape_rect(tabs_rect) : tab_card_shape_rect(tabs_rect);
-        painter.drawLine(QPoint(cards_rect.left() + PINNED_TABS_SEPARATOR_INSET, separator_y), QPoint(cards_rect.right() - PINNED_TABS_SEPARATOR_INSET, separator_y));
+        QRect separator_rect { cards_rect.left() + PINNED_TABS_SEPARATOR_INSET, room_top + (PINNED_TABS_SEPARATOR_ROOM / 2), cards_rect.width() - (2 * PINNED_TABS_SEPARATOR_INSET), 1 };
+        painter.fillRect(separator_rect, ChromeStyle::chrome_separator(Theme::chrome_palette(*this)));
     }
 }
 
