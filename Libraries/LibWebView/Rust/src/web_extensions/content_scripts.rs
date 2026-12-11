@@ -66,18 +66,9 @@ impl ContentScripts {
         is_top_level: bool,
         mut on_file: impl FnMut(ContentScriptInjection, &'a ContentScriptFile),
     ) {
-        let parse = |text: &str| -> Option<Url> { basic_parse(text, BasicParseOptions::new()) };
-        let Some(url) = parse(url) else {
-            return;
-        };
-        let principal_url = principal_url.and_then(parse);
-        let document = DocumentInfo {
-            url: url.as_url_ref(),
-            principal_url: principal_url.as_ref().map(Url::as_url_ref),
-            is_top_level,
-        };
-        for (script, matcher) in content_scripts.iter().zip(&self.matchers) {
-            if !matcher.as_ref().is_some_and(|matcher| matcher.matches(&document)) {
+        let matching = self.matching_entries(url, principal_url, is_top_level);
+        for (script, matches) in content_scripts.iter().zip(matching) {
+            if !matches {
                 continue;
             }
             for file in &script.css {
@@ -92,6 +83,31 @@ impl ContentScripts {
                 on_file(injection, file);
             }
         }
+    }
+
+    /// Whether any content script goes into the document with the URL, see for_each_file_of_document().
+    pub fn run_in_document(&self, url: &str, principal_url: Option<&str>, is_top_level: bool) -> bool {
+        self.matching_entries(url, principal_url, is_top_level)
+            .iter()
+            .any(|matches| *matches)
+    }
+
+    /// Whether each entry goes into the document with the URL.
+    fn matching_entries(&self, url: &str, principal_url: Option<&str>, is_top_level: bool) -> Vec<bool> {
+        let parse = |text: &str| -> Option<Url> { basic_parse(text, BasicParseOptions::new()) };
+        let Some(url) = parse(url) else {
+            return vec![false; self.matchers.len()];
+        };
+        let principal_url = principal_url.and_then(parse);
+        let document = DocumentInfo {
+            url: url.as_url_ref(),
+            principal_url: principal_url.as_ref().map(Url::as_url_ref),
+            is_top_level,
+        };
+        self.matchers
+            .iter()
+            .map(|matcher| matcher.as_ref().is_some_and(|matcher| matcher.matches(&document)))
+            .collect()
     }
 }
 
@@ -168,6 +184,15 @@ mod tests {
             files_of(&scripts(), "https://a.example/page", None, false),
             ["DocumentStart all.js"]
         );
+    }
+
+    #[test]
+    fn content_scripts_run_in_the_documents_that_they_go_into() {
+        let scripts = &scripts()[..1];
+        let content_scripts = ContentScripts::new(scripts);
+        assert!(content_scripts.run_in_document("https://a.example/page", None, true));
+        assert!(!content_scripts.run_in_document("https://a.example/page", None, false));
+        assert!(!content_scripts.run_in_document("https://b.example/page", None, true));
     }
 
     #[test]

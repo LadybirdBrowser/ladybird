@@ -13,6 +13,7 @@ struct Web::WebExtensions::ContentScriptFile {
 [ExistingCpp]
 struct Web::WebExtensions::ContentScriptsOfExtension {
     String extension_uuid;
+    String api_bootstrap_json;
     Vector<Web::WebExtensions::ContentScriptFile> style_sheets;
     Vector<Web::WebExtensions::ContentScriptFile> document_start_scripts;
     Vector<Web::WebExtensions::ContentScriptFile> document_end_scripts;

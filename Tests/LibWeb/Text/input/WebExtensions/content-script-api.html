@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Content scripts have the API of content scripts and nothing more, the Hub tells who sent their messages, and
+    // extension pages send messages to the content scripts of a tab and its frames. The page sees none of the API.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its pages with an ID of its own.
+        const id = crypto.randomUUID();
+        const page = async (name, hostname, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/api-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html>${body}`,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+
+        const messages = [];
+        const waiters = [];
+        addEventListener("message", event => {
+            messages.push(event.data);
+            for (const waiter of [...waiters]) {
+                if (waiter.predicate(event.data)) {
+                    waiters.splice(waiters.indexOf(waiter), 1);
+                    waiter.resolve(event.data);
+                }
+            }
+        });
+        const waitFor = predicate =>
+            new Promise(resolve => {
+                const message = messages.find(predicate);
+                if (message) resolve(message);
+                else waiters.push({ predicate, resolve });
+            });
+
+        const frameUrl = await page("frame", "frame.contentscript.localhost", "frame");
+        const topUrl = await page(
+            "top",
+            "top.contentscript.localhost",
+            `<script>opener.postMessage({ url: location.href, script: "page", lines: [\`page: browser \${typeof browser}, chrome \${typeof chrome}\`] }, "*")<\/script><iframe src="${frameUrl}"></iframe>`
+        );
+        const fromScript = (url, script) => waitFor(message => message?.url === url && message.script === script);
+
+        const popup = window.open(topUrl);
+        const pageReport = await fromScript(topUrl, "page");
+        const topReport = await fromScript(topUrl, "api");
+        const frameReport = await fromScript(frameUrl, "api");
+        for (const line of [...pageReport.lines, ...topReport.lines, ...frameReport.lines]) println(line);
+
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/content-messaging-page.html";
+        const answers = waitFor(message => Array.isArray(message));
+        iframe.onload = () => iframe.contentWindow.postMessage({ tabId: topReport.tabId }, "*");
+        document.body.appendChild(iframe);
+        for (const line of await answers) println(line);
+        popup.close();
+    });
+</script>

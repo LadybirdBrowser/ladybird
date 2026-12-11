@@ -23,26 +23,29 @@ namespace Web::WebExtensions {
 
 extern String const& extension_api_surface_script_source;
 
-// The API of one document: the handler that the surface script gave, the IDs of the requests that it sent, and the
-// tokens of the events that it did not answer yet.
+// The API of one document, or of the content scripts of one extension in a document: the handler that the surface
+// script gave, the IDs of the requests that it sent, and the tokens of the events that it did not answer yet.
 class ExtensionContext final : public GC::Cell {
     GC_CELL(ExtensionContext, GC::Cell);
     GC_DECLARE_ALLOCATOR(ExtensionContext);
 
 public:
-    explicit ExtensionContext(DOM::Document& document)
+    ExtensionContext(DOM::Document& document, Optional<String> content_script_extension_uuid)
         : m_document(document)
+        , m_content_script_extension_uuid(move(content_script_extension_uuid))
     {
     }
 
     DOM::Document& document() const { return m_document; }
+    // The UUID of the extension whose content scripts the context is for, or none for an extension page.
+    Optional<String> const& content_script_extension_uuid() const { return m_content_script_extension_uuid; }
     GC::Ptr<WebIDL::CallbackType> handler() const { return m_handler; }
     void set_handler(GC::Ref<WebIDL::CallbackType> handler) { m_handler = handler; }
 
     u64 send_request(String namespace_name, String function_name, String arguments_json)
     {
         auto request_id = m_next_request_id++;
-        m_document->page().client().page_did_send_extension_api_request(m_document->id(), request_id, move(namespace_name), move(function_name), move(arguments_json));
+        m_document->page().client().page_did_send_extension_api_request(m_document->id(), m_content_script_extension_uuid, request_id, move(namespace_name), move(function_name), move(arguments_json));
         return request_id;
     }
 
@@ -53,14 +56,14 @@ public:
     {
         if (!m_unanswered_events.remove(token))
             return;
-        m_document->page().client().page_did_reply_to_extension_event(m_document->id(), token, has_listeners, has_response, move(response_json), move(error));
+        m_document->page().client().page_did_reply_to_extension_event(m_document->id(), m_content_script_extension_uuid, token, has_listeners, has_response, move(response_json), move(error));
     }
 
     // NB: The Hub waits for an answer to each event, which a context that goes away can no longer give.
     void tear_down()
     {
         for (auto token : m_unanswered_events)
-            m_document->page().client().page_did_reply_to_extension_event(m_document->id(), token, false, false, {}, {});
+            m_document->page().client().page_did_reply_to_extension_event(m_document->id(), m_content_script_extension_uuid, token, false, false, {}, {});
         m_unanswered_events.clear();
         m_handler = nullptr;
     }
@@ -74,6 +77,7 @@ private:
     }
 
     GC::Ref<DOM::Document> m_document;
+    Optional<String> m_content_script_extension_uuid;
     GC::Ptr<WebIDL::CallbackType> m_handler;
     u64 m_next_request_id { 1 };
     HashTable<u64> m_unanswered_events;
@@ -92,27 +96,31 @@ static Optional<HostedExtension>& hosted_extension()
     return *extension;
 }
 
-// The context of each document that has one, until the document goes away, or until a document that takes over its
-// Window replaces it.
-// NB: The document keeps its context alive, so that a document that never becomes active or never goes away leaks
+// The contexts of each document: that of the document, if it is a page of the hosted extension, and those of the
+// content scripts in it, until the document goes away, or until a document that takes over its Window replaces them.
+// NB: The document keeps its contexts alive, so that a document that never becomes active or never goes away leaks
 //     nothing here.
-static HashMap<HTML::CrossProcessId, GC::Weak<ExtensionContext>>& contexts()
+static HashMap<HTML::CrossProcessId, Vector<GC::Weak<ExtensionContext>>>& contexts()
 {
-    static NeverDestroyed<HashMap<HTML::CrossProcessId, GC::Weak<ExtensionContext>>> contexts;
+    static NeverDestroyed<HashMap<HTML::CrossProcessId, Vector<GC::Weak<ExtensionContext>>>> contexts;
     return *contexts;
 }
 
-static GC::Ptr<ExtensionContext> find_context(HTML::CrossProcessId document_id)
+static GC::Ptr<ExtensionContext> find_context(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid)
 {
-    auto context = contexts().get(document_id);
-    if (!context.has_value())
+    auto document_contexts = contexts().get(document_id);
+    if (!document_contexts.has_value())
         return nullptr;
-    return context->ptr();
+    for (auto const& context : *document_contexts) {
+        if (context && context->content_script_extension_uuid() == content_script_extension_uuid)
+            return context.ptr();
+    }
+    return nullptr;
 }
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_extensions/extension_api.rs.
-void web_extensions_run_surface_script(HTML::ClassicScript&, ExtensionContext&, FlatPtr bootstrap_json);
+void web_extensions_run_surface_script(HTML::ClassicScript&, ExtensionContext&, FlatPtr bootstrap_json, bool is_content_script);
 void web_extensions_call_handler(WebIDL::CallbackType&, FlatPtr kind, double id, FlatPtr text, FlatPtr json);
 
 // Called by Bindings/Rust/src/web_extensions/extension_api.rs.
@@ -166,42 +174,58 @@ void document_was_created(DOM::Document& document)
 
     // NB: A document that takes over the Window of the initial about:blank document replaces that document's context,
     //     as the surface script replaces its API objects.
-    contexts().remove_all_matching([&](auto const&, auto const& context) {
-        if (!context)
+    for (auto& [document_id, document_contexts] : contexts()) {
+        document_contexts.remove_all_matching([&](auto const& context) {
+            if (!context)
+                return true;
+            if (context->content_script_extension_uuid().has_value() || context->document().window() != window)
+                return false;
+            context->tear_down();
             return true;
-        if (context->document().window() != window)
-            return false;
-        context->tear_down();
-        return true;
-    });
+        });
+    }
+    contexts().remove_all_matching([](auto const&, auto const& document_contexts) { return document_contexts.is_empty(); });
 
-    auto context = document.heap().allocate<ExtensionContext>(document);
+    auto context = document.heap().allocate<ExtensionContext>(document, OptionalNone {});
     document.web_extension_contexts().append(context);
-    contexts().set(document.id(), context);
+    contexts().ensure(document.id()).append(context);
 
     auto& settings = document.relevant_settings_object();
     HTML::TemporaryExecutionContext execution_context { settings };
     auto script = HTML::ClassicScript::create("ladybird-extension-api.js", Utf16String::from_utf8(extension_api_surface_script_source), settings, settings.api_base_url());
-    web_extensions_run_surface_script(script, context, Utf16String::from_utf8(extension->bootstrap_json).into_raw());
+    web_extensions_run_surface_script(script, context, Utf16String::from_utf8(extension->bootstrap_json).into_raw(), false);
+}
+
+void create_content_script_context(DOM::Document& document, String const& extension_uuid, String const& bootstrap_json, GC::Cell& world_realm)
+{
+    if (find_context(document.id(), extension_uuid))
+        return;
+    auto context = document.heap().allocate<ExtensionContext>(document, extension_uuid);
+    document.web_extension_contexts().append(context);
+    contexts().ensure(document.id()).append(context);
+
+    auto& settings = document.relevant_settings_object();
+    HTML::TemporaryExecutionContext execution_context { settings };
+    auto script = HTML::ClassicScript::create("ladybird-extension-api.js", Utf16String::from_utf8(extension_api_surface_script_source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
+    web_extensions_run_surface_script(script, context, Utf16String::from_utf8(bootstrap_json).into_raw(), true);
 }
 
 void document_is_going_away(DOM::Document& document)
 {
     if (contexts().is_empty())
         return;
-    contexts().remove_all_matching([&](auto const&, auto const& context) {
-        if (!context)
-            return true;
-        if (&context->document() != &document)
-            return false;
-        context->tear_down();
-        return true;
-    });
+    auto document_contexts = contexts().take(document.id());
+    if (!document_contexts.has_value())
+        return;
+    for (auto const& context : *document_contexts) {
+        if (context)
+            context->tear_down();
+    }
 }
 
-void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional<String> error, Optional<String> result_json)
+void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json)
 {
-    auto context = find_context(document_id);
+    auto context = find_context(document_id, content_script_extension_uuid);
     if (!context)
         return;
     auto handler = context->handler();
@@ -211,9 +235,9 @@ void deliver_response(HTML::CrossProcessId document_id, u64 request_id, Optional
     web_extensions_call_handler(*handler, "response"_utf16.into_raw(), static_cast<double>(request_id), raw(error), raw(result_json));
 }
 
-bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json)
+bool deliver_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token, String event_name, String arguments_json)
 {
-    auto context = find_context(document_id);
+    auto context = find_context(document_id, content_script_extension_uuid);
     if (!context || !context->handler())
         return false;
     if (token != 0)
@@ -223,9 +247,9 @@ bool deliver_event(HTML::CrossProcessId document_id, u64 token, String event_nam
     return true;
 }
 
-void retire_event(HTML::CrossProcessId document_id, u64 token)
+void retire_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token)
 {
-    if (auto context = find_context(document_id))
+    if (auto context = find_context(document_id, content_script_extension_uuid))
         context->did_retire_event(token);
 }
 

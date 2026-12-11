@@ -395,6 +395,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::Reload:
             action.kind = ExtensionTabsAction::Kind::Reload;
             break;
+        case FFI::FfiTabsActionKind::SendMessage:
+            action.kind = ExtensionTabsAction::Kind::SendMessage;
+            break;
         }
         action.string = string_of(ffi_action->string);
         action.tab_id = ffi_action->tab_id;
@@ -404,6 +407,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->active >= 0)
             action.active = ffi_action->active > 0;
         action.bypass_cache = ffi_action->bypass_cache;
+        if (ffi_action->frame_id >= 0)
+            action.frame_id = static_cast<u64>(ffi_action->frame_id);
         if (ffi_action->tab_id_count > 0)
             action.tab_ids.append(ffi_action->tab_ids, ffi_action->tab_id_count);
     });
@@ -454,6 +459,15 @@ void Extension::did_unload(Badge<ExtensionRegistry>)
         FFI::web_extensions_extension_destroy(exchange(m_extension, nullptr));
 }
 
+bool Extension::content_scripts_run_in_document(URL::URL const& url, Optional<URL::URL> const& principal_url, bool is_top_level) const
+{
+    if (!m_extension)
+        return false;
+    auto serialized_url = url.serialize();
+    auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
+    return FFI::web_extensions_extension_content_scripts_run_in_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level);
+}
+
 Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scripts_of_document(URL::URL const& url, Optional<URL::URL> const& principal_url, bool is_top_level) const
 {
     if (!m_extension)
@@ -463,6 +477,7 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
         Web::WebExtensions::ContentScriptsOfExtension scripts;
     } context { *this, {} };
     context.scripts.extension_uuid = m_uuid;
+    context.scripts.api_bootstrap_json = m_api_bootstrap_json;
     auto serialized_url = url.serialize();
     auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
     FFI::web_extensions_extension_content_scripts_of_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level, &context, [](void* context_pointer, FFI::ContentScriptInjection injection, FFI::FfiBytes path, FFI::FfiBytes contents) {

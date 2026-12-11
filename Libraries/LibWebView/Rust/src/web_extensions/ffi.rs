@@ -784,14 +784,17 @@ pub enum FfiTabsActionKind {
     Update,
     Remove,
     Reload,
+    SendMessage,
 }
 
 /// A request of the tabs API, as C++ does it.
 #[repr(C)]
 pub struct FfiTabsAction {
     pub kind: FfiTabsActionKind,
-    /// The tab that Update and Reload act on.
+    /// The tab that Update, Reload and SendMessage act on.
     pub tab_id: u64,
+    /// The frame that SendMessage sends to, or -1 for every frame.
+    pub frame_id: i64,
     /// The URL that Create and Update load, or empty.
     pub url: FfiBytes,
     /// Whether Create and Update make the tab active: 1 if so, 0 if not, and -1 if Update leaves it as it is.
@@ -800,7 +803,7 @@ pub struct FfiTabsAction {
     /// The tabs that Remove closes.
     pub tab_ids: *const u64,
     pub tab_id_count: usize,
-    /// The JSON of a Result, or the message of an Error.
+    /// The JSON of a Result, the message of an Error, or the JSON of the message that SendMessage sends.
     pub string: FfiBytes,
 }
 
@@ -844,6 +847,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         let mut action = FfiTabsAction {
             kind: FfiTabsActionKind::Result,
             tab_id: 0,
+            frame_id: -1,
             url: FfiBytes::from_slice(&[]),
             active: -1,
             bypass_cache: false,
@@ -878,6 +882,16 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.kind = FfiTabsActionKind::Reload;
                 action.tab_id = *tab_id;
                 action.bypass_cache = *bypass_cache;
+            }
+            Ok(tabs::Action::SendMessage {
+                tab_id,
+                frame_id,
+                message_json,
+            }) => {
+                action.kind = FfiTabsActionKind::SendMessage;
+                action.tab_id = *tab_id;
+                action.frame_id = frame_id.map_or(-1, |id| id as i64);
+                action.string = FfiBytes::from_slice(message_json.as_bytes());
             }
         }
         // SAFETY: The caller passes a callback for `ctx`.
@@ -975,6 +989,28 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
             },
         );
     });
+}
+
+/// Whether any content script of the extension goes into the document with the URL, see
+/// content_scripts::ContentScripts::run_in_document(). An empty `principal_url` is none.
+///
+/// # Safety
+/// `extension` must be live, and the strings must lend their bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_content_scripts_run_in_document(
+    extension: &FfiExtension,
+    url: FfiBytes,
+    principal_url: FfiBytes,
+    is_top_level: bool,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (url, principal_url) = unsafe { (url.to_string_lossy(), principal_url.to_string_lossy()) };
+        let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
+        extension
+            .content_scripts
+            .run_in_document(&url, principal_url, is_top_level)
+    })
 }
 
 #[cfg(test)]

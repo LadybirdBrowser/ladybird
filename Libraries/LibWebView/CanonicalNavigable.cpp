@@ -37,6 +37,8 @@ CanonicalNavigable::CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<Cano
     : m_id(id)
     , m_container_document(move(container_document))
 {
+    static u64 s_next_extension_frame_id = 1;
+    m_extension_frame_id = s_next_extension_frame_id++;
 }
 
 RefPtr<WebContentPage> CanonicalNavigable::reporting_page() const

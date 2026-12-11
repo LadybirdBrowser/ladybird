@@ -47,6 +47,11 @@
             "matches": ["*://*.contentscript.localhost/*history-check*"],
             "js": ["content/history.js"],
             "run_at": "document_start"
+        },
+        {
+            "matches": ["*://*.contentscript.localhost/*api*"],
+            "js": ["content/api.js"],
+            "all_frames": true
         }
     ]
 }

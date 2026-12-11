@@ -24,6 +24,8 @@ struct ContentScriptFile {
 struct ContentScriptsOfExtension {
     // The host of the extension's URLs, which names the wrapper world that the scripts run in.
     String extension_uuid;
+    // What the API of the scripts needs from its start, as JSON.
+    String api_bootstrap_json;
     // The style sheets, which go in before any DOM is built.
     Vector<ContentScriptFile> style_sheets;
     // The scripts of each value of run_at.

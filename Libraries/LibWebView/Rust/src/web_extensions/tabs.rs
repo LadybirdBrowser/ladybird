@@ -66,6 +66,13 @@ pub enum Action {
     Remove(Vec<u64>),
     /// tabs.reload()
     Reload { tab_id: u64, bypass_cache: bool },
+    /// tabs.sendMessage(): sends the message, as JSON, to the content scripts of the extension in the tab, or in the
+    /// frame of the tab with the ID, and resolves with the first answer.
+    SendMessage {
+        tab_id: u64,
+        frame_id: Option<u64>,
+        message_json: String,
+    },
 }
 
 /// Which parts of a tab changed, for tabs.onUpdated.
@@ -357,7 +364,25 @@ impl TabAccess {
                 };
                 Ok(Action::Reload { tab_id, bypass_cache })
             }
-            ("query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload", _) => {
+            // FIXME: Send the message to the document that options.documentId names.
+            ("sendMessage", [id, message, options]) => {
+                let tab_id = find(tab_id_of(id)?)?.id;
+                let frame_id = match properties(options, "options")?.and_then(|options| options.get("frameId")) {
+                    None | Some(Value::Null) => None,
+                    Some(value) => Some(
+                        value
+                            .as_u64()
+                            .filter(|id| *id <= (1 << 53))
+                            .ok_or_else(|| format!("{value} is not a frame ID"))?,
+                    ),
+                };
+                Ok(Action::SendMessage {
+                    tab_id,
+                    frame_id,
+                    message_json: message.to_string(),
+                })
+            }
+            ("query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage", _) => {
                 Err("Wrong number of arguments".to_owned())
             }
             _ => Err(format!("tabs.{function}() is not supported")),
@@ -654,6 +679,36 @@ mod tests {
                 active: false
             })
         );
+    }
+
+    #[test]
+    fn messages_go_to_a_tab_that_exists_and_to_a_frame_of_it() {
+        let send = |arguments: Value| {
+            let Value::Array(arguments) = arguments else {
+                unreachable!()
+            };
+            access(&[]).handle("sendMessage", &arguments, &tabs(), None)
+        };
+        assert_eq!(
+            send(json!([2, {"a": [1]}, null])),
+            Ok(Action::SendMessage {
+                tab_id: 2,
+                frame_id: None,
+                message_json: r#"{"a":[1]}"#.to_owned()
+            })
+        );
+        assert_eq!(
+            send(json!([2, "hi", {"frameId": 0}])),
+            Ok(Action::SendMessage {
+                tab_id: 2,
+                frame_id: Some(0),
+                message_json: r#""hi""#.to_owned()
+            })
+        );
+        assert!(send(json!([7, "hi", null])).is_err());
+        assert!(send(json!([2, "hi", {"frameId": -1}])).is_err());
+        assert!(send(json!([2, "hi", "frame"])).is_err());
+        assert!(send(json!([2, "hi"])).is_err());
     }
 
     #[test]

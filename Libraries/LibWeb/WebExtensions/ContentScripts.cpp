@@ -15,6 +15,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
+#include <LibWeb/WebExtensions/ExtensionAPI.h>
 
 extern "C" {
 // Defined in Bindings/Rust/src/bindings/world_realms.rs.
@@ -56,15 +57,17 @@ void document_has_content_scripts(DOM::Document& document, Vector<ContentScripts
     documents().set(document.id(), { document, move(scripts), Ran::Nothing });
 }
 
-static void run_scripts(DOM::Document& document, String const& extension_uuid, Vector<ContentScriptFile> const& files)
+static void run_scripts(DOM::Document& document, ContentScriptsOfExtension const& scripts, Vector<ContentScriptFile> const& files)
 {
-    auto& world = HTML::relevant_agent(document).extension_world(Utf16String::from_utf8(extension_uuid));
+    auto& world = HTML::relevant_agent(document).extension_world(Utf16String::from_utf8(scripts.extension_uuid));
     for (auto const& file : files) {
         // NB: A script before this one may have made the document inactive.
         auto window = document.window();
         if (!window || !document.is_fully_active())
             return;
         auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), &world);
+        // NB: The scripts of the extension get their API before the first of them runs.
+        create_content_script_context(document, scripts.extension_uuid, scripts.api_bootstrap_json, *world_realm);
         auto& settings = document.relevant_settings_object();
         auto script = HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
         (void)script->run();
@@ -111,6 +114,7 @@ void run_content_scripts_whose_time_came(DOM::Document& document)
         for (auto& scripts : state.scripts) {
             ContentScriptsOfExtension files;
             files.extension_uuid = scripts.extension_uuid;
+            files.api_bootstrap_json = scripts.api_bootstrap_json;
             if (ran == Ran::Nothing) {
                 files.style_sheets = move(scripts.style_sheets);
                 files.document_start_scripts = move(scripts.document_start_scripts);
@@ -131,9 +135,9 @@ void run_content_scripts_whose_time_came(DOM::Document& document)
             // INTEROP: The style sheets of content scripts are author style sheets, as in other browsers.
             for (auto const& style_sheet : files.style_sheets)
                 document.style_scope().add_injected_style_sheet(Utf16String::from_utf8(style_sheet.source), CSS::CascadeOrigin::Author);
-            run_scripts(document, files.extension_uuid, files.document_start_scripts);
-            run_scripts(document, files.extension_uuid, files.document_end_scripts);
-            run_scripts(document, files.extension_uuid, files.document_idle_scripts);
+            run_scripts(document, files, files.document_start_scripts);
+            run_scripts(document, files, files.document_end_scripts);
+            run_scripts(document, files, files.document_idle_scripts);
         }
     }
 }
