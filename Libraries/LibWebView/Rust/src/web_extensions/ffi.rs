@@ -8,14 +8,13 @@
 //! the side that passes them lends for the call.
 
 use std::ffi::c_void;
-use std::path::Path;
 
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
 use super::api;
+use super::extension_files::FileReader;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
-use super::resource_path;
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
@@ -238,12 +237,21 @@ pub unsafe extern "C" fn web_extensions_extension_for_each_warning(
     });
 }
 
-type OnLocatedResource =
-    unsafe extern "C" fn(ctx: *mut c_void, file_path: FfiBytes, contents: FfiBytes, relative_path: FfiBytes);
+/// What reads a file of an extension, on any thread. See FileReader.
+pub struct FfiFileReader {
+    reader: FileReader,
+}
 
-/// Finds the file that the path of an extension URL names, if the access allows it, and calls `on_located` with the
-/// path of the file to read with web_extensions_read_extension_file(), or with the contents of a resource that the
-/// browser makes and an empty path. Returns false, as for a file that does not exist, if there is none.
+type OnLocatedResource = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    file_reader: *mut FfiFileReader,
+    contents: FfiBytes,
+    relative_path: FfiBytes,
+);
+
+/// Finds the file that the path of an extension URL names, if the access allows it, and calls `on_located` with a
+/// reader of the file, which the callee owns from then on, or with the contents of a resource that the browser makes
+/// and a null reader. Returns false, as for a file that does not exist, if there is none.
 ///
 /// # Safety
 /// `extension` must be live, `url_path` must lend its bytes for the call, and `on_located` must be safe to call with
@@ -262,15 +270,15 @@ pub unsafe extern "C" fn web_extensions_extension_locate_resource(
         let Ok(located) = extension.extension.locate_resource(&url_path, access) else {
             return false;
         };
-        let (file_path, contents): (&[u8], &[u8]) = match &located.source {
-            ResourceSource::File(path) => (path.as_os_str().as_encoded_bytes(), &[]),
-            ResourceSource::Contents(contents) => (&[], contents),
+        let (file_reader, contents): (*mut FfiFileReader, &[u8]) = match located.source {
+            ResourceSource::File(reader) => (Box::into_raw(Box::new(FfiFileReader { reader })), &[]),
+            ResourceSource::Contents(ref contents) => (std::ptr::null_mut(), contents),
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe {
             on_located(
                 ctx,
-                FfiBytes::from_slice(file_path),
+                file_reader,
                 FfiBytes::from_slice(contents),
                 FfiBytes::from_slice(located.relative_path.as_bytes()),
             );
@@ -279,30 +287,35 @@ pub unsafe extern "C" fn web_extensions_extension_locate_resource(
     })
 }
 
-/// Reads the file at a path that web_extensions_extension_locate_resource() gave, if it is a regular file of at most
-/// `max_length` bytes, and calls `on_contents` with it. Returns false if not. Any thread may call this.
+/// Reads the file of a reader that web_extensions_extension_locate_resource() gave, if it is at most `max_length` bytes
+/// long, and calls `on_contents` with it. Returns false if not. Any thread may call this.
 ///
 /// # Safety
-/// `file_path` must lend the bytes of a path that web_extensions_extension_locate_resource() gave, and `on_contents`
-/// must be safe to call with `ctx`.
+/// `file_reader` must be live, and `on_contents` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_read_extension_file(
-    file_path: FfiBytes,
+pub unsafe extern "C" fn web_extensions_file_reader_read(
+    file_reader: &FfiFileReader,
     max_length: u64,
     ctx: *mut c_void,
     on_contents: OnString,
 ) -> bool {
-    abort_on_panic(|| {
-        // SAFETY: The bytes came from as_encoded_bytes() in this process, as the caller says.
-        let file_path = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(file_path.as_slice()) };
-        match resource_path::read_at_most(Path::new(file_path), max_length) {
-            Ok(contents) => {
-                report_bytes(ctx, on_contents, &contents);
-                true
-            }
-            Err(_) => false,
+    abort_on_panic(|| match file_reader.reader.read_at_most(max_length) {
+        Ok(contents) => {
+            report_bytes(ctx, on_contents, &contents);
+            true
         }
+        Err(_) => false,
     })
+}
+
+/// # Safety
+/// `file_reader` must come from web_extensions_extension_locate_resource(), and not have been destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_file_reader_destroy(file_reader: *mut FfiFileReader) {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes a reader it owns.
+        drop(unsafe { Box::from_raw(file_reader) });
+    });
 }
 
 /// Calls `on_bootstrap` with what the pages of the extension need from their start, see api::bootstrap(), given the
@@ -451,7 +464,10 @@ mod tests {
             )
         };
         assert!(extension.is_null());
-        assert!(error.contains("is not a directory"), "{error}");
+        assert!(
+            error.contains("is neither a directory nor a packed extension"),
+            "{error}"
+        );
     }
 
     #[test]

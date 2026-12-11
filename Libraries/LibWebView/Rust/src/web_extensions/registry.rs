@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The extensions that are loaded, each from an unpacked directory.
+//! The extensions that are loaded, each from an unpacked directory or from a packed one.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -13,12 +13,14 @@ use std::path::{Path, PathBuf};
 use liburl_rust::url::ExtensionFlavor;
 use serde_json::{Map, Value};
 
+use super::extension_files::{ExtensionFiles, FileReader, OpenError, ResolvedFile};
 use super::extension_uuids::{ExtensionUuids, UuidError};
 use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
 use super::resource_path::{self, ResourcePathError};
 use super::ui_text;
 use super::web_accessible_resources::WebAccessibleResources;
+use super::zip_archive::ArchiveError;
 
 /// The path of the page that an extension whose background is a list of scripts gets, which loads those scripts.
 pub const GENERATED_BACKGROUND_PAGE_PATH: &str = "/_generated_background_page.html";
@@ -26,10 +28,14 @@ pub const GENERATED_BACKGROUND_PAGE_PATH: &str = "/_generated_background_page.ht
 /// Why an extension could not be loaded.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LoadError {
-    /// The directory does not exist, or is not a directory.
-    NotADirectory(String),
-    /// The directory has no manifest.json that can be read.
+    /// There is neither a directory nor a regular file at the path.
+    NotFound(String),
+    /// The file is not a packed extension that the browser reads.
+    InvalidArchive(ArchiveError),
+    /// The extension has no manifest.json that can be read.
     NoManifest,
+    /// A file of a packed extension has corrupt data.
+    CorruptFile(String),
     InvalidManifest(ManifestError),
     /// A file of _locales is missing or not valid.
     InvalidLocale {
@@ -66,8 +72,10 @@ pub enum LoadError {
 impl fmt::Display for LoadError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotADirectory(path) => write!(formatter, "{path} is not a directory"),
-            Self::NoManifest => formatter.write_str("The directory has no manifest.json"),
+            Self::NotFound(path) => write!(formatter, "{path} is neither a directory nor a packed extension"),
+            Self::InvalidArchive(error) => write!(formatter, "Invalid packed extension: {error}"),
+            Self::NoManifest => formatter.write_str("The extension has no manifest.json"),
+            Self::CorruptFile(path) => write!(formatter, "The data of the file \"{path}\" is corrupt"),
             Self::InvalidManifest(error) => write!(formatter, "Invalid manifest.json: {error}"),
             Self::InvalidLocale { path, message } => write!(formatter, "Invalid {path}: {message}"),
             Self::MissingFile { key, path } => write!(formatter, "{key}: The file \"{path}\" does not exist"),
@@ -117,7 +125,7 @@ pub struct Resource {
 
 /// Where the contents of a resource are: in a file of the extension, or made by the browser.
 pub enum ResourceSource {
-    File(PathBuf),
+    File(FileReader),
     Contents(Vec<u8>),
 }
 
@@ -149,8 +157,9 @@ pub struct Extension {
     pub uuid: String,
     /// The kind of the extension, which decides the scheme of its URLs.
     pub flavor: ExtensionFlavor,
-    /// The canonical path of the extension's directory.
+    /// The canonical path of the extension's directory, or of the file of a packed extension.
     pub root: PathBuf,
+    files: ExtensionFiles,
     pub manifest: Manifest,
     /// The manifest as a JSON object, with its messages filled in, for runtime.getManifest().
     pub manifest_json: Map<String, Value>,
@@ -192,36 +201,40 @@ fn url_path_of(manifest_path: &str) -> Option<String> {
 /// The most bytes of the files of its content scripts that the browser keeps for an extension.
 pub const MAX_CONTENT_SCRIPT_BYTES: u64 = 256 * 1024 * 1024;
 
-fn resolve_file(root: &Path, manifest_path: &str, key: &str) -> Result<resource_path::ResolvedResource, LoadError> {
+fn resolve_file(files: &ExtensionFiles, manifest_path: &str, key: &str) -> Result<ResolvedFile, LoadError> {
     let missing = || LoadError::MissingFile {
         key: key.to_owned(),
         path: manifest_path.to_owned(),
     };
     let url_path = url_path_of(manifest_path).ok_or_else(missing)?;
-    resource_path::resolve(root, &url_path).map_err(|_| missing())
+    files.resolve(&url_path).map_err(|_| missing())
 }
 
-fn read_text(resource: &resource_path::ResolvedResource, manifest_path: &str, key: &str) -> Result<String, LoadError> {
-    let contents = resource_path::read(resource).map_err(|error| match error {
-        resource_path::ResourcePathError::TooLarge => LoadError::FileTooLarge {
-            key: key.to_owned(),
-            path: manifest_path.to_owned(),
-        },
-        _ => LoadError::MissingFile {
-            key: key.to_owned(),
-            path: manifest_path.to_owned(),
-        },
-    })?;
+fn read_text(resource: &ResolvedFile, manifest_path: &str, key: &str) -> Result<String, LoadError> {
+    let contents = resource
+        .reader
+        .read_at_most(resource_path::MAX_RESOURCE_LENGTH)
+        .map_err(|error| match error {
+            resource_path::ResourcePathError::TooLarge => LoadError::FileTooLarge {
+                key: key.to_owned(),
+                path: manifest_path.to_owned(),
+            },
+            resource_path::ResourcePathError::Corrupt => LoadError::CorruptFile(manifest_path.to_owned()),
+            _ => LoadError::MissingFile {
+                key: key.to_owned(),
+                path: manifest_path.to_owned(),
+            },
+        })?;
     Ok(String::from_utf8_lossy(&contents).into_owned())
 }
 
 fn load_messages(
-    root: &Path,
+    files: &ExtensionFiles,
     default_locale: Option<&str>,
     ui_locale: &str,
     uuid: &str,
 ) -> Result<LocalizedMessages, LoadError> {
-    let has_locales = root.join("_locales").is_dir();
+    let has_locales = files.has_directory("_locales");
     let Some(default_locale) = default_locale else {
         if has_locales {
             return Err(LoadError::InvalidManifest(ManifestError {
@@ -240,13 +253,7 @@ fn load_messages(
 
     // NB: The names of locales do not tell case apart, so neither do the names of their directories, also on a file
     //     system that does. The default locale's directory is spelled as the manifest spells it.
-    let directories: Vec<String> = std::fs::read_dir(root.join("_locales"))
-        .map(|entries| {
-            entries
-                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let directories = files.directory_entries("_locales");
     let mut catalogs = Vec::new();
     for locale in locale_fallback_chain(ui_locale, default_locale) {
         let is_default_locale = locale.eq_ignore_ascii_case(&default_locale.replace('_', "-"));
@@ -266,8 +273,9 @@ fn load_messages(
             })
             .unwrap_or(&wanted);
         let path = format!("_locales/{directory}/messages.json");
-        let text = match resource_path::resolve(root, &format!("/{path}"))
-            .and_then(|resource| resource_path::read(&resource))
+        let text = match files
+            .resolve(&format!("/{path}"))
+            .and_then(|resource| resource.reader.read_at_most(resource_path::MAX_RESOURCE_LENGTH))
         {
             Ok(contents) => String::from_utf8_lossy(&contents).into_owned(),
             Err(_) if !is_default_locale => continue,
@@ -292,7 +300,7 @@ enum LoadAttempt {
 }
 
 impl Extension {
-    /// Loads the extension in the directory, which gets its UUID from the UUIDs given. The messages of the extension
+    /// Loads the extension in the directory or in the packed file, which gets its UUID from the UUIDs given. The messages of the extension
     /// are those of the user's locale, such as "en-US", as far as the extension has them.
     pub fn load(directory: &Path, uuids: &mut ExtensionUuids, ui_locale: &str) -> Result<Self, LoadError> {
         Self::load_attempt(directory, uuids, ui_locale, LoadAttempt::First)
@@ -304,15 +312,20 @@ impl Extension {
         ui_locale: &str,
         attempt: LoadAttempt,
     ) -> Result<Self, LoadError> {
-        let not_a_directory = || LoadError::NotADirectory(directory.display().to_string());
-        let root = std::fs::canonicalize(directory).map_err(|_| not_a_directory())?;
-        if !root.is_dir() {
-            return Err(not_a_directory());
-        }
+        let not_found = || LoadError::NotFound(directory.display().to_string());
+        let root = std::fs::canonicalize(directory).map_err(|_| not_found())?;
+        let files = ExtensionFiles::open(&root).map_err(|error| match error {
+            OpenError::NotFound => not_found(),
+            OpenError::InvalidArchive(error) => LoadError::InvalidArchive(error),
+        })?;
 
-        let manifest_text = resource_path::resolve(&root, "/manifest.json")
-            .and_then(|resource| resource_path::read(&resource))
-            .map_err(|_| LoadError::NoManifest)?;
+        let manifest_text = files
+            .resolve("/manifest.json")
+            .and_then(|resource| resource.reader.read_at_most(resource_path::MAX_RESOURCE_LENGTH))
+            .map_err(|error| match error {
+                ResourcePathError::Corrupt => LoadError::CorruptFile("manifest.json".to_owned()),
+                _ => LoadError::NoManifest,
+            })?;
         let manifest_text = String::from_utf8(manifest_text).map_err(|_| {
             LoadError::InvalidManifest(ManifestError {
                 key: String::new(),
@@ -337,7 +350,7 @@ impl Extension {
         };
         let uuid = uuids.lookup(&id, &root).map_err(uuid_error)?;
 
-        let messages = load_messages(&root, default_locale.as_deref(), ui_locale, &uuid)?;
+        let messages = load_messages(&files, default_locale.as_deref(), ui_locale, &uuid)?;
         let mut value = Value::Object(object);
         manifest::localize(&mut value, &|text| messages.localize(text)).map_err(LoadError::InvalidManifest)?;
         let Value::Object(object) = value else {
@@ -354,8 +367,8 @@ impl Extension {
             for (kind, paths) in [("js", &entry.js), ("css", &entry.css)] {
                 for (file_index, path) in paths.iter().enumerate() {
                     let key = format!("content_scripts[{index}].{kind}[{file_index}]");
-                    let resource = resolve_file(&root, path, &key)?;
-                    let length = std::fs::metadata(&resource.path).map_or(0, |metadata| metadata.len());
+                    let resource = resolve_file(&files, path, &key)?;
+                    let length = resource.reader.length();
                     total_length = total_length.saturating_add(length);
                     if total_length > MAX_CONTENT_SCRIPT_BYTES {
                         return Err(LoadError::ContentScriptsTooLarge {
@@ -402,12 +415,12 @@ impl Extension {
         // The files of the background are loaded when the background page is, but a missing one is reported now.
         match &manifest.background {
             Some(Background::Page { page, .. }) => {
-                read_text(&resolve_file(&root, page, "background.page")?, page, "background.page")?;
+                read_text(&resolve_file(&files, page, "background.page")?, page, "background.page")?;
             }
             Some(Background::Scripts { scripts, .. }) => {
                 for (index, script) in scripts.iter().enumerate() {
                     let key = format!("background.scripts[{index}]");
-                    read_text(&resolve_file(&root, script, &key)?, script, &key)?;
+                    read_text(&resolve_file(&files, script, &key)?, script, &key)?;
                 }
             }
             None => {}
@@ -434,6 +447,7 @@ impl Extension {
             // NB: The browser loads only extensions in the format of Firefox.
             flavor: ExtensionFlavor::Firefox,
             root,
+            files,
             manifest,
             manifest_json,
             messages,
@@ -496,7 +510,7 @@ impl Extension {
     pub fn read_resource(&self, url_path: &str, access: ResourceAccess) -> Result<Resource, ResourcePathError> {
         let located = self.locate_resource(url_path, access)?;
         let contents = match located.source {
-            ResourceSource::File(path) => resource_path::read_at_most(&path, resource_path::MAX_RESOURCE_LENGTH)?,
+            ResourceSource::File(reader) => reader.read_at_most(resource_path::MAX_RESOURCE_LENGTH)?,
             ResourceSource::Contents(contents) => contents,
         };
         Ok(Resource {
@@ -531,12 +545,12 @@ impl Extension {
                 return Err(ResourcePathError::NotFound);
             }
         }
-        let resource = resource_path::resolve(&self.root, url_path)?;
+        let resource = self.files.resolve(url_path)?;
         if access == ResourceAccess::WebAccessibleOnly && !self.is_web_accessible(&resource.relative_path) {
             return Err(ResourcePathError::NotFound);
         }
         Ok(LocatedResource {
-            source: ResourceSource::File(resource.path),
+            source: ResourceSource::File(resource.reader),
             relative_path: resource.relative_path,
         })
     }
@@ -1036,13 +1050,82 @@ mod tests {
     }
 
     #[test]
+    fn packed_extensions_load_as_unpacked_ones_do() {
+        use super::super::zip_archive::tests::{TestEntry, archive_of};
+
+        let directory = TemporaryDirectory::new("extension-packed");
+        let archive = archive_of(&[
+            TestEntry::new("manifest.json", MANIFEST.as_bytes(), true),
+            TestEntry::new(
+                "_locales/en/messages.json",
+                br#"{ "extName": { "message": "English" }, "extDescription": { "message": "Text in English" } }"#,
+                true,
+            ),
+            TestEntry::new(
+                "_locales/en_US/messages.json",
+                br#"{ "extName": { "message": "American" } }"#,
+                true,
+            ),
+            TestEntry::new("js/a.js", b"a", false),
+            TestEntry::new("js/b.js", b"b", false),
+            TestEntry::new("cs.js", b"content script", true),
+            TestEntry::new("cs.css", b"body {}", true),
+            TestEntry::new("public/war.txt", b"war", true),
+            TestEntry::new("private.txt", b"private", false),
+        ]);
+        let path = directory.path.join("extension.xpi");
+        std::fs::write(&path, archive).unwrap();
+
+        let extension = registry().load(&path).unwrap();
+        assert_eq!(extension.root, std::fs::canonicalize(&path).unwrap());
+        assert_eq!(extension.name(), "American");
+        assert_eq!(extension.content_scripts[0].js[0].contents, "content script");
+        assert_eq!(extension.content_scripts[0].css[0].contents, "body {}");
+        let resource = extension
+            .read_resource("/public/war.txt", ResourceAccess::WebAccessibleOnly)
+            .unwrap();
+        assert_eq!(resource.contents, b"war");
+        assert_eq!(resource.relative_path, "public/war.txt");
+        assert_eq!(
+            extension
+                .read_resource("/private.txt", ResourceAccess::All)
+                .unwrap()
+                .contents,
+            b"private"
+        );
+        for url_path in ["/private.txt", "/PUBLIC/war.txt", "/public/../private.txt", "/public"] {
+            assert!(
+                extension
+                    .read_resource(url_path, ResourceAccess::WebAccessibleOnly)
+                    .is_err(),
+                "{url_path}"
+            );
+        }
+        assert!(extension.read_resource("/public", ResourceAccess::All).is_err());
+
+        std::fs::write(&path, b"not an archive").unwrap();
+        assert!(matches!(
+            registry().load(&path).unwrap_err(),
+            LoadError::InvalidArchive(_)
+        ));
+
+        let mut manifest = TestEntry::new("manifest.json", MANIFEST.as_bytes(), true);
+        manifest.crc32 = Some(0);
+        std::fs::write(&path, archive_of(&[manifest])).unwrap();
+        assert_eq!(
+            registry().load(&path).unwrap_err(),
+            LoadError::CorruptFile("manifest.json".to_owned())
+        );
+    }
+
+    #[test]
     fn directories_without_a_valid_manifest_are_load_errors() {
         let directory = TemporaryDirectory::new("extension-empty");
         let mut registry = registry();
         assert_eq!(registry.load(&directory.path).unwrap_err(), LoadError::NoManifest);
         assert!(matches!(
             registry.load(&directory.path.join("missing")).unwrap_err(),
-            LoadError::NotADirectory(_)
+            LoadError::NotFound(_)
         ));
         directory.write(
             "manifest.json",

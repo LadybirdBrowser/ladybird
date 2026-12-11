@@ -517,7 +517,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     });
     args_parser.add_option(Core::ArgsParser::Option {
         .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
-        .help_string = "Load the WebExtension in the given unpacked directory. May be specified multiple times.",
+        .help_string = "Load the WebExtension in the given unpacked directory, or in the given packed file such as an .xpi file. May be specified multiple times.",
         .long_name = "load-extension",
         .value_name = "path",
         .accept_value = [&](ByteString value) {

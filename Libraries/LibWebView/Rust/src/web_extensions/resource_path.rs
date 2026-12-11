@@ -29,6 +29,8 @@ pub enum ResourcePathError {
     OutsideOfRoot,
     /// The file is longer than the browser reads.
     TooLarge,
+    /// The file is in a packed extension, which has corrupt data for it.
+    Corrupt,
 }
 
 /// The longest file of an extension that the browser reads.
@@ -132,11 +134,6 @@ pub fn resolve(root: &Path, url_path: &str) -> Result<ResolvedResource, Resource
     })
 }
 
-/// Reads a file that resolve() found.
-pub fn read(resource: &ResolvedResource) -> Result<Vec<u8>, ResourcePathError> {
-    read_at_most(&resource.path, MAX_RESOURCE_LENGTH)
-}
-
 /// Reads the file at the path, which resolve() found, if it is a regular file of at most the length. Its type and
 /// length are checked before it is opened, since opening a FIFO waits for a writer, and again once it is open.
 pub fn read_at_most(path: &Path, max_length: u64) -> Result<Vec<u8>, ResourcePathError> {
@@ -212,7 +209,7 @@ pub(crate) mod tests {
         let (_directory, root) = fixture();
         let resource = resolve(&root, "/js/main.js").unwrap();
         assert_eq!(resource.relative_path, "js/main.js");
-        assert_eq!(read(&resource).unwrap(), b"main");
+        assert_eq!(read_at_most(&resource.path, MAX_RESOURCE_LENGTH).unwrap(), b"main");
         assert_eq!(
             resolve(&root, "/name%20with%20space.js").unwrap().relative_path,
             "name with space.js"
@@ -226,7 +223,10 @@ pub(crate) mod tests {
         assert_eq!(resolve(&root, "/missing.js").unwrap_err(), ResourcePathError::NotFound);
         assert_eq!(resolve(&root, "/js/").unwrap_err(), ResourcePathError::InvalidSegment);
         let directory = resolve(&root, "/js").unwrap();
-        assert_eq!(read(&directory).unwrap_err(), ResourcePathError::NotFound);
+        assert_eq!(
+            read_at_most(&directory.path, MAX_RESOURCE_LENGTH).unwrap_err(),
+            ResourcePathError::NotFound
+        );
         assert_eq!(resolve(&root, "/").unwrap_err(), ResourcePathError::InvalidSegment);
     }
 
@@ -241,7 +241,10 @@ pub(crate) mod tests {
         assert!(status.success());
         // NB: Opening a FIFO for reading blocks until something opens it for writing, so this would never return.
         let resource = resolve(&root, "/icon.png").unwrap();
-        assert_eq!(read(&resource).unwrap_err(), ResourcePathError::NotFound);
+        assert_eq!(
+            read_at_most(&resource.path, MAX_RESOURCE_LENGTH).unwrap_err(),
+            ResourcePathError::NotFound
+        );
     }
 
     #[test]
@@ -251,9 +254,15 @@ pub(crate) mod tests {
         // NB: The file is sparse, so it takes no room on disk.
         file.set_len(MAX_RESOURCE_LENGTH + 1).unwrap();
         let resource = resolve(&root, "/large.bin").unwrap();
-        assert_eq!(read(&resource).unwrap_err(), ResourcePathError::TooLarge);
+        assert_eq!(
+            read_at_most(&resource.path, MAX_RESOURCE_LENGTH).unwrap_err(),
+            ResourcePathError::TooLarge
+        );
         file.set_len(MAX_RESOURCE_LENGTH).unwrap();
-        assert_eq!(read(&resource).unwrap().len() as u64, MAX_RESOURCE_LENGTH);
+        assert_eq!(
+            read_at_most(&resource.path, MAX_RESOURCE_LENGTH).unwrap().len() as u64,
+            MAX_RESOURCE_LENGTH
+        );
         assert_eq!(
             read_at_most(&resource.path, 4).unwrap_err(),
             ResourcePathError::TooLarge
