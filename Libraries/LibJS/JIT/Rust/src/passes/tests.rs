@@ -435,7 +435,7 @@ fn typed_array_storage_offsets_are_reused_across_stores_but_not_calls() {
         Op::StoreElementAt {
             kind: ElementsKind::TypedArray(TypedArrayElement::Int32),
         },
-        vec![first_data, zero, zero],
+        vec![first_data, zero, zero, address],
         None,
     );
     let second = node(
@@ -450,7 +450,7 @@ fn typed_array_storage_offsets_are_reused_across_stores_but_not_calls() {
         Op::LoadElementAt {
             kind: ElementsKind::TypedArray(TypedArrayElement::Int32),
         },
-        vec![second_data, zero],
+        vec![second_data, zero, address],
         Some(Repr::Int32),
     );
     let call = node(
@@ -530,7 +530,7 @@ fn typed_array_storage_metadata_moves_out_of_loops_that_only_store_elements() {
         Op::StoreElementAt {
             kind: ElementsKind::TypedArray(TypedArrayElement::Int32),
         },
-        vec![data, zero, zero],
+        vec![data, zero, zero, address],
         None,
     );
     let more = node(
@@ -554,6 +554,43 @@ fn typed_array_storage_metadata_moves_out_of_loops_that_only_store_elements() {
         assert!(graph.blocks[0].body.contains(&metadata));
     }
     assert_eq!(graph.blocks[1].body, vec![store]);
+    // NB: The data address is all that is left of the typed array in the loop, and the garbage collector knows no
+    //     such address: the store itself keeps the typed array alive.
+    assert_eq!(graph.node(store).inputs.last(), Some(&address));
+    verify(&graph).unwrap();
+}
+
+/// An access of a typed array through its data address alone keeps nothing alive, so the verifier rejects it.
+#[test]
+fn typed_array_accesses_without_their_typed_array_do_not_verify() {
+    use crate::ir::{ElementsKind, TypedArrayElement};
+    let mut graph = Graph::default();
+    graph.add_block(Block::default());
+    let object = node(&mut graph, Op::LoadSlot { slot: 0 }, vec![], Some(Repr::Tagged));
+    let address = node(&mut graph, Op::CellAddress, vec![object], Some(Repr::Pointer));
+    let offset = node(
+        &mut graph,
+        Op::LoadTypedArrayDataOffset,
+        vec![address],
+        Some(Repr::Pointer),
+    );
+    let data = node(&mut graph, Op::TypedArrayDataAddress, vec![offset], Some(Repr::Pointer));
+    let zero = node(&mut graph, Op::Constant(0), vec![], Some(Repr::Int32));
+    let load = node(
+        &mut graph,
+        Op::LoadElementAt {
+            kind: ElementsKind::TypedArray(TypedArrayElement::Int32),
+        },
+        vec![data, zero],
+        Some(Repr::Int32),
+    );
+    graph.blocks[0].body.extend([object, address, offset, data, load]);
+    let ret = node(&mut graph, Op::Return, vec![object], None);
+    graph.blocks[0].control = Some(ret);
+    assert!(verify(&graph).is_err());
+    graph.nodes[load.index()].inputs = graph.list(&[data, zero, data]);
+    assert!(verify(&graph).is_err());
+    graph.nodes[load.index()].inputs = graph.list(&[data, zero, address]);
     verify(&graph).unwrap();
 }
 

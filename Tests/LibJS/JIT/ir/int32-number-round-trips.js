@@ -23,4 +23,4 @@ jit.compile(storeEither);
 // CHECK: [[X:v[0-9]+]]:int32 = Phi
 // CHECK-NOT: CheckNumber
 // CHECK-NOT: Float64ToInt32
-// CHECK: StoreElementAt TypedArray(Int32) ({{v[0-9]+}}, {{v[0-9]+}}, [[X]])
+// CHECK: StoreElementAt TypedArray(Int32) ({{v[0-9]+}}, {{v[0-9]+}}, [[X]], {{.*}})

@@ -445,6 +445,44 @@ fn verify_nodes<'w>(graph: &Graph, places: &[Option<Place>], work: &'w Zone) -> 
                     node.op.name()
                 );
             }
+            // NB: A data address keeps no typed array alive, and the garbage
+            //     collector knows no such address, so nothing but the
+            //     accesses that take the typed array with it may use one.
+            let accesses_typed_array = matches!(
+                node.op,
+                Op::LoadElementAt {
+                    kind: ElementsKind::TypedArray(_),
+                } | Op::StoreElementAt {
+                    kind: ElementsKind::TypedArray(_),
+                }
+            );
+            for (index, input) in node.inputs.iter().enumerate() {
+                if graph.node(*input).op == Op::TypedArrayDataAddress && !(accesses_typed_array && index == 0) {
+                    write!(
+                        errors,
+                        "v{} ({}) uses the typed array data address v{}, which keeps no typed array alive",
+                        node_id.0,
+                        node.op.name(),
+                        input.0
+                    );
+                }
+            }
+            if let Op::LoadElementAt {
+                kind: ElementsKind::TypedArray(_),
+            }
+            | Op::StoreElementAt {
+                kind: ElementsKind::TypedArray(_),
+            } = node.op
+                && let Some(&array) = node.inputs.last()
+                && !matches!(graph.node(array).op, Op::CellAddress | Op::Constant(_))
+            {
+                write!(
+                    errors,
+                    "v{} ({}) takes no typed array to keep alive",
+                    node_id.0,
+                    node.op.name()
+                );
+            }
             if node.op == Op::TypedArrayDataAddress
                 && !matches!(
                     graph.node(node.inputs[0]).op,
