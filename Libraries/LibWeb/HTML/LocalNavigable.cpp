@@ -5484,7 +5484,7 @@ bool LocalNavigable::commit_frame(PaintConfig paint_config)
     Layout::ForcedReadScope read { *document };
     adopt_pending_async_scroll_offsets();
     document->update_highlight_states_if_needed(read);
-    Painting::publish_image_map_area_facts_if_needed(read, *document);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(document.ptr(), document->layout_node_arena().host(), read);
     // Updating the compositor animations reads the visual context tree, which prepares the paint properties: a
     // preparation can ask for the recording decided below.
     document->update_compositor_animations(read);

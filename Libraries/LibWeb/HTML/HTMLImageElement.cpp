@@ -32,7 +32,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
-#include <LibWeb/HTML/HTMLMapElement.h>
 #include <LibWeb/HTML/HTMLPictureElement.h>
 #include <LibWeb/HTML/HTMLSourceElement.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
@@ -57,7 +56,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 416);
+static_assert(sizeof(HTMLImageElement) == 408);
 #endif
 
 extern "C" {
@@ -156,8 +155,7 @@ void HTMLImageElement::adopted_from(DOM::Document& old_document)
     if (m_load_event_delayer.has_value())
         m_load_event_delayer.emplace(document());
 
-    m_cached_associated_map_element = nullptr;
-    m_cached_associated_map_element_dom_tree_version.clear();
+    DOM::RustFFI::rust_html_image_forget_associated_map_element(this);
 
     // NB: decode() rejects once the node document is not fully active. A decode() waiting for the lazy load
     //     resumption steps would otherwise not notice, so reject it now.
@@ -231,7 +229,8 @@ void HTMLImageElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_alt_text_node);
     visitor.visit(m_document_observer);
     visitor.visit(m_dimension_attribute_source);
-    visitor.visit(m_cached_associated_map_element);
+    // NB: libweb_rust keeps the map element the img element was found to be associated with, which it keeps alive.
+    visitor.visit(m_image_core.associated_map);
     visitor.visit(m_decodes_waiting_for_lazy_load);
     visit_lazy_loading_element(visitor);
 }
@@ -571,18 +570,10 @@ Utf16String HTMLImageElement::current_src() const
 GC::Ptr<HTMLImageElement> HTMLImageElement::first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate)
 {
     VERIFY(area.is_html_area_element());
-    auto const* map_element = area.first_ancestor_of_type<HTMLMapElement>();
-    if (!map_element)
-        return {};
-
-    GC::Ptr<HTMLImageElement> first_image;
-    const_cast<DOM::Node&>(map_element->root()).for_each_in_inclusive_subtree_of_type<HTMLImageElement>([&](HTMLImageElement& image_element) {
-        if (image_element.associated_map_element().ptr() != map_element || !predicate(image_element))
-            return TraversalDecision::Continue;
-        first_image = image_element;
-        return TraversalDecision::Break;
+    auto const* image = DOM::RustFFI::rust_html_first_image_associated_with_area(&area, const_cast<void*>(static_cast<void const*>(&predicate)), [](void* context, DOM::Node const* image) {
+        return (*static_cast<Function<bool(HTMLImageElement&)> const*>(context))(const_cast<HTMLImageElement&>(as<HTMLImageElement>(*image)));
     });
-    return first_image;
+    return const_cast<HTMLImageElement*>(as_if<HTMLImageElement>(image));
 }
 
 void HTMLImageElement::repaint_images_associated_with_area(HTMLElement const& area)
@@ -591,27 +582,6 @@ void HTMLImageElement::repaint_images_associated_with_area(HTMLElement const& ar
         image_element.set_needs_repaint();
         return false;
     });
-}
-
-GC::Ptr<HTMLMapElement> HTMLImageElement::associated_map_element()
-{
-    // If an img element has a usemap attribute specified, user agents must process it as follows:
-    auto usemap = attribute(HTML::AttributeNames::usemap);
-    if (!usemap.has_value())
-        return {};
-
-    // OPTIMIZATION: Resolving the map element walks the entire tree, so the result is cached until the DOM changes.
-    if (m_cached_associated_map_element_dom_tree_version == dom_tree_version())
-        return m_cached_associated_map_element;
-
-    // 1. Parse the attribute's value using the rules for parsing a hash-name reference to a map element, with the
-    //    element as the context node. This will return either an element (the map) or null.
-    // 2. If that returned null, then return. The image is not associated with an image map after all.
-    // NB: Step 3 is performed when the image's areas are published for hit testing, and the Rust
-    //     ImageMapAreaColumn::area_for_point() answers which of them a pointing device interacts with.
-    m_cached_associated_map_element = static_cast<HTMLMapElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_image_map_element_for_usemap(this, usemap->raw_identity())));
-    m_cached_associated_map_element_dom_tree_version = dom_tree_version();
-    return m_cached_associated_map_element;
 }
 
 // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
@@ -874,13 +844,6 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
     case DOM::RustFFI::ImageStep::UpdateAltTextShadowTree:
         as<HTMLImageElement>(*node).update_alt_text_shadow_tree();
         return 0;
-    case DOM::RustFFI::ImageStep::UsemapChanged: {
-        auto& image = as<HTMLImageElement>(*node);
-        image.m_cached_associated_map_element = nullptr;
-        image.m_cached_associated_map_element_dom_tree_version.clear();
-        image.document().set_image_map_areas_need_publication();
-        return 0;
-    }
     }
     VERIFY_NOT_REACHED();
 }

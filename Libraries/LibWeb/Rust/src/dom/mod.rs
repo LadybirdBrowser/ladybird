@@ -67,7 +67,7 @@ pub(crate) mod test_tree;
 pub mod top_layer;
 pub mod trace;
 pub mod traversal;
-mod tree;
+pub(crate) mod tree;
 pub mod tree_version;
 pub mod user_select;
 pub mod weak_cells;

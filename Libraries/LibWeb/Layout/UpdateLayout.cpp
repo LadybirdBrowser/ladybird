@@ -93,10 +93,12 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             auto& document = *static_cast<Document*>(context);
             if (Layout::attach_owed_generated_image(*read, document, slot, element_style_node, pseudo_element, image, images))
                 document.m_owed_image_provider_arrived_with_image = true; },
-        .node_has_image_map = [](void* context, Layout::BegunRead const*, u32 style_node) {
+        .image_with_usemap = [](void* context, Layout::BegunRead const*, u32 style_node) -> DOM::Node const* {
             auto& document = *static_cast<Document*>(context);
             auto* image_element = as_if<HTML::HTMLImageElement>(DOM::NodeIdentity::of_style_node(CSS::StyleNodeID { style_node }).resolve(document).ptr());
-            return image_element && image_element->associated_map_element(); },
+            if (!image_element || !image_element->has_attribute(HTML::AttributeNames::usemap))
+                return nullptr;
+            return image_element; },
     };
 }
 

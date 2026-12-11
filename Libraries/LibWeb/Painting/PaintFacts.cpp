@@ -11,7 +11,6 @@
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLMapElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -335,33 +334,12 @@ void push_video_paint_facts(HTML::HTMLVideoElement const& video_element)
     request_document_repaint(video_element.document(), InvalidateDisplayList::PaintCommands);
 }
 
-// Which map an image is associated with is a hash-name reference resolved against the image's root, so any map or area
-// of the document can decide any image's areas and there is no smaller funnel than the document. The funnels only mark
-// the document, and this runs before the next hit test, after layout, so the association it reads is current and a
-// map that gains many areas is walked once. Nearly every page has no image map at all, and never marks it.
-void publish_image_map_area_facts_if_needed(Layout::BegunRead const& read, DOM::Document& document)
-{
-    if (!document.take_image_map_areas_need_publication())
-        return;
-    document.for_each_shadow_including_descendant([&read](DOM::Node& node) {
-        auto* image_element = as_if<HTML::HTMLImageElement>(node);
-        if (!image_element)
-            return TraversalDecision::Continue;
-        // NB: Any box an image has answers for its map, including the one it takes when it renders as its alt text.
-        if (auto const* layout_node = image_element->unsafe_layout_node(read))
-            DOM::RustFFI::rust_html_publish_image_map_areas(layout_node->document_host(), Layout::Node::slot_id(layout_node), image_element->associated_map_element().ptr());
-        return TraversalDecision::Continue;
-    });
-}
-
 void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, StyleHoldsImageValues style_holds_image_values)
 {
     // NB: An image with no map has no image map areas to write: a row starts out with no areas, and when an image loses
     //     its map, the document's publication pass clears what its row had.
-    if (auto* image_element = as_if<HTML::HTMLImageElement>(layout_node.dom_node())) {
-        if (auto map_element = image_element->associated_map_element())
-            DOM::RustFFI::rust_html_publish_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), map_element.ptr());
-    }
+    if (auto* image_element = as_if<HTML::HTMLImageElement>(layout_node.dom_node()); image_element && image_element->has_attribute(HTML::AttributeNames::usemap))
+        DOM::RustFFI::rust_html_publish_associated_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), image_element);
     if (style_holds_image_values == StyleHoldsImageValues::Yes)
         push_layer_image_paint_facts_onto(layout_node);
     else

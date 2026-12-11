@@ -1545,8 +1545,6 @@ public:
         Structure,
     };
     void set_needs_accumulated_visual_contexts_update();
-    void set_image_map_areas_need_publication() { m_image_map_areas_need_publication = true; }
-    [[nodiscard]] bool take_image_map_areas_need_publication() { return exchange(m_image_map_areas_need_publication, false); }
     void note_svg_paint_resources_changed();
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
@@ -2510,8 +2508,6 @@ private:
     AnchorNameMap m_anchor_name_map;
 
     bool m_design_mode_enabled { false };
-
-    bool m_image_map_areas_need_publication { false };
 
     HashMap<Web::AsyncScrollNodeStableID, Compositing::SnappedAreas> m_scroll_container_snapped_areas;
     bool m_needs_scroll_container_resnap { false };

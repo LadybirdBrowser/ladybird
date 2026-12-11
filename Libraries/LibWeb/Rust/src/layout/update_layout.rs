@@ -22,6 +22,8 @@ use crate::abort_on_panic;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::engine_calls::{has_size_containers_needing_evaluation_after_layout, with_engine};
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
 use crate::painting::host::FfiNodeIdentity;
 use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
@@ -222,9 +224,9 @@ pub struct FfiLayoutUpdateHostCallbacks {
         FfiGeneratedImage,
         FfiStyleImageFacts,
     ),
-    /// Whether the node the StyleNodeID names is an image element with an image map, whose box takes the map's areas
-    /// as it attaches its style resources.
-    node_has_image_map: extern "C" fn(*mut c_void, &BegunRead, u32) -> bool,
+    /// The node the StyleNodeID names where it is an image element with a usemap attribute, whose box takes the areas
+    /// of the map it is associated with as it attaches its style resources, or null.
+    image_with_usemap: extern "C" fn(*mut c_void, &BegunRead, u32) -> Option<&NodeCell>,
 }
 
 /// What the loop needs to know about the document at one point in time. Every host call can
@@ -341,6 +343,7 @@ impl FfiLayoutUpdateHostCallbacks {
     ///               document. A row keeps doing without one until something asks for it.
     fn style_owes_box_nothing(
         &self,
+        main_thread: &MainThread,
         host: &DocumentHost,
         read: &BegunRead,
         identities: &super::row_reads::RowIdentities,
@@ -362,13 +365,18 @@ impl FfiLayoutUpdateHostCallbacks {
         }
         let is_anonymous = identities.identity_flags(row) & NodeFlag::Anonymous as u32 != 0;
         let node = identities.style_node(row).filter(|_| !is_anonymous);
-        !node.is_some_and(|node| (self.node_has_image_map)(self.context, read, node.raw()))
+        let image = node.and_then(|node| (self.image_with_usemap)(self.context, read, node.raw()));
+        // SAFETY: The img element the host hands over is live.
+        !image.is_some_and(|image| {
+            crate::html::image::associated_map_element(main_thread, unsafe { NodeRef::from_cell(image, main_thread) })
+                .is_some()
+        })
     }
 
     /// Hands the boxes the tree builds of the update stamped the image resources they are owed,
     /// in the order the builds came to owe them. Until now a box that owns its image's provider
     /// had no image; one handed a provider whose image is already there lays out again.
-    fn attach_owed_image_resources(&self, _: &MainThread, host: &DocumentHost, read: &BegunRead) {
+    fn attach_owed_image_resources(&self, main_thread: &MainThread, host: &DocumentHost, read: &BegunRead) {
         let owed = host.host_tables().owed_images.take();
         if owed.is_empty() {
             return;
@@ -387,7 +395,7 @@ impl FfiLayoutUpdateHostCallbacks {
                     owns_content_replacement_image,
                 } => {
                     if !owns_content_replacement_image
-                        && self.style_owes_box_nothing(host, read, &identities, row, images)
+                        && self.style_owes_box_nothing(main_thread, host, read, &identities, row, images)
                     {
                         continue;
                     }
