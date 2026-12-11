@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoders::ffi::audio_decoders;
+use crate::decoders::decoder_registrations::audio_decoders;
 use crate::tests::read_test_file;
 use crate::tests::streams::*;
 use libmedia_rust::decoder_error::DecoderErrorCategory;

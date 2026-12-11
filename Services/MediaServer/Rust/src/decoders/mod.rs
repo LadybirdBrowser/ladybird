@@ -5,7 +5,9 @@
  */
 
 pub mod alpha_video_decoders;
+pub mod decoder_registrations;
 pub mod ffi;
+pub mod ffmpeg;
 pub mod paired_video_decoders;
 pub mod raw_yuv;
 pub mod raw_yuv_video_decoder;

@@ -235,7 +235,6 @@ unsafe extern "C" {
         byte_count: usize,
         slot: *mut FfiVideoFramePoolSlot,
     ) -> bool;
-    #[cfg(test)]
     fn ladybird_media_video_frame_pool_shed_storage(pool: *mut CppVideoFramePool);
 
     fn ladybird_media_audio_decoder_registration_capabilities(
@@ -268,7 +267,6 @@ unsafe extern "C" {
         receive_name: ReceiveBytes,
     );
 
-    fn ladybird_media_ffmpeg_video_decoders() -> ak::Span<'static, CppVideoDecoderRegistration>;
     fn ladybird_media_platform_software_video_decoders() -> ak::Span<'static, CppVideoDecoderRegistration>;
     fn ladybird_media_audio_decoders() -> ak::Span<'static, CppAudioDecoderRegistration>;
 
@@ -298,7 +296,7 @@ unsafe extern "C" fn receive_bytes(context: *mut c_void, data: *const u8, size: 
     });
 }
 
-fn decoder_error_category_from_ffi(category: u8) -> DecoderErrorCategory {
+pub(crate) fn decoder_error_category_from_ffi(category: u8) -> DecoderErrorCategory {
     match category {
         0 => DecoderErrorCategory::Aborted,
         1 => DecoderErrorCategory::PermanentlyUnavailable,
@@ -738,12 +736,6 @@ fn video_decoder_registrations(set: ak::Span<'static, CppVideoDecoderRegistratio
     registrations
 }
 
-pub fn ffmpeg_video_decoders() -> &'static [VideoDecoderRegistration] {
-    static REGISTRATIONS: OnceLock<Vec<VideoDecoderRegistration>> = OnceLock::new();
-    // SAFETY: The function takes nothing, and the set that it returns lives as long as the process.
-    REGISTRATIONS.get_or_init(|| video_decoder_registrations(unsafe { ladybird_media_ffmpeg_video_decoders() }))
-}
-
 pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration] {
     static REGISTRATIONS: OnceLock<Vec<VideoDecoderRegistration>> = OnceLock::new();
     // SAFETY: The function takes nothing, and the set that it returns lives as long as the process.
@@ -885,7 +877,6 @@ impl VideoFramePool {
 
     // Marks each slot's storage for freeing when its hold count drops to zero. This marker is cleared upon the
     // next acquire.
-    #[cfg(test)]
     pub fn shed_storage(&self) {
         // SAFETY: The pool is alive.
         unsafe { ladybird_media_video_frame_pool_shed_storage(self.pool.as_ptr()) };
