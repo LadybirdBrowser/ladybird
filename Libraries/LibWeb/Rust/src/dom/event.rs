@@ -28,6 +28,9 @@ pub const EVENT_CORE_OFFSET: usize = 32;
 /// Where DOM::Event keeps the AK::Utf16FlyString of its type attribute value, in bytes from the start of the event's cell,
 /// which Event.cpp asserts.
 pub const EVENT_TYPE_OFFSET: usize = 24;
+/// Where DOM::Event keeps its touch target list, an AK::Vector<GC::Ptr<DOM::EventTarget>> with no inline capacity, in
+/// bytes from the start of the event's cell, which Event.cpp asserts.
+pub const EVENT_TOUCH_TARGET_LIST_OFFSET: usize = 88;
 /// Where DOM::Event keeps its time stamp, an f64, in bytes from the start of the event's cell, which Event.cpp asserts.
 pub const EVENT_TIME_STAMP_OFFSET: usize = 112;
 /// Where DOM::Event keeps the GC::Member that names its target, in bytes from the start of the event's cell.
@@ -556,6 +559,35 @@ impl EventRef {
         // SAFETY: Every event keeps its type EVENT_TYPE_OFFSET bytes into its cell, which Event.cpp asserts, and the
         //         event is alive for as long as the reference is held.
         unsafe { *self.cell.as_ptr().cast::<u8>().add(EVENT_TYPE_OFFSET).cast::<usize>() }
+    }
+
+    /// https://dom.spec.whatwg.org/#event-touch-target-list
+    ///
+    /// The view is valid until C++ changes the list, which it does only where a listener runs or a hook sets it.
+    #[inline(always)]
+    pub(crate) fn touch_target_list(self) -> *const [Option<EventTargetRef>] {
+        /// An AK::Vector with no inline capacity, as Vector.h lays it out: its size, its capacity, and its buffer.
+        #[repr(C)]
+        struct VectorWithNoInlineCapacity {
+            size: usize,
+            capacity: usize,
+            outline_buffer: *const Option<EventTargetRef>,
+        }
+        // SAFETY: Every event keeps its touch target list EVENT_TOUCH_TARGET_LIST_OFFSET bytes into its cell, which
+        //         Event.cpp asserts, and the event is alive for as long as the reference is held.
+        let list = unsafe {
+            &*self
+                .cell
+                .as_ptr()
+                .cast::<u8>()
+                .add(EVENT_TOUCH_TARGET_LIST_OFFSET)
+                .cast::<VectorWithNoInlineCapacity>()
+        };
+        if list.size == 0 {
+            return &[];
+        }
+        // NB: A GC::Ptr<DOM::EventTarget> is laid out as an Option<EventTargetRef>.
+        core::ptr::slice_from_raw_parts(list.outline_buffer, list.size)
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-timestamp

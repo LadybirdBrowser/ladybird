@@ -432,7 +432,7 @@ impl EventListenerList {
 /// The bit of an event type, whose interned string's raw word is `type_raw`, in the listener type summaries of an
 /// event target's core, which DOM::event_type_summary_bit() picks the same way.
 #[inline(always)]
-pub(super) fn event_type_summary_bit(type_raw: usize) -> u16 {
+pub(crate) fn event_type_summary_bit(type_raw: usize) -> u16 {
     1 << ((type_raw as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 60)
 }
 

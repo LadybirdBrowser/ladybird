@@ -310,7 +310,7 @@ bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool l
     if (event.is_trusted() && event.is_pointer_event())
         flags |= RustFFI::DISPATCH_IS_TRUSTED_POINTER_EVENT;
 
-    auto const* last_target = RustFFI::rust_dom_dispatch(&event, target.ptr(), target_override.ptr(), event.touch_target_list().span(), type_bits, event.type().raw_identity(), legacy_event_type.has_value() ? legacy_event_type->raw_identity() : 0, flags, &legacy_output_did_listeners_throw);
+    auto const* last_target = RustFFI::rust_dom_dispatch(&event, target.ptr(), target_override.ptr(), type_bits, event.type().raw_identity(), legacy_event_type.has_value() ? legacy_event_type->raw_identity() : 0, flags, &legacy_output_did_listeners_throw);
 
     // https://w3c.github.io/event-timing/#sec-modifications-DOM
     // 1. Finalize event timing passing timingEntry, event, target, and the current high resolution time as inputs.

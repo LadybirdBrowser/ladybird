@@ -38,7 +38,6 @@ use super::event_target::EVENT_TARGET_HAS_GET_THE_PARENT;
 use super::event_target::EventTargetCell;
 use super::event_target::EventTargetMember;
 use super::event_target::EventTargetRef;
-use super::event_target::NullableEventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RawNullableEventTargetRef;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
@@ -703,8 +702,7 @@ fn target_is_disabled_form_control(main_thread: &mut MainThread<'_>, target: Eve
 }
 
 /// Dispatches `event` to `target`, with `target_override`, which is `target` unless the legacy target override flag is
-/// given. `touch_target_list` is the event's touch target list, which C++ replaces as listeners run, so it is read only
-/// before any of them does. `types` are the event's type and legacy type, and their bits in the listener type
+/// given. `types` are the event's type and legacy type, and their bits in the listener type
 /// summaries of the targets' cores, and `flags` are DISPATCH_* flags. Returns the event's target as its listeners last
 /// saw it, before dispatch may clear it.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
@@ -714,7 +712,6 @@ pub(crate) fn dispatch(
     event: EventRef,
     mut target: EventTargetRef,
     target_override: EventTargetRef,
-    touch_target_list: *const [Option<EventTargetRef>],
     types: EventTypes,
     flags: u8,
     legacy_output_did_listeners_throw: &mut bool,
@@ -745,6 +742,8 @@ pub(crate) fn dispatch(
         type_is_load: flags & DISPATCH_TYPE_IS_LOAD != 0,
     };
     let is_trusted = event.core().is_trusted();
+    // NB: C++ replaces the event's touch target list as listeners run, so it is read only before any of them does.
+    let touch_target_list = event.touch_target_list();
     let had_touch_targets = touch_target_list.len() != 0;
     let is_activation_event = flags & DISPATCH_IS_ACTIVATION_EVENT != 0;
     let path_ends_below_disabled_form_control = flags & DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL != 0;
@@ -1347,6 +1346,62 @@ fn inner_invoke(
     found
 }
 
+/// The raw word of the interned string "click", which is short.
+const CLICK: usize = ak::utf16_short_string_raw("click").expect("click is a short string");
+/// The raw word of the interned string "load", which is short.
+const LOAD: usize = ak::utf16_short_string_raw("load").expect("load is a short string");
+
+/// Dispatches `event`, whose isTrusted attribute is false, to `target`, as DOM::EventDispatcher does without the legacy
+/// target override flag, and returns false if the event's canceled flag is set, and true otherwise.
+/// `is_mouse_event` tells whether the event is a MouseEvent object, which the bindings know, and which only an event
+/// whose type is click asks.
+/// https://dom.spec.whatwg.org/#concept-event-dispatch
+///
+/// NB: An event that is not trusted is neither timed by event timing, nor has a legacy type, nor has a scroll that
+///     largest contentful paint notes, nor does it activate anything as user input does, so C++ has nothing to do
+///     before or after it.
+pub(crate) fn dispatch_untrusted_event(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    target: EventTargetRef,
+    is_mouse_event: impl FnOnce() -> bool,
+) -> bool {
+    debug_assert!(!event.is_trusted());
+    let event_type = event.type_raw();
+
+    let mut flags = 0;
+    // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
+    //    otherwise false.
+    if event_type == CLICK && is_mouse_event() {
+        flags |= DISPATCH_IS_ACTIVATION_EVENT;
+    }
+    if event_type == LOAD {
+        flags |= DISPATCH_TYPE_IS_LOAD;
+    }
+
+    // 2. Let targetOverride be target, if legacy target override flag is not given, and target's associated Document
+    //    otherwise.
+    let target_override = target;
+
+    let mut legacy_output_did_listeners_throw = false;
+    dispatch(
+        main_thread,
+        event,
+        target,
+        target_override,
+        EventTypes {
+            bits: event_listeners::event_type_summary_bit(event_type),
+            event_type,
+            legacy_event_type: 0,
+        },
+        flags,
+        &mut legacy_output_did_listeners_throw,
+    );
+
+    // 13. Return false if event's canceled flag is set; otherwise true.
+    !event.core().canceled()
+}
+
 /// Dispatches `event` to `target`, for DOM::EventDispatcher, see [`dispatch`].
 ///
 /// # Safety
@@ -1359,7 +1414,6 @@ pub unsafe extern "C" fn rust_dom_dispatch(
     event: &EventCell,
     target: &EventTargetCell,
     target_override: &EventTargetCell,
-    touch_target_list: ak::Span<'_, NullableEventTargetRef>,
     type_bits: u16,
     event_type: usize,
     legacy_event_type: usize,
@@ -1376,18 +1430,11 @@ pub unsafe extern "C" fn rust_dom_dispatch(
             EventTargetRef::from_cell(target_override, &main_thread),
         )
     };
-    // NB: A NullableEventTargetRef is laid out as an Option<EventTargetRef>. The list is read only while the path is
-    //     built, before anything C++ could change it runs, so dispatch() gets no reference to it that outlives that.
-    let touch_target_list = core::ptr::slice_from_raw_parts(
-        touch_target_list.as_slice().as_ptr().cast::<Option<EventTargetRef>>(),
-        touch_target_list.as_slice().len(),
-    );
     dispatch(
         &mut main_thread,
         event,
         target,
         target_override,
-        touch_target_list,
         EventTypes {
             bits: type_bits,
             event_type,

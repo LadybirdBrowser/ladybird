@@ -31,6 +31,21 @@ fn event_wrapper_host_class() -> &'static JSHostClass {
     unreachable!("there are no wrappers of Event objects without their bindings")
 }
 
+/// Whether the event that `wrapper` wraps is a MouseEvent object: its wrapper is one of MouseEvent or of an interface
+/// that inherits from it, as the C++ object of every such event is a MouseEvent.
+#[cfg(web_idl_bindings)]
+pub(crate) fn is_mouse_event(wrapper: &CppInterface) -> bool {
+    is_host_instance_of(
+        &wrapper.wrapper(),
+        &crate::bindings::generated::wrapper_classes::MOUSE_EVENT_WRAPPER_HOST_CLASS,
+    )
+}
+
+#[cfg(not(web_idl_bindings))]
+pub(crate) fn is_mouse_event(_: &CppInterface) -> bool {
+    unreachable!("there are no wrappers of MouseEvent objects without their bindings")
+}
+
 /// An event that a binding runs on, as the start of the cell of its DOM::Event.
 ///
 /// NB: A DomEvent lives only on the stack, where the conservative scan recognizes the start of the event's cell and
