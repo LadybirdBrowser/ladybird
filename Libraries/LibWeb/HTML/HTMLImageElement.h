@@ -38,6 +38,8 @@ extern "C" void web_html_image_element_decode_facts(HTMLImageElement const&, Ima
 extern "C" void web_html_image_element_wait_for_lazy_load(HTMLImageElement&, GC::Cell*);
 // Defined in Bindings/Rust/src/html/html_image_element.rs.
 extern "C" u64 web_rust_html_image_queue_continuation(DOM::Node*, DOM::RustFFI::ImageCore const*, DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const*);
+// Defined in Bindings/Rust/src/html/decoded_image_data.rs.
+extern "C" void web_rust_decoded_image_data_vector_natural_size(void* image_data, DOM::RustFFI::VectorNaturalSize*);
 extern "C" void web_html_image_element_when_fully_active(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 extern "C" void web_html_image_element_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, bool for_environment);
 extern "C" void web_html_image_element_defer_fetch(HTMLImageElement&, DOM::Document&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, GC::Cell*, bool (*resume)(void*));

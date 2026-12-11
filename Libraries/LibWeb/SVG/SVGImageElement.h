@@ -9,7 +9,6 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
 
 namespace Web::SVG {
@@ -28,8 +27,6 @@ public:
     //         https://github.com/w3c/svgwg/issues/1153
 
     GC::Ptr<HTML::DecodedImageData> decoded_image_data() const;
-    // How the image is fitted into the rectangle it's drawn in.
-    SVG::PreserveAspectRatio preserve_aspect_ratio() const;
 
 protected:
     explicit SVGImageElement(DOM::RustMadePrefix);

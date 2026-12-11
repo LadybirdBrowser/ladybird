@@ -17,7 +17,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/PaintTiming/PaintTiming.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -87,16 +86,6 @@ void SVGImageElement::attribute_changed(Utf16FlyString const& name, Optional<Utf
 
     if (name == SVG::AttributeNames::preserveAspectRatio)
         Painting::push_replaced_image_paint_facts(*this);
-}
-
-// https://svgwg.org/svg2-draft/embedded.html#ImageElement
-SVG::PreserveAspectRatio SVGImageElement::preserve_aspect_ratio() const
-{
-    // An unparseable value is the initial value, xMidYMid meet.
-    u8 align = 0;
-    u8 meet_or_slice = 0;
-    Layout::RustFFI::rust_svg_preserve_aspect_ratio(this, &align, &meet_or_slice);
-    return { static_cast<PreserveAspectRatio::Align>(align), static_cast<PreserveAspectRatio::MeetOrSlice>(meet_or_slice) };
 }
 
 // https://www.w3.org/TR/SVG2/linking.html#processingURL

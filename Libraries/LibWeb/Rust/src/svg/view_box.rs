@@ -19,11 +19,11 @@ use crate::svg::attribute_parser::{parse_svg_preserve_aspect_ratio, parse_svg_vi
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The alignment of the initial value of ‘preserveAspectRatio’, xMidYMid, as the attribute parser numbers it.
-const ALIGN_X_MID_Y_MID: u8 = 5;
+pub(crate) const ALIGN_X_MID_Y_MID: u8 = 5;
 /// The alignment none, as the attribute parser numbers it.
 const ALIGN_NONE: u8 = 0;
 /// The meet-or-slice value meet, as the attribute parser numbers it.
-const MEET: u8 = 0;
+pub(crate) const MEET: u8 = 0;
 
 /// The value of the ‘viewBox’ attribute of `element`, where it is present and valid.
 pub(crate) fn view_box_attribute(element: Element<'_>) -> Option<FfiSvgViewBox> {
@@ -93,20 +93,19 @@ pub unsafe extern "C" fn rust_svg_view_box(element: &NodeCell, view_box: &mut Ff
     true
 }
 
-/// Writes the alignment and meet-or-slice value of the ‘preserveAspectRatio’ attribute of `element` into `align` and
-/// `meet_or_slice`, as the attribute parser numbers them.
+/// The alignment and meet-or-slice value of the ‘preserveAspectRatio’ attribute of `element`, as the attribute parser
+/// numbers them.
 ///
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_preserve_aspect_ratio(element: &NodeCell, align: &mut u8, meet_or_slice: &mut u8) {
+pub(crate) unsafe fn preserve_aspect_ratio_of(element: &NodeCell) -> (u8, u8) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let node = unsafe { Node::from_cell(element, &main_thread) };
-    (*align, *meet_or_slice) = preserve_aspect_ratio_attribute(
+    preserve_aspect_ratio_attribute(
         node.as_element()
             .expect("preserveAspectRatio is an attribute of an element"),
-    );
+    )
 }

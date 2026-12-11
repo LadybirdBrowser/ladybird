@@ -18,6 +18,7 @@
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
+#include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -38,7 +39,6 @@ void web_rust_decoded_image_data_set_is_cors_cross_origin(DecodedImageData*, boo
 void web_rust_decoded_image_data_restart_animation(DecodedImageData*);
 void web_rust_decoded_image_data_document_state_changed(DecodedImageData*, DOM::RustFFI::DocumentStateChange);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_default_frame(DecodedImageData const*);
-void web_rust_decoded_image_data_vector_natural_size(DecodedImageData const*, DOM::RustFFI::VectorNaturalSize*);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height);
 bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, float dest_width, float dest_height, float accumulated_scale_x, float accumulated_scale_y, u8 color_scheme, DOM::RustFFI::VectorImagePaint*);
 Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
@@ -55,26 +55,22 @@ void web_html_animated_image_stop(AnimatedImageCompositorHost const&, u64 frame_
 void web_html_animated_image_destroy(AnimatedImageCompositorHost*, u64 frame_id, i64 session_id, u64 image_decoder_client_generation);
 }
 
+static CSS::SizeWithAspectRatio natural_size_from(Layout::RustFFI::FfiNaturalSize const& natural_size)
+{
+    CSS::SizeWithAspectRatio result { natural_size.width, natural_size.height, {} };
+    if (natural_size.has_aspect_ratio)
+        result.aspect_ratio = CSSPixelFraction { natural_size.aspect_ratio_numerator, natural_size.aspect_ratio_denominator };
+    return result;
+}
+
 Optional<ShownImage> shown_image_of(DOM::Element const& element)
 {
-    float density = 0;
-    auto* data = static_cast<DecodedImageData*>(DOM::RustFFI::rust_html_element_shown_image_data(&element, &density));
-    if (density == 0)
+    Layout::RustFFI::FfiNaturalSize natural_size {};
+    bool shows_image = false;
+    auto* data = static_cast<DecodedImageData*>(Layout::RustFFI::rust_html_element_shown_image(&element, &natural_size, &shows_image));
+    if (!shows_image)
         return {};
-    if (!data)
-        return ShownImage {};
-    auto natural_size = data->natural_size();
-    if (density != 1) {
-        // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
-        // NB: Nothing sets the preferred density-corrected dimensions of the current request, which stay null.
-        auto density_correct = [&](Optional<CSSPixels>& dimension) {
-            if (dimension.has_value())
-                dimension = CSSPixels::nearest_value_for(dimension->to_double() / density);
-        };
-        density_correct(natural_size.width);
-        density_correct(natural_size.height);
-    }
-    return ShownImage { data, natural_size };
+    return ShownImage { data, natural_size_from(natural_size) };
 }
 
 // The size to draw an image at that its caller does not size: its natural size, or nothing where it has none.
@@ -101,8 +97,7 @@ Optional<Gfx::DecodedImageFrame> ShownImage::default_frame(Optional<Gfx::IntSize
 
 GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const& element)
 {
-    float density = 0;
-    return static_cast<DecodedImageData*>(DOM::RustFFI::rust_html_element_shown_image_data(&element, &density));
+    return static_cast<DecodedImageData*>(DOM::RustFFI::rust_html_element_shown_image_data(&element));
 }
 
 void DecodedImageData::set_is_cors_cross_origin(bool value)
@@ -169,18 +164,9 @@ void DecodedImageData::restart_animation()
 
 CSS::SizeWithAspectRatio DecodedImageData::natural_size() const
 {
-    if (!is_vector())
-        return { facts().natural_width, facts().natural_height, CSSPixels(facts().natural_width) / CSSPixels(facts().natural_height) };
-    DOM::RustFFI::VectorNaturalSize natural_size {};
-    web_rust_decoded_image_data_vector_natural_size(this, &natural_size);
-    CSS::SizeWithAspectRatio result;
-    if (natural_size.has_width)
-        result.width = CSSPixels::from_raw(natural_size.width);
-    if (natural_size.has_height)
-        result.height = CSSPixels::from_raw(natural_size.height);
-    if (natural_size.has_aspect_ratio)
-        result.aspect_ratio = CSSPixelFraction { CSSPixels::from_raw(natural_size.aspect_ratio_numerator), CSSPixels::from_raw(natural_size.aspect_ratio_denominator) };
-    return result;
+    Layout::RustFFI::FfiNaturalSize natural_size {};
+    Layout::RustFFI::rust_image_data_natural_size(const_cast<DecodedImageData*>(this), &natural_size);
+    return natural_size_from(natural_size);
 }
 
 Optional<Gfx::Color> DecodedImageData::color_if_single_pixel_bitmap() const
@@ -230,11 +216,6 @@ SVG::SVGSVGElement& DecodedImageData::svg_root_element() const
 DOM::Document& DecodedImageData::svg_document() const
 {
     return svg_root_element().document();
-}
-
-bool DecodedImageData::has_active_view_box() const
-{
-    return svg_root_element().active_view_box().has_value();
 }
 
 Layout::RustFFI::DocumentHost const* DecodedImageData::render_at_scale(Painting::VectorImageKey const& key, ClassifiesForForceDark classifies_for_force_dark) const
