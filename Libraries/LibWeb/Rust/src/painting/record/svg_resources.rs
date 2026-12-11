@@ -8,6 +8,7 @@ use crate::css::css_pixels::CssPixelRect;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::ContextRef;
+use crate::painting::display_list::path_shape::ShapeOfPath;
 use crate::painting::display_list::recorder::{IsolatedGroupEffects, OpenRecorderGroup};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::order_tree::ProducerKind;
@@ -385,17 +386,21 @@ impl<O: Observer> PaintRecorder<'_, O> {
         }
 
         let clip_path_depth = self.recorder.ambient_inline_clip_depth();
-        if let Some((path, _, winding_rule)) = &facts.clip_path
+        if let Some((path, _, winding_rule, shape)) = &facts.clip_path
             && !self
                 .source
                 .node_kind_if_live(svg_box)
                 .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
         {
+            let shape = shape
+                .and_then(|shape| shape.mapped(&to_enclosing_space))
+                .map(ShapeOfPath::new);
             self.recorder
                 .push_ambient_inline_clips(&[PendingInlineClip::intersecting_path(
                     &path.copy_transformed(to_enclosing_space.values),
                     *winding_rule,
-                )]);
+                )
+                .with_path_shape(shape)]);
         }
         let effects_group = facts.effects_data().map(|effects| {
             // A filter's lengths are in the box's own coordinate system, so its group runs under the box's transform.

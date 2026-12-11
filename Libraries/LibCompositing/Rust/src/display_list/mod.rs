@@ -17,6 +17,7 @@ pub mod ffi_bytes;
 pub mod ids;
 pub mod layers;
 pub mod nested_records;
+pub mod path_shape;
 pub mod placement;
 pub mod raster_inside_context;
 pub mod reach;

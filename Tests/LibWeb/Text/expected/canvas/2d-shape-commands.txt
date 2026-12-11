@@ -1,0 +1,113 @@
+rect, filled and stroked:
+Canvas2DFillPath path_data=[path: M10 20L40 20L40 60L10 60L10 20Z] shape={kind=Rect numbers=[10, 20, 40, 60]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[path: M10 20L40 20L40 60L10 60L10 20Z] shape={kind=Rect numbers=[10, 20, 40, 60]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+round rect, filled and stroked:
+Canvas2DFillPath path_data=[curved path: 70 commands] shape={kind=RoundRect numbers=[10, 20, 40, 60, 2, 2, 4, 4, 2, 2, 4, 4]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[curved path: 70 commands] shape={kind=RoundRect numbers=[10, 20, 40, 60, 2, 2, 4, 4, 2, 2, 4, 4]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+circle, filled and stroked:
+Canvas2DFillPath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+ellipse, filled and stroked:
+Canvas2DFillPath path_data=[curved path: 129 commands] shape={kind=Ellipse is_counterclockwise=true numbers=[50, 60, 20, 10, 0.5, 1]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[curved path: 129 commands] shape={kind=Ellipse is_counterclockwise=true numbers=[50, 60, 20, 10, 0.5, 1]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+line, filled and stroked:
+Canvas2DFillPath path_data=[path: M1 2L30 40] shape={kind=Line numbers=[1, 2, 30, 40]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[path: M1 2L30 40] shape={kind=Line numbers=[1, 2, 30, 40]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+closed ellipse:
+Canvas2DStrokePath path_data=[curved path: 130 commands] shape={kind=Ellipse path_form=Closed numbers=[50, 60, 20, 10, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+fillRect and strokeRect:
+Canvas2DFillPath path_data=[path: M1 2L4 2L4 6L1 6L1 2] shape={kind=Rect path_form=FilledRect numbers=[1, 2, 4, 6]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} winding_rule=EvenOdd compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[path: M5 6L12 6L12 14L5 14L5 6Z] shape={kind=Rect path_form=StrokedRect numbers=[5, 6, 12, 14]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+each shape built and drawn under one transform:
+Canvas2DSave
+Canvas2DSetTransform transform=[0,2,-0.5,0,100,50]
+Canvas2DFillPath path_data=[path: M10 20L40 20L40 60L10 60L10 20Z] shape={kind=Rect numbers=[10, 20, 40, 60]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[curved path: 70 commands] shape={kind=RoundRect numbers=[10, 20, 40, 60, 2, 2, 4, 4, 2, 2, 4, 4]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[curved path: 129 commands] shape={kind=Ellipse is_counterclockwise=true numbers=[50, 60, 20, 10, 0.5, 1]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: M1 2L30 40] shape={kind=Line numbers=[1, 2, 30, 40]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: M1 2L4 2L4 6L1 6L1 2] shape={kind=Rect path_form=FilledRect numbers=[1, 2, 4, 6]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} winding_rule=EvenOdd compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DRestore
+
+each shape drawn after the transform changed:
+Canvas2DSave
+Canvas2DSetTransform transform=[2,0,0,0.5,0,0]
+Canvas2DRestore
+Canvas2DStrokePath path_data=[path: M20 10L80 10L80 30L20 30L20 10Z] shape={kind=Rect has_transform=true numbers=[10, 20, 40, 60, 2, 0, 0, 0.5, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSave
+Canvas2DSetTransform transform=[2,0,0,0.5,0,0]
+Canvas2DRestore
+Canvas2DStrokePath path_data=[curved path: 102 commands] shape={kind=RoundRect has_transform=true numbers=[10, 20, 40, 60, 2, 2, 4, 4, 2, 2, 4, 4, 2, 0, 0, 0.5, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSave
+Canvas2DSetTransform transform=[2,0,0,0.5,0,0]
+Canvas2DRestore
+Canvas2DStrokePath path_data=[curved path: 129 commands] shape={kind=Ellipse has_transform=true numbers=[50, 50, 20, 20, 0, 0, 2, 0, 0, 0.5, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSave
+Canvas2DSetTransform transform=[2,0,0,0.5,0,0]
+Canvas2DRestore
+Canvas2DStrokePath path_data=[curved path: 129 commands] shape={kind=Ellipse is_counterclockwise=true has_transform=true numbers=[50, 60, 20, 10, 0.5, 1, 2, 0, 0, 0.5, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSave
+Canvas2DSetTransform transform=[2,0,0,0.5,0,0]
+Canvas2DRestore
+Canvas2DStrokePath path_data=[path: M2 1L60 20] shape={kind=Line numbers=[2, 1, 60, 20]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSetTransform transform=[1,0,0,1,5,0]
+Canvas2DSetTransform transform=[1,0,0,4,5,0]
+Canvas2DFillPath path_data=[path: M5 5L35 5L35 15L5 15L5 5Z] shape={kind=Rect has_transform=true numbers=[10, 20, 40, 60, 1, 0, 0, 0.25, -5, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSetTransform
+
+a further segment ends the shape:
+Canvas2DFillPath path_data=[path: M10 20L40 20L40 60L10 60L10 20ZM10 20L5 5] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: M10 20L40 20L40 60L10 60L10 20ZM10 20Z] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[curved path: 129 commands] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[path: M1 2L30 40L50 5] paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: M1 1L3 1L3 3L1 3L1 1ZM5 5L7 5L7 7L5 7L5 5Z] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+paths that are not a shape from their first segment:
+Canvas2DFillPath path_data=[curved path: 17 commands] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[curved path: 130 commands] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: ] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: ] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: ] paint={color=rgb(0, 0, 0) pattern_image_id=image1} winding_rule=EvenOdd compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+Path2D:
+Canvas2DFillPath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSetTransform transform=[1,0,0,1,10,0]
+Canvas2DFillPath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DSetTransform
+Canvas2DFillPath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[curved path: 129 commands] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[curved path: 130 commands] paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[path: M1 2L30 40] paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=1 miter_limit=10 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+strokes with dashes:
+Canvas2DStrokePath path_data=[path: M10 20L40 20L40 60L10 60L10 20Z] shape={kind=Rect numbers=[10, 20, 40, 60]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=3 miter_limit=10 dash_array=[4, 2] dash_offset=1 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[curved path: 70 commands] shape={kind=RoundRect numbers=[10, 20, 40, 60, 2, 2, 4, 4, 2, 2, 4, 4]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=3 miter_limit=10 dash_array=[4, 2] dash_offset=1 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=3 miter_limit=10 dash_array=[4, 2] dash_offset=1 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[curved path: 129 commands] shape={kind=Ellipse is_counterclockwise=true numbers=[50, 60, 20, 10, 0.5, 1]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=3 miter_limit=10 dash_array=[4, 2] dash_offset=1 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[path: M1 2L30 40] shape={kind=Line numbers=[1, 2, 30, 40]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=3 miter_limit=10 dash_array=[4, 2] dash_offset=1 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DStrokePath path_data=[path: M5 6L12 6L12 14L5 14L5 6Z] shape={kind=Rect path_form=StrokedRect numbers=[5, 6, 12, 14]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} thickness=3 miter_limit=10 dash_array=[4, 2] dash_offset=1 compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+
+clips:
+Canvas2DSave
+Canvas2DClipPath path_data=[path: M10 20L40 20L40 60L10 60L10 20Z] shape={kind=Rect numbers=[10, 20, 40, 60]}
+Canvas2DClipPath path_data=[curved path: 70 commands] shape={kind=RoundRect numbers=[10, 20, 40, 60, 2, 2, 4, 4, 2, 2, 4, 4]}
+Canvas2DClipPath path_data=[curved path: 129 commands] shape={kind=Ellipse numbers=[50, 50, 20, 20, 0, 0]}
+Canvas2DClipPath path_data=[curved path: 129 commands] shape={kind=Ellipse is_counterclockwise=true numbers=[50, 60, 20, 10, 0.5, 1]}
+Canvas2DClipPath path_data=[path: M1 2L30 40] shape={kind=Line numbers=[1, 2, 30, 40]}
+Canvas2DClipPath path_data=[curved path: 134 commands] shape={kind=RoundRect numbers=[10, 20, 40, 60, 5, 5, 5, 5, 5, 5, 5, 5]} winding_rule=EvenOdd
+Canvas2DClipPath path_data=[path: M0 0L100 0L100 100L0 100L0 0ZM10 10L90 10L90 90L10 90L10 10Z] winding_rule=EvenOdd
+Canvas2DFillPath path_data=[path: M0 0L200 0L200 200L0 200L0 0] shape={kind=Rect path_form=FilledRect numbers=[0, 0, 200, 200]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} winding_rule=EvenOdd compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DRestore
+
+fill rules:
+Canvas2DFillPath path_data=[path: M10 20L40 20L40 60L10 60L10 20Z] shape={kind=Rect numbers=[10, 20, 40, 60]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} winding_rule=EvenOdd compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+Canvas2DFillPath path_data=[path: M10 20L40 20L40 60L10 60L10 20Z] shape={kind=Rect numbers=[10, 20, 40, 60]} paint={color=rgb(0, 0, 0) pattern_image_id=image1} compositing={compositing_and_blending_operator=SourceOver shadow={color=rgba(0, 0, 0, 0)}}
+

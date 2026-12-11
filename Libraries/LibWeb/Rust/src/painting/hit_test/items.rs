@@ -476,7 +476,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         // For text elements, hit-testing is performed on a character cell basis
         let mut winding_rule = facts.svg_path_winding_rule;
         if let Some(cells_path) = self.svg_text_character_cells_path(paintable) {
-            path = std::sync::Arc::new(crate::layout::fragment_tree::CommittedSvgPath::new(cells_path));
+            path = std::sync::Arc::new(crate::layout::fragment_tree::CommittedSvgPath::new(cells_path, None));
             // NB: Every point of a cell is in it, even where cells overlap, whatever the text's fill-rule.
             winding_rule = WindingRule::Nonzero;
         }

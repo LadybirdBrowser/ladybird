@@ -280,6 +280,7 @@ public:
     Utf16String dump_site_isolation_process_tree();
     bool has_populated_document(HTML::HTMLIFrameElement&);
     bool canvas_has_unpresented_content(HTML::HTMLCanvasElement&);
+    Utf16String dump_canvas_commands();
     void crash_remote_frame_processes();
     i32 web_content_process_id();
     Vector<String> documents_in_this_process();

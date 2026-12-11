@@ -12,10 +12,11 @@ use crate::css::style_value::{BasicShapeData, RetainedStyleValueData, StyleValue
 use crate::css::style_value::{BorderRadiusRectPayload, PositionPayload, RadialSizePayload};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::border_radii::{BorderRadii, normalize_border_radii_data};
+use crate::painting::display_list::path_shape::Shape;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::{paintable_geometry, style_queries};
 use libgfx_rust::path::Path;
-use libgfx_rust::{FloatPoint, FloatSize, WindingRule};
+use libgfx_rust::{AffineTransform, FloatPoint, FloatSize, WindingRule};
 
 pub(super) mod basic_shape_kind {
     pub const INSET: u8 = 0;
@@ -281,7 +282,7 @@ fn inset_to_path(
     left: &RetainedStyleValueData,
     border_radius: &RetainedStyleValueData,
     reference_box: CssPixelRect,
-) -> Path {
+) -> (Path, Option<Shape>) {
     let mut resolved_top = to_px_or_zero(top, reference_box.height).to_float();
     let mut resolved_right = to_px_or_zero(right, reference_box.width).to_float();
     let mut resolved_bottom = to_px_or_zero(bottom, reference_box.height).to_float();
@@ -334,234 +335,158 @@ fn inset_to_path(
     rounded_rect_path(top_edge, right_edge, bottom_edge, left_edge, radii)
 }
 
-fn rounded_rect_path(top_edge: f32, right_edge: f32, bottom_edge: f32, left_edge: f32, radii: BorderRadii) -> Path {
+/// The path of the rounded rect, and its shape, unless a corner has only one of its two radii.
+fn rounded_rect_path(
+    top_edge: f32,
+    right_edge: f32,
+    bottom_edge: f32,
+    left_edge: f32,
+    radii: BorderRadii,
+) -> (Path, Option<Shape>) {
+    let (x0, y0, x1, y1) = (left_edge, top_edge, right_edge, bottom_edge);
     if !radii.has_any_radius() {
-        return path_from_resolved_rect(top_edge, right_edge, bottom_edge, left_edge);
+        let path = path_from_resolved_rect(top_edge, right_edge, bottom_edge, left_edge);
+        return (path, Some(Shape::Rect { x0, y0, x1, y1 }));
     }
-
     let [tl_h, tl_v, tr_h, tr_v, br_h, br_v, bl_h, bl_v] = radii.values.map(CssPixels::to_float);
+    let corners = [(tl_h, tl_v), (tr_h, tr_v), (br_h, br_v), (bl_h, bl_v)];
+    let shape = Shape::RoundRect {
+        x0,
+        y0,
+        x1,
+        y1,
+        radii: corners.map(|(width, height)| FloatSize { width, height }),
+    };
+    let is_rounded_rect = corners.iter().all(|&(h, v)| (h > 0.0) == (v > 0.0));
+    (traced_path(&shape), is_rounded_rect.then_some(shape))
+}
 
+/// A rect starts where its (x0, y0) corner ends and closes. An ellipse is four open quarter arcs from its rightmost point.
+pub(crate) fn traced_path(shape: &Shape) -> Path {
+    let point = |x: f32, y: f32| FloatPoint { x, y };
     let mut path = Path::new();
-    path.move_to(FloatPoint {
-        x: left_edge + tl_h,
-        y: top_edge,
-    });
-    path.line_to(FloatPoint {
-        x: right_edge - tr_h,
-        y: top_edge,
-    });
-    if tr_h > 0.0 && tr_v > 0.0 {
-        path.elliptical_arc_to(
-            FloatPoint {
-                x: right_edge,
-                y: top_edge + tr_v,
-            },
-            FloatSize {
-                width: tr_h,
-                height: tr_v,
-            },
-            0.0,
-            false,
-            true,
-        );
+    match *shape {
+        Shape::Rect { x0, y0, x1, y1 } => {
+            return traced_path(&Shape::RoundRect {
+                x0,
+                y0,
+                x1,
+                y1,
+                radii: [FloatSize::default(); 4],
+            });
+        }
+        Shape::RoundRect {
+            x0,
+            y0,
+            x1,
+            y1,
+            radii: [top_left, top_right, bottom_right, bottom_left],
+        } => {
+            path.move_to(point(x0 + top_left.width, y0));
+            let mut edge_and_corner = |edge_end: FloatPoint, corner: FloatSize, corner_end: FloatPoint| {
+                path.line_to(edge_end);
+                if corner.width > 0.0 && corner.height > 0.0 {
+                    path.elliptical_arc_to(corner_end, corner, 0.0, false, true);
+                }
+            };
+            edge_and_corner(
+                point(x1 - top_right.width, y0),
+                top_right,
+                point(x1, y0 + top_right.height),
+            );
+            edge_and_corner(
+                point(x1, y1 - bottom_right.height),
+                bottom_right,
+                point(x1 - bottom_right.width, y1),
+            );
+            edge_and_corner(
+                point(x0 + bottom_left.width, y1),
+                bottom_left,
+                point(x0, y1 - bottom_left.height),
+            );
+            edge_and_corner(
+                point(x0, y0 + top_left.height),
+                top_left,
+                point(x0 + top_left.width, y0),
+            );
+            path.close();
+        }
+        Shape::Ellipse { center, radii, .. } => {
+            let (x, y, width, height) = (center.x, center.y, radii.width, radii.height);
+            path.move_to(point(x + width, y));
+            for end in [
+                point(x, y + height),
+                point(x - width, y),
+                point(x, y - height),
+                point(x + width, y),
+            ] {
+                path.elliptical_arc_to(end, radii, 0.0, false, true);
+            }
+        }
+        Shape::Line { from, to } => {
+            path.move_to(from);
+            path.line_to(to);
+        }
     }
-    path.line_to(FloatPoint {
-        x: right_edge,
-        y: bottom_edge - br_v,
-    });
-    if br_h > 0.0 && br_v > 0.0 {
-        path.elliptical_arc_to(
-            FloatPoint {
-                x: right_edge - br_h,
-                y: bottom_edge,
-            },
-            FloatSize {
-                width: br_h,
-                height: br_v,
-            },
-            0.0,
-            false,
-            true,
-        );
-    }
-    path.line_to(FloatPoint {
-        x: left_edge + bl_h,
-        y: bottom_edge,
-    });
-    if bl_h > 0.0 && bl_v > 0.0 {
-        path.elliptical_arc_to(
-            FloatPoint {
-                x: left_edge,
-                y: bottom_edge - bl_v,
-            },
-            FloatSize {
-                width: bl_h,
-                height: bl_v,
-            },
-            0.0,
-            false,
-            true,
-        );
-    }
-    path.line_to(FloatPoint {
-        x: left_edge,
-        y: top_edge + tl_v,
-    });
-    if tl_h > 0.0 && tl_v > 0.0 {
-        path.elliptical_arc_to(
-            FloatPoint {
-                x: left_edge + tl_h,
-                y: top_edge,
-            },
-            FloatSize {
-                width: tl_h,
-                height: tl_v,
-            },
-            0.0,
-            false,
-            true,
-        );
-    }
-    path.close();
     path
+}
+
+fn ellipse_path(
+    position: &RetainedStyleValueData,
+    reference_box: CssPixelRect,
+    radii: impl FnOnce(CssPixelPoint, CssPixelRect) -> FloatSize,
+) -> (Path, Option<Shape>) {
+    let translated_reference_box = CssPixelRect::new(
+        CssPixels::from_raw(0),
+        CssPixels::from_raw(0),
+        reference_box.width,
+        reference_box.height,
+    );
+    let position_value = position
+        .optional_data()
+        .filter(|value| matches!(value, StyleValueData::Position { .. }));
+    let center = position_resolved(position_value, translated_reference_box);
+    let radii = radii(center, translated_reference_box);
+    let shape = Shape::ellipse(
+        FloatPoint {
+            x: center.x.to_float(),
+            y: center.y.to_float(),
+        },
+        radii,
+    );
+    // NB: A circle() or ellipse() with a zero radius has a path but no shape to draw.
+    (
+        traced_path(&shape),
+        (radii.width > 0.0 && radii.height > 0.0).then_some(shape),
+    )
 }
 
 fn circle_to_path(
     radius: &RetainedStyleValueData,
     position: &RetainedStyleValueData,
     reference_box: CssPixelRect,
-) -> Path {
-    let translated_reference_box = CssPixelRect::new(
-        CssPixels::from_raw(0),
-        CssPixels::from_raw(0),
-        reference_box.width,
-        reference_box.height,
-    );
-    let position_value = position
-        .optional_data()
-        .filter(|value| matches!(value, StyleValueData::Position { .. }));
-    let center = position_resolved(position_value, translated_reference_box);
-    let radius_px = resolve_circle_radius(radius.data(), center, translated_reference_box).to_float();
-    let center_x = center.x.to_float();
-    let center_y = center.y.to_float();
-    // NB: The circle is traced in quarter arcs from its rightmost point, as SVG traces a <circle>, so that both
-    //     rasterize alike.
-    let mut path = Path::new();
-    path.move_to(FloatPoint {
-        x: center_x + radius_px,
-        y: center_y,
-    });
-    path.arc_to(
-        FloatPoint {
-            x: center_x,
-            y: center_y + radius_px,
-        },
-        radius_px,
-        false,
-        true,
-    );
-    path.arc_to(
-        FloatPoint {
-            x: center_x - radius_px,
-            y: center_y,
-        },
-        radius_px,
-        false,
-        true,
-    );
-    path.arc_to(
-        FloatPoint {
-            x: center_x,
-            y: center_y - radius_px,
-        },
-        radius_px,
-        false,
-        true,
-    );
-    path.arc_to(
-        FloatPoint {
-            x: center_x + radius_px,
-            y: center_y,
-        },
-        radius_px,
-        false,
-        true,
-    );
-    path
+) -> (Path, Option<Shape>) {
+    ellipse_path(position, reference_box, |center, reference_box| {
+        let radius = resolve_circle_radius(radius.data(), center, reference_box).to_float();
+        FloatSize {
+            width: radius,
+            height: radius,
+        }
+    })
 }
 
 fn ellipse_to_path(
     radius: &RetainedStyleValueData,
     position: &RetainedStyleValueData,
     reference_box: CssPixelRect,
-) -> Path {
-    let translated_reference_box = CssPixelRect::new(
-        CssPixels::from_raw(0),
-        CssPixels::from_raw(0),
-        reference_box.width,
-        reference_box.height,
-    );
-    let position_value = position
-        .optional_data()
-        .filter(|value| matches!(value, StyleValueData::Position { .. }));
-    let center = position_resolved(position_value, translated_reference_box);
-    let size = resolve_ellipse_radii(radius.data(), center, translated_reference_box);
-    let center_x = center.x.to_float();
-    let center_y = center.y.to_float();
-    let radius_x = size.width.to_float();
-    let radius_y = size.height.to_float();
-    let radii = FloatSize {
-        width: radius_x,
-        height: radius_y,
-    };
-    // NB: The ellipse is traced in quarter arcs from its rightmost point, as SVG traces an <ellipse>, so that both
-    //     rasterize alike.
-    let mut path = Path::new();
-    path.move_to(FloatPoint {
-        x: center_x + radius_x,
-        y: center_y,
-    });
-    path.elliptical_arc_to(
-        FloatPoint {
-            x: center_x,
-            y: center_y + radius_y,
-        },
-        radii,
-        0.0,
-        false,
-        true,
-    );
-    path.elliptical_arc_to(
-        FloatPoint {
-            x: center_x - radius_x,
-            y: center_y,
-        },
-        radii,
-        0.0,
-        false,
-        true,
-    );
-    path.elliptical_arc_to(
-        FloatPoint {
-            x: center_x,
-            y: center_y - radius_y,
-        },
-        radii,
-        0.0,
-        false,
-        true,
-    );
-    path.elliptical_arc_to(
-        FloatPoint {
-            x: center_x + radius_x,
-            y: center_y,
-        },
-        radii,
-        0.0,
-        false,
-        true,
-    );
-    path
+) -> (Path, Option<Shape>) {
+    ellipse_path(position, reference_box, |center, reference_box| {
+        let size = resolve_ellipse_radii(radius.data(), center, reference_box);
+        FloatSize {
+            width: size.width.to_float(),
+            height: size.height.to_float(),
+        }
+    })
 }
 
 fn polygon_to_path(
@@ -820,6 +745,15 @@ pub(crate) fn basic_shape_device_path(
     reference_box: CssPixelRect,
     pixel_ratio: f64,
 ) -> (Path, WindingRule) {
+    let (path, fill_rule, _) = basic_shape_device_path_and_shape(shape, reference_box, pixel_ratio);
+    (path, fill_rule)
+}
+
+pub(crate) fn basic_shape_device_path_and_shape(
+    shape: &BasicShapeData,
+    reference_box: CssPixelRect,
+    pixel_ratio: f64,
+) -> (Path, WindingRule, Option<Shape>) {
     let BasicShapeData {
         kind,
         v0,
@@ -838,13 +772,16 @@ pub(crate) fn basic_shape_device_path(
         reference_box.width,
         reference_box.height,
     );
-    let shape_path = match *kind {
+    let (shape_path, simple_shape) = match *kind {
         basic_shape_kind::INSET => inset_to_path(v0, v1, v2, v3, v4, local_reference_box),
         basic_shape_kind::CIRCLE => circle_to_path(v0, v1, local_reference_box),
         basic_shape_kind::ELLIPSE => ellipse_to_path(v0, v1, local_reference_box),
-        basic_shape_kind::POLYGON => polygon_to_path(v0, points, local_reference_box),
-        basic_shape_kind::PATH => path.to_gfx_path(),
-        basic_shape_kind::SHAPE => shape_to_path(points.as_slice(), commands.as_slice(), local_reference_box),
+        basic_shape_kind::POLYGON => (polygon_to_path(v0, points, local_reference_box), None),
+        basic_shape_kind::PATH => (path.to_gfx_path(), None),
+        basic_shape_kind::SHAPE => (
+            shape_to_path(points.as_slice(), commands.as_slice(), local_reference_box),
+            None,
+        ),
         _ => unreachable!("a computed basic shape holds a lowered kind"),
     };
     let resolved_fill_rule = match *kind {
@@ -856,21 +793,37 @@ pub(crate) fn basic_shape_device_path(
     (
         device_path_from_local_path(shape_path, reference_box, pixel_ratio),
         resolved_fill_rule,
+        simple_shape.and_then(|shape| device_shape_from_local_shape(shape, reference_box, pixel_ratio)),
     )
+}
+
+/// The transforms that take a path whose coordinates are relative to the origin of `reference_box` to device space.
+fn local_to_device_transforms(reference_box: CssPixelRect, pixel_ratio: f64) -> [[f32; 6]; 2] {
+    let scale = pixel_ratio as f32;
+    [
+        [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            reference_box.x.to_float(),
+            reference_box.y.to_float(),
+        ],
+        [scale, 0.0, 0.0, scale, 0.0, 0.0],
+    ]
 }
 
 /// The device-space path of a path whose coordinates are relative to the origin of `reference_box`.
 fn device_path_from_local_path(path: Path, reference_box: CssPixelRect, pixel_ratio: f64) -> Path {
-    let translated_path = path.copy_transformed([
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        reference_box.x.to_float(),
-        reference_box.y.to_float(),
-    ]);
-    let scale = pixel_ratio as f32;
-    translated_path.copy_transformed([scale, 0.0, 0.0, scale, 0.0, 0.0])
+    let [translation, scale] = local_to_device_transforms(reference_box, pixel_ratio);
+    path.copy_transformed(translation).copy_transformed(scale)
+}
+
+fn device_shape_from_local_shape(shape: Shape, reference_box: CssPixelRect, pixel_ratio: f64) -> Option<Shape> {
+    let [translation, scale] = local_to_device_transforms(reference_box, pixel_ratio);
+    shape
+        .mapped(&AffineTransform { values: translation })?
+        .mapped(&AffineTransform { values: scale })
 }
 
 // https://drafts.fxtf.org/css-masking-1/#typedef-geometry-box
@@ -987,7 +940,7 @@ fn geometry_box_path(
     style: crate::css::computed_value_views::ComputedValuesView<'_>,
     geometry_box: u16,
     reference_box: CssPixelRect,
-) -> Path {
+) -> (Path, Option<Shape>) {
     let border = [
         style.border_top_width(),
         style.border_right_width(),
@@ -1026,11 +979,13 @@ fn geometry_box_path(
     )
 }
 
+/// The device-space path of the clip-path of a box, its bounds, its fill rule and the simple shape that it is, if it is
+/// one.
 pub(crate) fn compute_basic_shape_clip_path_data(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
     pixel_ratio: f64,
-) -> Option<(Path, libgfx_rust::IntRect, WindingRule)> {
+) -> Option<(Path, libgfx_rust::IntRect, WindingRule, Option<Shape>)> {
     let node = slot;
     let style = layout_arena.node_style_if_live(node)?;
     let clip_path = style_queries::handle_value(&style.mask().clip_path)?;
@@ -1046,7 +1001,7 @@ pub(crate) fn compute_basic_shape_clip_path_data(
         let device_path = device_path_from_local_path(path, border_box, pixel_ratio);
         let device_bounding_rect =
             libgfx_rust::enclosing_int_rect(libgfx_rust::FloatRect::from_array(device_path.bounding_box()));
-        return Some((device_path, device_bounding_rect, winding_rule));
+        return Some((device_path, device_bounding_rect, winding_rule, None));
     }
     // [ <basic-shape> || <geometry-box> ], as a lone shape, a lone box, or a shape followed by its box.
     let (shape, geometry_box) = match clip_path {
@@ -1067,19 +1022,19 @@ pub(crate) fn compute_basic_shape_clip_path_data(
     let masking_area = svg_element_reference_box(layout_arena, slot, specified_geometry_box).unwrap_or_else(|| {
         crate::painting::border_shape::reference_box(layout_arena, slot, style, Some(geometry_box), keyword::BORDER_BOX)
     });
-    let (device_path, resolved_fill_rule) = match shape {
-        Some(shape) => basic_shape_device_path(shape, masking_area, pixel_ratio),
-        None => (
-            device_path_from_local_path(
-                geometry_box_path(layout_arena, slot, style, geometry_box, masking_area),
-                masking_area,
-                pixel_ratio,
-            ),
-            WindingRule::Nonzero,
-        ),
+    let (device_path, resolved_fill_rule, device_shape) = match shape {
+        Some(shape) => basic_shape_device_path_and_shape(shape, masking_area, pixel_ratio),
+        None => {
+            let (path, shape) = geometry_box_path(layout_arena, slot, style, geometry_box, masking_area);
+            (
+                device_path_from_local_path(path, masking_area, pixel_ratio),
+                WindingRule::Nonzero,
+                shape.and_then(|shape| device_shape_from_local_shape(shape, masking_area, pixel_ratio)),
+            )
+        }
     };
     // NB: The shape can extend outside its reference box. Hit testing must use bounds that enclose the actual path.
     let device_bounding_rect =
         libgfx_rust::enclosing_int_rect(libgfx_rust::FloatRect::from_array(device_path.bounding_box()));
-    Some((device_path, device_bounding_rect, resolved_fill_rule))
+    Some((device_path, device_bounding_rect, resolved_fill_rule, device_shape))
 }

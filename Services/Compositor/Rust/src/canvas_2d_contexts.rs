@@ -8,6 +8,7 @@ use crate::host::WebContentClientId;
 use crate::raster_host::RasterHost;
 use libcompositing_rust::display_list::canvas_2d::for_each_canvas_2d_command;
 use libcompositing_rust::display_list::commands::CanvasId;
+use libcompositing_rust::display_list::path_shape::payload_with_path_of_shape;
 use libcompositing_rust::display_list::validate::validate_canvas_2d_tape;
 use libcompositing_rust::ipc_types::{Compositing_Canvas2DCommandStreamSegment, Web_Bindings_PredefinedColorSpace};
 use libgfx_rust::IntSize;
@@ -175,6 +176,7 @@ impl Canvas2DContexts {
 
         let mut canvases_that_presented = Vec::new();
         let mut contexts_that_sampled_video_frames = Vec::new();
+        let mut payload_with_path = Vec::new();
         for segment in segments {
             // The canvas may have been destroyed while this segment was pending in
             // WebContent, so a missing context is not a protocol violation.
@@ -187,6 +189,7 @@ impl Canvas2DContexts {
             if !segment.tape.is_empty() {
                 let painting = raster.begin_canvas_2d_painting(client.0, segment.canvas_id);
                 for_each_canvas_2d_command(&segment.tape, |command_type, payload| {
+                    let payload = payload_with_path_of_shape(command_type, payload, &mut payload_with_path);
                     painting.play_command(command_type, payload);
                 });
                 if painting.end_reporting_whether_video_frames_were_sampled_on_the_gpu()

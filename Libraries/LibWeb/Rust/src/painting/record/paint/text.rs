@@ -14,6 +14,7 @@ use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::{DisplayListGlyph, FontResourceId, PaintOuterBoxShadow, TextShadowLayer};
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
+use crate::painting::display_list::path_shape::{Shape, ShapeOfPath};
 use crate::painting::display_list::recorder::{FillPathParams, GlyphRunForRecording, PaintStyleOrColor};
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::paintable_data::{FragmentRecord, SELECTION_STATE_START_AND_END};
@@ -637,12 +638,19 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
             decoration_color: None,
         };
         let mut highlight_path = Path::new();
+        let mut rects = Vec::new();
         for rect in fragment_spans
             .iter()
             .filter(|other| !other.highlights.is_empty())
             .flat_map(|other| highlight_rects(recorder, block, other))
         {
             let rect = recorder.converter.rounded_device_rect(rect).to_float();
+            rects.push(Shape::Rect {
+                x0: rect.x,
+                y0: rect.y,
+                x1: rect.x + rect.width,
+                y1: rect.y + rect.height,
+            });
             highlight_path.move_to(FloatPoint { x: rect.x, y: rect.y });
             highlight_path.line_to(FloatPoint {
                 x: rect.x + rect.width,
@@ -666,7 +674,8 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
             );
             paint_decorations(recorder, block, other, &sets, TextDecorationSet::lines_under_text);
         }
-        let clip = PendingInlineClip::subtracting_path(&highlight_path, WindingRule::Nonzero);
+        let shape = (rects.len() == 1).then(|| ShapeOfPath::new(rects[0]));
+        let clip = PendingInlineClip::subtracting_path(&highlight_path, WindingRule::Nonzero).with_path_shape(shape);
         let clip_depth = recorder.recorder.ambient_inline_clip_depth();
         recorder.recorder.push_ambient_inline_clips(&[clip]);
         paint_text_fragment(recorder, block, &normal_span, &[], true, None);
@@ -975,6 +984,7 @@ pub(crate) fn paint_current_svg_search_text_match<O: Observer>(
                         paint_style_or_color: PaintStyleOrColor::Color(*color),
                         winding_rule: WindingRule::Nonzero,
                         should_anti_alias: ShouldAntiAlias::Yes,
+                        shape: None,
                     });
                 }
             },

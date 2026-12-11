@@ -7,6 +7,7 @@
 use super::builder::{
     HEADER_SIZE, RecordedDisplayList, for_each_command, inline_clips_of, inline_transform_of, read_command,
 };
+use super::canvas_2d::for_each_canvas_2d_command;
 use super::chunks::ChunkId;
 use super::commands::*;
 use super::dump_format::{
@@ -1389,6 +1390,19 @@ fn push_glyph_run_text(output: &mut String, text: &str) {
     } else {
         output.push('"');
     }
+}
+
+pub fn dump_canvas_2d_tapes<'a>(tapes: impl IntoIterator<Item = &'a [u8]>) -> String {
+    let mut output = String::new();
+    let mut names = DumpNames::default();
+    for tape in tapes {
+        for_each_canvas_2d_command(tape, |command_type, payload| {
+            write!(output, "{command_type:?}").unwrap();
+            push_fields(&mut output, &command_fields(command_type, payload), &mut names);
+            output.push('\n');
+        });
+    }
+    output
 }
 
 fn command_fields(command_type: DisplayListCommandType, payload: &[u8]) -> Vec<(&'static str, DumpValue)> {

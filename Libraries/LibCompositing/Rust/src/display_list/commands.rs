@@ -1128,6 +1128,7 @@ pub struct FillPath {
     pub paint_style: DisplayListPaintStyle,
     pub winding_rule: WindingRule,
     pub should_anti_alias: ShouldAntiAlias,
+    pub shape: PathShape,
 }
 display_list_record_fields!(FillPath {
     path_bounding_rect,
@@ -1137,7 +1138,8 @@ display_list_record_fields!(FillPath {
     color,
     paint_style,
     winding_rule,
-    should_anti_alias
+    should_anti_alias,
+    shape
 });
 
 impl DisplayListCommand for FillPath {
@@ -1163,6 +1165,7 @@ pub struct StrokePath {
     pub paint_style: DisplayListPaintStyle,
     pub thickness: f32,
     pub should_anti_alias: ShouldAntiAlias,
+    pub shape: PathShape,
 }
 display_list_record_fields!(StrokePath {
     cap_style,
@@ -1177,7 +1180,8 @@ display_list_record_fields!(StrokePath {
     color,
     paint_style,
     thickness,
-    should_anti_alias
+    should_anti_alias,
+    shape
 });
 
 impl DisplayListCommand for StrokePath {
@@ -1652,16 +1656,65 @@ display_list_record_fields!(Canvas2DCompositing {
     shadow
 });
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PathShapeKind {
+    #[default]
+    None,
+    Rect,
+    RoundRect,
+    Ellipse,
+    Line,
+}
+ffi_enum_bytes!(PathShapeKind as u8);
+
+/// Which calls built the path that a shape stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PathShapePathForm {
+    /// rect(), roundRect(), arc() or ellipse() over a whole turn, or moveTo() and lineTo().
+    #[default]
+    Built,
+    /// arc() or ellipse() over a whole turn, and then closePath().
+    Closed,
+    /// fillRect(), whose path goes around the rectangle and is not closed.
+    FilledRect,
+    /// strokeRect(), whose path goes around the rectangle and is then closed.
+    StrokedRect,
+}
+ffi_enum_bytes!(PathShapePathForm as u8);
+
+/// `display_list::path_shape::ShapeOfPath` tells what the numbers of each kind are. Path bytes are omitted only if the shape can reconstruct them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct PathShape {
+    pub kind: PathShapeKind,
+    pub path_form: PathShapePathForm,
+    pub is_counterclockwise: bool,
+    /// Whether six numbers for a transform follow the shape. It maps the coordinates that the shape was built in to those of the draw.
+    pub has_transform: bool,
+    pub numbers: DisplayListDataSpan,
+}
+display_list_record_fields!(PathShape {
+    kind,
+    path_form,
+    is_counterclockwise,
+    has_transform,
+    numbers
+});
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct Canvas2DFillPath {
     pub path_data: DisplayListDataSpan,
+    pub shape: PathShape,
     pub paint: Canvas2DPaint,
     pub winding_rule: WindingRule,
     pub compositing: Canvas2DCompositing,
 }
 display_list_record_fields!(Canvas2DFillPath {
     path_data,
+    shape,
     paint,
     winding_rule,
     compositing
@@ -1672,6 +1725,7 @@ display_list_command_drawing_no_known_rect!(Canvas2DFillPath);
 #[repr(C)]
 pub struct Canvas2DStrokePath {
     pub path_data: DisplayListDataSpan,
+    pub shape: PathShape,
     pub paint: Canvas2DPaint,
     pub thickness: f32,
     pub cap_style: CapStyle,
@@ -1683,6 +1737,7 @@ pub struct Canvas2DStrokePath {
 }
 display_list_record_fields!(Canvas2DStrokePath {
     path_data,
+    shape,
     paint,
     thickness,
     cap_style,
@@ -1823,10 +1878,12 @@ display_list_command_drawing_no_known_rect!(Canvas2DRestore);
 #[repr(C)]
 pub struct Canvas2DClipPath {
     pub path_data: DisplayListDataSpan,
+    pub shape: PathShape,
     pub winding_rule: WindingRule,
 }
 display_list_record_fields!(Canvas2DClipPath {
     path_data,
+    shape,
     winding_rule
 });
 display_list_command_drawing_no_known_rect!(Canvas2DClipPath);

@@ -10,7 +10,7 @@
 use libcompositing_rust::display_list::builder::{DisplayListBuilder, HEADER_SIZE, PendingInlineClip};
 use libcompositing_rust::display_list::commands::{
     ContextRef, DisplayListCommand, DisplayListDataSpan, DisplayListGlyph, DisplayListPaintStyle, DrawGlyphRun,
-    FillPath, FillRect, FontResourceId, OptionalFloatRect, PathPaintKind, ReplayLayer, StrokePath,
+    FillPath, FillRect, FontResourceId, OptionalFloatRect, PathPaintKind, PathShape, ReplayLayer, StrokePath,
 };
 use libcompositing_rust::display_list::ffi_bytes::FfiBytes;
 use libcompositing_rust::display_list::replay::{
@@ -442,6 +442,7 @@ impl OverlayRecorder<'_> {
                 paint_style: DisplayListPaintStyle::default(),
                 winding_rule: WindingRule::Nonzero,
                 should_anti_alias: ShouldAntiAlias::Yes,
+                shape: PathShape::default(),
             },
             &inline_data,
         );
@@ -469,6 +470,7 @@ impl OverlayRecorder<'_> {
                 paint_style: DisplayListPaintStyle::default(),
                 thickness,
                 should_anti_alias: ShouldAntiAlias::Yes,
+                shape: PathShape::default(),
             },
             &inline_data,
         );

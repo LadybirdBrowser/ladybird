@@ -11,6 +11,7 @@
 
 use super::builder::{COMMAND_ALIGNMENT, HEADER_SIZE, bounding_rect_computed_from_payload, read_command, read_header};
 use super::commands::*;
+use super::path_shape::{ShapeOfPath, shape_number_count};
 use libgfx_rust::filter::Filter;
 use libgfx_rust::{
     CapStyle, Color, CompositingAndBlendingOperator, GlyphRunOrientation, GradientInterpolationMethod,
@@ -59,6 +60,8 @@ tape_enum!(Canvas2DPaintKind as u8 {
     Pattern,
 });
 tape_enum!(Canvas2DPatternRepetition as u8 { Repeat, RepeatX, RepeatY, NoRepeat });
+tape_enum!(PathShapeKind as u8 { None, Rect, RoundRect, Ellipse, Line });
+tape_enum!(PathShapePathForm as u8 { Built, Closed, FilledRect, StrokedRect });
 tape_enum!(WindingRule as i32 { Nonzero, EvenOdd });
 tape_enum!(LineStyle as u8 { Solid, Dotted, Dashed });
 tape_enum!(ScalingMode as i32 { None, Bilinear, BilinearMipmap, NearestNeighbor });
@@ -200,6 +203,15 @@ impl NestedSpans<'_> {
     }
 }
 
+fn validate_image_backdrop(payload: Payload, offset: usize) -> Result<(), ValidationError> {
+    let present = offset + offset_of!(OptionalColor, has_value);
+    payload.bool_at(present)?;
+    if payload.u8_at(present) == 1 && Color(payload.u32_at(offset + offset_of!(OptionalColor, value))).alpha() != 255 {
+        return Err("Display list image backdrop must be opaque");
+    }
+    Ok(())
+}
+
 fn validate_color_stops(payload: Payload, offset: usize, must_have_stops: bool) -> Result<(), ValidationError> {
     let colors = payload.array_span_at::<Color>(offset + offset_of!(DisplayListGradientColorStops, colors))?;
     let positions = payload.array_span_at::<f32>(offset + offset_of!(DisplayListGradientColorStops, positions))?;
@@ -304,6 +316,37 @@ fn validate_canvas_2d_paint(payload: Payload, offset: usize) -> Result<(), Valid
     )
 }
 
+fn validate_path_shape(payload: Payload, offset: usize, path_data_offset: usize) -> Result<(), ValidationError> {
+    payload.enum_at::<PathShapeKind>(offset + offset_of!(PathShape, kind))?;
+    payload.enum_at::<PathShapePathForm>(offset + offset_of!(PathShape, path_form))?;
+    payload.bool_at(offset + offset_of!(PathShape, is_counterclockwise))?;
+    payload.bool_at(offset + offset_of!(PathShape, has_transform))?;
+    let numbers_offset = offset + offset_of!(PathShape, numbers);
+    let number_count = payload.array_span_at::<f32>(numbers_offset)?;
+    let (_, path_size) = payload.span_at(path_data_offset)?;
+    let shape: PathShape = read_command(&payload.bytes[offset..]);
+    if shape.kind == PathShapeKind::None {
+        if number_count != 0 || shape.has_transform {
+            return Err("Path without a shape has the numbers of one");
+        }
+        return Ok(());
+    }
+    if number_count != shape_number_count(shape.kind) + if shape.has_transform { 6 } else { 0 } {
+        return Err("Path shape does not have the numbers of its kind");
+    }
+    let Some(shape) = ShapeOfPath::read(shape, payload.bytes) else {
+        unreachable!("the record has a shape");
+    };
+    if !shape.can_be_recorded() {
+        return Err("Path shape has a number that is not finite or a negative radius");
+    }
+    // A shape without path bytes must give the same path back bit for bit.
+    if path_size == 0 && !shape.stands_for_its_path() {
+        return Err("Path shape that does not stand for its path has no path");
+    }
+    Ok(())
+}
+
 fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(), ValidationError> {
     payload.span_at(offset + offset_of!(Canvas2DCompositing, filter))?;
     payload.bool_at(offset + offset_of!(Canvas2DCompositing, has_filter))?;
@@ -376,11 +419,7 @@ fn validate_command_fields(
                 DrawScaledDecodedImageFrame,
                 compositing_and_blending_operator
             ))?;
-            validate_optional_at(
-                p,
-                offset_of!(DrawScaledDecodedImageFrame, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_image_backdrop(p, offset_of!(DrawScaledDecodedImageFrame, isolated_backdrop_color))?;
             p.bool_at(offset_of!(DrawScaledDecodedImageFrame, apply_force_dark))?;
         }
         T::DrawRepeatedDecodedImageFrame => {
@@ -392,11 +431,7 @@ fn validate_command_fields(
                 DrawRepeatedDecodedImageFrame,
                 compositing_and_blending_operator
             ))?;
-            validate_optional_at(
-                p,
-                offset_of!(DrawRepeatedDecodedImageFrame, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_image_backdrop(p, offset_of!(DrawRepeatedDecodedImageFrame, isolated_backdrop_color))?;
             p.bool_at(offset_of!(DrawRepeatedDecodedImageFrame, apply_force_dark))?;
         }
         T::DrawRepeatedTile => {
@@ -494,6 +529,7 @@ fn validate_command_fields(
             )?;
             p.enum_at::<WindingRule>(offset_of!(FillPath, winding_rule))?;
             p.enum_at::<ShouldAntiAlias>(offset_of!(FillPath, should_anti_alias))?;
+            validate_path_shape(p, offset_of!(FillPath, shape), offset_of!(FillPath, path_data))?;
         }
         T::StrokePath => {
             p.enum_at::<CapStyle>(offset_of!(StrokePath, cap_style))?;
@@ -507,6 +543,7 @@ fn validate_command_fields(
                 nested,
             )?;
             p.enum_at::<ShouldAntiAlias>(offset_of!(StrokePath, should_anti_alias))?;
+            validate_path_shape(p, offset_of!(StrokePath, shape), offset_of!(StrokePath, path_data))?;
         }
         T::DrawLine => p.enum_at::<LineStyle>(offset_of!(DrawLine, style))?,
         T::DrawRect => p.bool_at(offset_of!(DrawRect, rough))?,
@@ -536,12 +573,22 @@ fn validate_command_fields(
         T::PaintScrollBar => p.bool_at(offset_of!(PaintScrollBar, vertical))?,
         T::Canvas2DFillPath => {
             p.span_at(offset_of!(Canvas2DFillPath, path_data))?;
+            validate_path_shape(
+                p,
+                offset_of!(Canvas2DFillPath, shape),
+                offset_of!(Canvas2DFillPath, path_data),
+            )?;
             validate_canvas_2d_paint(p, offset_of!(Canvas2DFillPath, paint))?;
             p.enum_at::<WindingRule>(offset_of!(Canvas2DFillPath, winding_rule))?;
             validate_canvas_2d_compositing(p, offset_of!(Canvas2DFillPath, compositing))?;
         }
         T::Canvas2DStrokePath => {
             p.span_at(offset_of!(Canvas2DStrokePath, path_data))?;
+            validate_path_shape(
+                p,
+                offset_of!(Canvas2DStrokePath, shape),
+                offset_of!(Canvas2DStrokePath, path_data),
+            )?;
             validate_canvas_2d_paint(p, offset_of!(Canvas2DStrokePath, paint))?;
             p.enum_at::<CapStyle>(offset_of!(Canvas2DStrokePath, cap_style))?;
             p.enum_at::<JoinStyle>(offset_of!(Canvas2DStrokePath, join_style))?;
@@ -567,6 +614,11 @@ fn validate_command_fields(
         }
         T::Canvas2DClipPath => {
             p.span_at(offset_of!(Canvas2DClipPath, path_data))?;
+            validate_path_shape(
+                p,
+                offset_of!(Canvas2DClipPath, shape),
+                offset_of!(Canvas2DClipPath, path_data),
+            )?;
             p.enum_at::<WindingRule>(offset_of!(Canvas2DClipPath, winding_rule))?;
         }
         T::Canvas2DPutPixels => {
@@ -610,7 +662,21 @@ fn validate_inline_clip(payload: Payload, offset: usize) -> Result<(), Validatio
     payload.enum_at::<ClipMode>(offset + offset_of!(DisplayListInlineClip, mode))?;
     payload.enum_at::<WindingRule>(offset + offset_of!(DisplayListInlineClip, path_winding_rule))?;
     payload.span_at(offset + offset_of!(DisplayListInlineClip, path_data))?;
-    Ok(())
+    let shape_offset = payload.u32_at(offset + offset_of!(DisplayListInlineClip, path_shape)) as usize;
+    if shape_offset == 0 {
+        return Ok(());
+    }
+    if shape_offset
+        .checked_add(size_of::<PathShape>())
+        .is_none_or(|end| end > payload.bytes.len())
+    {
+        return Err("Inline clip has a path shape outside its command payload");
+    }
+    validate_path_shape(
+        payload,
+        shape_offset,
+        offset + offset_of!(DisplayListInlineClip, path_data),
+    )
 }
 
 // What a run says about its records, recomputed from their payloads by the rules the builder summarizes them with.

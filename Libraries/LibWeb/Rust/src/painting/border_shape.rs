@@ -13,10 +13,11 @@ use crate::css::property_metadata::property_id;
 use crate::css::style_value::{BasicShapeData, StyleValueData};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
+use crate::painting::display_list::path_shape::Shape;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::BorderEdge;
 use crate::painting::record::paint::border::{BordersDataDevicePixels, border_color};
-use crate::painting::visual_context::basic_shapes::basic_shape_device_path;
+use crate::painting::visual_context::basic_shapes::{basic_shape_device_path, basic_shape_device_path_and_shape};
 use crate::painting::{paintable_geometry, style_queries};
 use libgfx_rust::path::Path;
 use libgfx_rust::{Color, WindingRule};
@@ -27,8 +28,10 @@ pub(crate) enum BorderShape {
     Stroke {
         path: Path,
         fill_rule: WindingRule,
+        shape: Option<Shape>,
         /// The shape against its reference box shrunk by half the stroke width, along the inner edge of the stroke.
         inner_edge: Path,
+        inner_edge_shape: Option<Shape>,
         /// The shape against its reference box grown by half the stroke width, along the outer edge of the stroke.
         outer_edge: Path,
         width: f32,
@@ -39,6 +42,7 @@ pub(crate) enum BorderShape {
         outer: Path,
         inner: Path,
         inner_fill_rule: WindingRule,
+        inner_shape: Option<Shape>,
         color: Option<Color>,
     },
 }
@@ -79,26 +83,37 @@ impl BorderShape {
     }
 
     /// The inner border-shape clips the background. A single shape clips it along its path, under the stroke.
-    pub(crate) fn into_background_clip_path(self) -> (Path, WindingRule) {
+    pub(crate) fn into_background_clip_path(self) -> (Path, WindingRule, Option<Shape>) {
         match self {
-            Self::Stroke { path, fill_rule, .. } => (path, fill_rule),
+            Self::Stroke {
+                path, fill_rule, shape, ..
+            } => (path, fill_rule, shape),
             Self::Fill {
-                inner, inner_fill_rule, ..
-            } => (inner, inner_fill_rule),
+                inner,
+                inner_fill_rule,
+                inner_shape,
+                ..
+            } => (inner, inner_fill_rule, inner_shape),
         }
     }
 
     /// https://drafts.csswg.org/css-borders-4/#border-shape-overflow-interaction
     /// The inner border-shape clips the overflow content of the element. A single shape clips it along the inner edge
     /// of its stroke.
-    pub(crate) fn into_overflow_clip_path(self) -> (Path, WindingRule) {
+    pub(crate) fn into_overflow_clip_path(self) -> (Path, WindingRule, Option<Shape>) {
         match self {
             Self::Stroke {
-                inner_edge, fill_rule, ..
-            } => (inner_edge, fill_rule),
+                inner_edge,
+                fill_rule,
+                inner_edge_shape,
+                ..
+            } => (inner_edge, fill_rule, inner_edge_shape),
             Self::Fill {
-                inner, inner_fill_rule, ..
-            } => (inner, inner_fill_rule),
+                inner,
+                inner_fill_rule,
+                inner_shape,
+                ..
+            } => (inner, inner_fill_rule, inner_shape),
         }
     }
 }
@@ -222,7 +237,7 @@ impl BorderShape {
             // A single shape defaults to the half-border-box, so that the stroke matches the default border.
             [(shape, geometry_box)] => {
                 let reference = reference_box(layout_arena, slot, style, geometry_box, keyword::HALF_BORDER_BOX);
-                let (path, fill_rule) = basic_shape_device_path(shape, reference, pixel_ratio);
+                let (path, fill_rule, path_shape) = basic_shape_device_path_and_shape(shape, reference, pixel_ratio);
                 let half_width = relevant_side_width(style, edge).scaled(0.5);
                 let inset_reference = |by: CssPixels| {
                     CssPixelRect::new(
@@ -234,12 +249,15 @@ impl BorderShape {
                 };
                 // FIXME: Moving the reference box by half the stroke width only offsets coordinates given as
                 //        percentages. Shapes with absolute lengths need the edges of the stroke's outline instead.
-                let (inner_edge, _) = basic_shape_device_path(shape, inset_reference(half_width), pixel_ratio);
+                let (inner_edge, _, inner_edge_shape) =
+                    basic_shape_device_path_and_shape(shape, inset_reference(half_width), pixel_ratio);
                 let (outer_edge, _) = basic_shape_device_path(shape, inset_reference(-half_width), pixel_ratio);
                 Some(Self::Stroke {
                     path,
                     fill_rule,
+                    shape: path_shape,
                     inner_edge,
+                    inner_edge_shape,
                     outer_edge,
                     width: side.width as f32,
                     color,
@@ -250,11 +268,13 @@ impl BorderShape {
                 let outer_reference = reference_box(layout_arena, slot, style, outer_box, keyword::BORDER_BOX);
                 let inner_reference = reference_box(layout_arena, slot, style, inner_box, keyword::PADDING_BOX);
                 let (outer, _) = basic_shape_device_path(outer, outer_reference, pixel_ratio);
-                let (inner, inner_fill_rule) = basic_shape_device_path(inner, inner_reference, pixel_ratio);
+                let (inner, inner_fill_rule, inner_shape) =
+                    basic_shape_device_path_and_shape(inner, inner_reference, pixel_ratio);
                 Some(Self::Fill {
                     outer,
                     inner,
                     inner_fill_rule,
+                    inner_shape,
                     color: Some(fill_color),
                 })
             }

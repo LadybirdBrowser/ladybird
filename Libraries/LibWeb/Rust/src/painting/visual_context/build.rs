@@ -66,7 +66,12 @@ pub(crate) struct BoxFacts {
     pub css_clip: Option<ClipData>,
     /// The clip that layout put on the box's link.
     pub clip_decided_by_parent: Option<ClipData>,
-    pub clip_path: Option<(std::sync::Arc<libgfx_rust::path::Path>, IntRect, WindingRule)>,
+    pub clip_path: Option<(
+        std::sync::Arc<libgfx_rust::path::Path>,
+        IntRect,
+        WindingRule,
+        Option<crate::painting::display_list::path_shape::Shape>,
+    )>,
     pub mask_layers: Vec<MaskData>,
     pub establishes_absolute_containing_block: bool,
     pub establishes_fixed_containing_block: bool,
@@ -210,8 +215,9 @@ impl BoxFacts {
             crate::painting::style_queries::establishes_positioning_containing_blocks(layout_arena, node);
         facts.establishes_absolute_containing_block = establishes_absolute;
         facts.establishes_fixed_containing_block = establishes_fixed;
-        facts.clip_path = super::basic_shapes::compute_basic_shape_clip_path_data(layout_arena, slot, pixel_ratio)
-            .map(|(path, bounding_rect, fill_rule)| (std::sync::Arc::new(path), bounding_rect, fill_rule));
+        facts.clip_path = super::basic_shapes::compute_basic_shape_clip_path_data(layout_arena, slot, pixel_ratio).map(
+            |(path, bounding_rect, fill_rule, shape)| (std::sync::Arc::new(path), bounding_rect, fill_rule, shape),
+        );
         let converter = crate::painting::display_list::device_pixels::DevicePixelConverter::new(pixel_ratio);
         let masks_backdrop = facts
             .effects
@@ -258,11 +264,12 @@ impl BoxFacts {
             && let Some(border_shape) =
                 crate::painting::border_shape::BorderShape::for_paintable(layout_arena, slot, &converter)
         {
-            let (path, fill_rule) = border_shape.into_overflow_clip_path();
+            let (path, fill_rule, shape) = border_shape.into_overflow_clip_path();
             facts.overflow_clip_contour = Some(ClipPathData {
                 path: std::sync::Arc::new(path),
                 bounding_rect: libgfx_rust::enclosing_int_rect(overflow_clip.rect),
                 fill_rule,
+                shape,
             });
             overflow_clip.corner_radii = CornerRadii::default();
         } else if let Some(overflow_clip) = &mut facts.overflow_clip
@@ -286,6 +293,7 @@ impl BoxFacts {
                     path: std::sync::Arc::new(contour),
                     bounding_rect: libgfx_rust::enclosing_int_rect(overflow_clip.rect),
                     fill_rule: WindingRule::Nonzero,
+                    shape: None,
                 });
                 overflow_clip.corner_radii = CornerRadii::default();
             }
@@ -296,10 +304,11 @@ impl BoxFacts {
     pub(crate) fn clip_path_data(&self) -> Option<ClipPathData> {
         self.clip_path
             .as_ref()
-            .map(|(path, bounding_rect, fill_rule)| ClipPathData {
+            .map(|(path, bounding_rect, fill_rule, shape)| ClipPathData {
                 path: path.clone(),
                 bounding_rect: *bounding_rect,
                 fill_rule: *fill_rule,
+                shape: *shape,
             })
     }
 }

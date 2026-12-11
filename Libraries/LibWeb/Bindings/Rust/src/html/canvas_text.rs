@@ -25,6 +25,7 @@ use crate::canvas_2d::text::{
     replace_ascii_whitespace, shape_text, text_transform,
 };
 use crate::html::canvas_rendering_context2d::CanvasTextBaseline;
+use crate::html::path_with_shape::DrawnPath;
 
 impl ContextState {
     /// The outlines of the glyphs of the text, drawn at the point.
@@ -153,7 +154,13 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         // https://html.spec.whatwg.org/multipage/canvas.html#text-preparation-algorithm
         // 2. Replace all ASCII whitespace in text with U+0020 SPACE characters.
         let text = replace_ascii_whitespace(&text.to_utf16());
-        self.stroke_internal(&self.text_path(cx.vm(), &text, x, y, max_width));
+        self.stroke_internal(DrawnPath::without_shape(&self.text_path(
+            cx.vm(),
+            &text,
+            x,
+            y,
+            max_width,
+        )));
         Ok(())
     }
 

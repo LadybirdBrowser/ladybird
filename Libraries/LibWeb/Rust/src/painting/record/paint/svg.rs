@@ -13,6 +13,7 @@ use crate::css::svg_paint::svg_paint_color;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::DisplayListGradientSpreadMethod;
+use crate::painting::display_list::path_shape::ShapeOfPath;
 use crate::painting::display_list::recorder::{
     ColorStops, FillPathParams, PaintStyle, PaintStyleOrColor, StrokePathParams,
 };
@@ -584,12 +585,12 @@ fn paint_path_parts<O: Observer>(
     let device_scale = recorder.inputs.device_pixels_per_css_pixel as f32;
     let paint_transform = [device_scale, 0.0, 0.0, device_scale, 0.0, 0.0];
     let segments = crate::painting::paintable_geometry::committed_svg_text_segments(recorder.source, paintable);
-    // Each part of the path to paint, with its bounding box in user units, and the glyphs of color fonts that paint
-    // along with it.
+    // Bounds are in SVG user units.
     type Part<'a> = (
         libgfx_rust::path::Path,
         FloatRect,
         &'a [crate::layout::fragment_tree::SvgColorGlyphRun],
+        Option<ShapeOfPath>,
     );
     let parts: Vec<Part<'_>> = match &segments {
         Some(segments) => {
@@ -609,6 +610,7 @@ fn paint_path_parts<O: Observer>(
                         segment.path.copy_transformed(paint_transform),
                         FloatRect::from_array(segment.path.bounding_box()),
                         segment.color_glyph_runs.as_slice(),
+                        None,
                     )
                 })
                 .collect()
@@ -617,6 +619,10 @@ fn paint_path_parts<O: Observer>(
             computed_path.copy_transformed(paint_transform),
             FloatRect::from_array(computed_path.bounding_box()),
             &[][..],
+            computed_path
+                .shape
+                .and_then(|shape| shape.mapped(&affine(paint_transform)))
+                .map(ShapeOfPath::new),
         )],
     };
     let anti_alias = should_anti_alias(facts.should_anti_alias);
@@ -625,7 +631,7 @@ fn paint_path_parts<O: Observer>(
         // https://drafts.fxtf.org/css-masking/#ClipPathElement: the raw geometry of each child
         // element, exclusive of rendering properties, defines a 1-bit mask.
         // AD-HOC: The glyphs of a color font have no outlines, so they're left out of the clipping path.
-        for (path, _, _) in &parts {
+        for (path, _, _, shape) in &parts {
             recorder.recorder.fill_path(FillPathParams {
                 force_dark_role: ForceDarkRole::Svg,
                 path,
@@ -633,6 +639,7 @@ fn paint_path_parts<O: Observer>(
                 paint_style_or_color: PaintStyleOrColor::Color(Color::from_rgb(0, 0, 0)),
                 winding_rule: WindingRule::from_raw(facts.clip_rule_winding),
                 should_anti_alias: anti_alias,
+                shape: *shape,
             });
         }
         return;
@@ -642,7 +649,7 @@ fn paint_path_parts<O: Observer>(
     let geometry =
         crate::painting::paintable_geometry::committed_svg_geometry(recorder.source, paintable).unwrap_or_default();
     let object_bounding_box = paint_server_object_bounding_box(recorder.source, paintable, &geometry);
-    for (path, path_bounding_box, color_glyph_runs) in &parts {
+    for (path, path_bounding_box, color_glyph_runs, shape) in &parts {
         // NB: A paint server is placed from the bounding box of the path it paints, so each part is painted with its
         //     own.
         let paint_context = SvgPaintContext {
@@ -678,6 +685,7 @@ fn paint_path_parts<O: Observer>(
                             paint_style_or_color: PaintStyleOrColor::PaintStyle(paint_style),
                             winding_rule: fill_winding,
                             should_anti_alias: anti_alias,
+                            shape: *shape,
                         });
                     } else if let Some(fill_color) = facts.fill_color {
                         recorder.recorder.fill_path(FillPathParams {
@@ -689,6 +697,7 @@ fn paint_path_parts<O: Observer>(
                             ),
                             winding_rule: fill_winding,
                             should_anti_alias: anti_alias,
+                            shape: *shape,
                         });
                     }
                 }
@@ -736,6 +745,7 @@ fn paint_path_parts<O: Observer>(
                             paint_style_or_color: PaintStyleOrColor::PaintStyle(paint_style),
                             thickness: stroke_thickness,
                             should_anti_alias: anti_alias,
+                            shape: *shape,
                         });
                     } else if let Some(stroke_color) = facts.stroke_color {
                         recorder.recorder.stroke_path(StrokePathParams {
@@ -752,6 +762,7 @@ fn paint_path_parts<O: Observer>(
                             ),
                             thickness: stroke_thickness,
                             should_anti_alias: anti_alias,
+                            shape: *shape,
                         });
                     }
                 }
