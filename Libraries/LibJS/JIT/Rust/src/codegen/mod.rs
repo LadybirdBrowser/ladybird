@@ -2814,10 +2814,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 }
                 self.masm.bind(other);
             }
-            BranchCondition::MagicalLength | BranchCondition::Extensible => {
+            BranchCondition::MagicalLength | BranchCondition::Extensible | BranchCondition::HtmlDdaObject => {
                 let flag = match condition {
                     BranchCondition::MagicalLength => self.runtime.layout.object_flag_has_magical_length,
-                    _ => self.runtime.layout.object_flag_is_extensible,
+                    BranchCondition::Extensible => self.runtime.layout.object_flag_is_extensible,
+                    _ => self.runtime.layout.object_flag_is_htmldda,
                 };
                 self.masm
                     .load16(scratch, &Address::new(input, self.runtime.offsets.object_flags as i32));
