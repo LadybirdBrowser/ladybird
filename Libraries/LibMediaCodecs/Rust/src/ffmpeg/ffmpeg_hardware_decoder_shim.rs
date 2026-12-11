@@ -1,0 +1,493 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use crate::ffi::decoder_error_category_from_ffi;
+use crate::ffmpeg::ffmpeg_decoder_shim::{FFmpegPacket, FFmpegStatus};
+use libmedia_rust::codec_id::CodecID;
+use libmedia_rust::color::coding_independent_code_points::{
+    CodingIndependentCodePoints, color_primaries_from_code_point, matrix_coefficients_from_code_point,
+    transfer_characteristics_from_code_point, video_full_range_flag_from_code_point,
+};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorOr};
+use std::ffi::c_void;
+use std::mem::offset_of;
+use std::ptr::NonNull;
+
+// The structures and functions of LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderShim.h.
+
+#[repr(C)]
+struct CppFFmpegHardwareDecoderBackend {
+    opaque: [u8; 0],
+}
+
+#[repr(C)]
+struct CppFFmpegHardwareDecoderSession {
+    opaque: [u8; 0],
+}
+
+#[repr(C)]
+struct CppFFmpegHardwareFrame {
+    opaque: [u8; 0],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FFmpegHardwareAcceleration {
+    D3D12VA = 0,
+    VAAPI = 1,
+    Vulkan = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FFmpegHardwareLibrary {
+    Bundled = 0,
+    System = 1,
+}
+
+#[repr(C)]
+struct FfiHardwareResult {
+    status: u8,
+    category: u8,
+    error_code: i32,
+    description: *mut u8,
+    description_length: usize,
+}
+
+#[repr(C)]
+struct FfiHardwareDecodingFrame {
+    frame: *mut CppFFmpegHardwareFrame,
+    color_primaries: u8,
+    transfer_characteristics: u8,
+    matrix_coefficients: u8,
+    video_full_range_flag: u8,
+    completion_value: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FFmpegHardwareCompletedFrame {
+    pub surface_key: u64,
+    pub width: u32,
+    pub height: u32,
+    pub bit_depth: u8,
+}
+
+#[repr(C)]
+struct FfiHardwareSurface {
+    kind: u8,
+    texture: *mut c_void,
+}
+
+const _: () = assert!(size_of::<FfiHardwareResult>() == 24);
+const _: () = assert!(offset_of!(FfiHardwareResult, error_code) == 4);
+const _: () = assert!(offset_of!(FfiHardwareResult, description) == 8);
+const _: () = assert!(offset_of!(FfiHardwareResult, description_length) == 16);
+const _: () = assert!(size_of::<FfiHardwareDecodingFrame>() == 24);
+const _: () = assert!(offset_of!(FfiHardwareDecodingFrame, color_primaries) == 8);
+const _: () = assert!(offset_of!(FfiHardwareDecodingFrame, video_full_range_flag) == 11);
+const _: () = assert!(offset_of!(FfiHardwareDecodingFrame, completion_value) == 16);
+const _: () = assert!(size_of::<FFmpegHardwareCompletedFrame>() == 24);
+const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, width) == 8);
+const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, height) == 12);
+const _: () = assert!(offset_of!(FFmpegHardwareCompletedFrame, bit_depth) == 16);
+const _: () = assert!(size_of::<FfiHardwareSurface>() == 16);
+const _: () = assert!(offset_of!(FfiHardwareSurface, texture) == 8);
+
+unsafe extern "C" {
+    fn ladybird_media_ffmpeg_hardware_backend(
+        acceleration: FFmpegHardwareAcceleration,
+        library: FFmpegHardwareLibrary,
+    ) -> *const CppFFmpegHardwareDecoderBackend;
+    fn ladybird_media_ffmpeg_hardware_backend_has_decoder(
+        backend: *const CppFFmpegHardwareDecoderBackend,
+        codec_id: CodecID,
+    ) -> bool;
+    fn ladybird_media_ffmpeg_hardware_backend_library_is_bundled(
+        backend: *const CppFFmpegHardwareDecoderBackend,
+    ) -> bool;
+    fn ladybird_media_ffmpeg_hardware_backend_library_version(backend: *const CppFFmpegHardwareDecoderBackend) -> u32;
+
+    fn ladybird_media_ffmpeg_hardware_result_release(result: *mut FfiHardwareResult);
+
+    fn ladybird_media_ffmpeg_hardware_session_create(
+        backend: *const CppFFmpegHardwareDecoderBackend,
+        codec_id: CodecID,
+        configuration: ak::Span<'_, u8>,
+        session: *mut *mut CppFFmpegHardwareDecoderSession,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_destroy(session: *mut CppFFmpegHardwareDecoderSession);
+    fn ladybird_media_ffmpeg_hardware_session_maximum_frames_decoding(
+        session: *const CppFFmpegHardwareDecoderSession,
+    ) -> usize;
+
+    fn ladybird_media_ffmpeg_hardware_session_send_packet(
+        session: *mut CppFFmpegHardwareDecoderSession,
+        packet: *const FFmpegPacket,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_send_end_of_stream(
+        session: *mut CppFFmpegHardwareDecoderSession,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_receive_frame(
+        session: *mut CppFFmpegHardwareDecoderSession,
+        presentation_timestamp: *mut i64,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_discard_received_frame(session: *mut CppFFmpegHardwareDecoderSession);
+    fn ladybird_media_ffmpeg_hardware_session_take_received_frame(
+        session: *mut CppFFmpegHardwareDecoderSession,
+        decoding_frame: *mut FfiHardwareDecodingFrame,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_codec_context_must_be_replaced(
+        session: *const CppFFmpegHardwareDecoderSession,
+    ) -> bool;
+    fn ladybird_media_ffmpeg_hardware_session_pixel_format_error(
+        session: *const CppFFmpegHardwareDecoderSession,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_create_replacement_codec_context(
+        session: *mut CppFFmpegHardwareDecoderSession,
+        configuration: ak::Span<'_, u8>,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_replace_codec_context(session: *mut CppFFmpegHardwareDecoderSession);
+    fn ladybird_media_ffmpeg_hardware_session_flush(session: *mut CppFFmpegHardwareDecoderSession);
+
+    fn ladybird_media_ffmpeg_hardware_session_complete_frame(
+        session: *mut CppFFmpegHardwareDecoderSession,
+        frame: *mut CppFFmpegHardwareFrame,
+        completion_value: u64,
+        completed_frame: *mut FFmpegHardwareCompletedFrame,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_use_frames_context_of(
+        session: *mut CppFFmpegHardwareDecoderSession,
+        frame: *const CppFFmpegHardwareFrame,
+        frames_context_changed: *mut bool,
+    ) -> FfiHardwareResult;
+    fn ladybird_media_ffmpeg_hardware_session_export_frame(
+        session: *mut CppFFmpegHardwareDecoderSession,
+        frame: *const CppFFmpegHardwareFrame,
+        surface: *mut FfiHardwareSurface,
+    ) -> FfiHardwareResult;
+
+    fn ladybird_media_ffmpeg_hardware_frame_release(frame: *mut CppFFmpegHardwareFrame);
+}
+
+// The result of a call through the shim. A failure's description is freed when this is dropped.
+pub struct FFmpegHardwareResult(FfiHardwareResult);
+
+impl Drop for FFmpegHardwareResult {
+    fn drop(&mut self) {
+        if self.0.description.is_null() {
+            return;
+        }
+        // SAFETY: The description was allocated by the shim for this result, which nothing else frees.
+        unsafe { ladybird_media_ffmpeg_hardware_result_release(&raw mut self.0) };
+    }
+}
+
+impl FFmpegHardwareResult {
+    pub fn status(&self) -> FFmpegStatus {
+        match self.0.status {
+            0 => FFmpegStatus::Success,
+            1 => FFmpegStatus::TryAgain,
+            2 => FFmpegStatus::EndOfFile,
+            3 => FFmpegStatus::InvalidArgument,
+            4 => FFmpegStatus::OutOfMemory,
+            5 => FFmpegStatus::OtherError,
+            9 => FFmpegStatus::Failed,
+            _ => unreachable!(),
+        }
+    }
+
+    pub fn error_code(&self) -> i32 {
+        self.0.error_code
+    }
+
+    // The error of a result whose status is Failed.
+    pub fn to_decoder_error(&self) -> DecoderError {
+        assert!(self.status() == FFmpegStatus::Failed);
+        let mut description: &[u8] = &[];
+        if !self.0.description.is_null() {
+            // SAFETY: The description holds this many bytes until this result is dropped.
+            description = unsafe { ak::slice_from_raw_parts(self.0.description, self.0.description_length) };
+        }
+        DecoderError::with_description(
+            decoder_error_category_from_ffi(self.0.category),
+            String::from_utf8_lossy(description),
+        )
+    }
+
+    // Fails with the error of a result whose status is not Success.
+    pub fn into_decoder_error_or(self) -> DecoderErrorOr<()> {
+        if self.status() == FFmpegStatus::Success {
+            return Ok(());
+        }
+        Err(self.to_decoder_error())
+    }
+}
+
+pub enum FFmpegHardwareSurface {
+    // An ID3D12Resource, which lives as long as the frame it was exported from.
+    Direct3D12Texture(*mut c_void),
+}
+
+// The part of an acceleration that reaches into FFmpeg's structs, for one library, which stays loaded for as long as
+// the process runs.
+#[derive(Clone, Copy)]
+pub struct FFmpegHardwareDecoderBackend(NonNull<CppFFmpegHardwareDecoderBackend>);
+
+// SAFETY: A backend is never changed once it is made, and may be used from any thread.
+unsafe impl Send for FFmpegHardwareDecoderBackend {}
+// SAFETY: As above.
+unsafe impl Sync for FFmpegHardwareDecoderBackend {}
+
+impl FFmpegHardwareDecoderBackend {
+    pub fn for_library(
+        acceleration: FFmpegHardwareAcceleration,
+        library: FFmpegHardwareLibrary,
+    ) -> Option<FFmpegHardwareDecoderBackend> {
+        // SAFETY: The function returns null or a backend that lives as long as the process.
+        NonNull::new(unsafe { ladybird_media_ffmpeg_hardware_backend(acceleration, library) }.cast_mut())
+            .map(FFmpegHardwareDecoderBackend)
+    }
+
+    pub fn has_decoder(self, codec_id: CodecID) -> bool {
+        // SAFETY: Backends only come from for_library(), which returns ones that live as long as the process.
+        unsafe { ladybird_media_ffmpeg_hardware_backend_has_decoder(self.0.as_ptr(), codec_id) }
+    }
+
+    pub fn library_is_bundled(self) -> bool {
+        // SAFETY: Backends only come from for_library(), which returns ones that live as long as the process.
+        unsafe { ladybird_media_ffmpeg_hardware_backend_library_is_bundled(self.0.as_ptr()) }
+    }
+
+    pub fn library_version(self) -> u32 {
+        // SAFETY: Backends only come from for_library(), which returns ones that live as long as the process.
+        unsafe { ladybird_media_ffmpeg_hardware_backend_library_version(self.0.as_ptr()) }
+    }
+}
+
+// A frame that FFmpeg decoded, kept out of FFmpeg's pool until this is dropped, on any thread.
+pub struct FFmpegHardwareFrame(NonNull<CppFFmpegHardwareFrame>);
+
+// SAFETY: A frame may be released from any thread, and is only read by the shim.
+unsafe impl Send for FFmpegHardwareFrame {}
+// SAFETY: As above.
+unsafe impl Sync for FFmpegHardwareFrame {}
+
+impl Drop for FFmpegHardwareFrame {
+    fn drop(&mut self) {
+        // SAFETY: This owns the frame.
+        unsafe { ladybird_media_ffmpeg_hardware_frame_release(self.0.as_ptr()) };
+    }
+}
+
+pub struct FFmpegHardwareDecodingFrame {
+    pub frame: FFmpegHardwareFrame,
+    pub cicp: CodingIndependentCodePoints,
+    pub completion_value: u64,
+}
+
+// A codec context that decodes through an acceleration, with the packet that it is sent and the frame that it is
+// received into.
+pub struct FFmpegHardwareDecoderSession {
+    session: NonNull<CppFFmpegHardwareDecoderSession>,
+}
+
+// SAFETY: A session is not bound to the thread that created it, and is only called through &mut self.
+unsafe impl Send for FFmpegHardwareDecoderSession {}
+
+impl Drop for FFmpegHardwareDecoderSession {
+    fn drop(&mut self) {
+        // SAFETY: This owns the session.
+        unsafe { ladybird_media_ffmpeg_hardware_session_destroy(self.session.as_ptr()) };
+    }
+}
+
+impl FFmpegHardwareDecoderSession {
+    pub fn create(
+        backend: FFmpegHardwareDecoderBackend,
+        codec_id: CodecID,
+        configuration: &[u8],
+    ) -> DecoderErrorOr<FFmpegHardwareDecoderSession> {
+        let mut session = std::ptr::null_mut();
+        // SAFETY: Backends live as long as the process, the configuration outlives the call, and the session is set.
+        let result = FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_create(
+                backend.0.as_ptr(),
+                codec_id,
+                ak::Span::new(configuration),
+                &raw mut session,
+            )
+        });
+        result.into_decoder_error_or()?;
+        Ok(FFmpegHardwareDecoderSession {
+            session: NonNull::new(session).unwrap(),
+        })
+    }
+
+    pub fn maximum_frames_decoding(&self) -> usize {
+        // SAFETY: `self` owns the session, which only Drop destroys.
+        unsafe { ladybird_media_ffmpeg_hardware_session_maximum_frames_decoding(self.session.as_ptr()) }
+    }
+
+    pub fn send_packet(&mut self, packet: &FFmpegPacket<'_>) -> FFmpegHardwareResult {
+        // SAFETY: `self` owns the session, which only Drop destroys, and the packet's bytes outlive the call.
+        FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_send_packet(self.session.as_ptr(), packet)
+        })
+    }
+
+    pub fn send_end_of_stream(&mut self) -> FFmpegHardwareResult {
+        // SAFETY: `self` owns the session, which only Drop destroys.
+        FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_send_end_of_stream(self.session.as_ptr())
+        })
+    }
+
+    // A frame that is received is held until it is discarded or taken.
+    pub fn receive_frame(&mut self, presentation_timestamp: &mut i64) -> FFmpegHardwareResult {
+        // SAFETY: `self` owns the session until Drop, and the function writes the timestamp of a frame it receives.
+        FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_receive_frame(self.session.as_ptr(), presentation_timestamp)
+        })
+    }
+
+    pub fn discard_received_frame(&mut self) {
+        // SAFETY: `self` owns the session, which only Drop destroys.
+        unsafe { ladybird_media_ffmpeg_hardware_session_discard_received_frame(self.session.as_ptr()) };
+    }
+
+    pub fn take_received_frame(&mut self) -> DecoderErrorOr<FFmpegHardwareDecodingFrame> {
+        let mut decoding_frame = FfiHardwareDecodingFrame {
+            frame: std::ptr::null_mut(),
+            color_primaries: 0,
+            transfer_characteristics: 0,
+            matrix_coefficients: 0,
+            video_full_range_flag: 0,
+            completion_value: 0,
+        };
+        // SAFETY: `self` owns the session until Drop, and the function writes the frame it takes if it succeeds.
+        let result = FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_take_received_frame(self.session.as_ptr(), &raw mut decoding_frame)
+        });
+        result.into_decoder_error_or()?;
+        Ok(FFmpegHardwareDecodingFrame {
+            frame: FFmpegHardwareFrame(NonNull::new(decoding_frame.frame).unwrap()),
+            cicp: CodingIndependentCodePoints::new(
+                color_primaries_from_code_point(decoding_frame.color_primaries.into()),
+                transfer_characteristics_from_code_point(decoding_frame.transfer_characteristics.into()),
+                matrix_coefficients_from_code_point(decoding_frame.matrix_coefficients.into()),
+                video_full_range_flag_from_code_point(decoding_frame.video_full_range_flag.into()),
+            ),
+            completion_value: decoding_frame.completion_value,
+        })
+    }
+
+    pub fn codec_context_must_be_replaced(&self) -> bool {
+        // SAFETY: `self` owns the session, which only Drop destroys.
+        unsafe { ladybird_media_ffmpeg_hardware_session_codec_context_must_be_replaced(self.session.as_ptr()) }
+    }
+
+    pub fn pixel_format_error(&self) -> Option<DecoderError> {
+        // SAFETY: `self` owns the session, which only Drop destroys.
+        let result = FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_pixel_format_error(self.session.as_ptr())
+        });
+        result.into_decoder_error_or().err()
+    }
+
+    pub fn create_replacement_codec_context(&mut self, configuration: &[u8]) -> DecoderErrorOr<()> {
+        // SAFETY: `self` owns the session until Drop, and the configuration is only read during the call.
+        FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_create_replacement_codec_context(
+                self.session.as_ptr(),
+                ak::Span::new(configuration),
+            )
+        })
+        .into_decoder_error_or()
+    }
+
+    // Every frame that the current codec context decoded must have finished decoding.
+    pub fn replace_codec_context(&mut self) {
+        // SAFETY: `self` owns the session, which only Drop destroys.
+        unsafe { ladybird_media_ffmpeg_hardware_session_replace_codec_context(self.session.as_ptr()) };
+    }
+
+    pub fn flush(&mut self) {
+        // SAFETY: `self` owns the session, which only Drop destroys.
+        unsafe { ladybird_media_ffmpeg_hardware_session_flush(self.session.as_ptr()) };
+    }
+
+    // The face of the session for the thread that completes its frames, which must stop using it before the session is
+    // dropped.
+    #[allow(clippy::missing_safety_doc)]
+    pub unsafe fn completion_side(&self) -> FFmpegHardwareCompletionSide {
+        FFmpegHardwareCompletionSide { session: self.session }
+    }
+}
+
+pub struct FFmpegHardwareCompletionSide {
+    session: NonNull<CppFFmpegHardwareDecoderSession>,
+}
+
+// SAFETY: The shim lets one thread besides the caller's complete, track and export frames, and only it holds this.
+unsafe impl Send for FFmpegHardwareCompletionSide {}
+
+impl FFmpegHardwareCompletionSide {
+    pub fn complete_frame(
+        &mut self,
+        frame: &FFmpegHardwareFrame,
+        completion_value: u64,
+    ) -> DecoderErrorOr<FFmpegHardwareCompletedFrame> {
+        let mut completed_frame = FFmpegHardwareCompletedFrame::default();
+        // SAFETY: The decoder's Drop stops this thread before the session goes, and `frame` owns the frame.
+        let result = FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_complete_frame(
+                self.session.as_ptr(),
+                frame.0.as_ptr(),
+                completion_value,
+                &raw mut completed_frame,
+            )
+        });
+        result.into_decoder_error_or()?;
+        Ok(completed_frame)
+    }
+
+    pub fn use_frames_context_of(
+        &mut self,
+        frame: &FFmpegHardwareFrame,
+        frames_context_changed: &mut bool,
+    ) -> DecoderErrorOr<()> {
+        // SAFETY: The decoder's Drop stops this thread before the session goes, and `frame` owns the frame.
+        FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_use_frames_context_of(
+                self.session.as_ptr(),
+                frame.0.as_ptr(),
+                frames_context_changed,
+            )
+        })
+        .into_decoder_error_or()
+    }
+
+    pub fn export_frame(&mut self, frame: &FFmpegHardwareFrame) -> DecoderErrorOr<FFmpegHardwareSurface> {
+        let mut surface = FfiHardwareSurface {
+            kind: 0,
+            texture: std::ptr::null_mut(),
+        };
+        // SAFETY: The decoder's Drop stops this thread before the session goes, and `frame` owns the frame.
+        let result = FFmpegHardwareResult(unsafe {
+            ladybird_media_ffmpeg_hardware_session_export_frame(
+                self.session.as_ptr(),
+                frame.0.as_ptr(),
+                &raw mut surface,
+            )
+        });
+        result.into_decoder_error_or()?;
+        match surface.kind {
+            0 => Ok(FFmpegHardwareSurface::Direct3D12Texture(surface.texture)),
+            _ => unreachable!(),
+        }
+    }
+}
