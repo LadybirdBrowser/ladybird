@@ -2223,6 +2223,7 @@ dependencies = [
  "libcore_rust",
  "libipc_rust",
  "libmedia_rust",
+ "windows 0.62.2",
 ]
 
 [[package]]

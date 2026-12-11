@@ -18,7 +18,6 @@ set(TEST_SOURCES
 if (WIN32)
     list(APPEND TEST_SOURCES
         TestD3D12Decode.cpp
-        TestWindowsMediaFoundationAudioDecode.cpp
         TestWindowsMediaFoundationDecode.cpp
     )
 endif()

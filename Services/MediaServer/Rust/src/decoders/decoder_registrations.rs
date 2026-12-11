@@ -12,6 +12,8 @@ use libmediadecoders_rust::audio_toolbox::audio_toolbox_audio_decoder::AudioTool
 use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 #[cfg(target_os = "linux")]
 use libmediadecoders_rust::ffmpeg::system_ffmpeg_decoders;
+#[cfg(windows)]
+use libmediadecoders_rust::windows_media_foundation::windows_media_foundation_audio_decoder::WindowsMediaFoundationAudioDecoder;
 use std::sync::OnceLock;
 
 pub fn platform_software_video_decoders() -> &'static [VideoDecoderRegistration] {
@@ -26,6 +28,11 @@ pub fn audio_decoders() -> &'static [AudioDecoderRegistration] {
         decoders.push(AudioDecoderRegistration::Functions {
             capabilities: AudioToolboxAudioDecoder::capabilities,
             create: AudioToolboxAudioDecoder::try_create,
+        });
+        #[cfg(windows)]
+        decoders.push(AudioDecoderRegistration::Functions {
+            capabilities: WindowsMediaFoundationAudioDecoder::capabilities,
+            create: WindowsMediaFoundationAudioDecoder::try_create,
         });
         decoders.extend_from_slice(ffi::audio_decoders());
         decoders.push(AudioDecoderRegistration::Functions {
