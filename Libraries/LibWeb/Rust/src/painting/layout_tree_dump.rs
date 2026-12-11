@@ -5,6 +5,11 @@
  */
 
 use crate::css::css_enums::{flex_direction, positioning};
+use crate::dom::hooks;
+use crate::dom::node::NodeCell;
+use crate::dom::node_core::NodeType;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::strings::FlyStringField;
 use crate::layout::LayoutNodeArena;
 use crate::layout::formatting_context::{FormattingContextType, formatting_context_type_created_by_node_data};
 use crate::layout::node_data::{NodeData, NodeFlag, NodeKind, NodeSlotId};
@@ -48,12 +53,6 @@ pub struct FfiLayoutTreeDumpCallbacks {
     context: *mut c_void,
     /// The document whose rows are dumped, which resolves the nodes they stand for.
     document: *mut c_void,
-    describe_dom_node: extern "C" fn(
-        document: *mut c_void,
-        node: FfiNodeIdentity,
-        tag_name_sink: *mut c_void,
-        identifier_sink: *mut c_void,
-    ),
     navigable_container_content_document:
         extern "C" fn(document: *mut c_void, node: FfiNodeIdentity, url_sink: *mut c_void) -> FfiNestedLayoutRoot,
     svg_as_image_layout_root: extern "C" fn(document: *mut c_void, node: FfiNodeIdentity) -> *mut c_void,
@@ -67,23 +66,60 @@ pub struct FfiLayoutTreeDumpCallbacks {
     append_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
 }
 
-impl FfiLayoutTreeDumpCallbacks {
-    fn describe_dom_node(
-        &self,
-        _: &MainThread,
-        node: FfiNodeIdentity,
-        tag_name_sink: &mut Vec<u8>,
-        identifier_sink: &mut Vec<u8>,
-    ) {
-        // The C++ host fills both sinks synchronously through the exported push function.
-        (self.describe_dom_node)(
-            self.document,
-            node,
-            (&raw mut *tag_name_sink).cast(),
-            (&raw mut *identifier_sink).cast(),
-        );
+/// Appends `string` to `output` as WTF-8, straight from its storage, as StringBuilder appends it: UTF-8 that encodes a
+/// lone surrogate as it would encode the code point of the same value.
+fn push_wtf8(output: &mut Vec<u8>, string: &FlyStringField) {
+    match string.units() {
+        ak::Utf16StringUnits::Ascii(units) => output.extend_from_slice(units),
+        ak::Utf16StringUnits::Latin1(units) => units
+            .iter()
+            .for_each(|&unit| super::dump::push_code_point(output, u32::from(unit))),
+        ak::Utf16StringUnits::Utf16(units) => super::dump::push_text_wtf8(output, units),
     }
+}
 
+/// Appends the name of the DOM node of `document` that a row names to `tag_name`: the local name of an element, or the
+/// name of any other node, or "(detached)" for a row whose node has been removed. Appends the id and the classes of an
+/// element to `identifier`.
+fn describe_dom_node(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    node: FfiNodeIdentity,
+    tag_name: &mut Vec<u8>,
+    identifier: &mut Vec<u8>,
+) {
+    let dom_node = if node.is_document {
+        Some(document)
+    } else if node.style_node == 0 {
+        None
+    } else {
+        hooks::node_for_style_node(main_thread, document, node.style_node)
+    };
+    // A row whose node has been removed no longer names one, and the dump says so.
+    let Some(dom_node) = dom_node else {
+        tag_name.extend_from_slice(b"(detached)");
+        return;
+    };
+    let Some(element) = dom_node.read(main_thread).as_element() else {
+        tag_name.extend_from_slice(match dom_node.node_type() {
+            NodeType::TEXT_NODE => b"#text".as_slice(),
+            NodeType::CDATA_SECTION_NODE => b"#cdata-section",
+            _ => b"#document",
+        });
+        return;
+    };
+    push_wtf8(tag_name, element.local_name());
+    if let Some(id) = element.id().filter(|id| !id.is_empty()) {
+        identifier.push(b'#');
+        push_wtf8(identifier, id);
+    }
+    for class_name in element.classes() {
+        identifier.push(b'.');
+        push_wtf8(identifier, class_name);
+    }
+}
+
+impl FfiLayoutTreeDumpCallbacks {
     fn navigable_container_content_document(
         &self,
         _: &MainThread,
@@ -140,7 +176,7 @@ pub unsafe extern "C" fn render_state_dump_layout_tree(
     callbacks: FfiLayoutTreeDumpCallbacks,
 ) {
     // SAFETY: Guaranteed by the entry point's contract.
-    let main_thread = unsafe { main_thread(host) };
+    let mut main_thread = unsafe { main_thread(host) };
     let plan = {
         crate::painting::ffi::read_arena(
             host,
@@ -163,7 +199,7 @@ pub unsafe extern "C" fn render_state_dump_layout_tree(
         )
     };
     let mut output = Vec::new();
-    plan.write(&mut output, &callbacks, &main_thread, interactive);
+    plan.write(&mut output, &callbacks, &mut main_thread, interactive);
     callbacks.append_text(&main_thread, &output);
 }
 
@@ -195,9 +231,11 @@ impl DumpPlan {
         self,
         output: &mut Vec<u8>,
         callbacks: &FfiLayoutTreeDumpCallbacks,
-        main_thread: &MainThread,
+        main_thread: &mut MainThread,
         interactive: bool,
     ) {
+        // SAFETY: The host passes the document whose rows are dumped, which is live for the dump.
+        let document = unsafe { NodeRef::from_cell(&*callbacks.document.cast::<NodeCell>(), main_thread) };
         let mut written = 0;
         for (at, part) in self.host_parts {
             output.extend_from_slice(&self.text[written..at]);
@@ -205,7 +243,7 @@ impl DumpPlan {
             match part {
                 HostPart::DomNode { node, identifier_at } => {
                     let mut identifier = Vec::new();
-                    callbacks.describe_dom_node(main_thread, node, output, &mut identifier);
+                    describe_dom_node(main_thread, document, node, output, &mut identifier);
                     output.extend_from_slice(&self.text[at..identifier_at]);
                     output.extend_from_slice(&identifier);
                     written = identifier_at;

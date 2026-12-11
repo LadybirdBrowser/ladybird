@@ -71,7 +71,7 @@ pub(crate) fn push_css_pixel_rect(output: &mut impl Write, rect: CssPixelRect) {
     let _ = output.write_char(']');
 }
 
-fn push_code_point(out: &mut Vec<u8>, code_point: u32) {
+pub(crate) fn push_code_point(out: &mut Vec<u8>, code_point: u32) {
     if code_point < 0x80 {
         out.push(code_point as u8);
     } else if code_point < 0x800 {
@@ -89,7 +89,7 @@ fn push_code_point(out: &mut Vec<u8>, code_point: u32) {
     }
 }
 
-fn push_text_wtf8(out: &mut Vec<u8>, code_units: &[u16]) {
+pub(crate) fn push_text_wtf8(out: &mut Vec<u8>, code_units: &[u16]) {
     crate::css::serialize::for_each_code_point_utf16(code_units, |code_point| push_code_point(out, code_point));
 }
 

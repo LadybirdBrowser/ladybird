@@ -323,36 +323,19 @@ static void push_bytes_to_dump_sink(void* sink, ReadonlyBytes bytes)
     Layout::RustFFI::layout_arena_paint_push_bytes(sink, bytes.data(), bytes.size());
 }
 
+static DOM::Document& document_of_dump(void* document)
+{
+    return static_cast<DOM::Document&>(*static_cast<DOM::Node*>(document));
+}
+
 static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bool interactive, void* output_context, void (*append_text)(void*, u8 const*, size_t))
 {
     Layout::RustFFI::FfiLayoutTreeDumpCallbacks callbacks {
         .context = output_context,
-        .document = &const_cast<DOM::Document&>(root.document()),
-        .describe_dom_node = [](void* document, Layout::RustFFI::FfiNodeIdentity node, void* tag_name_sink, void* identifier_sink) {
-            // A row whose node has been removed no longer names one, and the dump says so.
-            auto dom_node = node_identity_of(node).resolve(*static_cast<DOM::Document*>(document));
-            if (!dom_node) {
-                push_bytes_to_dump_sink(tag_name_sink, "(detached)"sv.bytes());
-                return;
-            }
-            auto const* element = as_if<DOM::Element>(*dom_node);
-            StringBuilder tag_name_builder;
-            tag_name_builder.append(element ? element->local_name() : dom_node->node_name());
-            push_bytes_to_dump_sink(tag_name_sink, tag_name_builder.string_view().bytes());
-            if (!element)
-                return;
-            StringBuilder identifier_builder;
-            if (element->id().has_value() && !element->id()->is_empty()) {
-                identifier_builder.append('#');
-                identifier_builder.append(*element->id());
-            }
-            for (auto const& class_name : element->class_names()) {
-                identifier_builder.append('.');
-                identifier_builder.append(class_name);
-            }
-            push_bytes_to_dump_sink(identifier_sink, identifier_builder.string_view().bytes()); },
+        // NB: Rust reads the document as a node.
+        .document = static_cast<DOM::Node*>(&const_cast<DOM::Document&>(root.document())),
         .navigable_container_content_document = [](void* document, Layout::RustFFI::FfiNodeIdentity node, void* url_sink) -> Layout::RustFFI::FfiNestedLayoutRoot {
-            auto const* container = as_if<HTML::NavigableContainer>(node_identity_of(node).resolve(*static_cast<DOM::Document*>(document)).ptr());
+            auto const* container = as_if<HTML::NavigableContainer>(node_identity_of(node).resolve(document_of_dump(document)).ptr());
             auto const* content_document = container ? container->content_document_without_origin_check() : nullptr;
             if (!content_document)
                 return { .has_document = false, .layout_root = nullptr };
@@ -362,7 +345,7 @@ static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bo
             Layout::ForcedReadScope read { *content_document };
             return { .has_document = true, .layout_root = const_cast<Layout::Box*>(content_document->layout_node(read)) }; },
         .svg_as_image_layout_root = [](void* document, Layout::RustFFI::FfiNodeIdentity node) -> void* {
-            auto const* image_element = as_if<HTML::HTMLImageElement>(node_identity_of(node).resolve(*static_cast<DOM::Document*>(document)).ptr());
+            auto const* image_element = as_if<HTML::HTMLImageElement>(node_identity_of(node).resolve(document_of_dump(document)).ptr());
             if (!image_element)
                 return nullptr;
             auto svg_image_data = image_element->decoded_image_data();
