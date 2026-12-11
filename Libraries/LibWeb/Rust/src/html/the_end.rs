@@ -19,15 +19,19 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use libgc_api::Visitor;
 use libgc_api::capi::GCVisitor;
 
+use crate::dom::dispatch;
+use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::parser::HtmlParser;
+use crate::stage::MainThread;
 
 /// A C++ HTML::HTMLParser, or null for none.
 type ParserHost = *mut c_void;
@@ -67,6 +71,12 @@ enum Query {
     PrintWhenLoaded,
 }
 
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The interned string "DOMContentLoaded", which is too long to be a short string. Only the main thread reads it.
+static DOM_CONTENT_LOADED: LazyLock<ak::Utf16FlyString> =
+    LazyLock::new(|| ak::Utf16FlyString::from_utf8("DOMContentLoaded"));
+
 /// The operations C++ runs on the Document, see web_html_the_end_run().
 /// NB: Laid out as C++'s TheEndOperation.
 #[repr(u8)]
@@ -81,7 +91,6 @@ enum Operation {
     RemoveFirstScriptToExecuteWhenParsingHasFinished,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
-    FireDOMContentLoaded,
     SetDOMContentLoadedEventEndTime,
     ReleaseServiceWorkerJobs,
     EnableClientMessageQueue,
@@ -450,7 +459,7 @@ impl EndState {
     }
 
     // NB: The substeps of the task of step 6.
-    fn fire_dom_content_loaded(&self, document: &NodeCell) {
+    fn fire_dom_content_loaded(&self, main_thread: &mut MainThread<'_>, document: &NodeCell) {
         if self.phase.get() != Phase::WaitingForDOMContentLoaded {
             return;
         }
@@ -463,7 +472,14 @@ impl EndState {
 
         // 2. Fire an event named DOMContentLoaded at the Document object, with its bubbles attribute initialized to
         //    true.
-        run(document, Operation::FireDOMContentLoaded);
+        // SAFETY: The document is live.
+        let document_ref = unsafe { NodeRef::from_cell(document, main_thread) };
+        dispatch::fire_an_event(
+            main_thread,
+            document_ref,
+            DOM_CONTENT_LOADED.raw_identity(),
+            EVENT_INIT_BUBBLES,
+        );
 
         // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
         // If the document has no parser, or its parser has stopped parsing, then:
@@ -831,13 +847,21 @@ pub extern "C" fn rust_html_the_end_run_progress_check(document: &NodeCell, time
 }
 
 /// Runs `task`, which web_html_the_end_queue_task() queued.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_the_end_run_task(document: &NodeCell, timer: NonNull<c_void>, task: Task) {
+pub unsafe extern "C" fn rust_html_the_end_run_task(document: &NodeCell, timer: NonNull<c_void>, task: Task) {
     let Some(state) = state_with_timeout(document, timer) else {
         return;
     };
     match task {
-        Task::FireDOMContentLoaded => state.fire_dom_content_loaded(document),
+        Task::FireDOMContentLoaded => {
+            // SAFETY: Guaranteed by the caller.
+            let mut main_thread = unsafe { main_thread() };
+            state.fire_dom_content_loaded(&mut main_thread, document);
+        }
         Task::CompleteLoading => state.complete_loading(document),
     }
 }

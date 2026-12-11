@@ -328,7 +328,6 @@ enum class TheEndOperation : u8 {
     RemoveFirstScriptToExecuteWhenParsingHasFinished,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
-    FireDOMContentLoaded,
     SetDOMContentLoadedEventEndTime,
     ReleaseServiceWorkerJobs,
     EnableClientMessageQueue,
@@ -513,12 +512,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
     case TheEndOperation::LogDOMContentLoadedStatsEvent:
         log_document_stats_event(document, "DOMContentLoaded"sv);
         return;
-    case TheEndOperation::FireDOMContentLoaded: {
-        auto content_loaded_event = DOM::Event::create(EventNames::DOMContentLoaded, current_high_resolution_time_of(document));
-        content_loaded_event->set_bubbles(true);
-        document.dispatch_event(content_loaded_event);
-        return;
-    }
     case TheEndOperation::SetDOMContentLoadedEventEndTime:
         document.load_timing_info().dom_content_loaded_event_end_time = current_high_resolution_time_of(document);
         return;

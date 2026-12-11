@@ -2126,12 +2126,6 @@ pub enum FullscreenStep {
     IframeFullscreenFlagIsSet,
     /// Has the event loop run a rendering update for the document, whose list of pending fullscreen events grew.
     RequestRenderingUpdate,
-    /// Fires an event named fullscreenchange, or webkitfullscreenchange where the flag is true, with its bubbles and
-    /// composed attributes set to true, at the node.
-    FireChangeEvent,
-    /// Fires an event named fullscreenerror, or webkitfullscreenerror where the flag is true, with its bubbles and
-    /// composed attributes set to true, at the node.
-    FireErrorEvent,
     /// Runs the steps of exiting fullscreen that run in parallel, for the document, without a promise, resizing where
     /// the flag is true.
     /// https://fullscreen.spec.whatwg.org/#exit-fullscreen
@@ -2140,8 +2134,7 @@ pub enum FullscreenStep {
 
 /// Runs `step` for `node`, with `flag`, and answers what the step answers, or false.
 ///
-/// Can run script, allocate and change the tree where the step fires an event. The other steps run no script, and
-/// leave the tree as it is.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn fullscreen_step(
     main_thread: &mut MainThread<'_>,

@@ -218,6 +218,8 @@ RENDER_STATE_ALLOWED = {
             "css/style_compute.rs:RANKS",
             "css/style_compute.rs:REMAINING_ORDER",
             "css/style_compute.rs:TABLE",
+            "dom/fullscreen.rs:FULLSCREEN_EVENT_TYPES",
+            "html/the_end.rs:DOM_CONTENT_LOADED",
             "style_layout_pool.rs:THREAD_COUNT",
             "web_audio/rendering/render_nodes.rs:COEFFICIENTS",
         ],
