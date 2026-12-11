@@ -5,6 +5,7 @@
  */
 
 #include <AK/AssertionFailure.h>
+#include <LibCore/CrashHandler.h>
 #include <LibCore/CrashHandlerPlatform.h>
 
 namespace Core::CrashHandler {
@@ -22,6 +23,9 @@ static thread_local bool s_owns_assertion;
 static thread_local u32 s_captured_backtrace_generation;
 static thread_local bool s_writing_backtrace;
 static ReportHeader s_crash_header;
+static Array<char, 512> s_main_error_detail;
+static size_t s_main_error_detail_length;
+static bool s_main_error_detail_truncated;
 static constexpr int provisional_header_state = 3;
 
 void set_executable(BinaryID const& executable)
@@ -41,7 +45,29 @@ static void capture_assertion(AK::AssertionFailureKind kind, char const* message
     }
 
     s_owns_assertion = true;
-    s_assertion = sanitize_assertion(kind, message);
+    if (kind == AK::AssertionFailureKind::MainReturnedError && s_main_error_detail_length > 0) {
+        Array<char, sizeof(Assertion::message) + 1> combined {};
+        size_t length = 0;
+        bool dropped_text = s_main_error_detail_truncated;
+        auto append = [&](StringView text) {
+            for (auto ch : text) {
+                if (length + 1 == combined.size()) {
+                    dropped_text = true;
+                    break;
+                }
+                combined[length++] = ch;
+            }
+        };
+        append({ message, __builtin_strlen(message) });
+        append(" ("sv);
+        append({ s_main_error_detail.data(), s_main_error_detail_length });
+        append(")"sv);
+        s_assertion = sanitize_assertion(kind, combined.data());
+        if (dropped_text)
+            s_assertion.truncated = 1;
+    } else {
+        s_assertion = sanitize_assertion(kind, message);
+    }
 
     // Persist before stderr formatting and symbolization, which may themselves
     // crash or fail. Publish the immutable record to the signal handler last.
@@ -122,6 +148,14 @@ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame
     // Only publish a complete trace. Signal capture remains available if resolution fails.
     __atomic_store_n(&s_backtrace_state, 2, __ATOMIC_RELEASE);
     s_writing_backtrace = false;
+}
+
+void set_main_error_detail(StringView detail)
+{
+    s_main_error_detail_length = min(detail.length(), s_main_error_detail.size());
+    s_main_error_detail_truncated = detail.length() > s_main_error_detail.size();
+    for (size_t i = 0; i < s_main_error_detail_length; ++i)
+        s_main_error_detail[i] = detail[i];
 }
 
 void install_assertion_callbacks()

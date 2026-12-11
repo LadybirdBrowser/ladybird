@@ -635,6 +635,34 @@ TEST_CASE(error_a_must_got_leaves_out_text_that_can_hold_user_data)
     });
 }
 
+TEST_CASE(error_returned_from_main_with_detail)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto status = crash_child_running(*report, [] {
+        Core::CrashHandler::set_main_error_detail("other threads: data-loop.0"sv);
+        AK::report_main_returned_error("The file system must be restricted before the process starts a second thread");
+        _exit(1);
+    });
+    EXPECT(WIFEXITED(status));
+    auto text = saved_report_text(*report, status).release_value();
+    EXPECT(text.contains("Main returned error: The file system must be restricted before the process starts a second thread (other threads: data-loop.0)\n"sv));
+}
+
+TEST_CASE(error_returned_from_main_with_detail_too_long_to_report_whole)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto status = crash_child_running(*report, [] {
+        static char message[2100];
+        memset(message, 'x', sizeof(message) - 1);
+        Core::CrashHandler::set_main_error_detail("other threads: data-loop.0"sv);
+        AK::report_main_returned_error(message);
+        _exit(1);
+    });
+    EXPECT(WIFEXITED(status));
+    auto text = saved_report_text(*report, status).release_value();
+    EXPECT(text.contains(" [truncated]\n"sv));
+}
+
 static void report_sandbox_violation(int, siginfo_t* info, void* context)
 {
     Core::CrashHandler::handle_sandbox_violation(info, context, "disallowed syscall fcntl (72), args [0x5, 0x406]");
