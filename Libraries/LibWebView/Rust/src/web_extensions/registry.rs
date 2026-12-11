@@ -170,6 +170,8 @@ fn id_for_directory(root: &Path) -> String {
 
 // Makes a path that the manifest names into the path of an extension URL, as a URL relative to the extension's root
 // resolves it, but with empty segments dropped too. Nothing for a path that leaves the root.
+// NB: A file name may have "#" and "?", which in a URL would end its path, so they are percent-encoded. Escapes that the
+//     manifest has stay as they are, as they name the same file.
 fn url_path_of(manifest_path: &str) -> Option<String> {
     let mut segments = Vec::new();
     for segment in manifest_path.split('/') {
@@ -178,7 +180,7 @@ fn url_path_of(manifest_path: &str) -> Option<String> {
             ".." | ".%2e" | "%2e." | "%2e%2e" => {
                 segments.pop()?;
             }
-            _ => segments.push(segment),
+            _ => segments.push(segment.replace('#', "%23").replace('?', "%3F")),
         }
     }
     Some(format!("/{}", segments.join("/")))
@@ -910,6 +912,8 @@ mod tests {
         assert_eq!(url_path_of("js/%2E/../b.js").as_deref(), Some("/b.js"));
         assert_eq!(url_path_of("../a.js"), None);
         assert_eq!(url_path_of("js/../../a.js"), None);
+        assert_eq!(url_path_of("a#b?.html").as_deref(), Some("/a%23b%3F.html"));
+        assert_eq!(url_path_of("a%23b.html").as_deref(), Some("/a%23b.html"));
 
         let directory = extension_directory(
             r#"{ "manifest_version": 2, "name": "T", "version": "1",
@@ -930,6 +934,20 @@ mod tests {
                 .unwrap()
                 .contains("src=\"/js/a.js\"")
         );
+
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "background": { "page": "page#1.html" },
+                 "content_scripts": [{ "matches": ["<all_urls>"], "js": ["a#b.js", "c%23d.js"] }] }"#,
+        );
+        directory.write("page#1.html", "page");
+        directory.write("a#b.js", "a");
+        directory.write("c#d.js", "c");
+        let extension = registry().load(&directory.path).unwrap();
+        let url_path = extension.background_page_url_path().unwrap();
+        assert_eq!(url_path, "/page%231.html");
+        assert!(extension.read_resource(&url_path, ResourceAccess::All).is_ok());
+        assert_eq!(extension.content_scripts[0].js[0].path, "a%23b.js");
+        assert_eq!(extension.content_scripts[0].js[1].path, "c%23d.js");
     }
 
     #[test]
