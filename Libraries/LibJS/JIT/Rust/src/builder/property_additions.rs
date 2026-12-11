@@ -25,10 +25,57 @@ use super::caches::Holder;
 use crate::CompileFailure;
 use crate::bytecode::Operand;
 use crate::code::ExitKind;
+use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::snapshot::PropertyCacheEntryType;
 use ak::ZoneVec;
 
 impl GraphBuilder<'_, '_> {
+    /// Reserve room for additions in the allocation itself, when the object fits inline.
+    pub(super) fn try_reserve_properties(&mut self, object: NodeId, count: u32) -> bool {
+        let allocation = self.graph.unrefined(object);
+        let Op::AllocateObject { reserve, .. } = &mut self.graph.nodes[allocation.index()].op else {
+            return false;
+        };
+        let needed = count.max(*reserve);
+        if self
+            .runtime
+            .object_allocation
+            .size_class_for(self.snapshot, needed)
+            .is_none()
+        {
+            return false;
+        }
+        *reserve = needed;
+        true
+    }
+
+    /// A keyed store may add a different property on every iteration. Use the offsets
+    /// seen by the cache as a size hint. The store still checks capacity as usual.
+    pub(super) fn reserve_for_keyed_store(&mut self, object: NodeId, cache: u32) {
+        let Some(cache) = self.snapshot[self.function.executable.property_caches].get(cache as usize) else {
+            return;
+        };
+        let Some(offset) = self.snapshot[cache.entries]
+            .iter()
+            .filter(|entry| entry.entry_type == PropertyCacheEntryType::AddOwnProperty)
+            .map(|entry| entry.property_offset)
+            .max()
+        else {
+            return;
+        };
+        let count = offset + 1;
+        let object = self.graph.unrefined(object);
+        if self.graph.node(object).op == Op::Phi {
+            // A loop may also enter from the interpreter. Reserve only on paths that allocate here.
+            for index in 0..self.graph.node(object).inputs.len() {
+                self.try_reserve_properties(self.graph.node(object).inputs[index], count);
+            }
+        } else {
+            self.try_reserve_properties(object, count);
+        }
+    }
+
     /// Builds `base.property = src` as `AddNamed` and `StoreNamed` nodes, if
     /// its property cache saw additions (and writes of existing own data
     /// properties) on shapes that are no dictionaries, and its object is an
@@ -66,22 +113,7 @@ impl GraphBuilder<'_, '_> {
             return Ok(false);
         };
         let object = self.read(base)?;
-        let allocation = self.graph.unrefined(object);
-        let Op::AllocateObject {
-            shape: allocated_shape,
-            property_count,
-            reserve,
-        } = self.graph.node(allocation).op
-        else {
-            return Ok(false);
-        };
-        let reserve = reserve.max(added_count);
-        if self
-            .runtime
-            .object_allocation
-            .size_class_for(self.snapshot, reserve)
-            .is_none()
-        {
+        if !self.try_reserve_properties(object, added_count) {
             return Ok(false);
         }
         let value = self.read(src)?;
@@ -123,11 +155,6 @@ impl GraphBuilder<'_, '_> {
                 None
             },
         );
-        self.graph.nodes[allocation.index()].op = Op::AllocateObject {
-            shape: allocated_shape,
-            property_count,
-            reserve,
-        };
         Ok(true)
     }
 }
