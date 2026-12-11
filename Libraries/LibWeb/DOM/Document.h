@@ -1589,7 +1589,6 @@ public:
     void set_may_have_dom_paint_facts() { m_may_have_dom_paint_facts = true; }
     [[nodiscard]] bool may_have_dom_paint_facts() const { return m_may_have_dom_paint_facts; }
 
-    void register_scroll_snap_container(Layout::Node const&);
     [[nodiscard]] Vector<Compositing::RustFFI::NodeSlotId> collect_scroll_snap_containers(Layout::BegunRead const& read);
 
     virtual Vector<Utf16FlyString> supported_property_names() const override;
@@ -2515,7 +2514,6 @@ private:
     bool m_image_map_areas_need_publication { false };
 
     HashMap<Web::AsyncScrollNodeStableID, Compositing::SnappedAreas> m_scroll_container_snapped_areas;
-    Vector<Compositing::RustFFI::NodeSlotId> m_scroll_snap_containers;
     bool m_needs_scroll_container_resnap { false };
     // Whether an image box handed the provider it owns after a layout update found its image already there, so it lays
     // out again with it.

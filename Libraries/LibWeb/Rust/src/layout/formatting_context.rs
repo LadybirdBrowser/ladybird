@@ -1463,12 +1463,17 @@ impl FfiLayoutHostCallbacks {
     /// Hands the document the scroll containers a build gave a style, in `read`.
     pub(crate) fn take_built_scroll_containers(
         &self,
-        _: &crate::stage::MainThread,
+        main_thread: &crate::stage::MainThread,
         read: &crate::render_state::BegunRead,
         built: &[FfiBuiltScrollContainer],
     ) {
         if built.is_empty() {
             return;
+        }
+        if let Some(host_tables) = main_thread.host_tables() {
+            for scroll_container in built.iter().filter(|built| built.is_scroll_snap_container) {
+                host_tables.register_scroll_snap_container(scroll_container.slot);
+            }
         }
         // The document registered the host with the arena and outlives this call.
         (self.take_built_scroll_containers)(self.context, read, built.as_ptr(), built.len());

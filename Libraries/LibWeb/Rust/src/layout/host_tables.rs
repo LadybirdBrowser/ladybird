@@ -67,9 +67,20 @@ pub(crate) struct HostTables {
     /// The image resources the tree builds of the rounds the host was paid for owe the rows they stamped, which the
     /// host attaches once its layout update is over.
     pub(super) owed_images: RefCell<Vec<super::update_layout::OwedImage>>,
+    /// The boxes that were scroll snap containers when they were built or their style changed, in the order they first
+    /// were, which a re-snap snaps where they still are.
+    pub(crate) scroll_snap_containers: RefCell<Vec<NodeSlotId>>,
 }
 
 impl HostTables {
+    /// Notes that the box in `slot` is a scroll snap container, for the next re-snap to snap.
+    pub(crate) fn register_scroll_snap_container(&self, slot: NodeSlotId) {
+        let mut scroll_snap_containers = self.scroll_snap_containers.borrow_mut();
+        if !scroll_snap_containers.contains(&slot) {
+            scroll_snap_containers.push(slot);
+        }
+    }
+
     /// Whether the document made its layout arena, which registers the layout update host.
     pub(crate) fn has_layout_arena(&self) -> bool {
         self.layout_update_host.get().is_some()

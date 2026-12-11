@@ -130,6 +130,38 @@ fn snap_style(arena: &impl PaintRead, snap_container: NodeSlotId) -> Option<Comp
     arena.node_style_if_live(snap_style_source(arena, snap_container)?)
 }
 
+// https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-container
+/// Whether the box in `snap_container` is a scroll snap container: a scroll container with a snap axis. The viewport
+/// takes its snap type from the root element, whose style `root_element_snaps` says has a scroll snap type.
+pub(crate) fn is_scroll_snap_container(
+    arena: &impl PaintRead,
+    snap_container: NodeSlotId,
+    root_element_snaps: bool,
+) -> bool {
+    use crate::layout::node_facts::NodeShape;
+    use crate::painting::paint_read::PaintRow;
+    let Some(row) = arena.node(snap_container) else {
+        return false;
+    };
+    let kind = row.kind();
+    if node_facts::kind_is_text(kind) || !node_facts::kind_and_style_make_scroll_container(kind, row.style()) {
+        return false;
+    }
+    // OPTIMIZATION: Only the viewport takes its snap type from another box's style, the root element's, so any other
+    //               box without one snaps nothing, and nor does the viewport where the root element has none.
+    let snaps = if kind == NodeKind::Viewport {
+        root_element_snaps
+    } else {
+        row.style()
+            .is_some_and(|style| style.misc_interaction().scroll_snap_strictness != scroll_snap_strictness::NONE)
+    };
+    if !snaps {
+        return false;
+    }
+    let axes = snap_axes_of_scroll_container(arena, snap_container);
+    axes.x || axes.y
+}
+
 // https://drafts.csswg.org/css-scroll-snap-1/#snap-axis
 pub(crate) fn snap_axes_of_scroll_container(arena: &impl PaintRead, snap_container: NodeSlotId) -> FfiSnapAxes {
     snap_style(arena, snap_container).map_or_else(FfiSnapAxes::default, snap_axes_of_style)
