@@ -1,2 +1,2 @@
-top: true error: The content scripts of the document cannot use the API of the extension
-frame: true error: The content scripts of the document cannot use the API of the extension
+top: true early, sender url true
+frame: true early, sender url true

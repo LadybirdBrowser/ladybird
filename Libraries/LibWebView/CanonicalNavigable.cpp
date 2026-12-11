@@ -1360,6 +1360,18 @@ RefPtr<CanonicalDocument> CanonicalNavigable::document_with_id(Web::HTML::CrossP
     return document;
 }
 
+RefPtr<CanonicalDocument> CanonicalNavigable::document_to_commit() const
+{
+    if (m_document_state_populated_by_history_job)
+        return m_document_state_populated_by_history_job->populated_document;
+    auto navigation = navigation_being_finalized();
+    if (!navigation)
+        navigation = uncommitted_navigation();
+    if (!navigation || !navigation->history_entry)
+        return nullptr;
+    return navigation->history_entry->document_state->populated_document;
+}
+
 // A document state that is not a navigation's is a history job's, which the navigable holds while the job runs.
 void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState> document_state, NonnullRefPtr<CanonicalDocument> document, Optional<URL::Origin const&> resource_origin)
 {

@@ -70,7 +70,11 @@ static HashMap<Web::HTML::CrossProcessId, HashTable<String>>& injected_documents
 // NB: The document has the content scripts that matched the URL it was created with, so that URL decides.
 bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNavigable const& navigable)
 {
-    auto const& document = navigable.active_document();
+    return run_in(extension, page, navigable, navigable.active_document());
+}
+
+bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNavigable const& navigable, CanonicalDocument const& document)
+{
     if (!may_put_content_into(page, document))
         return false;
     if (auto injected = injected_documents().get(document.id()); injected.has_value() && injected->contains(extension.uuid()))

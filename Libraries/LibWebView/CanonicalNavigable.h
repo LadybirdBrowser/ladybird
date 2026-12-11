@@ -102,6 +102,9 @@ public:
     Utf16String const& target_name() const;
 
     RefPtr<CanonicalDocument> document_with_id(Web::HTML::CrossProcessId) const;
+    // The populated document that the navigable makes its active document next, if there is one: that of the history
+    // job that runs, else that of the navigation being finalized, else that of the ongoing navigation.
+    RefPtr<CanonicalDocument> document_to_commit() const;
     void populate_document(NonnullRefPtr<CanonicalDocumentState>, NonnullRefPtr<CanonicalDocument>, Optional<URL::Origin const&> resource_origin = {});
     // Populates nothing for a document that would hold access the active document lacks.
     void populate_document_for_javascript_url(CanonicalNavigation&, NonnullRefPtr<CanonicalSessionHistoryEntry>, NonnullRefPtr<CanonicalDocument>);

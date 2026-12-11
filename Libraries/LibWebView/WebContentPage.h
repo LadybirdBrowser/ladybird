@@ -174,7 +174,13 @@ public:
     void for_each_navigable_with_a_hosted_active_document(Function<IterationDecision(CanonicalNavigable const&)> const&) const;
     // Calls the callback for each active document of the extension's origin, in a process of the private-ness that
     // hosts the extension's pages.
-    static void for_each_extension_document(Extension const&, IsPrivate, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const&);
+    // NB: A document that its navigable commits next sends requests already, as its scripts run, so it has listeners.
+    //     It gets events, but no message or port waits for it, as it may never commit.
+    enum class IncludeDocumentsToCommit : u8 {
+        No,
+        Yes,
+    };
+    static void for_each_extension_document(Extension const&, IsPrivate, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const&, IncludeDocumentsToCommit = IncludeDocumentsToCommit::No);
     // Fires alarms.onAlarm in the documents of the extension, with the JSON of the event's arguments.
     static void fire_alarm(Extension const&, String const& arguments_json);
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
