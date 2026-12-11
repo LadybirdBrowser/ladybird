@@ -249,6 +249,4 @@ bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& d
     return image_was_available;
 }
 
-// https://drafts.csswg.org/css-tables-3/#fixup-algorithm
-
 }

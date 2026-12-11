@@ -27,8 +27,6 @@ public:
     // box's row.
     void set_owned_image_provider(NonnullOwnPtr<ImageProvider>);
 
-    virtual ~Box() override;
-
     Box(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId, RustFFI::NodeKind);
 
 private:
