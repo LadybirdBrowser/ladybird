@@ -111,9 +111,9 @@ public:
         m_unprocessed_messages.append(move(message));
     }
 
-    OwnPtr<IPC::Message> call_wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel may_cancel = MayCancel::No)
+    OwnPtr<IPC::Message> call_wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel may_cancel = MayCancel::No, Optional<MonotonicTime> deadline = {})
     {
-        return wait_for_specific_endpoint_message_impl(endpoint_magic, message_id, may_cancel);
+        return wait_for_specific_endpoint_message_impl(endpoint_magic, message_id, may_cancel, deadline);
     }
 
 protected:
@@ -211,6 +211,28 @@ TEST_CASE(taking_unprocessed_messages_includes_the_current_dispatch_batch)
     EXPECT_EQ(taken_count, 2u);
     EXPECT_EQ(stub.handle_count(), 1u);
     EXPECT(connection->take_unprocessed_messages(TEST_MAGIC, TARGET_MESSAGE_ID).is_empty());
+}
+
+TEST_CASE(waiting_for_a_message_takes_it_from_the_current_dispatch_batch)
+{
+    Core::EventLoop loop;
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    CountingStub stub;
+    auto connection = TestConnection::construct(stub, move(pair.local));
+    Optional<u64> taken_sequence;
+    stub.on_message = [&](IPC::Message const& message) {
+        if (message.message_id() != OTHER_MESSAGE_ID)
+            return;
+        auto taken = connection->call_wait_for_specific_endpoint_message_impl(TEST_MAGIC, TARGET_MESSAGE_ID, TestConnection::MayCancel::No, MonotonicTime::now() + AK::Duration::from_seconds(1));
+        if (taken)
+            taken_sequence = static_cast<TestMessage const&>(*taken).sequence();
+    };
+    connection->inject_unprocessed_message(make<TestMessage>(OTHER_MESSAGE_ID));
+    connection->inject_unprocessed_message(make<TestMessage>(TARGET_MESSAGE_ID, 1));
+    connection->inject_unprocessed_message(make<TestMessage>(TARGET_MESSAGE_ID, 2));
+    connection->handle_messages();
+    EXPECT_EQ(taken_sequence, 1u);
+    EXPECT_EQ(stub.handle_count(), 2u);
 }
 
 TEST_CASE(taking_unprocessed_messages_preserves_nested_batch_order_and_unrelated_messages)
