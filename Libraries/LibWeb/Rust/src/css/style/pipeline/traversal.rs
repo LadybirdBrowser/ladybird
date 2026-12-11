@@ -915,7 +915,13 @@ impl<'a> Scratch<'a> {
             .shadow_root_of(node)
             .map(|_| context.records.matches_of(node).cloned());
         let facts = state.projection.facts(node);
+        // An element standing for its shadow host's pseudo-element is styled from the host's
+        // rules, which no other element's style tells.
+        let backed = state.backed_host_pseudo_element(node);
+        // NB: The entries such an element is restyled for are the host's, which its own matches
+        //     cannot answer.
         let rematched = context.keeps_matches
+            && backed.is_none()
             && match (facts, reasons) {
                 (Some(_), Some(reasons)) => self.test_reasons(context, node, reasons),
                 _ => false,
@@ -944,9 +950,6 @@ impl<'a> Scratch<'a> {
                 }
             }
         }
-        // An element standing for its shadow host's pseudo-element is styled from the host's
-        // rules, which no other element's style tells.
-        let backed = state.backed_host_pseudo_element(node);
         let key = facts
             .filter(|_| backed.is_none() && context.uses_caches)
             .and_then(|facts| super::sharing::key_of(state, context.index, context.records, node, facts));

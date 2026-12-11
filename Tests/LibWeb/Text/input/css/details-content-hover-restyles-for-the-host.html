@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<style>
+html, body { margin: 0; padding: 0; }
+details { width: 200px; height: 100px; }
+summary { height: 30px; }
+details.on::details-content:hover { color: green }
+</style>
+<details open><summary>summary</summary><div id="inside">contents</div></details>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    const details = document.querySelector("details");
+    const style = getComputedStyle(document.getElementById("inside"));
+    internals.mouseMove(100, 35);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    println(`Hovered without the class: ${style.color}`);
+    details.className = "on";
+    println(`Hovered with the class: ${style.color}`);
+    details.className = "";
+    println(`Hovered after the class is removed: ${style.color}`);
+    done();
+});
+</script>
