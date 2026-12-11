@@ -39,8 +39,6 @@ WEB_API WebIDL::ExceptionOr<void> write(DOM::Document&, ReadonlySpan<TrustedType
 WEB_API WebIDL::ExceptionOr<void> writeln(DOM::Document&, ReadonlySpan<TrustedTypes::TrustedHTML*>, ReadonlySpan<Utf16String>);
 WEB_API GC::Ptr<ViewTransition::ViewTransition> start_view_transition(DOM::Document&, GC::Ptr<WebIDL::CallbackType> update_callback);
 
-WEB_API WebIDL::ExceptionOr<TrustedTypes::TrustedHTMLOrString> inner_html(DOM::ShadowRoot&);
-WEB_API WebIDL::ExceptionOr<void> set_inner_html(DOM::ShadowRoot&, TrustedTypes::TrustedHTMLOrString const&);
 WEB_API GC::Ref<CSS::StyleSheetList> style_sheets(DOM::ShadowRoot&);
 
 }

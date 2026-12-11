@@ -84,7 +84,6 @@ public:
     // NB: For WebContent, which cannot call into Rust directly.
     Gfx::DoubleRect bounding_client_rect();
 
-    WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> create_contextual_fragment(TrustedTypes::TrustedHTMLOrString const&);
     WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> create_contextual_fragment(StringView fragment, HTML::ParserScriptingMode = HTML::ParserScriptingMode::Fragment);
 
     template<typename Callback>

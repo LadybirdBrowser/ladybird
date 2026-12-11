@@ -626,40 +626,51 @@ pub(crate) fn get_trusted_type_compliant_parser_options(
     )))
 }
 
+/// The documentType that the get trusted type compliant input algorithm takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DocumentType {
+    Html,
+    Xml,
+}
+
 // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input
-// NB: Every caller passes "html" as documentType and true as optionsFromAuthor.
 pub(crate) fn get_trusted_type_compliant_input(
     vm: &Vm,
     global: Gc<Object>,
     input: TrustedHTMLOrDOMString,
     options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
     sink: &str,
+    document_type: DocumentType,
+    options_from_author: bool,
 ) -> WebIdlResult<(Utf16String, SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions)> {
     let sink = Utf16String::from_utf8(sink);
+    let input = TrustedTypeOrString::from(input);
 
     // 1. Let compliantOptions be options.
     let mut compliant_options = options;
 
     // 2. If documentType is "html":
-    //    1. Set compliantOptions to the result of calling get trusted type compliant parser options, passing global,
-    //       options, false, sink, and optionsFromAuthor.
-    //    NOTE: Sinks that construct options themselves, rather than taking them from the author, pass false for
-    //          optionsFromAuthor. For example, createContextualFragment() sets runScripts to true.
-    if let SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::SetHTMLUnsafeOptions(dictionary) = &compliant_options
-        && let Some(trusted_options) =
-            get_trusted_type_compliant_parser_options(vm, global, dictionary, false, &sink, true)?
-    {
-        compliant_options = SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(trusted_options);
-    }
+    if document_type == DocumentType::Html {
+        // 1. Set compliantOptions to the result of calling get trusted type compliant parser options, passing global,
+        //    options, false, sink, and optionsFromAuthor.
+        // NOTE: Sinks that construct options themselves, rather than taking them from the author, pass false for
+        //       optionsFromAuthor. For example, createContextualFragment() sets runScripts to true.
+        if let SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::SetHTMLUnsafeOptions(dictionary) = &compliant_options
+            && let Some(trusted_options) =
+                get_trusted_type_compliant_parser_options(vm, global, dictionary, false, &sink, options_from_author)?
+        {
+            compliant_options =
+                SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(trusted_options);
+        }
 
-    //    2. If compliantOptions is an instance of TrustedHTMLParserOptions, return (stringified input,
-    //       compliantOptions).
-    let input = TrustedTypeOrString::from(input);
-    if matches!(
-        compliant_options,
-        SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(_)
-    ) {
-        return Ok((input.stringified(), compliant_options));
+        // 2. If compliantOptions is an instance of TrustedHTMLParserOptions, return (stringified input,
+        //    compliantOptions).
+        if matches!(
+            compliant_options,
+            SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(_)
+        ) {
+            return Ok((input.stringified(), compliant_options));
+        }
     }
 
     // 3. Let compliantHTML be the result of calling get trusted type compliant string, passing TrustedHTML, global,

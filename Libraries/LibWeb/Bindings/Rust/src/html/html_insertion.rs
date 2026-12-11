@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::Utf16View;
+use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ElementNamePart, TreeLink};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -19,12 +19,15 @@ use libweb_rust::dom::node_class::NodeClassId;
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, check_validity, dom_exception};
 use crate::bindings::interface::Ref;
+use crate::dom::element::relevant_global_object_of_node_document;
 use crate::dom::node::node_of;
 use crate::html::sanitizer::{SetHTMLOptions, SetHTMLUnsafeOptions};
 use crate::html::sanitizer_configuration::{SanitizerOptions, get_a_sanitizer_config_from_options};
+use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_html_parser_options::{
     SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions, TrustedHTMLParserOptions,
 };
+use crate::trusted_types::trusted_type_policy::{DocumentType, get_trusted_type_compliant_input};
 use crate::trusted_types::trusted_type_policy_factory::{HTML_NAMESPACE, SVG_NAMESPACE};
 
 unsafe extern "C" {
@@ -37,6 +40,7 @@ unsafe extern "C" {
         scripting_mode: ParserScriptingMode,
         configuration: *const core::ffi::c_void,
     ) -> NonNull<NodeCell>;
+    fn web_html_insertion_node_document_is_xml_document(node: &NodeCell) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#parser-scripting-mode
@@ -347,4 +351,49 @@ fn fragment_parsing_algorithm_steps(
     };
     // SAFETY: C++ gives a live DocumentFragment node.
     Ok(node_of(unsafe { fragment.as_ref() }))
+}
+
+/// The compliantString and compliantOptions of a legacy HTML sink: the result of invoking the get trusted type
+/// compliant input algorithm with node's relevant global object, value, a new SetHTMLUnsafeOptions dictionary whose
+/// runScripts member is runScripts, sink, node's node document's type, and false. compliantOptions is none when it is
+/// that dictionary.
+pub(crate) fn get_trusted_type_compliant_input_for_legacy_sink(
+    vm: &Vm,
+    node: &DomNode,
+    value: TrustedHTMLOrDOMString,
+    sink: &str,
+    run_scripts: bool,
+) -> WebIdlResult<(Utf16String, Option<Ref<TrustedHTMLParserOptions>>)> {
+    let options = SetHTMLUnsafeOptions {
+        sanitizer: None,
+        run_scripts,
+    };
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    let document_type = match unsafe { web_html_insertion_node_document_is_xml_document(node.cell()) } {
+        true => DocumentType::Xml,
+        false => DocumentType::Html,
+    };
+    let (compliant_string, compliant_options) = get_trusted_type_compliant_input(
+        vm,
+        relevant_global_object_of_node_document(node),
+        value,
+        SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::SetHTMLUnsafeOptions(options),
+        sink,
+        document_type,
+        false,
+    )?;
+    let trusted_options = match compliant_options {
+        SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::SetHTMLUnsafeOptions(_) => None,
+        SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions::TrustedHTMLParserOptions(trusted_options) => {
+            Some(trusted_options)
+        }
+    };
+    Ok((compliant_string, trusted_options))
+}
+
+/// The TrustedHTMLParserOptions that C++ takes for compliantOptions, or null when compliantOptions is the dictionary.
+pub(crate) fn trusted_options_for_cpp(
+    trusted_options: Option<&Ref<TrustedHTMLParserOptions>>,
+) -> *mut core::ffi::c_void {
+    trusted_options.map_or(core::ptr::null_mut(), |trusted_options| trusted_options.as_ptr().cast())
 }

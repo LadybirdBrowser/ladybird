@@ -13,7 +13,6 @@
 #include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/TrustedTypes/TrustedHTMLParserOptions.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/XML/XMLParser.h>
 
 namespace Web::HTML {
@@ -21,6 +20,7 @@ namespace Web::HTML {
 extern "C" {
 // Called by Bindings/Rust/src/html/html_insertion.rs.
 DOM::DocumentFragment* web_html_insertion_parse_html_fragment(DOM::Node* target, size_t markup, bool allow_declarative_shadow_roots, ParserScriptingMode, void const* configuration);
+bool web_html_insertion_node_document_is_xml_document(DOM::Node*);
 }
 
 // NB: ParserScriptingMode in Bindings/Rust/src/html/html_insertion.rs has the values of these modes.
@@ -75,26 +75,9 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> fragment_parsing_algorithm_s
     return HTMLParser::parse_html_fragment(target, markup, allow_declarative_shadow_roots, scripting_mode, FragmentFastPath::Allow, sanitizer_config.has_value() ? &*sanitizer_config : nullptr);
 }
 
-WebIDL::ExceptionOr<LegacySinkCompliantInput> get_trusted_type_compliant_input_for_legacy_sink(DOM::Node& node, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& value, TrustedTypes::InjectionSink sink, LegacySinkRunScripts run_scripts)
+bool web_html_insertion_node_document_is_xml_document(DOM::Node* node)
 {
-    // Let (compliantString, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
-    // with this's relevant global object, the given value, a new SetHTMLUnsafeOptions dictionary, sink, this's node
-    // document's type, and false.
-    TrustedTypes::LegacySinkParserOptions options;
-    options.run_scripts = run_scripts == LegacySinkRunScripts::Yes;
-    auto document_type = node.document().is_xml_document() ? TrustedTypes::DocumentType::XML : TrustedTypes::DocumentType::HTML;
-    auto compliant_input = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        relevant_settings_object(node),
-        value,
-        TrustedTypes::CompliantParserOptions<TrustedTypes::LegacySinkParserOptions> { move(options) },
-        sink,
-        document_type,
-        TrustedTypes::OptionsFromAuthor::No));
-
-    GC::Ptr<TrustedTypes::TrustedHTMLParserOptions> trusted_options;
-    if (auto const* trusted = compliant_input.options.template get_pointer<GC::Ref<TrustedTypes::TrustedHTMLParserOptions>>())
-        trusted_options = *trusted;
-    return LegacySinkCompliantInput { move(compliant_input.html), trusted_options };
+    return node->document().is_xml_document();
 }
 
 // NB: target is an Element or a DocumentFragment, and configuration a reference to a Rust sanitizer configuration that
