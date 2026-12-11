@@ -588,19 +588,23 @@ MatchResult does_url_match_expression_in_origin_with_redirect_count(URL::URL con
         return MatchResult::Matches;
     }
 
-    // 4. If expression is an ASCII case-insensitive match for "'self'", return "Matches" if one or more of the
-    //    following conditions is met:
+    // 4. If expression is an ASCII case-insensitive match for "'self'", then:
     // Spec Note: Like the scheme-part logic above, the "'self'" matching algorithm allows upgrades to secure schemes
     //            when it is safe to do so. We limit these upgrades to endpoints running on the default port for a
     //            particular scheme or a port that matches the origin of the protected resource, as this seems
     //            sufficient to deal with upgrades that can be reasonably expected to succeed.
     if (expression.equals_ignoring_ascii_case(KeywordSources::Self.view())) {
-        // 1. origin is the same as url’s origin
+        // 1. If url’s scheme is "blob", return "Does Not Match".
+        if (url.scheme() == "blob"sv)
+            return MatchResult::DoesNotMatch;
+
+        // 2. Return "Matches" if one or more of the following conditions is met:
+        //    1. origin and url’s origin are same origin
         if (origin.is_same_origin(url.origin()))
             return MatchResult::Matches;
 
-        // 2. origin’s host is the same as url’s host, origin’s port and url’s port are either the same or the default
-        //    ports for their respective schemes, and one or more of the following conditions is met:
+        //    2. origin’s host is the same as url’s host, origin’s port and url’s port are either the same or the
+        //       default ports for their respective schemes, and one or more of the following conditions is met:
         auto origin_default_port = URL::default_port_for_scheme(origin_scheme);
         auto url_default_port = URL::default_port_for_scheme(url.scheme());
 
