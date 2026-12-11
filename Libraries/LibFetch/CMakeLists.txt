@@ -35,6 +35,7 @@ set(SOURCES
     Fetch/Infrastructure/PortBlocking.cpp
     Fetch/Infrastructure/PreflightCache.cpp
     HTML/PolicyContainerFromFetchResponse.cpp
+    HTML/PotentialCORSRequest.cpp
     Loader/ContentBlocker.cpp
     Loader/GeneratedPagesLoader.cpp
     Loader/LoaderConfig.cpp

@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/HTML/CORSSettingAttribute.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 
 namespace Web::HTML {
 
