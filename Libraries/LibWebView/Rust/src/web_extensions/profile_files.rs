@@ -21,6 +21,16 @@ pub enum MissingDirectory {
     Fail,
 }
 
+/// Flushes the names of the files in the directory to the disk, where the platform has a way to do that, so that a file
+/// that was made, renamed or removed in it stays so.
+pub fn sync_directory(directory: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    File::open(directory)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = directory;
+    Ok(())
+}
+
 /// Makes the directory and those above it that are missing. Each that it makes is flushed to the disk in the directory
 /// above it, where the platform has a way to do that, so that it is there for the files that go into it.
 pub fn create_directories(directory: &Path) -> std::io::Result<()> {
@@ -34,10 +44,9 @@ pub fn create_directories(directory: &Path) -> std::io::Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
         result => result?,
     }
-    #[cfg(unix)]
     if let Some(parent) = directory.parent() {
         // NB: The directory is made either way, so this fails nothing.
-        File::open(parent).and_then(|parent| parent.sync_all()).ok();
+        sync_directory(parent).ok();
     }
     Ok(())
 }
@@ -138,8 +147,7 @@ pub fn replace(path: &Path, contents: &[u8], missing_directory: MissingDirectory
     }
     // NB: The new name of the file is only durable once its directory is, where the platform has a way to make it so.
     //     The file has been replaced by then, so this fails nothing.
-    #[cfg(unix)]
-    File::open(parent).and_then(|directory| directory.sync_all()).ok();
+    sync_directory(parent).ok();
     Ok(())
 }
 
