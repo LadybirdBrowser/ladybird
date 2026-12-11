@@ -167,26 +167,6 @@ void Node::pin_style_record_for_detachment()
         node_with_style->pin_style_record_for_cxx_consumers();
 }
 
-void Node::prepare_subtree_for_detach_from_layout_tree()
-{
-    RustFFI::render_state_prepare_subtree_for_detach(document_host(), slot_id(this));
-}
-
-bool NodeWithStyle::establishes_an_absolute_positioning_containing_block() const
-{
-    return RustFFI::layout_row_establishes_an_absolute_positioning_containing_block(document_host(), Node::slot_id(this));
-}
-
-bool NodeWithStyle::establishes_a_fixed_positioning_containing_block() const
-{
-    return RustFFI::layout_row_establishes_a_fixed_positioning_containing_block(document_host(), Node::slot_id(this));
-}
-
-bool NodeWithStyle::has_css_transform() const
-{
-    return RustFFI::layout_row_has_css_transform(document_host(), Node::slot_id(this));
-}
-
 GC::Ptr<HTML::LocalNavigable> Node::navigable() const
 {
     return document().navigable();
@@ -535,16 +515,6 @@ String Node::debug_description() const
     return MUST(builder.to_string());
 }
 
-bool Node::is_atomic_inline() const
-{
-    return RustFFI::layout_row_is_atomic_inline(document_host(), slot_id(this));
-}
-
-bool Node::is_fragmented_inline() const
-{
-    return RustFFI::layout_row_is_fragmented_inline(document_host(), slot_id(this));
-}
-
 void NodeWithStyle::set_computed_values(Layout::BegunRead const& read, NonnullRefPtr<CSS::ComputedValues const> computed_values)
 {
     CSS::StyleRecordID record;
@@ -678,11 +648,6 @@ void NodeWithStyle::did_update_style_record()
     // A box that does not snap is snapped to no snap areas, so that a scroll it is given while it does not snap is not
     // undone by a re-snap once it snaps again.
     document().forget_snapped_areas_of_scroll_container(*snap_container);
-}
-
-void NodeWithStyle::synchronize_table_span_data()
-{
-    RustFFI::render_state_restamp_table_spans(document_host(), slot_id(this));
 }
 
 bool overflow_value_makes_box_a_scroll_container(CSS::Overflow overflow)

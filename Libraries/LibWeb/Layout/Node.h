@@ -174,7 +174,6 @@ public:
     static CSS::StyleNodeID style_node_of(DOM::Node const*);
     static void dom_node_style_node_changed(DOM::Node&, CSS::StyleNodeID old_style_node);
 
-    void prepare_subtree_for_detach_from_layout_tree();
     void pin_style_record_for_detachment();
 
     DOM::Document& document();
@@ -186,9 +185,6 @@ public:
 
     bool has_style() const { return has_flag(RustFFI::NodeFlag::HasStyle); }
     bool has_style_or_parent_with_style() const;
-
-    bool is_atomic_inline() const;
-    bool is_fragmented_inline() const;
 
     // These optimize hot is<T> variants for the surviving layout classes where dynamic_cast is too slow.
     virtual bool is_box() const { return false; }
@@ -350,7 +346,6 @@ public:
     CSS::Display display() const { return CSS::display_from_ffi_display(style_group<CSS::ComputedValues::BoxValues>().display); }
     CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(m_style_record); }
     CSS::Positioning position() const { return CSS::position_from_reset_bits(reset_bits()); }
-    CSS::BoxSizing box_sizing() const { return CSS::box_sizing_from_reset_bits(reset_bits()); }
     CSS::Overflow overflow_x() const { return CSS::overflow_x_from_reset_bits(reset_bits()); }
     CSS::Overflow overflow_y() const { return CSS::overflow_y_from_reset_bits(reset_bits()); }
     CSS::Resize resize() const { return static_cast<CSS::Resize>(style_group<CSS::ComputedValues::BoxValues>().resize); }
@@ -414,7 +409,6 @@ public:
         return m_border_image_source->ptr();
     }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
-    CSSPixels letter_spacing() const { return style_group<CSS::ComputedValues::InheritedTextValues>().letter_spacing_value(); }
     CSSPixels line_height() const { return style_group<CSS::ComputedValues::FontValues>().line_height_used_value(); }
     double font_size_for_lengths() const { return style_group<CSS::ComputedValues::FontValues>().font_size_for_lengths(); }
     Gfx::FontCascadeList const& font_list() const { return style_group<CSS::ComputedValues::FontValues>().font_list_value(); }
@@ -440,18 +434,11 @@ public:
     bool is_fixed_position() const;
     bool is_sticky_position() const;
 
-    bool establishes_an_absolute_positioning_containing_block() const;
-    bool establishes_a_fixed_positioning_containing_block() const;
-
-    [[nodiscard]] bool has_css_transform() const;
-
     void clear_image_observers();
     void apply_style(CSS::StyleRecordID);
     void attach_style_resources();
     // Like attach_style_resources(), where the style engine answered whether `style_record` holds image values.
     void attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues);
-    // Gives the row the spans its element published again; where they moved, the row lays out again.
-    void synchronize_table_span_data();
 
     Gfx::Font const& first_available_font() const;
 

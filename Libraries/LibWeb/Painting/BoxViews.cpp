@@ -209,7 +209,7 @@ bool is_viewport_paintable(Layout::Node const& node)
 
 static bool is_inline_paintable(Layout::Node const& node)
 {
-    return has_committed_box(node) && node.is_fragmented_inline();
+    return has_committed_box(node) && Layout::RustFFI::layout_row_is_fragmented_inline(node.document_host(), Layout::Node::slot_id(&node));
 }
 
 Compositing::ContextRef accumulated_visual_context(Layout::Node const& node)

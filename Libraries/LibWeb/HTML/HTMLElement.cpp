@@ -288,7 +288,7 @@ void HTMLElement::rust_rendered_text_box(void const* read, DOM::Node* node, DOM:
     };
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_VISIBLE, style_node.visibility() == CSS::Visibility::Visible);
     set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN, style_node.content_visibility() == CSS::ContentVisibility::Hidden);
-    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_ATOMIC_INLINE, layout_node->is_atomic_inline());
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_ATOMIC_INLINE, Layout::RustFFI::layout_row_is_atomic_inline(layout_node->document_host(), Layout::Node::slot_id(layout_node)));
     if (layout_node->is_text_node()) {
         rendered_box->flags |= DOM::RustFFI::RENDERED_TEXT_BOX_TEXT;
         if (style_node.visibility() == CSS::Visibility::Visible && style_node.content_visibility() != CSS::ContentVisibility::Hidden) {
@@ -410,9 +410,9 @@ bool HTMLElement::rust_offset_parent_step(void const* read, DOM::Node* node, DOM
         return style->position() == CSS::Positioning::Static;
     }
     case DOM::RustFFI::OffsetParentStep::EstablishesAFixedPositioningContainingBlock:
-        return layout_node && layout_node->establishes_a_fixed_positioning_containing_block();
+        return layout_node && Layout::RustFFI::layout_row_establishes_a_fixed_positioning_containing_block(layout_node->document_host(), Layout::Node::slot_id(layout_node));
     case DOM::RustFFI::OffsetParentStep::IsPositionedOrEstablishesAnAbsolutePositioningContainingBlock:
-        return layout_node && (layout_node->is_positioned() || layout_node->establishes_an_absolute_positioning_containing_block());
+        return layout_node && (layout_node->is_positioned() || Layout::RustFFI::layout_row_establishes_an_absolute_positioning_containing_block(layout_node->document_host(), Layout::Node::slot_id(layout_node)));
     }
     VERIFY_NOT_REACHED();
 }
