@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	.flex 1
+Pass	.flex 2
+Pass	.flex 3
