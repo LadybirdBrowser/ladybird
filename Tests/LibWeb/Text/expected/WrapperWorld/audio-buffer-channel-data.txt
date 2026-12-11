@@ -1,0 +1,6 @@
+written by the other world: 1,2,0,0
+length after the content was acquired: 0
+channel data of the main world: true, 1,0,0,0
+same array: true
+length after the content was acquired: 0
+channel data again: 1,2,0,0

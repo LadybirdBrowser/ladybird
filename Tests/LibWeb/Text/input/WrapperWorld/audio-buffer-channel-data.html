@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The channel data of an AudioBuffer is one store of samples. Script of each world gets an array of its own realm
+    // over it, sees what script of the other world writes, and finds its array detached when the content is acquired.
+    test(() => {
+        const context = new OfflineAudioContext(1, 128, 44100);
+        const buffer = new AudioBuffer({ length: 4, sampleRate: 44100 });
+        const data = buffer.getChannelData(0);
+        data[0] = 1;
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            var data = null;
+            document.addEventListener("buffer", event => {
+                data = event.detail.getChannelData(0);
+                lines.push("channel data of the main world: " + (data instanceof Float32Array) + ", " + Array.from(data));
+                lines.push("same array: " + (data === event.detail.getChannelData(0)));
+                data[1] = 2;
+            });
+            document.addEventListener("acquired", event => {
+                lines.push("length after the content was acquired: " + data.length);
+                lines.push("channel data again: " + Array.from(event.detail.getChannelData(0)));
+            });
+        `);
+        document.dispatchEvent(new CustomEvent("buffer", { detail: buffer }));
+        println("written by the other world: " + Array.from(data));
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.start();
+        println("length after the content was acquired: " + data.length);
+        document.dispatchEvent(new CustomEvent("acquired", { detail: buffer }));
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+    });
+</script>
