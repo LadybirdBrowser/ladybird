@@ -75,13 +75,6 @@ RustEvent::RustEvent(Utf16FlyString const& type, DOM::EventInit const& event_ini
 {
 }
 
-void RustEventOwner::set(InterfaceName interface_name, RustInterfaceCell& owner)
-{
-    VERIFY(!m_cell);
-    m_interface_name = interface_name;
-    m_cell = owner;
-}
-
 RustInterfaceCell* RustEventOwner::get(InterfaceName interface_name) const
 {
     return m_interface_name == interface_name ? m_cell.ptr() : nullptr;
@@ -97,11 +90,6 @@ RustInterfaceCell* RustEventOwner::owner(InterfaceName& interface_name) const
 void RustEventOwner::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_cell);
-}
-
-void RustEvent::set_owner(InterfaceName interface_name, RustInterfaceCell& owner)
-{
-    m_owner.set(interface_name, owner);
 }
 
 RustInterfaceCell* RustEvent::rust_interface_owner(InterfaceName& interface_name)
@@ -131,12 +119,6 @@ RustUIEvent::RustUIEvent(Utf16FlyString const& type, UIEvents::UIEventInit const
 {
 }
 
-void RustUIEvent::set_owner(InterfaceName interface_name, RustInterfaceCell& owner, Which which)
-{
-    m_owner.set(interface_name, owner);
-    m_which = which;
-}
-
 u32 RustUIEvent::which() const
 {
     if (!m_which)
@@ -148,6 +130,16 @@ RustInterfaceCell* RustUIEvent::rust_interface_owner(InterfaceName& interface_na
 {
     return m_owner.owner(interface_name);
 }
+
+constexpr size_t RustEventOwner::interface_name_offset() { return offsetof(RustEventOwner, m_interface_name); }
+constexpr size_t RustEventOwner::cell_offset() { return offsetof(RustEventOwner, m_cell); }
+constexpr size_t RustEvent::owner_offset() { return offsetof(RustEvent, m_owner); }
+constexpr size_t RustUIEvent::owner_offset() { return offsetof(RustUIEvent, m_owner); }
+constexpr size_t RustUIEvent::which_offset() { return offsetof(RustUIEvent, m_which); }
+
+static_assert(sizeof(InterfaceName) == sizeof(u16));
+static_assert(sizeof(GC::Ptr<RustInterfaceCell>) == sizeof(void*));
+static_assert(sizeof(RustUIEvent::Which) == sizeof(void*));
 
 void RustUIEvent::visit_edges(Visitor& visitor)
 {
@@ -165,6 +157,28 @@ RustInterfaceCell* RustUIEvent::rust_event_owner(InterfaceName interface_name) c
 using namespace Web;
 using namespace Web::Bindings;
 
+// Where the owner of a RustEvent and of a RustUIEvent is in the event's cell, which the Rust bindings write as they
+// create the event, declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/event_target.rs.
+struct RustEventOwnerLayout {
+    size_t event_owner;
+    size_t ui_event_owner;
+    size_t ui_event_which;
+    size_t owner_interface_name;
+    size_t owner_cell;
+};
+
+extern "C" {
+extern RustEventOwnerLayout const web_bindings_rust_event_owner_layout;
+}
+
+RustEventOwnerLayout const web_bindings_rust_event_owner_layout {
+    .event_owner = RustEvent::owner_offset(),
+    .ui_event_owner = RustUIEvent::owner_offset(),
+    .ui_event_which = RustUIEvent::which_offset(),
+    .owner_interface_name = RustEventOwner::interface_name_offset(),
+    .owner_cell = RustEventOwner::cell_offset(),
+};
+
 // Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/event_target.rs.
 extern "C" {
 
@@ -177,10 +191,8 @@ void web_bindings_add_event_listener_without_options(DOM::EventTarget*, Readonly
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
-void web_bindings_set_event_owner(RustEvent*, u16 interface_name, RustInterfaceCell* owner);
 RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType, DOM::RustFFI::InputType, size_t* input_type_name, bool is_activation_triggering_input_event);
-void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
 void web_bindings_ui_event_set_view(RustUIEvent*, HTML::WindowProxy* view);
 void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, HTML::WindowProxy* view, i32 detail);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
@@ -237,11 +249,6 @@ RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cance
     return RustEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, time_stamp).ptr();
 }
 
-void web_bindings_set_event_owner(RustEvent* event, u16 interface_name, RustInterfaceCell* owner)
-{
-    event->set_owner(static_cast<InterfaceName>(interface_name), *owner);
-}
-
 RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind kind, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     UIEvents::UIEventInit event_init;
@@ -291,11 +298,6 @@ RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFF
     if (is_activation_triggering_input_event)
         HTML::Window::run_activation_notification_steps(document);
     return event.ptr();
-}
-
-void web_bindings_set_ui_event_owner(RustUIEvent* event, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which which)
-{
-    event->set_owner(static_cast<InterfaceName>(interface_name), *owner, which);
 }
 
 void web_bindings_ui_event_set_view(RustUIEvent* event, HTML::WindowProxy* view)

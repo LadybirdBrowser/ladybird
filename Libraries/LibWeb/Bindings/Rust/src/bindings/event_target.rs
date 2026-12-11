@@ -29,7 +29,23 @@ use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event_handlers::{event_handler_idl_attribute_value, other_world_of_running_script};
 
+/// Where the owner of a RustEvent and of a RustUIEvent is in the event's cell, as offsets in bytes, which C++ lays out.
+#[repr(C)]
+struct RustEventOwnerLayout {
+    /// The RustEventOwner of a RustEvent.
+    event_owner: usize,
+    /// The RustEventOwner of a RustUIEvent.
+    ui_event_owner: usize,
+    /// The function that answers the which attribute of the owner of a RustUIEvent, or null.
+    ui_event_which: usize,
+    /// The InterfaceName of the owner, a u16, in a RustEventOwner.
+    owner_interface_name: usize,
+    /// The owner, a pointer to its cell, in a RustEventOwner.
+    owner_cell: usize,
+}
+
 unsafe extern "C" {
+    static web_bindings_rust_event_owner_layout: RustEventOwnerLayout;
     fn web_bindings_create_event_target() -> *mut c_void;
     fn web_bindings_set_event_target_owner(
         event_target: *mut c_void,
@@ -80,7 +96,6 @@ unsafe extern "C" {
         event_target: *mut c_void,
         has_pending_activity: bool,
     );
-    fn web_bindings_set_event_owner(event: *mut c_void, interface_name: u16, owner: *mut c_void);
     fn web_bindings_create_rust_ui_event(
         r#type: usize,
         bubbles: bool,
@@ -91,12 +106,6 @@ unsafe extern "C" {
         kind: UIEventKind,
         time_stamp: f64,
     ) -> *mut c_void;
-    fn web_bindings_set_ui_event_owner(
-        event: *mut c_void,
-        interface_name: u16,
-        owner: *mut c_void,
-        which: Option<unsafe extern "C" fn(owner: &InterfaceCell) -> u32>,
-    );
     fn web_bindings_ui_event_set_view(event: *mut c_void, view: *mut c_void);
     fn web_bindings_ui_event_set_view_and_detail(event: *mut c_void, view: *mut c_void, detail: i32);
     pub(crate) fn web_bindings_dispatch_event(target: *mut c_void, event: *mut c_void) -> bool;
@@ -347,8 +356,30 @@ impl CppEvent {
     }
 
     pub(crate) fn set_owner<T: Interface>(&self, owner: Ref<T>) {
-        // SAFETY: The event and the owner are live, and the owner keeps the event alive.
-        unsafe { web_bindings_set_event_owner(self.as_ptr(), T::INTERFACE_NAME, cell_into_abi(owner)) };
+        // SAFETY: The event is a live RustEvent, which create_for_owner() made, and the owner keeps it alive.
+        unsafe { self.write_owner(web_bindings_rust_event_owner_layout.event_owner, owner) };
+    }
+
+    /// Writes `owner` as the owner of this event, a RustEvent or a RustUIEvent whose RustEventOwner is `owner_offset`
+    /// bytes into its cell, in place, as the event's set_owner() did in C++.
+    ///
+    /// # Safety
+    ///
+    /// The event must be a live RustEvent or RustUIEvent, as `owner_offset` says, which has no owner yet.
+    unsafe fn write_owner<T: Interface>(&self, owner_offset: usize, owner: Ref<T>) {
+        // SAFETY: Guaranteed by the caller, and C++ lays out the owner at these offsets, as an InterfaceName and a
+        //         GC::Ptr to the owner's cell.
+        unsafe {
+            let layout = &web_bindings_rust_event_owner_layout;
+            let event_owner = self.as_ptr().cast::<u8>().add(owner_offset);
+            let cell = event_owner.add(layout.owner_cell).cast::<*mut c_void>();
+            debug_assert!(cell.read().is_null(), "an event gets its owner once");
+            event_owner
+                .add(layout.owner_interface_name)
+                .cast::<u16>()
+                .write(T::INTERFACE_NAME);
+            cell.write(cell_into_abi(owner));
+        }
     }
 
     /// The related target of the event, an EventTarget that the event keeps alive.
@@ -485,8 +516,17 @@ impl CppEvent {
         owner: Ref<T>,
         which: Option<unsafe extern "C" fn(owner: &InterfaceCell) -> u32>,
     ) {
-        // SAFETY: The RustUIEvent and its owner are live.
-        unsafe { web_bindings_set_ui_event_owner(self.as_ptr(), T::INTERFACE_NAME, cell_into_abi(owner), which) };
+        // SAFETY: The event is a live RustUIEvent without an owner, as the caller guarantees, which keeps the function
+        //         that answers its which attribute as a nullable function pointer at that offset.
+        unsafe {
+            let layout = &web_bindings_rust_event_owner_layout;
+            self.write_owner(layout.ui_event_owner, owner);
+            self.as_ptr()
+                .cast::<u8>()
+                .add(layout.ui_event_which)
+                .cast::<Option<unsafe extern "C" fn(owner: &InterfaceCell) -> u32>>()
+                .write(which);
+        }
     }
 
     /// Sets the view of the UIEvent.
