@@ -89,9 +89,9 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             auto& document = *static_cast<Document*>(context);
             if (Layout::attach_owed_style_resources(*read, document, slot, owns_content_replacement_image, images))
                 document.m_owed_image_provider_arrived_with_image = true; },
-        .attach_generated_image = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, u32 element_style_node, Layout::RustFFI::FfiPseudoElement pseudo_element, Layout::RustFFI::FfiGeneratedImage image, Layout::RustFFI::FfiStyleImageFacts images) {
+        .attach_generated_image = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, u32 element_style_node, u8 generated_for, Layout::RustFFI::FfiGeneratedImage image, Layout::RustFFI::FfiStyleImageFacts images) {
             auto& document = *static_cast<Document*>(context);
-            if (Layout::attach_owed_generated_image(*read, document, slot, element_style_node, pseudo_element, image, images))
+            if (Layout::attach_owed_generated_image(*read, document, slot, element_style_node, generated_for, image, images))
                 document.m_owed_image_provider_arrived_with_image = true; },
         .image_with_usemap = [](void* context, Layout::BegunRead const*, u32 style_node) -> DOM::Node const* {
             auto& document = *static_cast<Document*>(context);

@@ -67,23 +67,6 @@ static bool attach_content_replacement_image(NodeWithStyle& image_box)
     return attach_owned_image_provider(image_box, const_cast<CSS::AbstractImageStyleValue&>(*replacement_image));
 }
 
-static CSS::PseudoElement css_pseudo_element(RustFFI::FfiPseudoElement pseudo_element)
-{
-    switch (pseudo_element) {
-    case RustFFI::FfiPseudoElement::Before:
-        return CSS::PseudoElement::Before;
-    case RustFFI::FfiPseudoElement::After:
-        return CSS::PseudoElement::After;
-    case RustFFI::FfiPseudoElement::Marker:
-        return CSS::PseudoElement::Marker;
-    case RustFFI::FfiPseudoElement::Backdrop:
-        return CSS::PseudoElement::Backdrop;
-    case RustFFI::FfiPseudoElement::None:
-        VERIFY_NOT_REACHED();
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static void attach_owed_style_images(NodeWithStyle& node, RustFFI::FfiStyleImageFacts images)
 {
     node.attach_style_resources(CSS::StyleRecordID { images.style_record }, images.holds_image_values ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No);
@@ -107,7 +90,7 @@ bool attach_owed_style_resources(Layout::BegunRead const& read, DOM::Document& d
     return image_was_available;
 }
 
-bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& document, Compositing::RustFFI::NodeSlotId slot, u32 element_style_node, RustFFI::FfiPseudoElement ffi_pseudo, RustFFI::FfiGeneratedImage generated_image, RustFFI::FfiStyleImageFacts images)
+bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& document, Compositing::RustFFI::NodeSlotId slot, u32 element_style_node, u8 generated_for, RustFFI::FfiGeneratedImage generated_image, RustFFI::FfiStyleImageFacts images)
 {
     // A generator that went away since the build made its pseudo-element's boxes names no image any more, and the boxes
     // go away with it.
@@ -121,7 +104,8 @@ bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& d
             auto& marker = as<NodeWithStyle>(*static_cast<Node*>(RustFFI::render_state_node_shell_if_live(arena.host(), &read, generated_image.marker)));
             return *marker.list_style_image();
         }
-        auto const* groups = DOM::AbstractElement { *element, css_pseudo_element(ffi_pseudo) }.style_record_groups();
+        // NB: A row's generated_for numbers a pseudo-element as its CSS::PseudoElement plus one.
+        auto const* groups = DOM::AbstractElement { *element, static_cast<CSS::PseudoElement>(generated_for - 1) }.style_record_groups();
         VERIFY(groups);
         auto content = CSS::style_record_group<CSS::ComputedValues::ContentValues>(groups).computed_content_value();
         return content->as_content().content().values()[generated_image.content_index]->as_abstract_image();
