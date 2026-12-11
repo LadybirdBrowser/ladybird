@@ -1,0 +1,10 @@
+For a WebGL 2 upload of a given size from an image, video, or canvas,
+Ladybird selects the sub-rectangle that the size and UNPACK_SKIP_PIXELS
+and UNPACK_SKIP_ROWS name, after any flip, and rejects one past the
+source’s edge with INVALID_OPERATION. Blink does the same in
+WebGLRenderingContextBase::ValidateTexImageSubRectangle(), WebKit in
+validateTexImageSubRectangle(), and Gecko in ValidateUnpackPixels() in
+TexUnpackBlob.cpp. Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5
+all give the new test’s output line for line. For an upload without a
+size, Blink and Gecko apply the skip parameters to the source’s own
+size as well, and WebKit ignores them; Ladybird follows Blink and Gecko.
