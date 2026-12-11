@@ -76,10 +76,11 @@ fn verify_tile_keys_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("LADYBIRD_VERIFY_TILE_KEYS").is_some_and(|value| value == "1"))
 }
 
-// A frame drawn with a plan may show tiles, of one color or not, of as many pixels as this many layers that each show
-// every cell a rect of the viewport's size can touch, which a viewport smaller than a cell needs whole. The layers of a
-// page show two or three viewports of tiles. A frame whose plan shows more is drawn as one layer, which shows no more
-// than one such layer.
+// A frame drawn with a plan may show tiles, of one color or not, that take as many pixels as this many layers that each
+// show every cell a rect of the viewport's size can touch, which a viewport smaller than a cell needs whole. A tile of
+// one color takes the pixels it shows, and any other tile those of a whole cell, which its surface holds whatever part
+// of the cell the tile needs. The layers of a page show two or three viewports of tiles. A frame whose plan shows more
+// is drawn as one layer, which shows no more than one such layer.
 const MAXIMUM_LAYERS_OF_TILES_A_PLAN_SHOWS: u64 = 16;
 // Each shown tile costs work whatever part of its cell it shows, so a frame drawn with a plan may show at most this many
 // tiles per cell that one such layer can touch. The pages of the tests show at most about twenty.
@@ -802,9 +803,16 @@ impl TileBudgetOfFrame {
     }
 
     /// Counts a tile that shows `part_of_cell_needed`, and answers whether the frame still shows no more than it may.
-    fn takes_tile(&mut self, part_of_cell_needed: IntRect) -> bool {
+    fn takes_tile(&mut self, part_of_cell_needed: IntRect, coverage: TileCoverage) -> bool {
         self.tiles += 1;
-        self.tile_pixels += part_of_cell_needed.width.max(0) as u64 * part_of_cell_needed.height.max(0) as u64;
+        self.tile_pixels += match coverage {
+            TileCoverage::OneColor(_) => {
+                part_of_cell_needed.width.max(0) as u64 * part_of_cell_needed.height.max(0) as u64
+            }
+            TileCoverage::Opaque | TileCoverage::Unknown => {
+                TILE_WIDTH_IN_DEVICE_PIXELS as u64 * TILE_HEIGHT_IN_DEVICE_PIXELS as u64
+            }
+        };
         self.tiles <= self.most_tiles && self.tile_pixels <= self.most_tile_pixels
     }
 }
@@ -1497,12 +1505,6 @@ impl ContextPresenting {
                 if part_of_cell_needed.is_empty() {
                     continue;
                 }
-                if let Some(tile_budget) = &mut tile_budget
-                    && !tile_budget.takes_tile(part_of_cell_needed)
-                {
-                    frame_shows_too_many_tiles = true;
-                    break;
-                }
                 let extended_range_headroom = if tile.draws_image_with_gain_map
                     && presentation_by_layer[tile.layer_index.0] == LayerPresentation::ShownByWindowServer
                     && window_server_compositing.shows_extended_range_tiles
@@ -1528,6 +1530,12 @@ impl ContextPresenting {
                             inputs.clear_color,
                         )
                     });
+                if let Some(tile_budget) = &mut tile_budget
+                    && !tile_budget.takes_tile(part_of_cell_needed, coverage)
+                {
+                    frame_shows_too_many_tiles = true;
+                    break;
+                }
                 shown_tiles_by_layer[tile.layer_index.0].push(TileShownInFrame {
                     coord: tile.coord,
                     content_hash,
@@ -2718,13 +2726,22 @@ mod tests {
         let cells_shown_most = MAXIMUM_LAYERS_OF_TILES_A_PLAN_SHOWS * 6;
         let whole_cell = TileCoord::new(0, 0).cell_rect();
         let one_pixel = IntRect::new(0, 0, 1, 1);
-        let mut budget_of_whole_cells = TileBudgetOfFrame::within(VIEWPORT);
-        assert!((0..cells_shown_most).all(|_| budget_of_whole_cells.takes_tile(whole_cell)));
-        assert!(!budget_of_whole_cells.takes_tile(one_pixel));
+        let one_color = TileCoverage::OneColor(Color::from_rgb(255, 255, 255));
+        for coverage in [TileCoverage::Opaque, TileCoverage::Unknown, one_color] {
+            let mut budget_of_whole_cells = TileBudgetOfFrame::within(VIEWPORT);
+            assert!((0..cells_shown_most).all(|_| budget_of_whole_cells.takes_tile(whole_cell, coverage)));
+            assert!(!budget_of_whole_cells.takes_tile(one_pixel, coverage));
+        }
+        let mut budget_of_small_tiles_with_surfaces = TileBudgetOfFrame::within(VIEWPORT);
+        assert!(
+            (0..cells_shown_most)
+                .all(|_| budget_of_small_tiles_with_surfaces.takes_tile(one_pixel, TileCoverage::Unknown))
+        );
+        assert!(!budget_of_small_tiles_with_surfaces.takes_tile(one_pixel, TileCoverage::Unknown));
         let tiles_shown_most = MAXIMUM_TILES_A_PLAN_SHOWS_PER_CELL_ONE_LAYER_SHOWS * 6;
-        let mut budget_of_small_tiles = TileBudgetOfFrame::within(VIEWPORT);
-        assert!((0..tiles_shown_most).all(|_| budget_of_small_tiles.takes_tile(one_pixel)));
-        assert!(!budget_of_small_tiles.takes_tile(one_pixel));
+        let mut budget_of_small_tiles_of_one_color = TileBudgetOfFrame::within(VIEWPORT);
+        assert!((0..tiles_shown_most).all(|_| budget_of_small_tiles_of_one_color.takes_tile(one_pixel, one_color)));
+        assert!(!budget_of_small_tiles_of_one_color.takes_tile(one_pixel, one_color));
     }
 
     #[test]
