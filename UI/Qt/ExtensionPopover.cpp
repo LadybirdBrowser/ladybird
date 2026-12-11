@@ -5,6 +5,7 @@
  */
 
 #include <AK/HashMap.h>
+#include <AK/TemporaryChange.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ExtensionPopover.h>
@@ -26,6 +27,10 @@ namespace Ladybird {
 // The page takes no input this long after the popover appears, or moves other than as the page resizes, so that a click
 // or a key press meant for what was there before cannot land on the page.
 static constexpr auto INPUT_DELAY_AFTER_SHOW_OR_MOVE = AK::Duration::from_milliseconds(400);
+
+// The header names the extension, so it stays wide enough to read even when the page is narrower.
+static constexpr int MINIMUM_TITLE_WIDTH = 200;
+static constexpr int TITLE_HORIZONTAL_PADDING = 12;
 
 static Vector<Hub::ExtensionAction>& actions()
 {
@@ -54,10 +59,11 @@ ExtensionPopover* ExtensionPopover::find(u64 view_id)
     return popovers().get(view_id).value_or(nullptr);
 }
 
-ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view, u64 view_id, QString const& extension_name, Gfx::IntSize page_size)
+ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view, u64 view_id, QString const& extension_name)
     : Popover(parent)
     , m_view_id(view_id)
     , m_owner_view_id(owner_view.view_id())
+    , m_extension_name(extension_name)
 {
     popovers().set(view_id, this);
     setAccessibleName(extension_name);
@@ -67,7 +73,7 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
     layout->setContentsMargins(1, 0, 1, 1);
     layout->setSpacing(0);
 
-    m_title_label = new QLabel(extension_name, &card());
+    m_title_label = new QLabel(&card());
     m_title_label->setObjectName("LadybirdExtensionPopoverTitle");
     m_title_label->setTextFormat(Qt::PlainText);
     layout->addWidget(m_title_label);
@@ -89,9 +95,8 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
         m_view->set_display_metadata(m_screen_observer->display_id(), m_screen_observer->refresh_rate(), m_screen_observer->high_dynamic_range_headroom());
     };
     m_view->installEventFilter(this);
-    layout->addWidget(m_view);
+    layout->addWidget(m_view, 0, Qt::AlignHCenter);
 
-    set_page_size(page_size);
     update_chrome_style(palette());
 }
 
@@ -101,19 +106,38 @@ ExtensionPopover::~ExtensionPopover()
     tell_hub_it_is_dismissed();
 }
 
+// The name is cut short with an ellipsis when it does not fit, and the tooltip then shows all of it.
+void ExtensionPopover::fit_title(int width)
+{
+    m_title_label->ensurePolished();
+    m_title_label->setFixedWidth(width);
+    auto text_width = max(width - 2 * TITLE_HORIZONTAL_PADDING, 0);
+    auto text = m_title_label->fontMetrics().elidedText(m_extension_name, Qt::ElideRight, text_width);
+    m_title_label->setText(text);
+    m_title_label->setToolTip(text == m_extension_name ? QString {} : m_extension_name);
+}
+
 // NB: The Hub keeps the size within the limits of a popup, which the UI holds to as well, as it comes from the page.
+//     The card keeps to the room on the screen as well, and the page scrolls when it is cut down to fit.
 void ExtensionPopover::set_page_size(Gfx::IntSize size)
 {
     auto clamped = WebView::ExtensionPopup::clamped_size(size);
-    m_view->setFixedSize(clamped.width(), clamped.height());
-    m_title_label->setMaximumWidth(clamped.width());
+    auto room = room_for_card ? room_for_card() : QSize { NumericLimits<int>::max(), NumericLimits<int>::max() };
+    auto margins = card().layout()->contentsMargins();
+    auto room_width = max(room.width() - margins.left() - margins.right(), 1);
+
+    auto title_width = min(max(clamped.width(), MINIMUM_TITLE_WIDTH), room_width);
+    fit_title(title_width);
+    auto room_height = room.height() - margins.top() - margins.bottom() - m_title_label->sizeHint().height();
+    m_view->setFixedSize(min(clamped.width(), room_width), max(min(clamped.height(), room_height), 1));
     card().layout()->activate();
     adjustSize();
-    if (on_size_change)
-        on_size_change();
+
     // NB: The page caused this move, so it holds back no input, or a page that grows as it is pressed would lose the
     //     release of the press.
-    m_position_after_page_resize = pos();
+    TemporaryChange moving_as_page_resizes { m_is_moving_as_page_resizes, true };
+    if (on_size_change)
+        on_size_change();
 }
 
 void ExtensionPopover::update_chrome_style(QPalette const& palette)
@@ -131,12 +155,12 @@ QLabel#LadybirdExtensionPopoverTitle {{
     color: {2};
     font-size: 12px;
     font-weight: 600;
-    padding: 8px 12px;
+    padding: 8px {4}px;
     border-bottom: 1px solid {3};
 }}
 )",
         ChromeStyle::style_sheet_color(panel.surface), ChromeStyle::style_sheet_color(panel.edge), ChromeStyle::style_sheet_color(panel.muted),
-        ChromeStyle::style_sheet_color(panel.separator_soft)));
+        ChromeStyle::style_sheet_color(panel.separator_soft), TITLE_HORIZONTAL_PADDING));
 }
 
 void ExtensionPopover::block_input_for_a_moment()
@@ -156,6 +180,7 @@ static bool is_input_event(QEvent::Type type)
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:
     case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
     case QEvent::Wheel:
     case QEvent::ContextMenu:
     case QEvent::NativeGesture:
@@ -175,31 +200,30 @@ static bool is_input_event(QEvent::Type type)
     }
 }
 
-// NB: The release of a press that the page got always reaches it, so that the page sees the press end.
-bool ExtensionPopover::completes_delivered_press(QEvent const& event) const
+bool PressedInputs::is_release_of_press(QEvent const& event) const
 {
     if (event.type() == QEvent::MouseButtonRelease)
-        return m_delivered_mouse_buttons.testFlag(static_cast<QMouseEvent const&>(event).button());
+        return mouse_buttons.testFlag(static_cast<QMouseEvent const&>(event).button());
     if (event.type() == QEvent::KeyRelease)
-        return m_delivered_keys.contains(static_cast<QKeyEvent const&>(event).key());
+        return keys.contains(static_cast<QKeyEvent const&>(event).key());
     return false;
 }
 
-void ExtensionPopover::did_deliver(QEvent const& event)
+void PressedInputs::note(QEvent const& event)
 {
     switch (event.type()) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick:
-        m_delivered_mouse_buttons |= static_cast<QMouseEvent const&>(event).button();
+        mouse_buttons |= static_cast<QMouseEvent const&>(event).button();
         break;
     case QEvent::MouseButtonRelease:
-        m_delivered_mouse_buttons &= ~static_cast<QMouseEvent const&>(event).button();
+        mouse_buttons &= ~static_cast<QMouseEvent const&>(event).button();
         break;
     case QEvent::KeyPress:
-        m_delivered_keys.set(static_cast<QKeyEvent const&>(event).key());
+        keys.set(static_cast<QKeyEvent const&>(event).key());
         break;
     case QEvent::KeyRelease:
-        m_delivered_keys.remove(static_cast<QKeyEvent const&>(event).key());
+        keys.remove(static_cast<QKeyEvent const&>(event).key());
         break;
     default:
         break;
@@ -216,11 +240,16 @@ bool ExtensionPopover::eventFilter(QObject* object, QEvent* event)
         close();
         return true;
     }
-    if (MonotonicTime::now() < m_takes_input_at && !completes_delivered_press(*event)) {
+    // NB: The release of a press that the page got always reaches it, so that the page sees the press end. The release
+    //     of a press that was held back is held back as well, so that the page never sees a release without its press.
+    auto releases_delivered_press = m_delivered_presses.is_release_of_press(*event);
+    if (!releases_delivered_press && (MonotonicTime::now() < m_takes_input_at || m_held_back_presses.is_release_of_press(*event))) {
+        m_held_back_presses.note(*event);
         event->accept();
         return true;
     }
-    did_deliver(*event);
+    m_held_back_presses.note(*event);
+    m_delivered_presses.note(*event);
     return Popover::eventFilter(object, event);
 }
 
@@ -247,7 +276,7 @@ void ExtensionPopover::showEvent(QShowEvent* event)
 void ExtensionPopover::moveEvent(QMoveEvent* event)
 {
     Popover::moveEvent(event);
-    if (!m_position_after_page_resize.has_value() || *m_position_after_page_resize != event->pos())
+    if (!m_is_moving_as_page_resizes)
         block_input_for_a_moment();
 }
 
