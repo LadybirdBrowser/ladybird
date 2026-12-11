@@ -35,3 +35,8 @@ import_rust_crate(MANIFEST_PATH RustAPI/Cargo.toml CRATE_NAME libgc_api_test FEA
 
 target_sources(TestLibGC PRIVATE ${TEST_SOURCES})
 target_link_libraries(TestLibGC PRIVATE LibGC LibThreading libgc_api_test)
+
+# Only Linux limits a process's address space with RLIMIT_AS, and a sanitizer's shadow memory needs more than the limit.
+if (LINUX AND NOT ENABLE_ADDRESS_SANITIZER AND NOT ENABLE_MEMORY_SANITIZER AND NOT ENABLE_THREAD_SANITIZER)
+    ladybird_python_test(test-primitive-storage-small-address-space.py ARGS $<TARGET_FILE:js>)
+endif()
