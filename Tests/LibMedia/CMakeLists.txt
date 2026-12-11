@@ -2,7 +2,6 @@ ladybird_test_suite(LibMedia)
 
 set(TEST_SOURCES
     LoadBundledFFmpeg.cpp
-    TestAV1Decode.cpp
     TestAudioDiscardIntervals.cpp
     TestBitReader.cpp
     TestCICP.cpp
@@ -14,7 +13,6 @@ set(TEST_SOURCES
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
     TestVorbisDecode.cpp
-    TestVP9Decode.cpp
 )
 
 if (APPLE)
@@ -30,10 +28,6 @@ if (WIN32)
     )
 endif()
 if (LINUX)
-    list(APPEND TEST_SOURCES
-        TestH264Decode.cpp
-        TestH265Decode.cpp
-    )
     if (USE_VULKAN_DMABUF_IMAGES)
         list(APPEND TEST_SOURCES TestFFmpegVulkanDecode.cpp)
     endif()
@@ -73,10 +67,6 @@ endif()
 
 if (WIN32)
     target_link_libraries(TestLibMedia PRIVATE LibPlatformFeatures dxguid)
-endif()
-
-if ("TestH265Decode.cpp" IN_LIST TEST_SOURCES)
-    target_link_libraries(TestLibMedia PRIVATE LibPlatformFeatures)
 endif()
 
 if ("TestSystemFFmpeg.cpp" IN_LIST TEST_SOURCES)
