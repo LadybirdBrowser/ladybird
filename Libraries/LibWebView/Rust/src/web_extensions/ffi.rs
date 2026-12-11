@@ -18,6 +18,7 @@ use super::popup;
 use super::registry::{Extension, ExtensionRegistry, ResourceAccess, ResourceSource};
 use super::storage::ExtensionStorage;
 use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
+use super::web_request::{self, DocumentKey, RequestInfo, WebRequestListeners};
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
 
@@ -28,6 +29,8 @@ pub struct FfiExtension {
     background_page_url_path: Option<String>,
     /// The storage of the extension, if it may use storage.
     storage: Option<ExtensionStorage>,
+    /// The webRequest listeners of the extension's pages, if it may use webRequest.
+    web_requests: Option<WebRequestListeners>,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -104,11 +107,13 @@ pub unsafe extern "C" fn web_extensions_registry_load(
                         api::has_permission(&extension, "unlimitedStorage"),
                     )
                 });
+                let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
                 Box::into_raw(Box::new(FfiExtension {
                     extension,
                     base_url,
                     background_page_url_path,
                     storage,
+                    web_requests,
                 }))
             }
             Err(error) => {
@@ -196,6 +201,7 @@ pub struct FfiExtensionInfo {
     pub background_page_url_path: FfiBytes,
     pub background_is_persistent: bool,
     pub has_browser_action: bool,
+    pub uses_web_requests: bool,
 }
 
 /// # Safety
@@ -221,6 +227,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
                 .as_ref()
                 .is_some_and(|background| background.is_persistent()),
             has_browser_action: inner.manifest.browser_action.is_some(),
+            uses_web_requests: extension.web_requests.is_some(),
         }
     })
 }
@@ -427,6 +434,8 @@ pub enum FfiAnswerKind {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     extension: &mut FfiExtension,
+    document_namespace_id: u64,
+    document_local_id: u64,
     namespace: FfiBytes,
     function: FfiBytes,
     arguments_json: FfiBytes,
@@ -442,13 +451,13 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
                 arguments_json.to_string_lossy(),
             )
         };
-        let answer = api::handle_request(
-            &extension.extension.id,
-            extension.storage.as_mut(),
-            &namespace,
-            &function,
-            &arguments_json,
-        );
+        let context = api::Context {
+            extension_id: &extension.extension.id,
+            document: (document_namespace_id, document_local_id),
+            storage: extension.storage.as_mut(),
+            web_requests: extension.web_requests.as_mut(),
+        };
+        let answer = api::handle_request(context, &namespace, &function, &arguments_json);
         let (kind, string) = match answer {
             api::Answer::Result(json) => (FfiAnswerKind::Result, json),
             api::Answer::Error(message) => (FfiAnswerKind::Error, message),
@@ -459,6 +468,111 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, kind, FfiBytes::from_slice(string.as_bytes())) };
+    });
+}
+
+/// A request that RequestServer is about to make, as the Hub describes it to webRequest listeners.
+#[repr(C)]
+pub struct FfiWebRequest {
+    pub web_request_id: u64,
+    pub url: FfiBytes,
+    pub method: FfiBytes,
+    pub resource_type: FfiBytes,
+    /// Empty if the request is for no document.
+    pub document_url: FfiBytes,
+}
+
+/// Whether a page of the extension has a webRequest listener.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_has_web_request_listeners(extension: &FfiExtension) -> bool {
+    abort_on_panic(|| {
+        extension
+            .web_requests
+            .as_ref()
+            .is_some_and(WebRequestListeners::has_listeners)
+    })
+}
+
+/// Calls `on_recipient` for each document of the extension whose listeners the event of the request goes to, with
+/// whether those listeners block it and the JSON of the event's arguments. The documents, as pairs of the parts of
+/// their IDs, are those of the extension that are active, and the listeners of any other are forgotten.
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, `documents` must point to
+/// `document_count` pairs, and `on_recipient` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
+    extension: &mut FfiExtension,
+    event: FfiBytes,
+    request: &FfiWebRequest,
+    documents: *const u64,
+    document_count: usize,
+    ctx: *mut c_void,
+    on_recipient: unsafe extern "C" fn(
+        ctx: *mut c_void,
+        document_namespace_id: u64,
+        document_local_id: u64,
+        blocking: bool,
+        arguments_json: FfiBytes,
+    ),
+) {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_mut() else {
+            return;
+        };
+        // SAFETY: The caller lends the bytes and the pairs.
+        let (event, url, method, resource_type, document_url, documents) = unsafe {
+            (
+                event.to_string_lossy(),
+                request.url.to_string_lossy(),
+                request.method.to_string_lossy(),
+                request.resource_type.to_string_lossy(),
+                request.document_url.to_string_lossy(),
+                ak::slice_from_raw_parts(documents, document_count.saturating_mul(2)),
+            )
+        };
+        let documents: Vec<DocumentKey> = documents
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[namespace_id, local_id]| (namespace_id, local_id))
+            .collect();
+        web_requests.retain_documents(&documents);
+        let request = RequestInfo {
+            web_request_id: request.web_request_id,
+            url: &url,
+            method: &method,
+            resource_type: &resource_type,
+            document_url: (!document_url.is_empty()).then_some(document_url.as_str()),
+        };
+        for recipient in web_requests.recipients(&event, &request) {
+            let (namespace_id, local_id) = recipient.document;
+            let arguments = FfiBytes::from_slice(recipient.arguments_json.as_bytes());
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_recipient(ctx, namespace_id, local_id, recipient.blocking, arguments) };
+        }
+    });
+}
+
+/// Reads the answer of a blocking listener to the request with the URL, see web_request::parse_blocking_response(),
+/// and calls `on_response` with whether it cancels the request and the URL it redirects the request to, if any.
+///
+/// # Safety
+/// The strings must lend their bytes for the call, and `on_response` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_parse_blocking_response(
+    json: FfiBytes,
+    request_url: FfiBytes,
+    ctx: *mut c_void,
+    on_response: unsafe extern "C" fn(ctx: *mut c_void, cancel: bool, redirect_url: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (json, request_url) = unsafe { (json.to_string_lossy(), request_url.to_string_lossy()) };
+        let response = web_request::parse_blocking_response(&json, &request_url);
+        let redirect_url = response.redirect_url.unwrap_or_default();
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_response(ctx, response.cancel, FfiBytes::from_slice(redirect_url.as_bytes())) };
     });
 }
 

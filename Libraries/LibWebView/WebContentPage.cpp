@@ -39,6 +39,7 @@
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/IndexedDBRegistry.h>
@@ -779,6 +780,7 @@ void WebContentPage::close()
     PictureInPictureManager::the().close_window(*this);
     NotificationManager::the().page_did_close(*this);
     forget_extension_message_receivers_of(*this);
+    ExtensionWebRequests::page_did_close(*this);
     // NB: What the user is being asked for a request of this page goes away with the page.
     // NB: A prompt that goes away can end its request, which takes the request out of the map.
     Vector<NonnullRefPtr<AuthenticatorManager::CeremonyCancellation>> cancellations;
@@ -1876,7 +1878,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    auto answer = extension->handle_api_request(namespace_name, function_name, arguments_json);
+    auto answer = extension->handle_api_request(document_id, namespace_name, function_name, arguments_json);
+    if (namespace_name == "webRequest"sv)
+        ExtensionWebRequests::listeners_may_have_changed();
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
         async_deliver_extension_api_response(document_id, request_id, {}, move(answer.value));
@@ -1901,8 +1905,6 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 }
 
-// Calls the callback for each active document of the extension's origin, in a process of the private-ness that hosts
-// the extension's pages.
 void WebContentPage::for_each_extension_document(Extension const& extension, IsPrivate is_private, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback)
 {
     WebContentClient::for_each_client([&](WebContentClient& client) {
@@ -2018,8 +2020,7 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
         return;
     }
 
-    static u64 s_next_token = 1;
-    auto token = s_next_token++;
+    auto token = Extension::allocate_event_token();
 
     JsonObject sender;
     sender.set("id"sv, extension.id());
@@ -2044,6 +2045,8 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
 // NB: A document answers each event that it got once, from the page that the event went to.
 void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
 {
+    if (ExtensionWebRequests::did_reply_to_event(*this, document_id, token, has_response, response_json))
+        return;
     auto it = pending_extension_messages().find(token);
     if (it == pending_extension_messages().end())
         return;

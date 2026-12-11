@@ -18,6 +18,7 @@
 #include <AK/Vector.h>
 #include <LibHTTP/Header.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
@@ -58,6 +59,22 @@ struct ExtensionAPIAnswer {
     };
     Kind kind;
     String value;
+};
+
+// A request that the webRequest listeners of extensions may see.
+struct ExtensionWebRequest {
+    u64 id { 0 };
+    URL::URL url;
+    ByteString method;
+    // The type of the request, as the webRequest API names it.
+    ByteString resource_type;
+    Optional<URL::URL> document_url;
+};
+
+// What a blocking webRequest listener asked for.
+struct ExtensionBlockingResponse {
+    bool cancel { false };
+    Optional<URL::URL> redirect_url;
 };
 
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
@@ -107,8 +124,21 @@ public:
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
     // The error of a request that the Hub refuses before it reads its arguments, if it does.
     static Optional<String> check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length);
-    // Runs the function of the namespace that a page of the extension called, with its arguments as a JSON array.
-    ExtensionAPIAnswer handle_api_request(StringView namespace_name, StringView function_name, StringView arguments_json) const;
+    // Runs the function of the namespace that a document of the extension called, with its arguments as a JSON array.
+    ExtensionAPIAnswer handle_api_request(Web::HTML::CrossProcessId document_id, StringView namespace_name, StringView function_name, StringView arguments_json) const;
+
+    // Whether the extension has the webRequest permission.
+    bool uses_web_requests() const { return m_uses_web_requests; }
+    // Whether a page of the extension has a webRequest listener.
+    bool has_web_request_listeners() const;
+    // Calls the callback for each of the documents whose webRequest listeners the event of the request goes to, with
+    // whether they block the request and the JSON of the event's arguments. The documents are those of the extension
+    // that are active, and it forgets the listeners of any other.
+    void for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const&, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const&);
+    // What the JSON answer of a blocking webRequest listener to the request with the URL asks for.
+    static ExtensionBlockingResponse parse_blocking_response(StringView json, URL::URL const& request_url);
+    // A token for an event that the Hub sends to the documents of extensions, which they answer with.
+    static u64 allocate_event_token();
     // Why the text is not JSON that a page may answer a message with, if it is not.
     static Optional<String> message_response_error(StringView json);
     // The error of a message that nothing receives. NB: api.rs has the same.
@@ -130,6 +160,7 @@ private:
     String m_content_security_policy;
     Optional<String> m_background_page_url_path;
     bool m_background_is_persistent { false };
+    bool m_uses_web_requests { false };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
     OwnPtr<ExtensionBackgroundPage> m_background_page;

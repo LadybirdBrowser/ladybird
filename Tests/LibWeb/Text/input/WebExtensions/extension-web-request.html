@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The background page of the test extension cancels and redirects requests to the hosts that it has the host
+    // permission for, and sees nothing of any other host.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const echo = async (path, body, hostname = "a.webrequest.localhost", contentType = "text/plain") => {
+            const url = new URL(
+                await server.createEcho("GET", path, {
+                    status: 200,
+                    headers: {
+                        "Access-Control-Allow-Origin": "*",
+                        "Cache-Control": "no-store",
+                        "Content-Type": contentType,
+                    },
+                    body,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+        const describe = async url => {
+            try {
+                const response = await fetch(url);
+                const path = new URL(response.url).pathname;
+                return `${await response.text()} from ${path.substring(path.lastIndexOf("/") + 1)}`;
+            } catch (error) {
+                return error.name;
+            }
+        };
+
+        // NB: The background page may still be loading.
+        const ready = await echo("/ready", "ready");
+        while ((await describe(ready)) !== "TypeError") await new Promise(resolve => setTimeout(resolve, 10));
+
+        println(`allowed: ${await describe(await echo("/allowed", "allowed"))}`);
+        println(`blocked: ${await describe(await echo("/blocked", "blocked"))}`);
+        println(`blocked while a listener waits: ${await describe(await echo("/blocked-while-pending", "not blocked"))}`);
+        await echo("/target", "target");
+        println(`redirected: ${await describe(await echo("/redirected", "not redirected"))}`);
+        println(`no host permission: ${await describe(await echo("/blocked-elsewhere", "not blocked", "localhost"))}`);
+
+        // A request that needs a CORS preflight is redirected, and not its preflight.
+        for (const path of ["/preflighted/redirected", "/preflighted/target"]) {
+            await server.createEcho("OPTIONS", path, {
+                status: 204,
+                headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "X-Custom" },
+            });
+        }
+        await echo("/preflighted/target", "target");
+        try {
+            const response = await fetch(await echo("/preflighted/redirected", "not redirected"), {
+                headers: { "X-Custom": "1" },
+            });
+            println(`preflighted: ${await response.text()} from ${new URL(response.url).pathname.split("/").pop()}`);
+        } catch (error) {
+            println(`preflighted: ${error.name}`);
+        }
+
+        // A listener whose filter names only images blocks only images.
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`;
+        const load = async url => {
+            const img = document.createElement("img");
+            const loaded = new Promise(resolve => {
+                img.onload = () => resolve("load");
+                img.onerror = () => resolve("error");
+            });
+            img.src = url;
+            return await loaded;
+        };
+        const blockedImage = await echo("/image-blocked", svg, undefined, "image/svg+xml");
+        println(`image fetched: ${await describe(blockedImage)}`);
+        println(`image loaded: ${await load(blockedImage)}`);
+        println(`other image loaded: ${await load(await echo("/image-allowed", svg, undefined, "image/svg+xml"))}`);
+
+        // Listeners whose filter names only main_frame or only sub_frame see only top-level or only frame navigations.
+        // Each page that loads posts its name to the window that loaded it.
+        const frame = async (path, name) =>
+            await echo(path, `<script>(opener ?? parent).postMessage("${name}", "*")<\/script>`, undefined, "text/html");
+        await frame("/frame-target", "redirected");
+        const nextMessageFrom = source =>
+            new Promise(resolve => {
+                const listener = event => {
+                    if (event.source !== source()) return;
+                    window.removeEventListener("message", listener);
+                    resolve(event.data);
+                };
+                window.addEventListener("message", listener);
+            });
+        for (const path of ["/main_frame-only", "/sub_frame-only"]) {
+            const url = await frame(path, "not redirected");
+            const iframe = document.createElement("iframe");
+            const message = nextMessageFrom(() => iframe.contentWindow);
+            iframe.src = url;
+            document.body.appendChild(iframe);
+            println(`iframe of ${path}: ${await message}`);
+            iframe.remove();
+
+            let popup = null;
+            const popupMessage = nextMessageFrom(() => popup);
+            popup = window.open(url);
+            println(`window of ${path}: ${await popupMessage}`);
+            popup.close();
+        }
+
+        // A cancelled frame navigation loads nothing. The frame posts nothing before it navigates to the next page.
+        const iframe = document.createElement("iframe");
+        const messages = [];
+        let resolveNext;
+        window.addEventListener("message", event => {
+            if (event.source !== iframe.contentWindow) return;
+            messages.push(event.data);
+            if (event.data === "next") resolveNext();
+        });
+        const blockedFrame = await frame("/blocked-frame", "not blocked");
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            iframe.src = blockedFrame;
+            document.body.appendChild(iframe);
+        });
+        const next = new Promise(resolve => (resolveNext = resolve));
+        iframe.src = await frame("/next-frame", "next");
+        await next;
+        println(`cancelled frame: ${messages.join(", ")}`);
+        iframe.remove();
+    });
+</script>

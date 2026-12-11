@@ -1,0 +1,570 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The Hub's side of the webRequest API: the listeners that the pages of an extension added, which requests each
+//! listener sees, and what a blocking listener answers.
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest
+//!
+//! An extension sees a request only if it has the host permission for the request's URL, and never a request of the
+//! pages of another extension.
+
+use std::collections::BTreeMap;
+
+use liburl_rust::url::{ExtensionFlavor, is_extension_scheme};
+use liburl_rust::{BasicParseOptions, Url, basic_parse};
+use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
+use serde_json::{Map, Value, json};
+
+use super::manifest::Manifest;
+
+/// The events of the API that the Hub fires.
+pub const EVENTS: [&str; 1] = ["onBeforeRequest"];
+
+/// The types of request, as Chromium and Firefox name them, that a filter may name.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/ResourceType
+pub const RESOURCE_TYPES: [&str; 20] = [
+    "beacon",
+    "csp_report",
+    "font",
+    "image",
+    "imageset",
+    "main_frame",
+    "media",
+    "object",
+    "object_subrequest",
+    "other",
+    "ping",
+    "script",
+    "speculative",
+    "stylesheet",
+    "sub_frame",
+    "web_manifest",
+    "websocket",
+    "xml_dtd",
+    "xmlhttprequest",
+    "xslt",
+];
+
+/// The most listeners that one document may have, and the most URL patterns of a filter.
+const MAX_LISTENERS_PER_DOCUMENT: usize = 1024;
+const MAX_FILTER_URLS: usize = 16 * 1024;
+
+/// The longest URL that a blocking listener may redirect a request to.
+const MAX_REDIRECT_URL_LENGTH: usize = 2 * 1024 * 1024;
+
+/// A document of the extension, by the two parts of its cross-process ID.
+pub type DocumentKey = (u64, u64);
+
+#[derive(Debug)]
+struct Listener {
+    event: String,
+    urls: MatchPatternSet,
+    types: Option<Vec<String>>,
+    blocking: bool,
+}
+
+/// A request that the extension may see, as RequestServer described it.
+pub struct RequestInfo<'a> {
+    pub web_request_id: u64,
+    pub url: &'a str,
+    pub method: &'a str,
+    pub resource_type: &'a str,
+    /// The URL of the document that the request is for, if there is one.
+    pub document_url: Option<&'a str>,
+}
+
+/// The listeners of one document that a request goes to: those that block it, or those that only see it.
+#[derive(Debug, PartialEq)]
+pub struct Recipient {
+    pub document: DocumentKey,
+    pub blocking: bool,
+    /// The arguments of the event, as JSON: the IDs of the listeners, and the details of the request.
+    pub arguments_json: String,
+}
+
+/// What a blocking listener asked for.
+#[derive(Debug, Default, PartialEq)]
+pub struct BlockingResponse {
+    pub cancel: bool,
+    pub redirect_url: Option<String>,
+}
+
+/// The webRequest listeners of the pages of an extension.
+#[derive(Debug)]
+pub struct WebRequestListeners {
+    host_permissions: MatchPatternSet,
+    may_block: bool,
+    own_origin: String,
+    listeners: BTreeMap<DocumentKey, BTreeMap<u64, Listener>>,
+}
+
+fn origin_of(url: &Url) -> Option<String> {
+    let host = url.serialized_host()?;
+    Some(match url.port() {
+        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    })
+}
+
+fn parse_url(text: &str) -> Option<Url> {
+    basic_parse(text, BasicParseOptions::new())
+}
+
+impl WebRequestListeners {
+    /// The listeners of the extension with the manifest, the flavor and the UUID, if it has the webRequest permission.
+    pub fn new(manifest: &Manifest, flavor: ExtensionFlavor, uuid: &str) -> Option<Self> {
+        let has_permission = |name: &str| manifest.permissions.api.iter().any(|permission| permission == name);
+        if !has_permission("webRequest") {
+            return None;
+        }
+        // NB: The manifest parser left out each host permission that is not a valid match pattern.
+        let host_permissions = MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).ok()?;
+        Some(Self {
+            host_permissions,
+            may_block: has_permission("webRequestBlocking"),
+            own_origin: format!("{}://{uuid}", flavor.scheme()),
+            listeners: BTreeMap::new(),
+        })
+    }
+
+    /// Runs webRequest.addListener() or webRequest.removeListener() for the document, with its arguments.
+    pub fn handle(&mut self, document: DocumentKey, function: &str, arguments: &[Value]) -> Result<(), String> {
+        match (function, arguments) {
+            ("addListener", [event, id, filter, extra_info_spec]) => {
+                self.add_listener(document, event, id, filter, extra_info_spec)
+            }
+            ("removeListener", [id]) => {
+                let id = id.as_u64().ok_or("The listener ID is not valid")?;
+                if let Some(listeners) = self.listeners.get_mut(&document) {
+                    listeners.remove(&id);
+                }
+                Ok(())
+            }
+            ("addListener" | "removeListener", _) => Err("Wrong number of arguments".to_owned()),
+            _ => Err(format!("webRequest.{function}() is not supported")),
+        }
+    }
+
+    fn add_listener(
+        &mut self,
+        document: DocumentKey,
+        event: &Value,
+        id: &Value,
+        filter: &Value,
+        extra_info_spec: &Value,
+    ) -> Result<(), String> {
+        let event = event
+            .as_str()
+            .filter(|event| EVENTS.contains(event))
+            .ok_or("The event is not supported")?;
+        let id = id.as_u64().ok_or("The listener ID is not valid")?;
+        let Value::Object(filter) = filter else {
+            return Err("The filter is not an object".to_owned());
+        };
+        let Some(Value::Array(urls)) = filter.get("urls") else {
+            return Err("The filter has no list of URLs".to_owned());
+        };
+        if urls.len() > MAX_FILTER_URLS {
+            return Err("The filter has too many URLs".to_owned());
+        }
+        let urls = urls
+            .iter()
+            .map(|url| url.as_str().ok_or_else(|| "A URL pattern is not a string".to_owned()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let urls = MatchPatternSet::parse(urls).map_err(|error| format!("A URL pattern is not valid: {error}"))?;
+        let types = match filter.get("types") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(types)) => Some(
+                types
+                    .iter()
+                    .map(|resource_type| {
+                        resource_type
+                            .as_str()
+                            .filter(|name| RESOURCE_TYPES.contains(name))
+                            .map(str::to_owned)
+                            .ok_or_else(|| format!("{resource_type} is not a type of request"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            Some(_) => return Err("The types of the filter are not a list".to_owned()),
+        };
+        let mut blocking = false;
+        match extra_info_spec {
+            Value::Null => {}
+            Value::Array(options) => {
+                for option in options {
+                    match option.as_str() {
+                        Some("blocking") => blocking = true,
+                        Some("requestBody" | "requestHeaders" | "responseHeaders" | "extraHeaders") => {}
+                        _ => return Err(format!("{option} is not an option of the listener")),
+                    }
+                }
+            }
+            _ => return Err("The options of the listener are not a list".to_owned()),
+        }
+        if blocking && !self.may_block {
+            return Err("Blocking listeners need the webRequestBlocking permission".to_owned());
+        }
+        let listeners = self.listeners.entry(document).or_default();
+        if listeners.len() >= MAX_LISTENERS_PER_DOCUMENT && !listeners.contains_key(&id) {
+            return Err("The page has too many listeners".to_owned());
+        }
+        listeners.insert(
+            id,
+            Listener {
+                event: event.to_owned(),
+                urls,
+                types,
+                blocking,
+            },
+        );
+        Ok(())
+    }
+
+    /// Forgets the listeners of each document that is not one of the documents, which are those of the extension that
+    /// are still active.
+    pub fn retain_documents(&mut self, documents: &[DocumentKey]) {
+        self.listeners.retain(|document, _| documents.contains(document));
+    }
+
+    /// Whether a page of the extension has a listener.
+    pub fn has_listeners(&self) -> bool {
+        self.listeners.values().any(|listeners| !listeners.is_empty())
+    }
+
+    /// The listeners that the event of the request goes to, by document.
+    pub fn recipients(&self, event: &str, request: &RequestInfo) -> Vec<Recipient> {
+        let Some(url) = parse_url(request.url) else {
+            return Vec::new();
+        };
+        if !self.host_permissions.matches(&url) {
+            return Vec::new();
+        }
+        let document_url = request.document_url.and_then(parse_url);
+        let initiator = document_url.as_ref().and_then(origin_of);
+        let is_own_document = initiator.as_deref() == Some(self.own_origin.as_str());
+        // Requests of the pages of another extension are its own business.
+        if let Some(document_url) = &document_url
+            && is_extension_scheme(document_url.scheme())
+            && !is_own_document
+        {
+            return Vec::new();
+        }
+        // NB: RequestServer passes on the type that the process of the page names.
+        let resource_type = if RESOURCE_TYPES.contains(&request.resource_type) {
+            request.resource_type
+        } else {
+            "other"
+        };
+        // INTEROP: An extension sees a request only if it may also see the document that the request is for, as other
+        //          browsers do for requests that are not top-level navigations. A top-level navigation is shown without
+        //          the document that started it.
+        // FIXME: Let an extension that the user allows to access files see the requests of file: documents.
+        let may_see_document = document_url.as_ref().is_some_and(|document_url| {
+            is_own_document || (document_url.scheme() != "file" && self.host_permissions.matches(document_url))
+        });
+        if document_url.is_some() && !may_see_document && resource_type != "main_frame" {
+            return Vec::new();
+        }
+
+        let mut details = Map::new();
+        details.insert("requestId".to_owned(), json!(request.web_request_id.to_string()));
+        details.insert("url".to_owned(), json!(request.url));
+        details.insert("method".to_owned(), json!(request.method));
+        details.insert("type".to_owned(), json!(resource_type));
+        // FIXME: Give the tab and the frame of the request, once extensions know tabs.
+        details.insert("tabId".to_owned(), json!(-1));
+        details.insert("frameId".to_owned(), json!(0));
+        details.insert("parentFrameId".to_owned(), json!(-1));
+        let time_stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |duration| duration.as_secs_f64() * 1000.0);
+        details.insert("timeStamp".to_owned(), json!(time_stamp));
+        // INTEROP: Firefox names the document of a request with documentUrl and originUrl, and Chromium names its
+        //          origin with initiator. Extensions read whichever their browser has. A top-level navigation has no
+        //          document yet, only the one that started it.
+        if may_see_document && let Some(document_url) = request.document_url {
+            if resource_type != "main_frame" {
+                details.insert("documentUrl".to_owned(), json!(document_url));
+            }
+            details.insert("originUrl".to_owned(), json!(document_url));
+            if let Some(initiator) = &initiator {
+                details.insert("initiator".to_owned(), json!(initiator));
+            }
+        }
+        let details = Value::Object(details);
+
+        let mut recipients = Vec::new();
+        for (document, listeners) in &self.listeners {
+            for blocking in [true, false] {
+                let ids: Vec<u64> = listeners
+                    .iter()
+                    .filter(|(_, listener)| {
+                        listener.event == event
+                            && listener.blocking == blocking
+                            && listener.urls.matches(&url)
+                            && listener
+                                .types
+                                .as_ref()
+                                .is_none_or(|types| types.iter().any(|name| name == resource_type))
+                    })
+                    .map(|(id, _)| *id)
+                    .collect();
+                if !ids.is_empty() {
+                    recipients.push(Recipient {
+                        document: *document,
+                        blocking,
+                        arguments_json: json!([ids, details]).to_string(),
+                    });
+                }
+            }
+        }
+        recipients
+    }
+}
+
+/// What the JSON of a blocking listener's answer asks for. A redirect is only to an http or https URL other than that
+/// of the request, which a cancel overrides.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
+pub fn parse_blocking_response(json: &str, request_url: &str) -> BlockingResponse {
+    let Ok(Value::Object(response)) = serde_json::from_str::<Value>(json) else {
+        return BlockingResponse::default();
+    };
+    if response.get("cancel") == Some(&Value::Bool(true)) {
+        return BlockingResponse {
+            cancel: true,
+            redirect_url: None,
+        };
+    }
+    // FIXME: Let a listener redirect a request to a web-accessible file of its extension.
+    let redirect_url = response
+        .get("redirectUrl")
+        .and_then(Value::as_str)
+        .filter(|url| url.len() <= MAX_REDIRECT_URL_LENGTH)
+        .and_then(parse_url)
+        .filter(|url| matches!(url.scheme(), "http" | "https") && url.as_str() != request_url)
+        .map(|url| url.as_str().to_owned());
+    BlockingResponse {
+        cancel: false,
+        redirect_url,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UUID: &str = "00000000-0000-4000-8000-0000000000aa";
+    const DOCUMENT: DocumentKey = (1, 2);
+
+    fn listeners(permissions: &[&str]) -> WebRequestListeners {
+        let mut manifest = Manifest::default();
+        for permission in permissions {
+            if permission.contains(':') || *permission == "<all_urls>" {
+                manifest.permissions.hosts.push((*permission).to_owned());
+            } else {
+                manifest.permissions.api.push((*permission).to_owned());
+            }
+        }
+        WebRequestListeners::new(&manifest, ExtensionFlavor::Firefox, UUID).unwrap()
+    }
+
+    fn add(listeners: &mut WebRequestListeners, arguments: &str) -> Result<(), String> {
+        let Value::Array(arguments) = serde_json::from_str(arguments).unwrap() else {
+            panic!("the arguments are not a list");
+        };
+        listeners.handle(DOCUMENT, "addListener", &arguments)
+    }
+
+    fn request<'a>(url: &'a str, resource_type: &'a str, document_url: Option<&'a str>) -> RequestInfo<'a> {
+        RequestInfo {
+            web_request_id: 7,
+            url,
+            method: "GET",
+            resource_type,
+            document_url,
+        }
+    }
+
+    fn recipient_ids(listeners: &WebRequestListeners, request: &RequestInfo) -> Vec<(bool, Value)> {
+        listeners
+            .recipients("onBeforeRequest", request)
+            .into_iter()
+            .map(|recipient| {
+                let arguments: Value = serde_json::from_str(&recipient.arguments_json).unwrap();
+                (recipient.blocking, arguments[0].clone())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn listeners_see_only_requests_that_their_filters_and_host_permissions_match() {
+        let mut listeners = listeners(&["webRequest", "webRequestBlocking", "https://*.example.com/*"]);
+        assert!(
+            add(
+                &mut listeners,
+                r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},["blocking"]]"#
+            )
+            .is_ok()
+        );
+        assert!(
+            add(
+                &mut listeners,
+                r#"["onBeforeRequest",2,{"urls":["*://*/*.js"],"types":["script"]},null]"#
+            )
+            .is_ok()
+        );
+
+        let script = request(
+            "https://a.example.com/x.js",
+            "script",
+            Some("https://b.example.com/page"),
+        );
+        assert_eq!(
+            recipient_ids(&listeners, &script),
+            [(true, json!([1])), (false, json!([2]))]
+        );
+        let details: Value =
+            serde_json::from_str(&listeners.recipients("onBeforeRequest", &script)[0].arguments_json).unwrap();
+        assert_eq!(details[1]["requestId"], "7");
+        assert_eq!(details[1]["initiator"], "https://b.example.com");
+        assert_eq!(details[1]["documentUrl"], "https://b.example.com/page");
+        assert_eq!(details[1]["originUrl"], "https://b.example.com/page");
+
+        // A request of a document that the extension may not see.
+        let of_other_document = request("https://a.example.com/x.js", "script", Some("https://page.org/"));
+        assert!(recipient_ids(&listeners, &of_other_document).is_empty());
+        // A top-level navigation, which shows the document that started it only if the extension may see it.
+        let navigation = request("https://a.example.com/", "main_frame", Some("https://page.org/"));
+        let details: Value =
+            serde_json::from_str(&listeners.recipients("onBeforeRequest", &navigation)[0].arguments_json).unwrap();
+        assert!(details[1].get("originUrl").is_none());
+        assert!(details[1].get("initiator").is_none());
+        let navigation = request(
+            "https://a.example.com/",
+            "main_frame",
+            Some("https://b.example.com/page"),
+        );
+        let details: Value =
+            serde_json::from_str(&listeners.recipients("onBeforeRequest", &navigation)[0].arguments_json).unwrap();
+        assert!(details[1].get("documentUrl").is_none());
+        assert_eq!(details[1]["originUrl"], "https://b.example.com/page");
+        // A type that the API does not have.
+        let unknown_type = request("https://a.example.com/x.js", "nothing", None);
+        let details: Value =
+            serde_json::from_str(&listeners.recipients("onBeforeRequest", &unknown_type)[0].arguments_json).unwrap();
+        assert_eq!(details[1]["type"], "other");
+
+        let image = request("https://a.example.com/x.js", "image", None);
+        assert_eq!(recipient_ids(&listeners, &image), [(true, json!([1]))]);
+        // No host permission.
+        let other_host = request("https://other.org/x.js", "script", None);
+        assert!(recipient_ids(&listeners, &other_host).is_empty());
+        // A request of the pages of another extension.
+        let other_extension = request(
+            "https://a.example.com/x.js",
+            "script",
+            Some("moz-extension://00000000-0000-4000-8000-0000000000bb/page.html"),
+        );
+        assert!(recipient_ids(&listeners, &other_extension).is_empty());
+        let own_extension = request(
+            "https://a.example.com/x.js",
+            "image",
+            Some("moz-extension://00000000-0000-4000-8000-0000000000aa/page.html"),
+        );
+        assert_eq!(recipient_ids(&listeners, &own_extension), [(true, json!([1]))]);
+
+        assert!(listeners.handle(DOCUMENT, "removeListener", &[json!(1)]).is_ok());
+        assert!(recipient_ids(&listeners, &image).is_empty());
+        listeners.retain_documents(&[]);
+        assert!(recipient_ids(&listeners, &script).is_empty());
+    }
+
+    #[test]
+    fn listeners_that_are_not_valid_are_refused() {
+        let mut blocking = listeners(&["webRequest", "webRequestBlocking", "<all_urls>"]);
+        for arguments in [
+            r#"["onNothing",1,{"urls":["<all_urls>"]},null]"#,
+            r#"["onBeforeRequest",-1,{"urls":["<all_urls>"]},null]"#,
+            r#"["onBeforeRequest",1,{},null]"#,
+            r#"["onBeforeRequest",1,{"urls":["not a pattern"]},null]"#,
+            r#"["onBeforeRequest",1,{"urls":["<all_urls>"],"types":["nothing"]},null]"#,
+            r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},["nothing"]]"#,
+            r#"["onBeforeRequest",1,{"urls":["<all_urls>"]}]"#,
+        ] {
+            assert!(add(&mut blocking, arguments).is_err(), "{arguments}");
+        }
+        let mut observing = listeners(&["webRequest", "<all_urls>"]);
+        assert_eq!(
+            add(
+                &mut observing,
+                r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},["blocking"]]"#
+            ),
+            Err("Blocking listeners need the webRequestBlocking permission".to_owned())
+        );
+        assert!(WebRequestListeners::new(&Manifest::default(), ExtensionFlavor::Firefox, UUID).is_none());
+    }
+
+    #[test]
+    fn blocking_responses_cancel_or_redirect_to_web_urls() {
+        let url = "https://example.com/";
+        assert_eq!(
+            parse_blocking_response(r#"{"cancel":true,"redirectUrl":"https://a.org/"}"#, url),
+            BlockingResponse {
+                cancel: true,
+                redirect_url: None
+            }
+        );
+        assert_eq!(
+            parse_blocking_response(r#"{"redirectUrl":"https://a.org/x"}"#, url).redirect_url,
+            Some("https://a.org/x".to_owned())
+        );
+        for response in [
+            r#"{"redirectUrl":"https://example.com/"}"#,
+            r#"{"redirectUrl":"javascript:alert(1)"}"#,
+            r#"{"redirectUrl":"file:///etc/passwd"}"#,
+            r#"{"redirectUrl":"relative"}"#,
+            r#"{"cancel":1}"#,
+            "null",
+            "[",
+        ] {
+            assert_eq!(
+                parse_blocking_response(response, url),
+                BlockingResponse::default(),
+                "{response}"
+            );
+        }
+    }
+
+    #[test]
+    fn documents_that_no_extension_may_see_or_that_pages_make_up() {
+        // A request of a file: document, which no extension may see yet, even with a host permission for all URLs.
+        let mut all_urls = listeners(&["webRequest", "<all_urls>"]);
+        assert!(add(&mut all_urls, r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},null]"#).is_ok());
+        let of_file = request(
+            "https://a.example.com/x.png",
+            "image",
+            Some("file:///home/user/page.html"),
+        );
+        assert!(recipient_ids(&all_urls, &of_file).is_empty());
+        let from_file = request(
+            "https://a.example.com/",
+            "main_frame",
+            Some("file:///home/user/page.html"),
+        );
+        let details: Value =
+            serde_json::from_str(&all_urls.recipients("onBeforeRequest", &from_file)[0].arguments_json).unwrap();
+        assert!(details[1].get("originUrl").is_none());
+        // A document URL that the process of a page names, which may be anything.
+        for document_url in ["moz-extension:opaque", "moz-extension://", "", "not a URL", "https://"] {
+            let of_odd_document = request("https://a.example.com/x.png", "image", Some(document_url));
+            for recipient in all_urls.recipients("onBeforeRequest", &of_odd_document) {
+                let details: Value = serde_json::from_str(&recipient.arguments_json).unwrap();
+                assert!(details[1].get("documentUrl").is_none());
+            }
+        }
+    }
+}

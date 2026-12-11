@@ -65,6 +65,23 @@
     document.body.appendChild(webFrame);
     report(await webPage);
 
+    // A filter or options of the wrong shape throw at once, and a listener that the Hub refuses is not added.
+    const onBeforeRequest = browser.webRequest.onBeforeRequest;
+    const listener = () => {};
+    for (const [filter, options] of [[{}], [{ urls: "<all_urls>" }], [{ urls: ["<all_urls>"] }, "blocking"]]) {
+        try {
+            onBeforeRequest.addListener(listener, filter, options);
+            report(`webRequest addListener(${JSON.stringify(filter)}): added`);
+        } catch (error) {
+            report(`webRequest addListener(${JSON.stringify(filter)}, ${options}): ${error.name}`);
+        }
+    }
+    onBeforeRequest.addListener(listener, { urls: ["not a pattern"] });
+    report(`webRequest hasListener() before the Hub refuses: ${onBeforeRequest.hasListener(listener)}`);
+    // NB: The Hub answers in order, so it refused the listener before it answers this.
+    await browser.runtime.sendMessage({ kind: "ping" });
+    report(`webRequest hasListener() after the Hub refuses: ${onBeforeRequest.hasListener(listener)}`);
+
     // NB: The API does not use the built-ins of the page, which the page can change.
     delete Array.prototype[Symbol.iterator];
     delete Array.prototype.pop;

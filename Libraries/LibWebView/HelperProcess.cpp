@@ -28,6 +28,7 @@
 #include <LibWebView/CameraDaemonSocket.h>
 #include <LibWebView/CameraServerControlClient.h>
 #include <LibWebView/CompositorClient.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FontService.h>
 #include <LibWebView/FontServiceHost.h>
 #include <LibWebView/HelperProcess.h>
@@ -707,6 +708,7 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     if (site.has_value())
         client->async_set_top_level_site(*site);
     client->async_set_disk_cache_settings(Application::settings().disk_cache_settings());
+    client->async_set_web_request_interception_enabled(ExtensionWebRequests::are_observed(is_private));
     client->async_set_proxy_configuration(request_server_options.proxy_configuration);
     if (!Application::settings().dns_settings().has<SystemDNS>())
         apply_dns_settings(*client);

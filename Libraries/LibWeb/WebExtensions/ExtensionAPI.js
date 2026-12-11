@@ -34,6 +34,7 @@
     const StringPrototypeSlice = String.prototype.slice;
     const StringPrototypeStartsWith = String.prototype.startsWith;
     const StringPrototypeToLowerCase = String.prototype.toLowerCase;
+    const StringPrototypeToUpperCase = String.prototype.toUpperCase;
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
     const consoleError = console.error;
@@ -117,6 +118,132 @@
 
     const onMessage = makeEvent();
     const onStorageChanged = makeEvent();
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest
+    // The Hub keeps the filter of each listener, and sends the event of a request with the IDs of the listeners that
+    // see it.
+    const webRequestListeners = new MapConstructor();
+    let nextWebRequestListenerId = 1;
+
+    function makeWebRequestEvent(eventName) {
+        const ids = new MapConstructor();
+        let listenerCount = 0;
+        return {
+            addListener(listener, filter, extraInfoSpec) {
+                if (typeof listener !== "function") throw new TypeErrorConstructor("The listener must be a function");
+                if (filter === null || typeof filter !== "object")
+                    throw new TypeErrorConstructor("The filter must be an object");
+                // NB: The Hub checks the filter and the options. What it can check here, it does at once, as other
+                //     browsers check them all at once.
+                if (!ArrayIsArray(filter.urls)) throw new TypeErrorConstructor("The filter must have a list of URLs");
+                if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
+                    throw new TypeErrorConstructor("The options of the listener must be a list");
+                if (call(MapPrototypeHas, ids, listener)) return;
+                const id = nextWebRequestListenerId++;
+                call(MapPrototypeSet, ids, listener, id);
+                call(MapPrototypeSet, webRequestListeners, id, listener);
+                listenerCount++;
+                const args = [eventName, id, filter, extraInfoSpec === undefined ? null : extraInfoSpec];
+                call(PromisePrototypeThen, request("webRequest", "addListener", args), undefined, error => {
+                    // NB: The listener is not added, unless it was removed and added again since.
+                    if (call(MapPrototypeGet, ids, listener) === id) {
+                        call(MapPrototypeDelete, ids, listener);
+                        call(MapPrototypeDelete, webRequestListeners, id);
+                        listenerCount--;
+                    }
+                    call(consoleError, console, `webRequest.${eventName}.addListener(): ${error.message}`);
+                });
+            },
+            removeListener(listener) {
+                const id = call(MapPrototypeGet, ids, listener);
+                if (id === undefined) return;
+                call(MapPrototypeDelete, ids, listener);
+                call(MapPrototypeDelete, webRequestListeners, id);
+                listenerCount--;
+                call(PromisePrototypeThen, request("webRequest", "removeListener", [id]), undefined, () => {});
+            },
+            hasListener(listener) {
+                return call(MapPrototypeHas, ids, listener);
+            },
+            hasListeners() {
+                return listenerCount > 0;
+            },
+        };
+    }
+
+    const onBeforeRequest = makeWebRequestEvent("onBeforeRequest");
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
+    // A blocking listener answers with what to do with the request, or with a promise of it. The first answer that
+    // cancels the request decides, or else the first that redirects it. An event without a token wants no answer.
+    function dispatchWebRequestEvent(token, ids, details) {
+        // NB: The answers are kept by the position of their listener, in a Map, as arrays use built-ins that the page
+        //     can change.
+        const results = new MapConstructor();
+        let pending = 0;
+        let isDispatched = false;
+        let isAnswered = false;
+        // NB: The JSON is made of strings only, so that nothing of the page runs while it is made.
+        const answer = json => {
+            if (token === 0 || isAnswered) return;
+            isAnswered = true;
+            reply(token, true, json !== null, json, null);
+        };
+        const decide = () => {
+            if (!isDispatched || pending > 0) return;
+            for (let i = 0; i < ids.length; ++i) {
+                const redirectUrl = call(MapPrototypeGet, results, i);
+                if (redirectUrl !== undefined) {
+                    answer(`{"redirectUrl":${JSONStringify(redirectUrl)}}`);
+                    return;
+                }
+            }
+            answer(null);
+        };
+        // A cancel decides at once, as nothing that other listeners answer changes it.
+        const settle = (i, result) => {
+            --pending;
+            if (result !== null && typeof result === "object") {
+                // NB: The answer comes from the page, whose getters can throw.
+                try {
+                    if (result.cancel === true) {
+                        answer(`{"cancel":true}`);
+                        return;
+                    }
+                    const redirectUrl = result.redirectUrl;
+                    if (typeof redirectUrl === "string") call(MapPrototypeSet, results, i, redirectUrl);
+                } catch (exception) {
+                    report(exception);
+                }
+            }
+            decide();
+        };
+        for (let i = 0; i < ids.length; ++i) {
+            const listener = call(MapPrototypeGet, webRequestListeners, ids[i]);
+            if (listener === undefined) continue;
+            let response;
+            try {
+                response = call(listener, undefined, details);
+            } catch (exception) {
+                report(exception);
+                continue;
+            }
+            ++pending;
+            // NB: Resolving with the response reads its "then" in a job, where a getter that throws rejects.
+            const promise = new PromiseConstructor(resolve => resolve(response));
+            call(
+                PromisePrototypeThen,
+                promise,
+                result => settle(i, result),
+                error => {
+                    report(error);
+                    settle(i, undefined);
+                }
+            );
+        }
+        isDispatched = true;
+        decide();
+    }
     const storageAreaNames = ["local", "sync", "session"];
     const onStorageAreaChanged = new MapConstructor();
     for (let i = 0; i < storageAreaNames.length; ++i)
@@ -208,6 +335,11 @@
             return;
         }
         if (kind !== "event") return;
+        if (text === "webRequest.onBeforeRequest") {
+            const idsAndDetails = JSONParse(json);
+            dispatchWebRequestEvent(id, idsAndDetails[0], idsAndDetails[1]);
+            return;
+        }
         if (text === "storage.onChanged") {
             const changesAndAreaName = JSONParse(json);
             dispatchStorageChange(changesAndAreaName[0], changesAndAreaName[1]);
@@ -418,6 +550,13 @@
         const api = { runtime, i18n };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
+        // NB: Only an extension with the webRequest permission has the webRequest API.
+        if (bootstrap.webRequest !== null) {
+            const resourceTypes = {};
+            const types = bootstrap.webRequest.resourceTypes;
+            for (let i = 0; i < types.length; ++i) resourceTypes[call(StringPrototypeToUpperCase, types[i])] = types[i];
+            api.webRequest = { onBeforeRequest: onBeforeRequest, ResourceType: ObjectFreeze(resourceTypes) };
+        }
         return api;
     }
 

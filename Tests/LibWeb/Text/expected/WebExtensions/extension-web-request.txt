@@ -1,0 +1,14 @@
+allowed: allowed from allowed
+blocked: TypeError
+blocked while a listener waits: TypeError
+redirected: target from target
+no host permission: not blocked from blocked-elsewhere
+preflighted: target from target
+image fetched: <svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/> from image-blocked
+image loaded: error
+other image loaded: load
+iframe of /main_frame-only: not redirected
+window of /main_frame-only: redirected
+iframe of /sub_frame-only: redirected
+window of /sub_frame-only: not redirected
+cancelled frame: next

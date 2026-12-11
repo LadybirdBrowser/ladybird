@@ -120,3 +120,39 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 browser.runtime.onMessage.addListener(message => {
     if (message.kind === "second") return Promise.resolve("answered by the second listener");
 });
+
+// The background page cancels and redirects requests to the hosts that it has the host permission for.
+browser.webRequest.onBeforeRequest.addListener(
+    details => {
+        const path = new URL(details.url).pathname;
+        if (path.endsWith("/ready") || path.includes("/blocked")) return { cancel: true };
+        if (path.endsWith("/redirected")) return { redirectUrl: details.url.replace(/redirected$/, "target") };
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking"]
+);
+browser.webRequest.onBeforeRequest.addListener(
+    details => {
+        if (details.url.endsWith("/image-blocked")) return { cancel: true };
+    },
+    { urls: ["<all_urls>"], types: ["image"] },
+    ["blocking"]
+);
+// A listener that never answers keeps no cancel from deciding.
+browser.webRequest.onBeforeRequest.addListener(
+    details => {
+        if (details.url.endsWith("/blocked-while-pending")) return new Promise(() => {});
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking"]
+);
+for (const type of ["main_frame", "sub_frame"]) {
+    browser.webRequest.onBeforeRequest.addListener(
+        details => {
+            if (details.url.endsWith(`/${type}-only`))
+                return { redirectUrl: details.url.replace(/[^/]*$/, "frame-target") };
+        },
+        { urls: ["<all_urls>"], types: [type] },
+        ["blocking"]
+    );
+}
