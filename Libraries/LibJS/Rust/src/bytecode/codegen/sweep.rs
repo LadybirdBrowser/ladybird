@@ -125,7 +125,7 @@ impl Generator<'_> {
         let mut declared_ident = None;
         let mut declared_resource = None;
 
-        let mut logical_test = None;
+        let mut pending_logical = None;
         let mut row = first_row;
         while row < end_row {
             // SAFETY: All columns have a row for every node of the tree, and `end_row` is at most one past the last.
@@ -358,9 +358,11 @@ impl Generator<'_> {
                     self.update(tree.update_operator(node), row_tag == tag::PREFIX_UPDATE, value_is_used);
                 }
                 tag::CONDITIONAL => self.conditional_end(),
-                tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(logical_test.take()),
+                tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(pending_logical.take()),
                 tag::MARK_CONDITIONAL_ELSE => self.conditional_after_consequent(),
-                tag::MARK_LOGICAL => self.logical_after_left(logical_operator_of_mark(a)),
+                tag::MARK_LOGICAL => {
+                    self.logical_after_left(logical_operator_of_mark(a), pending_logical.take().is_some());
+                }
                 tag::SEQUENCE => self.sequence(tree.node_list(a).len()),
                 tag::ARRAY => self.array(tree.node_list(a).len()),
                 tag::MARK_OBJECT => self.object_begin(a != 0),
@@ -449,7 +451,7 @@ impl Generator<'_> {
                 tag::VAR | tag::LET | tag::CONST | tag::USING | tag::AWAIT_USING | tag::EMPTY => {}
                 tag::MARK_IF_TEST => {
                     self.reset_completion();
-                    self.if_after_test(logical_test.take());
+                    self.if_after_test(pending_logical.take());
                 }
                 tag::MARK_ELSE => self.if_else(),
                 tag::IF => self.if_end(),
@@ -515,14 +517,20 @@ impl Generator<'_> {
                             self.private_name_in(Name(tree.node_a(NodeId(a))));
                         }
                         BinaryOrLogical::Binary(operator) => self.binary(operator),
-                        // Let a test consume the short-circuit branch directly. Resetting a statement's
-                        // completion has to run on both paths, so keep the join when it is tracked.
-                        BinaryOrLogical::Logical(operator @ (LogicalOp::And | LogicalOp::Or))
+                        // A chain of the same operator can share one short-circuit target. A test
+                        // can consume that branch too, unless it has to reset statement completion.
+                        BinaryOrLogical::Logical(operator)
                             if row + 1 < end_row
-                                && (tags[row + 1] == tag::MARK_CONDITIONAL_TEST
-                                    || (tags[row + 1] == tag::MARK_IF_TEST && !self.tracks_completion())) =>
+                                && match tags[row + 1] {
+                                    tag::MARK_LOGICAL => a_column[row + 1] == u32::from(other),
+                                    tag::MARK_CONDITIONAL_TEST => !matches!(operator, LogicalOp::NullishCoalescing),
+                                    tag::MARK_IF_TEST => {
+                                        !self.tracks_completion() && !matches!(operator, LogicalOp::NullishCoalescing)
+                                    }
+                                    _ => false,
+                                } =>
                         {
-                            logical_test = Some(operator);
+                            pending_logical = Some(operator);
                         }
                         BinaryOrLogical::Logical(_) => self.logical_end(),
                     }
