@@ -78,6 +78,12 @@ struct NavigableDestructionHistoryOperationParameters {
     HTML::CrossProcessId navigable_id;
 };
 
+// NB: What made a same-document navigation, which extensions are told of.
+enum class SameDocumentNavigationKind : u8 {
+    Fragment,
+    URLAndHistoryUpdate,
+};
+
 struct FinalizeSameDocumentNavigationHistoryOperationParameters {
     HTML::CrossProcessId navigable_id;
     HTML::CrossProcessId document_id;
@@ -86,6 +92,7 @@ struct FinalizeSameDocumentNavigationHistoryOperationParameters {
     Optional<HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state;
     HTML::HistoryHandlingBehavior history_handling;
     HTML::UserNavigationInvolvement user_involvement;
+    SameDocumentNavigationKind kind;
 };
 
 struct CloseTopLevelTraversableHistoryOperationParameters {

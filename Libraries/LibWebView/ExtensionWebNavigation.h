@@ -1,0 +1,51 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/StringView.h>
+#include <LibURL/Forward.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebView/Forward.h>
+
+// The Hub's side of the webNavigation API of extensions.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation
+//
+// The Hub tells extensions of the navigations of the frames of tabs, as extensions see tabs, from what it knows of
+// them itself: the URL of each event is the one the Hub has for the navigation or the frame's document, never one
+// that a page's process sends.
+namespace WebView::ExtensionWebNavigation {
+
+// An extension loaded, which may listen to the events of navigations.
+void extension_did_load(Extension const&);
+
+// The navigable starts a navigation to the URL.
+void navigation_did_start(CanonicalNavigable const&, URL::URL const&);
+// The navigation of the navigable to the URL ends before it commits.
+void navigation_did_fail(CanonicalNavigable const&, URL::URL const&);
+// The navigable's active session history entry changed, from one with the URL. The navigable may still have the same
+// document.
+enum class Commit : u8 {
+    // A document became active.
+    NewDocument,
+    // A traversal moved to another entry of the same document.
+    Traversal,
+    // A navigation to a fragment.
+    Fragment,
+    // The History API, or the Navigation API, changed the URL or the state of the entry.
+    URLAndHistoryUpdate,
+};
+void navigation_did_commit(CanonicalNavigable const&, URL::URL const& previous_url, Commit);
+// The navigable's active document fired DOMContentLoaded.
+void active_document_did_dispatch_dom_content_loaded(CanonicalNavigable const&);
+// The navigable's active document finished loading.
+void active_document_did_complete(CanonicalNavigable const&);
+
+// Runs webNavigation.getFrame() or webNavigation.getAllFrames() for the document of the extension, with the arguments
+// as a JSON array, and answers the page.
+void handle_frames_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json);
+
+}

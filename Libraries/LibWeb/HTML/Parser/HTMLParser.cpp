@@ -525,6 +525,9 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
     case TheEndOperation::InvokeWebDriverBiDiDOMContentLoaded:
         // NB: The browsing context's active document's node navigable is the navigable the steps report on.
         invoke_webdriver_bidi_navigation_event(document, "browsingContext.domContentLoaded"sv);
+        // AD-HOC: The browser tells extensions that the document fired DOMContentLoaded.
+        if (auto navigable = document.navigable())
+            navigable->page().client().page_did_dispatch_dom_content_loaded(navigable->id(), document);
         return;
     case TheEndOperation::SetReadyForPostLoadTasks:
         document.set_ready_for_post_load_tasks(true);

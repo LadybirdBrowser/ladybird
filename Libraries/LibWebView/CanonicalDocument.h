@@ -90,6 +90,8 @@ public:
     // https://html.spec.whatwg.org/multipage/dom.html#completely-loaded
     bool is_completely_loaded() const { return m_completely_loaded; }
     void set_completely_loaded() { m_completely_loaded = true; }
+    bool has_dispatched_dom_content_loaded() const { return m_has_dispatched_dom_content_loaded; }
+    void set_has_dispatched_dom_content_loaded() { m_has_dispatched_dom_content_loaded = true; }
 
     // https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
     // Whether the document has previously released a successful pointer lock with exitPointerLock(), and has not
@@ -157,6 +159,7 @@ private:
     Web::PermissionsPolicy::PermissionsPolicy m_permissions_policy { Web::PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };
     Web::ReferrerPolicy::ReferrerPolicy m_iframe_referrer_policy { Web::ReferrerPolicy::ReferrerPolicy::EmptyString };
     bool m_completely_loaded { false };
+    bool m_has_dispatched_dom_content_loaded { false };
     u32 m_unload_counter { 0 };
     bool m_is_local_file_content { false };
     bool m_is_the_browsers_own { false };

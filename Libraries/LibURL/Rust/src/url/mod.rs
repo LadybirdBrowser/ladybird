@@ -23,7 +23,7 @@ pub use self::parser::{is_double_dot_path_segment, is_single_dot_path_segment};
 pub use self::percent_encoding::percent_decode_bytes;
 pub use self::percent_encoding::utf8_percent_encode_utf16_with_component_set;
 pub use self::scheme::SchemeType;
-pub(crate) use self::scheme::default_port_for_scheme;
+pub use self::scheme::default_port_for_scheme;
 pub(crate) use self::scheme::is_special_scheme;
 pub(crate) use self::scheme::special_schemes;
 pub use self::scheme::{ExtensionFlavor, is_extension_scheme, is_url_scheme_string};

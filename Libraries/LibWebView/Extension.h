@@ -71,6 +71,28 @@ struct ExtensionAPIAnswer {
     String value;
 };
 
+// A navigation, or a change of a frame's document, that the webNavigation listeners of extensions may see.
+struct ExtensionNavigation {
+    u64 tab_id { 0 };
+    u64 frame_id { 0 };
+    // The ID of the frame's parent, if it has one.
+    Optional<u64> parent_frame_id;
+    URL::URL url;
+    // What made the navigation, for the events that tell of one that committed, and whether it went back or forward.
+    StringView transition_type;
+    bool is_forward_back { false };
+    // Why the navigation failed, for onErrorOccurred.
+    StringView error;
+};
+
+// A frame of a tab, as webNavigation describes it.
+struct ExtensionFrame {
+    u64 tab_id { 0 };
+    u64 frame_id { 0 };
+    Optional<u64> parent_frame_id;
+    ByteString url;
+};
+
 // A request that the webRequest listeners of extensions may see.
 struct ExtensionWebRequest {
     u64 id { 0 };
@@ -233,6 +255,15 @@ public:
     // What the JSON answer of a blocking webRequest listener of the extension to the event of the request with the URL
     // asks for.
     ExtensionBlockingResponse parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const;
+    // Whether the extension has the webNavigation permission.
+    bool uses_web_navigation() const { return m_uses_web_navigation; }
+    // Calls the callback for each of the documents whose webNavigation listeners see the event of the navigation, with
+    // the JSON of the event's arguments. The documents are those of the extension that are active, and it forgets the
+    // listeners of any other.
+    void for_each_web_navigation_recipient(StringView event_name, ExtensionNavigation const&, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, String arguments_json)> const&);
+    // Runs webNavigation.getFrame() or webNavigation.getAllFrames() for a document of the extension, with its arguments
+    // as a JSON array, on the frames of all tabs. Gives the JSON of the result, or the error.
+    ExtensionAPIAnswer handle_web_navigation_frames_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionFrame>) const;
     // Runs the function of the tabs API that a document of the extension called, with its arguments as a JSON array,
     // given the tabs and the tab of the document, if it is in one.
     ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, Optional<u64> sender_tab_id) const;
@@ -276,6 +307,7 @@ private:
     Optional<String> m_background_page_url_path;
     bool m_background_is_persistent { false };
     bool m_uses_web_requests { false };
+    bool m_uses_web_navigation { false };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
     OwnPtr<ExtensionBackgroundPage> m_background_page;

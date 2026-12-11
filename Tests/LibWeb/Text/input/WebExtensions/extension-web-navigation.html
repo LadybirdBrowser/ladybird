@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page of an extension sees the navigations of a frame that it makes, through the events of webNavigation whose
+    // URL filters match them, and finds the frame with getFrame() and getAllFrames(). The frame moves to a fragment,
+    // uses the History API, evaluates a javascript: URL, goes to a second page and comes back.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy navigates to a host of its own.
+        const host = `${crypto.randomUUID()}.webnavigation.localhost`;
+        const url = new URL(
+            await server.createEcho("GET", "/web-navigation", {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    addEventListener("message", event => {
+                        if (event.data !== "navigate") {
+                            location.href = event.data;
+                            return;
+                        }
+                        location.hash = "fragment";
+                        history.pushState(null, "", "pushed");
+                        history.pushState(null, "", "pushed#hash");
+                        history.replaceState(null, "", location.href);
+                        location.href = "javascript:void 0";
+                        parent.postMessage("navigated", "*");
+                    });
+                <\/script>`,
+            })
+        );
+        url.hostname = host;
+        const second = new URL(
+            await server.createEcho("GET", "/second", {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>addEventListener("message", () => history.back());<\/script>`,
+            })
+        );
+        second.hostname = host;
+        url.hash = second.href;
+
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (Array.isArray(event.data)) resolve(event.data);
+            })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/web-navigation-page.html#${url.href}`;
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>

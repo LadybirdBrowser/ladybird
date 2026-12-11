@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::alarms::{self, ExtensionAlarms};
 use super::registry::Extension;
 use super::storage::{self, AreaName, ExtensionStorage, Outcome};
+use super::web_navigation::WebNavigationListeners;
 use super::web_request::{self, DocumentKey, WebRequestListeners};
 
 /// The longest JSON of the arguments of a request that the Hub reads, for the functions that take the most.
@@ -72,6 +73,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "storage": storage,
         "webRequest": web_request,
         "alarms": has_permission(extension, "alarms"),
+        "webNavigation": has_permission(extension, "webNavigation"),
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
     })
     .to_string()
@@ -103,6 +105,7 @@ pub struct Context<'a> {
     pub storage: Option<&'a mut ExtensionStorage>,
     pub web_requests: Option<&'a mut WebRequestListeners>,
     pub alarms: Option<&'a mut ExtensionAlarms>,
+    pub web_navigation: Option<&'a mut WebNavigationListeners>,
 }
 
 /// Runs the function of the namespace that a page of the extension called, with the arguments, a JSON array.
@@ -132,6 +135,15 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             Err(error) => Answer::Error(error),
         };
     }
+    if namespace == "webNavigation" {
+        let Some(web_navigation) = context.web_navigation else {
+            return Answer::Error("The extension does not have the webNavigation permission".to_owned());
+        };
+        return match web_navigation.handle(context.document, function, &arguments) {
+            Ok(()) => Answer::Result("null".to_owned()),
+            Err(error) => Answer::Error(error),
+        };
+    }
     let answer = match (namespace, function) {
         ("runtime", "getPlatformInfo") => {
             expect_no_arguments(&arguments).map(|()| Answer::Result(platform_info().to_string()))
@@ -154,6 +166,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The filter of a listener may have many URL patterns.
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: The filter of a listener may have many URL filters.
+        ("webNavigation", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
+        ("webNavigation", "removeListener" | "getFrame" | "getAllFrames") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: The URLs of tabs, and the patterns of a query, may be long.
         ("tabs", "query" | "create" | "update") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),
         ("tabs", "remove") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
@@ -289,6 +304,7 @@ mod tests {
             storage,
             web_requests: None,
             alarms: None,
+            web_navigation: None,
         }
     }
 

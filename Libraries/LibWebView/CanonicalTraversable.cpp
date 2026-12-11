@@ -18,6 +18,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
@@ -1446,6 +1447,12 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
         changing_navigable->reload_url = history_entry.url;
     }
 
+    // NB: A traversal, or a reload, that loads a document starts no navigation, so extensions learn of its start here.
+    if (!finalized_navigation(*operation)) {
+        ExtensionWebNavigation::navigation_did_start(navigable, history_entry.url);
+        changing_navigable->extensions_saw_load_start = true;
+    }
+
     Web::HTML::NavigationPopulationRequest request {
         .navigable_id = navigable_id,
         .history_entry = move(history_entry),
@@ -1699,6 +1706,10 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
         reload->value.activated = true;
     }
     auto const* replaced_document = &navigable.active_document();
+    // NB: A traversal to another document that it did not have to load starts no navigation either, so extensions learn of
+    //     its start as the document becomes active.
+    if (!finalized_navigation(operation) && !changing_navigable.extensions_saw_load_start && target_entry.document_state->populated_document && target_entry.document_state->populated_document.ptr() != replaced_document)
+        ExtensionWebNavigation::navigation_did_start(navigable, target_entry.url);
     // NB: The page that activated the document hosts it: the job's, which hosts the document the job populated, or else
     //     the navigable's.
     navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page));
@@ -2469,8 +2480,11 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
     // history entries. Keep those copies synchronized when the shared state is mutated.
     m_session_history.update_directive_state_value(target_entry->directive_state_id, target_entry->directive_state_value);
 
+    auto previous_url = target_navigable->active_document_url();
     target_navigable->set_active_session_history_entry(target_entry);
     target_navigable->send_replicated_state();
+    ExtensionWebNavigation::navigation_did_commit(*target_navigable, previous_url,
+        request.kind == Web::SameDocumentNavigationKind::Fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate);
 
     // 6. Apply the push/replace history step targetStep to traversable given historyHandling and userInvolvement.
     apply_the_push_or_replace_history_step(operation, *target_step, request.history_handling, request.user_involvement);

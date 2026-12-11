@@ -26,6 +26,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/PictureInPictureManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ViewImplementation.h>
@@ -1745,6 +1746,14 @@ void CanonicalNavigable::document_completely_finished_loading(CanonicalDocument&
         return;
     send_replicated_state();
     send_completely_finished_loading_to_container();
+    ExtensionWebNavigation::active_document_did_complete(*this);
+}
+
+void CanonicalNavigable::document_did_dispatch_dom_content_loaded(CanonicalDocument& document)
+{
+    document.set_has_dispatched_dom_content_loaded();
+    if (&document == &active_document())
+        ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
 }
 
 void CanonicalNavigable::send_completely_finished_loading_to_container() const
@@ -1850,6 +1859,7 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
 
     // NB: displayedDocument, which the document populated for entry replaces. With none populated, it stays active.
     NonnullRefPtr previous_document = active_document();
+    auto previous_url = active_document_url();
     NonnullRefPtr document = previous_document;
     if (auto const& populated_document = entry.document_state->populated_document)
         document = *populated_document;
@@ -1888,6 +1898,13 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     update_hosted_state(move(hosted_state));
     if (document != previous_document && document->is_completely_loaded())
         send_completely_finished_loading_to_container();
+
+    // NB: A document can load before it becomes active, so the events of its load follow that of its navigation.
+    ExtensionWebNavigation::navigation_did_commit(*this, previous_url, document != previous_document ? ExtensionWebNavigation::Commit::NewDocument : ExtensionWebNavigation::Commit::Traversal);
+    if (document != previous_document && document->has_dispatched_dom_content_loaded())
+        ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
+    if (document != previous_document && document->is_completely_loaded())
+        ExtensionWebNavigation::active_document_did_complete(*this);
 
     // The displaced document is gone, and its child navigables with it. When another page hosts the activated
     // document, the page that hosted the displaced one holds the navigable remotely from now on.
@@ -1998,6 +2015,8 @@ void CanonicalNavigable::set_ongoing_navigation(CanonicalNavigation::Start navig
     // NB: Taken before the handle covering this navigation's start is dropped below, so that a revoked entry is not
     //     let go of in between.
     auto blob_url = BlobURLHandle::for_url(blob_url_store(), navigation.url);
+
+    ExtensionWebNavigation::navigation_did_start(*this, navigation.url);
 
     auto navigation_id = navigation.navigation_id;
     auto ongoing_navigation = CanonicalNavigation::create(move(navigation));
@@ -2173,6 +2192,7 @@ void CanonicalNavigable::cancel_uncommitted_navigation(CanonicalNavigation& navi
     auto* webdriver_bidi = WebDriverBiDi::the();
     if (webdriver_bidi && !(loader && loader->has_reported_navigation_failed()))
         webdriver_bidi->navigation_failed(*this, { .id = navigation.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation.url });
+    ExtensionWebNavigation::navigation_did_fail(*this, navigation.url);
     end_navigation(navigation);
 }
 
