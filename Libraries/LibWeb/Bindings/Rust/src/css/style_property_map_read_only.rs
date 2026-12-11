@@ -21,7 +21,7 @@ use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, implementation_if, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::style_property_map::StylePropertyMap;
 
@@ -95,7 +95,7 @@ enum Declarations {
 /// The value pairs of a style map when an iteration started.
 #[derive(Trace)]
 pub(crate) struct ValuePairs {
-    pairs: Vec<(Value, Value)>,
+    pairs: Vec<(StoredValue, StoredValue)>,
 }
 
 static VALUE_PAIRS_CLASS: EmbedderClass<ValuePairs> = EmbedderClass::new("StylePropertyMapReadOnly value pairs");
@@ -119,8 +119,8 @@ impl Inherits<StylePropertyMapReadOnly> for StylePropertyMapReadOnly {
 }
 
 impl PairIterable for StylePropertyMapReadOnly {
-    type Key = Value;
-    type Value = Value;
+    type Key = StoredValue;
+    type Value = StoredValue;
     type Target = Gc<EmbedderCell<ValuePairs>>;
 
     /// INTEROP: Snapshot the entry list when iteration starts, matching Chrome and Safari.
@@ -136,16 +136,18 @@ impl PairIterable for StylePropertyMapReadOnly {
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#stylepropertymapreadonly
-    fn value_pairs_to_iterate_over(target: &Self::Target) -> impl core::ops::Deref<Target = [(Value, Value)]> + '_ {
+    fn value_pairs_to_iterate_over(
+        target: &Self::Target,
+    ) -> impl core::ops::Deref<Target = [(StoredValue, StoredValue)]> + '_ {
         target.pairs.as_slice()
     }
 }
 
 /// The keys and values of value pairs, one after the other, which stay alive while more of them are created.
-struct MarkedValuePairs<'vm>(MarkedVec<'vm, Value>);
+struct MarkedValuePairs<'vm>(MarkedVec<'vm, StoredValue>);
 
 impl MarkedValuePairs<'_> {
-    fn to_pairs(&self, _: &DeferGc<'_>) -> Vec<(Value, Value)> {
+    fn to_pairs(&self, _: &DeferGc<'_>) -> Vec<(StoredValue, StoredValue)> {
         let values = self.0.to_vec();
         let (pairs, _) = values.as_chunks::<2>();
         pairs.iter().map(|&[key, value]| (key, value)).collect()
@@ -357,11 +359,11 @@ impl StylePropertyMapReadOnly {
         // 3. For each prop → value in declarations:
         for name in self.property_names() {
             let key = name.clone().to_js(cx).expect("a string converts to a JS value");
-            value_pairs.push(key);
+            value_pairs.push(StoredValue::from(key));
 
             // NB: An iteration over the keys does not read the values.
             if matches!(kind, IterationKind::Key) {
-                value_pairs.push(Value::UNDEFINED);
+                value_pairs.push(StoredValue::UNDEFINED);
                 continue;
             }
 
@@ -378,7 +380,7 @@ impl StylePropertyMapReadOnly {
                 wrappers.push(object.to_js(cx).expect("an object converts to a JS value"));
             }
             let array = Array::create_from_list(cx.vm(), cx.realm(), &wrappers);
-            value_pairs.push(Value::from_object(array.upcast::<Object>()));
+            value_pairs.push(StoredValue::from(Value::from_object(array.upcast::<Object>())));
         }
 
         // 4. Return value pairs.
