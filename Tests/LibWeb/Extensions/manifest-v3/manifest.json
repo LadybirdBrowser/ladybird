@@ -1,0 +1,23 @@
+{
+    "manifest_version": 3,
+    "name": "Manifest V3 test extension",
+    "version": "1.0",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "manifest-v3@extensions.tests.ladybird.org"
+        }
+    },
+    "background": {
+        "scripts": ["background.js"],
+        "type": "module"
+    },
+    "action": {
+        "default_title": "Manifest V3",
+        "default_popup": "popup.html"
+    },
+    "host_permissions": ["http://localhost/*"],
+    "web_accessible_resources": [
+        { "resources": ["war/*"], "matches": ["http://localhost/*"] },
+        { "resources": ["probe/*"], "matches": ["<all_urls>"] }
+    ]
+}

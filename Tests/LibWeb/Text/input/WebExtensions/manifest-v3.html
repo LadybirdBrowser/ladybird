@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension of Manifest V3 loads, with a background module, and its web-accessible files are only for the pages
+    // whose URLs its entry of web_accessible_resources matches.
+    const base = "moz-extension://c0ffee00-0000-4000-8000-000000000004";
+
+    function nextMessage() {
+        return new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+    }
+
+    async function loadInFrame(url) {
+        const message = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = url;
+        document.body.appendChild(iframe);
+        return await message;
+    }
+
+    promiseTest(async () => {
+        const probe = await loadInFrame(`${base}/probe/probe.html`);
+        println(`manifest_version: ${probe.manifestVersion}`);
+        println(`host_permissions: ${JSON.stringify(probe.hostPermissions)}`);
+        println(`action popup: ${probe.popup}`);
+        println(`background: ${JSON.stringify(probe.background)}`);
+
+        // The popup of the action opens, and closes itself.
+        println(`action popup opened: "${internals.openExtensionPopup("manifest-v3@extensions.tests.ladybird.org")}"`);
+        while (internals.extensionPopupState() !== "null") await new Promise(resolve => setTimeout(resolve, 10));
+        println("action popup closed");
+
+        // A web page loads the file with a script element, and says whether it loaded and ran. So does a srcdoc
+        // document, which has the origin of the page that it is in.
+        const loader = `
+            const script = document.createElement("script");
+            script.src = "${base}/war/resource.js";
+            script.onload = () => top.postMessage("loaded, ran: " + (window.webAccessibleResourceRan === true), "*");
+            script.onerror = () => top.postMessage("error, ran: " + (window.webAccessibleResourceRan === true), "*");
+            document.head.appendChild(script);`;
+        const server = httpTestServer();
+        const page = async (path, body) =>
+            new URL(
+                await server.createEcho("GET", path, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                    body,
+                })
+            );
+        const pageUrl = await page("/manifest-v3-web-accessible-resources", `<!DOCTYPE html><script>${loader}<\/script>`);
+        const srcdocPageUrl = await page(
+            "/manifest-v3-web-accessible-resources-srcdoc",
+            `<!DOCTYPE html><script type="text/plain">${loader}<\/script><iframe></iframe><script>
+                document.querySelector("iframe").srcdoc = "<script>" + document.querySelector("script").textContent + "<\\/script>";
+            <\/script>`
+        );
+        println(`page on localhost: ${await loadInFrame(pageUrl.href)}`);
+        println(`srcdoc document of a page on localhost: ${await loadInFrame(srcdocPageUrl.href)}`);
+        for (const url of [pageUrl, srcdocPageUrl]) url.hostname = uniqueLocalhostHostname("manifest-v3");
+        println(`page on another host: ${await loadInFrame(pageUrl.href)}`);
+        println(`srcdoc document of a page on another host: ${await loadInFrame(srcdocPageUrl.href)}`);
+    });
+</script>
