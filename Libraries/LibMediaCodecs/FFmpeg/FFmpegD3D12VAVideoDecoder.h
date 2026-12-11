@@ -22,6 +22,8 @@
 
 namespace Media::FFmpeg {
 
+class FFmpegHardwareDecoderBackend;
+
 // Decodes VP9 and AV1 through the bundled FFmpeg's D3D12VA hardware acceleration, into textures that another process
 // samples.
 class MEDIACODECS_API FFmpegD3D12VAVideoDecoder {
@@ -29,6 +31,9 @@ public:
     static Optional<DecoderCapabilities> capabilities(ParsedCodec const&);
     static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> try_create(CodecID, ReadonlyBytes codec_initialization_data);
 };
+
+// The part of the decoder that reaches into FFmpeg's structs, for the decoder that runs over the hardware decoder shim.
+FFmpegHardwareDecoderBackend const& d3d12va_hardware_decoder_backend();
 
 }
 

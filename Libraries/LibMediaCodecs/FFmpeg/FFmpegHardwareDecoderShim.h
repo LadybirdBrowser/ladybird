@@ -1,0 +1,128 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Types.h>
+#include <LibMediaCodecs/CodecID.h>
+#include <LibMediaCodecs/Color/CodingIndependentCodePoints.h>
+#include <LibMediaCodecs/DecoderError.h>
+#include <LibMediaCodecs/DecoderFFI.h>
+#include <LibMediaCodecs/Export.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegDecoderShim.h>
+
+namespace Media::FFmpeg {
+
+class FFmpegHardwareDecoderBackend;
+class FFmpegHardwareDecoderSession;
+class FFmpegHardwareFrame;
+
+}
+
+// Decoding through FFmpeg's hardware accelerations, with FFmpeg's structs, the devices and the libraries kept on this
+// side. Libraries/LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_hardware_decoder_shim.rs declares the same structures and
+// functions.
+
+extern "C" {
+
+enum class LadybirdMediaFFmpegHardwareAcceleration : u8 {
+    D3D12VA,
+    VAAPI,
+    Vulkan,
+};
+
+enum class LadybirdMediaFFmpegHardwareLibrary : u8 {
+    Bundled,
+    System,
+};
+
+struct LadybirdMediaFFmpegHardwareResult {
+    LadybirdMediaFFmpegStatus status;
+    Media::DecoderErrorCategory category;
+    // The FFmpeg error code of a status that stands for one.
+    i32 error_code;
+    // The description of a Failed result, which ladybird_media_ffmpeg_hardware_result_release() frees.
+    u8* description;
+    size_t description_length;
+};
+
+// A frame that a session took from FFmpeg, and what was noted about it then.
+struct LadybirdMediaFFmpegHardwareDecodingFrame {
+    // Freed by ladybird_media_ffmpeg_hardware_frame_release().
+    Media::FFmpeg::FFmpegHardwareFrame* frame;
+    // What the codec context says of the stream, as H.273 code points.
+    Media::ColorPrimaries color_primaries;
+    Media::TransferCharacteristics transfer_characteristics;
+    Media::MatrixCoefficients matrix_coefficients;
+    Media::VideoFullRangeFlag video_full_range_flag;
+    // What the acceleration noted about the frame when FFmpeg handed it out.
+    u64 completion_value;
+};
+
+struct LadybirdMediaFFmpegHardwareCompletedFrame {
+    // Names the surface that the frame was decoded into, among those of the frame's frames context.
+    u64 surface_key;
+    u32 width;
+    u32 height;
+    u8 bit_depth;
+};
+
+enum class LadybirdMediaFFmpegHardwareSurfaceKind : u8 {
+    Direct3D12Texture,
+};
+
+struct LadybirdMediaFFmpegHardwareSurface {
+    LadybirdMediaFFmpegHardwareSurfaceKind kind;
+    // The ID3D12Resource of a Direct3D12Texture, which lives as long as the frame.
+    void* texture;
+};
+
+// Null unless this build decodes through the acceleration with the library, and the process has loaded the library.
+MEDIACODECS_API Media::FFmpeg::FFmpegHardwareDecoderBackend const* ladybird_media_ffmpeg_hardware_backend(LadybirdMediaFFmpegHardwareAcceleration, LadybirdMediaFFmpegHardwareLibrary);
+// Whether the library has a decoder for the codec that can decode through the acceleration.
+MEDIACODECS_API bool ladybird_media_ffmpeg_hardware_backend_has_decoder(Media::FFmpeg::FFmpegHardwareDecoderBackend const*, Media::CodecID);
+MEDIACODECS_API bool ladybird_media_ffmpeg_hardware_backend_library_is_bundled(Media::FFmpeg::FFmpegHardwareDecoderBackend const*);
+// The version of libavcodec, with its major in the bits above the lowest 16.
+MEDIACODECS_API u32 ladybird_media_ffmpeg_hardware_backend_library_version(Media::FFmpeg::FFmpegHardwareDecoderBackend const*);
+
+MEDIACODECS_API void ladybird_media_ffmpeg_hardware_result_release(LadybirdMediaFFmpegHardwareResult*);
+
+// Opens a codec context that decodes through the acceleration, starting from the configuration.
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_create(Media::FFmpeg::FFmpegHardwareDecoderBackend const*, Media::CodecID, LadybirdMediaBytes configuration, Media::FFmpeg::FFmpegHardwareDecoderSession**);
+MEDIACODECS_API void ladybird_media_ffmpeg_hardware_session_destroy(Media::FFmpeg::FFmpegHardwareDecoderSession*);
+// The session takes no coded data while this many frames are decoding.
+MEDIACODECS_API size_t ladybird_media_ffmpeg_hardware_session_maximum_frames_decoding(Media::FFmpeg::FFmpegHardwareDecoderSession const*);
+
+// The functions from here to ladybird_media_ffmpeg_hardware_session_flush() are called on one thread at a time.
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_send_packet(Media::FFmpeg::FFmpegHardwareDecoderSession*, LadybirdMediaFFmpegPacket const*);
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_send_end_of_stream(Media::FFmpeg::FFmpegHardwareDecoderSession*);
+// A frame that is received is held until it is discarded or taken.
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_receive_frame(Media::FFmpeg::FFmpegHardwareDecoderSession*, i64* presentation_timestamp);
+MEDIACODECS_API void ladybird_media_ffmpeg_hardware_session_discard_received_frame(Media::FFmpeg::FFmpegHardwareDecoderSession*);
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_take_received_frame(Media::FFmpeg::FFmpegHardwareDecoderSession*, LadybirdMediaFFmpegHardwareDecodingFrame*);
+// Set once the codec context would negotiate its format again, or would decode a frame larger than its surfaces.
+MEDIACODECS_API bool ladybird_media_ffmpeg_hardware_session_codec_context_must_be_replaced(Media::FFmpeg::FFmpegHardwareDecoderSession const*);
+// Fails with the reason that the codec context could not negotiate a format that decodes through the acceleration.
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_pixel_format_error(Media::FFmpeg::FFmpegHardwareDecoderSession const*);
+// Opens the codec context that ladybird_media_ffmpeg_hardware_session_replace_codec_context() puts in place of the
+// current one.
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_create_replacement_codec_context(Media::FFmpeg::FFmpegHardwareDecoderSession*, LadybirdMediaBytes configuration);
+// Every frame that the current codec context decoded must have finished decoding.
+MEDIACODECS_API void ladybird_media_ffmpeg_hardware_session_replace_codec_context(Media::FFmpeg::FFmpegHardwareDecoderSession*);
+MEDIACODECS_API void ladybird_media_ffmpeg_hardware_session_flush(Media::FFmpeg::FFmpegHardwareDecoderSession*);
+
+// The functions from here to ladybird_media_ffmpeg_hardware_session_export_frame() are called on one thread, which may
+// be another than the one above.
+// Waits for the frame to finish decoding, which must happen before another device reads it.
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_complete_frame(Media::FFmpeg::FFmpegHardwareDecoderSession*, Media::FFmpeg::FFmpegHardwareFrame*, u64 completion_value, LadybirdMediaFFmpegHardwareCompletedFrame*);
+// Sets whether the frame comes from another frames context than the frame before it, whose surface keys then no longer
+// name surfaces. The frames context is kept, so that a new one cannot take its place.
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_use_frames_context_of(Media::FFmpeg::FFmpegHardwareDecoderSession*, Media::FFmpeg::FFmpegHardwareFrame const*, bool* frames_context_changed);
+MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware_session_export_frame(Media::FFmpeg::FFmpegHardwareDecoderSession*, Media::FFmpeg::FFmpegHardwareFrame const*, LadybirdMediaFFmpegHardwareSurface*);
+
+// Callable from any thread.
+MEDIACODECS_API void ladybird_media_ffmpeg_hardware_frame_release(Media::FFmpeg::FFmpegHardwareFrame*);
+}
