@@ -6,7 +6,7 @@
 
 //! The extensions that are loaded, each from an unpacked directory or from a packed one.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -14,14 +14,15 @@ use liburl_rust::url::{ExtensionFlavor, is_double_dot_path_segment, is_single_do
 use serde_json::{Map, Value};
 
 use super::extension_files::{ExtensionFiles, FileReader, OpenError, ResolvedFile};
-use super::extension_uuids::{ExtensionUuids, UuidError};
+use super::extension_uuids::{ExtensionUuids, UuidError, generate_uuid};
+use super::installed::{self, InstallPrompt, InstalledExtension, InstalledExtensions};
 use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
 use super::resource_path::{self, ResourcePathError};
 use super::storage;
 use super::ui_text;
 use super::web_accessible_resources::{Requester, WebAccessibleResources};
-use super::zip_archive::ArchiveError;
+use super::zip_archive::{self, ArchiveError};
 
 /// The path of the page that an extension whose background is a list of scripts gets, which loads those scripts.
 pub const GENERATED_BACKGROUND_PAGE_PATH: &str = "/_generated_background_page.html";
@@ -173,15 +174,41 @@ pub struct Extension {
     pub is_new_to_profile: bool,
 }
 
-// An ID for an extension whose manifest has none, which stays the same for as long as it is loaded from the same
-// directory. It is a 64-bit FNV-1a hash of the directory's path.
-fn id_for_directory(root: &Path) -> String {
+/// Where the ID of an extension whose manifest declares none comes from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UndeclaredId<'a> {
+    /// The path that the extension is loaded from, as for an extension that is loaded for development, so that the ID
+    /// stays the same for as long as it is loaded from the same place.
+    FromPath,
+    /// An ID that the browser gave the extension as it was installed.
+    Given(&'a str),
+}
+
+// A 64-bit FNV-1a hash, which IDs are made from, as it stays the same across versions of the browser.
+fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in root.as_os_str().as_encoded_bytes() {
+    for byte in bytes {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("{hash:016x}{}", manifest::UNDECLARED_ID_SUFFIX)
+    hash
+}
+
+// An ID for an extension whose manifest has none, which stays the same for as long as it is loaded from the same
+// directory. It is a 64-bit FNV-1a hash of the directory's path.
+fn id_for_directory(root: &Path) -> String {
+    format!(
+        "{:016x}{}",
+        fnv1a_64(root.as_os_str().as_encoded_bytes()),
+        manifest::UNDECLARED_ID_SUFFIX
+    )
+}
+
+/// A new random ID for an extension whose manifest has none, as it is installed. Nothing in the package decides it, so
+/// such a package never takes the place, the UUID or the storage of another extension; installing it again installs it
+/// once more.
+pub fn new_undeclared_id() -> String {
+    format!("{}{}", generate_uuid().replace('-', ""), manifest::UNDECLARED_ID_SUFFIX)
 }
 
 // Makes a path that the manifest names into the path of an extension URL, as a URL relative to the extension's root
@@ -307,14 +334,20 @@ enum LoadAttempt {
 impl Extension {
     /// Loads the extension in the directory or in the packed file, which gets its UUID from the UUIDs given. The messages of the extension
     /// are those of the user's locale, such as "en-US", as far as the extension has them.
-    pub fn load(directory: &Path, uuids: &mut ExtensionUuids, ui_locale: &str) -> Result<Self, LoadError> {
-        Self::load_attempt(directory, uuids, ui_locale, LoadAttempt::First)
+    pub fn load(
+        directory: &Path,
+        uuids: &mut ExtensionUuids,
+        ui_locale: &str,
+        undeclared_id: UndeclaredId,
+    ) -> Result<Self, LoadError> {
+        Self::load_attempt(directory, uuids, ui_locale, undeclared_id, LoadAttempt::First)
     }
 
     fn load_attempt(
         directory: &Path,
         uuids: &mut ExtensionUuids,
         ui_locale: &str,
+        undeclared_id: UndeclaredId,
         attempt: LoadAttempt,
     ) -> Result<Self, LoadError> {
         let not_found = || LoadError::NotFound(directory.display().to_string());
@@ -343,7 +376,10 @@ impl Extension {
         // The ID is needed before the messages are, as @@extension_id names the UUID that the ID has.
         // NB: This is the ID that the UUID is stored under, so it is checked here, before anything is stored for it.
         let declared_id = manifest::declared_id(&object).map_err(LoadError::InvalidManifest)?;
-        let id = declared_id.unwrap_or_else(|| id_for_directory(&root));
+        let id = declared_id.unwrap_or_else(|| match undeclared_id {
+            UndeclaredId::FromPath => id_for_directory(&root),
+            UndeclaredId::Given(id) => id.to_owned(),
+        });
         // NB: The UUID is only kept once the extension has loaded, so that one that fails to load binds nothing.
         let uuid_error = |error| match error {
             UuidError::BoundToAnotherDirectory(bound_directory) => LoadError::IdOfAnotherDirectory {
@@ -438,7 +474,7 @@ impl Extension {
             // NB: Another process of the profile loaded the extension from this directory meanwhile, and the UUID it
             //     bound is the one the messages have to name, so the extension loads once more with that one.
             Err(UuidError::BoundMeanwhile(_)) if attempt == LoadAttempt::First => {
-                return Self::load_attempt(directory, uuids, ui_locale, LoadAttempt::Last);
+                return Self::load_attempt(directory, uuids, ui_locale, undeclared_id, LoadAttempt::Last);
             }
             Err(error) => return Err(uuid_error(error)),
         }
@@ -578,7 +614,7 @@ fn html_escape_attribute(text: &str) -> String {
     text.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")
 }
 
-/// The extensions that are loaded, and the UUIDs of the profile's extensions.
+/// The extensions that are loaded, the UUIDs of the profile's extensions, and those that the user installed.
 #[derive(Debug)]
 pub struct ExtensionRegistry {
     // NB: If the file of UUIDs cannot be read, no extension loads, so that nothing is written over what it holds.
@@ -587,15 +623,73 @@ pub struct ExtensionRegistry {
     ui_locale: String,
     /// The directory with the storage of each extension, by UUID, next to the file of UUIDs.
     storage_root: Option<PathBuf>,
+    /// The extensions that the user installed, which are listed next to the file of UUIDs.
+    installed: InstalledExtensions,
+    installed_warnings: Vec<String>,
+    /// The installs that wait for the user's answer, by request ID.
+    pending_installs: HashMap<u64, PendingInstall>,
+    next_install_request: u64,
+}
+
+#[derive(Debug)]
+struct PendingInstall {
+    staged_package: PathBuf,
+    prompt: InstallPrompt,
+}
+
+/// What happened to an extension that the user installed, enabled or removed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InstalledChange {
+    /// The change is done, but takes effect once the browser starts again, as the extension is loaded.
+    AtNextStart,
+    /// The extension may load now, which load_installed() does.
+    LoadNow,
+    /// The change is done.
+    Done,
+}
+
+/// An installed extension, and whether it is loaded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstalledExtensionState {
+    pub extension: InstalledExtension,
+    pub is_loaded: bool,
+}
+
+// The canonical path of a file, which is the path that its UUID is bound to, even if the file itself is missing.
+fn canonical_path_of_file(path: &Path) -> Result<PathBuf, String> {
+    let error = || format!("Could not find {}", path.display());
+    let (Some(directory), Some(file_name)) = (path.parent(), path.file_name()) else {
+        return Err(error());
+    };
+    Ok(std::fs::canonicalize(directory).map_err(|_| error())?.join(file_name))
+}
+
+fn forget_with(
+    uuids: &mut Result<ExtensionUuids, String>,
+    storage_root: Option<&PathBuf>,
+    id: &str,
+) -> Result<bool, String> {
+    let uuids = uuids.as_mut().map_err(|error| error.clone())?;
+    let forgotten = uuids.forget(id, |uuid| match storage_root {
+        Some(root) => storage::delete_directory(&root.join(uuid)),
+        None => Ok(()),
+    })?;
+    Ok(forgotten.is_some())
 }
 
 impl ExtensionRegistry {
     pub fn new(uuids_path: Option<&Path>, ui_locale: &str) -> Self {
+        let extensions_directory = uuids_path.and_then(Path::parent);
+        let (installed, installed_warnings) = InstalledExtensions::open(extensions_directory);
         Self {
             uuids: ExtensionUuids::load(uuids_path),
             loaded_ids: HashSet::new(),
             ui_locale: ui_locale.to_owned(),
-            storage_root: uuids_path.and_then(Path::parent).map(|parent| parent.join("Storage")),
+            storage_root: extensions_directory.map(|parent| parent.join("Storage")),
+            installed,
+            installed_warnings,
+            pending_installs: HashMap::new(),
+            next_install_request: 1,
         }
     }
 
@@ -610,8 +704,14 @@ impl ExtensionRegistry {
 
     /// Loads the extension in the directory, unless one with the same ID is loaded.
     pub fn load(&mut self, directory: &Path) -> Result<Extension, LoadError> {
+        self.load_with(directory, UndeclaredId::FromPath)
+    }
+
+    /// Loads the extension in the directory, which gets the ID that undeclared_id says if its manifest declares none,
+    /// unless one with the same ID is loaded.
+    pub fn load_with(&mut self, directory: &Path, undeclared_id: UndeclaredId) -> Result<Extension, LoadError> {
         let uuids = self.uuids.as_mut().map_err(|error| LoadError::Uuid(error.clone()))?;
-        let extension = Extension::load(directory, uuids, &self.ui_locale)?;
+        let extension = Extension::load(directory, uuids, &self.ui_locale, undeclared_id)?;
         if !self.loaded_ids.insert(extension.id.clone()) {
             return Err(LoadError::AlreadyLoaded(extension.id));
         }
@@ -629,13 +729,226 @@ impl ExtensionRegistry {
         if self.loaded_ids.contains(id) {
             return Err(format!("The extension with the ID {id} is loaded"));
         }
-        let uuids = self.uuids.as_mut().map_err(|error| error.clone())?;
+        forget_with(&mut self.uuids, self.storage_root.as_ref(), id)
+    }
+
+    /// The warnings about the list of installed extensions, which are given once.
+    pub fn take_installed_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.installed_warnings)
+    }
+
+    /// The installed extensions, and whether each is loaded.
+    pub fn installed(&self) -> Vec<InstalledExtensionState> {
+        self.installed
+            .entries()
+            .iter()
+            .map(|extension| InstalledExtensionState {
+                extension: extension.clone(),
+                is_loaded: self.loaded_ids.contains(&extension.id),
+            })
+            .collect()
+    }
+
+    /// Deletes the installed extensions that the user removed while they were loaded, and gives the IDs of the enabled
+    /// ones, which load_installed() loads. Returns the warnings about what is skipped.
+    pub fn prepare_installed_for_start(&mut self) -> (Vec<String>, Vec<String>) {
+        let mut warnings = Vec::new();
+        let removed: Vec<String> = self
+            .installed
+            .entries()
+            .iter()
+            .filter(|extension| extension.removed)
+            .map(|extension| extension.id.clone())
+            .collect();
+        for id in removed {
+            if let Err(error) = self.remove_installed_now(&id) {
+                warnings.push(format!("Could not remove the extension {id}: {error}"));
+            }
+        }
+        let mut ids = Vec::new();
+        for extension in self.installed.entries() {
+            if !extension.enabled || extension.removed {
+                continue;
+            }
+            match self.installed.package_path(extension) {
+                Some(path) if path.is_file() => ids.push(extension.id.clone()),
+                _ => warnings.push(format!(
+                    "Skipped the installed extension {}, whose package is missing",
+                    extension.id
+                )),
+            }
+        }
+        (ids, warnings)
+    }
+
+    /// Loads the installed extension with the ID from its package in the profile.
+    pub fn load_installed(&mut self, id: &str) -> Result<Extension, String> {
+        let extension = self
+            .installed
+            .find(id)
+            .filter(|extension| extension.enabled && !extension.removed)
+            .ok_or_else(|| format!("No enabled extension with the ID {id} is installed"))?;
+        let path = self
+            .installed
+            .package_path(extension)
+            .ok_or_else(|| "This browser keeps no installed extensions".to_owned())?;
+        let loaded = self
+            .load_with(&path, UndeclaredId::Given(id))
+            .map_err(|error| error.to_string())?;
+        // NB: The package in the profile was installed with this ID, so another one means it was changed since.
+        if loaded.id != id {
+            self.did_unload(&loaded.id);
+            return Err(format!("The package of the extension {id} is now one of {}", loaded.id));
+        }
+        Ok(loaded)
+    }
+
+    /// Copies the package at the path, which the user picked, into the profile, and checks it as it would load. Returns
+    /// the request ID that answer_install() takes, and what to ask the user. Nothing is installed or loaded until the
+    /// user accepts.
+    pub fn begin_install(&mut self, source: &Path) -> Result<(u64, InstallPrompt), String> {
+        if source.is_dir() {
+            return Err("Only a packed extension, such as an .xpi file, can be installed".to_owned());
+        }
+        let package =
+            resource_path::read_at_most(source, zip_archive::MAX_ARCHIVE_LENGTH).map_err(|error| match error {
+                ResourcePathError::TooLarge => format!(
+                    "The file is larger than {} MiB",
+                    zip_archive::MAX_ARCHIVE_LENGTH / (1024 * 1024)
+                ),
+                _ => format!("Could not read {}", source.display()),
+            })?;
+        installed::judge_package(&package)?;
+        let staged_package = self.installed.stage_package(&package)?;
+        match self.check_staged_package(&staged_package) {
+            Ok(prompt) => {
+                let request = self.next_install_request;
+                self.next_install_request += 1;
+                self.pending_installs.insert(
+                    request,
+                    PendingInstall {
+                        staged_package,
+                        prompt: prompt.clone(),
+                    },
+                );
+                Ok((request, prompt))
+            }
+            Err(error) => {
+                std::fs::remove_file(&staged_package).ok();
+                Err(error)
+            }
+        }
+    }
+
+    // Loads the staged package as it will load once installed, but with UUIDs kept in memory only, so that nothing is
+    // bound for it yet.
+    fn check_staged_package(&self, staged_package: &Path) -> Result<InstallPrompt, String> {
+        let mut uuids_in_memory = ExtensionUuids::load(None)?;
+        let given_id = new_undeclared_id();
+        let extension = Extension::load(
+            staged_package,
+            &mut uuids_in_memory,
+            &self.ui_locale,
+            UndeclaredId::Given(&given_id),
+        )
+        .map_err(|error| error.to_string())?;
+        let id = extension.id.clone();
+        // NB: Only a package that declares its ID updates an installed extension. One that the user removed while it
+        //     was loaded is still the extension that is loaded, so installing it again keeps it.
+        let installed = if id == given_id { None } else { self.installed.find(&id) };
+        if installed.is_none() && self.loaded_ids.contains(&id) {
+            return Err(format!(
+                "An extension with the ID {id} is loaded from elsewhere, as for development"
+            ));
+        }
+        // NB: An ID that is bound to another path, as by an extension that was loaded for development, gives the
+        //     installed one no UUID, so it would not load. The package of an installed extension is checked where it
+        //     goes, even if it is missing, as installing it again puts it back.
+        let uuids = self.uuids.as_ref().map_err(|error| error.clone())?;
+        let installed_path = match installed.and_then(|installed| self.installed.package_path(installed)) {
+            Some(path) => canonical_path_of_file(&path)?,
+            None => staged_package.to_path_buf(),
+        };
+        if let Err(UuidError::BoundToAnotherDirectory(bound_directory)) = uuids.lookup(&id, &installed_path) {
+            return Err(LoadError::IdOfAnotherDirectory {
+                id,
+                bound_directory,
+                directory: installed_path.display().to_string(),
+            }
+            .to_string());
+        }
+        Ok(installed::install_prompt(
+            &id,
+            extension.display_name(),
+            &extension.manifest,
+            installed.filter(|installed| !installed.removed),
+        ))
+    }
+
+    /// Installs the extension of the request if the user accepted it, or drops it. Now is the time in milliseconds
+    /// since the epoch. Returns nothing for a request that is not pending.
+    pub fn answer_install(
+        &mut self,
+        request: u64,
+        accepted: bool,
+        now: u64,
+    ) -> Result<Option<(String, InstalledChange)>, String> {
+        let Some(pending) = self.pending_installs.remove(&request) else {
+            return Ok(None);
+        };
+        if !accepted {
+            std::fs::remove_file(&pending.staged_package).ok();
+            return Ok(None);
+        }
+        let result = self.installed.install(&pending.staged_package, &pending.prompt, now);
+        if let Err(error) = result {
+            std::fs::remove_file(&pending.staged_package).ok();
+            return Err(error);
+        }
+        let id = pending.prompt.id;
+        let change = if self.loaded_ids.contains(&id) {
+            InstalledChange::AtNextStart
+        } else {
+            InstalledChange::LoadNow
+        };
+        Ok(Some((id, change)))
+    }
+
+    pub fn set_installed_enabled(&mut self, id: &str, enabled: bool) -> Result<InstalledChange, String> {
+        self.installed.set_enabled(id, enabled)?;
+        Ok(match (enabled, self.loaded_ids.contains(id)) {
+            (true, false) => InstalledChange::LoadNow,
+            (false, true) => InstalledChange::AtNextStart,
+            _ => InstalledChange::Done,
+        })
+    }
+
+    /// Removes the installed extension with the ID, with its package, its storage and its UUID. One that is loaded is
+    /// removed at the next start, before any extension loads.
+    pub fn remove_installed(&mut self, id: &str) -> Result<InstalledChange, String> {
+        if self.installed.find(id).is_none() {
+            return Err(format!("No extension with the ID {id} is installed"));
+        }
+        if self.loaded_ids.contains(id) {
+            self.installed.mark_removed(id)?;
+            return Ok(InstalledChange::AtNextStart);
+        }
+        self.remove_installed_now(id)?;
+        Ok(InstalledChange::Done)
+    }
+
+    // NB: The UUID and the storage of an ID that is loaded, as by an extension that is loaded for development with the
+    //     same ID, belong to that extension, so they are kept.
+    fn remove_installed_now(&mut self, id: &str) -> Result<(), String> {
+        let uuids = &mut self.uuids;
         let storage_root = self.storage_root.as_ref();
-        let forgotten = uuids.forget(id, |uuid| match storage_root {
-            Some(root) => storage::delete_directory(&root.join(uuid)),
-            None => Ok(()),
-        })?;
-        Ok(forgotten.is_some())
+        let is_loaded = self.loaded_ids.contains(id);
+        self.installed.remove(id, || {
+            if is_loaded {
+                return Ok(());
+            }
+            forget_with(uuids, storage_root, id).map(|_| ())
+        })
     }
 }
 
@@ -1275,5 +1588,320 @@ mod tests {
             r#"{ "manifest_version": 2, "name": "T", "version": "1", "applications": { "gecko": { "id": "ok@example.com" } } }"#,
         );
         assert_eq!(registry.load(&directory.path).unwrap().id, "ok@example.com");
+    }
+
+    fn package_of(manifest: &str) -> Vec<u8> {
+        use super::super::zip_archive::tests::{TestEntry, archive_of};
+        archive_of(&[TestEntry::new("manifest.json", manifest.as_bytes(), true)])
+    }
+
+    fn write_package(directory: &TemporaryDirectory, name: &str, manifest: &str) -> PathBuf {
+        let path = directory.path.join(name);
+        std::fs::write(&path, package_of(manifest)).unwrap();
+        path
+    }
+
+    const INSTALLED_V1: &str = r#"{ "manifest_version": 2, "name": "Installed", "version": "1",
+        "browser_specific_settings": { "gecko": { "id": "installed@example.com" } },
+        "permissions": ["storage", "<all_urls>"] }"#;
+    const INSTALLED_V2: &str = r#"{ "manifest_version": 2, "name": "Installed", "version": "2",
+        "browser_specific_settings": { "gecko": { "id": "installed@example.com" } },
+        "permissions": ["storage"] }"#;
+
+    fn profile_registry(profile: &TemporaryDirectory) -> ExtensionRegistry {
+        ExtensionRegistry::new(Some(&profile.path.join("Extensions/ExtensionUUIDs.json")), "en-US")
+    }
+
+    #[test]
+    fn nothing_is_installed_until_the_user_accepts() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let package = write_package(&downloads, "installed.xpi", INSTALLED_V1);
+        let mut registry = profile_registry(&profile);
+
+        let (request, prompt) = registry.begin_install(&package).unwrap();
+        assert_eq!(prompt.id, "installed@example.com");
+        assert_eq!(prompt.name, "Installed");
+        assert_eq!(prompt.api_permissions, ["storage"]);
+        assert!(prompt.all_websites);
+        assert!(registry.installed().is_empty());
+        assert!(!profile.path.join("Extensions/ExtensionUUIDs.json").exists());
+
+        assert_eq!(registry.answer_install(request, false, 1).unwrap(), None);
+        assert_eq!(registry.answer_install(request, true, 1).unwrap(), None);
+        assert!(registry.installed().is_empty());
+        let packages = profile.path.join("Extensions").join(installed::PACKAGES_DIRECTORY_NAME);
+        assert_eq!(std::fs::read_dir(packages).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_installed_extension_loads_and_an_update_keeps_its_uuid_and_storage() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, change) = registry.answer_install(request, true, 10).unwrap().unwrap();
+        assert_eq!(change, InstalledChange::LoadNow);
+        let extension = registry.load_installed(&id).unwrap();
+        assert_eq!(extension.manifest.version, "1");
+        let storage = registry.storage_directory(&extension.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        std::fs::write(storage.join("local.json"), "{}").unwrap();
+
+        // An update of a loaded extension takes effect at the next start.
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        assert_eq!(prompt.installed_version.as_deref(), Some("1"));
+        assert!(!prompt.all_websites);
+        assert_eq!(
+            registry.answer_install(request, true, 20).unwrap().unwrap().1,
+            InstalledChange::AtNextStart
+        );
+
+        let mut restarted = profile_registry(&profile);
+        assert!(restarted.take_installed_warnings().is_empty());
+        let (ids, warnings) = restarted.prepare_installed_for_start();
+        assert!(warnings.is_empty());
+        assert_eq!(ids, ["installed@example.com"]);
+        let updated = restarted.load_installed(&ids[0]).unwrap();
+        assert_eq!(updated.manifest.version, "2");
+        assert_eq!(updated.uuid, extension.uuid);
+        assert!(storage.join("local.json").exists());
+    }
+
+    #[test]
+    fn a_disabled_extension_does_not_load_and_a_removed_one_loses_its_data() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        registry.answer_install(request, true, 1).unwrap();
+        let extension = registry.load_installed("installed@example.com").unwrap();
+        let storage = registry.storage_directory(&extension.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+
+        assert_eq!(
+            registry.set_installed_enabled("installed@example.com", false).unwrap(),
+            InstalledChange::AtNextStart
+        );
+        let mut restarted = profile_registry(&profile);
+        assert!(restarted.prepare_installed_for_start().0.is_empty());
+        assert!(!restarted.installed()[0].is_loaded);
+        assert_eq!(
+            restarted.set_installed_enabled("installed@example.com", true).unwrap(),
+            InstalledChange::LoadNow
+        );
+        restarted.load_installed("installed@example.com").unwrap();
+
+        // A loaded extension is removed at the next start, before anything loads.
+        assert_eq!(
+            restarted.remove_installed("installed@example.com").unwrap(),
+            InstalledChange::AtNextStart
+        );
+        assert!(storage.exists());
+        let mut restarted = profile_registry(&profile);
+        let (ids, warnings) = restarted.prepare_installed_for_start();
+        assert!(ids.is_empty() && warnings.is_empty());
+        assert!(restarted.installed().is_empty());
+        assert!(!storage.exists());
+
+        // One that is not loaded is removed at once, and installs as a new one afterwards.
+        let (request, _) = restarted
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        restarted.answer_install(request, true, 2).unwrap();
+        assert_eq!(
+            restarted.remove_installed("installed@example.com").unwrap(),
+            InstalledChange::Done
+        );
+        assert!(restarted.installed().is_empty());
+    }
+
+    // A package without a declared ID, whose name comes from its messages, as many localized extensions have it.
+    fn write_localized_package(
+        directory: &TemporaryDirectory,
+        name: &str,
+        manifest_version: u8,
+        message: &str,
+    ) -> PathBuf {
+        use super::super::zip_archive::tests::{TestEntry, archive_of};
+        let manifest = format!(
+            r#"{{ "manifest_version": {manifest_version}, "name": "__MSG_extName__", "version": "1", "default_locale": "en" }}"#
+        );
+        let messages = format!(r#"{{ "extName": {{ "message": "{message}" }} }}"#);
+        let path = directory.path.join(name);
+        let package = archive_of(&[
+            TestEntry::new("manifest.json", manifest.as_bytes(), true),
+            TestEntry::new("_locales/en/messages.json", messages.as_bytes(), true),
+        ]);
+        std::fs::write(&path, package).unwrap();
+        path
+    }
+
+    #[test]
+    fn installs_without_a_declared_id_never_share_an_id_a_uuid_or_storage() {
+        for manifest_version in [2, 3] {
+            let profile = TemporaryDirectory::new("profile");
+            let downloads = TemporaryDirectory::new("downloads");
+            let mut registry = profile_registry(&profile);
+
+            let mut installs = Vec::new();
+            for (file, message) in [
+                ("first.xpi", "First"),
+                ("second.xpi", "Second"),
+                ("first-again.xpi", "First"),
+            ] {
+                let package = write_localized_package(&downloads, file, manifest_version, message);
+                let (request, prompt) = registry.begin_install(&package).unwrap();
+                assert_eq!(prompt.name, message);
+                assert!(prompt.id.ends_with(manifest::UNDECLARED_ID_SUFFIX));
+                // NB: Such a package is always a new install, never an update.
+                assert_eq!(prompt.installed_version, None);
+                let (id, change) = registry.answer_install(request, true, 1).unwrap().unwrap();
+                assert_eq!(change, InstalledChange::LoadNow);
+                let extension = registry.load_installed(&id).unwrap();
+                let storage = registry.storage_directory(&extension.uuid).unwrap();
+                std::fs::create_dir_all(&storage).unwrap();
+                std::fs::write(storage.join("local.json"), message).unwrap();
+                installs.push((id, extension.uuid.clone(), storage));
+            }
+            for (index, (id, uuid, storage)) in installs.iter().enumerate() {
+                for (other_id, other_uuid, other_storage) in &installs[index + 1..] {
+                    assert_ne!(id, other_id);
+                    assert_ne!(uuid, other_uuid);
+                    assert_ne!(storage, other_storage);
+                }
+            }
+            assert_eq!(registry.installed().len(), 3);
+
+            // Each keeps its own ID at the next start.
+            let mut restarted = profile_registry(&profile);
+            let (ids, warnings) = restarted.prepare_installed_for_start();
+            assert!(warnings.is_empty());
+            for (id, uuid, storage) in &installs {
+                assert!(ids.contains(id));
+                assert_eq!(&restarted.load_installed(id).unwrap().uuid, uuid);
+                assert!(storage.join("local.json").exists());
+            }
+        }
+    }
+
+    #[test]
+    fn an_extension_removed_while_loaded_can_be_installed_again() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        registry.load_installed(&id).unwrap();
+        assert_eq!(registry.remove_installed(&id).unwrap(), InstalledChange::AtNextStart);
+
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert_eq!(prompt.installed_version, None);
+        assert_eq!(
+            registry.answer_install(request, true, 2).unwrap().unwrap().1,
+            InstalledChange::AtNextStart
+        );
+        assert!(!registry.installed()[0].extension.removed);
+        let mut restarted = profile_registry(&profile);
+        assert_eq!(restarted.prepare_installed_for_start().0, [id]);
+    }
+
+    #[test]
+    fn an_extension_whose_package_is_missing_is_repaired_by_installing_it_again() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        let uuid = registry.load_installed(&id).unwrap().uuid;
+        let entry = registry.installed()[0].extension.clone();
+        std::fs::remove_file(registry.installed.package_path(&entry).unwrap()).unwrap();
+
+        let mut restarted = profile_registry(&profile);
+        let (ids, warnings) = restarted.prepare_installed_for_start();
+        assert!(ids.is_empty() && warnings.len() == 1);
+        let (request, prompt) = restarted
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert_eq!(prompt.installed_version.as_deref(), Some("1"));
+        assert_eq!(
+            restarted.answer_install(request, true, 2).unwrap().unwrap().1,
+            InstalledChange::LoadNow
+        );
+        assert_eq!(restarted.load_installed(&id).unwrap().uuid, uuid);
+    }
+
+    #[test]
+    fn removing_an_installed_extension_keeps_what_a_loaded_one_with_its_id_has() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        let extension = registry.load_installed(&id).unwrap();
+        let storage = registry.storage_directory(&extension.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        registry.remove_installed(&id).unwrap();
+
+        let mut restarted = profile_registry(&profile);
+        restarted.loaded_ids.insert(id.clone());
+        let (ids, warnings) = restarted.prepare_installed_for_start();
+        assert!(ids.is_empty() && warnings.is_empty());
+        assert!(restarted.installed().is_empty());
+        assert!(storage.exists());
+        let uuids = restarted.uuids.as_ref().unwrap();
+        assert_eq!(uuids.lookup(&id, &extension.root).unwrap(), extension.uuid);
+    }
+
+    #[test]
+    fn packages_that_do_not_load_are_refused_with_the_reason() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let error = registry
+            .begin_install(&write_package(
+                &downloads,
+                "bad.xpi",
+                r#"{ "manifest_version": 2, "name": "T" }"#,
+            ))
+            .unwrap_err();
+        assert!(error.starts_with("Invalid manifest.json"), "{error}");
+        assert!(registry.begin_install(&downloads.path).is_err());
+        std::fs::write(downloads.path.join("junk.xpi"), "not a zip").unwrap();
+        assert!(registry.begin_install(&downloads.path.join("junk.xpi")).is_err());
+        let packages = profile.path.join("Extensions").join(installed::PACKAGES_DIRECTORY_NAME);
+        assert_eq!(std::fs::read_dir(packages).unwrap().count(), 0);
+
+        // An ID that an extension loaded for development uses is refused.
+        let development = extension_directory(INSTALLED_V1);
+        registry.load(&development.path).unwrap();
+        assert!(
+            registry
+                .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+                .unwrap_err()
+                .contains("loaded from elsewhere")
+        );
+        registry.did_unload("installed@example.com");
+        assert!(
+            registry
+                .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+                .unwrap_err()
+                .contains("--forget-extension")
+        );
     }
 }

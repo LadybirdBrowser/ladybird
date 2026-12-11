@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="color-scheme" content="light dark" />
+        <title>Extensions</title>
+        <link rel="icon" type="image/svg+xml" href="resource://icons/16x16/page-extensions.svg" />
+        <link rel="stylesheet" type="text/css" href="resource://ladybird/ladybird.css" />
+        <link rel="stylesheet" type="text/css" href="resource://ladybird/about-pages/webui.css" />
+        <style>
+            .extension {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                padding: 12px 16px;
+            }
+
+            .extension + .extension {
+                border-top: 1px solid var(--border-color);
+            }
+
+            .extension-text {
+                flex: 1;
+                min-width: 0;
+            }
+
+            .extension-name {
+                font-weight: 500;
+                overflow-wrap: anywhere;
+            }
+
+            .extension-detail {
+                margin-top: 2px;
+                font-size: 12px;
+                color: var(--secondary-text-color);
+                overflow-wrap: anywhere;
+            }
+
+            #empty {
+                padding: 16px;
+                color: var(--secondary-text-color);
+            }
+
+            .hidden {
+                display: none;
+            }
+        </style>
+    </head>
+    <body>
+        <header>
+            <h1>Extensions</h1>
+            <button id="install" class="primary-button">Install from file…</button>
+        </header>
+        <div class="card">
+            <div id="extensions"></div>
+            <div id="empty" class="hidden">No extensions are installed.</div>
+        </div>
+        <p class="description">
+            Extensions do not run in private windows. Only install extensions from files that you trust: an extension
+            may read and change the pages it has access to.
+        </p>
+
+        <template id="extension-template">
+            <section class="extension">
+                <div class="extension-text">
+                    <div class="extension-name"></div>
+                    <div class="extension-detail"></div>
+                    <div class="extension-detail extension-state"></div>
+                </div>
+                <label><input type="checkbox" class="extension-enabled" /> Enabled</label>
+                <button class="secondary-button extension-remove">Remove</button>
+            </section>
+        </template>
+
+        <script>
+            const extensionsElement = document.querySelector("#extensions");
+            const emptyElement = document.querySelector("#empty");
+            const template = document.querySelector("#extension-template");
+
+            // What the user changed that only takes effect once the browser starts again.
+            function describeState(extension) {
+                if (extension.removed) return "Removed once Ladybird starts again.";
+                if (!extension.enabled && extension.loaded) return "Disabled once Ladybird starts again.";
+                if (extension.enabled && !extension.loaded) return "Not running.";
+                return "";
+            }
+
+            function render(extensions) {
+                extensionsElement.replaceChildren();
+                emptyElement.classList.toggle("hidden", extensions.length !== 0);
+
+                for (const extension of extensions) {
+                    const row = template.content.cloneNode(true).querySelector(".extension");
+                    row.querySelector(".extension-name").textContent = extension.name;
+                    row.querySelector(".extension-detail").textContent =
+                        `Version ${extension.version} · ${extension.id}`;
+                    row.querySelector(".extension-state").textContent = describeState(extension);
+
+                    const enabled = row.querySelector(".extension-enabled");
+                    enabled.checked = extension.enabled;
+                    enabled.disabled = extension.removed;
+                    enabled.addEventListener("change", () =>
+                        ladybird.sendMessage("setEnabled", { id: extension.id, enabled: enabled.checked })
+                    );
+
+                    const remove = row.querySelector(".extension-remove");
+                    remove.disabled = extension.removed;
+                    remove.addEventListener("click", () => {
+                        const question = `Remove ${extension.name}? This deletes the extension and all the data it keeps.`;
+                        if (confirm(question)) ladybird.sendMessage("remove", { id: extension.id });
+                    });
+
+                    extensionsElement.append(row);
+                }
+            }
+
+            document.querySelector("#install").addEventListener("click", () => ladybird.sendMessage("installFromFile"));
+
+            document.addEventListener("WebUIMessage", event => {
+                if (event.detail.name === "loadExtensions") render(event.detail.data);
+            });
+
+            document.addEventListener("WebUILoaded", () => ladybird.sendMessage("loadExtensions"));
+        </script>
+    </body>
+</html>

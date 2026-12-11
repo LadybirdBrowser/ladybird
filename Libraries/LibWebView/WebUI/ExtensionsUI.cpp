@@ -1,0 +1,83 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/HashTable.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
+#include <AK/NeverDestroyed.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/WebUI/ExtensionsUI.h>
+
+namespace WebView {
+
+static NeverDestroyed<HashTable<ExtensionsUI*>> s_open_pages;
+
+ExtensionsUI::~ExtensionsUI()
+{
+    s_open_pages->remove(this);
+}
+
+// NB: The page names an extension by its ID, which the registry checks against what is installed.
+static Optional<String> id_of(JsonValue const& data)
+{
+    if (!data.is_object())
+        return {};
+    auto id = data.as_object().get_string("id"sv);
+    if (!id.has_value())
+        return {};
+    return *id;
+}
+
+void ExtensionsUI::register_interfaces()
+{
+    s_open_pages->set(this);
+    register_interface("loadExtensions"sv, [this](auto const&) {
+        load_extensions();
+    });
+    register_interface("setEnabled"sv, [](auto const& data) {
+        auto id = id_of(data);
+        auto enabled = data.is_object() ? data.as_object().get_bool("enabled"sv) : Optional<bool> {};
+        if (!id.has_value() || !enabled.has_value())
+            return;
+        Application::the().set_installed_extension_enabled(*id, *enabled);
+    });
+    register_interface("remove"sv, [](auto const& data) {
+        auto id = id_of(data);
+        if (!id.has_value())
+            return;
+        Application::the().remove_installed_extension(*id);
+    });
+    register_interface("installFromFile"sv, [](auto const&) {
+        Application::the().choose_extension_to_install();
+    });
+}
+
+void ExtensionsUI::installed_extensions_changed()
+{
+    for (auto* page : *s_open_pages) {
+        if (page->has_client())
+            page->load_extensions();
+    }
+}
+
+void ExtensionsUI::load_extensions()
+{
+    JsonArray extensions;
+    for (auto const& extension : Application::extension_registry().installed()) {
+        JsonObject object;
+        object.set("id"sv, extension.id);
+        object.set("name"sv, extension.name);
+        object.set("version"sv, extension.version);
+        object.set("enabled"sv, extension.enabled);
+        object.set("loaded"sv, extension.is_loaded);
+        object.set("removed"sv, extension.removed);
+        extensions.must_append(move(object));
+    }
+    async_send_message("loadExtensions"sv, move(extensions));
+}
+
+}

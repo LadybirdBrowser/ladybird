@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
+#include <AK/Time.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/URL.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -59,6 +63,154 @@ ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load(StringView dir
     auto extension = Extension::create({}, ffi_extension);
     m_extensions.append(extension);
     return extension;
+}
+
+static void append_string(void* context, FFI::FfiBytes string)
+{
+    static_cast<Vector<String>*>(context)->append(String::from_utf8_with_replacement_character({ reinterpret_cast<char const*>(string.data), string.length }));
+}
+
+Vector<String> ExtensionRegistry::take_installed_warnings()
+{
+    Vector<String> warnings;
+    FFI::web_extensions_registry_take_installed_warnings(m_registry, &warnings, append_string);
+    return warnings;
+}
+
+Vector<String> ExtensionRegistry::prepare_installed_for_start(Vector<String>& warnings)
+{
+    struct Lists {
+        Vector<String> ids;
+        Vector<String>& warnings;
+    } lists { {}, warnings };
+    FFI::web_extensions_registry_prepare_installed_for_start(
+        m_registry, &lists,
+        [](void* context, FFI::FfiBytes id) { append_string(&static_cast<Lists*>(context)->ids, id); },
+        [](void* context, FFI::FfiBytes warning) { append_string(&static_cast<Lists*>(context)->warnings, warning); });
+    return move(lists.ids);
+}
+
+ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load_installed(StringView id)
+{
+    String error;
+    auto* ffi_extension = FFI::web_extensions_registry_load_installed(m_registry, bytes_of(id), &error, set_error);
+    if (!ffi_extension)
+        return error;
+
+    auto extension = Extension::create({}, ffi_extension);
+    m_extensions.append(extension);
+    return extension;
+}
+
+static Vector<String> strings_of(JsonObject const& object, StringView key)
+{
+    Vector<String> strings;
+    if (auto array = object.get_array(key); array.has_value()) {
+        array->for_each([&](JsonValue const& value) {
+            if (value.is_string())
+                strings.append(value.as_string());
+        });
+    }
+    return strings;
+}
+
+ErrorOr<ExtensionInstallPrompt, String> ExtensionRegistry::begin_install(StringView path)
+{
+    struct Answer {
+        Optional<String> prompt;
+        String error;
+    } answer;
+    FFI::web_extensions_registry_begin_install(
+        m_registry, bytes_of(path), &answer,
+        [](void* context, FFI::FfiBytes prompt) {
+            String text;
+            set_error(&text, prompt);
+            static_cast<Answer*>(context)->prompt = move(text);
+        },
+        [](void* context, FFI::FfiBytes error) { set_error(&static_cast<Answer*>(context)->error, error); });
+    if (!answer.prompt.has_value())
+        return answer.error;
+
+    // NB: The crate made the JSON, so it has every key.
+    auto json = MUST(JsonValue::from_string(*answer.prompt));
+    auto const& object = json.as_object();
+    ExtensionInstallPrompt prompt;
+    prompt.request_id = object.get_u64("requestId"sv).value_or(0);
+    prompt.id = object.get_string("id"sv).value_or({});
+    prompt.name = object.get_string("name"sv).value_or({});
+    prompt.version = object.get_string("version"sv).value_or({});
+    prompt.api_permissions = strings_of(object, "apiPermissions"sv);
+    prompt.hosts = strings_of(object, "hosts"sv);
+    prompt.all_websites = object.get_bool("allWebsites"sv).value_or(false);
+    if (auto installed_version = object.get_string("installedVersion"sv); installed_version.has_value())
+        prompt.installed_version = *installed_version;
+    return prompt;
+}
+
+static ErrorOr<InstalledExtensionChange, String> change_of(FFI::FfiInstalledChange change, String error)
+{
+    switch (change) {
+    case FFI::FfiInstalledChange::Failed:
+        return error;
+    case FFI::FfiInstalledChange::Nothing:
+        return InstalledExtensionChange::Nothing;
+    case FFI::FfiInstalledChange::AtNextStart:
+        return InstalledExtensionChange::AtNextStart;
+    case FFI::FfiInstalledChange::LoadNow:
+        return InstalledExtensionChange::LoadNow;
+    case FFI::FfiInstalledChange::Done:
+        return InstalledExtensionChange::Done;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+ErrorOr<ExtensionRegistry::InstallAnswer, String> ExtensionRegistry::answer_install(u64 request_id, bool accepted)
+{
+    struct Answer {
+        String id;
+        String error;
+    } answer;
+    auto now = static_cast<u64>(UnixDateTime::now().milliseconds_since_epoch());
+    auto change = FFI::web_extensions_registry_answer_install(
+        m_registry, request_id, accepted, now, &answer,
+        [](void* context, FFI::FfiBytes id) { set_error(&static_cast<Answer*>(context)->id, id); },
+        [](void* context, FFI::FfiBytes error) { set_error(&static_cast<Answer*>(context)->error, error); });
+    return InstallAnswer { move(answer.id), TRY(change_of(change, move(answer.error))) };
+}
+
+Vector<InstalledExtension> ExtensionRegistry::installed() const
+{
+    String list;
+    FFI::web_extensions_registry_installed(m_registry, &list, set_error);
+
+    // NB: The crate made the JSON, so it is an array of objects.
+    Vector<InstalledExtension> extensions;
+    MUST(JsonValue::from_string(list)).as_array().for_each([&](JsonValue const& value) {
+        auto const& object = value.as_object();
+        extensions.append({
+            .id = object.get_string("id"sv).value_or({}),
+            .name = object.get_string("name"sv).value_or({}),
+            .version = object.get_string("version"sv).value_or({}),
+            .enabled = object.get_bool("enabled"sv).value_or(false),
+            .is_loaded = object.get_bool("loaded"sv).value_or(false),
+            .removed = object.get_bool("removed"sv).value_or(false),
+        });
+    });
+    return extensions;
+}
+
+ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::set_installed_enabled(StringView id, bool enabled)
+{
+    String error;
+    auto change = FFI::web_extensions_registry_set_installed_enabled(m_registry, bytes_of(id), enabled, &error, set_error);
+    return change_of(change, move(error));
+}
+
+ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::remove_installed(StringView id)
+{
+    String error;
+    auto change = FFI::web_extensions_registry_remove_installed(m_registry, bytes_of(id), &error, set_error);
+    return change_of(change, move(error));
 }
 
 RefPtr<Extension> ExtensionRegistry::find_by_uuid(StringView uuid) const

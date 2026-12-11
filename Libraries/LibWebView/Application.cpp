@@ -99,6 +99,7 @@
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebDriverBiDi.h>
 #include <LibWebView/WebDriverBrowserConnection.h>
+#include <LibWebView/WebUI/ExtensionsUI.h>
 #include <LibWebView/WebUI/SettingsUI.h>
 #include <LibWebView/WebUI/SupportUI.h>
 #include <LibWebView/WorkerAgentManager.h>
@@ -862,6 +863,15 @@ void Application::initialize_extensions()
     auto uuids_path = LexicalPath::join(profile().paths().data, "Extensions"sv, "ExtensionUUIDs.json"sv).string();
     m_extension_registry = make<ExtensionRegistry>(move(uuids_path), ui_locale);
 
+    // NB: An installed extension never stops the browser from starting. One that cannot load is skipped. The ones that
+    //     the user removed are deleted here, before any extension loads.
+    for (auto const& warning : m_extension_registry->take_installed_warnings())
+        warnln("\033[31;1mInstalled extensions:\033[0m {}", warning);
+    Vector<String> warnings;
+    auto installed_ids = m_extension_registry->prepare_installed_for_start(warnings);
+    for (auto const& warning : warnings)
+        warnln("\033[31;1mInstalled extensions:\033[0m {}", warning);
+
     for (auto const& id : m_extension_ids_to_forget) {
         if (auto result = m_extension_registry->forget(id); result.is_error()) {
             warnln("\033[31;1mUnable to forget the extension with the ID {}:\033[0m {}", id, result.error());
@@ -879,11 +889,26 @@ void Application::initialize_extensions()
         if (auto result = load_extension(absolute_directory.value()); result.is_error())
             warnln("\033[31;1mUnable to load the extension in {}:\033[0m {}", directory, result.error());
     }
+
+    for (auto const& id : installed_ids) {
+        auto extension = m_extension_registry->load_installed(id);
+        if (extension.is_error()) {
+            warnln("\033[31;1mUnable to load the installed extension {}:\033[0m {}", id, extension.error());
+            continue;
+        }
+        did_load_extension(extension.value());
+    }
 }
 
 ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension(StringView directory)
 {
     auto extension = TRY(m_extension_registry->load(directory));
+    did_load_extension(extension);
+    return extension;
+}
+
+void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
+{
     ExtensionTabs::extension_did_load();
     ExtensionWebNavigation::extension_did_load(*extension);
     if (extension->background_page_url().has_value()) {
@@ -895,7 +920,73 @@ ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension(StringView
         });
     }
     extensions_did_change();
-    return extension;
+}
+
+void Application::begin_extension_install(StringView path)
+{
+    auto prompt = m_extension_registry->begin_install(path);
+    if (prompt.is_error()) {
+        show_extension_notice("The extension could not be installed"_string, prompt.release_error());
+        return;
+    }
+    show_extension_install_prompt(prompt.value());
+}
+
+void Application::show_extension_install_prompt(ExtensionInstallPrompt const& prompt)
+{
+    answer_extension_install(prompt.request_id, false);
+}
+
+void Application::show_extension_notice(String const& title, String const& text)
+{
+    warnln("{}: {}", title, text);
+}
+
+void Application::answer_extension_install(u64 request_id, bool accepted)
+{
+    auto answer = m_extension_registry->answer_install(request_id, accepted);
+    ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
+    if (answer.is_error()) {
+        show_extension_notice("The extension could not be installed"_string, answer.release_error());
+        return;
+    }
+    switch (answer.value().change) {
+    case InstalledExtensionChange::Nothing:
+    case InstalledExtensionChange::Done:
+        return;
+    case InstalledExtensionChange::AtNextStart:
+        show_extension_notice("The extension was updated"_string, "The new version runs once Ladybird starts again."_string);
+        return;
+    case InstalledExtensionChange::LoadNow:
+        if (auto extension = m_extension_registry->load_installed(answer.value().id); extension.is_error())
+            show_extension_notice("The extension was installed, but could not load"_string, extension.release_error());
+        else
+            did_load_extension(extension.value());
+        return;
+    }
+}
+
+void Application::set_installed_extension_enabled(StringView id, bool enabled)
+{
+    auto change = m_extension_registry->set_installed_enabled(id, enabled);
+    ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
+    if (change.is_error()) {
+        show_extension_notice("The extension could not be changed"_string, change.release_error());
+        return;
+    }
+    if (change.value() == InstalledExtensionChange::LoadNow) {
+        if (auto extension = m_extension_registry->load_installed(id); extension.is_error())
+            show_extension_notice("The extension could not load"_string, extension.release_error());
+        else
+            did_load_extension(extension.value());
+    }
+}
+
+void Application::remove_installed_extension(StringView id)
+{
+    if (auto change = m_extension_registry->remove_installed(id); change.is_error())
+        show_extension_notice("The extension could not be removed"_string, change.release_error());
+    ExtensionsUI::installed_extensions_changed();
 }
 
 ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> profile_name, [[maybe_unused]] Optional<StringView> profile_path, [[maybe_unused]] bool temporary_profile)

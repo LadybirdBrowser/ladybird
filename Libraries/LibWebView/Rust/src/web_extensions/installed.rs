@@ -1,0 +1,644 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The extensions that the user installed from a file, which the browser keeps in the profile and loads at every start.
+//!
+//! The package of each extension is copied into the profile, under a name made of a UUID that the extension keeps for
+//! as long as it is installed, so that an update replaces the package at the same path. The internal UUID of the
+//! extension, its storage and its permissions are bound to that path (see extension_uuids.rs), so they stay the same
+//! across updates. A list of what is installed is kept next to the packages.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use super::extension_uuids::{generate_uuid, is_valid_uuid};
+use super::manifest::{Manifest, is_valid_extension_id};
+use super::profile_files::{self, MissingDirectory};
+use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
+
+/// The file that lists the installed extensions, in the directory of the profile's extensions.
+pub const LIST_FILE_NAME: &str = "InstalledExtensions.json";
+/// The directory with the packages of the installed extensions, in the directory of the profile's extensions.
+pub const PACKAGES_DIRECTORY_NAME: &str = "Installed";
+// The start of the name of a package that waits for the user to accept its install.
+const PENDING_PACKAGE_PREFIX: &str = ".pending-";
+
+/// An installed extension, as the list keeps it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstalledExtension {
+    pub id: String,
+    /// The name of the extension in the user's locale when it was installed, for when it is not loaded.
+    pub name: String,
+    pub version: String,
+    /// Names the package of the extension, and stays the same across updates.
+    pub uuid: String,
+    pub enabled: bool,
+    /// When the extension was first installed, and last installed, in milliseconds since the epoch.
+    pub install_time: u64,
+    pub update_time: u64,
+    /// Whether the user removed the extension while it was loaded. Its package and its data are deleted at the next
+    /// start, before any extension loads.
+    pub removed: bool,
+}
+
+impl InstalledExtension {
+    fn to_json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "name": self.name,
+            "version": self.version,
+            "uuid": self.uuid,
+            "enabled": self.enabled,
+            "installTime": self.install_time,
+            "updateTime": self.update_time,
+            "removed": self.removed,
+        })
+    }
+
+    fn from_json(value: &Value) -> Result<Self, String> {
+        let object = value.as_object().ok_or("an entry is not an object")?;
+        let string = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
+        let id = string("id").ok_or("an entry has no ID")?;
+        if !is_valid_extension_id(&id) {
+            return Err(format!(
+                "the ID \"{}\" is not valid",
+                sanitize_ui_text(&id, MAX_NAME_LENGTH)
+            ));
+        }
+        let uuid = string("uuid").filter(|uuid| is_valid_uuid(uuid));
+        let Some(uuid) = uuid else {
+            return Err(format!("the extension {id} has no valid UUID"));
+        };
+        Ok(Self {
+            name: sanitize_ui_text(&string("name").unwrap_or_else(|| id.clone()), MAX_NAME_LENGTH),
+            version: sanitize_ui_text(&string("version").unwrap_or_default(), MAX_NAME_LENGTH),
+            id,
+            uuid,
+            enabled: object.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            install_time: object.get("installTime").and_then(Value::as_u64).unwrap_or(0),
+            update_time: object.get("updateTime").and_then(Value::as_u64).unwrap_or(0),
+            removed: object.get("removed").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+
+    fn package_file_name(&self) -> String {
+        format!("{}.xpi", self.uuid)
+    }
+}
+
+/// What the user is asked before an extension is installed. All the text is fit to show in the browser's UI.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstallPrompt {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// The APIs that the extension may use, such as "storage" or "webRequest".
+    pub api_permissions: Vec<String>,
+    /// The match patterns of the sites whose pages the extension may read and change, all of them, the broadest first.
+    pub hosts: Vec<String>,
+    /// Whether the extension may read and change the pages of all websites.
+    pub all_websites: bool,
+    /// The version that is installed now, if this updates an installed extension.
+    pub installed_version: Option<String>,
+}
+
+// Whether the match pattern covers every website, as "<all_urls>" and "*://*/*" do.
+fn covers_all_websites(pattern: &str) -> bool {
+    if pattern == "<all_urls>" {
+        return true;
+    }
+    let Some((scheme, rest)) = pattern.split_once("://") else {
+        return false;
+    };
+    let host = rest.split('/').next().unwrap_or_default();
+    matches!(scheme, "*" | "http" | "https") && host == "*"
+}
+
+// How much a match pattern covers, lowest for the broadest, so that the prompt lists those first: all websites, then
+// every host of a scheme, then a domain with all its subdomains, the shorter domain first, then single hosts.
+fn breadth_of_pattern(pattern: &str) -> (u8, usize) {
+    if covers_all_websites(pattern) {
+        return (0, 0);
+    }
+    let host = pattern
+        .split_once("://")
+        .map(|(_, rest)| rest.split('/').next().unwrap_or_default())
+        .unwrap_or_default();
+    if host == "*" {
+        return (1, 0);
+    }
+    match host.strip_prefix("*.") {
+        Some(domain) => (2, domain.split('.').count()),
+        None => (3, 0),
+    }
+}
+
+/// The prompt for the install of the extension with the manifest, given the extension of the same ID that is installed,
+/// if any. The hosts are those of the host permissions and those that content scripts run on, since a content script
+/// can read and change the pages it runs in.
+pub fn install_prompt(
+    id: &str,
+    display_name: &str,
+    manifest: &Manifest,
+    installed: Option<&InstalledExtension>,
+) -> InstallPrompt {
+    let mut api_permissions = Vec::new();
+    for permission in &manifest.permissions.api {
+        let permission = sanitize_ui_text(permission, MAX_NAME_LENGTH);
+        if !permission.is_empty() && !api_permissions.contains(&permission) {
+            api_permissions.push(permission);
+        }
+    }
+    let mut all_websites = false;
+    let mut hosts = Vec::new();
+    let content_script_patterns = manifest.content_scripts.iter().flat_map(|entry| entry.matches.iter());
+    for pattern in manifest.permissions.hosts.iter().chain(content_script_patterns) {
+        all_websites |= covers_all_websites(pattern);
+        let pattern = sanitize_ui_text(pattern, MAX_TEXT_LENGTH);
+        if !pattern.is_empty() && !hosts.contains(&pattern) {
+            hosts.push(pattern);
+        }
+    }
+    hosts.sort_by(|a, b| breadth_of_pattern(a).cmp(&breadth_of_pattern(b)).then_with(|| a.cmp(b)));
+    InstallPrompt {
+        id: id.to_owned(),
+        name: display_name.to_owned(),
+        version: sanitize_ui_text(&manifest.version, MAX_NAME_LENGTH),
+        api_permissions,
+        hosts,
+        all_websites,
+        installed_version: installed.map(|installed| installed.version.clone()),
+    }
+}
+
+/// Judges the package of an extension before the user is asked to install it. Only a package that this accepts is
+/// installed.
+// FIXME: Check the signature of the package, once the browser knows whose signatures it trusts. Until then, unsigned
+//        packages are accepted, as the user picked the file.
+pub fn judge_package(_package: &[u8]) -> Result<(), String> {
+    Ok(())
+}
+
+/// The installed extensions of a profile.
+#[derive(Debug)]
+pub struct InstalledExtensions {
+    // The directory of the profile's extensions, or none if the browser keeps no installed extensions.
+    directory: Option<PathBuf>,
+    // NB: If the list cannot be read, no installed extension loads, and nothing is written over what the list holds.
+    entries: Result<Vec<InstalledExtension>, String>,
+}
+
+impl InstalledExtensions {
+    /// Reads the list in the directory of the profile's extensions, and deletes the packages that waited for the user's
+    /// answer when the browser last stopped. Returns the warnings about what is skipped.
+    pub fn open(directory: Option<&Path>) -> (Self, Vec<String>) {
+        let mut warnings = Vec::new();
+        let entries = match directory {
+            Some(directory) => Self::read(directory, &mut warnings),
+            None => Ok(Vec::new()),
+        };
+        if let Err(error) = &entries {
+            warnings.push(format!("No installed extension loads: {error}"));
+        }
+        if let Some(directory) = directory
+            && let Ok(packages) = std::fs::read_dir(directory.join(PACKAGES_DIRECTORY_NAME))
+        {
+            for package in packages.flatten() {
+                if package
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(PENDING_PACKAGE_PREFIX)
+                {
+                    // NB: Another one is made for the next install, so a package that stays changes nothing.
+                    std::fs::remove_file(package.path()).ok();
+                }
+            }
+        }
+        let installed = Self {
+            directory: directory.map(Path::to_path_buf),
+            entries,
+        };
+        (installed, warnings)
+    }
+
+    fn list_path(directory: &Path) -> PathBuf {
+        directory.join(LIST_FILE_NAME)
+    }
+
+    fn read(directory: &Path, warnings: &mut Vec<String>) -> Result<Vec<InstalledExtension>, String> {
+        let path = Self::list_path(directory);
+        let text = match std::fs::read_to_string(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
+            Ok(text) => text,
+        };
+        let Ok(Value::Object(object)) = serde_json::from_str::<Value>(&text) else {
+            return Err(format!("{} is not a JSON object", path.display()));
+        };
+        let Some(Value::Array(values)) = object.get("extensions") else {
+            return Err(format!("{} has no list of extensions", path.display()));
+        };
+        let mut entries: Vec<InstalledExtension> = Vec::new();
+        for value in values {
+            match InstalledExtension::from_json(value) {
+                Ok(entry)
+                    if entries
+                        .iter()
+                        .any(|other| other.id == entry.id || other.uuid == entry.uuid) =>
+                {
+                    warnings.push(format!(
+                        "Skipped the installed extension {}, which is listed twice",
+                        entry.id
+                    ));
+                }
+                Ok(entry) => entries.push(entry),
+                Err(error) => warnings.push(format!("Skipped an installed extension: {error}")),
+            }
+        }
+        Ok(entries)
+    }
+
+    fn directory(&self) -> Result<&Path, String> {
+        self.directory
+            .as_deref()
+            .ok_or_else(|| "This browser keeps no installed extensions".to_owned())
+    }
+
+    pub fn entries(&self) -> &[InstalledExtension] {
+        self.entries.as_deref().unwrap_or_default()
+    }
+
+    pub fn find(&self, id: &str) -> Option<&InstalledExtension> {
+        self.entries().iter().find(|entry| entry.id == id)
+    }
+
+    /// The path of the package of the installed extension.
+    pub fn package_path(&self, entry: &InstalledExtension) -> Option<PathBuf> {
+        let directory = self.directory.as_ref()?;
+        Some(directory.join(PACKAGES_DIRECTORY_NAME).join(entry.package_file_name()))
+    }
+
+    /// Changes the list as the file holds it right then, under a lock that the other processes of the profile take
+    /// too, and writes it. What is in memory is what the file holds, so a change that fails or is not written leaves
+    /// out all of its changes.
+    fn update<T>(
+        &mut self,
+        change: impl FnOnce(&mut Vec<InstalledExtension>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if let Err(error) = &self.entries {
+            return Err(error.clone());
+        }
+        let directory = self.directory()?.to_path_buf();
+        let path = Self::list_path(&directory);
+        // NB: The lock is released when it is dropped, as when this returns.
+        let _lock = profile_files::lock(&path.with_extension("json.lock"), MissingDirectory::Create)?;
+        let mut warnings = Vec::new();
+        let entries = Self::read(&directory, &mut warnings)?;
+        let mut changed_entries = entries.clone();
+        let result = change(&mut changed_entries).and_then(|value| {
+            let list = Value::Object(Map::from_iter([(
+                "extensions".to_owned(),
+                Value::Array(changed_entries.iter().map(InstalledExtension::to_json).collect()),
+            )]));
+            let text = serde_json::to_string_pretty(&list).map_err(|error| error.to_string())?;
+            profile_files::replace(&path, text.as_bytes(), MissingDirectory::Create)
+                .map_err(|error| format!("Could not write {}: {error}", path.display()))?;
+            Ok(value)
+        });
+        self.entries = Ok(if result.is_ok() { changed_entries } else { entries });
+        result
+    }
+
+    /// Copies the package of an extension, which the user picked, to where it waits for the user's answer. Returns the
+    /// path of the copy, which is what gets judged and installed, so that a change to the picked file meanwhile changes
+    /// nothing.
+    pub fn stage_package(&self, package: &[u8]) -> Result<PathBuf, String> {
+        if let Err(error) = &self.entries {
+            return Err(error.clone());
+        }
+        let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
+        let path = packages.join(format!("{PENDING_PACKAGE_PREFIX}{}.xpi", generate_uuid()));
+        profile_files::replace(&path, package, MissingDirectory::Create)
+            .map_err(|error| format!("Could not copy the extension into the profile: {error}"))?;
+        Ok(path)
+    }
+
+    /// Installs the staged package of the extension that the prompt is about, which the user accepted, in place of the
+    /// installed extension with the same ID, if any, which keeps its UUID. Returns the path of the installed package.
+    pub fn install(
+        &mut self,
+        staged_package: &Path,
+        prompt: &InstallPrompt,
+        now: u64,
+    ) -> Result<(InstalledExtension, PathBuf), String> {
+        let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
+        let installed = self.update(|entries| {
+            let entry = match entries.iter_mut().find(|entry| entry.id == prompt.id) {
+                Some(entry) => entry,
+                None => {
+                    let uuid = loop {
+                        let uuid = generate_uuid();
+                        if !entries.iter().any(|entry| entry.uuid == uuid) {
+                            break uuid;
+                        }
+                    };
+                    entries.push(InstalledExtension {
+                        id: prompt.id.clone(),
+                        name: String::new(),
+                        version: String::new(),
+                        uuid,
+                        enabled: true,
+                        install_time: now,
+                        update_time: now,
+                        removed: false,
+                    });
+                    entries.last_mut().expect("an entry was just added")
+                }
+            };
+            entry.name = prompt.name.clone();
+            entry.version = prompt.version.clone();
+            entry.update_time = now;
+            // NB: The user installed the extension, so it is wanted, even if it was removed or disabled before.
+            entry.enabled = true;
+            entry.removed = false;
+            // NB: The package takes its place before the list is written, so the list never names a missing package.
+            std::fs::rename(staged_package, packages.join(entry.package_file_name()))
+                .map_err(|error| format!("Could not install the extension: {error}"))?;
+            Ok(entry.clone())
+        })?;
+        let path = packages.join(installed.package_file_name());
+        Ok((installed, path))
+    }
+
+    pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), String> {
+        self.update(|entries| {
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id && !entry.removed)
+                .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+            entry.enabled = enabled;
+            Ok(())
+        })
+    }
+
+    /// Marks the installed extension as removed, so that it is deleted at the next start, as it is loaded now.
+    pub fn mark_removed(&mut self, id: &str) -> Result<(), String> {
+        self.update(|entries| {
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+            entry.removed = true;
+            entry.enabled = false;
+            Ok(())
+        })
+    }
+
+    /// Deletes the package of the installed extension, and takes it off the list. What else was kept for it is deleted
+    /// first, and a failure to delete that keeps the extension on the list, so that removing it can be tried again.
+    pub fn remove(
+        &mut self,
+        id: &str,
+        delete_what_was_kept: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
+        self.update(|entries| {
+            let index = entries
+                .iter()
+                .position(|entry| entry.id == id)
+                .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+            delete_what_was_kept()?;
+            match std::fs::remove_file(packages.join(entries[index].package_file_name())) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("Could not delete the package of {id}: {error}"));
+                }
+                _ => {}
+            }
+            entries.remove(index);
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::super::resource_path::tests::TemporaryDirectory;
+    use super::*;
+
+    fn manifest_of(text: &str) -> Manifest {
+        Manifest::from_json(serde_json::from_str::<Value>(text).unwrap().as_object().unwrap()).unwrap()
+    }
+
+    fn prompt(id: &str, version: &str) -> InstallPrompt {
+        InstallPrompt {
+            id: id.to_owned(),
+            name: "Name".to_owned(),
+            version: version.to_owned(),
+            api_permissions: Vec::new(),
+            hosts: Vec::new(),
+            all_websites: false,
+            installed_version: None,
+        }
+    }
+
+    #[test]
+    fn the_prompt_names_the_permissions_and_says_all_websites_plainly() {
+        let manifest = manifest_of(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1.2",
+                 "permissions": ["storage", "tabs", "storage", "https://a.example/*", "*://*/*"],
+                 "content_scripts": [{ "matches": ["https://b.example/*", "https://a.example/*"], "js": ["a.js"] }] }"#,
+        );
+        let prompt = install_prompt("t@example.com", "T", &manifest, None);
+        assert_eq!(prompt.version, "1.2");
+        assert_eq!(prompt.api_permissions, ["storage", "tabs"]);
+        assert_eq!(prompt.hosts, ["*://*/*", "https://a.example/*", "https://b.example/*"]);
+        assert!(prompt.all_websites);
+        assert_eq!(prompt.installed_version, None);
+
+        let manifest = manifest_of(
+            r#"{ "manifest_version": 3, "name": "T", "version": "2",
+                 "host_permissions": ["https://c.example/*"] }"#,
+        );
+        let installed = InstalledExtension {
+            id: "t@example.com".to_owned(),
+            name: "T".to_owned(),
+            version: "1".to_owned(),
+            uuid: generate_uuid(),
+            enabled: true,
+            install_time: 1,
+            update_time: 1,
+            removed: false,
+        };
+        let prompt = install_prompt("t@example.com", "T", &manifest, Some(&installed));
+        assert_eq!(prompt.hosts, ["https://c.example/*"]);
+        assert!(!prompt.all_websites);
+        assert_eq!(prompt.installed_version.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn all_websites_is_any_pattern_for_every_host() {
+        for pattern in ["<all_urls>", "*://*/*", "https://*/*", "http://*/path"] {
+            assert!(covers_all_websites(pattern), "{pattern}");
+        }
+        for pattern in ["https://*.example/*", "file:///*", "https://example.com/*", "*"] {
+            assert!(!covers_all_websites(pattern), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn the_prompt_lists_every_host_the_broadest_first() {
+        let mut hosts: Vec<String> = (0..20)
+            .map(|index| format!("https://site{index:02}.example/*"))
+            .collect();
+        hosts.push("https://*.bank.example.com/*".to_owned());
+        hosts.push("ws://*/*".to_owned());
+        hosts.push("https://*.example/*".to_owned());
+        hosts.push("<all_urls>".to_owned());
+        let manifest = manifest_of(&format!(
+            r#"{{ "manifest_version": 3, "name": "T", "version": "1", "host_permissions": {} }}"#,
+            serde_json::to_string(&hosts).unwrap()
+        ));
+        let prompt = install_prompt("t@example.com", "T", &manifest, None);
+        assert!(prompt.all_websites);
+        assert_eq!(prompt.hosts.len(), hosts.len());
+        assert_eq!(
+            prompt.hosts[..5],
+            [
+                "<all_urls>",
+                "ws://*/*",
+                "https://*.example/*",
+                "https://*.bank.example.com/*",
+                "https://site00.example/*"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_install_is_kept_and_an_update_keeps_its_uuid() {
+        let profile = TemporaryDirectory::new("installed");
+        let (mut installed, warnings) = InstalledExtensions::open(Some(&profile.path));
+        assert!(warnings.is_empty());
+
+        let staged = installed.stage_package(b"version 1").unwrap();
+        let (entry, path) = installed.install(&staged, &prompt("t@example.com", "1"), 10).unwrap();
+        assert!(!staged.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
+        assert_eq!(path, installed.package_path(&entry).unwrap());
+        installed.set_enabled("t@example.com", false).unwrap();
+
+        let staged = installed.stage_package(b"version 2").unwrap();
+        let (updated, updated_path) = installed.install(&staged, &prompt("t@example.com", "2"), 20).unwrap();
+        assert_eq!(updated.uuid, entry.uuid);
+        assert_eq!(updated_path, path);
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
+        assert_eq!((updated.install_time, updated.update_time), (10, 20));
+        assert!(updated.enabled);
+
+        let (reopened, warnings) = InstalledExtensions::open(Some(&profile.path));
+        assert!(warnings.is_empty());
+        assert_eq!(reopened.entries(), [updated]);
+    }
+
+    #[test]
+    fn an_unanswered_install_leaves_nothing_behind() {
+        let profile = TemporaryDirectory::new("installed");
+        let (installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let staged = installed.stage_package(b"package").unwrap();
+        assert!(staged.exists());
+        let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
+        assert!(!staged.exists());
+        assert!(reopened.entries().is_empty());
+        assert!(!profile.path.join(LIST_FILE_NAME).exists());
+    }
+
+    #[test]
+    fn a_failed_change_leaves_the_list_as_it_was() {
+        let profile = TemporaryDirectory::new("profile");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let staged = installed.stage_package(b"package").unwrap();
+        std::fs::remove_file(&staged).unwrap();
+        assert!(installed.install(&staged, &prompt("t@example.com", "1"), 1).is_err());
+        assert!(installed.entries().is_empty());
+        let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
+        assert!(reopened.entries().is_empty());
+    }
+
+    #[test]
+    fn a_removed_extension_loses_its_package_unless_what_was_kept_stays() {
+        let profile = TemporaryDirectory::new("installed");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let staged = installed.stage_package(b"package").unwrap();
+        let (_, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+
+        installed.mark_removed("t@example.com").unwrap();
+        let entry = &installed.entries()[0];
+        assert!(entry.removed && !entry.enabled);
+        assert!(installed.set_enabled("t@example.com", true).is_err());
+
+        assert!(installed.remove("t@example.com", || Err("busy".to_owned())).is_err());
+        assert!(path.exists());
+        assert_eq!(installed.entries().len(), 1);
+        installed.remove("t@example.com", || Ok(())).unwrap();
+        assert!(!path.exists());
+        assert!(installed.entries().is_empty());
+    }
+
+    #[test]
+    fn a_corrupt_list_loads_nothing_and_is_not_written_over() {
+        let profile = TemporaryDirectory::new("installed");
+        profile.write(LIST_FILE_NAME, "not json");
+        let (mut installed, warnings) = InstalledExtensions::open(Some(&profile.path));
+        assert_eq!(warnings.len(), 1);
+        assert!(installed.entries().is_empty());
+        assert!(installed.stage_package(b"package").is_err());
+        assert!(installed.set_enabled("t@example.com", false).is_err());
+        assert_eq!(
+            std::fs::read_to_string(profile.path.join(LIST_FILE_NAME)).unwrap(),
+            "not json"
+        );
+    }
+
+    #[test]
+    fn entries_that_are_not_valid_are_skipped_with_a_warning() {
+        let profile = TemporaryDirectory::new("installed");
+        let uuid = generate_uuid();
+        profile.write(
+            LIST_FILE_NAME,
+            &format!(
+                r#"{{ "extensions": [
+                    {{ "id": "good@example.com", "uuid": "{uuid}", "version": "1" }},
+                    {{ "id": "../escape", "uuid": "{other}" }},
+                    {{ "id": "no-uuid@example.com", "uuid": "../../file" }},
+                    {{ "id": "good@example.com", "uuid": "{other}" }},
+                    7
+                ] }}"#,
+                other = generate_uuid()
+            ),
+        );
+        let (installed, warnings) = InstalledExtensions::open(Some(&profile.path));
+        assert_eq!(warnings.len(), 4);
+        assert_eq!(installed.entries().len(), 1);
+        let entry = &installed.entries()[0];
+        assert_eq!(
+            (entry.id.as_str(), entry.uuid.as_str()),
+            ("good@example.com", uuid.as_str())
+        );
+        assert!(entry.enabled);
+        assert_eq!(
+            installed.package_path(entry).unwrap(),
+            profile.path.join(PACKAGES_DIRECTORY_NAME).join(format!("{uuid}.xpi"))
+        );
+    }
+
+    #[test]
+    fn a_browser_without_a_profile_installs_nothing() {
+        let (mut installed, warnings) = InstalledExtensions::open(None);
+        assert!(warnings.is_empty());
+        assert!(installed.stage_package(b"package").is_err());
+        assert!(installed.mark_removed("t@example.com").is_err());
+    }
+}

@@ -14,6 +14,7 @@ pub mod extension_uuids;
 pub mod ffi;
 #[cfg(test)]
 mod ffi_test_stubs;
+pub mod installed;
 pub mod manifest;
 pub mod messages;
 pub mod popup;

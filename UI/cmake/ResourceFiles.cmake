@@ -11,6 +11,7 @@ set(16x16_ICONS
     page-certificate.svg
     page-crashes.svg
     page-downloads.svg
+    page-extensions.svg
     page-history.svg
     page-info.svg
     page-licenses.svg
@@ -42,6 +43,7 @@ set(ABOUT_PAGES
     certificate.html
     crashes.html
     downloads.html
+    extensions.html
     history.html
     licenses.html
     logomark-bright.svg

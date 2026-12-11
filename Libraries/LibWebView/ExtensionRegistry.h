@@ -25,6 +25,41 @@ struct ExtensionRegistry;
 
 namespace WebView {
 
+// What the user is asked before an extension is installed from a file. The text comes from the package, made fit to
+// show in the browser's UI.
+struct ExtensionInstallPrompt {
+    u64 request_id { 0 };
+    String id;
+    String name;
+    String version;
+    Vector<String> api_permissions;
+    Vector<String> hosts;
+    bool all_websites { false };
+    Optional<String> installed_version;
+};
+
+// An extension that the user installed.
+struct InstalledExtension {
+    String id;
+    String name;
+    String version;
+    bool enabled { false };
+    bool is_loaded { false };
+    // Removed while it was loaded, and deleted at the next start.
+    bool removed { false };
+};
+
+// What became of an extension that the user installed, enabled or removed.
+enum class InstalledExtensionChange : u8 {
+    // Nothing, as for an install that the user declined.
+    Nothing,
+    // The change takes effect at the next start, as the extension is loaded.
+    AtNextStart,
+    // The extension may load now, which load_installed() does.
+    LoadNow,
+    Done,
+};
+
 // The WebExtensions that the browser has loaded. The Hub is the authority on them: which extensions there are, what
 // their files are, and what each may do.
 class WEBVIEW_API ExtensionRegistry {
@@ -48,6 +83,22 @@ public:
 
     // Loads the extension in the directory, which must be an absolute path.
     ErrorOr<NonnullRefPtr<Extension>, String> load(StringView directory);
+
+    // The extensions that the user installed from files. See installed.rs.
+    Vector<String> take_installed_warnings();
+    // Deletes the installed extensions that the user removed, and gives the IDs of those that load at the start.
+    Vector<String> prepare_installed_for_start(Vector<String>& warnings);
+    ErrorOr<NonnullRefPtr<Extension>, String> load_installed(StringView id);
+    // Copies the package at the path into the profile and checks it, for the user to accept or decline.
+    ErrorOr<ExtensionInstallPrompt, String> begin_install(StringView path);
+    struct InstallAnswer {
+        String id;
+        InstalledExtensionChange change { InstalledExtensionChange::Nothing };
+    };
+    ErrorOr<InstallAnswer, String> answer_install(u64 request_id, bool accepted);
+    Vector<InstalledExtension> installed() const;
+    ErrorOr<InstalledExtensionChange, String> set_installed_enabled(StringView id, bool enabled);
+    ErrorOr<InstalledExtensionChange, String> remove_installed(StringView id);
 
     Vector<NonnullRefPtr<Extension>> const& extensions() const { return m_extensions; }
     RefPtr<Extension> find_by_uuid(StringView uuid) const;
