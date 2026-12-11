@@ -2267,8 +2267,12 @@ void WindowToolbar::show_extension_popup(RemoteView const& owner_view, u64 view_
         if (popover->isVisible())
             move_popover_to_button(*popover, *m_extensions_button);
     };
+    // NB: The card is sized for the screen that move_popover_to_button() keeps it on.
     popover->room_for_card = [this, popover] {
-        auto* screen = m_extensions_button->screen();
+        auto* screen = m_arrangement == ToolbarArrangement::Sidebar ? screen_for_popover_above(*m_extensions_button) : screen_for_popover_below(*m_extensions_button);
+        // NB: The corner of the button may be off every screen, but the button itself is on one.
+        if (!screen)
+            screen = m_extensions_button->screen();
         auto width = screen ? screen->availableGeometry().width() : NumericLimits<int>::max();
         return QSize { width, room_for_popover_at_button(*popover, *m_extensions_button) };
     };

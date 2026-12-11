@@ -745,11 +745,21 @@ static int popover_anchor_gap(Popover const& popover)
     return popover.shows_arrow() ? POPOVER_ARROW_HEIGHT + POPOVER_ARROW_ANCHOR_GAP : POPOVER_ANCHOR_GAP;
 }
 
+QScreen* screen_for_popover_below(QWidget const& anchor, Optional<QRect> anchor_rect)
+{
+    return QGuiApplication::screenAt(anchor.mapToGlobal(anchor_rect.value_or(anchor.rect()).bottomRight()));
+}
+
+QScreen* screen_for_popover_above(QWidget const& anchor, Optional<QRect> anchor_rect)
+{
+    return QGuiApplication::screenAt(anchor.mapToGlobal(anchor_rect.value_or(anchor.rect()).topLeft()));
+}
+
 // How tall a card placed below or above the anchor can be and still fit on the anchor's screen.
 int room_for_popover_below(Popover const& popover, QWidget const& anchor)
 {
     auto anchor_position = anchor.mapToGlobal(anchor.rect().bottomRight());
-    auto* screen = QGuiApplication::screenAt(anchor_position);
+    auto* screen = screen_for_popover_below(anchor);
     if (!screen)
         return NumericLimits<int>::max();
     return screen->availableGeometry().bottom() - (anchor_position.y() + popover_anchor_gap(popover));
@@ -758,7 +768,7 @@ int room_for_popover_below(Popover const& popover, QWidget const& anchor)
 int room_for_popover_above(Popover const& popover, QWidget const& anchor)
 {
     auto anchor_top_left = anchor.mapToGlobal(anchor.rect().topLeft());
-    auto* screen = QGuiApplication::screenAt(anchor_top_left);
+    auto* screen = screen_for_popover_above(anchor);
     if (!screen)
         return NumericLimits<int>::max();
     return anchor_top_left.y() - popover_anchor_gap(popover) - screen->availableGeometry().top();
@@ -775,7 +785,7 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
     auto card_x = alignment == PopoverAlignment::Leading ? anchor.mapToGlobal(rect.topLeft()).x() : anchor_position.x() - card_size.width();
     auto card_position = QPoint(card_x, anchor_position.y() + gap);
 
-    if (auto* screen = QGuiApplication::screenAt(anchor_position)) {
+    if (auto* screen = screen_for_popover_below(anchor, rect)) {
         auto available_geometry = screen->availableGeometry();
         if (card_position.x() < available_geometry.left())
             card_position.setX(available_geometry.left());
@@ -811,7 +821,7 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
     auto card_x = alignment == PopoverAlignment::Leading ? anchor_top_left.x() : anchor.mapToGlobal(rect.topRight()).x() - card_size.width();
     auto card_position = QPoint(card_x, anchor_top_left.y() - gap - card_size.height());
 
-    if (auto* screen = QGuiApplication::screenAt(anchor_top_left)) {
+    if (auto* screen = screen_for_popover_above(anchor, rect)) {
         auto available_geometry = screen->availableGeometry();
         if (card_position.x() + card_size.width() > available_geometry.right())
             card_position.setX(available_geometry.right() - card_size.width() + 1);
