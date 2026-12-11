@@ -1,0 +1,121 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The background page of the test extension changes the headers of requests and responses to the hosts that it has
+    // the host permission for, and cancels and redirects requests once their response headers arrived.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const echo = async (path, body, headers = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", path, {
+                    status: 200,
+                    headers: {
+                        "Access-Control-Allow-Origin": "*",
+                        "Cache-Control": "no-store",
+                        "Content-Type": "text/plain",
+                        ...headers,
+                    },
+                    body,
+                })
+            );
+            url.hostname = "a.webrequest.localhost";
+            return url.href;
+        };
+        const describe = async (url, options) => {
+            try {
+                const response = await fetch(url, options);
+                const responseURL = new URL(response.url);
+                const name = responseURL.pathname.substring(responseURL.pathname.lastIndexOf("/") + 1);
+                return `${(await response.text()).trim()} from ${responseURL.protocol} ${name}`;
+            } catch (error) {
+                return error.name;
+            }
+        };
+
+        // NB: The background page may still be loading.
+        const ready = await echo("/ready", "ready");
+        while ((await describe(ready)) !== "TypeError") await new Promise(resolve => setTimeout(resolve, 10));
+
+        const sent = await echo("/send-headers", "sent");
+        await fetch(sent);
+        const recorded = await (await fetch(server.recordedRequestHeadersURL(sent), { cache: "no-store" })).json();
+        const added = Object.entries(recorded).find(([name]) => name.toLowerCase() === "x-extension")?.[1];
+        println(`request header added: ${JSON.stringify(added)}`);
+
+        const changed = await fetch(await echo("/headers-changed", "changed", { "X-Remove": "1" }));
+        println(`response header added: ${changed.headers.get("X-Extension")}`);
+        println(`response header removed: ${changed.headers.get("X-Remove")}`);
+
+        println(`blocked: ${await describe(await echo("/headers-blocked", "not blocked"))}`);
+        println(`blocked by another listener: ${await describe(await echo("/headers-blocked-by-another-listener", "not blocked"))}`);
+
+        // The listener changes a response from the cache as it changes one from the network.
+        const cacheHeader = "X-Ladybird-Enable-Disk-Cache";
+        await server.createEcho("OPTIONS", "/headers-changed-cached", {
+            status: 204,
+            headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": cacheHeader },
+        });
+        const cached = await echo("/headers-changed-cached", "cached", { "Cache-Control": "max-age=60", "X-Remove": "1" });
+        // NB: The second load is to come from the disk cache of RequestServer.
+        const httpMemoryCacheWasEnabled = internals.setHttpMemoryCacheEnabled(false);
+        for (let i = 0; i < 2; ++i) {
+            const response = await fetch(cached, { headers: { [cacheHeader]: "1" } });
+            const status = response.headers.get("X-Ladybird-Disk-Cache-Status");
+            println(`${status}: ${response.headers.get("X-Extension")}, ${response.headers.get("X-Remove")}`);
+        }
+
+        // The disk cache stores and freshens only what the server and RequestServer made.
+        const cacheEcho = async (path, body, headers, allowHeaders) => {
+            await server.createEcho("OPTIONS", path, {
+                status: 204,
+                headers: {
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Allow-Headers": allowHeaders,
+                    "Access-Control-Allow-Methods": "GET, PUT",
+                },
+            });
+            return echo(path, body, { "Access-Control-Expose-Headers": "X-Ladybird-Disk-Cache-Status", ...headers });
+        };
+        const cacheStatus = async (url, headers = {}, method = "GET") => {
+            try {
+                const response = await fetch(url, { method, headers: { [cacheHeader]: "1", ...headers } });
+                return `${response.status} ${response.headers.get("X-Ladybird-Disk-Cache-Status")}`;
+            } catch (error) {
+                return error.name;
+            }
+        };
+        const sentChanged = await cacheEcho("/send-headers-cached", "sent", { "Cache-Control": "max-age=60" }, cacheHeader);
+        println(`request headers changed: ${await cacheStatus(sentChanged)}, ${await cacheStatus(sentChanged)}`);
+
+        const notModified = await cacheEcho(
+            "/send-headers-not-modified",
+            "stored",
+            { "Cache-Control": "no-cache", "Last-Modified": new Date(0).toUTCString() },
+            `${cacheHeader}, X-Change`
+        );
+        const stored = await cacheStatus(notModified);
+        println(`conditional request headers added: ${stored}, ${await cacheStatus(notModified, { "X-Change": "1" })}`);
+
+        const canceledPut = await cacheEcho("/headers-canceled-put", "stored", { "Cache-Control": "max-age=60" }, cacheHeader);
+        await server.createEcho("PUT", "/headers-canceled-put", {
+            status: 204,
+            headers: { "Access-Control-Allow-Origin": "*" },
+        });
+        const beforePut = [await cacheStatus(canceledPut), await cacheStatus(canceledPut)];
+        const put = await cacheStatus(canceledPut, {}, "PUT");
+        println(`canceled PUT: ${beforePut.join(", ")}, ${put}, ${await cacheStatus(canceledPut)}`);
+        internals.setHttpMemoryCacheEnabled(httpMemoryCacheWasEnabled);
+        println(`redirected: ${await describe(await echo("/headers-redirected", "not redirected"))}`);
+        println(`redirected to a private file: ${await describe(await echo("/headers-to-private", "not redirected"))}`);
+
+        // A request with credentials follows the redirect that a listener asked for, as its origin passes the CORS
+        // check of the redirect.
+        const credentialed = {
+            "Access-Control-Allow-Origin": location.origin,
+            "Access-Control-Allow-Credentials": "true",
+        };
+        await echo("/credentialed/target", "target", credentialed);
+        const redirected = await echo("/credentialed/redirected", "not redirected", credentialed);
+        println(`redirected with credentials: ${await describe(redirected, { credentials: "include" })}`);
+    });
+</script>

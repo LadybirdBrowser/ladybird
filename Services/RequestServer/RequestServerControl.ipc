@@ -1,4 +1,5 @@
 #include <AK/Utf16String.h>
+#include <LibHTTP/Header.h>
 #include <LibHTTP/Cache/DiskCacheSettings.h>
 #include <LibHTTP/Proxy.h>
 #include <LibIPC/TransportHandle.h>
@@ -47,10 +48,13 @@ endpoint RequestServerControl
     retrieve_cache_access_profile(u64 access_profile_request_id, AK::Duration granularity) =|
     remove_cache_entries_accessed_before(UnixDateTime before) =|
 
-    // Whether to ask the UI process about each request that extensions may see before it starts.
-    set_web_request_interception_enabled(bool enabled) =|
-    // What the webRequest listeners of extensions decided for a request: to go on, to fail, or to be redirected.
-    decided_web_request(u64 web_request_id, bool cancel, Optional<URL::URL> redirect_url) =|
+    // Which events of the requests that extensions may see to ask the UI process about: the start of each request, the
+    // headers that it goes out with, and the headers of its response.
+    set_web_request_interception(bool before_request, bool before_send_headers, bool headers_received) =|
+    // What the webRequest listeners of extensions decided for a request: to go on, to fail, or to be redirected, and
+    // whether to replace the headers of the request, before it starts, or of its response. extension_request_id: what
+    // the UI process names the request with, which it gets back with the headers of the response.
+    decided_web_request(u64 web_request_id, bool cancel, Optional<URL::URL> redirect_url, bool replaces_headers, Vector<HTTP::Header> headers, u64 extension_request_id) =|
 
     retrieved_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, String cookie) =|
     looked_up_known_hsts_host(int client_id, u64 lookup_id, bool is_known) =|

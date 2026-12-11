@@ -250,9 +250,9 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
     return answer;
 }
 
-bool Extension::has_web_request_listeners() const
+bool Extension::has_web_request_listeners(StringView event_name) const
 {
-    return m_extension && FFI::web_extensions_extension_has_web_request_listeners(m_extension);
+    return m_extension && FFI::web_extensions_extension_has_web_request_listeners(m_extension, bytes_of(event_name));
 }
 
 void Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
@@ -268,12 +268,26 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     }
     auto url = request.url.serialize().to_byte_string();
     auto document_url = request.document_url.has_value() ? request.document_url->serialize().to_byte_string() : ByteString {};
+    auto headers_of = [](Vector<HTTP::Header> const& headers) {
+        Vector<FFI::FfiHeader> ffi_headers;
+        ffi_headers.ensure_capacity(headers.size());
+        for (auto const& header : headers)
+            ffi_headers.unchecked_append({ .name = bytes_of(header.name), .value = bytes_of(header.value) });
+        return ffi_headers;
+    };
+    auto request_headers = headers_of(request.request_headers);
+    auto response_headers = headers_of(request.response_headers);
     FFI::FfiWebRequest ffi_request {
         .web_request_id = request.id,
         .url = bytes_of(url),
         .method = bytes_of(request.method),
         .resource_type = bytes_of(request.resource_type),
         .document_url = bytes_of(document_url),
+        .request_headers = request_headers.data(),
+        .request_header_count = request_headers.size(),
+        .status_code = request.status_code.value_or(0),
+        .response_headers = response_headers.data(),
+        .response_header_count = response_headers.size(),
     };
     FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);
@@ -281,18 +295,31 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     });
 }
 
-ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, URL::URL const& request_url)
+ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const
 {
-    ExtensionBlockingResponse response;
+    // NB: The answer of a page of an extension that is unloaded changes nothing.
+    if (!m_extension)
+        return {};
+    struct Context {
+        ExtensionBlockingResponse response;
+        Vector<HTTP::Header> headers;
+    } context;
     auto url = request_url.serialize().to_byte_string();
-    FFI::web_extensions_parse_blocking_response(bytes_of(json), bytes_of(url), &response, [](void* context, bool cancel, FFI::FfiBytes redirect_url) {
-        auto& response = *static_cast<ExtensionBlockingResponse*>(context);
-        response.cancel = cancel;
-        // NB: The FFI gives an http or https URL that it parsed, or nothing.
-        if (redirect_url.length > 0)
-            response.redirect_url = URL::Parser::basic_parse(string_view_of(redirect_url));
-    });
-    return response;
+    FFI::web_extensions_extension_parse_blocking_response(
+        m_extension, bytes_of(json), bytes_of(event_name), bytes_of(url), &context,
+        [](void* context, FFI::FfiBytes name, FFI::FfiBytes value) {
+            static_cast<Context*>(context)->headers.append({ string_view_of(name), string_view_of(value) });
+        },
+        [](void* context_pointer, bool cancel, FFI::FfiBytes redirect_url, bool has_headers) {
+            auto& context = *static_cast<Context*>(context_pointer);
+            context.response.cancel = cancel;
+            // NB: The FFI gives a URL that it parsed, or nothing.
+            if (redirect_url.length > 0)
+                context.response.redirect_url = URL::Parser::basic_parse(string_view_of(redirect_url));
+            if (has_headers)
+                context.response.headers = move(context.headers);
+        });
+    return move(context.response);
 }
 
 u64 Extension::allocate_event_token()

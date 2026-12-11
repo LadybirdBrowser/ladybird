@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use super::manifest::Manifest;
 
 /// The events of the API that the Hub fires.
-pub const EVENTS: [&str; 1] = ["onBeforeRequest"];
+pub const EVENTS: [&str; 3] = ["onBeforeRequest", "onBeforeSendHeaders", "onHeadersReceived"];
 
 /// The types of request, as Chromium and Firefox name them, that a filter may name.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/ResourceType
@@ -55,6 +55,27 @@ const MAX_FILTER_URLS: usize = 16 * 1024;
 /// The longest URL that a blocking listener may redirect a request to.
 const MAX_REDIRECT_URL_LENGTH: usize = 2 * 1024 * 1024;
 
+/// The most headers that a blocking listener may give a request or a response, and the longest name and value of one.
+const MAX_HEADER_COUNT: usize = 1000;
+const MAX_HEADER_NAME_LENGTH: usize = 1024;
+const MAX_HEADER_VALUE_LENGTH: usize = 64 * 1024;
+
+/// The headers of a request that RequestServer manages itself, which a listener may not set.
+const MANAGED_REQUEST_HEADERS: [&str; 9] = [
+    "connection",
+    "content-length",
+    "host",
+    "keep-alive",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+];
+
+/// A header of a request or a response, as its name and value.
+pub type Header = (Vec<u8>, Vec<u8>);
+
 /// A document of the extension, by the two parts of its cross-process ID.
 pub type DocumentKey = (u64, u64);
 
@@ -64,6 +85,8 @@ struct Listener {
     urls: MatchPatternSet,
     types: Option<Vec<String>>,
     blocking: bool,
+    /// Whether the listener sees the headers of the request or the response that the event is for.
+    with_headers: bool,
 }
 
 /// A request that the extension may see, as RequestServer described it.
@@ -74,6 +97,11 @@ pub struct RequestInfo<'a> {
     pub resource_type: &'a str,
     /// The URL of the document that the request is for, if there is one.
     pub document_url: Option<&'a str>,
+    /// The headers of the request, for onBeforeSendHeaders.
+    pub request_headers: &'a [Header],
+    /// The status code and the headers of the response, for onHeadersReceived.
+    pub status_code: Option<u32>,
+    pub response_headers: &'a [Header],
 }
 
 /// The listeners of one document that a request goes to: those that block it, or those that only see it.
@@ -90,6 +118,9 @@ pub struct Recipient {
 pub struct BlockingResponse {
     pub cancel: bool,
     pub redirect_url: Option<String>,
+    /// The headers that replace those of the request, for onBeforeSendHeaders, or of the response, for
+    /// onHeadersReceived.
+    pub headers: Option<Vec<Header>>,
 }
 
 /// The webRequest listeners of the pages of an extension.
@@ -192,13 +223,19 @@ impl WebRequestListeners {
             Some(_) => return Err("The types of the filter are not a list".to_owned()),
         };
         let mut blocking = false;
+        let mut with_headers = false;
         match extra_info_spec {
             Value::Null => {}
             Value::Array(options) => {
                 for option in options {
+                    // NB: An option that does not apply to the event is left alone, as extensions pass the same
+                    //     options to the listeners of several events.
                     match option.as_str() {
                         Some("blocking") => blocking = true,
-                        Some("requestBody" | "requestHeaders" | "responseHeaders" | "extraHeaders") => {}
+                        Some("requestHeaders") => with_headers |= event == "onBeforeSendHeaders",
+                        Some("responseHeaders") => with_headers |= event == "onHeadersReceived",
+                        // FIXME: Give the listeners of onBeforeRequest the requestBody of the request.
+                        Some("requestBody" | "extraHeaders") => {}
                         _ => return Err(format!("{option} is not an option of the listener")),
                     }
                 }
@@ -219,6 +256,7 @@ impl WebRequestListeners {
                 urls,
                 types,
                 blocking,
+                with_headers,
             },
         );
         Ok(())
@@ -230,9 +268,11 @@ impl WebRequestListeners {
         self.listeners.retain(|document, _| documents.contains(document));
     }
 
-    /// Whether a page of the extension has a listener.
-    pub fn has_listeners(&self) -> bool {
-        self.listeners.values().any(|listeners| !listeners.is_empty())
+    /// Whether a page of the extension has a listener of the event.
+    pub fn has_listeners(&self, event: &str) -> bool {
+        self.listeners
+            .values()
+            .any(|listeners| listeners.values().any(|listener| listener.event == event))
     }
 
     /// The listeners that the event of the request goes to, by document.
@@ -295,16 +335,34 @@ impl WebRequestListeners {
                 details.insert("initiator".to_owned(), json!(initiator));
             }
         }
-        let details = Value::Object(details);
+        if event == "onHeadersReceived"
+            && let Some(status_code) = request.status_code
+        {
+            details.insert("statusCode".to_owned(), json!(status_code));
+            // FIXME: Give the HTTP version and the reason phrase of the response.
+            details.insert("statusLine".to_owned(), json!(format!("HTTP/1.1 {status_code}")));
+        }
+        let details_without_headers = Value::Object(details.clone());
+        match event {
+            "onBeforeSendHeaders" => {
+                details.insert("requestHeaders".to_owned(), headers_json(request.request_headers));
+            }
+            "onHeadersReceived" => {
+                details.insert("responseHeaders".to_owned(), headers_json(request.response_headers));
+            }
+            _ => {}
+        }
+        let details_with_headers = Value::Object(details);
 
         let mut recipients = Vec::new();
         for (document, listeners) in &self.listeners {
-            for blocking in [true, false] {
+            for (blocking, with_headers) in [(true, true), (true, false), (false, true), (false, false)] {
                 let ids: Vec<u64> = listeners
                     .iter()
                     .filter(|(_, listener)| {
                         listener.event == event
                             && listener.blocking == blocking
+                            && listener.with_headers == with_headers
                             && listener.urls.matches(&url)
                             && listener
                                 .types
@@ -314,6 +372,11 @@ impl WebRequestListeners {
                     .map(|(id, _)| *id)
                     .collect();
                 if !ids.is_empty() {
+                    let details = if with_headers {
+                        &details_with_headers
+                    } else {
+                        &details_without_headers
+                    };
                     recipients.push(Recipient {
                         document: *document,
                         blocking,
@@ -326,30 +389,114 @@ impl WebRequestListeners {
     }
 }
 
-/// What the JSON of a blocking listener's answer asks for. A redirect is only to an http or https URL other than that
-/// of the request, which a cancel overrides.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/HttpHeaders
+fn headers_json(headers: &[Header]) -> Value {
+    Value::Array(
+        headers
+            .iter()
+            .map(|(name, value)| match std::str::from_utf8(value) {
+                Ok(value) => json!({ "name": String::from_utf8_lossy(name), "value": value }),
+                Err(_) => json!({ "name": String::from_utf8_lossy(name), "binaryValue": value }),
+            })
+            .collect(),
+    )
+}
+
+// https://httpwg.org/specs/rfc9110.html#tokens
+fn is_token(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(byte))
+}
+
+// https://httpwg.org/specs/rfc9110.html#fields.values
+fn is_field_value(bytes: &[u8]) -> bool {
+    !bytes.iter().any(|byte| matches!(byte, b'\r' | b'\n' | b'\0'))
+}
+
+/// The headers that a blocking listener gives, if they are all valid.
+fn parse_headers(value: &Value) -> Option<Vec<Header>> {
+    let Value::Array(headers) = value else {
+        return None;
+    };
+    if headers.len() > MAX_HEADER_COUNT {
+        return None;
+    }
+    headers
+        .iter()
+        .map(|header| {
+            let name = header.get("name")?.as_str()?.as_bytes().to_vec();
+            let value = match (header.get("value"), header.get("binaryValue")) {
+                (Some(Value::String(value)), _) => value.as_bytes().to_vec(),
+                (None, Some(Value::Array(bytes))) => bytes
+                    .iter()
+                    .map(|byte| byte.as_u64().and_then(|byte| u8::try_from(byte).ok()))
+                    .collect::<Option<Vec<u8>>>()?,
+                _ => return None,
+            };
+            (name.len() <= MAX_HEADER_NAME_LENGTH
+                && is_token(&name)
+                && value.len() <= MAX_HEADER_VALUE_LENGTH
+                && is_field_value(&value))
+            .then_some((name, value))
+        })
+        .collect()
+}
+
+/// What the JSON of a blocking listener's answer to the event of the request asks for. A cancel overrides the rest.
+/// A redirect, for onBeforeRequest and onHeadersReceived, is to an http or https URL other than that of the request, or
+/// to a URL that `may_redirect_to_extension_url` allows. The headers replace those of the request, for
+/// onBeforeSendHeaders, or of the response, for onHeadersReceived, and are left out if one of them is not valid.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
-pub fn parse_blocking_response(json: &str, request_url: &str) -> BlockingResponse {
+pub fn parse_blocking_response(
+    json: &str,
+    event: &str,
+    request_url: &str,
+    may_redirect_to_extension_url: &dyn Fn(&Url) -> bool,
+) -> BlockingResponse {
     let Ok(Value::Object(response)) = serde_json::from_str::<Value>(json) else {
         return BlockingResponse::default();
     };
     if response.get("cancel") == Some(&Value::Bool(true)) {
         return BlockingResponse {
             cancel: true,
-            redirect_url: None,
+            ..BlockingResponse::default()
         };
     }
-    // FIXME: Let a listener redirect a request to a web-accessible file of its extension.
     let redirect_url = response
         .get("redirectUrl")
+        .filter(|_| matches!(event, "onBeforeRequest" | "onHeadersReceived"))
         .and_then(Value::as_str)
         .filter(|url| url.len() <= MAX_REDIRECT_URL_LENGTH)
         .and_then(parse_url)
-        .filter(|url| matches!(url.scheme(), "http" | "https") && url.as_str() != request_url)
+        .filter(|url| match url.scheme() {
+            "http" | "https" => url.as_str() != request_url,
+            // FIXME: A main_frame request redirected to an extension page loads nothing, as navigations do not follow
+            //        such a redirect yet.
+            scheme if is_extension_scheme(scheme) => may_redirect_to_extension_url(url),
+            _ => false,
+        })
         .map(|url| url.as_str().to_owned());
+    let headers = match event {
+        "onBeforeSendHeaders" => response.get("requestHeaders").and_then(parse_headers).map(|headers| {
+            // NB: RequestServer sets these itself, and a request with others than it set is not what it sends.
+            headers
+                .into_iter()
+                .filter(|(name, _)| {
+                    !MANAGED_REQUEST_HEADERS
+                        .iter()
+                        .any(|managed| name.eq_ignore_ascii_case(managed.as_bytes()))
+                })
+                .collect()
+        }),
+        "onHeadersReceived" => response.get("responseHeaders").and_then(parse_headers),
+        _ => None,
+    };
     BlockingResponse {
         cancel: false,
         redirect_url,
+        headers,
     }
 }
 
@@ -386,6 +533,9 @@ mod tests {
             method: "GET",
             resource_type,
             document_url,
+            request_headers: &[],
+            status_code: None,
+            response_headers: &[],
         }
     }
 
@@ -508,35 +658,123 @@ mod tests {
         assert!(WebRequestListeners::new(&Manifest::default(), ExtensionFlavor::Firefox, UUID).is_none());
     }
 
+    fn parse(json: &str, event: &str) -> BlockingResponse {
+        let may_redirect = |url: &Url| url.as_str() == "moz-extension://00000000-0000-4000-8000-0000000000aa/war.js";
+        parse_blocking_response(json, event, "https://example.com/", &may_redirect)
+    }
+
     #[test]
     fn blocking_responses_cancel_or_redirect_to_web_urls() {
-        let url = "https://example.com/";
         assert_eq!(
-            parse_blocking_response(r#"{"cancel":true,"redirectUrl":"https://a.org/"}"#, url),
+            parse(r#"{"cancel":true,"redirectUrl":"https://a.org/"}"#, "onBeforeRequest"),
             BlockingResponse {
                 cancel: true,
-                redirect_url: None
+                ..BlockingResponse::default()
             }
         );
         assert_eq!(
-            parse_blocking_response(r#"{"redirectUrl":"https://a.org/x"}"#, url).redirect_url,
+            parse(r#"{"redirectUrl":"https://a.org/x"}"#, "onBeforeRequest").redirect_url,
             Some("https://a.org/x".to_owned())
+        );
+        let extension_url = "moz-extension://00000000-0000-4000-8000-0000000000aa/war.js";
+        assert_eq!(
+            parse(&format!(r#"{{"redirectUrl":"{extension_url}"}}"#), "onHeadersReceived").redirect_url,
+            Some(extension_url.to_owned())
         );
         for response in [
             r#"{"redirectUrl":"https://example.com/"}"#,
             r#"{"redirectUrl":"javascript:alert(1)"}"#,
             r#"{"redirectUrl":"file:///etc/passwd"}"#,
             r#"{"redirectUrl":"relative"}"#,
+            r#"{"redirectUrl":"moz-extension://00000000-0000-4000-8000-0000000000aa/private.js"}"#,
             r#"{"cancel":1}"#,
             "null",
             "[",
         ] {
             assert_eq!(
-                parse_blocking_response(response, url),
+                parse(response, "onBeforeRequest"),
                 BlockingResponse::default(),
                 "{response}"
             );
         }
+        // onBeforeSendHeaders does not redirect.
+        assert_eq!(
+            parse(r#"{"redirectUrl":"https://a.org/x"}"#, "onBeforeSendHeaders"),
+            BlockingResponse::default()
+        );
+    }
+
+    #[test]
+    fn blocking_responses_replace_valid_headers() {
+        assert_eq!(
+            parse(
+                r#"{"requestHeaders":[{"name":"X-A","value":"1"},{"name":"Host","value":"evil"},{"name":"X-B","binaryValue":[255]}]}"#,
+                "onBeforeSendHeaders"
+            )
+            .headers,
+            Some(vec![
+                (b"X-A".to_vec(), b"1".to_vec()),
+                (b"X-B".to_vec(), vec![255])
+            ])
+        );
+        assert_eq!(
+            parse(
+                r#"{"responseHeaders":[{"name":"Content-Security-Policy","value":"script-src 'none'"}]}"#,
+                "onHeadersReceived"
+            )
+            .headers,
+            Some(vec![(
+                b"Content-Security-Policy".to_vec(),
+                b"script-src 'none'".to_vec()
+            )])
+        );
+        for headers in [
+            r#"[{"name":"X A","value":"1"}]"#,
+            r#"[{"name":"X-A","value":"1\r\nX-B: 2"}]"#,
+            r#"[{"name":"X-A","binaryValue":[256]}]"#,
+            r#"[{"name":"X-A"}]"#,
+            r#"{"name":"X-A","value":"1"}"#,
+        ] {
+            let json = format!(r#"{{"responseHeaders":{headers}}}"#);
+            assert_eq!(parse(&json, "onHeadersReceived").headers, None, "{headers}");
+        }
+        // Each event replaces only its own headers.
+        assert_eq!(parse(r#"{"responseHeaders":[]}"#, "onBeforeSendHeaders").headers, None);
+    }
+
+    #[test]
+    fn listeners_with_headers_see_them() {
+        let mut listeners = listeners(&["webRequest", "<all_urls>"]);
+        assert!(
+            add(
+                &mut listeners,
+                r#"["onHeadersReceived",1,{"urls":["<all_urls>"]},["responseHeaders"]]"#
+            )
+            .is_ok()
+        );
+        assert!(
+            add(
+                &mut listeners,
+                r#"["onHeadersReceived",2,{"urls":["<all_urls>"]},null]"#
+            )
+            .is_ok()
+        );
+        let headers = [(b"Content-Type".to_vec(), b"text/html".to_vec())];
+        let mut info = request("https://a.org/", "main_frame", None);
+        info.status_code = Some(200);
+        info.response_headers = &headers;
+        let recipients = listeners.recipients("onHeadersReceived", &info);
+        assert_eq!(recipients.len(), 2);
+        let with: Value = serde_json::from_str(&recipients[0].arguments_json).unwrap();
+        assert_eq!(with[0], json!([1]));
+        assert_eq!(with[1]["statusCode"], 200);
+        assert_eq!(
+            with[1]["responseHeaders"],
+            json!([{ "name": "Content-Type", "value": "text/html" }])
+        );
+        let without: Value = serde_json::from_str(&recipients[1].arguments_json).unwrap();
+        assert_eq!(without[0], json!([2]));
+        assert!(without[1].get("responseHeaders").is_none());
     }
 
     #[test]

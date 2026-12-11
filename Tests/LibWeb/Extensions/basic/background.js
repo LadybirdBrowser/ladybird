@@ -156,3 +156,51 @@ for (const type of ["main_frame", "sub_frame"]) {
         ["blocking"]
     );
 }
+
+// The background page adds a header to requests, changes the headers of responses, and cancels and redirects requests
+// once their response headers arrived.
+browser.webRequest.onBeforeSendHeaders.addListener(
+    details => {
+        const path = new URL(details.url).pathname;
+        if (path.endsWith("/send-headers") || path.endsWith("/send-headers-cached"))
+            return { requestHeaders: [...details.requestHeaders, { name: "X-Extension", value: "added" }] };
+        const asksForChange = details.requestHeaders.some(header => header.name.toLowerCase() === "x-change");
+        if (path.endsWith("/send-headers-not-modified") && asksForChange) {
+            const conditional = [
+                { name: "If-Modified-Since", value: new Date(0).toUTCString() },
+                { name: "X-Ladybird-Respond-With-Not-Modified", value: "1" },
+            ];
+            return { requestHeaders: [...details.requestHeaders, ...conditional] };
+        }
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking", "requestHeaders"]
+);
+browser.webRequest.onHeadersReceived.addListener(
+    details => {
+        const path = new URL(details.url).pathname;
+        if (path.endsWith("/headers-blocked")) return { cancel: true };
+        if (details.method === "PUT" && path.endsWith("/headers-canceled-put")) return { cancel: true };
+        if (path.endsWith("/headers-redirected")) return { redirectUrl: browser.runtime.getURL("war/exposed.txt") };
+        if (path.endsWith("/headers-to-private")) return { redirectUrl: browser.runtime.getURL("private.txt") };
+        if (path.includes("/headers-changed")) {
+            const headers = details.responseHeaders.filter(header => header.name.toLowerCase() !== "x-remove");
+            headers.push({ name: "X-Extension", value: `saw ${details.statusCode}` });
+            headers.push({
+                name: "Access-Control-Expose-Headers",
+                value: "X-Extension, X-Remove, X-Ladybird-Disk-Cache-Status",
+            });
+            return { responseHeaders: headers };
+        }
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking", "responseHeaders"]
+);
+// A listener of the same page that sees other details of the event decides as well.
+browser.webRequest.onHeadersReceived.addListener(
+    details => {
+        if (details.url.endsWith("/headers-blocked-by-another-listener")) return { cancel: true };
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking"]
+);

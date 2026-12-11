@@ -45,7 +45,8 @@ use crate::ipc_types::{
 };
 use crate::network_usage::NetworkUsageMonitor;
 use crate::request::{
-    FetchParameters, Request, RequestRef, TransferLeaseKey, WebRequestHints, build_curl_resolve_list,
+    FetchParameters, Request, RequestRef, TransferLeaseKey, WebRequestDecision, WebRequestHints,
+    WebRequestInterception, build_curl_resolve_list,
 };
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::stats_log::{self, StatsLog};
@@ -189,7 +190,7 @@ pub struct Server {
     pub event_loop_watch: Rc<EventLoopWatch>,
 
     next_cookie_request_id: Cell<u64>,
-    web_request_interception_enabled: Cell<bool>,
+    web_request_interception: Cell<WebRequestInterception>,
     next_web_request_id: Cell<u64>,
     /// The requests that wait for what the webRequest listeners of extensions decide, by the ID that the UI process
     /// answers with, as client and request IDs.
@@ -370,8 +371,8 @@ impl Server {
         *self.disk_cache_size_report_timer.borrow_mut() = Some(timer);
     }
 
-    pub fn web_request_interception_enabled(&self) -> bool {
-        self.web_request_interception_enabled.get()
+    pub fn web_request_interception(&self) -> WebRequestInterception {
+        self.web_request_interception.get()
     }
 
     pub fn allocate_web_request_id(&self) -> u64 {
@@ -720,8 +721,12 @@ impl Server {
                     clear_cache_request_id: message.clear_cache_request_id,
                 });
             }
-            Message::SetWebRequestInterceptionEnabled(message) => {
-                self.web_request_interception_enabled.set(message.enabled);
+            Message::SetWebRequestInterception(message) => {
+                self.web_request_interception.set(WebRequestInterception {
+                    before_request: message.before_request,
+                    before_send_headers: message.before_send_headers,
+                    headers_received: message.headers_received,
+                });
             }
             Message::DecidedWebRequest(decided) => {
                 let Some((client_id, request_id)) = self
@@ -739,11 +744,13 @@ impl Server {
                     .get(&client_id)
                     .and_then(|client| client.requests.borrow().get(&request_id).cloned());
                 if let Some(request) = request {
-                    request.borrow_mut().notify_web_request_decided(
-                        decided.web_request_id,
-                        decided.cancel,
-                        decided.redirect_url,
-                    );
+                    request.borrow_mut().notify_web_request_decided(WebRequestDecision {
+                        web_request_id: decided.web_request_id,
+                        cancel: decided.cancel,
+                        redirect_url: decided.redirect_url,
+                        headers: decided.replaces_headers.then_some(decided.headers),
+                        extension_request_id: decided.extension_request_id,
+                    });
                 }
             }
             Message::SetDiskCacheSettings(message) => {
@@ -1539,7 +1546,7 @@ pub async fn run(control: Transport, options: Options) {
         transfers: RefCell::default(),
         event_loop_watch: Rc::default(),
         next_cookie_request_id: Cell::new(0),
-        web_request_interception_enabled: Cell::new(false),
+        web_request_interception: Cell::new(WebRequestInterception::default()),
         next_web_request_id: Cell::new(0),
         web_requests_awaiting_decision: RefCell::new(HashMap::new()),
         next_response_storage_request_id: Cell::new(0),

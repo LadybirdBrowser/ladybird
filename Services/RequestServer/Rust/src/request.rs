@@ -148,6 +148,8 @@ enum ResponseStorageState {
 enum ResponseStorageContinuation {
     FetchComplete(c_int),
     UnpauseTransfer,
+    /// The response comes from the cache, which only the webRequest listeners of extensions wait for.
+    ReadCache,
 }
 
 struct PendingResponseStorage {
@@ -289,6 +291,8 @@ struct Import {
     status_reader: Option<tokio::task::JoinHandle<()>>,
     body_ended: bool,
     may_rely_on_certificate_exception: bool,
+    /// A webRequest listener of an extension changed the request or the response, which is then not to be stored.
+    is_changed_by_extension: bool,
     status_bytes: Vec<u8>,
     timing_info: Option<Requests_RequestTimingInfo>,
     network_error: Option<Requests_NetworkError>,
@@ -378,6 +382,23 @@ pub struct Request {
 
     web_request: Option<WebRequestHints>,
     web_request_state: WebRequestState,
+    /// What the UI process names the request with for the webRequest listeners of extensions, or 0.
+    web_request_extension_id: u64,
+    web_request_send_headers_state: WebRequestState,
+    web_request_headers_state: WebRequestHeadersState,
+    // NB: A webRequest listener changes what goes out on the wire and what the client sees, never what RequestServer
+    //     decides from: the request keeps the client's headers and RequestServer's own Cookie header, and the response
+    //     keeps the headers that the server sent, for retries and for the cache, so that no stored response carries the
+    //     changes of an extension into a later load. The cookies and the HSTS policy of a response are stored from what
+    //     the client sees, as a listener may remove a Set-Cookie header.
+    //     The disk cache only ever stores and freshens what the origin and RequestServer made; a listener's changes never
+    //     enter it and never decide what it serves. A request whose headers a listener changed neither revalidates nor
+    //     stores a response, and a response that a listener changed goes to another RequestServer as one not to store.
+    /// The headers that the request goes out with in place of its own, as a webRequest listener gave them.
+    web_request_sent_headers: Option<HeaderList>,
+    /// The headers of the response that the client sees in place of those that arrived, as a webRequest listener gave
+    /// them.
+    web_request_client_headers: Option<HeaderList>,
     /// The URL that a webRequest listener redirects the request to.
     web_request_redirect: Option<Vec<u8>>,
     cookie_request_id: Option<u64>,
@@ -501,6 +522,24 @@ pub struct FetchParameters {
     pub web_request: Option<WebRequestHints>,
 }
 
+/// What the UI process decided for a request that waits for the webRequest listeners of extensions.
+pub struct WebRequestDecision {
+    pub web_request_id: u64,
+    pub cancel: bool,
+    pub redirect_url: Option<URL_URL>,
+    /// The headers that replace those of the request, before it starts, or of its response.
+    pub headers: Option<Vec<HTTP_Header>>,
+    pub extension_request_id: u64,
+}
+
+/// The events of requests that the UI process wants to be asked about, as their webRequest listeners exist.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WebRequestInterception {
+    pub before_request: bool,
+    pub before_send_headers: bool,
+    pub headers_received: bool,
+}
+
 /// What a client tells of a request that the webRequest listeners of extensions may see.
 pub struct WebRequestHints {
     /// The type of the request, as the webRequest API names it.
@@ -513,6 +552,15 @@ pub struct WebRequestHints {
 enum WebRequestState {
     NotAsked,
     Waiting(u64),
+    Decided,
+}
+
+/// Whether the UI process decided what the webRequest listeners of extensions make of the headers of a response, and
+/// how the response continues once it did.
+#[derive(Clone, Copy)]
+enum WebRequestHeadersState {
+    NotAsked,
+    Waiting(u64, ResponseStorageContinuation),
     Decided,
 }
 
@@ -758,6 +806,19 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
     let mut request = request.borrow_mut();
     request.mark_activity();
 
+    if request.is_revalidation_request() {
+        // If we arrive here, we did not receive an HTTP 304 response code. We must remove the cache entry and inform
+        // the client of the new response headers and data.
+        // NB: This comes before the cookies of the response are stored, as the response is one like any other from here
+        //     on, which the webRequest listeners of extensions see first.
+        if request.revalidation_failed().is_err() {
+            return CURL_WRITEFUNC_ERROR;
+        }
+
+        // NB: The request had the entry to itself while it revalidated it, so nothing else has it open.
+        request.cache_entry_writer = request.create_disk_cache_entry().ok().flatten();
+    }
+
     // libcurl delivers the same data again once the transfer is unpaused.
     if request.defer_until_response_cookies_and_hsts_policy_are_stored(ResponseStorageContinuation::UnpauseTransfer) {
         return CURL_WRITEFUNC_PAUSE;
@@ -780,17 +841,6 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         && let Some(wire_stats) = &mut request.wire_stats
     {
         wire_stats.record_chunk(total_size);
-    }
-
-    if request.is_revalidation_request() {
-        // If we arrive here, we did not receive an HTTP 304 response code. We must remove the cache entry and inform
-        // the client of the new response headers and data.
-        if request.revalidation_failed().is_err() {
-            return CURL_WRITEFUNC_ERROR;
-        }
-
-        // NB: The request had the entry to itself while it revalidated it, so nothing else has it open.
-        request.cache_entry_writer = request.create_disk_cache_entry().ok().flatten();
     }
 
     request.transfer_headers_to_client_if_needed();
@@ -866,6 +916,11 @@ impl Request {
                 state: State::Init,
                 web_request: parameters.web_request,
                 web_request_state: WebRequestState::NotAsked,
+                web_request_extension_id: 0,
+                web_request_send_headers_state: WebRequestState::NotAsked,
+                web_request_headers_state: WebRequestHeadersState::NotAsked,
+                web_request_sent_headers: None,
+                web_request_client_headers: None,
                 web_request_redirect: None,
                 cookie_request_id: None,
                 appended_cookie_header: false,
@@ -998,6 +1053,7 @@ impl Request {
                 status_reader: None,
                 body_ended: false,
                 may_rely_on_certificate_exception: exported.may_rely_on_certificate_exception,
+                is_changed_by_extension: exported.is_changed_by_extension,
                 status_bytes: Vec::new(),
                 timing_info: None,
                 network_error: None,
@@ -1056,8 +1112,10 @@ impl Request {
             request_start_time: UnixDateTime(self.request_start_time),
             status_code: self.status_code,
             reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
-            response_headers: to_wire_headers(&self.response_headers),
+            response_headers: to_wire_headers(self.client_response_headers()),
             may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
+            is_changed_by_extension: self.web_request_sent_headers.is_some()
+                || self.web_request_client_headers.is_some(),
             body,
         };
 
@@ -1450,6 +1508,14 @@ impl Request {
         let (Some(disk_cache), Some(partition)) = (&self.disk_cache, &self.disk_cache_partition) else {
             return Ok(None);
         };
+        if self.web_request_sent_headers.is_some()
+            || self
+                .import
+                .as_ref()
+                .is_some_and(|import| import.is_changed_by_extension)
+        {
+            return Ok(None);
+        }
         let cache_handle: Rc<dyn CacheRequest> = self.cache_handle.clone();
         disk_cache.create_entry(
             &cache_handle,
@@ -1573,6 +1639,11 @@ impl Request {
         &mut self,
         continuation: ResponseStorageContinuation,
     ) -> bool {
+        // NB: A webRequest listener may change the headers of the response, which say what to store.
+        if self.defer_until_web_request_headers_decided(continuation) {
+            return true;
+        }
+
         // Background responses still affect cookies and HSTS.
         if !matches!(self.kind, RequestType::Fetch | RequestType::BackgroundRevalidation) {
             return false;
@@ -1590,7 +1661,7 @@ impl Request {
         //     given request and response.
         let mut cookies = Vec::new();
         if self.include_credentials == HTTP_Cookie_IncludeCredentials::Yes {
-            for header in self.response_headers.headers() {
+            for header in self.client_response_headers().headers() {
                 if !header.name.eq_ignore_ascii_case(b"Set-Cookie") {
                     continue;
                 }
@@ -1612,7 +1683,7 @@ impl Request {
             // If a UA receives more than one STS header field in an HTTP response message over secure transport, then
             // the UA MUST process only the first such header field.
             hsts_policy = self
-                .response_headers
+                .client_response_headers()
                 .headers()
                 .iter()
                 .find(|header| header.name.eq_ignore_ascii_case(b"Strict-Transport-Security"))
@@ -1676,6 +1747,7 @@ impl Request {
         match self.response_storage_continuation.take() {
             Some(ResponseStorageContinuation::FetchComplete(result_code)) => self.handle_fetch_complete(result_code),
             Some(ResponseStorageContinuation::UnpauseTransfer) => self.unpause_transfer_later(),
+            Some(ResponseStorageContinuation::ReadCache) => self.handle_read_cache_state(),
             None => {}
         }
         true
@@ -1731,6 +1803,17 @@ impl Request {
     }
 
     fn handle_fetch_complete(&mut self, result_code: c_int) {
+        // NB: A response to a revalidation that is not a 304 replaces the stored one, so it is one like any other from
+        //     here on, which the webRequest listeners of extensions see before its cookies are stored.
+        if result_code == CURLE_OK
+            && self.kind == RequestType::Fetch
+            && self.is_revalidation_request()
+            && self.acquire_status_code() != 304
+            && self.revalidation_failed().is_err()
+        {
+            return;
+        }
+
         let continuation = ResponseStorageContinuation::FetchComplete(result_code);
         if result_code == CURLE_OK && self.defer_until_response_cookies_and_hsts_policy_are_stored(continuation) {
             return;
@@ -2051,6 +2134,11 @@ impl Request {
     }
 
     fn reset_for_retry(&mut self) {
+        // NB: The listeners see the retried request and its response again, as its cookies and its response may change.
+        self.web_request_send_headers_state = WebRequestState::NotAsked;
+        self.web_request_sent_headers = None;
+        self.web_request_headers_state = WebRequestHeadersState::NotAsked;
+        self.web_request_client_headers = None;
         self.response_headers.clear();
         self.reason_phrase = None;
         self.status_code = None;
@@ -2337,6 +2425,13 @@ impl Request {
         self.response_headers = cache_entry_reader.response_headers().clone();
         self.cache_status = CacheStatus::ReadFromCache;
 
+        if self.defer_until_web_request_headers_decided(ResponseStorageContinuation::ReadCache) {
+            return;
+        }
+        let Some(cache_entry_reader) = &mut self.cache_entry_reader else {
+            return self.fail_with(Requests_NetworkError::CacheReadFailed);
+        };
+
         let prefix = self
             .transfer_lease
             .is_some()
@@ -2455,7 +2550,8 @@ impl Request {
     /// Asks the UI process what the webRequest listeners of extensions make of the request, once, before anything else
     /// happens to it. Returns whether the request waits for the answer.
     fn waits_for_web_request_decision(&mut self) -> bool {
-        if self.web_request_state != WebRequestState::NotAsked || !self.server.web_request_interception_enabled() {
+        if self.web_request_state != WebRequestState::NotAsked || !self.server.web_request_interception().before_request
+        {
             return false;
         }
         let Some(hints) = &self.web_request else {
@@ -2483,27 +2579,180 @@ impl Request {
         true
     }
 
-    /// Takes what the webRequest listeners of extensions decided for the request. Returns false if the request was not
-    /// waiting for that.
-    pub fn notify_web_request_decided(
-        &mut self,
-        web_request_id: u64,
-        cancel: bool,
-        redirect_url: Option<URL_URL>,
-    ) -> bool {
-        if self.web_request_state != WebRequestState::Waiting(web_request_id) || self.state != State::WaitForWebRequest
+    /// Asks the UI process what the webRequest listeners of extensions make of the headers of the request, once, when
+    /// they are those that it goes out with, its Cookie header included. Returns whether the request waits for the
+    /// answer.
+    fn waits_for_web_request_send_headers_decision(&mut self) -> bool {
+        if self.web_request_send_headers_state != WebRequestState::NotAsked
+            || self.kind != RequestType::Fetch
+            || !self.server.web_request_interception().before_send_headers
         {
             return false;
         }
-        self.web_request_state = WebRequestState::Decided;
-        if cancel {
+        let Some(hints) = &self.web_request else {
+            return false;
+        };
+        let web_request_id = self.server.allocate_web_request_id();
+        let is_sent = self
+            .server
+            .post_to_control(request_server_control_client::messages::WebRequestWillSendHeaders {
+                client_id: self.client.id,
+                web_request_id,
+                extension_request_id: self.web_request_extension_id,
+                url: self.wire_url.clone(),
+                method: ByteString(self.method.clone()),
+                resource_type: ByteString(hints.resource_type.clone()),
+                document_url: hints.document_url.clone(),
+                request_headers: to_wire_headers(&self.request_headers),
+            });
+        if !is_sent {
+            self.web_request_send_headers_state = WebRequestState::Decided;
+            return false;
+        }
+        self.server
+            .wait_for_web_request_decision(web_request_id, self.client.id, self.request_id);
+        self.web_request_send_headers_state = WebRequestState::Waiting(web_request_id);
+        self.transition_to_state(State::WaitForWebRequest);
+        true
+    }
+
+    /// The UI process names the request when it first sees it, which it does once a listener of any event can.
+    fn note_extension_request_id(&mut self, extension_request_id: u64) {
+        if self.web_request_extension_id == 0 {
+            self.web_request_extension_id = extension_request_id;
+        }
+    }
+
+    /// The headers of the response that the client sees.
+    fn client_response_headers(&self) -> &HeaderList {
+        self.web_request_client_headers
+            .as_ref()
+            .unwrap_or(&self.response_headers)
+    }
+
+    /// Takes what the webRequest listeners of extensions decided for the request. Returns false if the request was not
+    /// waiting for that.
+    pub fn notify_web_request_decided(&mut self, decision: WebRequestDecision) -> bool {
+        if self.web_request_state == WebRequestState::Waiting(decision.web_request_id)
+            && self.state == State::WaitForWebRequest
+        {
+            self.web_request_state = WebRequestState::Decided;
+            self.note_extension_request_id(decision.extension_request_id);
+            if decision.cancel {
+                self.fail_with(Requests_NetworkError::Unknown);
+            } else if let Some(redirect_url) = decision.redirect_url {
+                self.web_request_redirect = Some(redirect_url.serialized.0);
+                self.transition_to_state(State::ServeWebRequestRedirect);
+            } else {
+                self.transition_to_state(State::Init);
+            }
+            return true;
+        }
+
+        if self.web_request_send_headers_state == WebRequestState::Waiting(decision.web_request_id)
+            && self.state == State::WaitForWebRequest
+        {
+            self.web_request_send_headers_state = WebRequestState::Decided;
+            self.note_extension_request_id(decision.extension_request_id);
+            if decision.cancel {
+                self.fail_with(Requests_NetworkError::Unknown);
+            } else {
+                self.web_request_sent_headers = decision
+                    .headers
+                    .map(from_wire_headers)
+                    .filter(|headers| *headers != self.request_headers);
+                if self.web_request_sent_headers.is_some() {
+                    // NB: The response is to headers that the cache keys and validators know nothing of.
+                    self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+                    self.set_cache_entry_reader(None);
+                    self.cache_status = CacheStatus::NotCached;
+                }
+                self.transition_to_state(State::Fetch);
+            }
+            return true;
+        }
+
+        let WebRequestHeadersState::Waiting(waiting_id, continuation) = self.web_request_headers_state else {
+            return false;
+        };
+        if waiting_id != decision.web_request_id {
+            return false;
+        }
+        self.web_request_headers_state = WebRequestHeadersState::Decided;
+        self.note_extension_request_id(decision.extension_request_id);
+        if decision.cancel || decision.redirect_url.is_some() {
+            // NB: The cache learns of the response as it arrived, whatever the listener makes of it.
+            self.invalidate_disk_cache_after_unsafe_request();
+        }
+        if decision.cancel {
+            self.free_curl_structs();
             self.fail_with(Requests_NetworkError::Unknown);
-        } else if let Some(redirect_url) = redirect_url {
+            return true;
+        }
+        if let Some(redirect_url) = decision.redirect_url {
+            // NB: The response that arrived is dropped for the redirect, which the client learns of in its place.
+            self.free_curl_structs();
+            self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+            self.set_cache_entry_reader(None);
+            self.cache_status = CacheStatus::NotCached;
+            let buffered = self.response_buffer.len();
+            self.response_buffer.consume(buffered);
             self.web_request_redirect = Some(redirect_url.serialized.0);
             self.transition_to_state(State::ServeWebRequestRedirect);
-        } else {
-            self.transition_to_state(State::Init);
+            return true;
         }
+        self.web_request_client_headers = decision.headers.map(from_wire_headers);
+        match continuation {
+            ResponseStorageContinuation::FetchComplete(result_code) => self.handle_fetch_complete(result_code),
+            ResponseStorageContinuation::UnpauseTransfer => self.unpause_transfer_later(),
+            ResponseStorageContinuation::ReadCache => self.handle_read_cache_state(),
+        }
+        true
+    }
+
+    /// Asks the UI process what the webRequest listeners of extensions make of the headers of the response, once,
+    /// before the client or the cookie jar learns of them. Returns whether the response waits for the answer, after
+    /// which it continues as the continuation says.
+    fn defer_until_web_request_headers_decided(&mut self, continuation: ResponseStorageContinuation) -> bool {
+        match self.web_request_headers_state {
+            WebRequestHeadersState::NotAsked => {}
+            WebRequestHeadersState::Waiting(..) => return true,
+            WebRequestHeadersState::Decided => return false,
+        }
+        // NB: The response to a revalidation is not the one that the client sees. That is the stored response that a 304
+        //     freshens, which comes here from the cache, or the response that replaces the stored one, which comes here
+        //     once it is no longer a revalidation.
+        if self.is_revalidation_request() && self.state != State::ReadCache {
+            return false;
+        }
+        self.web_request_headers_state = WebRequestHeadersState::Decided;
+        if self.kind != RequestType::Fetch || !self.server.web_request_interception().headers_received {
+            return false;
+        }
+        let Some(hints) = &self.web_request else {
+            return false;
+        };
+        let web_request_id = self.server.allocate_web_request_id();
+        let status_code = self.status_code.unwrap_or_else(|| self.acquire_status_code());
+        let is_sent = self
+            .server
+            .post_to_control(request_server_control_client::messages::WebRequestHeadersReceived {
+                client_id: self.client.id,
+                web_request_id,
+                extension_request_id: self.web_request_extension_id,
+                url: self.wire_url.clone(),
+                method: ByteString(self.method.clone()),
+                resource_type: ByteString(hints.resource_type.clone()),
+                document_url: hints.document_url.clone(),
+                status_code,
+                response_headers: to_wire_headers(&self.response_headers),
+            });
+        if !is_sent {
+            return false;
+        }
+        self.server
+            .wait_for_web_request_decision(web_request_id, self.client.id, self.request_id);
+        self.web_request_headers_state = WebRequestHeadersState::Waiting(web_request_id, continuation);
         true
     }
 
@@ -2514,12 +2763,25 @@ impl Request {
             .web_request_redirect
             .take()
             .expect("a request that serves a redirect of a webRequest listener has its URL");
+        self.web_request_client_headers = None;
         self.status_code = Some(307);
         self.reason_phrase = Some(reason_phrase_for_code(307).to_owned());
+        self.response_headers.clear();
         self.response_headers.append(Header::new(b"Location", location));
         self.response_headers.append(Header::new(b"Content-Length", b"0"));
-        self.response_headers
-            .append(Header::new(b"Access-Control-Allow-Origin", b"*"));
+        // NB: The client checks a redirect of a CORS request as it checks any response to one, also for a request with
+        //     credentials, for which only the origin of the request passes.
+        match self.request_headers.get(b"Origin") {
+            Some(origin) => {
+                self.response_headers
+                    .append(Header::new(b"Access-Control-Allow-Origin", origin));
+                self.response_headers
+                    .append(Header::new(b"Access-Control-Allow-Credentials", b"true"));
+            }
+            None => self
+                .response_headers
+                .append(Header::new(b"Access-Control-Allow-Origin", b"*")),
+        }
 
         if self.inform_client_request_started().is_err() {
             return;
@@ -2872,6 +3134,10 @@ impl Request {
     }
 
     fn handle_fetch_state(&mut self) {
+        if self.waits_for_web_request_send_headers_decision() {
+            return;
+        }
+
         if REQUESTSERVER_DEBUG {
             ak::dbgln!("RequestServer: DNS lookup successful");
         }
@@ -2978,6 +3244,7 @@ impl Request {
 
     fn set_request_body_and_headers(&mut self) {
         let mut curl_headers = StringList::new();
+        let request_headers = self.web_request_sent_headers.as_ref().unwrap_or(&self.request_headers);
 
         // Any method can carry a body (WebDAV's PROPFIND and REPORT, e.g.), and the request's headers already announce
         // its length, so hand curl the body whatever the method.
@@ -2989,7 +3256,7 @@ impl Request {
 
             // CURLOPT_POSTFIELDS automatically sets the Content-Type header. Tell curl to remove it by setting a blank
             // value if the headers passed in don't contain a content type.
-            if !self.request_headers.contains(b"Content-Type") {
+            if !request_headers.contains(b"Content-Type") {
                 curl_headers.append("Content-Type:");
             }
         } else if self.method == b"HEAD" {
@@ -3000,19 +3267,19 @@ impl Request {
         //          server to answer before it sends the body. It also takes the interim response as the start of the
         //          response, which makes the timing of the upload wrong. Tell curl to leave the header out by setting
         //          a blank value, as other browsers never send it.
-        if !self.request_headers.contains(b"Expect") {
+        if !request_headers.contains(b"Expect") {
             curl_headers.append("Expect:");
         }
 
         // INTEROP: Ask HTTP/1.x servers to keep the connection alive. curl leaves this header out of HTTP/2 and HTTP/3
         //          requests, which have no Connection header.
-        if !self.request_headers.contains(b"Connection") {
+        if !request_headers.contains(b"Connection") {
             curl_headers.append("Connection: keep-alive");
         }
 
         // NB: Send each header name once, with the combined value of all headers of that name.
-        for name in self.request_headers.unique_names() {
-            let value = self.request_headers.get(&name).unwrap_or_default();
+        for name in request_headers.unique_names() {
+            let value = request_headers.get(&name).unwrap_or_default();
             let mut header = name;
             if value.is_empty() {
                 // curl will discard the header unless we pass the header name followed by a semicolon (i.e. we need to
@@ -3172,6 +3439,10 @@ impl Request {
     }
 
     fn handle_error_state(&mut self) {
+        // NB: A decision on the headers of the response that arrives after the request failed finds nothing waiting.
+        if matches!(self.web_request_headers_state, WebRequestHeadersState::Waiting(..)) {
+            self.web_request_headers_state = WebRequestHeadersState::Decided;
+        }
         // A transfer lease can keep this request alive long after it has failed.
         self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
         self.response_body_state = ResponseBodyState::Failed;
@@ -3375,9 +3646,19 @@ impl Request {
 
         // NB: Likewise, the decision of the webRequest listeners that the request waits for finds it by its client and
         //     request IDs.
-        if let WebRequestState::Waiting(web_request_id) = self.web_request_state {
-            self.server
-                .wait_for_web_request_decision(web_request_id, self.client.id, self.request_id);
+        let waits = [
+            self.web_request_state,
+            self.web_request_send_headers_state,
+            match self.web_request_headers_state {
+                WebRequestHeadersState::Waiting(web_request_id, _) => WebRequestState::Waiting(web_request_id),
+                _ => WebRequestState::Decided,
+            },
+        ];
+        for wait in waits {
+            if let WebRequestState::Waiting(web_request_id) = wait {
+                self.server
+                    .wait_for_web_request_decision(web_request_id, self.client.id, self.request_id);
+            }
         }
 
         // NB: Likewise, a pending storage of the response's cookies and HSTS policy names the previous client and
@@ -3426,16 +3707,11 @@ impl Request {
         Ok(())
     }
 
-    fn transfer_headers_to_client_if_needed(&mut self) {
-        if std::mem::replace(&mut self.sent_response_headers_to_client, true) {
-            return;
-        }
-
+    fn invalidate_disk_cache_after_unsafe_request(&mut self) {
         // The status code may already be set (e.g. from a resource substitution).
         if self.status_code.is_none() {
             self.status_code = Some(self.acquire_status_code());
         }
-
         let status_code = self.status_code.unwrap_or(0);
 
         // https://httpwg.org/specs/rfc9111.html#invalidation
@@ -3447,6 +3723,15 @@ impl Request {
         {
             disk_cache.invalidate(partition, &self.cache_url());
         }
+    }
+
+    fn transfer_headers_to_client_if_needed(&mut self) {
+        if std::mem::replace(&mut self.sent_response_headers_to_client, true) {
+            return;
+        }
+
+        self.invalidate_disk_cache_after_unsafe_request();
+        let status_code = self.status_code.unwrap_or(0);
 
         // Cached responses could outlive a certificate exception and be served without the server presenting a
         // certificate.
@@ -3482,7 +3767,10 @@ impl Request {
                 CacheStatus::ReadFromCache => Some(b"read-from-cache"),
             };
             if let Some(status) = status {
-                self.response_headers.set(Header::new(TEST_CACHE_STATUS_HEADER, status));
+                self.web_request_client_headers
+                    .as_mut()
+                    .unwrap_or(&mut self.response_headers)
+                    .set(Header::new(TEST_CACHE_STATUS_HEADER, status));
             }
         }
 
@@ -3528,7 +3816,7 @@ impl Request {
         self.client.post(request_client::messages::HeadersBecameAvailable {
             request_id: self.request_id,
             url: self.wire_url.clone(),
-            response_headers: to_wire_headers(&self.response_headers),
+            response_headers: to_wire_headers(self.client_response_headers()),
             status_code: self.status_code,
             reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
             cache_state: match (self.cache_status, self.cache_entry_was_revalidated) {
