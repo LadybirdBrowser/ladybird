@@ -2517,6 +2517,13 @@ PlatformFeatures::ProcessFeatures Application::platform_features_for(FeatureProc
     return m_platform_feature_decisions->features_for(process);
 }
 
+Optional<pid_t> Application::compositor_pid() const
+{
+    if (m_compositor_client)
+        return m_compositor_client->pid();
+    return {};
+}
+
 ErrorOr<void> Application::launch_compositor_process()
 {
     VERIFY(!m_compositor_client);
@@ -2544,6 +2551,11 @@ ErrorOr<void> Application::launch_compositor_process()
     };
     m_compositor_client->on_screenshot_taken = [this](Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot) {
         did_take_screenshot(request_id, move(screenshot));
+    };
+    m_compositor_client->on_painter_reported = [this](Compositing::Painter painter, String adapter_name, String backend, Compositing::AdapterType adapter_type, String driver, String driver_info) {
+        m_compositor_painter = CompositorPainter { painter, move(adapter_name), move(backend), adapter_type, move(driver), move(driver_info) };
+        if (on_compositor_painter_reported)
+            on_compositor_painter_reported(*m_compositor_painter);
     };
 
     update_compositor_high_dynamic_range_surfaces();
@@ -2632,6 +2644,7 @@ void Application::notify_compositor_gpu_presentation_unavailable()
 
 void Application::handle_compositor_process_death()
 {
+    m_compositor_painter.clear();
     m_compositor_client = nullptr;
     if (m_compositor_presentation_client) {
         m_compositor_presentation_client->on_death = nullptr;

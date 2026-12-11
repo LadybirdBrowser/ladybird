@@ -18,6 +18,7 @@ use crate::raster_host::{FfiRasterHost, RasterHost};
 use crate::renderer_device;
 use crate::surfaces::painting_surface::PaintingSurface;
 use compositor_renderer::device::GpuDevice;
+use compositor_renderer::wgpu;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId};
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
@@ -26,6 +27,7 @@ use libcompositing_rust::ipc_types::{
 use libcompositing_rust::time::MonotonicTime;
 use libgfx_rust::{IntPoint, IntSize};
 use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
+use std::ffi::c_void;
 use std::rc::Rc;
 
 fn time(nanoseconds: i64) -> MonotonicTime {
@@ -78,6 +80,52 @@ pub extern "C" fn compositor_renderer_gpu_device_create(
     ) {
         Some(device) => Box::into_raw(Box::new(RendererGpuDevice { device })),
         None => std::ptr::null_mut(),
+    }
+}
+
+#[repr(u8)]
+pub enum FfiRendererAdapterType {
+    Other,
+    IntegratedGpu,
+    DiscreteGpu,
+    VirtualGpu,
+    Cpu,
+}
+
+/// # Safety
+///
+/// The caller must pass a valid context for the callback. The callback may only read the spans during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn compositor_renderer_gpu_device_adapter_info(
+    device: &RendererGpuDevice,
+    context: *mut c_void,
+    callback: unsafe extern "C" fn(
+        *mut c_void,
+        ak::Span<'_, u8>,
+        ak::Span<'_, u8>,
+        FfiRendererAdapterType,
+        ak::Span<'_, u8>,
+        ak::Span<'_, u8>,
+    ),
+) {
+    let info = device.device.adapter.get_info();
+    let adapter_type = match info.device_type {
+        wgpu::DeviceType::Other => FfiRendererAdapterType::Other,
+        wgpu::DeviceType::IntegratedGpu => FfiRendererAdapterType::IntegratedGpu,
+        wgpu::DeviceType::DiscreteGpu => FfiRendererAdapterType::DiscreteGpu,
+        wgpu::DeviceType::VirtualGpu => FfiRendererAdapterType::VirtualGpu,
+        wgpu::DeviceType::Cpu => FfiRendererAdapterType::Cpu,
+    };
+    // SAFETY: The caller provides the context, and the spans are valid throughout the call.
+    unsafe {
+        callback(
+            context,
+            ak::Span::new(info.name.as_bytes()),
+            ak::Span::new(info.backend.to_str().as_bytes()),
+            adapter_type,
+            ak::Span::new(info.driver.as_bytes()),
+            ak::Span::new(info.driver_info.as_bytes()),
+        );
     }
 }
 
