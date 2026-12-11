@@ -47,6 +47,11 @@ endpoint RequestServerControl
     retrieve_cache_access_profile(u64 access_profile_request_id, AK::Duration granularity) =|
     remove_cache_entries_accessed_before(UnixDateTime before) =|
 
+    // Whether to ask the UI process about each request that extensions may see before it starts.
+    set_web_request_interception_enabled(bool enabled) =|
+    // What the webRequest listeners of extensions decided for a request: to go on, to fail, or to be redirected.
+    decided_web_request(u64 web_request_id, bool cancel, Optional<URL::URL> redirect_url) =|
+
     retrieved_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, String cookie) =|
     looked_up_known_hsts_host(int client_id, u64 lookup_id, bool is_known) =|
     stored_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id) =|

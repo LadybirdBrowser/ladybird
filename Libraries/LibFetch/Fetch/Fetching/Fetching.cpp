@@ -39,6 +39,7 @@
 #include <LibFetch/Fetch/Infrastructure/NoSniffBlocking.h>
 #include <LibFetch/Fetch/Infrastructure/PortBlocking.h>
 #include <LibFetch/Fetch/Infrastructure/PreflightCache.h>
+#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFetch/MixedContent/AbstractOperations.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
@@ -2383,6 +2384,15 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     load_request.set_is_navigation_request(request->is_navigation_request());
     load_request.set_priority(request->priority());
     load_request.set_source_url(content_blocker_source_url_for_request(*request));
+    // INTEROP: Extensions do not see CORS preflights, as other browsers show them none by default. Their listeners
+    //          decide on the request that the preflight is for.
+    // NB: No page may set the Access-Control-Request-Method header, so only a preflight has it.
+    bool is_cors_preflight = request->method() == "OPTIONS"sv && request->header_list()->contains("Access-Control-Request-Method"sv);
+    if (!is_cors_preflight)
+        load_request.set_web_request_type(ContentBlocker::web_request_type_from_fetch_metadata(request->destination(), request->initiator_type(), request->mode()));
+    // NB: The document of a navigation is the one that started it, not the one that it navigates to.
+    if (auto const& client = request->client_snapshot())
+        load_request.set_web_request_document_url(client->content_blocker_source_url);
     load_request.set_network_isolation_key(Infrastructure::determine_the_network_partition_key(*request));
 
     if (auto const& reserved_client = request->reserved_client_snapshot())

@@ -80,6 +80,19 @@ void RequestControlClient::retrieve_http_cookie(int client_id, u64 request_id, R
     async_retrieved_http_cookie(client_id, request_id, request_type, cookie_request_id, cookie);
 }
 
+void RequestControlClient::web_request_will_start(int client_id, u64 web_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url)
+{
+    DecideWebRequest decide = [weak_this = make_weak_ptr<RequestControlClient>(), web_request_id](bool cancel, Optional<URL::URL> redirect_url) {
+        if (auto self = weak_this.strong_ref())
+            self->async_decided_web_request(web_request_id, cancel, move(redirect_url));
+    };
+    if (!on_web_request_will_start) {
+        decide(false, {});
+        return;
+    }
+    on_web_request_will_start(client_id, url, method, resource_type, document_url, move(decide));
+}
+
 void RequestControlClient::look_up_known_hsts_host(int client_id, u64 lookup_id, String host)
 {
     auto is_known = on_look_up_known_hsts_host ? on_look_up_known_hsts_host(client_id, host) : true;

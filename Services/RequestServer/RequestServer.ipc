@@ -16,7 +16,10 @@ endpoint RequestServer
     // Test if a specific protocol is supported, e.g "http"
     get_client_id() => (int client_id)
 
-    start_request(u64 request_id, ByteString method, URL::URL url, Vector<HTTP::Header> request_headers, ByteBuffer request_body, HTTP::CacheMode cache_mode, Optional<HTTP::NetworkIsolationKey> network_isolation_key, HTTP::Cookie::IncludeCredentials include_credentials, bool create_transfer_lease, Optional<u32> address_selection_hint, bool notify_on_cache_miss, u64 originating_page_id, HTTP::Cookie::SameSiteContext same_site_context) =|
+    // web_request_type: the type of the request as the webRequest API of extensions names it, such as "script", or
+    // nothing for a request that extensions do not see. web_request_document_url: the URL of the document that the
+    // request is for, if any.
+    start_request(u64 request_id, ByteString method, URL::URL url, Vector<HTTP::Header> request_headers, ByteBuffer request_body, HTTP::CacheMode cache_mode, Optional<HTTP::NetworkIsolationKey> network_isolation_key, HTTP::Cookie::IncludeCredentials include_credentials, bool create_transfer_lease, Optional<u32> address_selection_hint, bool notify_on_cache_miss, u64 originating_page_id, HTTP::Cookie::SameSiteContext same_site_context, ByteString web_request_type, Optional<URL::URL> web_request_document_url) =|
     // owner_client_id: the client a UI process client expects to hold the lease
     adopt_request(int source_client_id, u64 source_request_id, u64 target_request_id, bool preserve_transfer_lease, Optional<int> owner_client_id) =|
     release_request_transfer_lease(int source_client_id, u64 source_request_id) =|

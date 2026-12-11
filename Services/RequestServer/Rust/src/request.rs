@@ -94,6 +94,10 @@ enum State {
     ReadImported,
     /// Serve content from a local file substitution.
     ServeSubstitution,
+    /// Wait for the UI process to tell what the webRequest listeners of extensions decided for the request.
+    WaitForWebRequest,
+    /// Answer with a redirect that a webRequest listener asked for.
+    ServeWebRequestRedirect,
     /// Wait for an intermediate certificate that the server left out of its chain to be fetched.
     WaitForAia,
     /// Resolve the URL's host.
@@ -119,6 +123,8 @@ impl State {
             Self::FailedCacheOnly => "FailedCacheOnly",
             Self::ReadImported => "ReadImported",
             Self::ServeSubstitution => "ServeSubstitution",
+            Self::WaitForWebRequest => "WaitForWebRequest",
+            Self::ServeWebRequestRedirect => "ServeWebRequestRedirect",
             Self::WaitForAia => "WaitForAIA",
             Self::DnsLookup => "DNSLookup",
             Self::RetrieveCookie => "RetrieveCookie",
@@ -370,6 +376,10 @@ pub struct Request {
     kind: RequestType,
     state: State,
 
+    web_request: Option<WebRequestHints>,
+    web_request_state: WebRequestState,
+    /// The URL that a webRequest listener redirects the request to.
+    web_request_redirect: Option<Vec<u8>>,
     cookie_request_id: Option<u64>,
     appended_cookie_header: bool,
 
@@ -487,6 +497,23 @@ pub struct FetchParameters {
     pub notify_on_cache_miss: bool,
     /// The page that the performance monitor attributes the request's bytes to, if any.
     pub originating_page_id: Option<u64>,
+    /// What the webRequest listeners of extensions see of the request, if they may see it.
+    pub web_request: Option<WebRequestHints>,
+}
+
+/// What a client tells of a request that the webRequest listeners of extensions may see.
+pub struct WebRequestHints {
+    /// The type of the request, as the webRequest API names it.
+    pub resource_type: Vec<u8>,
+    pub document_url: Option<URL_URL>,
+}
+
+/// Whether the UI process decided what the webRequest listeners of extensions make of a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WebRequestState {
+    NotAsked,
+    Waiting(u64),
+    Decided,
 }
 
 pub fn port_or_default(url: &Url) -> u16 {
@@ -837,6 +864,9 @@ impl Request {
                 request_id: parameters.request_id,
                 kind,
                 state: State::Init,
+                web_request: parameters.web_request,
+                web_request_state: WebRequestState::NotAsked,
+                web_request_redirect: None,
                 cookie_request_id: None,
                 appended_cookie_header: false,
                 response_storage_state: ResponseStorageState::NotStarted,
@@ -952,6 +982,7 @@ impl Request {
             address_selection_hint: None,
             notify_on_cache_miss: false,
             originating_page_id: None,
+            web_request: None,
         };
         let request = Self::new(server, client, RequestType::Imported, parameters);
         {
@@ -1287,6 +1318,7 @@ impl Request {
             address_selection_hint: None,
             notify_on_cache_miss: false,
             originating_page_id: None,
+            web_request: None,
         };
         let request = Self::new(server, client, RequestType::Connect, parameters);
         {
@@ -2080,6 +2112,8 @@ impl Request {
             // Whatever arrives from the RequestServer that exported the response wakes the request.
             State::ReadImported => {}
             State::ServeSubstitution => self.handle_serve_substitution_state(),
+            State::WaitForWebRequest => {}
+            State::ServeWebRequestRedirect => self.handle_serve_web_request_redirect_state(),
             // Whoever fetches the intermediate certificate wakes the request.
             State::WaitForAia => {}
             State::DnsLookup => self.handle_dns_lookup_state(),
@@ -2092,6 +2126,10 @@ impl Request {
     }
 
     fn handle_initial_state(&mut self) {
+        if self.waits_for_web_request_decision() {
+            return;
+        }
+
         // Check for resource substitution before anything else.
         if let Some(substitutions) = &self.server.options.resource_substitutions
             && substitutions.lookup(&self.url).is_some()
@@ -2203,6 +2241,7 @@ impl Request {
                 address_selection_hint: None,
                 notify_on_cache_miss: false,
                 originating_page_id: None,
+                web_request: None,
             },
         );
     }
@@ -2411,6 +2450,85 @@ impl Request {
     fn fail_with(&mut self, network_error: Requests_NetworkError) {
         self.network_error = Some(network_error);
         self.transition_to_state(State::Error);
+    }
+
+    /// Asks the UI process what the webRequest listeners of extensions make of the request, once, before anything else
+    /// happens to it. Returns whether the request waits for the answer.
+    fn waits_for_web_request_decision(&mut self) -> bool {
+        if self.web_request_state != WebRequestState::NotAsked || !self.server.web_request_interception_enabled() {
+            return false;
+        }
+        let Some(hints) = &self.web_request else {
+            return false;
+        };
+        let web_request_id = self.server.allocate_web_request_id();
+        let is_sent = self
+            .server
+            .post_to_control(request_server_control_client::messages::WebRequestWillStart {
+                client_id: self.client.id,
+                web_request_id,
+                url: self.wire_url.clone(),
+                method: ByteString(self.method.clone()),
+                resource_type: ByteString(hints.resource_type.clone()),
+                document_url: hints.document_url.clone(),
+            });
+        if !is_sent {
+            self.web_request_state = WebRequestState::Decided;
+            return false;
+        }
+        self.server
+            .wait_for_web_request_decision(web_request_id, self.client.id, self.request_id);
+        self.web_request_state = WebRequestState::Waiting(web_request_id);
+        self.transition_to_state(State::WaitForWebRequest);
+        true
+    }
+
+    /// Takes what the webRequest listeners of extensions decided for the request. Returns false if the request was not
+    /// waiting for that.
+    pub fn notify_web_request_decided(
+        &mut self,
+        web_request_id: u64,
+        cancel: bool,
+        redirect_url: Option<URL_URL>,
+    ) -> bool {
+        if self.web_request_state != WebRequestState::Waiting(web_request_id) || self.state != State::WaitForWebRequest
+        {
+            return false;
+        }
+        self.web_request_state = WebRequestState::Decided;
+        if cancel {
+            self.fail_with(Requests_NetworkError::Unknown);
+        } else if let Some(redirect_url) = redirect_url {
+            self.web_request_redirect = Some(redirect_url.serialized.0);
+            self.transition_to_state(State::ServeWebRequestRedirect);
+        } else {
+            self.transition_to_state(State::Init);
+        }
+        true
+    }
+
+    // NB: A listener redirects a request as if the server answered with a redirect, which the client follows as it
+    //     follows any other.
+    fn handle_serve_web_request_redirect_state(&mut self) {
+        let location = self
+            .web_request_redirect
+            .take()
+            .expect("a request that serves a redirect of a webRequest listener has its URL");
+        self.status_code = Some(307);
+        self.reason_phrase = Some(reason_phrase_for_code(307).to_owned());
+        self.response_headers.append(Header::new(b"Location", location));
+        self.response_headers.append(Header::new(b"Content-Length", b"0"));
+        self.response_headers
+            .append(Header::new(b"Access-Control-Allow-Origin", b"*"));
+
+        if self.inform_client_request_started().is_err() {
+            return;
+        }
+        self.transfer_headers_to_client_if_needed();
+        self.curl_result_code = Some(CURLE_OK);
+        if self.write_queued_bytes_without_blocking().is_err() {
+            self.transition_to_state(State::Error);
+        }
     }
 
     fn handle_serve_substitution_state(&mut self) {
@@ -3253,6 +3371,13 @@ impl Request {
         //     RetrieveCookie.
         if self.state == State::RetrieveCookie {
             self.handle_retrieve_cookie_state();
+        }
+
+        // NB: Likewise, the decision of the webRequest listeners that the request waits for finds it by its client and
+        //     request IDs.
+        if let WebRequestState::Waiting(web_request_id) = self.web_request_state {
+            self.server
+                .wait_for_web_request_decision(web_request_id, self.client.id, self.request_id);
         }
 
         // NB: Likewise, a pending storage of the response's cookies and HSTS policy names the previous client and

@@ -354,6 +354,38 @@ ContentBlocker::ResourceType ContentBlocker::resource_type_from_fetch_metadata(O
     return ResourceType::Other;
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/ResourceType
+StringView ContentBlocker::web_request_type_from_fetch_metadata(Optional<Fetch::Infrastructure::Request::Destination> const& destination, Optional<Fetch::Infrastructure::Request::InitiatorType> const& initiator_type, Fetch::Infrastructure::Request::Mode mode)
+{
+    using Fetch::Infrastructure::Request;
+    // NB: The webRequest API tells apart some types that the content blocker does not.
+    if (destination.has_value()) {
+        switch (*destination) {
+        case Request::Destination::Manifest:
+            return "web_manifest"sv;
+        case Request::Destination::Report:
+            return "csp_report"sv;
+        case Request::Destination::XSLT:
+            return "xslt"sv;
+        default:
+            break;
+        }
+    } else if (initiator_type == Request::InitiatorType::Beacon) {
+        return "beacon"sv;
+    }
+
+    auto type = resource_type_from_fetch_metadata(destination, initiator_type, mode);
+    switch (type) {
+    case ResourceType::Document:
+        return "main_frame"sv;
+    case ResourceType::Subdocument:
+        return "sub_frame"sv;
+    default:
+        // NB: The other types have the names that the content blocker gives them.
+        return resource_type_to_adblock_request_type(type);
+    }
+}
+
 URL::URL ContentBlocker::source_url_for_matching(URL::URL const& source_url)
 {
     if (source_url.scheme() != "blob"sv)
