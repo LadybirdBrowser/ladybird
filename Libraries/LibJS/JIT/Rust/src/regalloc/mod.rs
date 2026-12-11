@@ -934,6 +934,13 @@ impl<'w> Allocator<'_, 'w> {
             blocked = blocked.with(register);
             *temp = register;
         }
+        // NB: An input that is read wherever it is blocks no register, so a temp may have taken the register it was
+        //     in, which moved it to its stack slot: that is where it is now.
+        for index in 0..constrained_inputs {
+            if constraint_of(self, index) == InputConstraint::Anywhere {
+                self.allocation.locations[inputs_start + index] = self.current_location(node.inputs[index]);
+            }
+        }
 
         // NB: Two-address instructions (like those of x86) write their output
         //     over their first input, which then needs no copy where it dies

@@ -21,4 +21,4 @@ jit.compile(storeSum);
 // CHECK: [[SUM:v[0-9]+]]:int32 = Int32WrappingAdd
 // CHECK-NEXT: [[DIFFERENCE:v[0-9]+]]:int32 = Int32WrappingSub ([[SUM]],
 // CHECK-NOT: Float64ToInt32
-// CHECK: StoreElementAt TypedArray(Int32) ({{v[0-9]+}}, {{.*}}, [[DIFFERENCE]])
+// CHECK: StoreElementAt TypedArray(Int32) ({{v[0-9]+}}, {{.*}}, [[DIFFERENCE]], {{.*}})
