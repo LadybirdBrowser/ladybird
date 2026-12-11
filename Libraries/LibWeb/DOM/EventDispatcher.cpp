@@ -47,6 +47,7 @@ extern "C" void web_dom_finalize_event_timing(void* timing_entry, Event*, EventT
 extern "C" Event* web_dom_create_keyboard_event(Node* target, RustFFI::PlatformKeyboardEvent const*);
 extern "C" Event* web_dom_create_text_input_event(Node* target, size_t data);
 extern "C" Event* web_dom_create_beforeinput_event(Node* target, RustFFI::PlatformInputEvent*);
+extern "C" Event* web_dom_create_input_event(Node* target, size_t input_type, bool has_data, size_t data);
 
 // NB: The focus events that libweb_rust fires, which the Rust bindings create in
 //     Libraries/LibWeb/Bindings/Rust/src/ui_events/focus_event.rs.
@@ -284,6 +285,7 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .create_keyboard_event = web_dom_create_keyboard_event,
     .create_text_input_event = web_dom_create_text_input_event,
     .create_beforeinput_event = web_dom_create_beforeinput_event,
+    .create_input_event = web_dom_create_input_event,
     .create_event = RustEventHooks::create_event,
     .create_focus_event = web_dom_create_focus_event,
 };

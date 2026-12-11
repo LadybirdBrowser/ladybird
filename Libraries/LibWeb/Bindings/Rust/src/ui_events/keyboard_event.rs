@@ -856,7 +856,7 @@ pub(crate) extern "C" fn web_dom_create_keyboard_event(
         key_code != KeyCode::Key_Escape as u32
     };
 
-    let (event, _) = CppEvent::create_user_input_event(
+    let (event, _, _) = CppEvent::create_user_input_event(
         target,
         platform_event.event_type,
         InputType::InsertText,

@@ -41,6 +41,8 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_owner::form_owner;
 use crate::html::input;
 use crate::html::input::InputException;
+use crate::html::input_interaction;
+use crate::html::input_interaction::UserInputValue;
 use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
@@ -651,7 +653,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
 
     // Unlike their associated reset algorithms, changes made to form controls as part of these algorithms do count as
     // changes caused by the user (and thus, e.g. do cause input events to fire).
-    hooks::input_step(main_thread, input, InputStep::UserInteractionDidChangeValue, false);
+    input_interaction::user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
 
     let changed = core.value() != old_value;
     // NB: Clearing the value also forgets what the user typed into the date and time fields.

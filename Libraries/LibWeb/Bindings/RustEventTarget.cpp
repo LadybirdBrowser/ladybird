@@ -11,6 +11,7 @@
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Utils.h>
+#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -192,7 +193,7 @@ void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, Reado
 DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind, HighResolutionTime::DOMHighResTimeStamp time_stamp);
-RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType, DOM::RustFFI::InputType, size_t* input_type_name, bool is_activation_triggering_input_event);
+RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType, DOM::RustFFI::InputType, size_t* input_type_name, bool* is_input_method_composing, bool is_activation_triggering_input_event);
 void web_bindings_ui_event_set_view(RustUIEvent*, HTML::WindowProxy* view);
 void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, HTML::WindowProxy* view, i32 detail);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
@@ -275,17 +276,21 @@ static Utf16FlyString const& user_input_event_type(DOM::RustFFI::UserInputEventT
         return UIEvents::EventNames::textInput;
     case Type::BeforeInput:
         return UIEvents::EventNames::beforeinput;
+    case Type::Input:
+        return HTML::EventNames::input;
     }
     VERIFY_NOT_REACHED();
 }
 
-RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType type, DOM::RustFFI::InputType input_type, size_t* input_type_name, bool is_activation_triggering_input_event)
+RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType type, DOM::RustFFI::InputType input_type, size_t* input_type_name, bool* is_input_method_composing, bool is_activation_triggering_input_event)
 {
     auto& document = target->document();
     UIEvents::UIEventInit event_init;
     event_init.bubbles = true;
-    event_init.cancelable = true;
+    event_init.cancelable = type != DOM::RustFFI::UserInputEventType::Input;
     event_init.composed = true;
+    if (type == DOM::RustFFI::UserInputEventType::Input)
+        *is_input_method_composing = document.is_input_method_composing();
     if (type == DOM::RustFFI::UserInputEventType::TextInput)
         event_init.view = document.navigable()->active_window_proxy();
     if (type == DOM::RustFFI::UserInputEventType::BeforeInput)

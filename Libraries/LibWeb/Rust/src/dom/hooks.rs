@@ -581,9 +581,10 @@ pub struct EditingHooks {
     pub perform_clipboard_action: unsafe extern "C" fn(document: RawNodeRef, cut: bool) -> bool,
     /// See [`text_content_of_html_fragment`].
     pub text_content_of_html_fragment: unsafe extern "C" fn(document: RawNodeRef, html: usize) -> usize,
-    /// See [`text_control_did_user_edit`].
-    pub text_control_did_user_edit:
-        unsafe extern "C" fn(control: RawNodeRef, input_type: usize, data: usize, data_changed: bool),
+    /// See [`text_control_will_fire_user_edit_input_event`].
+    pub text_control_will_fire_user_edit_input_event: unsafe extern "C" fn(control: RawNodeRef, data_changed: bool),
+    /// See [`text_control_did_fire_user_edit_input_event`].
+    pub text_control_did_fire_user_edit_input_event: unsafe extern "C" fn(control: RawNodeRef),
     /// See [`finish_editing_command`].
     pub finish_editing_command: unsafe extern "C" fn(
         document: RawNodeRef,
@@ -1234,11 +1235,6 @@ pub enum InputStep {
     /// Has the target, whose value the reset or clear algorithm just set, show it, as for ShowValueSetByScript. The
     /// flag says whether the value changed.
     ShowResetValue,
-    /// Fires the input event that a change of the value of the target that the user made fires. The event is dispatched
-    /// synchronously, so this step runs script, which can change the value and the checkedness of the target again.
-    /// The flag says that the user typed the value as text, so the event has the insertText input type and the value as
-    /// its data.
-    UserInteractionDidChangeValue,
     /// Forgets the undo history of the target, a text control whose value a script sets.
     ForgetUndoHistory,
     /// Shows or hides the decorations of the text input of the target, which follow its relevant value.
@@ -1338,8 +1334,7 @@ pub(crate) fn format_date_time_parts(
 
 /// Runs `step` for `input`, with `flag` as `step` says.
 ///
-/// Allocates and changes the shadow tree of `input`. Runs no script, but for UserInteractionDidChangeValue,
-/// FireChangeEvent and FireInputEvent, which run script, so a caller must read the state of `input` again after them.
+/// Allocates and changes the shadow tree of `input`. Runs no script.
 #[inline]
 pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
@@ -5183,29 +5178,29 @@ pub(crate) fn text_content_of_html_fragment(
     }
 }
 
-/// Finishes a user edit of the text control `control`, which changed the data of its text node where `data_changed`
-/// says so: has the page note the user edit where the data changed, restyles the control, whose validity may have
-/// changed, fires an input event at it whose inputType attribute is `input_type`, and whose data attribute is `data`,
-/// if not null, has the spellchecker and the writing suggestions look at the edit, and reveals the cursor.
+/// Runs the steps of a user edit of the text control `control`, which changed the data of its text node where
+/// `data_changed` says so, that come before its input event fires: has the page note the user edit where the data
+/// changed, and restyles the control, whose validity may have changed.
 ///
-/// Runs script, as it fires the input event.
+/// Runs no script.
 #[inline]
-pub(crate) fn text_control_did_user_edit(
+pub(crate) fn text_control_will_fire_user_edit_input_event(
     main_thread: &mut MainThread<'_>,
     control: NodeRef,
-    input_type: &ak::Utf16FlyString,
-    data: Option<&ak::Utf16String>,
     data_changed: bool,
 ) {
-    // SAFETY: The callback is called on the main thread with a live element, and reads the strings during the call.
-    unsafe {
-        (hooks(main_thread).editing.text_control_did_user_edit)(
-            control,
-            input_type.raw_identity(),
-            data.map_or(0, ak::Utf16String::raw_identity),
-            data_changed,
-        );
-    }
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).editing.text_control_will_fire_user_edit_input_event)(control, data_changed) }
+}
+
+/// Finishes a user edit of the text control `control` after its input event fired: shows or hides the placeholder of
+/// a textarea element, has the spellchecker and the writing suggestions look at the edit, and reveals the cursor.
+///
+/// Runs no script.
+#[inline]
+pub(crate) fn text_control_did_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, control: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).editing.text_control_did_fire_user_edit_input_event)(control) }
 }
 
 /// The input event that [`finish_editing_command`] fires: its inputType attribute, and its data attribute, if not null.

@@ -203,6 +203,12 @@ pub struct EventHooks {
     /// Libraries/LibWeb/Bindings/Rust/src/ui_events/input_event.rs, as for the above.
     pub create_beforeinput_event:
         unsafe extern "C" fn(target: RawNodeRef, event: &mut PlatformInputEvent) -> RawEventRef,
+    /// Creates the trusted input event of a user edit of `target`, a form control, whose inputType attribute is the
+    /// interned string whose raw word is `input_type`, and whose data attribute is the string whose raw word is `data`,
+    /// where `has_data`, and null otherwise, which the Rust bindings do, in
+    /// Libraries/LibWeb/Bindings/Rust/src/ui_events/input_event.rs, as for the above.
+    pub create_input_event:
+        unsafe extern "C" fn(target: RawNodeRef, input_type: usize, has_data: bool, data: usize) -> RawEventRef,
     /// Creates a trusted Event in the relevant realm of `target`, whose type is the interned string whose raw word is
     /// `event_type`, and whose bubbles, cancelable and composed attributes are as the EVENT_INIT_* bits `init` say.
     /// Its timeStamp is the current high resolution time of the relevant global object of `target`.
@@ -258,6 +264,8 @@ pub enum UserInputEventType {
     Keyup,
     TextInput,
     BeforeInput,
+    /// The input event that a user edit of a form control fires, which is not cancelable.
+    Input,
 }
 
 /// A KeyboardEvent of a key that the user pressed, as the platform reports it.
@@ -385,6 +393,41 @@ pub(crate) fn fire_focus_event(
             Option::<EventTargetRef>::from(window).expect("the relevant global object of a document is a Window")
         }
     };
+    let mut legacy_output_did_listeners_throw = false;
+    dispatch_event(
+        main_thread,
+        event,
+        target,
+        target,
+        || EventKind::Other,
+        &mut legacy_output_did_listeners_throw,
+    );
+}
+
+/// Fires the input event of a user edit of `target`, a form control, whose inputType attribute is the interned string
+/// whose raw word is `input_type`, which the caller keeps alive, and whose data attribute is `data`, or null if it is
+/// none: a trusted event named input that bubbles and is composed,
+/// using InputEvent, whose isComposing attribute says whether an input method is composing in the node document of
+/// `target`.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_input_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    input_type: usize,
+    data: Option<&ak::Utf16String>,
+) {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    // SAFETY: The target is live, the caller keeps the strings alive, and the bindings return a live event.
+    let event = unsafe {
+        (hooks(main_thread).create_input_event)(
+            target,
+            input_type,
+            data.is_some(),
+            data.map_or(0, ak::Utf16String::raw_identity),
+        )
+    };
+    let target = EventTargetRef::from(target);
     let mut legacy_output_did_listeners_throw = false;
     dispatch_event(
         main_thread,

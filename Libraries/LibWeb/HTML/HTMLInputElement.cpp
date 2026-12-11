@@ -685,12 +685,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
 
         update_shadow_tree();
         return false;
-    case DOM::RustFFI::InputStep::UserInteractionDidChangeValue:
-        if (flag)
-            user_interaction_did_change_input_value(UIEvents::InputTypes::insertText, value());
-        else
-            user_interaction_did_change_input_value();
-        return false;
     case DOM::RustFFI::InputStep::ForgetUndoHistory:
         if (document().has_editing_history())
             DOM::RustFFI::rust_editing_history_forget_steps_for(this);
@@ -1478,22 +1472,6 @@ void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_pos
 void HTMLInputElement::set_slider_value_from_user(double number, CommitChange commit)
 {
     DOM::RustFFI::rust_html_input_set_slider_value_from_user(this, number, commit == CommitChange::Yes);
-}
-
-void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString const& input_type, Optional<Utf16String> const& data)
-{
-    if (type_state() == TypeAttributeState::Range)
-        set_has_uncommitted_changes(true);
-
-    // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
-    // For input elements without a defined input activation behavior, but to which these events apply,
-    // Although HTML specifies queuing this event, Blink, WebKit, and Gecko dispatch it
-    // synchronously. Controlled form controls rely on observing each edit before rendering
-    // can restore an older value.
-    fire_input_event(*this, input_type, data);
-    // and any time the user commits the change, the user agent must queue an element task on the user interaction task source given the input
-    // element to set its user validity to true and fire an event named change at the input element, with the bubbles attribute initialized to true.
-    // NOTE: This is done manually as needed
 }
 
 void HTMLInputElement::update_slider_shadow_tree_elements()

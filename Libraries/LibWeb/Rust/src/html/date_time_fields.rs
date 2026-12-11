@@ -51,6 +51,8 @@ use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::dates::is_leap_year;
 use crate::html::focus::focused_area;
+use crate::html::input_interaction;
+use crate::html::input_interaction::UserInputValue;
 use crate::html::input_state;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
@@ -746,7 +748,7 @@ fn commit_value(main_thread: &mut MainThread<'_>, input: NodeRef, new_value: ak:
     hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
 
     // the user agent must queue an element task on the user interaction task source
-    hooks::input_step(main_thread, input, InputStep::UserInteractionDidChangeValue, false);
+    input_interaction::user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
 
     // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
     // [...] any time the user commits the change, [...] set its user validity to true
