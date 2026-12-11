@@ -316,6 +316,19 @@ Vector<String> Extension::web_request_url_patterns() const
     return patterns;
 }
 
+void Extension::retain_web_request_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents)
+{
+    if (!m_extension)
+        return;
+    Vector<u64> document_ids;
+    document_ids.ensure_capacity(documents.size() * 2);
+    for (auto const& document : documents) {
+        document_ids.unchecked_append(document.namespace_id);
+        document_ids.unchecked_append(document.local_id);
+    }
+    FFI::web_extensions_extension_retain_web_request_documents(m_extension, document_ids.data(), documents.size());
+}
+
 void Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
 {
     // NB: An extension that is unloaded has no listeners.

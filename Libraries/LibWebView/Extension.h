@@ -271,6 +271,8 @@ public:
     // The match patterns of the URLs whose requests a webRequest listener of a page of the extension may see, or of
     // more URLs.
     Vector<String> web_request_url_patterns() const;
+    // Forgets the webRequest listeners of the documents of the extension that are not among the documents.
+    void retain_web_request_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents);
     // Calls the callback for each of the documents whose webRequest listeners the event of the request goes to, with
     // whether they block the request and the JSON of the event's arguments. The documents are those of the extension
     // that are active, and it forgets the listeners of any other.

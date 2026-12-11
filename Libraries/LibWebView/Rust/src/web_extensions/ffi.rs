@@ -1199,6 +1199,33 @@ pub unsafe extern "C" fn web_extensions_extension_has_web_request_listeners(
     })
 }
 
+/// Forgets the webRequest listeners of each document of the extension that is not one of the documents, as pairs of the
+/// parts of their IDs, which are those of the extension that are active.
+///
+/// # Safety
+/// `extension` must be live, and `documents` must point to `document_count` pairs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_retain_web_request_documents(
+    extension: &mut FfiExtension,
+    documents: *const u64,
+    document_count: usize,
+) {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_mut() else {
+            return;
+        };
+        // SAFETY: The caller lends the pairs.
+        let documents = unsafe { ak::slice_from_raw_parts(documents, document_count.saturating_mul(2)) };
+        let documents: Vec<DocumentKey> = documents
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[namespace_id, local_id]| (namespace_id, local_id))
+            .collect();
+        web_requests.retain_documents(&documents);
+    });
+}
+
 /// Calls `on_pattern` with each match pattern of the URLs whose requests a webRequest listener of the extension may see,
 /// or of more URLs.
 ///

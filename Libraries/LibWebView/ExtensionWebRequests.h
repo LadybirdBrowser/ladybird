@@ -39,6 +39,8 @@ WEBVIEW_API ObservedEvents observed_events(IsPrivate);
 WEBVIEW_API ReadonlySpan<String> urls_that_extensions_observe(IsPrivate);
 // A page of an extension may have added or removed a webRequest listener, or gone away.
 void listeners_may_have_changed();
+// A document of an extension may have gone away, whose webRequest listeners are forgotten once the current task ends.
+void documents_may_have_gone_away();
 
 // The URL of the document that a request of the RequestServer client is for, as the client's process names it, if the
 // Hub takes it.
