@@ -43,6 +43,12 @@ struct Resolved {
     flat_prefix: Option<PaintedPrefix>,
 }
 
+impl Resolved {
+    fn is_painted(&self) -> bool {
+        self.group.is_none() && self.media.is_none()
+    }
+}
+
 struct PaintedPrefix {
     runs: Range<usize>,
     location: LayerPlacement,
@@ -441,6 +447,11 @@ impl ScenePlacement<'_, '_> {
     }
 
     fn destination(&self, child: &Resolved, siblings: &[SiblingBounds]) -> (Option<usize>, bool) {
+        // Only painted children can merge. A backdrop reader also needs the target to tell
+        // whether it reads across layers, even if it already has a group of its own.
+        if !child.is_painted() && child.read == Reach::Nothing {
+            return (None, false);
+        }
         let target = merge_target(
             &self.graph,
             siblings,
@@ -555,7 +566,7 @@ impl ScenePlacement<'_, '_> {
             }
             let child = &self.resolved[i];
             let ordering = Reach::Within(child.reach).united(child.read);
-            let painted = child.group.is_none() && child.media.is_none();
+            let painted = child.is_painted();
             let backdrop =
                 if enclosing.is_some() || self.result.placement.runs[item.runs.start].paints_within_root_group {
                     ordering
