@@ -51,11 +51,9 @@ Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs # the wo
 Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_bindings.rs # generated dictionaries that keep ArrayBuffers
 Libraries/LibWeb/Bindings/Rust/src/crypto/crypto_key.rs # a cache for each wrapper that WorldEntries would make weak
 Libraries/LibWeb/Bindings/Rust/src/crypto/subtle_crypto.rs # a generated union that keeps an ArrayBuffer
-Libraries/LibWeb/Bindings/Rust/src/css/style_property_map_read_only.rs # value pairs of the iterable machinery
 Libraries/LibWeb/Bindings/Rust/src/file_api/file_reader.rs # ArrayBuffers for each world, without WorldEntries
 Libraries/LibWeb/Bindings/Rust/src/file_system/file_system_queue.rs # task steps that return raw values, for 11 callers
 Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs # constructors and when-defined promises of worlds
-Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs # which world sees an error that another world threw
 Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs # byte stream buffers across worlds
 Libraries/LibWeb/Bindings/Rust/src/streams/readable_stream_byob_request.rs # byte stream views across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/exported_function.rs # WebAssembly objects across worlds
@@ -66,8 +64,6 @@ Libraries/LibWeb/Bindings/Rust/src/web_assembly/suspending.rs # WebAssembly obje
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/web_assembly.rs # WebAssembly objects across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_buffer.rs # channel views across worlds
-Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_worklet_node.rs # build the options object in the task, not before
 Libraries/LibWeb/Bindings/Rust/src/web_gl/extensions.rs # extension objects for each world, without WorldEntries
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs # the data ArrayBuffer across worlds
 Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs # the data ArrayBuffer across worlds
-Libraries/LibWeb/Bindings/Rust/src/web_rtc/rtc_stats_report.rs # report objects given to every world as they are
