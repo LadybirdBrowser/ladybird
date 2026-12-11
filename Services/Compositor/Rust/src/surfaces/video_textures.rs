@@ -104,6 +104,12 @@ impl VideoTextures {
             .map_or_else(Vec::new, <[ImagePart]>::to_vec)
     }
 
+    pub(super) fn color_space_of_entry(&self, context_id: u64, sink: u64) -> Option<ColorSpace> {
+        self.entries
+            .get(&VideoKey { context_id, sink })
+            .map(|entry| entry.color_space.clone())
+    }
+
     pub(super) fn sampling_of(&self, texture: &Texture) -> Option<(ColorSpace, IntSize)> {
         self.entries.values().find_map(|entry| match &entry.texture {
             Ok(held) if held.wgpu_texture() == texture.wgpu_texture() => {

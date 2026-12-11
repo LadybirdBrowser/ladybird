@@ -675,14 +675,6 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
     VERIFY(bitmap->pitch() == static_cast<size_t>(m_size.width()) * sizeof(Gfx::RawPixel));
     glReadPixelsRobustANGLE(0, 0, m_size.width(), m_size.height(), GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(bitmap->size_in_bytes()), nullptr, nullptr, nullptr, bitmap->scanline_u8(0));
 
-    // GL's rows go from the bottom of the image up, so flip them into the bitmap's top-down order.
-    for (int top = 0, bottom = m_size.height() - 1; top < bottom; ++top, --bottom) {
-        auto* top_row = bitmap->scanline(top);
-        auto* bottom_row = bitmap->scanline(bottom);
-        for (int x = 0; x < m_size.width(); ++x)
-            swap(top_row[x], bottom_row[x]);
-    }
-
     if (has_pack_subimage_parameters) {
         glPixelStorei(GL_PACK_ROW_LENGTH, original_pack_row_length);
         glPixelStorei(GL_PACK_SKIP_PIXELS, original_pack_skip_pixels);
@@ -695,6 +687,21 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
     glBindFramebuffer(framebuffer_target, original_framebuffer);
     if (m_webgl_version == WebGLVersion::WebGL2)
         glReadBuffer(original_read_buffer);
+
+    if (RustFFI::compositor_native_pixel_operations_enabled()) {
+        RustFFI::compositor_write_webgl_surface_pixels(painting_surface.ptr(),
+            { reinterpret_cast<u8 const*>(bitmap->begin()), bitmap->size_in_bytes() }, bitmap->pitch(),
+            alpha_type == Gfx::AlphaType::Unpremultiplied);
+        return;
+    }
+
+    // GL's rows go from the bottom of the image up, so flip them into the bitmap's top-down order.
+    for (int top = 0, bottom = m_size.height() - 1; top < bottom; ++top, --bottom) {
+        auto* top_row = bitmap->scanline(top);
+        auto* bottom_row = bitmap->scanline(bottom);
+        for (int x = 0; x < m_size.width(); ++x)
+            swap(top_row[x], bottom_row[x]);
+    }
 
     painting_surface->write_host_pixels(*bitmap);
 }

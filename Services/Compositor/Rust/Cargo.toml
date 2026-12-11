@@ -16,6 +16,7 @@ allocator = ["dep:ladybird_allocator"]
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 compositor_renderer = { path = "../Renderer" }
+half = { version = "2", default-features = false }
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
 libcompositing_rust = { path = "../../../Libraries/LibCompositing/Rust" }
 libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false }

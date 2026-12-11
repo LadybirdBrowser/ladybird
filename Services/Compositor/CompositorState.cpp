@@ -2425,7 +2425,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
                 return false;
             *size = *read_size;
             return true; },
-        .webgl_can_copy_images_into_textures = [](void* host, u64 client, Compositing::CanvasId canvas_id) { return state_of(host).canvas_host_of(WebContentClientId { client }).webgl_context(canvas_id).can_copy_images_into_textures(); },
+        .webgl_can_copy_images_into_textures = [](void* host, u64 client, Compositing::CanvasId canvas_id) { return !RustFFI::compositor_native_pixel_operations_enabled() && state_of(host).canvas_host_of(WebContentClientId { client }).webgl_context(canvas_id).can_copy_images_into_textures(); },
         .held_video_frame = [](void* host, u64 client, u64 sink_handle, u64 generation, RustFFI::FfiCppObject* frame, Gfx::IntSize* size) {
             auto held_frame = state_of(host).canvas_host_of(WebContentClientId { client }).held_video_frame(Media::VideoSinkHandle { sink_handle }, generation);
             if (!held_frame)
@@ -2467,7 +2467,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             if (conversion.has_target_size)
                 target_size = conversion.target_size;
             Gfx::BitmapExportResult pixels;
-            auto outcome = client->canvas_host().convert_image_for_webgl_upload(source, client->registered_image_frames(), static_cast<Gfx::ExportFormat>(conversion.export_format), export_flags, target_size, pixels);
+            auto outcome = client->canvas_host().convert_image_for_webgl_upload(client_id, source, client->registered_image_frames(), static_cast<Gfx::ExportFormat>(conversion.export_format), export_flags, target_size, pixels);
             if (outcome != RustFFI::FfiImageConversionOutcome::Converted)
                 return outcome;
             auto owned_pixels = make<ConvertedPixelsForRust>(move(pixels.buffer));
