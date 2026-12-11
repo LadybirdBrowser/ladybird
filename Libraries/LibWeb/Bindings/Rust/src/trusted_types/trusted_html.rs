@@ -33,16 +33,6 @@ impl From<TrustedHTMLOrDOMString> for TrustedTypeOrString {
     }
 }
 
-impl TrustedHTMLOrDOMString {
-    /// The TrustedHTML cell, or else the string, as the engine functions of LibWeb take a TrustedHTMLOrString.
-    pub(crate) fn to_abi(&self) -> (*mut c_void, usize) {
-        match self {
-            Self::TrustedHTML(trusted_html) => (cell_into_abi(*trusted_html), 0),
-            Self::DOMString(string) => (core::ptr::null_mut(), string.raw_identity()),
-        }
-    }
-}
-
 /// https://w3c.github.io/trusted-types/dist/spec/#trusted-html
 #[derive(Trace)]
 pub(crate) struct TrustedHTML {

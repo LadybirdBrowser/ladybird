@@ -894,9 +894,7 @@ unsafe extern "C" {
         exception: *mut HookException,
         document: *mut c_void,
         is_writeln: bool,
-        trusted_html: *const *mut c_void,
-        strings: *const usize,
-        count: usize,
+        string: usize,
     ) -> bool;
     fn web_dom_document_run(document: *mut c_void, steps: DocumentSteps);
     fn web_dom_document_exit_fullscreen(document: *mut c_void, promise: *mut c_void);
@@ -1448,25 +1446,49 @@ pub(crate) fn close(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
     Ok(())
 }
 
-fn write_text(this: &DomNode, text: &MarkedVec<'_, TrustedHTMLOrDOMString>, is_writeln: bool) -> WebIdlResult<()> {
-    let count = text.len();
-    let mut trusted_html = Vec::with_capacity(count);
-    let mut strings = Vec::with_capacity(count);
-    for index in 0..count {
-        let (cell, string) = text.get(index).expect("the index is in range").to_abi();
-        trusted_html.push(cell);
-        strings.push(string);
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+fn run_the_document_write_steps(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    text: &MarkedVec<'_, TrustedHTMLOrDOMString>,
+    is_writeln: bool,
+    sink: &str,
+) -> WebIdlResult<()> {
+    let values = || (0..text.len()).map(|index| text.get(index).expect("the index is in range"));
+
+    // 1. Let string be the empty string.
+    let mut string = Vec::new();
+
+    // 2. Let isTrusted be false if text contains a string; otherwise true.
+    let is_trusted = values().all(|value| matches!(value, TrustedHTMLOrDOMString::TrustedHTML(_)));
+
+    // 3. For each value of text:
+    for value in values() {
+        match value {
+            // 1. If value is a TrustedHTML object, then append value's associated data to string.
+            TrustedHTMLOrDOMString::TrustedHTML(value) => string.extend_from_slice(&value.data().to_utf16()),
+            // 2. Otherwise, append value to string.
+            TrustedHTMLOrDOMString::DOMString(value) => string.extend_from_slice(&value.to_utf16()),
+        }
     }
-    // SAFETY: The node is a live document, and the MarkedVec keeps the values that the arrays lend alive for the call.
+    let mut string = Utf16String::from_utf16(&string);
+
+    // 4. If isTrusted is false, set string to the result of invoking the Get Trusted Type compliant string algorithm
+    //    with TrustedHTML, this's relevant global object, string, sink, and "script".
+    if !is_trusted {
+        string = get_trusted_type_compliant_string_for_script(
+            this,
+            cx,
+            TrustedTypeName::TrustedHTML,
+            TrustedTypeOrString::String(string),
+            sink,
+        )?;
+    }
+
+    // NB: C++ runs the remaining steps, see Document::run_the_document_write_steps().
+    // SAFETY: The node is a live document.
     run_document_steps(this, |exception| unsafe {
-        web_dom_document_write(
-            exception,
-            document_ptr(this),
-            is_writeln,
-            trusted_html.as_ptr(),
-            strings.as_ptr(),
-            count,
-        )
+        web_dom_document_write(exception, document_ptr(this), is_writeln, string.raw_identity())
     })?;
     Ok(())
 }
@@ -1474,19 +1496,23 @@ fn write_text(this: &DomNode, text: &MarkedVec<'_, TrustedHTMLOrDOMString>, is_w
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-write
 pub(crate) fn write(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     text: MarkedVec<'_, TrustedHTMLOrDOMString>,
 ) -> WebIdlResult<()> {
-    write_text(this, &text, false)
+    // The document.write(...text) method steps are to run the document write steps with this, text, false, and
+    // "Document write".
+    run_the_document_write_steps(this, cx, &text, false, "Document write")
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-writeln
 pub(crate) fn writeln(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     text: MarkedVec<'_, TrustedHTMLOrDOMString>,
 ) -> WebIdlResult<()> {
-    write_text(this, &text, true)
+    // The document.writeln(...text) method steps are to run the document write steps with this, text, true, and
+    // "Document writeln".
+    run_the_document_write_steps(this, cx, &text, true, "Document writeln")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#execcommand()

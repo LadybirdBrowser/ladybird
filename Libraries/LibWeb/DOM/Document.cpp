@@ -241,8 +241,6 @@
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/Translation/DocumentTranslator.h>
-#include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/UIEvents/CompositionEvent.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
@@ -1615,7 +1613,7 @@ WebIDL::ExceptionOr<void> Document::writeln(Utf16View text)
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
 WebIDL::ExceptionOr<void> Document::run_the_document_write_steps(Utf16View text, AddLineFeed line_feed)
 {
-    // 1-4. The binding layer concatenates text and validates it with Trusted Types.
+    // NB: The Rust bindings run steps 1 to 4, see Bindings/Rust/src/dom/document.rs.
     Utf16StringBuilder string;
     string.append(text);
 
@@ -11668,58 +11666,6 @@ namespace Web::Bindings {
 GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document& document)
 {
     return document.style_sheets();
-}
-
-// NB: text is passed as two parallel spans: an entry is a TrustedHTML object if its pointer is not null, and the
-//     string at the same index otherwise.
-static WebIDL::ExceptionOr<Utf16String> document_write_compliant_string(DOM::Document& document, ReadonlySpan<TrustedTypes::TrustedHTML*> trusted_html, ReadonlySpan<Utf16String> strings, TrustedTypes::InjectionSink sink)
-{
-    // 1. Let string be the empty string.
-    Utf16StringBuilder string;
-
-    // 2. Let isTrusted be false if text contains a string; otherwise true.
-    auto is_trusted = true;
-    for (auto const* value : trusted_html) {
-        if (!value) {
-            is_trusted = false;
-            break;
-        }
-    }
-
-    // 3. For each value of text:
-    for (size_t i = 0; i < trusted_html.size(); ++i) {
-        // 1. If value is a TrustedHTML object, then append value's associated data to string.
-        if (auto const* value = trusted_html[i])
-            string.append(value->to_string());
-        // 2. Otherwise, append value to string.
-        else
-            string.append(strings[i]);
-    }
-
-    // 4. If isTrusted is false, set string to the result of invoking the Get Trusted Type compliant string algorithm
-    //    with TrustedHTML, this's relevant global object, string, sink, and "script".
-    if (!is_trusted) {
-        auto const new_string = TRY(TrustedTypes::get_trusted_type_compliant_string(
-            TrustedTypes::TrustedTypeName::TrustedHTML,
-            HTML::relevant_settings_object(document),
-            string.to_string(),
-            sink,
-            TrustedTypes::Script.view()));
-        string.clear();
-        string.append(new_string);
-    }
-
-    return string.to_string();
-}
-
-WebIDL::ExceptionOr<void> write(DOM::Document& document, ReadonlySpan<TrustedTypes::TrustedHTML*> trusted_html, ReadonlySpan<Utf16String> strings)
-{
-    return document.write(TRY(document_write_compliant_string(document, trusted_html, strings, TrustedTypes::InjectionSink::Document_write)));
-}
-
-WebIDL::ExceptionOr<void> writeln(DOM::Document& document, ReadonlySpan<TrustedTypes::TrustedHTML*> trusted_html, ReadonlySpan<Utf16String> strings)
-{
-    return document.writeln(TRY(document_write_compliant_string(document, trusted_html, strings, TrustedTypes::InjectionSink::Document_writeln)));
 }
 
 GC::Ptr<ViewTransition::ViewTransition> start_view_transition(DOM::Document& document, GC::Ptr<WebIDL::CallbackType> update_callback)
