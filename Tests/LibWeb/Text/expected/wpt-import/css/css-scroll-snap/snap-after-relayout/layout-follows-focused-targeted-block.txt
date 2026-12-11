@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	focused area prefered over targeted area.
+Pass	targeted area prefered over non-focused area.
+Pass	block axis area is preferred.
+Pass	block axis area is preferred (vertical writing-mode).

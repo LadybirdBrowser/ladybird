@@ -47,28 +47,45 @@ fn select_between_multiple_aligned_snap_areas(
     // 2. Let inline be the set of boxes whose scroll snap areas are aligned at this scroll position in the inline axis.
     // 3. Let block be the set of boxes whose scroll snap areas are aligned at this scroll position in the block axis.
     // AD-HOC: Only the snap areas the container was snapped to before the content change take part, since a re-snap
-    //         must return the container to those same areas rather than to whichever areas the change left aligned. An
-    //         area whose snap position would leave it outside the snapport in the other axis no longer offers a valid
-    //         snap position and does not take part either.
+    //         must return the container to those same areas rather than to whichever areas the change left aligned.
+    //         An area whose snap position would leave it outside the snapport in the other axis no longer offers a
+    //         valid snap position and does not take part either, unless it has a snap position in that axis too,
+    //         which the re-snap below can move that axis to. Where the two axes cannot both be snapped to, it prefers
+    //         the focused or targeted one.
     // NB: A box is held as the index of its snap position candidate in its axis's candidate list, which holds its
     //     candidates in tree order.
     let aligned_boxes = |axis_candidates: &[SnapPositionCandidate],
                          snapped_areas: &[SnapAreaIdentity],
+                         cross_axis_candidates: &[SnapPositionCandidate],
                          cross_axis_offset: CssPixels| {
         let mut boxes = Vec::new();
         for (candidate_index, candidate) in axis_candidates.iter().enumerate() {
             if !candidate.area.is_valid() || !snapped_areas.contains(&candidate.area) {
                 continue;
             }
-            if !snap_area_is_visible_at_cross_axis_offset(candidate, cross_axis_offset) {
+            if !snap_area_is_visible_at_cross_axis_offset(candidate, cross_axis_offset)
+                && !cross_axis_candidates
+                    .iter()
+                    .any(|cross_axis_candidate| cross_axis_candidate.area == candidate.area)
+            {
                 continue;
             }
             boxes.push(candidate_index);
         }
         boxes
     };
-    let mut x_boxes = aligned_boxes(&candidates.x_candidates, &selection.x, scroll_position.y);
-    let mut y_boxes = aligned_boxes(&candidates.y_candidates, &selection.y, scroll_position.x);
+    let mut x_boxes = aligned_boxes(
+        &candidates.x_candidates,
+        &selection.x,
+        &candidates.y_candidates,
+        scroll_position.y,
+    );
+    let mut y_boxes = aligned_boxes(
+        &candidates.y_candidates,
+        &selection.y,
+        &candidates.x_candidates,
+        scroll_position.x,
+    );
 
     // 4. For each list of block and inline:
     let remove_superseded_boxes = |boxes: &mut Vec<usize>, axis_candidates: &[SnapPositionCandidate]| {
@@ -250,8 +267,17 @@ pub(crate) fn select_resnap_destination(
     // targeted.
     // NB: The preferred box is snapped in both axes: the other axis takes the box's own snap position when it defines
     //     one, and otherwise re-snaps among the positions at which the preferred box remains visible.
+    // NB: The areas the axes were snapped to are the ones that must stay visible, whichever other areas would.
+    let chosen_area_is_visible = |axis_candidates: &[SnapPositionCandidate],
+                                  chosen_candidate: Option<usize>,
+                                  cross_axis_offset: CssPixels| {
+        chosen_candidate
+            .is_none_or(|index| snap_area_is_visible_at_cross_axis_offset(&axis_candidates[index], cross_axis_offset))
+    };
     if let (Some(x), Some(y)) = (x_offset, y_offset)
-        && !chosen_offsets_are_mutually_visible(&candidates, x, y)
+        && (!chosen_offsets_are_mutually_visible(&candidates, x, y)
+            || !chosen_area_is_visible(&candidates.x_candidates, x_chosen_candidate, y)
+            || !chosen_area_is_visible(&candidates.y_candidates, y_chosen_candidate, x))
     {
         let block_axis_is_y = geometry.horizontal_writing_mode;
 
