@@ -4,6 +4,7 @@ frame 0: ["top.executescript.localhost"]
 no such frame: error: Frame not found: 9007199254740992
 not JSON: [null]
 page globals: ["undefined"]
+result that navigates: [1]
 set testId: [null]
 file: ["top.executescript.localhost: i18n, runtime, storage"]
 message from the injected script: top.executescript.localhost

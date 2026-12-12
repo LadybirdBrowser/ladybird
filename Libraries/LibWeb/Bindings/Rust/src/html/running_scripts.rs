@@ -13,8 +13,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, JSONObject, Must, OwnedExecutionContext, Realm,
-    ScriptOrModule, Throw, ThrowCompletionOr, Trace, Value, Vm, log_exception_if_enabled,
+    EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, JSONObject, OwnedExecutionContext, ScriptOrModule,
+    Throw, ThrowCompletionOr, Trace, Value, Vm, log_exception_if_enabled,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -205,10 +205,30 @@ pub unsafe extern "C" fn web_html_run_a_classic_script_for_json_result(
     let Ok(value) = run_a_classic_script(vm, script, false, None) else {
         return false;
     };
-    // NB: The value is serialized in a realm of its own, as nothing of the realm of the script needs to see it.
-    let execution_context = Realm::initialize_host_defined_realm(vm, None, None).must();
-    let json = JSONObject::stringify_impl(vm, value, Value::UNDEFINED, Value::UNDEFINED);
-    assert_eq!(vm.pop_execution_context(), execution_context.as_non_null());
+    // NB: Serializing the value may run script, such as a toJSON() method, which runs as the script did, with its
+    //     settings object. A script that may no longer run has a result of null.
+    let mut settings = core::ptr::null_mut();
+    let mut muted_errors = false;
+    let bypass_disabled_scripting = javascript_state_of(script).world_realm().is_some();
+    // SAFETY: The script is live, and the out parameters outlive the call.
+    let can_run = unsafe {
+        web_html_classic_script_for_running(
+            script.as_ptr(),
+            bypass_disabled_scripting,
+            &raw mut settings,
+            &raw mut muted_errors,
+        )
+    };
+    let json = if can_run {
+        // SAFETY: LibWeb writes the live settings object of the script, which the script keeps alive.
+        let settings = unsafe { CppEnvironmentSettingsObject::from_raw(settings) };
+        prepare_to_run_script(vm, &settings);
+        let json = JSONObject::stringify_impl(vm, value, Value::UNDEFINED, Value::UNDEFINED);
+        clean_up_after_running_script(vm, &settings);
+        json
+    } else {
+        Ok(None)
+    };
     let json = match json {
         Ok(Some(json)) => json,
         _ => ak::Utf16String::from_utf8("null"),
