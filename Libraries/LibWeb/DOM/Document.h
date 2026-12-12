@@ -801,12 +801,6 @@ public:
     // https://dom.spec.whatwg.org/#xml-document
     bool is_xml_document() const { return document_type() == Type::XML; }
 
-    // https://dom.spec.whatwg.org/#dictdef-importnodeoptions
-    struct ImportNodeOptions {
-        GC::Ptr<HTML::CustomElementRegistry> custom_element_registry {};
-        bool self_only { false };
-    };
-    WebIDL::ExceptionOr<GC::Ref<Node>> import_node(GC::Ref<Node> node, ImportNodeOptions const&);
     void adopt_node_from_other_document(Node&, Document& old_document);
 
     DocumentType const* doctype() const;

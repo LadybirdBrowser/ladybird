@@ -89,7 +89,6 @@ u8 web_dom_document_ready_state(Document*);
 Element* web_dom_document_element(Document*, DocumentElement);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
-bool web_dom_document_import_node(RustFFI::HookException*, Document*, Node*, bool self_only, HTML::CustomElementRegistry* registry, Node** result);
 bool web_dom_document_open_window(RustFFI::HookException*, Document*, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result);
 void web_dom_document_run(Document*, DocumentSteps);
 void web_dom_document_exit_fullscreen(Document*, WebIDL::Promise*);
@@ -204,20 +203,6 @@ void* web_dom_document_object(Document* document, DocumentObject which)
 HTML::WindowProxy* web_dom_document_default_view(Document* document)
 {
     return document->default_view().ptr();
-}
-
-bool web_dom_document_import_node(RustFFI::HookException* exception, Document* document, Node* node, bool self_only, HTML::CustomElementRegistry* registry, Node** result)
-{
-    *result = nullptr;
-    Document::ImportNodeOptions options;
-    options.self_only = self_only;
-    if (registry)
-        options.custom_element_registry = registry;
-    auto imported_node = document->import_node(*node, options);
-    if (!completed_normally(*exception, imported_node))
-        return false;
-    *result = imported_node.release_value().ptr();
-    return true;
 }
 
 bool web_dom_document_open_window(RustFFI::HookException* exception, Document* document, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result)

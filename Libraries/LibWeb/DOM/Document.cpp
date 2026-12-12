@@ -3962,33 +3962,6 @@ void Document::add_script_to_execute_when_parsing_has_finished(Badge<HTML::HTMLO
     m_scripts_to_execute_when_parsing_has_finished.append(script.as_element());
 }
 
-// https://dom.spec.whatwg.org/#dom-document-importnode
-WebIDL::ExceptionOr<GC::Ref<Node>> Document::import_node(GC::Ref<Node> node, ImportNodeOptions const& options)
-{
-    // 1. If node is a document or shadow root, then throw a "NotSupportedError" DOMException.
-    if (is<Document>(*node) || is<ShadowRoot>(*node))
-        return WebIDL::NotSupportedError::create("Cannot import a document or shadow root."_utf16);
-
-    // 2. Let subtree be the negation of options["selfOnly"].
-    bool subtree = !options.self_only;
-
-    // 3. Let registry be options["customElementRegistry"] if it exists; otherwise null.
-    auto registry = options.custom_element_registry;
-
-    // 4. If registry’s is scoped is false and registry is not this’s custom element registry, then throw a
-    //    "NotSupportedError" DOMException.
-    if (registry && !registry->is_scoped() && registry != custom_element_registry())
-        return WebIDL::NotSupportedError::create("'customElementRegistry' in ImportNodeOptions must either be scoped or the document's custom element registry."_utf16);
-
-    // 5. If registry is null, then set registry to the result of looking up a custom element registry given this.
-    if (!registry)
-        registry = custom_element_registry();
-
-    // 6. Return the result of cloning a node given node with document set to this, subtree set to subtree, and
-    //   fallbackRegistry set to registry.
-    return node->clone_node(this, subtree, nullptr, registry);
-}
-
 // https://dom.spec.whatwg.org/#concept-node-adopt
 void Document::adopt_node_from_other_document(Node& node, Document& old_document)
 {

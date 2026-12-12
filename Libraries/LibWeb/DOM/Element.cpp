@@ -5626,6 +5626,12 @@ bool web_element_keeps_custom_element_registry_null(DOM::Node* element)
     return !as_element.custom_element_registry() && as_element.keep_custom_element_registry_null();
 }
 
+size_t web_dom_element_is_value(DOM::Node* element)
+{
+    auto const& is = as<DOM::Element>(*element).is_value();
+    return is.has_value() ? is->raw_identity() : 0;
+}
+
 void web_dom_element_set_is_value(DOM::Node* element, size_t is)
 {
     as<DOM::Element>(*element).set_is_value(Utf16FlyString::from_raw(is));
@@ -5649,6 +5655,11 @@ HTML::CustomElementRegistry* web_dom_element_custom_element_registry(DOM::Node* 
 void web_dom_element_set_custom_element_registry(DOM::Node* element, HTML::CustomElementRegistry* registry)
 {
     as<DOM::Element>(*element).set_custom_element_registry(registry);
+}
+
+bool web_dom_element_keep_custom_element_registry_null(DOM::Node* element)
+{
+    return as<DOM::Element>(*element).keep_custom_element_registry_null();
 }
 
 void web_dom_element_set_keep_custom_element_registry_null(DOM::Node* element, bool keep)

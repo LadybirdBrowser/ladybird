@@ -58,6 +58,7 @@ use super::dispatch::event_composed_path as dispatch_event_composed_path;
 use super::dispatch::retarget_node;
 use super::document as document_steps;
 pub use super::document::CreateElementError;
+pub use super::document::ImportNodeError;
 pub use super::event::EventCell;
 use super::event::EventRef;
 use super::event_listeners::callback_object_identity;
@@ -5080,6 +5081,37 @@ pub unsafe fn create_element_ns(
     let ((mut main_thread, document), options) = unsafe { (main_thread_and_node(this), options.to_dictionary()) };
     document_steps::internal_create_element_ns(&mut main_thread, document, namespace.as_ref(), &qualified_name, options)
         .map(|element| NonNull::from(element.cell()))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-importnode
+///
+/// # Safety
+///
+/// The nodes must be live, `this` a document, `custom_element_registry` null or live, `exception` must hold no exception,
+/// and the call must be made on the main thread.
+pub unsafe fn import_node<'a>(
+    this: &'a NodeCell,
+    node: &NodeCell,
+    custom_element_registry: RawCustomElementRegistry,
+    self_only: bool,
+    exception: &mut HookException,
+) -> Result<&'a NodeCell, ImportNodeError> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let options = document_steps::ImportNodeOptions {
+        // SAFETY: Guaranteed by the caller.
+        custom_element_registry: unsafe { custom_element_registry.get() },
+        self_only,
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_rooted_node_list(|copies| {
+            document_steps::import_node(&mut main_thread, document, node, &options, exception, copies)
+        })
+    }
+    .map(|copy| cell_of(this, copy))
 }
 
 /// Why adoptNode() threw.

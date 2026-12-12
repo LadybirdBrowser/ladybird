@@ -16,7 +16,7 @@ use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
-    CreateProcessingInstructionError, DocumentBodyColor, HookException, RangeCell, SetBodyError,
+    CreateProcessingInstructionError, DocumentBodyColor, HookException, ImportNodeError, RangeCell, SetBodyError,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
@@ -42,7 +42,7 @@ use crate::bindings::conversions::{
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
 use crate::bindings::dom_node::{
     DomNode, check_validity, dom_exception, hook_exception, kept_collection, validate_and_extract_exception,
-    wrapped_cpp_object,
+    validity_exception, wrapped_cpp_object,
 };
 use crate::bindings::dom_range::DomRange;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
@@ -860,14 +860,6 @@ unsafe extern "C" {
     fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_import_node(
-        exception: *mut HookException,
-        document: *mut c_void,
-        node: *mut c_void,
-        self_only: bool,
-        registry: *mut c_void,
-        result: *mut *mut c_void,
-    ) -> bool;
     fn web_dom_document_throw_on_dynamic_markup_insertion_counter(document: *mut c_void) -> u32;
     fn web_dom_document_active_parser_was_aborted(document: *mut c_void) -> bool;
     fn web_dom_document_unload_counter(document: *mut c_void) -> u32;
@@ -1293,7 +1285,7 @@ pub(crate) fn create_element_ns(
 /// https://dom.spec.whatwg.org/#dom-document-importnode
 pub(crate) fn import_node(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     node: DomNode,
     options: BooleanOrImportNodeOptions,
 ) -> WebIdlResult<DomNode> {
@@ -1301,20 +1293,23 @@ pub(crate) fn import_node(
         BooleanOrImportNodeOptions::Boolean(subtree) => (!subtree, None),
         BooleanOrImportNodeOptions::ImportNodeOptions(options) => (options.self_only, options.custom_element_registry),
     };
-    let mut imported_node = core::ptr::null_mut();
-    // SAFETY: The nodes are live, this is a document, and the registry is lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_import_node(
-            exception,
-            document_ptr(this),
-            node.as_ptr(),
-            self_only,
-            registry_pointer(registry),
-            &raw mut imported_node,
-        )
-    })?;
-    // SAFETY: LibWeb wrote a live node where the call completed normally.
-    Ok(unsafe { DomNode::from_ptr(imported_node) }.expect("LibWeb imports the node"))
+    let registry = RawCustomElementRegistry::from_raw(registry_pointer(registry));
+    let mut exception = HookException::new();
+    // SAFETY: The nodes are live, this is a document, the registry is null or live, the slot holds no exception, and the
+    //         bindings run on the main thread.
+    match unsafe { dom_bindings::import_node(this.cell(), node.cell(), registry, self_only, &mut exception) } {
+        Ok(copy) => Ok(node_of(copy)),
+        Err(ImportNodeError::IsADocumentOrShadowRoot) => Err(dom_exception(
+            "NotSupportedError",
+            "Cannot import a document or shadow root.",
+        )),
+        Err(ImportNodeError::UnsuitableCustomElementRegistry) => Err(dom_exception(
+            "NotSupportedError",
+            "'customElementRegistry' in ImportNodeOptions must either be scoped or the document's custom element registry.",
+        )),
+        Err(ImportNodeError::Append(validity)) => Err(validity_exception(validity)),
+        Err(ImportNodeError::Threw) => Err(hook_exception(cx.vm(), &mut exception)),
+    }
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createevent

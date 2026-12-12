@@ -39,6 +39,7 @@ unsafe extern "C" {
     /// The custom element registry of the shadow root.
     fn web_dom_shadow_root_custom_element_registry(shadow_root: NonNull<NodeCell>) -> RawCustomElementRegistry;
     fn web_dom_element_set_custom_element_registry(element: NonNull<NodeCell>, registry: RawCustomElementRegistry);
+    fn web_dom_element_keep_custom_element_registry_null(element: NonNull<NodeCell>) -> bool;
     fn web_dom_element_set_keep_custom_element_registry_null(element: NonNull<NodeCell>, keep: bool);
 
     // NB: These are exports of the Rust bindings, which build.rs leaves out of the header for C++.
@@ -159,6 +160,20 @@ pub(crate) fn set_custom_element_registry(element: NodeRef, registry: Option<Cus
 pub(crate) fn set_keep_custom_element_registry_null(element: NodeRef, keep: bool) {
     // SAFETY: The element is live.
     unsafe { web_dom_element_set_keep_custom_element_registry_null(NonNull::from(element.cell()), keep) };
+}
+
+/// The keep custom element registry null of `element`.
+/// https://dom.spec.whatwg.org/#element-keep-custom-element-registry-null
+pub(crate) fn keep_custom_element_registry_null(element: NodeRef) -> bool {
+    // SAFETY: The element is live.
+    unsafe { web_dom_element_keep_custom_element_registry_null(NonNull::from(element.cell())) }
+}
+
+/// https://dom.spec.whatwg.org/#is-a-global-custom-element-registry
+pub(crate) fn is_a_global_custom_element_registry(registry: Option<CustomElementRegistry>) -> bool {
+    // Null or a CustomElementRegistry object registry is a global custom element registry if registry is non-null and
+    // registry's is scoped is false.
+    registry.is_some_and(|registry| !registry.is_scoped())
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-registry

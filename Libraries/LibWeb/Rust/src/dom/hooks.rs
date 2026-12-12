@@ -47,7 +47,6 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
-use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
@@ -202,7 +201,6 @@ pub struct CloneHooks {
         exception: &mut HookException,
         document: RawNodeRef,
         node: RawNodeRef,
-        fallback_registry: RawCustomElementRegistry,
         subtree: bool,
         copy: &mut NullableNodeRef,
     ) -> bool,
@@ -4405,30 +4403,24 @@ pub(crate) fn transient_registered_observer_added(
     unsafe { (hooks(main_thread).transient_registered_observer_added)(observer, node) }
 }
 
-/// Steps 1 to 4 and 6 of cloning a single node `node` with `document` and the fallback registry `fallback_registry`:
-/// makes the copy, and gives it the state of `node` that its interface has but for an element's attributes, which the
-/// caller copies. For a node that is no element, also runs the cloning steps of cloning a node with `subtree`, step 3
-/// of it. Answers the copy, or none where a step threw, whose exception `exception` then holds.
+/// Cloning a single node `node`, a document or a document fragment, with `document`, followed by the cloning steps of
+/// cloning a node with `subtree`, step 3 of it. Answers the copy, or none where a step threw, whose exception `exception`
+/// then holds.
 /// https://dom.spec.whatwg.org/#clone-a-single-node
 /// https://dom.spec.whatwg.org/#concept-node-clone
 ///
-/// Allocates, and changes no tree but for the template contents the cloning steps of a template clone into. Runs no
-/// script, as it creates elements without synchronous custom element constructors.
+/// Allocates, and changes no tree. Runs no script.
 #[inline]
 pub(crate) fn clone_single_node(
     main_thread: &mut MainThread<'_>,
     exception: &mut HookException,
     document: NodeRef,
     node: NodeRef,
-    fallback_registry: RawCustomElementRegistry,
     subtree: bool,
 ) -> Option<NodeRef> {
     let mut copy = NullableNodeRef::from(None);
-    // SAFETY: The callback is called on the main thread with live nodes, the fallback registry of the clone, and the
-    //         slot of the clone's exception.
-    let ok = unsafe {
-        (hooks(main_thread).cloning.clone_single_node)(exception, document, node, fallback_registry, subtree, &mut copy)
-    };
+    // SAFETY: The callback is called on the main thread with live nodes and the slot of the clone's exception.
+    let ok = unsafe { (hooks(main_thread).cloning.clone_single_node)(exception, document, node, subtree, &mut copy) };
     ok.then(|| Option::from(copy).expect("a callback that does not throw makes a copy"))
 }
 

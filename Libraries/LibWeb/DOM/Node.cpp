@@ -1009,9 +1009,8 @@ void Node::end_move(MoveScope& scope, Node& old_parent, Node& new_parent, GC::Pt
 }
 
 // https://dom.spec.whatwg.org/#clone-a-single-node
-// NB: This leaves out the attributes of an element, which libweb_rust copies, see Rust/src/dom/clone.rs, and the nodes
-//     whose objects libweb_rust defines, which it copies itself, see Rust/src/dom/node_objects.rs.
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document, GC::Ptr<HTML::CustomElementRegistry> fallback_registry) const
+// NB: This clones a document or a document fragment. libweb_rust clones every other node, see Rust/src/dom/clone.rs.
+WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document) const
 {
     // To clone a single node given a node node, document document, and null or a CustomElementRegistry object fallbackRegistry:
 
@@ -1019,82 +1018,52 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document, G
     GC::Ptr<Node> copy = nullptr;
 
     // 2. If node is an element:
-    if (auto* element = as_if<Element>(this)) {
-        // 1. Let registry be node’s custom element registry.
-        auto registry = element->custom_element_registry();
-
-        // 2. If registry is null and node’s keep custom element registry null is false, then set registry to
-        //    fallbackRegistry.
-        if (!registry && !element->keep_custom_element_registry_null())
-            registry = fallback_registry;
-
-        // 3. If registry is a global custom element registry, then set registry to document’s effective global custom
-        //    element registry.
-        if (is_a_global_custom_element_registry(registry))
-            registry = document.effective_global_custom_element_registry();
-
-        // 4. Set copy to the result of creating an element, given document, node’s local name, node’s namespace,
-        //    node’s namespace prefix, node’s is value, false, and registry.
-        auto element_copy = TRY(DOM::create_element(document, element->local_name(), element->namespace_uri(), element->prefix(), element->is_value(), false, registry));
-
-        // 5. Set copy’s keep custom element registry null to node’s keep custom element registry null.
-        element_copy->set_keep_custom_element_registry_null(element->keep_custom_element_registry_null());
-
-        // 6. For each attribute of node’s attribute list:
-        //    1. Let copyAttribute be the result of cloning a single node given attribute, document, and null.
-        //    2. Append copyAttribute to copy.
-        // NB: libweb_rust copies the attributes after this, see Rust/src/dom/clone.rs, and
-        //     run_element_cloning_steps() then takes the inline style declarations.
-
-        copy = move(element_copy);
-    }
+    // NB: See above.
 
     // 3. Otherwise, set copy to a node that implements the same interfaces as node, and fulfills these additional
     //    requirements, switching on the interface node implements:
-    else {
-        if (is_document()) {
-            // -> Document
-            auto& document_ = as<Document>(*this);
-            auto document_copy = [&] -> GC::Ref<Document> {
-                switch (document_.document_type()) {
-                case Document::Type::XML:
-                    return XMLDocument::create(document.page(), document.relevant_global_event_target(), document_.url());
-                case Document::Type::HTML:
-                    return HTML::HTMLDocument::create(document.page(), document.relevant_global_event_target(), document_.url());
-                default:
-                    return Document::create(document.page(), document.relevant_global_event_target(), document_.url());
-                }
-            }();
+    if (is_document()) {
+        // -> Document
+        auto& document_ = as<Document>(*this);
+        auto document_copy = [&] -> GC::Ref<Document> {
+            switch (document_.document_type()) {
+            case Document::Type::XML:
+                return XMLDocument::create(document.page(), document.relevant_global_event_target(), document_.url());
+            case Document::Type::HTML:
+                return HTML::HTMLDocument::create(document.page(), document.relevant_global_event_target(), document_.url());
+            default:
+                return Document::create(document.page(), document.relevant_global_event_target(), document_.url());
+            }
+        }();
 
-            // 1. Set copy’s encoding, content type, URL, origin, type, mode, and allow declarative shadow roots to
-            //    those of node.
-            document_copy->set_encoding(document_.encoding());
-            document_copy->set_content_type(document_.content_type());
-            document_copy->set_url(document_.url());
-            document_copy->set_origin(document_.origin());
-            document_copy->set_document_type(document_.document_type());
-            document_copy->set_quirks_mode(document_.mode());
-            document_copy->set_allow_declarative_shadow_roots(document_.allow_declarative_shadow_roots());
+        // 1. Set copy’s encoding, content type, URL, origin, type, mode, and allow declarative shadow roots to
+        //    those of node.
+        document_copy->set_encoding(document_.encoding());
+        document_copy->set_content_type(document_.content_type());
+        document_copy->set_url(document_.url());
+        document_copy->set_origin(document_.origin());
+        document_copy->set_document_type(document_.document_type());
+        document_copy->set_quirks_mode(document_.mode());
+        document_copy->set_allow_declarative_shadow_roots(document_.allow_declarative_shadow_roots());
 
-            // 2. Set copy’s base URL override to the result of running node’s get the base URL.
-            document_copy->set_base_url_override(document_.get_the_base_url());
+        // 2. Set copy’s base URL override to the result of running node’s get the base URL.
+        document_copy->set_base_url_override(document_.get_the_base_url());
 
-            // 3. If node’s custom element registry’s is scoped is true, then set copy’s custom element registry to
-            //    node’s custom element registry.
-            if (auto registry = document_.custom_element_registry(); registry && registry->is_scoped())
-                document_copy->set_custom_element_registry(registry);
+        // 3. If node’s custom element registry’s is scoped is true, then set copy’s custom element registry to
+        //    node’s custom element registry.
+        if (auto registry = document_.custom_element_registry(); registry && registry->is_scoped())
+            document_copy->set_custom_element_registry(registry);
 
-            copy = move(document_copy);
-        }
-        // -> Otherwise
-        //    Do nothing.
-        else if (is<DocumentFragment>(this)) {
-            auto document_fragment_copy = DocumentFragment::create(document);
-            copy = move(document_fragment_copy);
-        } else {
-            dbgln("Missing code for cloning a '{}' node. Please add it to Node::clone_single_node()", class_name());
-            VERIFY_NOT_REACHED();
-        }
+        copy = move(document_copy);
+    }
+    // -> Otherwise
+    //    Do nothing.
+    else if (is<DocumentFragment>(this)) {
+        auto document_fragment_copy = DocumentFragment::create(document);
+        copy = move(document_fragment_copy);
+    } else {
+        dbgln("Missing code for cloning a '{}' node. Please add it to Node::clone_single_node()", class_name());
+        VERIFY_NOT_REACHED();
     }
 
     // 4. Assert: copy is a node.
@@ -2831,16 +2800,14 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node
-    static bool clone_single_node(RustFFI::HookException* exception, Node* document, Node* node, HTML::CustomElementRegistry* fallback_registry, bool subtree, GC::Ptr<Node>* copy)
+    static bool clone_single_node(RustFFI::HookException* exception, Node* document, Node* node, bool subtree, GC::Ptr<Node>* copy)
     {
-        auto result = node->clone_single_node(as<Document>(*document), fallback_registry);
+        auto result = node->clone_single_node(as<Document>(*document));
         if (result.is_error()) {
             store_hook_exception(*exception, result.release_error());
             return false;
         }
         *copy = result.value();
-        if (node->is_element())
-            return true;
 
         // https://dom.spec.whatwg.org/#concept-node-clone
         // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and subtree

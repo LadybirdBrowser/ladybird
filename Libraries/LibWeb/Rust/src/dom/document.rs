@@ -11,22 +11,29 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The steps of the methods of Document that create elements, https://dom.spec.whatwg.org/#interface-document.
+//! The steps of the methods of Document that create elements and import nodes, https://dom.spec.whatwg.org/#interface-document.
 
 use core::ptr::NonNull;
 
 use super::attributes::fly_string_of;
 use super::attributes::release_qualified_name;
+use super::clone::CloneError;
+use super::clone::Cloning;
+use super::clone::clone_a_node;
 use super::element_factory::ElementRegistry;
 use super::element_factory::create_an_element;
 use super::element_factory::with_qualified_name;
+use super::hooks::HookException;
 use super::node::NodeCell;
+use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
+use super::pre_insert::PreInsertValidity;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::is_valid_element_local_name;
 use super::qualified_name::validate_and_extract;
+use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::namespace;
@@ -175,6 +182,82 @@ pub(crate) fn internal_create_element_ns(
     });
     release_qualified_name(main_thread, name);
     element
+}
+
+/// https://dom.spec.whatwg.org/#dictdef-importnodeoptions
+pub(crate) struct ImportNodeOptions {
+    pub(crate) custom_element_registry: Option<CustomElementRegistry>,
+    pub(crate) self_only: bool,
+}
+
+/// Why importNode() threw.
+pub enum ImportNodeError {
+    /// A "NotSupportedError" DOMException: node is a document or shadow root.
+    IsADocumentOrShadowRoot,
+    /// A "NotSupportedError" DOMException: options["customElementRegistry"] is neither scoped nor this's custom element
+    /// registry.
+    UnsuitableCustomElementRegistry,
+    /// Appending a copy to its parent threw this DOMException.
+    Append(PreInsertValidity),
+    /// A step that C++ runs threw, whose exception the slot of the clone holds.
+    Threw,
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-importnode
+///
+/// `exception` holds the exception where a step that C++ runs throws. `copies` holds the nodes whose children are cloned,
+/// and their copies.
+pub(crate) fn import_node(
+    main_thread: &mut MainThread<'_>,
+    this: NodeRef,
+    node: NodeRef,
+    options: &ImportNodeOptions,
+    exception: &mut HookException,
+    copies: &mut RootedNodes<'_>,
+) -> Result<NodeRef, ImportNodeError> {
+    // 1. If node is a document or shadow root, then throw a "NotSupportedError" DOMException.
+    if node.class_id().is_a(NodeClassId::Document) || node.is_shadow_root() {
+        return Err(ImportNodeError::IsADocumentOrShadowRoot);
+    }
+
+    // 2. Let subtree be the negation of options["selfOnly"].
+    let subtree = !options.self_only;
+
+    // 3. Let registry be options["customElementRegistry"] if it exists; otherwise null.
+    let registry = options.custom_element_registry;
+
+    // 4. If registry's is scoped is false and registry is not this's custom element registry, then throw a
+    //    "NotSupportedError" DOMException.
+    if let Some(registry) = registry
+        && !registry.is_scoped()
+        && Some(registry) != CustomElementRegistry::of_document(this)
+    {
+        return Err(ImportNodeError::UnsuitableCustomElementRegistry);
+    }
+
+    // 5. If registry is null, then set registry to the result of looking up a custom element registry given this.
+    let registry = registry.or_else(|| CustomElementRegistry::of_document(this));
+
+    // 6. Return the result of cloning a node given node with document set to this, subtree set to subtree, and
+    //    fallbackRegistry set to registry.
+    let mut cloning = Cloning {
+        exception,
+        fallback_registry: registry.into(),
+        document: this,
+    };
+    clone_a_node(
+        main_thread,
+        &mut cloning,
+        node,
+        subtree,
+        None,
+        registry.is_some(),
+        copies,
+    )
+    .map_err(|error| match error {
+        CloneError::Append(validity) => ImportNodeError::Append(validity),
+        CloneError::Threw => ImportNodeError::Threw,
+    })
 }
 
 /// Runs the internal createElementNS steps given `document`, the interned strings whose raw words are `namespace`, 0 for
