@@ -363,7 +363,9 @@ bool LocalNavigable::delays_the_load_event_of_its_container() const
         return true;
 
     // - element's content navigable's active document is not ready for post-load tasks;
-    if (!document->ready_for_post_load_tasks())
+    // AD-HOC: A document whose parser was aborted never becomes ready for post-load tasks, since only parsing to the
+    //         end makes it ready, so it would delay its container's load event forever. It stops delaying it instead.
+    if (!document->ready_for_post_load_tasks() && !document->active_parser_was_aborted())
         return true;
 
     // - element's content navigable's is delaying load events is true; or

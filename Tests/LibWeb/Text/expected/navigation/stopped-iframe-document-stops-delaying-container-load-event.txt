@@ -1,0 +1,2 @@
+before parsing: at stop: loading, outer load event not fired; after: outer load event fired, inner load event not fired
+while parsing: at stop: loading, outer load event not fired; after: outer load event fired, inner load event not fired

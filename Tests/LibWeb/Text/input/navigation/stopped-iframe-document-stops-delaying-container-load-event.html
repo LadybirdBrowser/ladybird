@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An outer frame holds an inner frame, whose document the test stops before it finishes loading. The outer frame's
+    // load event waits for the inner frame's document until then.
+    function stopInnerFrame(label, innerURL, stopWhen) {
+        return new Promise(resolve => {
+            const outer = document.createElement("iframe");
+            document.body.appendChild(outer);
+            let outerLoaded = false;
+            outer.onload = () => {
+                outerLoaded = true;
+            };
+            outer.srcdoc = `<iframe src="${innerURL}"></iframe>`;
+            const channel = new MessageChannel();
+            channel.port1.onmessage = () => {
+                const inner = outer.contentDocument?.querySelector("iframe");
+                const doc = inner?.contentDocument;
+                if (!doc || !doc.URL.startsWith(innerURL) || !stopWhen(doc)) {
+                    channel.port2.postMessage(null);
+                    return;
+                }
+                let innerLoaded = false;
+                inner.onload = () => {
+                    innerLoaded = true;
+                };
+                const stateAtStop = `${doc.readyState}, outer load event ${outerLoaded ? "fired" : "not fired"}`;
+                inner.contentWindow.stop();
+                setTimeout(() => {
+                    println(`${label}: at stop: ${stateAtStop}; after: outer load event ${outerLoaded ? "fired" : "not fired"}, inner load event ${innerLoaded ? "fired" : "not fired"}`);
+                    outer.remove();
+                    resolve();
+                }, 200);
+            };
+            channel.port2.postMessage(null);
+        });
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const createEcho = (contentType, body) =>
+            server.createEcho("GET", `/stopped-iframe-document-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": contentType },
+                body,
+            });
+        const html = "<p>" + "x".repeat(4096) + "</p>";
+        await stopInnerFrame("before parsing", await createEcho("text/html", html), () => true);
+        await stopInnerFrame("while parsing", await createEcho("text/html", html), doc => doc.body !== null);
+        done();
+    });
+</script>
