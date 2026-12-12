@@ -107,6 +107,8 @@ void show_extension_notice(String const& title, String const& text)
     dialog->setTextFormat(Qt::PlainText);
     dialog->setText(qstring_from_ak_string(title));
     dialog->setInformativeText(qstring_from_ak_string(text));
+    // NB: A notice is a short sentence, and a long word in it, as in a name, wraps rather than widens the dialog.
+    dialog->setStyleSheet("QLabel { max-width: 420px; }");
     dialog->addButton(QMessageBox::Ok);
     dialog->open();
 }

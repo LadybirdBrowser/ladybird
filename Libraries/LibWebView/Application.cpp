@@ -899,7 +899,7 @@ void Application::initialize_extensions(ProfileOwnership ownership)
     for (auto const& id : installed_ids) {
         auto extension = m_extension_registry->load_installed(id);
         if (extension.is_error()) {
-            warnln("\033[31;1mUnable to load the installed extension {}:\033[0m {}", id, extension.error());
+            warnln("\033[31;1mUnable to load the installed extension {}:\033[0m {}", id, extension.error().detail);
             continue;
         }
         did_load_extension(extension.value());
@@ -994,11 +994,19 @@ void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
     extensions_did_change();
 }
 
+// NB: The user is told what went wrong in one short sentence. The details, which may name paths and IDs, go to the
+//     terminal.
+static void show_extension_error(Application& application, String const& title, ExtensionError const& error)
+{
+    warnln("{}: {}", title, error.detail);
+    application.show_extension_notice(title, error.message);
+}
+
 void Application::begin_extension_install(StringView path)
 {
     auto prompt = m_extension_registry->begin_install(path);
     if (prompt.is_error()) {
-        show_extension_notice("The extension could not be installed"_string, prompt.release_error());
+        show_extension_error(*this, "The extension could not be installed"_string, prompt.error());
         return;
     }
     show_extension_install_prompt(prompt.value());
@@ -1019,7 +1027,7 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     auto answer = m_extension_registry->answer_install(request_id, accepted);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     if (answer.is_error()) {
-        show_extension_notice("The extension could not be installed"_string, answer.release_error());
+        show_extension_error(*this, "The extension could not be installed"_string, answer.error());
         return;
     }
     switch (answer.value().change) {
@@ -1029,7 +1037,7 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     case InstalledExtensionChange::UnloadNow:
         // NB: The extension that the install replaces stops first, and then the install goes on.
         if (auto result = unload_extension(answer.value().id); result.is_error()) {
-            show_extension_notice("The extension could not be installed"_string, result.release_error());
+            show_extension_error(*this, "The extension could not be installed"_string, { "Could not stop the copy loaded from a folder."_string, result.release_error() });
             return;
         }
         answer_extension_install(request_id, accepted);
@@ -1049,7 +1057,7 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
 void Application::load_installed_extension(StringView id, String const& error_title)
 {
     if (auto extension = m_extension_registry->load_installed(id); extension.is_error())
-        show_extension_notice(error_title, extension.release_error());
+        show_extension_error(*this, error_title, extension.error());
     else
         did_load_extension(extension.value());
 }
@@ -1059,7 +1067,7 @@ void Application::set_installed_extension_enabled(StringView id, bool enabled)
     auto change = m_extension_registry->set_installed_enabled(id, enabled);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     if (change.is_error()) {
-        show_extension_notice("The extension could not be changed"_string, change.release_error());
+        show_extension_error(*this, "The extension could not be changed"_string, { "Could not save the change."_string, change.release_error() });
         return;
     }
     if (change.value() == InstalledExtensionChange::LoadNow)
@@ -1078,7 +1086,7 @@ void Application::remove_installed_extension(StringView id)
         change = m_extension_registry->remove_installed(id);
     }
     if (change.is_error())
-        show_extension_notice("The extension could not be removed"_string, change.release_error());
+        show_extension_error(*this, "The extension could not be removed"_string, { "Could not delete its files."_string, change.release_error() });
 }
 
 ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> profile_name, [[maybe_unused]] Optional<StringView> profile_path, [[maybe_unused]] bool temporary_profile)

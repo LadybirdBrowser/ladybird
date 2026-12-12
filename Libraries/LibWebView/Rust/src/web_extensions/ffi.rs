@@ -20,8 +20,8 @@ use super::installed::InstallPrompt;
 use super::manifest::RunAt;
 use super::popup;
 use super::registry::{
-    self, Extension, ExtensionRegistry, InstalledChange, ProfileOwnership, ResourceAccess, ResourceSource,
-    UndeclaredId, new_undeclared_id,
+    self, Extension, ExtensionRegistry, InstallError, InstalledChange, ProfileOwnership, ResourceAccess,
+    ResourceSource, UndeclaredId, new_undeclared_id,
 };
 use super::storage::ExtensionStorage;
 use super::tabs::{self, TabAccess};
@@ -309,17 +309,18 @@ pub unsafe extern "C" fn web_extensions_registry_prepare_installed_for_start(
     });
 }
 
-/// Loads the installed extension with the ID, which the caller owns from then on. Calls `on_error` and returns null if
-/// it cannot.
+/// Loads the installed extension with the ID, which the caller owns from then on. Calls `on_error` and `on_detail`, as
+/// report_install_error() does, and returns null if it cannot.
 ///
 /// # Safety
-/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+/// `registry` must be live, `id` must lend its bytes for the call, and the callbacks must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_load_installed(
     registry: &mut ExtensionRegistry,
     id: FfiBytes,
     ctx: *mut c_void,
     on_error: OnString,
+    on_detail: OnString,
 ) -> *mut FfiExtension {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
@@ -327,11 +328,17 @@ pub unsafe extern "C" fn web_extensions_registry_load_installed(
         match registry.load_installed(&id) {
             Ok(extension) => ffi_extension_of(registry, extension),
             Err(error) => {
-                report(ctx, on_error, &terminal_text(&error));
+                report_install_error(ctx, on_error, on_detail, &error);
                 std::ptr::null_mut()
             }
         }
     })
+}
+
+// Reports what the user is told of the error to `on_error`, and its details, for the terminal, to `on_detail`.
+fn report_install_error(ctx: *mut c_void, on_error: OnString, on_detail: OnString, error: &InstallError) {
+    report(ctx, on_detail, &terminal_text(&error.to_string()));
+    report(ctx, on_error, error.user_message());
 }
 
 fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
@@ -351,7 +358,7 @@ fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
 
 /// Copies the package at the path, which the user picked, into the profile and checks it. Calls `on_prompt` with what
 /// to ask the user, as a JSON object with the request ID that `web_extensions_registry_answer_install()` takes, or
-/// `on_error` with why the package cannot be installed.
+/// `on_error` and `on_detail` with why the package cannot be installed, as report_install_error() does.
 ///
 /// # Safety
 /// `registry` must be live, `path` must lend its bytes for the call, and the callbacks must be safe to call with
@@ -363,19 +370,21 @@ pub unsafe extern "C" fn web_extensions_registry_begin_install(
     ctx: *mut c_void,
     on_prompt: OnString,
     on_error: OnString,
+    on_detail: OnString,
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let path = unsafe { path_of(path) };
         match registry.begin_install(&path) {
             Ok((request, prompt)) => report(ctx, on_prompt, &prompt_json(request, &prompt)),
-            Err(error) => report(ctx, on_error, &terminal_text(&error)),
+            Err(error) => report_install_error(ctx, on_error, on_detail, &error),
         }
     });
 }
 
 /// Installs the extension of the request if the user accepted it, and calls `on_id` with its ID, or drops it. `now` is
-/// the time in milliseconds since the epoch.
+/// the time in milliseconds since the epoch. Calls `on_error` and `on_detail` as report_install_error() does if it
+/// cannot.
 ///
 /// # Safety
 /// `registry` must be live, and the callbacks must be safe to call with `ctx`.
@@ -388,6 +397,7 @@ pub unsafe extern "C" fn web_extensions_registry_answer_install(
     ctx: *mut c_void,
     on_id: OnString,
     on_error: OnString,
+    on_detail: OnString,
 ) -> FfiInstalledChange {
     abort_on_panic(|| match registry.answer_install(request, accepted, now) {
         Ok(Some((id, change))) => {
@@ -396,7 +406,7 @@ pub unsafe extern "C" fn web_extensions_registry_answer_install(
         }
         Ok(None) => FfiInstalledChange::Nothing,
         Err(error) => {
-            report(ctx, on_error, &terminal_text(&error));
+            report_install_error(ctx, on_error, on_detail, &error);
             FfiInstalledChange::Failed
         }
     })
