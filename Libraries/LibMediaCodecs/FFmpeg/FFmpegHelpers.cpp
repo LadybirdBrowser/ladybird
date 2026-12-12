@@ -5,7 +5,6 @@
  */
 
 #include <AK/ScopeGuard.h>
-#include <LibMediaCodecs/CodedFrame.h>
 
 #include "FFmpegHelpers.h"
 
@@ -44,45 +43,6 @@ DecoderErrorOr<void> add_new_extradata_to_packet(FFmpegFunctions const& function
         return DecoderError::with_description(DecoderErrorCategory::Memory, "Failed to allocate FFmpeg packet extradata"sv);
     new_extradata.copy_to({ packet_extradata, new_extradata.size() });
     return {};
-}
-
-DecoderErrorOr<void> send_coded_frame(FFmpegFunctions const& functions, AVCodecContext& codec_context, AVPacket& packet, CodedFrame const& coded_frame, u64 key)
-{
-    auto coded_data = coded_frame.data();
-    VERIFY(coded_data.size() < NumericLimits<int>::max());
-
-    packet.data = const_cast<u8*>(coded_data.data());
-    packet.size = static_cast<int>(coded_data.size());
-    packet.pts = static_cast<i64>(key);
-    packet.dts = AV_NOPTS_VALUE;
-
-    ScopeGuard clear_packet_side_data { [&] { functions.av_packet_free_side_data(&packet); } };
-    auto new_codec_configuration = coded_frame.new_codec_configuration();
-    if (new_codec_configuration.has_value() && !new_codec_configuration->is_empty())
-        TRY(add_new_extradata_to_packet(functions, packet, *new_codec_configuration));
-
-    auto result = functions.avcodec_send_packet(&codec_context, &packet);
-    switch (result) {
-    case 0:
-        return {};
-    case AVERROR(EAGAIN):
-        return DecoderError::with_description(DecoderErrorCategory::TryAgain, "FFmpeg decoder cannot decode any more data until frames have been retrieved"sv);
-    case AVERROR_EOF:
-        return DecoderError::with_description(DecoderErrorCategory::EndOfStream, "FFmpeg decoder has been flushed"sv);
-    case AVERROR(EINVAL):
-        return DecoderError::with_description(DecoderErrorCategory::Invalid, "FFmpeg codec has not been opened"sv);
-    case AVERROR(ENOMEM):
-        return DecoderError::with_description(DecoderErrorCategory::Memory, "FFmpeg codec ran out of internal memory"sv);
-    default:
-        return DecoderError::with_description(DecoderErrorCategory::Corrupted, "FFmpeg codec reports that the data is corrupted"sv);
-    }
-}
-
-String ffmpeg_decoder_name(FFmpegFunctions const& functions, StringView kind, CodecID codec_id)
-{
-    if (functions.is_bundled())
-        return MUST(String::formatted("{} (FFmpeg {}, bundled)", kind, codec_id));
-    return MUST(String::formatted("{} (FFmpeg {}, system libavcodec {})", kind, codec_id, functions.avcodec_version() >> 16));
 }
 
 CodingIndependentCodePoints coding_independent_code_points_of(FFmpegFunctions const& functions, AVCodecContext& codec_context, CodingIndependentCodePoints const& container_cicp)

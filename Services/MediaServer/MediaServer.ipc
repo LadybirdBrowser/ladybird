@@ -3,7 +3,6 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
 #include <LibMediaCodecs/CodecID.h>
-#include <LibMediaCodecs/DecoderCapabilities.h>
 
 endpoint MediaServer
 {

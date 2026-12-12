@@ -3,7 +3,6 @@ ladybird_test_suite(LibMedia)
 set(TEST_SOURCES
     LoadBundledFFmpeg.cpp
     TestCICP.cpp
-    TestCodedFrame.cpp
     TestFFmpegAudioConverter.cpp
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
