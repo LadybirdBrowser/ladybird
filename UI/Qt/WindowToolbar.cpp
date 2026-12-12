@@ -2236,8 +2236,12 @@ void WindowToolbar::update_extensions_button()
 {
     auto const& actions = extension_actions();
     m_extensions_button->setVisible(has_loaded_extensions());
+    auto tab_id = m_tab && m_tab->is_loaded() ? Optional<u64> { m_tab->view().view_id() } : Optional<u64> {};
+    // NB: A page action that the extension hides for the tab takes its button, and the popup that it anchors, away.
     if (m_extension_popover && m_extension_popover_extension_id.has_value()) {
-        auto still_there = any_of(actions, [&](auto const& action) { return action.extension_id == *m_extension_popover_extension_id; });
+        auto still_there = any_of(actions, [&](auto const& action) {
+            return action.extension_id == *m_extension_popover_extension_id && (!action.is_page_action || extension_action_state(action, tab_id).enabled);
+        });
         if (!still_there)
             m_extension_popover->close();
     }
@@ -2246,7 +2250,6 @@ void WindowToolbar::update_extensions_button()
     //        private window are disabled.
     auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
     auto activity = ChromeStyle::window_activity(*this);
-    auto tab_id = m_tab && m_tab->is_loaded() ? Optional<u64> { m_tab->view().view_id() } : Optional<u64> {};
     Vector<Hub::ExtensionAction const*> pinned;
     for (auto const& action : actions) {
         // NB: A page action shows only for the tabs that the extension shows it for, and a disabled browser action
