@@ -83,7 +83,6 @@ public:
     TypeAttributeState type_state() const { return static_cast<TypeAttributeState>(class_state()); }
 
     Utf16String default_value() const { return get_attribute_value(HTML::AttributeNames::value); }
-    void set_default_value(Utf16View value) { set_attribute_value(HTML::AttributeNames::value, value); }
 
     // NB: libweb_rust works out the value and sets it, see Rust/src/html/input_state.rs.
     Utf16String value() const;
@@ -367,8 +366,6 @@ private:
     Optional<regex::ECMAScriptRegex> compiled_pattern_regular_expression() const;
 
     Optional<GC::Ref<HTMLDataListElement const>> suggestions_source_element() const;
-
-    void set_has_uncommitted_changes(bool flag) { set_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES, flag); }
 };
 
 }
