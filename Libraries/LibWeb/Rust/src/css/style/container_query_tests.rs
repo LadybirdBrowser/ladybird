@@ -181,6 +181,29 @@ fn native_appearance_atomic_controls() {
 }
 
 #[test]
+fn removing_a_size_query_dependent_discards_its_starting_style_recheck() {
+    let (mut engine, [_, container, target]) = engine_with_containers();
+    engine.document_style_computation_inputs.has_starting_style_rules = true;
+    engine.set_element_size_container_query_facts(container, true, false);
+    engine.set_element_size_container_query_facts(target, false, true);
+    engine.record_size_container_query_dependents(container);
+    assert!(
+        engine
+            .size_container_queries
+            .invalidated_starting_styles
+            .contains(&target)
+    );
+
+    let relations = TreeRelations {
+        parent: Some(container),
+        ..TreeRelations::detached(TreeScopeID::DOCUMENT)
+    };
+    engine.record_tree_delta(target, Some(relations), None);
+    super::tests::discard_transaction(&mut engine);
+    assert!(engine.size_container_queries.invalidated_starting_styles.is_empty());
+}
+
+#[test]
 fn box_kind_change_invalidates_same_size_dependents() {
     let (mut engine, nodes) = engine_with_containers();
     publish_box(

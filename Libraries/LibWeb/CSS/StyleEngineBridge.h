@@ -175,6 +175,7 @@ public:
     // where the read is C++'s.
     [[nodiscard]] StyleEngineFFI::FfiRecordDemandAnswer answer_record_demand(Layout::BegunRead const& read, StyleNodeID, RecordDemand);
     [[nodiscard]] bool has_starting_style_rules();
+    [[nodiscard]] bool has_size_dependent_starting_style();
     // Whether the environment `identity` names is one the engine resolved.
     [[nodiscard]] bool is_engine_custom_property_environment(Layout::BegunRead const& read, u64 identity) const { return identity && StyleEngineFFI::style_engine_custom_property_environment_is_engine_made(host(), &read, identity); }
 
@@ -360,6 +361,7 @@ private:
     bool m_document_has_function_rules { false };
     Optional<u64> m_starting_style_rules_checked_generation;
     bool m_document_has_starting_style_rules { false };
+    bool m_document_has_size_dependent_starting_style { false };
 
     NonnullRefPtr<Layout::RenderDocument> m_render_document;
     u64 m_published_font_environment_generation { 0 };

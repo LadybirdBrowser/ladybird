@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    section { container-type: inline-size; }
+    .target { display: none; }
+    .target, .target::before { transition: opacity 100s steps(2, start); }
+    .target::before { content: "x"; }
+    @starting-style {
+        @container (width < 200px) {
+            .small, .both, .both::before { opacity: 0; }
+        }
+        @container (width > 300px) {
+            .large, .both, .both::before { opacity: 0.5; }
+        }
+    }
+</style>
+<script>
+asyncTest(async done => {
+    for (const [before, after] of [[100, 400], [400, 100], [100, 100]]) {
+        const container = document.body.appendChild(document.createElement("section"));
+        container.style.width = before + "px";
+        const targets = ["small", "large", "both"].map(name => {
+            const target = container.appendChild(document.createElement("div"));
+            target.className = "target " + name;
+            return target;
+        });
+        container.offsetWidth;
+        container.style.width = after + "px";
+        for (const target of targets)
+            target.style.display = "block";
+        await animationFrame();
+        await animationFrame();
+        println(`${before}px to ${container.offsetWidth}px`);
+        for (const target of targets)
+            println(`${target.className}: ${getComputedStyle(target).opacity}, transitions: ${target.getAnimations({ subtree: true }).length}`);
+        println(`both::before: ${getComputedStyle(targets[2], "::before").opacity}`);
+    }
+    done();
+});
+</script>

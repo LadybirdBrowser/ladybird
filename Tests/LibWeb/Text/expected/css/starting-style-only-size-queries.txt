@@ -1,0 +1,15 @@
+100px to 400px
+target small: 1, transitions: 0
+target large: 0.75, transitions: 1
+target both: 0.75, transitions: 2
+both::before: 0.75
+400px to 100px
+target small: 0.5, transitions: 1
+target large: 1, transitions: 0
+target both: 0.5, transitions: 2
+both::before: 0.5
+100px to 100px
+target small: 0.5, transitions: 1
+target large: 1, transitions: 0
+target both: 0.5, transitions: 2
+both::before: 0.5

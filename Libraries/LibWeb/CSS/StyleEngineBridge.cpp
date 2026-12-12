@@ -200,12 +200,24 @@ bool StyleEngine::has_starting_style_rules()
     auto& document = m_style_computer->document();
     if (m_starting_style_rules_checked_generation != document.style_sheet_set_generation()) {
         m_starting_style_rules_checked_generation = document.style_sheet_set_generation();
-        m_document_has_starting_style_rules = StyleEngineFFI::style_engine_rule_cache_has_starting_style_rules(document.style_scope().rule_cache());
+        m_document_has_starting_style_rules = false;
+        m_document_has_size_dependent_starting_style = false;
+        auto check_scope = [&](StyleScope const& scope) {
+            auto const* cache = scope.rule_cache();
+            m_document_has_starting_style_rules |= StyleEngineFFI::style_engine_rule_cache_has_starting_style_rules(cache);
+            m_document_has_size_dependent_starting_style |= StyleEngineFFI::style_engine_rule_cache_has_size_dependent_starting_style(cache);
+        };
+        check_scope(document.style_scope());
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-            m_document_has_starting_style_rules = m_document_has_starting_style_rules || StyleEngineFFI::style_engine_rule_cache_has_starting_style_rules(shadow_root.style_scope().rule_cache());
+            check_scope(shadow_root.style_scope());
         });
     }
     return m_document_has_starting_style_rules;
+}
+
+bool StyleEngine::has_size_dependent_starting_style()
+{
+    return has_starting_style_rules() && m_document_has_size_dependent_starting_style;
 }
 
 StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
