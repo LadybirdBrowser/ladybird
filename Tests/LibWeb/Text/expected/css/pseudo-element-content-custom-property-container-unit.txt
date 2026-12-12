@@ -1,0 +1,3 @@
+pseudo 0 10 0
+element 0 10 0
+host 0 10 0

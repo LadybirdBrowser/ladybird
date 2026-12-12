@@ -698,7 +698,7 @@ mod tests {
         let mut live = engine.retained.live_style.take().expect("the engine is live");
         let mut cells = RecordCells::default();
         cells.reserve(engine.retained.projection.element_slot_count());
-        Records::new(&engine.retained, &cells, None).insert(nodes[1], seeded, nodes[1], None);
+        Records::new(&engine.retained, &cells, None).insert(nodes[1], seeded, None);
         live.records
             .absorb(&mut cells, &[nodes[1]], None, &mut Default::default());
         engine.retained.live_style = Some(live);

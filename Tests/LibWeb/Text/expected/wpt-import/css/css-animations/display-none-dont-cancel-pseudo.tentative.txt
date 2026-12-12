@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	A CSS Animation on a pseudo-element animating to "display: none" with "fill: forwards" remains active after animation completion.

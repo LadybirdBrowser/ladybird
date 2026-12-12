@@ -1,0 +1,47 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    @property --l {
+        syntax: "<length>";
+        inherits: false;
+        initial-value: 200px;
+    }
+    .target {
+        container-type: inline-size;
+        width: 100px;
+    }
+    .target::before {
+        --l: 200px;
+        content: if(style(--l: 100cqw): "x"; else: none);
+        display: block;
+        height: 10px;
+    }
+    section {
+        container-type: size;
+        height: 100px;
+    }
+    #child::after {
+        content: if(style(--l: calc(50cqh + 100px)): "x"; else: none);
+        display: block;
+        height: 10px;
+    }
+</style>
+<div class="target"></div>
+<section><div id="child"></div></section>
+<script>
+    test(() => {
+        const target = document.querySelector(".target");
+        println(target.offsetHeight);
+        target.style.width = "200px";
+        println(target.offsetHeight);
+        target.style.width = "100px";
+        println(target.offsetHeight);
+
+        const child = document.getElementById("child");
+        println(child.offsetHeight);
+        child.parentElement.style.height = "200px";
+        println(child.offsetHeight);
+        child.parentElement.style.height = "100px";
+        println(child.offsetHeight);
+    });
+</script>

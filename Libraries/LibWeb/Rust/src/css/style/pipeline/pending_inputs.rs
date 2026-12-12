@@ -159,16 +159,7 @@ impl StyleEngine {
                     .into_iter()
                     .any(|name| !name.is_none() && moves(Trigger::Attribute(name)))
                     // https://drafts.csswg.org/css-values-5/#attr-notation
-                    || std::iter::once(node)
-                        .chain(self.retained.backing_elements(node, u64::MAX))
-                        .any(|reader| {
-                            live.records.get(reader).is_some_and(|record| record.rare().reads.reads_attributes)
-                                || live
-                                    .records
-                                    .pseudo_element_records(reader)
-                                    .iter()
-                                    .any(|(_, record)| record.rare().reads.reads_attributes)
-                        })
+                    || live.attribute_readers(&self.retained, node).next().is_some()
             }
             LocalFeatureKey::CustomState(state) => moves(Trigger::CustomState(state)),
             LocalFeatureKey::Emptiness => moves(Trigger::Emptiness),

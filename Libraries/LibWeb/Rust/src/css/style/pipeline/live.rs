@@ -25,7 +25,7 @@ use super::invalidation::{
 };
 use super::projection::ProjectionEvaluator;
 use super::projection::{ElementChange, FactListsIdentity, Projection, ProjectionRow, StructuralFlags};
-use super::records::{ChildImpact, Record, RecordCells, Records, Replaced, RetainedRecords};
+use super::records::{BoxlessPseudoReads, ChildImpact, Record, RecordCells, Records, Replaced, RetainedRecords};
 use super::rule_changes::Restyled;
 use super::rule_store::RuleChanges;
 use super::rules::{IndexChanges, RuleIndex};
@@ -643,8 +643,10 @@ impl Live {
         // it. What the others inherit moves with their parents.
         if !transaction.environment.is_empty() && !self.pending_everything {
             let moved = transaction.environment;
-            self.restyle_records_where(state, |_, _, record| {
+            let boxless_reads = BoxlessPseudoReads::environment(moved);
+            self.restyle_records_where(state, |records, target, record| {
                 record.rare().reads.environment_reads.intersects(moved)
+                    || records.boxless_pseudo_reads(target.node(), boxless_reads)
             });
         }
         if !self.pending_everything {
@@ -812,7 +814,13 @@ impl Live {
         // The element's pseudo-elements inherit the composition too: the element is restyled
         // with them, as under a parent that changed. The host composed its animations, and owes
         // it no other composition for it.
-        if !self.records.pseudo_element_records(node).is_empty() {
+        let boxless_reads = match impact {
+            ChildImpact::ResetReaders => BoxlessPseudoReads::PARENT_RESET_VALUES,
+            _ => BoxlessPseudoReads::PARENT_RESET_VALUES | BoxlessPseudoReads::CUSTOM_PROPERTIES,
+        };
+        if !self.records.pseudo_element_records(node).is_empty()
+            || self.records.boxless_pseudo_reads(node, boxless_reads)
+        {
             self.hints.mark(node, RESTYLE_PSEUDO_ELEMENTS);
         }
         for child in state.projection.style_children(node) {
@@ -849,9 +857,12 @@ impl Live {
                 self.hints.mark(descendant, RESTYLE_SELF | PARENT_CHANGED);
             } else if self
                 .records
-                .pseudo_element_records(descendant)
-                .iter()
-                .any(|(_, record)| is_monospace(record))
+                .boxless_pseudo_reads(descendant, BoxlessPseudoReads::MONOSPACE)
+                || self
+                    .records
+                    .pseudo_element_records(descendant)
+                    .iter()
+                    .any(|(_, record)| is_monospace(record))
             {
                 self.hints.mark(descendant, RESTYLE_PSEUDO_ELEMENTS);
             }
@@ -955,6 +966,7 @@ impl Live {
                     .rare()
                     .custom_property_reads
                     .read_any_of(|name| texts.iter().any(|text| **text == *name))
+                || records.boxless_pseudo_reads(node, BoxlessPseudoReads::CUSTOM_PROPERTIES)
                 || record.facts().declares_css_animations()
                 || state
                     .animation_effect_descriptions
@@ -1049,8 +1061,9 @@ impl Live {
     fn note_custom_functions_moved(&mut self, state: &RetainedState) {
         self.scratch.matched_declarations.forget();
         self.kept_hidden_records.forget();
-        self.restyle_records_where(state, |_, _, record| {
-            record.rare().custom_property_reads == LonghandCustomPropertyReads::Any
+        self.restyle_records_where(state, |records, target, record| {
+            records.boxless_pseudo_reads(target.node(), BoxlessPseudoReads::CONDITIONS)
+                || record.rare().custom_property_reads == LonghandCustomPropertyReads::Any
                 || record.custom_declarations().is_some_and(|declarations| {
                     declarations
                         .iter()
@@ -1078,6 +1091,11 @@ impl Live {
     /// derives from the metrics of a first available font, or is not known not to.
     pub(in super::super) fn reads_font_metrics(&self, node: StyleNodeID) -> bool {
         self.records.reads_font_metrics(node)
+    }
+
+    pub(in super::super) fn boxless_pseudo_reads_font_metrics(&self, node: StyleNodeID) -> bool {
+        self.records
+            .boxless_pseudo_reads(node, BoxlessPseudoReads::FONT_METRICS)
     }
 
     /// The containers the container conditions of the rules the passes kept for `node` were
@@ -1350,6 +1368,7 @@ impl Live {
                     .records
                     .get(child)
                     .is_some_and(|record| record.rare().reads.reads_sibling_position)
+                    || self.records.boxless_pseudo_reads(child, BoxlessPseudoReads::CONDITIONS)
                     || self
                         .records
                         .pseudo_element_records(child)
@@ -2006,7 +2025,7 @@ impl Live {
     /// https://drafts.csswg.org/css-values-5/#attr-notation
     /// The elements whose style reads the attributes of `node` through an `attr()`: the element,
     /// and the elements standing for its pseudo-elements.
-    fn attribute_readers<'a>(
+    pub(super) fn attribute_readers<'a>(
         &'a self,
         state: &'a RetainedState,
         node: StyleNodeID,
@@ -2017,6 +2036,9 @@ impl Live {
                 self.records
                     .get(reader)
                     .is_some_and(|record| record.rare().reads.reads_attributes)
+                    || self
+                        .records
+                        .boxless_pseudo_reads(reader, BoxlessPseudoReads::ATTRIBUTES)
                     || self
                         .records
                         .pseudo_element_records(reader)

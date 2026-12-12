@@ -12,7 +12,7 @@ use super::super::*;
 use super::install_scratch::InstallScratch;
 use super::live::Live;
 use super::main_effects::InstalledElementEffects;
-use super::records::Record;
+use super::records::{BoxlessPseudoReads, Record};
 use std::sync::Arc;
 
 /// Which style of an element a swap installs: the element's own, or that of its synthetic pseudo-element of
@@ -316,7 +316,10 @@ impl RetainedState {
             {
                 ahead.prefetch();
             }
-            let Some(record) = live.demanded_record(node) else {
+            let Some(slot) = live.demanded_slot(node) else {
+                continue;
+            };
+            let Some(record) = slot.record() else {
                 continue;
             };
             let first_swap = installation.swaps.len();
@@ -338,7 +341,7 @@ impl RetainedState {
                 self.record_environment(node, record, parent_record, parent_environment, &mut scratch.minted);
             let computed_record = record;
             let record: &Arc<Record> = &self.record_in_environment(record, environment);
-            let pseudo_element_records = live.demanded_pseudo_element_records(node);
+            let pseudo_element_records = slot.pseudo_element_records();
             assert_eq!(
                 record.pseudo_element_styles(),
                 super::records::PseudoElementStyles::of(pseudo_element_records),
@@ -379,9 +382,21 @@ impl RetainedState {
             // The installation is final: the main thread installs what the render side did, and nothing takes
             // it back.
             self.assign_element_record(node, record, new_record);
+            let reads = slot.boxless_pseudo_read_flags();
+            let boxless_reads = |mask| reads & mask != 0;
+            if boxless_reads(BoxlessPseudoReads::HOST_EFFECTS) {
+                let width = boxless_reads(BoxlessPseudoReads::CONTAINER_WIDTH);
+                let height = boxless_reads(BoxlessPseudoReads::CONTAINER_HEIGHT);
+                self.note_length_reads_for_host(
+                    node,
+                    (width, height),
+                    true,
+                    boxless_reads(BoxlessPseudoReads::VIEWPORT),
+                );
+            }
             // What the container conditions of the rules it and its pseudo-elements matched read
             // of the containers above it is the host's to record, which restyles it when they move.
-            if let Some(reads) = live.demanded_container_reads(node) {
+            if let Some(reads) = slot.container_reads() {
                 self.note_container_effects_for_host(node, reads);
             }
             let new = new_record.raw();
@@ -768,12 +783,11 @@ impl RetainedState {
         }
         let values = crate::css::computed_value_views::ComputedValuesView::of(&record.payloads);
         let inline_axis_is_horizontal = values.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB;
-        self.note_container_unit_reads_for_host(
-            node,
+        let axes = crate::css::style_compute::container_relative_axes_read(
             record.rare().reads.container_units,
             inline_axis_is_horizontal,
-            pseudo,
         );
+        self.note_length_reads_for_host(node, axes, pseudo, false);
     }
 
     /// Whether `node`, or an ancestor of it, was display:none before this installation, noting the

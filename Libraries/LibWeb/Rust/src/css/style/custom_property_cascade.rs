@@ -574,6 +574,9 @@ pub(super) fn substitution_reads(value: &StyleValueData) -> u8 {
     reads
 }
 
+pub(super) type StyleQueryReferences =
+    std::cell::RefCell<Option<Box<crate::css::custom_properties::StyleQueryDependencies>>>;
+
 /// What a node's winners substitute against beside their written values: the document's inputs
 /// and media features, and what is read of the element itself,
 /// where a winner reads it - its attributes for `attr()`, the lengths and colors a `style()` query
@@ -583,9 +586,7 @@ pub(super) struct SubstitutionInputs<'a> {
     pub media: &'a DocumentMediaSnapshot,
     pub attributes: Option<&'a SubstitutionAttributes<'a>>,
     pub style_query: Option<&'a crate::css::cascaded_properties::StyleQueryInputs>,
-    /// Where whether a `style()` query reads the sibling position is noted.
-    pub style_query_references:
-        Option<&'a std::cell::RefCell<Option<Box<crate::css::custom_properties::StyleQueryDependencies>>>>,
+    pub style_query_references: Option<&'a StyleQueryReferences>,
     pub functions: Option<&'a PreparedCustomFunctions<'a>>,
 }
 
@@ -1181,7 +1182,7 @@ impl RetainedState {
         property: u16,
         root_custom_property_name: &[u16],
         written: &RetainedStyleValueData,
-        style_query_references: &std::cell::RefCell<Option<Box<crate::css::custom_properties::StyleQueryDependencies>>>,
+        style_query_references: &StyleQueryReferences,
     ) -> RetainedStyleValueData {
         let calls_functions = value_calls_custom_functions(written.data());
         let functions = calls_functions

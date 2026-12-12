@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    div::before {
+        display: block;
+        height: 10px;
+    }
+    #font.active::before {
+        opacity: random(0.5, 1);
+        font: 37px ResumeFace;
+        content: attr(data-c type(<string>), none);
+    }
+    @property --index {
+        syntax: "<integer>";
+        inherits: false;
+        initial-value: 0;
+    }
+    .unrelated { color: red; }
+    #position { color: green; }
+    #position::before {
+        --index: sibling-index();
+        content: if(style(--index: 2): "text"; else: none);
+    }
+</style>
+<div id="font" data-c="none"></div>
+<section><div id="position"></div></section>
+<script>
+    promiseTest(async () => {
+        function dump(element) {
+            println(`${element.id}: ${element.offsetHeight}px`);
+        }
+
+        const font = document.getElementById("font");
+        const face = new FontFace("ResumeFace", 'url("../../../Ref/data/fonts/Ahem.ttf")');
+        document.fonts.add(face);
+        await face.load();
+        font.classList.add("active");
+        dump(font);
+        font.dataset.c = '"text"';
+        dump(font);
+        font.dataset.c = "none";
+        dump(font);
+
+        const position = document.getElementById("position");
+        dump(position);
+        position.classList.add("unrelated");
+        dump(position);
+        position.before(document.createElement("span"));
+        dump(position);
+        position.previousElementSibling.remove();
+        dump(position);
+    });
+</script>

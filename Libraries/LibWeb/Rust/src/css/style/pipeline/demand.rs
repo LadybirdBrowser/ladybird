@@ -11,13 +11,12 @@
 //! into an overlay kept until the next record could move.
 
 use super::super::bridge::{FfiPseudoElementRecordDemand, FfiRecordDemand};
-use super::super::container_queries::ContainerVerdict;
 use super::super::publication::{DemandedEngineRecord, RecordDemand, RecordDemandAnswer};
 use super::super::*;
 use super::live::Live;
 use super::records::{
     ChildImpact, MatchList, PseudoElementRecords, PseudoElementTarget, Record, RecordCells, Records, RetainedRecords,
-    highlights_moved,
+    RetainedSlot, highlights_moved,
 };
 use super::rule_changes::RuleIndexChanges;
 use super::rules::RuleIndex;
@@ -285,22 +284,25 @@ impl Live {
         }
     }
 
+    pub(super) fn demanded_slot(&self, node: StyleNodeID) -> Option<&RetainedSlot> {
+        let records = match self.computed_on_demand(node) {
+            true => self.demand_records(),
+            false => &self.records,
+        };
+        records.slot(node.element_slot())
+    }
+
     /// The current record of `node`, where it has one: the one a pass computed where the elements
     /// it inherits through are displayed, or the one computed on demand.
     pub(super) fn demanded_record(&self, node: StyleNodeID) -> Option<&Arc<Record>> {
-        match self.computed_on_demand(node) {
-            true => self.demand_records().get(node),
-            false => self.records.get(node),
-        }
+        self.demanded_slot(node)?.record()
     }
 
     /// The records of the pseudo-elements of `node` that generate a box, by target, beside its
     /// current record.
     pub(super) fn demanded_pseudo_element_records(&self, node: StyleNodeID) -> &[(PseudoElementTarget, Arc<Record>)] {
-        match self.computed_on_demand(node) {
-            true => self.demand_records().pseudo_element_records(node),
-            false => self.records.pseudo_element_records(node),
-        }
+        self.demanded_slot(node)
+            .map_or(&[], RetainedSlot::pseudo_element_records)
     }
 
     /// The records of the highlight pseudo-elements of `node`, beside its current record.
@@ -310,14 +312,6 @@ impl Live {
             .filter(|(target, _)| super::super::publication::pseudo_kind::is_highlight(target.kind))
             .cloned()
             .collect()
-    }
-
-    /// What the container conditions of the current record of `node` read of its containers.
-    pub(super) fn demanded_container_reads(&self, node: StyleNodeID) -> Option<&Arc<ContainerVerdict>> {
-        match self.computed_on_demand(node) {
-            true => self.demand_records().container_reads(node),
-            false => self.records.container_reads(node),
-        }
     }
 
     /// The elements `node` inherits through, the topmost first, and the index of the first of them
@@ -451,7 +445,7 @@ impl Live {
         let records = Records::new(state, &cells, Some(self.demand_records()));
         if let Some(parent) = parent {
             let inheritance_parent = chain[chain.len() - 2];
-            records.insert(inheritance_parent, parent.clone(), inheritance_parent, None);
+            records.insert(inheritance_parent, parent.clone(), None);
         }
         let context = PassContext {
             cache_audit: self.cache_audit,

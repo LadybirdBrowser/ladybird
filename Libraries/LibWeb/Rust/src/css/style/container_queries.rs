@@ -400,21 +400,22 @@ impl RetainedState {
         ])
     }
 
-    /// Keep for the host what container-relative units of `unit_mask` read of the subject's
-    /// containers, for a subject whose inline axis is or is not the horizontal one.
-    pub(super) fn note_container_unit_reads_for_host(
+    pub(super) fn note_length_reads_for_host(
         &mut self,
         node: StyleNodeID,
-        unit_mask: u8,
-        inline_axis_is_horizontal: bool,
+        (reads_width, reads_height): (bool, bool),
         subject_is_pseudo_element: bool,
+        reads_viewport: bool,
     ) {
-        let (reads_width, reads_height) =
-            crate::css::style_compute::container_relative_axes_read(unit_mask, inline_axis_is_horizontal);
         let mut verdict = ContainerVerdict {
-            depends_on_size: true,
+            depends_on_size: reads_width || reads_height,
             ..Default::default()
         };
+        if reads_viewport {
+            verdict
+                .effects
+                .push((node, FfiContainerEffectKind::SubjectViewportDependency));
+        }
         for (reads, axis_is_horizontal) in [(reads_width, true), (reads_height, false)] {
             if !reads {
                 continue;

@@ -1,0 +1,59 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    @property --registered {
+        syntax: "none | <string>";
+        inherits: true;
+        initial-value: none;
+    }
+    @keyframes pulse { to { opacity: 0.5; } }
+    div::before, div::after {
+        animation: pulse 100s paused;
+        content: var(--value, none);
+    }
+    #literal::before, #literal::after { content: none; }
+    #normal::before, #normal::after { content: normal; }
+    #empty::before, #empty::after { content: var(--missing, ""); }
+    #registered::before, #registered::after { content: var(--registered); }
+</style>
+<script>
+    const events = [];
+    for (const type of ["animationstart", "animationend"])
+        document.addEventListener(type, event => events.push(event.target.id + event.pseudoElement + " " + type));
+</script>
+<div id="literal"></div>
+<div id="normal"></div>
+<div id="fallback"></div>
+<div id="empty"></div>
+<section style="--value: none">
+    <div id="inherited"></div>
+    <div id="registered"></div>
+</section>
+<script>
+    asyncTest(async done => {
+        function dump(element) {
+            const before = getComputedStyle(element, "::before").content;
+            const after = getComputedStyle(element, "::after").content;
+            const animations = element.getAnimations({ subtree: true });
+            println(element.id + ": " + before + ", " + after + ", " + animations.length);
+        }
+
+        for (const element of document.querySelectorAll("div"))
+            dump(element);
+        for (const animation of document.getAnimations())
+            animation.finish();
+        await animationFrame();
+        await animationFrame();
+        for (const event of events.sort())
+            println(event);
+
+        const section = document.querySelector("section");
+        for (const value of ['""', "none"]) {
+            section.style.setProperty("--value", value);
+            section.style.setProperty("--registered", value);
+            for (const child of section.children)
+                dump(child);
+        }
+        done();
+    });
+</script>
