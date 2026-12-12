@@ -215,7 +215,7 @@ pub enum BranchCondition {
     /// gives every binding a different name, and its binding values have
     /// room for it?
     NextBindingOfShape { name: u64, flags: u8 },
-    /// Input 0 is an object, input 1 the property iterator cache of a for-in
+    /// Input 0 is an object, input 1 the address of the property iterator cache of a for-in
     /// loop over it (`ObjectPropertyIteratorCacheData`): are the keys the
     /// cache holds still those of the object, because it has the shape (and
     /// packed indexed properties) the cache was made for and its prototype
@@ -1287,11 +1287,11 @@ define_ops! {
         LoadGeneratorCompletionValue,
 
         // For-in loops.
-        /// The number of keys of the property iterator cache input 0, as a
+        /// The number of keys of the property iterator cache at input 0, as a
         /// `Repr::Int32` (at most `i32::MAX`).
         LoadPropertyIteratorKeyCount,
         /// The key at the `Repr::Int32` index input 1, below their number, of
-        /// the property iterator cache input 0.
+        /// the property iterator cache at input 0.
         LoadPropertyIteratorKey,
 
         // Slow paths.
@@ -1326,7 +1326,7 @@ define_ops! {
         /// `executable` or the VM's keyed lookup cache has it, or the empty
         /// value. Where the key is a for-in loop's key at an index (see
         /// `LoadPropertyIteratorKey`), inputs 2 and 3 are its property
-        /// iterator cache and that index, and objects of the shape the cache
+        /// iterator cache address and that index, and objects of the shape the cache
         /// has read the property at the offset it has for the key first.
         ProbeKeyedCache {
             executable: u32,
@@ -1381,7 +1381,7 @@ define_ops! {
         /// the elements, or the runtime's lookup of objects whose lookups run no
         /// code). The empty value otherwise, and for other values than objects.
         /// Like `ProbeKeyedCache`, it may have a for-in loop's property
-        /// iterator cache and index as inputs 2 and 3, which tell for own
+        /// iterator cache address and index as inputs 2 and 3, which tell for own
         /// properties of objects of the cache's shape.
         ProbeHasProperty {
             own: bool,

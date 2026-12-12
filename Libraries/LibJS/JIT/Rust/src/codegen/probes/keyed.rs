@@ -342,16 +342,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let [cache, offset] = temps;
-        self.emit_unbox_cell(cache, keys);
         // NB: Both shapes are compressed.
         self.masm
             .load32(scratch, &Address::new(cell, self.runtime.offsets.object_shape as i32));
         self.masm
-            .load32(offset, &Address::new(cache, layout.property_iterator_shape as i32));
+            .load32(offset, &Address::new(keys, layout.property_iterator_shape as i32));
         self.masm.branch32(Condition::NotEqual, scratch, offset, miss);
         self.masm.load64(
             cache,
-            &Address::new(cache, layout.property_iterator_property_offsets as i32),
+            &Address::new(keys, layout.property_iterator_property_offsets as i32),
         );
         self.masm.branch64_imm(Condition::Equal, cache, 0, miss);
         // NB: Int32 values only have their low 32 bits defined.

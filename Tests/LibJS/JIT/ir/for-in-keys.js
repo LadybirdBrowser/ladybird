@@ -17,7 +17,8 @@ jit.compile(keys);
 // CHECK-PASS: graph building
 // CHECK: BranchObject ([[RECEIVER:v[0-9]+]])
 // CHECK: [[OBJECT:v[0-9]+]] = RefineObject ([[RECEIVER]])
-// CHECK-NEXT: BranchPropertyIteratorCacheValid ([[OBJECT]], [[CACHE:v[0-9]+]])
+// CHECK-NEXT: [[CACHE:v[0-9]+]]:pointer = CellAddress ({{v[0-9]+}})
+// CHECK-NEXT: BranchPropertyIteratorCacheValid ([[OBJECT]], [[CACHE]])
 // CHECK: Exit SlowPath
 // CHECK: BranchNonNegativeInt32 ([[CURSOR:v[0-9]+]])
 // CHECK: [[REFINED:v[0-9]+]] = RefineNonNegativeInt32 ([[CURSOR]])

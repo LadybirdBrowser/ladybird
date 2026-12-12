@@ -123,8 +123,8 @@ impl Inputs {
     /// Any number of tagged values.
     const TAGGED_ANY: Self = Self::AtLeast(&[], Repr::Tagged);
     /// An object and a key, and if the key is the key of a for-in loop's property iterator cache at an index, that
-    /// cache and the index.
-    const OBJECT_KEY: Self = Self::WithOptional(&[Repr::Tagged, Repr::Tagged], &[Repr::Tagged, Repr::Int32]);
+    /// cache’s address and the index.
+    const OBJECT_KEY: Self = Self::WithOptional(&[Repr::Tagged, Repr::Tagged], &[Repr::Pointer, Repr::Int32]);
 
     /// The representations of `count` inputs, if they are of this signature, or `None` if `count` is wrong. A
     /// `HelperCall` of an intrinsic without one, and `Unchecked`, accept anything.
@@ -610,8 +610,8 @@ impl Op<'_> {
             Op::FinishArrayIterator => OpInfo::pure(I::POINTER).with_properties(P::writing(Locations::ITERATORS)),
             Op::OpenPropertyIteration => OpInfo::pure(I::TAGGED).with_properties(P::reading(Locations::ALL)),
             // NB: The keys of a cache never change.
-            Op::LoadPropertyIteratorKeyCount => OpInfo::pure(I::TAGGED),
-            Op::LoadPropertyIteratorKey => OpInfo::pure(I::Exactly(&[Repr::Tagged, Repr::Int32])),
+            Op::LoadPropertyIteratorKeyCount => OpInfo::pure(I::POINTER),
+            Op::LoadPropertyIteratorKey => OpInfo::pure(I::POINTER_INT32),
             // NB: The slow path call leaves its outputs where the node reads
             //     them, so it stays right after the call (which the verifier
             //     checks). Its input, the call, ties it there.
@@ -695,11 +695,9 @@ impl BranchCondition {
             | BranchCondition::ResolvedString
             | BranchCondition::BindingMutable { .. }
             | BranchCondition::NextBindingOfShape { .. } => &[Repr::Pointer],
-            BranchCondition::Shape(_) => &[Repr::Tagged, Repr::Pointer],
+            BranchCondition::Shape(_) | BranchCondition::PropertyIteratorCacheValid => &[Repr::Tagged, Repr::Pointer],
             BranchCondition::Float64(_) => &[Repr::Float64, Repr::Float64],
-            BranchCondition::TaggedEquals { .. }
-            | BranchCondition::IdentityComparable
-            | BranchCondition::PropertyIteratorCacheValid => &[Repr::Tagged, Repr::Tagged],
+            BranchCondition::TaggedEquals { .. } | BranchCondition::IdentityComparable => &[Repr::Tagged, Repr::Tagged],
         }
     }
 }

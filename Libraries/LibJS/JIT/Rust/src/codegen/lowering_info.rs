@@ -598,7 +598,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         // The environment's shape and the binding's index.
         BranchCondition::NextBindingOfShape { .. } => plain.with_temps(2),
         // The object, the property iterator cache, and a temp.
-        BranchCondition::PropertyIteratorCacheValid => plain.with_temps(3),
+        BranchCondition::PropertyIteratorCacheValid => plain.with_temps(2),
     }
 }
 

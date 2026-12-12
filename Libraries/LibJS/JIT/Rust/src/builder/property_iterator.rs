@@ -54,6 +54,7 @@ impl GraphBuilder<'_, '_> {
         //     reads it, which keyed accesses of the key rely on to read the property at its known place.
         self.exit_instead_of_slow_path(&mut slow_paths);
         let receiver = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[receiver], true);
+        let keys = self.cell_address(keys);
         self.branch_to_slow_path(
             &mut slow_paths,
             BranchCondition::PropertyIteratorCacheValid,
