@@ -42,6 +42,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::top_layer;
 use crate::html::button;
+use crate::html::button::command_is;
 use crate::html::close_watcher;
 use crate::html::close_watcher::ElementCloseWatcher;
 use crate::html::focus;
@@ -750,11 +751,6 @@ fn run_dialog_cleanup_steps(main_thread: &mut MainThread<'_>, subject: NodeRef) 
         // 2. Set subject's close watcher to null.
         core.has_close_watcher.set(false);
     }
-}
-
-/// Whether `command`, the value the command getter of a button returns, is in the state whose keyword is `keyword`.
-fn command_is(command: &ak::Utf16String, keyword: &str) -> bool {
-    units_equal_ascii(command.as_units(), keyword)
 }
 
 /// The is valid command steps of dialog elements.

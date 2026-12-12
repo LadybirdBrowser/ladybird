@@ -249,7 +249,7 @@ pub(crate) fn command(main_thread: &MainThread<'_>, button: NodeRef) -> ak::Utf1
 }
 
 /// Whether `command`, the value the command getter returns, is in the state whose keyword is `keyword`.
-fn command_is(command: &ak::Utf16String, keyword: &str) -> bool {
+pub(crate) fn command_is(command: &ak::Utf16String, keyword: &str) -> bool {
     units_equal_ascii(command.as_units(), keyword)
 }
 
