@@ -79,6 +79,12 @@ const PERMITTED_SCHEMES: &[&str] = &["http", "https", "ws", "wss", "ftp", "file"
 //     "https".
 const WILDCARD_SCHEMES: &[&str] = &["http", "https", "ws", "wss"];
 
+// INTEROP: The schemes that a URL pattern of a webRequest filter may name besides those of a match pattern: those of
+//          extension pages and of data URLs. The browser tells no extension of a request for such a URL, so a pattern
+//          with one of these schemes is valid and matches nothing.
+const REQUEST_FILTER_SCHEMES_WITHOUT_REQUESTS: &[&str] =
+    &["data", "moz-extension", "chrome-extension", "uuid-in-package"];
+
 pub(crate) fn default_port(scheme: &str) -> Option<u16> {
     match scheme {
         "http" | "ws" => Some(80),
@@ -495,6 +501,46 @@ impl MatchPatternSet {
         let patterns = patterns
             .into_iter()
             .map(MatchPattern::parse)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self { patterns })
+    }
+
+    /// Parses each pattern, and fails on the first that is not valid with a message that names it, for an extension to
+    /// read.
+    pub fn parse_naming_invalid<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
+        Self::parse_each(patterns, |_| true)
+    }
+
+    /// Parses the URL patterns of a webRequest filter, which may also name schemes of URLs whose requests no extension
+    /// is told of, and fails on the first that is not valid with a message that names it.
+    pub fn parse_request_filter<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
+        Self::parse_each(patterns, Self::may_match_requests)
+    }
+
+    /// Whether a URL pattern of a webRequest filter may match requests, which those of the schemes of URLs whose
+    /// requests no extension is told of never do.
+    pub fn may_match_requests(pattern: &str) -> bool {
+        pattern
+            .split_once(':')
+            .is_none_or(|(scheme, _)| !REQUEST_FILTER_SCHEMES_WITHOUT_REQUESTS.contains(&scheme))
+    }
+
+    fn parse_each<'a>(
+        patterns: impl IntoIterator<Item = &'a str>,
+        may_match: impl Fn(&str) -> bool,
+    ) -> Result<Self, String> {
+        // NB: The message names at most this many characters of the pattern.
+        const MAX_NAMED_LENGTH: usize = 200;
+        let patterns = patterns
+            .into_iter()
+            .filter(|pattern| may_match(pattern))
+            .map(|pattern| {
+                MatchPattern::parse(pattern).map_err(|error| {
+                    let named: String = pattern.chars().take(MAX_NAMED_LENGTH).collect();
+                    let ellipsis = if named.len() < pattern.len() { "..." } else { "" };
+                    format!("The URL pattern {named:?}{ellipsis} is not valid: {error}")
+                })
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self { patterns })
     }
@@ -923,6 +969,34 @@ mod tests {
         let pattern = format!("https://a.org/{}", "*a".repeat(1000)) + "*b";
         let spec = format!("https://a.org/{}", "a".repeat(100_000));
         assert!(!matches(&pattern, &spec));
+    }
+
+    #[test]
+    fn a_request_filter_may_name_schemes_of_urls_whose_requests_it_never_sees() {
+        let set = MatchPatternSet::parse_request_filter([
+            "ws://*/*",
+            "wss://*/*",
+            "data:*",
+            "moz-extension://*/*",
+            "chrome-extension://*/*",
+            "https://a.org/*",
+        ])
+        .unwrap();
+        assert!(set.matches(&url("wss://a.org/")));
+        assert!(set.matches(&url("https://a.org/")));
+        assert!(!set.matches(&url("data:text/plain,a")));
+        assert!(!set.matches(&url("moz-extension://c0ffee00-0000-4000-8000-000000000001/a.html")));
+        assert_eq!(
+            MatchPatternSet::parse_request_filter(["about:*"]).err(),
+            Some(r#"The URL pattern "about:*" is not valid: Match pattern has an unsupported scheme"#.to_owned())
+        );
+        let long = format!("nope{}", "a".repeat(300));
+        assert!(
+            MatchPatternSet::parse_naming_invalid([long.as_str()])
+                .unwrap_err()
+                .starts_with(&format!("The URL pattern {:?}... is not valid", &long[..200]))
+        );
+        assert!(MatchPatternSet::parse(["data:*"]).is_err());
     }
 
     #[test]

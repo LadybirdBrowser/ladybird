@@ -603,9 +603,7 @@ impl TabAccess {
             ),
             Some(_) => return Err("url is not a URL pattern or a list of them".to_owned()),
         };
-        let urls = urls
-            .map(|urls| MatchPatternSet::parse(urls).map_err(|error| format!("A URL pattern is not valid: {error}")))
-            .transpose()?;
+        let urls = urls.map(MatchPatternSet::parse_naming_invalid).transpose()?;
 
         // FIXME: Know which window each tab is in. Until the Hub does, a tab is in the current window unless it is the
         //        active tab of another window, which it is if it is active while another tab has the focus. The one

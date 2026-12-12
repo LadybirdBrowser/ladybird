@@ -176,7 +176,8 @@ browser.webRequest.onBeforeRequest.addListener(
     details => {
         if (details.url.endsWith("/image-blocked")) return { cancel: true };
     },
-    { urls: ["<all_urls>"], types: ["image"] },
+    // NB: Patterns of URLs whose requests no extension is told of are valid in the filter, and match nothing.
+    { urls: ["<all_urls>", "data:*", "moz-extension://*/*", "chrome-extension://*/*"], types: ["image"] },
     ["blocking"]
 );
 // A listener that never answers keeps no cancel from deciding.

@@ -75,6 +75,7 @@ pub const RESOURCE_TYPES: [&str; 20] = [
     "stylesheet",
     "sub_frame",
     "web_manifest",
+    // FIXME: Tell extensions of the requests that open WebSocket connections, which no listener sees yet.
     "websocket",
     "xml_dtd",
     "xmlhttprequest",
@@ -250,8 +251,14 @@ impl WebRequestListeners {
             .iter()
             .map(|url| url.as_str().ok_or_else(|| "A URL pattern is not a string".to_owned()))
             .collect::<Result<Vec<_>, _>>()?;
-        let url_patterns = urls.iter().map(|pattern| (*pattern).to_owned()).collect();
-        let urls = MatchPatternSet::parse(urls).map_err(|error| format!("A URL pattern is not valid: {error}"))?;
+        // NB: The processes of web pages are told of the patterns that may match requests only, as a pattern of another
+        //     scheme is not one that they parse.
+        let url_patterns = urls
+            .iter()
+            .filter(|pattern| MatchPatternSet::may_match_requests(pattern))
+            .map(|pattern| (*pattern).to_owned())
+            .collect();
+        let urls = MatchPatternSet::parse_request_filter(urls)?;
         let types = match filter.get("types") {
             None | Some(Value::Null) => None,
             // NB: A set of the known types, so a long list with repeats costs nothing to keep.
@@ -1012,6 +1019,18 @@ mod tests {
         assert_eq!(
             narrow.observed_url_patterns(),
             ["*://a.example.com/*", "*://b.example.com/*"]
+        );
+        // The patterns of schemes whose requests no listener sees are not among them.
+        assert!(
+            add(
+                &mut narrow,
+                r#"["onCompleted",3,{"urls":["*://c.example.com/*","data:*","moz-extension://*/*"]},null]"#
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            narrow.observed_url_patterns(),
+            ["*://a.example.com/*", "*://b.example.com/*", "*://c.example.com/*"]
         );
         // A listener of every URL sees the requests of the URLs of the host permissions.
         let mut wide = listeners(&["webRequest", "*://*.example.org/*"]);
