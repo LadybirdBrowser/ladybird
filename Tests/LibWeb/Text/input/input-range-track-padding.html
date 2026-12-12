@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    input {
+        appearance: none;
+        inline-size: 140px;
+        block-size: 20px;
+        border: 0;
+        padding: 0;
+    }
+    input::-webkit-slider-runnable-track {
+        box-sizing: border-box;
+        padding-inline: 20px;
+        block-size: 20px;
+    }
+    input::-webkit-slider-thumb {
+        appearance: none;
+        width: 20px;
+        height: 20px;
+    }
+</style>
+<input type="range">
+<script>
+    test(() => {
+        const input = document.querySelector("input");
+        for (const mode of ["horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"]) {
+            input.style.writingMode = mode;
+            for (const direction of ["ltr", "rtl"]) {
+                input.dir = direction;
+                const rect = input.getBoundingClientRect();
+                const values = [70, 50].map(offset => {
+                    input.value = 0;
+                    const x = rect.left + (mode === "horizontal-tb" ? offset : 10);
+                    const y = rect.top + (mode === "horizontal-tb" ? 10 : offset);
+                    internals.mouseDown(x, y);
+                    const value = input.value;
+                    internals.mouseUp(x, y);
+                    return value;
+                });
+                println(`${mode} ${direction}: ${values.join(", ")}`);
+            }
+        }
+    });
+</script>

@@ -483,14 +483,12 @@ pub extern "C" fn render_state_inline_paintable_first_piece_position(
                 return result;
             };
             let border_widths = crate::painting::paintable_geometry::committed_border(arena, inline_paintable);
-            let padding_widths = crate::painting::paintable_geometry::committed_padding(arena, inline_paintable);
             with_inline_pieces(&paintable_rows, inline_paintable, |piece| {
                 let border_rect = CssPixelRect::from(piece.border_box_rect);
                 let rect = if piece.is_geometry_only_placeholder {
                     border_rect
                 } else {
-                    let padding_rect = piece.shrunken_by_present_edges(border_rect, border_widths);
-                    piece.shrunken_by_present_edges(padding_rect, padding_widths)
+                    piece.shrunken_by_present_edges(border_rect, border_widths)
                 };
                 let root_position = crate::painting::paintable_geometry::absolute_line_root_position(
                     &paintable_rows,

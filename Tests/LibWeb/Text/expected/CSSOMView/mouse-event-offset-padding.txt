@@ -1,0 +1,7 @@
+canvas pointermove: 2,3
+canvas mousemove: 2,3
+canvas click: 26,32
+div pointermove: 2,3
+div mousemove: 2,3
+div click: 26,32
+inline: 18

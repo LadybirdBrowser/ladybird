@@ -206,7 +206,7 @@ CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const& node,
     return CSS::RustStyleValueHandle { static_cast<CSS::StyleValueFFI::StyleValueData const*>(value) };
 }
 
-static CSSPixelPoint box_type_agnostic_position(Layout::Node const& node)
+static CSSPixelPoint mouse_event_origin(Layout::Node const& node)
 {
     auto row = committed_row(node);
     if (!row.has_value())
@@ -217,7 +217,7 @@ static CSSPixelPoint box_type_agnostic_position(Layout::Node const& node)
         if (result.has_value)
             return { result.x, result.y };
     }
-    return absolute_position(node);
+    return absolute_padding_box_rect(node).location();
 }
 
 static Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const& read, DOM::Node const& node, size_t offset, TextAffinity affinity)
@@ -352,7 +352,7 @@ CSSPixelPoint mouse_event_offset(Layout::Node const& node, CSSPixelPoint viewpor
 {
     // The position where the event occurred, ignoring the transforms that apply to the element and its ancestors,
     // relative to the origin of the padding edge of the target node.
-    return point_to_local(node, viewport_position, Layout::RustFFI::ViewportSpace::LayoutViewport) - box_type_agnostic_position(node);
+    return point_to_local(node, viewport_position, Layout::RustFFI::ViewportSpace::LayoutViewport) - mouse_event_origin(node);
 }
 
 CSSPixelPoint presented_scroll_offset(Layout::Node const& node, CSSPixelPoint scroll_offset)
