@@ -1491,9 +1491,9 @@ impl<'pass> FlexFormattingContext<'pass> {
             CssPixels::from_raw(i32::MAX)
         };
 
-        let inline_size = if self.should_treat_size_as_auto(
+        let inline_size = if self.sizing().should_treat_inline_size_as_auto(
             sizing_context::SizedBox::new(node, &self.flex_item_details[index].cells),
-            SizingAxis::Inline,
+            self.available_space.unwrap(),
         ) || style.width().is_fit_content()
         {
             self.calculate_fit_content_size(index, SizingAxis::Inline, self.available_space_for_items.unwrap().space)
@@ -4082,12 +4082,11 @@ impl<'pass> FlexFormattingContext<'pass> {
             return None;
         }
         self.flex_item_details[index].inputs.preferred_aspect_ratio?;
-        let main_size = if self.has_definite_main_size_used(&self.container_cells) {
-            self.flex_items[index]
-                .main_size
-                .unwrap_or(self.flex_items[index].flex_base_size)
-        } else {
-            self.flex_items[index].flex_base_size
+        let item = &self.flex_items[index];
+        let main_size = match item.main_size {
+            None => self.inner_main_size(index),
+            Some(size) if self.has_definite_main_size_used(&self.container_cells) => size,
+            Some(_) => item.flex_base_size,
         };
         Some(self.cross_size_from_main_size_and_aspect_ratio(index, main_size))
     }

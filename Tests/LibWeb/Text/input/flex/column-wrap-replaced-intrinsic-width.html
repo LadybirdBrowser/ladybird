@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    .row { display:flex; }
+    .outer { display:flex; flex-direction:column; align-items:flex-start; width:255px; }
+    a { display:flex; flex-flow:column wrap; align-items:center; }
+    img { display:block; max-width:100%; }
+</style>
+<div class="row">
+    <a><img style="height:70px"></a>
+</div>
+<div class="row">
+    <a style="flex-wrap:nowrap"><img style="height:70px"></a>
+</div>
+<div class="outer">
+    <a><img style="width:60%"></a>
+    <a><img style="width:60%;max-width:none"></a>
+    <a style="flex-wrap:nowrap"><img style="width:60%"></a>
+    <a><img style="width:100px"></a>
+    <a style="flex-wrap:wrap-reverse"><img style="width:40%"></a>
+    <a><img style="width:0"></a>
+</div>
+<script>
+    const ratio = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'/%3E";
+    const natural = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'/%3E";
+    for (const img of document.images)
+        img.src = img.closest(".outer") ? natural : ratio;
+    asyncTest(done => addEventListener("load", () => {
+        for (const img of document.images)
+            println(`${img.parentElement.offsetWidth} ${img.offsetWidth}x${img.offsetHeight}`);
+        done();
+    }));
+</script>
