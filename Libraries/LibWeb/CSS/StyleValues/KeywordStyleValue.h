@@ -36,9 +36,6 @@ public:
 
     Keyword keyword() const { return static_cast<Keyword>(m_value->keyword.keyword); }
 
-    static bool is_color(Keyword);
-    bool has_color() const;
-
 private:
     friend class StyleValue;
 

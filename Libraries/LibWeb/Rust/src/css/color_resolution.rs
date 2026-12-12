@@ -602,8 +602,7 @@ fn visited_text(dark: bool) -> Rgba {
     if dark { rgb(156, 113, 212) } else { rgb(85, 26, 139) }
 }
 
-/// The system-color half of KeywordStyleValue::to_color(): the keyword fan-out is transcribed
-/// from KeywordStyleValue.cpp, including the two ad-hoc LibWeb derivations. Non-system-color
+/// The color of a system color keyword, including the two ad-hoc LibWeb derivations. Non-system-color
 /// keywords (currentcolor included) return None.
 // https://www.w3.org/TR/css-color-4/#css-system-colors
 // https://www.w3.org/TR/css-color-4/#deprecated-system-colors

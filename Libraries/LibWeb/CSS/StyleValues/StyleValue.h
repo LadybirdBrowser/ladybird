@@ -186,8 +186,6 @@ public:
     bool is_revert_layer() const { return to_keyword() == Keyword::RevertLayer; }
     bool is_unset() const { return to_keyword() == Keyword::Unset; }
 
-    bool has_color() const;
-
     ValueComparingNonnullRefPtr<StyleValue const> absolutized(ComputationContext const&) const;
 
     Optional<Color> to_color(ColorResolutionStyle) const;
