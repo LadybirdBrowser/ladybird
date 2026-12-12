@@ -453,6 +453,12 @@ pub fn is_cacheable_response(status_code: u32, headers: &(impl HeaderListView + 
         return false;
     }
 
+    // AD-HOC: A response that asks for credentials is not stored. The request that sends the credentials would get the
+    //         stored response otherwise.
+    if status_code == 401 || status_code == 407 {
+        return false;
+    }
+
     // FIXME: If the response contains `Vary: *`, we don't cache it for now, as it "signals that other aspects of the
     //        request might have played a role in selecting the response representation, possibly including aspects
     //        outside the message syntax". Rather than guessing which cached response might be a fit for a new request,
@@ -1380,6 +1386,9 @@ mod tests {
         assert!(cacheable(302, &[("Cache-Control", "max-age=1")]));
         assert!(cacheable(302, &[("Cache-Control", "private")]));
         assert!(!cacheable(302, &[("Cache-Control", "max-age")]));
+        assert!(cacheable(403, &[("Cache-Control", "max-age=1")]));
+        assert!(!cacheable(401, &[("Cache-Control", "max-age=1")]));
+        assert!(!cacheable(407, &[("Cache-Control", "max-age=1")]));
         assert!(!cacheable(200, &[("Vary", "*")]));
         assert!(!cacheable(200, &[("Vary", "cookie")]));
         assert!(cacheable(200, &[("Vary", "Accept")]));
