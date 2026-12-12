@@ -18,6 +18,14 @@ class WEB_API HTMLFrameElement final : public NavigableContainer {
 public:
     virtual ~HTMLFrameElement() override;
 
+    // ^EventTarget
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    // NB: A navigable container is a focusable area, as for iframe elements.
+    virtual bool is_focusable() const override
+    {
+        return meets_focusable_area_rendering_requirements();
+    }
+
 private:
     explicit HTMLFrameElement(DOM::RustMadePrefix);
 
