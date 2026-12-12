@@ -31,6 +31,7 @@ use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
+use crate::encoding::utf8;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::CppRequest;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
@@ -216,11 +217,8 @@ impl ConsumeBodySteps {
             // https://fetch.spec.whatwg.org/#dom-body-text
             ConsumeBodyType::Text => {
                 // The text() method steps are to return the result of running consume body with this and UTF-8 decode.
-                let (text, _) = UTF_8.decode_with_bom_removal(&bytes);
-                Ok(Value::from_string(PrimitiveString::create(
-                    vm,
-                    Utf16String::from_utf8(&text),
-                )))
+                let text = utf8::decode_for_js(&bytes)?;
+                Ok(Value::from_string(PrimitiveString::create(vm, text)))
             }
         }
     }
