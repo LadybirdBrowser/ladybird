@@ -18,7 +18,6 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <UI/Qt/JavaScriptDialog.h>
@@ -70,18 +69,6 @@ void record_completions(Ladybird::JavaScriptDialog& dialog, Completion& completi
     };
 }
 
-void trigger_shortcut(Ladybird::JavaScriptDialog& dialog, int key)
-{
-    for (auto* shortcut : dialog.findChildren<QShortcut*>()) {
-        if (shortcut->key() != QKeySequence(key))
-            continue;
-        VERIFY(QMetaObject::invokeMethod(shortcut, "activated"));
-        QApplication::processEvents();
-        return;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 void send_key(QWidget& widget, int key)
 {
     QKeyEvent press { QEvent::KeyPress, key, Qt::NoModifier };
@@ -89,6 +76,24 @@ void send_key(QWidget& widget, int key)
     QKeyEvent release { QEvent::KeyRelease, key, Qt::NoModifier };
     QApplication::sendEvent(&widget, &release);
     QApplication::processEvents();
+}
+
+// Qt first lets the widget keep the key from the shortcuts of the window.
+void press_escape(QWidget& widget)
+{
+    QKeyEvent shortcut_override { QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier };
+    shortcut_override.ignore();
+    QApplication::sendEvent(&widget, &shortcut_override);
+    EXPECT(shortcut_override.isAccepted());
+    send_key(widget, Qt::Key_Escape);
+}
+
+void press_escape(Ladybird::JavaScriptDialog& dialog)
+{
+    auto* button_box = dialog.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(button_box);
+    VERIFY(!button_box->buttons().isEmpty());
+    press_escape(*button_box->buttons().first());
 }
 
 }
@@ -205,7 +210,7 @@ TEST_CASE(prompt_supports_defaults_updates_and_keyboard_completion)
 
     completion = {};
     dialog.show_prompt("https://example.com", "Prompt message", "ignored");
-    trigger_shortcut(dialog, Qt::Key_Escape);
+    press_escape(dialog);
     EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::Prompt);
     EXPECT(!completion.accepted);
 }
@@ -252,7 +257,7 @@ TEST_CASE(beforeunload_uses_fixed_copy_and_navigation_button_roles)
     completion = {};
     dialog.show_before_unload("https://example.com");
     EXPECT(dialog.type() == Ladybird::JavaScriptDialog::Type::BeforeUnload);
-    trigger_shortcut(dialog, Qt::Key_Escape);
+    press_escape(dialog);
     EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::BeforeUnload);
     EXPECT(!completion.accepted);
 

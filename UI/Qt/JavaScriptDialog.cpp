@@ -37,7 +37,6 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
-#include <QShortcut>
 #include <QShowEvent>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
@@ -151,8 +150,6 @@ JavaScriptDialog::JavaScriptDialog(QWidget* parent)
     QObject::connect(m_prompt_text, &QLineEdit::returnPressed, this, [this] {
         accept();
     });
-
-    new QShortcut(QKeySequence(Qt::Key_Escape), this, [this] { dismiss(); }, Qt::WidgetWithChildrenShortcut);
 
     update_chrome_style();
     hide();
@@ -356,6 +353,19 @@ bool JavaScriptDialog::eventFilter(QObject* object, QEvent* event)
                 focusNextPrevChild(reason == Qt::TabFocusReason);
             else
                 focus_dialog();
+            return true;
+        }
+    }
+
+    // Escape is also the shortcut of the action that stops a load, and Qt runs neither of two shortcuts that a key
+    // matches. So the dialog takes Escape as a key press.
+    if (m_type.has_value() && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto& key_event = static_cast<QKeyEvent&>(*event);
+        auto* widget = qobject_cast<QWidget*>(object);
+        if (key_event.key() == Qt::Key_Escape && key_event.modifiers() == Qt::NoModifier && widget && is_dialog_widget(*widget)) {
+            if (event->type() == QEvent::KeyPress)
+                dismiss();
+            event->accept();
             return true;
         }
     }
