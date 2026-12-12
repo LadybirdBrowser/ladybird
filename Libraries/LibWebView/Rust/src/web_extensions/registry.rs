@@ -1346,6 +1346,12 @@ impl ExtensionRegistry {
         if pending.unloaded_folder_copy {
             expected.runs_folder_copy = false;
         }
+        // NB: The binding is compared as the file holds it now, so that a prompt that went stale stops nothing.
+        let reread = self.uuids.as_mut().map_or(Ok(()), ExtensionUuids::reread);
+        if let Err(error) = reread {
+            std::fs::remove_file(&pending.staged_package).ok();
+            return Err(InstallError::Profile(error));
+        }
         if self.install_state(&pending.prompt.id) != expected {
             std::fs::remove_file(&pending.staged_package).ok();
             return Err(InstallError::Changed(format!(
@@ -3090,6 +3096,31 @@ mod tests {
             registry.installed_permissions(&id).unwrap()[0].lines,
             ["See your open tabs"]
         );
+    }
+
+    #[test]
+    fn a_stale_prompt_to_replace_a_folder_copy_does_not_stop_it() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
+        let development = extension_directory(INSTALLED_V1);
+        registry.load(&development.path).unwrap();
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert!(prompt.replaces_folder_copy);
+
+        // Another browser of the profile binds the ID to another directory while the prompt is open.
+        let mut other = profile_registry(&profile);
+        other.forget(id).unwrap();
+        other.load(&extension_directory(INSTALLED_V1).path).unwrap();
+
+        assert!(matches!(
+            registry.answer_install(request, true, 1),
+            Err(InstallError::Changed(_))
+        ));
+        assert!(registry.installed().is_empty());
     }
 
     #[test]
