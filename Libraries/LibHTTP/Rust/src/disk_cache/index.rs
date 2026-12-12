@@ -377,7 +377,9 @@ impl CacheIndex {
     ) -> Result<(), Error> {
         let now = UnixDateTime::now();
 
-        let request_headers = without_headers_exempted_from_storage(request_headers);
+        let mut request_headers = without_headers_exempted_from_storage(request_headers);
+        // The credentials that a request sent are not kept on disk.
+        request_headers.delete_all_matching(|header| header.name.eq_ignore_ascii_case(b"Authorization"));
         let response_headers = without_headers_exempted_from_storage(response_headers);
 
         let serialized_request_headers = serialize_headers(&request_headers);
