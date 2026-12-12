@@ -55,6 +55,7 @@ use super::strings::units_equal;
 use super::strings::units_equal_ascii;
 use super::strings::units_slice;
 use super::tree_version;
+use crate::editing::algorithms::{next_in_pre_order, previous_in_pre_order};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -509,34 +510,6 @@ fn document_order(a: NodeRef, b: NodeRef) -> Ordering {
     } else {
         Ordering::Equal
     }
-}
-
-/// The node after this one in tree order, within the inclusive descendants of `stay_within` where one is given.
-fn next_in_pre_order(node: NodeRef, stay_within: Option<NodeRef>) -> Option<NodeRef> {
-    if let Some(first_child) = node.first_child() {
-        return Some(first_child);
-    }
-    let mut current = node;
-    loop {
-        if Some(current) == stay_within {
-            return None;
-        }
-        if let Some(next_sibling) = current.next_sibling() {
-            return Some(next_sibling);
-        }
-        current = current.parent()?;
-    }
-}
-
-/// The node before this one in tree order.
-fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
-    let Some(mut current) = node.previous_sibling() else {
-        return node.parent();
-    };
-    while let Some(last_child) = current.last_child() {
-        current = last_child;
-    }
-    Some(current)
 }
 
 fn namespace_matches(namespace: Option<&FlyStringField>, name: Option<&ak::Utf16FlyString>) -> bool {
