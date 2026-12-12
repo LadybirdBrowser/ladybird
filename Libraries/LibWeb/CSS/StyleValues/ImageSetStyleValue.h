@@ -36,9 +36,7 @@ public:
 private:
     explicit ImageSetStyleValue(StyleValueFFI::StyleValueData const*);
 
-    // NB: StyleValue dispatches operations by type tag, so it may call private impls.
     friend class StyleValue;
-    void set_style_sheet(StyleSheetState*);
 
     Vector<Option> const& options() const
     {

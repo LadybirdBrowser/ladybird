@@ -10,7 +10,6 @@
 #include <AK/Diagnostics.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/CSS/Fetch.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/DOM/Document.h>
@@ -102,7 +101,6 @@ ImageStyleValue::ImageStyleValue(StyleValueFFI::StyleValueData const* data)
         m_style_resource_base_url = DOMURL::parse(url_text_from_rust_data(context.base_url));
     if (context.has_parent_style_sheet_origin_clean)
         m_parent_style_sheet_origin_clean = context.parent_style_sheet_origin_clean;
-    m_should_absolutize_url_for_computed_value = context.should_absolutize_url_for_computed_value;
     facades_by_rust_style_value_data().set(m_value.data(), this);
 }
 
@@ -202,25 +200,6 @@ u64 ImageStyleValue::resource_for_new_user(DOM::Document& document) const
         m_resource_id = id;
     }
     return id;
-}
-
-void ImageStyleValue::set_style_sheet(StyleSheetState* style_sheet)
-{
-    m_style_resource_base_url.clear();
-    m_resolved_url.clear();
-    m_parent_style_sheet_origin_clean.clear();
-    m_should_absolutize_url_for_computed_value = false;
-
-    if (style_sheet)
-        update_style_sheet_resource_context(*style_sheet);
-}
-
-void ImageStyleValue::update_style_sheet_resource_context(StyleSheetState const& style_sheet)
-{
-    m_style_resource_base_url = style_sheet.style_resource_base_url();
-    m_resolved_url.clear();
-    m_parent_style_sheet_origin_clean = style_sheet.is_origin_clean();
-    m_should_absolutize_url_for_computed_value = true;
 }
 
 u64 ImageStyleValue::resource_for_client(DOM::Document& document) const

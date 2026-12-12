@@ -44,21 +44,15 @@ public:
     u64 resource_for_client(DOM::Document&) const;
 
 private:
-    friend class StyleSheetState;
     ImageStyleValue(URL const&, Optional<::URL::URL> style_resource_base_url = {});
     explicit ImageStyleValue(StyleValueFFI::StyleValueData const*);
 
-    void update_style_sheet_resource_context(StyleSheetState const&);
     GC::Ptr<HTML::SharedResourceRequest> fetch_image(DOM::Document&) const;
     Optional<::URL::URL> resolved_url(DOM::Document const&) const;
     template<typename Callback>
     u64 with_resource_key(DOM::Document const&, Callback) const;
     u64 resource_for_new_user(DOM::Document&) const;
     ::URL::URL style_resource_base_url(DOM::Document const&) const;
-
-    // NB: StyleValue dispatches operations by type tag, so it may call private impls.
-    friend class StyleValue;
-    void set_style_sheet(StyleSheetState*);
 
     URL url_value() const;
 
@@ -67,7 +61,6 @@ private:
     // NB: Style sheet attachment and loading state, not value data.
     Optional<::URL::URL> m_style_resource_base_url;
     Optional<bool> m_parent_style_sheet_origin_clean;
-    bool m_should_absolutize_url_for_computed_value { false };
     mutable Optional<::URL::URL> m_resolved_url;
 
     // NB: The resource of the document that the value last found for a client, which the next client of the value in

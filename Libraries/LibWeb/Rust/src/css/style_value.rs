@@ -4400,23 +4400,6 @@ impl RetainedImageSetOption {
     }
 }
 
-/// Whether the option at `option_index` of the image-set() `image_set` has no type() or one of a supported image MIME
-/// type.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_image_set_option_has_supported_type(
-    image_set: &StyleValueData,
-    option_index: usize,
-) -> bool {
-    let StyleValueData::ImageSet(payload) = image_set else {
-        return false;
-    };
-    payload
-        .options
-        .as_slice()
-        .get(option_index)
-        .is_some_and(RetainedImageSetOption::has_supported_type)
-}
-
 /// The resolution of an image-set() option, in dots per CSS pixel.
 fn image_set_option_resolution(resolution: &StyleValueData) -> Option<f64> {
     match resolution {
