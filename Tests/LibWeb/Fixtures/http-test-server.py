@@ -159,12 +159,17 @@ def name_of_download_in_progress(filename: str) -> Optional[str]:
 
 
 def test_web_host_for(hostname):
-    # A test's subdomains and its -alt host belong to the test-web-*.localhost or test-web-*.test host of the test.
+    # A test's subdomains and its -alt host belong to the test-web-*.localhost or test-web-*.test host of the test, or
+    # to its test-web-*.shared.localhost or test-web-*.shared.test host if it is loaded under the shared domain.
     rest, _, top_level_domain = hostname.rpartition(".")
+    domain = top_level_domain
+    if rest.endswith(".shared"):
+        rest = rest.removesuffix(".shared")
+        domain = f"shared.{top_level_domain}"
     host = rest.rpartition(".")[2].removesuffix("-alt")
     if top_level_domain not in ("localhost", "test") or not host.startswith("test-web-"):
         return None
-    return f"{host}.{top_level_domain}"
+    return f"{host}.{domain}"
 
 
 class WPTContext:
@@ -256,7 +261,8 @@ class WPTContext:
             return config
 
     def apply_config_for_request(self, request):
-        # test-web uses unique test-web-*.localhost hosts, or test-web-*.test for insecure-origin tests.
+        # test-web uses unique test-web-*.localhost hosts, or test-web-*.test for insecure-origin tests, under the
+        # shared domain for some tests.
         # Substitutions like {{host}} and {{domains[www1]}} must name that test host and its subdomains.
         hostname = request.url_parts.hostname or ""
         test_host = test_web_host_for(hostname)
@@ -272,7 +278,8 @@ class WPTContext:
                 if len(self.configs_by_host) >= 64:
                     self.configs_by_host.pop(next(iter(self.configs_by_host)))
                 if is_https:
-                    config = self._build_config(test_host, test_host.removesuffix(".localhost") + "-alt.localhost")
+                    label, _, domain = test_host.partition(".")
+                    config = self._build_config(test_host, f"{label}-alt.{domain}")
                 else:
                     config = self._build_config(test_host)
                 self.configs_by_host[key] = config
