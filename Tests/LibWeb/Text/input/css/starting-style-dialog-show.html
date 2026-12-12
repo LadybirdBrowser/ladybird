@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+dialog {
+    opacity: 1;
+    transition: opacity 1s linear;
+}
+@starting-style {
+    dialog { opacity: 0; }
+}
+</style>
+<dialog>Test</dialog>
+<script>
+test(() => {
+    const dialog = document.querySelector("dialog");
+    println(getComputedStyle(dialog).display);
+    dialog.show();
+    for (const transition of dialog.getAnimations())
+        transition.currentTime = 300;
+    println(getComputedStyle(dialog).opacity);
+});
+</script>
