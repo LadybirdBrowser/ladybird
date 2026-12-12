@@ -63,8 +63,27 @@ struct ShownSublayer<Native> {
     identities_of_sublayers: Vec<u64>,
 }
 
+/// What has to stay the same at each position to update the native layers in place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SublayerInTree {
+    identity: u64,
+    group_index: Option<usize>,
+    kind: SublayerKind,
+}
+
+impl SublayerInTree {
+    fn of(sublayer: &FrameSublayer) -> Self {
+        Self {
+            identity: sublayer.identity,
+            group_index: sublayer.group_index,
+            kind: SublayerKind::of(&sublayer.content),
+        }
+    }
+}
+
 pub(super) struct ShownSublayers<Native> {
     shown: HashMap<u64, ShownSublayer<Native>>,
+    order: Vec<SublayerInTree>,
     /// The sublayers of the frame itself, bottom to top.
     identities_of_sublayers_of_frame: Vec<u64>,
 }
@@ -73,6 +92,7 @@ impl<Native> Default for ShownSublayers<Native> {
     fn default() -> Self {
         Self {
             shown: HashMap::new(),
+            order: Vec::new(),
             identities_of_sublayers_of_frame: Vec::new(),
         }
     }
@@ -83,33 +103,41 @@ impl<Native> ShownSublayers<Native> {
     /// frame before.
     pub(super) fn show(&mut self, natives: &mut impl NativeSublayers<Native = Native>, sublayers: Vec<FrameSublayer>) {
         let count = sublayers.len();
+        // A failed creation leaves fewer native layers than requested. Retry it even if the order is unchanged.
+        if self.shown.len() == count && self.order.iter().copied().eq(sublayers.iter().map(SublayerInTree::of)) {
+            for sublayer in sublayers {
+                let shown = self.shown.get_mut(&sublayer.identity).unwrap();
+                natives.update(&mut shown.native, sublayer.content);
+            }
+            return;
+        }
+
+        self.order.clear();
+        self.order.reserve(count);
         // Per sublayer, by its index, the identities of the sublayers in it where it is a group, and after those, the
         // identities of the sublayers of the frame itself.
         let index_of_frame = count;
         let mut identities_of_sublayers_by_group_index: Vec<Vec<u64>> = vec![Vec::new(); count + 1];
         let mut group_has_sublayer_out_of_it = vec![false; count + 1];
-        let mut kinds = Vec::with_capacity(count);
-        let mut identities = Vec::with_capacity(count);
         let mut shown_identities = HashSet::with_capacity(count);
         for (index, sublayer) in sublayers.into_iter().enumerate() {
-            let kind = SublayerKind::of(&sublayer.content);
-            kinds.push(kind);
-            identities.push(sublayer.identity);
-            let Some(shown) = self.shown_sublayer_of_kind(natives, sublayer.identity, kind) else {
+            let node = SublayerInTree::of(&sublayer);
+            self.order.push(node);
+            let Some(shown) = self.shown_sublayer_of_kind(natives, node.identity, node.kind) else {
                 continue;
             };
             natives.update(&mut shown.native, sublayer.content);
             let is_in_its_group = shown.is_in_its_group;
             // A group comes before the sublayers in it.
-            let group_index = sublayer
+            let group_index = node
                 .group_index
-                .filter(|&group_index| group_index < index && kinds[group_index] == SublayerKind::Group)
+                .filter(|&group_index| group_index < index && self.order[group_index].kind == SublayerKind::Group)
                 .unwrap_or(index_of_frame);
-            identities_of_sublayers_by_group_index[group_index].push(sublayer.identity);
+            identities_of_sublayers_by_group_index[group_index].push(node.identity);
             if !is_in_its_group {
                 group_has_sublayer_out_of_it[group_index] = true;
             }
-            shown_identities.insert(sublayer.identity);
+            shown_identities.insert(node.identity);
         }
 
         let identities_no_longer_shown: Vec<u64> = self
@@ -139,12 +167,13 @@ impl<Native> ShownSublayers<Native> {
                 let emptied = std::mem::take(&mut self.identities_of_sublayers_of_frame);
                 self.mark_out_of_their_group(&emptied);
             } else {
-                if kinds[index] != SublayerKind::Group {
+                let node = self.order[index];
+                if node.kind != SublayerKind::Group {
                     continue;
                 }
                 let Some(group) = self
                     .shown
-                    .get_mut(&identities[index])
+                    .get_mut(&node.identity)
                     .filter(|group| group.kind == SublayerKind::Group)
                 else {
                     continue;
@@ -167,7 +196,7 @@ impl<Native> ShownSublayers<Native> {
                     .collect();
                 if index == index_of_frame {
                     natives.add_sublayers_to_frame(&sublayers);
-                } else if let Some(group) = self.shown.get(&identities[index]) {
+                } else if let Some(group) = self.shown.get(&self.order[index].identity) {
                     natives.add_sublayers_to_group(&group.native, &sublayers);
                 }
             }
@@ -178,7 +207,7 @@ impl<Native> ShownSublayers<Native> {
             }
             if index == index_of_frame {
                 self.identities_of_sublayers_of_frame = identities_of_sublayers;
-            } else if let Some(group) = self.shown.get_mut(&identities[index]) {
+            } else if let Some(group) = self.shown.get_mut(&self.order[index].identity) {
                 group.identities_of_sublayers = identities_of_sublayers;
             }
         }
@@ -196,6 +225,7 @@ impl<Native> ShownSublayers<Native> {
     pub(super) fn stop_showing_all(&mut self, natives: &mut impl NativeSublayers<Native = Native>) {
         natives.remove_sublayers_of_frame();
         self.identities_of_sublayers_of_frame.clear();
+        self.order.clear();
         let identities: Vec<u64> = self.shown.keys().copied().collect();
         for identity in identities {
             if let Some(shown) = self.shown.remove(&identity) {
