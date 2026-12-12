@@ -2279,13 +2279,21 @@ static bool may_send_one_more_extension_message(WebContentPage& page, Web::HTML:
     };
     auto pending_messages_of_page = count_pending_messages_of_page();
     if (pending_messages_of_page >= max_pending_messages_per_page) {
-        // NB: The messages of a document of the page that went away wait for nobody, so they make way first.
-        HashTable<Web::HTML::CrossProcessId> active_documents;
+        // NB: The messages of a document of the page that went away wait for nobody, so they make way first. Those of a
+        //     document that the page hosts, whether it is active or a navigable commits it next, stay.
+        HashTable<Web::HTML::CrossProcessId> hosted_documents;
         page.for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-            active_documents.set(navigable.active_document().id());
+            hosted_documents.set(navigable.active_document().id());
             return IterationDecision::Continue;
         });
-        forget_extension_messages_of_sender(page, [&](auto const& message) { return !active_documents.contains(message.sender_document_id); });
+        if (page.has_traversable()) {
+            page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+                if (auto document = navigable.document_to_commit(); document && document->host() == &page)
+                    hosted_documents.set(document->id());
+                return IterationDecision::Continue;
+            });
+        }
+        forget_extension_messages_of_sender(page, [&](auto const& message) { return !hosted_documents.contains(message.sender_document_id); });
         pending_messages_of_page = count_pending_messages_of_page();
     }
     if (pending_messages_of_page >= max_pending_messages_per_page) {
