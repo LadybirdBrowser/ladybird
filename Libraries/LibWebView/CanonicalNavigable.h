@@ -316,6 +316,7 @@ private:
         RefPtr<WebContentPage> source_page;
         Optional<WebContentPage::SourceOfNavigation> held_source;
         StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
+        BlobURLHandle blob_url;
     };
     struct Handoff {
         Web::HTML::CrossProcessId operation_id;
