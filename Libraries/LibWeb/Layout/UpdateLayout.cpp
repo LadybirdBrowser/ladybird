@@ -20,8 +20,8 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
-#include <LibWeb/Layout/TreeBuilder.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Painting/PaintFacts.h>
 
 namespace Web::DOM {
 
@@ -86,14 +86,21 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
                 .top_layer_membership_changes_pending = !document.m_elements_with_pending_top_layer_membership_change.is_empty(),
                 .document_needs_layout_tree_update = document.needs_layout_tree_update(),
             }; },
-        .attach_style_resources = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, bool owns_content_replacement_image, Layout::RustFFI::FfiStyleImageFacts images) {
+        .owes_image_resources = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, u32 generator) -> bool {
             auto& document = *static_cast<Document*>(context);
-            if (Layout::attach_owed_style_resources(*read, document, slot, owns_content_replacement_image, images))
-                document.m_owed_image_provider_arrived_with_image = true; },
-        .attach_generated_image = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, u32 element_style_node, u8 generated_for, Layout::RustFFI::FfiGeneratedImage image, Layout::RustFFI::FfiStyleImageFacts images) {
+            if (generator)
+                return document.style_computer().element_for_style_node(CSS::StyleNodeID { generator }) != nullptr;
+            auto* layout_node = static_cast<Layout::Node*>(Layout::RustFFI::render_state_node_shell_if_live(document.layout_node_arena().host(), read, slot));
+            VERIFY(layout_node);
+            return layout_node->is_anonymous() || layout_node->dom_node(); },
+        .attach_generated_image = [](void* context, Compositing::RustFFI::NodeSlotId slot, void const* image) {
             auto& document = *static_cast<Document*>(context);
-            if (Layout::attach_owed_generated_image(*read, document, slot, element_style_node, generated_for, image, images))
+            if (Layout::RustFFI::layout_attach_generated_image(document.layout_node_arena().host(), slot, &document, &document.css_image_resources(), image, document.page().client().device_pixels_per_css_pixel()))
                 document.m_owed_image_provider_arrived_with_image = true; },
+        .attach_style_resources = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, Layout::RustFFI::FfiStyleImageFacts images) {
+            auto& document = *static_cast<Document*>(context);
+            auto& layout_node = as<Layout::NodeWithStyle>(*static_cast<Layout::Node*>(Layout::RustFFI::render_state_node_shell_if_live(document.layout_node_arena().host(), read, slot)));
+            layout_node.attach_style_resources(CSS::StyleRecordID { images.style_record }, images.holds_image_values ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No); },
         .image_with_usemap = [](void* context, Layout::BegunRead const*, u32 style_node) -> DOM::Node const* {
             auto& document = *static_cast<Document*>(context);
             auto* image_element = as_if<HTML::HTMLImageElement>(DOM::NodeIdentity::of_style_node(CSS::StyleNodeID { style_node }).resolve(document).ptr());

@@ -199,5 +199,8 @@ pub unsafe extern "C" fn layout_attach_generated_image(
     let is_available = generated.image_data().is_some();
     generated.publish_natural_size();
     host.host_tables().set_owned_image_provider(slot, generated);
+    if is_available {
+        render_state_set_needs_layout_update(host, slot);
+    }
     is_available
 }
