@@ -4164,49 +4164,9 @@ WebIDL::ExceptionOr<GC::Ref<Element>> Document::create_element_ns(Optional<Utf16
     return TRY(DOM::create_element(*this, extracted_qualified_name.local_name(), extracted_qualified_name.namespace_(), extracted_qualified_name.prefix(), move(is_value), true, registry));
 }
 
-GC::Ref<DocumentFragment> Document::create_document_fragment()
-{
-    return DocumentFragment::create(*this);
-}
-
 GC::Ref<Text> Document::create_text_node(Utf16String data)
 {
     return Text::create(*this, move(data));
-}
-
-// https://dom.spec.whatwg.org/#dom-document-createcdatasection
-WebIDL::ExceptionOr<GC::Ref<CDATASection>> Document::create_cdata_section(Utf16String data)
-{
-    // 1. If this is an HTML document, then throw a "NotSupportedError" DOMException.
-    if (is_html_document())
-        return WebIDL::NotSupportedError::create("This operation is not supported for HTML documents"_utf16);
-
-    // 2. If data contains the string "]]>", then throw an "InvalidCharacterError" DOMException.
-    if (data.contains("]]>"sv))
-        return WebIDL::InvalidCharacterError::create("String may not contain ']]>'"_utf16);
-
-    // 3. Return a new CDATASection node with its data set to data and node document set to this.
-    return CDATASection::create(*this, move(data));
-}
-
-GC::Ref<Comment> Document::create_comment(Utf16String data)
-{
-    return Comment::create(*this, move(data));
-}
-
-// https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction
-WebIDL::ExceptionOr<GC::Ref<ProcessingInstruction>> Document::create_processing_instruction(Utf16FlyString const& target, Utf16String data)
-{
-    // 1. If target does not match the Name production, then throw an "InvalidCharacterError" DOMException.
-    if (!is_valid_name(target))
-        return WebIDL::InvalidCharacterError::create("Invalid character in target name."_utf16);
-
-    // 2. If data contains the string "?>", then throw an "InvalidCharacterError" DOMException.
-    if (data.contains("?>"sv))
-        return WebIDL::InvalidCharacterError::create("String may not contain '?>'"_utf16);
-
-    // 3. Return a new ProcessingInstruction node, with target set to target, data set to data, and node document set to this.
-    return ProcessingInstruction::create(*this, move(data), target);
 }
 
 GC::Ref<Range> Document::create_range()

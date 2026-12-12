@@ -1429,19 +1429,6 @@ pub unsafe extern "C" fn rust_html_input_convert_string_to_number(input: &NodeCe
     convert_string_to_number(type_state(input), &string.to_utf16()).into()
 }
 
-/// The result of the algorithm to convert a number to a string of `input`, an input element, on `number`, which passes
-/// to the caller as a raw reference, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_convert_number_to_string(input: &NodeCell, number: f64) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { main_thread_and_node(input) };
-    string(&convert_number_to_string(type_state(input), number)).into_raw()
-}
-
 /// Whether the valueAsNumber attribute applies to `input`, an input element, for C++.
 ///
 /// # Safety

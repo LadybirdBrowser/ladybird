@@ -289,15 +289,6 @@ WebIDL::ExceptionOr<bool> Range::is_point_in_range(GC::Ref<Node> node, WebIDL::U
     return comparison.value != 0;
 }
 
-// https://dom.spec.whatwg.org/#dom-range-comparepoint
-WebIDL::ExceptionOr<WebIDL::Short> Range::compare_point(GC::Ref<Node> node, WebIDL::UnsignedLong offset) const
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    auto comparison = RustFFI::rust_dom_range_compare_point(this, node.ptr(), offset);
-    TRY(throw_range_exception(comparison.exception, offset));
-    return comparison.value;
-}
-
 // https://dom.spec.whatwg.org/#dom-range-stringifier
 Utf16String Range::to_string() const
 {
@@ -310,19 +301,6 @@ bool Range::contains_node(GC::Ref<Node> node) const
 {
     // NB: libweb_rust answers, see Rust/src/dom/range.rs.
     return RustFFI::rust_dom_range_contains_node(this, node.ptr());
-}
-
-// https://dom.spec.whatwg.org/#dom-range-deletecontents
-WebIDL::ExceptionOr<void> Range::delete_contents()
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range_contents.rs. The list holds the nodes they collect.
-    RustFFI::HookException exception {};
-    RootedNodeList nodes;
-    GC::Ptr<Node> fragment;
-    auto outcome = RustFFI::rust_dom_range_change_contents(this, RustFFI::RangeContentsMethod::DeleteContents, nullptr, &exception, &nodes.core(), &fragment);
-    if (outcome.exception == RustFFI::RangeException::CloneThrew)
-        return take_hook_exception(exception);
-    return throw_range_exception(outcome.exception, outcome.argument);
 }
 
 Gfx::DoubleRect Range::bounding_client_rect()

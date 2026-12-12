@@ -30,8 +30,6 @@ use super::node_interface::replace_all_data;
 use super::node_mixins::pre_insert_collecting;
 use super::node_objects::create_document_fragment;
 use super::node_ref::NodeRef;
-use super::node_ref::NullableNodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::pre_insert::ChildrenToExclude;
 use super::pre_insert::PreInsertValidity;
 use super::pre_insert::ensure_pre_insert_validity_of;
@@ -46,7 +44,6 @@ use super::range::select;
 use super::range::set_the_start_or_end;
 use super::remove::remove;
 use super::replace::replace_all_collecting;
-use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
 use super::strings::BorrowedString;
@@ -54,7 +51,7 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The range method rust_dom_range_change_contents() runs.
+/// The range method range_change_contents() runs.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RangeContentsMethod {
@@ -75,8 +72,6 @@ pub struct RangeOutcome {
 }
 
 impl RangeOutcome {
-    const NONE: Self = Self::exception(RangeException::None);
-
     const fn exception(exception: RangeException) -> Self {
         Self { exception, argument: 0 }
     }
@@ -1066,41 +1061,6 @@ fn change_contents(
             node.expect("surroundContents() takes a node"),
         )
         .map(|()| None),
-    }
-}
-
-/// Runs `method` on `range`, with `node` as the argument of insertNode() and surroundContents(), for DOM::Range, and
-/// answers which DOMException to throw, if one is thrown. Sets `fragment` to the fragment extractContents() and
-/// cloneContents() return. Where a step of cloning a node that C++ runs throws, answers RangeException::CloneThrew, and
-/// `exception` holds the exception. `list` holds the nodes the steps collect.
-///
-/// # Safety
-///
-/// The range must be live, `node` a live node for insertNode() and surroundContents(), `exception` a slot that holds no
-/// exception and `list` the core of an empty DOM::RootedNodeList that live for the call, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_change_contents(
-    range: &RangeCell,
-    method: RangeContentsMethod,
-    node: RawNullableNodeRef,
-    exception: &mut HookException,
-    list: &RootedNodeListCore,
-    fragment: &mut NullableNodeRef,
-) -> RangeOutcome {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let range = RangeRef {
-        cell: NonNull::from(range),
-    };
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut list = unsafe { RootedNodes::from_core(list) };
-    match change_contents(&mut main_thread, range, method, node.into(), exception, &mut list) {
-        Ok(changed) => {
-            *fragment = changed.into();
-            RangeOutcome::NONE
-        }
-        Err(outcome) => outcome,
     }
 }
 

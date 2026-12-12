@@ -2116,17 +2116,6 @@ Optional<Utf16String> Node::locate_a_namespace(Optional<Utf16View> prefix) const
     return located_namespace(RustFFI::rust_dom_locate_a_namespace(this, prefix_string.has_value() ? prefix_string->raw_identity() : 0, !prefix_string.has_value()));
 }
 
-// https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
-Optional<Utf16String> Node::lookup_namespace_uri(Optional<Utf16View> prefix) const
-{
-    // 1. If prefix is the empty string, then set it to null.
-    if (prefix.has_value() && prefix->is_empty())
-        prefix = {};
-
-    // 2. Return the result of running locate a namespace for this using prefix.
-    return locate_a_namespace(prefix);
-}
-
 // https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
 bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
 {

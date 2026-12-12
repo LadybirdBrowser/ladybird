@@ -11,8 +11,6 @@
 //! state C++ keeps, mutation records, the editing history, the children changed steps of the node's parent, and the
 //! style and layout of the node's text, C++ does in one callback, which Rust skips where it has nothing to do.
 
-use core::ptr::NonNull;
-
 use super::hooks;
 use super::hooks::CHARACTER_DATA_DATA_CHANGED;
 use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
@@ -252,20 +250,6 @@ pub unsafe extern "C" fn rust_dom_replace_data(
     replace_data(&mut main_thread, node, offset, count, data, data_string)
 }
 
-/// "Substring data" of the CharacterData node with `offset` and `count`: the raw word of a reference to the string it
-/// answers, which passes to the caller, or 0 where it throws an "IndexSizeError" DOMException.
-/// https://dom.spec.whatwg.org/#concept-cd-substring
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_substring_data(node: &NodeCell, offset: usize, count: usize) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
-    substring_data(&main_thread, node, offset, count).map_or(0, ak::Utf16String::into_raw)
-}
-
 /// "Substring data" of the CharacterData node with `offset` and `count`, or none where it throws an "IndexSizeError"
 /// DOMException.
 /// https://dom.spec.whatwg.org/#concept-cd-substring
@@ -310,23 +294,8 @@ pub(crate) fn substring_of_data(data: &StringField, offset: usize, count: usize)
     }
 }
 
-/// Runs steps 3 to 9 of splitting the Text node `node` at `offset`, which the caller checked against its length. Gives
-/// back the new node, or null where step 8 throws an IndexSizeError, as it does where inserting the new node ran script
-/// that shortened the node's data.
-/// https://dom.spec.whatwg.org/#concept-text-split
-///
-/// # Safety
-///
-/// The node must be a live Text node, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_split_text(node: &NodeCell, offset: usize) -> Option<NonNull<NodeCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    split_text_after_checking_offset(&mut main_thread, node, offset).map(|new_node| NonNull::from(new_node.cell()))
-}
-
-/// Steps 3 to 9 of splitting the Text node `node` at `offset`, which the caller checked against its length, see
-/// rust_dom_split_text(). Answers none where step 8 throws an IndexSizeError.
+/// Steps 3 to 9 of splitting the Text node `node` at `offset`, which the caller checked against its length. Answers
+/// none where step 8 throws an IndexSizeError.
 /// https://dom.spec.whatwg.org/#concept-text-split
 pub(crate) fn split_text_after_checking_offset(
     main_thread: &mut MainThread<'_>,

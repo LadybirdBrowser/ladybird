@@ -105,16 +105,6 @@ void CharacterData::set_data(Utf16String const& data)
     MUST(replace_data(0, this->length_in_utf16_code_units(), data.utf16_view(), &data));
 }
 
-// https://dom.spec.whatwg.org/#concept-cd-substring
-WebIDL::ExceptionOr<Utf16String> CharacterData::substring_data(size_t offset, size_t count) const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/character_data.rs.
-    auto substring = RustFFI::rust_dom_substring_data(this, offset, count);
-    if (substring == 0)
-        return WebIDL::IndexSizeError::create("Substring offset out of range."_utf16);
-    return Utf16String::adopt_raw(substring);
-}
-
 // https://dom.spec.whatwg.org/#concept-cd-replace
 WebIDL::ExceptionOr<void> CharacterData::replace_data(size_t offset, size_t count, Utf16View const& data)
 {
@@ -221,13 +211,6 @@ WebIDL::ExceptionOr<void> CharacterData::append_data(Utf16View const& data)
 {
     // The appendData(data) method steps are to replace data with node this, offset this’s length, count 0, and data data.
     return replace_data(this->length_in_utf16_code_units(), 0, data);
-}
-
-// https://dom.spec.whatwg.org/#dom-characterdata-deletedata
-WebIDL::ExceptionOr<void> CharacterData::delete_data(size_t offset, size_t count)
-{
-    // The deleteData(offset, count) method steps are to replace data with node this, offset offset, count count, and data the empty string.
-    return replace_data(offset, count, {});
 }
 
 Unicode::Segmenter& CharacterData::grapheme_segmenter() const

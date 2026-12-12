@@ -775,18 +775,6 @@ pub unsafe extern "C" fn rust_dom_is_valid_element_local_name(
     is_valid_element_local_name(unsafe { units_of_view(latin1, utf16, length) })
 }
 
-/// Whether the string C++ passes as a view, see units_of_view(), matches the Name production of XML.
-/// https://www.w3.org/TR/xml/#NT-Name
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_valid_name(latin1: *const u8, utf16: *const u16, length: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    is_valid_name(unsafe { units_of_view(latin1, utf16, length) })
-}
-
 /// A field that holds a qualified name, laid out as C++'s DOM::QualifiedName, which is what C++ sees it as: a reference
 /// to the name's interned parts, which C++ takes and drops as it constructs, assigns and destroys the field.
 #[repr(transparent)]

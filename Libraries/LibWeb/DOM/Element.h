@@ -655,7 +655,6 @@ public:
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
     bool is_void_element() const;
-    bool serializes_as_void() const;
 
     [[nodiscard]] CSSPixelRect bounding_client_rect_assuming_layout_clean() const;
     // The same, with the compositor's animations sampled at the time, as the screen shows them then.
@@ -1113,10 +1112,6 @@ bool call_with_code_units(Utf16View const& string)
 // https://dom.spec.whatwg.org/#valid-element-local-name
 // NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs.
 inline bool is_valid_element_local_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_element_local_name>(name); }
-
-// https://www.w3.org/TR/xml/#NT-Name
-// NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs.
-inline bool is_valid_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_name>(name); }
 
 using ValidationContext = RustFFI::ValidationContext;
 

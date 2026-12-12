@@ -204,17 +204,6 @@ void FormAssociatedElement::RareData::visit_edges(GC::Cell::Visitor& visitor)
         [](auto&) { });
 }
 
-void FormAssociatedTextControlElement::set_value_was_last_changed_by_user_edit(bool value)
-{
-    if (value_was_last_changed_by_user_edit() == value)
-        return;
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT, value);
-
-    // NB: The minlength and maxlength constraints only apply to a value that a user edit changed last, so this can
-    //     change which validity pseudo-classes match, even when the value itself stays the same.
-    CSS::Invalidation::invalidate_style_after_validity_change(text_control_to_html_element());
-}
-
 // NB: libweb_rust keeps the selection and runs the APIs of the selection, see Rust/src/html/text_control.rs.
 static_assert(to_underlying(SelectionDirection::Forward) == DOM::RustFFI::SELECTION_DIRECTION_FORWARD);
 static_assert(to_underlying(SelectionDirection::Backward) == DOM::RustFFI::SELECTION_DIRECTION_BACKWARD);
@@ -223,10 +212,6 @@ static_assert(to_underlying(TextAffinity::Downstream) == DOM::RustFFI::TEXT_AFFI
 static_assert(to_underlying(SelectionSource::UI) == to_underlying(DOM::RustFFI::SelectionSource::Ui));
 static_assert(to_underlying(SelectionSource::DOM) == to_underlying(DOM::RustFFI::SelectionSource::Dom));
 static_assert(to_underlying(SelectionSource::ValueChange) == to_underlying(DOM::RustFFI::SelectionSource::ValueChange));
-static_assert(to_underlying(Bindings::SelectionMode::Select) == to_underlying(DOM::RustFFI::SelectionMode::Select));
-static_assert(to_underlying(Bindings::SelectionMode::Start) == to_underlying(DOM::RustFFI::SelectionMode::Start));
-static_assert(to_underlying(Bindings::SelectionMode::End) == to_underlying(DOM::RustFFI::SelectionMode::End));
-static_assert(to_underlying(Bindings::SelectionMode::Preserve) == to_underlying(DOM::RustFFI::SelectionMode::Preserve));
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
 Utf16String FormAssociatedTextControlElement::relevant_value() const
@@ -248,17 +233,6 @@ bool FormAssociatedTextControlElement::selection_applies() const
 {
     auto const* input_element = as_if<HTMLInputElement>(text_control_to_html_element());
     return !input_element || input_element->selection_or_range_applies();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_range_text(Utf16View replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, Bindings::SelectionMode selection_mode, SelectionSource selection_source)
-{
-    // NB: The steps write the new value into the text node that shows it.
-    if (!replacement.is_empty())
-        ensure_text_node();
-    if (!DOM::RustFFI::rust_html_text_control_set_range_text(&text_control_to_html_element(), Utf16String::from_utf16(replacement).into_raw(), start, end, static_cast<DOM::RustFFI::SelectionMode>(selection_mode), static_cast<DOM::RustFFI::SelectionSource>(selection_source)))
-        return WebIDL::IndexSizeError::create("The start argument must be less than or equal to the end argument"_utf16);
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
