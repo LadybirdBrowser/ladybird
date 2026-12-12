@@ -148,8 +148,7 @@ pub(crate) fn set_the_attr_associated_element(
 
         // 2. Run this's delete the content attribute.
         let local_name = attribute.interned_local_name();
-        // SAFETY: The interned local name lives for the call.
-        let borrowed_local_name = unsafe { BorrowedString::from_raw(local_name.raw_identity()) };
+        let borrowed_local_name = BorrowedString::of(&local_name);
         remove_an_attribute_by_namespace_and_local_name(main_thread, element, None, borrowed_local_name);
 
         // 3. Return.

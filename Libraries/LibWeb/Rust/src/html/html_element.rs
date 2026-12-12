@@ -134,8 +134,7 @@ pub(crate) fn set_attribute_value(
 /// Removes the attribute of `element` whose qualified name is `name`.
 fn remove_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str) {
     let qualified_name = ak::Utf16FlyString::from_utf8(name);
-    // SAFETY: The interned name lives for the call.
-    let qualified_name = unsafe { BorrowedString::from_raw(qualified_name.raw_identity()) };
+    let qualified_name = BorrowedString::of(&qualified_name);
     remove_an_attribute_by_name(main_thread, element, qualified_name);
 }
 

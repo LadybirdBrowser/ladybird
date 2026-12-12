@@ -266,10 +266,7 @@ impl Contents<'_, '_> {
 
         // 2. Set clone’s data to the result of substringing data of node with offset and count.
         let data = substring_data(main_thread, node, data_offset, count)?;
-        // SAFETY: The string lives until the data is replaced.
-        replace_all_data(main_thread, clone, unsafe {
-            BorrowedString::from_raw(data.raw_identity())
-        });
+        replace_all_data(main_thread, clone, BorrowedString::of(&data));
 
         // 3. If clone is a ProcessingInstruction node, then update attributes from data given clone.
         // FIXME: Update the attributes of a ProcessingInstruction node from its data.

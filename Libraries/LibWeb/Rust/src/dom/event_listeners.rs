@@ -430,7 +430,7 @@ fn first_child_where(parent: NodeRef, predicate: impl Fn(NodeRef) -> bool) -> Op
 
 /// The type of `fields`, borrowed for as long as the listener lives.
 #[inline(always)]
-fn listener_type(fields: &EventListenerFields) -> BorrowedString {
+fn listener_type(fields: &EventListenerFields) -> BorrowedString<'_> {
     // SAFETY: The listener holds a reference to its type, which it never changes, for as long as it lives.
     unsafe { BorrowedString::from_raw(fields.type_raw()) }
 }

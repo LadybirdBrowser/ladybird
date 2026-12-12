@@ -700,7 +700,7 @@ fn type_matches_destination(type_: Utf16StringUnits<'_>, destination: RequestDes
 /// # Safety
 ///
 /// `raw` must be 0 or the raw word of a live string, which lives for as long as the call does.
-unsafe fn borrowed_string(raw: usize) -> Option<BorrowedString> {
+unsafe fn borrowed_string<'a>(raw: usize) -> Option<BorrowedString<'a>> {
     // SAFETY: Guaranteed by the caller.
     (raw != 0).then(|| unsafe { BorrowedString::from_raw(raw) })
 }

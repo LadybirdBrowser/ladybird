@@ -265,8 +265,7 @@ pub(crate) fn clone_selected_option_into_select_button(main_thread: &mut MainThr
     if text.is_empty() {
         text = ak::Utf16String::from_utf16(&[0x200B]);
     }
-    // SAFETY: The string lives for the call.
-    let text_string = unsafe { BorrowedString::from_raw(text.raw_identity()) };
+    let text_string = BorrowedString::of(&text);
     with_rooted_nodes(main_thread, |main_thread, list| {
         string_replace_all(main_thread, selected_label, text_string, list);
     });
@@ -410,10 +409,7 @@ fn update_option_list_box_label(main_thread: &mut MainThread<'_>, option: NodeRe
     if let Some(root) = option.shadow_root() {
         let label_text = root.first_child().expect("the shadow tree of a row holds its label");
         if label_text.read(main_thread).data().to_utf16_string() != text {
-            // SAFETY: The string lives for the call.
-            replace_all_data(main_thread, label_text, unsafe {
-                BorrowedString::from_raw(text.raw_identity())
-            });
+            replace_all_data(main_thread, label_text, BorrowedString::of(&text));
         }
         return;
     }
@@ -459,8 +455,7 @@ fn update_option_label_sizer_text(main_thread: &mut MainThread<'_>, option: Node
     // NB: Nonempty labels have a block row, with the same inherited white-space as the selected label.
     if let Some(label_sizer_text) = label_sizer_text {
         if label_sizer_text.read(main_thread).data().to_utf16_string() != text {
-            // SAFETY: The string lives for the call.
-            let text_string = unsafe { BorrowedString::from_raw(text.raw_identity()) };
+            let text_string = BorrowedString::of(&text);
             replace_all_data(main_thread, label_sizer_text, text_string);
         }
         return;

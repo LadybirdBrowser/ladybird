@@ -11,6 +11,7 @@
 
 use ak::Utf16StringUnits;
 use core::cell::UnsafeCell;
+use core::marker::PhantomData;
 
 super::trace::fields_without_cells!(FlyStringField, OptionalFlyStringField, StringField);
 
@@ -202,20 +203,58 @@ impl StringField {
     }
 }
 
-/// A string C++ lends for a call, named by its raw word, as AK::Utf16String::raw_identity() and
+/// A string lent for `'a`, named by its raw word, as AK::Utf16String::raw_identity() and
 /// AK::Utf16FlyString::raw_identity() name theirs alike.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct BorrowedString(usize);
+pub struct BorrowedString<'a>(usize, PhantomData<&'a ()>);
 
-impl BorrowedString {
+/// A string whose raw word names it for as long as it is borrowed.
+///
+/// # Safety
+///
+/// `raw_identity()` must give the raw word of a live string, which stays live for as long as the value is borrowed.
+pub unsafe trait RawString {
+    fn raw_identity(&self) -> usize;
+}
+
+// SAFETY: The value holds a reference to the string its raw word names.
+unsafe impl RawString for ak::Utf16String {
+    #[inline(always)]
+    fn raw_identity(&self) -> usize {
+        ak::Utf16String::raw_identity(self)
+    }
+}
+
+// SAFETY: The value holds a reference to the string its raw word names.
+unsafe impl RawString for ak::Utf16FlyString {
+    #[inline(always)]
+    fn raw_identity(&self) -> usize {
+        ak::Utf16FlyString::raw_identity(self)
+    }
+}
+
+// SAFETY: The value holds a reference to the string its raw word names.
+unsafe impl RawString for FlyStringField {
+    #[inline(always)]
+    fn raw_identity(&self) -> usize {
+        FlyStringField::raw_identity(self)
+    }
+}
+
+impl<'a> BorrowedString<'a> {
     /// # Safety
     ///
-    /// `raw` must be the raw word of a live AK::Utf16String or AK::Utf16FlyString, which lives for as long as the
-    /// borrowed string is used.
+    /// `raw` must be the raw word of a live AK::Utf16String or AK::Utf16FlyString, which lives for `'a`.
     #[inline(always)]
     pub unsafe fn from_raw(raw: usize) -> Self {
-        Self(raw)
+        Self(raw, PhantomData)
+    }
+
+    /// The string `string` lends for as long as it is borrowed.
+    #[inline(always)]
+    pub fn of(string: &'a impl RawString) -> Self {
+        Self(string.raw_identity(), PhantomData)
     }
 
     #[inline(always)]

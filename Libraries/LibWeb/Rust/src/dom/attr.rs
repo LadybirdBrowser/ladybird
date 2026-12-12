@@ -471,9 +471,8 @@ fn set_an_attribute(
     let (namespace, local_name) = unsafe {
         let name = name.as_ref();
         (
-            name.namespace()
-                .map(|namespace| BorrowedString::from_raw(namespace.raw_identity())),
-            BorrowedString::from_raw(name.local_name().raw_identity()),
+            name.namespace().map(BorrowedString::of),
+            BorrowedString::of(name.local_name()),
         )
     };
     let index = attributes::get_an_attribute_by_namespace_and_local_name(main_thread, element, namespace, local_name);
