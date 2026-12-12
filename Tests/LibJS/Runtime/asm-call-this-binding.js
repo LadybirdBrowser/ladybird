@@ -65,3 +65,19 @@ test("asm Call lets JS try/catch observe Reflect.construct throws", () => {
 
     expect(isConstructor(Object.defineProperty)).toBeFalse();
 });
+
+test("asm Call copies supplied arguments and clears missing ones when reusing a frame", () => {
+    const receiver = {
+        tag: "receiver",
+        collect(a, b, c) {
+            "use strict";
+            return [this.tag, a, b, c, arguments.length, arguments[3]];
+        },
+    };
+
+    for (let i = 0; i < 10; ++i) {
+        expect(receiver.collect(1, 2, 3, 4)).toEqual(["receiver", 1, 2, 3, 4, 4]);
+        expect(receiver.collect(5)).toEqual(["receiver", 5, undefined, undefined, 1, undefined]);
+        expect(receiver.collect()).toEqual(["receiver", undefined, undefined, undefined, 0, undefined]);
+    }
+});
