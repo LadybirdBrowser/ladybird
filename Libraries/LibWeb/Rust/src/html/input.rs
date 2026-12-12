@@ -635,6 +635,74 @@ fn is_number_mismatching_step(main_thread: &MainThread<'_>, input: NodeRef, numb
     !is_integral_multiple(step_base(main_thread, input) - number, allowed_value_step)
 }
 
+fn representable_step(type_state: u8, step: f64) -> f64 {
+    let unit = match type_state {
+        INPUT_TYPE_STATE_DATE | INPUT_TYPE_STATE_WEEK => step_scale_factor(type_state),
+        INPUT_TYPE_STATE_MONTH | INPUT_TYPE_STATE_TIME | INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME => 1.0,
+        _ => return step,
+    };
+    if step % unit == 0.0 {
+        return step;
+    }
+    let (mut multiple, mut divisor) = (step, unit);
+    while divisor > 0.0 && !is_integral_multiple(multiple, divisor) {
+        (multiple, divisor) = (divisor, multiple % divisor);
+    }
+    (step * (unit / divisor).round()).round()
+}
+
+pub(crate) fn nearest_step_values(main_thread: &MainThread<'_>, input: NodeRef) -> [Option<f64>; 2] {
+    let Some(step) = allowed_value_step(main_thread, input) else {
+        return [None, None];
+    };
+    let base = step_base(main_thread, input);
+    let type_state = type_state(input);
+    let spacing = representable_step(type_state, step);
+    let position = (value_as_number(input) - base) / spacing;
+    let decimal_places = |n: f64| n.to_string().split_once('.').map_or(0, |(_, fraction)| fraction.len());
+    let precision = decimal_places(step).max(decimal_places(base));
+
+    [position.floor(), position.ceil()].map(|index| {
+        let mut value = base + index * spacing;
+        if !value.is_finite() {
+            return None;
+        }
+        if precision != 0 {
+            value = format!("{value:.precision$}").parse().ok()?;
+        }
+        if is_number_underflowing(main_thread, input, value) || is_number_overflowing(main_thread, input, value) {
+            return None;
+        }
+        let serialized = convert_number_to_string(type_state, value);
+        let reparsed = convert_string_to_number(type_state, &serialized.encode_utf16().collect::<Vec<_>>())?;
+        (reparsed == value && is_integral_multiple(base - value, step)).then_some(value)
+    })
+}
+
+pub(crate) fn display_value(main_thread: &mut MainThread<'_>, input: NodeRef, value: f64) -> String {
+    let type_state = type_state(input);
+    let serialized = convert_number_to_string(type_state, value);
+    match type_state {
+        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => serialized,
+        INPUT_TYPE_STATE_WEEK => match serialized.split_once("-W") {
+            Some((year, week)) => format!("Week {week}, {year}"),
+            None => serialized,
+        },
+        _ => {
+            let milliseconds = if type_state == INPUT_TYPE_STATE_MONTH {
+                let year = 1970 + (value / 12.0).floor() as i64;
+                days_since_epoch(year, value.rem_euclid(12.0) as u32 + 1, 1) as f64 * MS_PER_DAY
+            } else {
+                value
+            };
+            if milliseconds.abs() > MAX_TIME_VALUE || milliseconds % MS_PER_SECOND != 0.0 {
+                return serialized;
+            }
+            date_time_fields::format_value(main_thread, input, milliseconds)
+        }
+    }
+}
+
 /// What `input` is suffering from among an underflow, an overflow and a step mismatch, as the VALIDITY_* bits of
 /// html/constraint_validation.rs.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-an-underflow

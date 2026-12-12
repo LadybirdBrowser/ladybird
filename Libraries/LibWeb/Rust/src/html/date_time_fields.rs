@@ -401,6 +401,33 @@ fn field_kind_for_part(kind: DateTimePartKind) -> Option<FieldKind> {
     }
 }
 
+fn field_pattern(type_state: u8, show_seconds: bool) -> u8 {
+    let mut pattern = 0;
+    if type_state != INPUT_TYPE_STATE_TIME {
+        pattern |= DATE_TIME_PATTERN_YEAR | DATE_TIME_PATTERN_MONTH;
+        if type_state != INPUT_TYPE_STATE_MONTH {
+            pattern |= DATE_TIME_PATTERN_DAY;
+        }
+    }
+    if type_state == INPUT_TYPE_STATE_TIME || type_state == INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME {
+        pattern |= DATE_TIME_PATTERN_HOUR | DATE_TIME_PATTERN_MINUTE;
+        if show_seconds {
+            pattern |= DATE_TIME_PATTERN_SECOND;
+        }
+    }
+    pattern
+}
+
+pub(crate) fn format_value(main_thread: &mut MainThread<'_>, input: NodeRef, milliseconds: f64) -> String {
+    let seconds = want_seconds(main_thread, input) || milliseconds % crate::html::dates::MS_PER_MINUTE != 0.0;
+    let pattern = field_pattern(input_state::type_state(input), seconds);
+    let mut text = String::new();
+    for (_, _, part) in hooks::format_date_time_parts(main_thread, pattern, &[milliseconds]) {
+        text.push_str(&String::from_utf16_lossy(&part.to_utf16()));
+    }
+    text
+}
+
 /// Builds the fields of `input` in its container again, for its type and its value.
 fn create(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let state = state(input).expect("an input with a container of date and time fields keeps them");
@@ -421,19 +448,7 @@ fn create(main_thread: &mut MainThread<'_>, input: NodeRef) {
         parts.push(Part::Literal(ak::Utf16String::from_ascii(b", ")));
         parts.push(Part::Field(FieldKind::Year));
     } else {
-        let mut pattern = 0;
-        if type_state != INPUT_TYPE_STATE_TIME {
-            pattern |= DATE_TIME_PATTERN_YEAR | DATE_TIME_PATTERN_MONTH;
-            if type_state != INPUT_TYPE_STATE_MONTH {
-                pattern |= DATE_TIME_PATTERN_DAY;
-            }
-        }
-        if type_state == INPUT_TYPE_STATE_TIME || type_state == INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME {
-            pattern |= DATE_TIME_PATTERN_HOUR | DATE_TIME_PATTERN_MINUTE;
-            if state.show_seconds.get() {
-                pattern |= DATE_TIME_PATTERN_SECOND;
-            }
-        }
+        let pattern = field_pattern(type_state, state.show_seconds.get());
 
         // NB: The names of the two day periods, as the formatter writes them for a morning and an afternoon hour.
         let samples: &[f64] = if pattern & DATE_TIME_PATTERN_HOUR != 0 {
