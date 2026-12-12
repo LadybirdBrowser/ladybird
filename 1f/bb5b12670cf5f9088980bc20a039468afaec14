@@ -1,0 +1,12 @@
+Ladybird packs flex content that overflows its container with
+justify-content or align-content space-around or space-evenly against
+the container’s start, as their safe center fallback requires. Blink
+does the same in InitialContentPositionOffset() in its flex layout
+algorithm, which clamps the centered offset to zero, and Gecko marks
+the fallback as safe in nsFlexContainerFrame. WebKit’s FlexFormatting-
+Utils::initialJustifyContentOffset() centers the content unsafely.
+Measured in Chrome 159, Firefox 151, and WebKit 26.5: an item 600px
+wide in a row-reverse container 200px wide starts at 0 in Chrome and
+Firefox, and at -400px in WebKit; the first of two 60px lines in a
+wrap-reverse container 50px tall starts at 60px in Chrome and Firefox,
+and at -10px in WebKit.
