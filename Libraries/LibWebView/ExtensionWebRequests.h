@@ -53,7 +53,8 @@ void headers_received(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Reque
 // The documents of the page answer none of the events they got.
 void page_did_close(WebContentPage&);
 
-// The extension unloaded, so the requests that wait for its blocking listeners go on as if it had none.
+// The extension unloads, so the requests that wait for its blocking listeners go on as if it had none, and what it
+// answered no longer counts. listeners_may_have_changed() is for once it is gone.
 void extension_did_unload(Extension const&);
 
 // The document of the page answered an event with the token. Returns false if the token is not that of a webRequest

@@ -47,8 +47,29 @@ struct PendingEvent {
     Function<void(Decision)> on_decided;
     // The documents that did not answer yet.
     HashMap<Web::HTML::CrossProcessId, AwaitedDocument> awaited_documents;
+    // What each answer decided, in the order of the answers, with the extension of its document, so that the answers of
+    // an extension that unloads no longer count.
+    struct Answer {
+        NonnullRefPtr<Extension> extension;
+        Decision decision;
+    };
+    Vector<Answer> answers;
     Decision decision;
     RefPtr<Core::Timer> timer;
+
+    void decide_from_answers()
+    {
+        decision = {};
+        for (auto const& answer : answers) {
+            decision.cancel |= answer.decision.cancel;
+            // NB: When listeners of several extensions redirect the request, or replace its headers, the one that
+            //     answers first decides.
+            if (!decision.redirect_url.has_value())
+                decision.redirect_url = answer.decision.redirect_url;
+            if (!decision.headers.has_value())
+                decision.headers = answer.decision.headers;
+        }
+    }
 };
 
 static HashMap<u64, NonnullOwnPtr<PendingEvent>>& pending_events()
@@ -238,12 +259,13 @@ void extension_did_unload(Extension const& extension)
                 awaited.page->async_retire_extension_event(document_id, {}, token);
             return true;
         });
+        if (pending->answers.remove_all_matching([&](auto const& answer) { return answer.extension.ptr() == &extension; }))
+            pending->decide_from_answers();
         if (pending->awaited_documents.is_empty())
             decided_tokens.append(token);
     }
     for (auto token : decided_tokens)
         decide(token);
-    listeners_may_have_changed();
 }
 
 // NB: A document answers each event that it got once, from the page that the event went to.
@@ -263,14 +285,8 @@ bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document
 
     if (has_response && response_json.has_value() && response_json->bytes().size() <= max_blocking_response_length) {
         auto response = extension->parse_blocking_response(*response_json, pending.event_name, pending.url);
-        auto& decision = pending.decision;
-        decision.cancel |= response.cancel;
-        // NB: When listeners of several extensions redirect the request, or replace its headers, the one that answers
-        //     first decides.
-        if (!decision.redirect_url.has_value())
-            decision.redirect_url = move(response.redirect_url);
-        if (!decision.headers.has_value())
-            decision.headers = move(response.headers);
+        pending.answers.append({ extension, Decision { .cancel = response.cancel, .redirect_url = move(response.redirect_url), .headers = move(response.headers), .extension_request_id = 0 } });
+        pending.decide_from_answers();
     }
     if (pending.decision.cancel || pending.awaited_documents.is_empty())
         decide(token);

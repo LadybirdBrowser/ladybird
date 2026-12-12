@@ -934,8 +934,6 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
         if (popup->extension_id() == id)
             popups_to_close.append(owner_view_id);
     }
-    for (auto owner_view_id : popups_to_close)
-        close_extension_popup(owner_view_id);
     Vector<WeakPtr<ViewImplementation>> tabs_to_close;
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
         auto url = view.url();
@@ -944,11 +942,16 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
         return IterationDecision::Continue;
     });
 
-    m_extension_registry->unload(*extension);
+    // NB: What waits for the extension fails before its pages go away, as a page that closes would settle some of it as
+    //     if it had been answered.
     ExtensionPorts::extension_did_unload(uuid);
     WebContentPage::extension_did_unload(uuid);
-    ExtensionContentScripts::extension_did_unload(*extension);
     ExtensionWebRequests::extension_did_unload(*extension);
+    ExtensionContentScripts::extension_did_unload(*extension);
+    for (auto owner_view_id : popups_to_close)
+        close_extension_popup(owner_view_id);
+    m_extension_registry->unload(*extension);
+    ExtensionWebRequests::listeners_may_have_changed();
     // NB: A page of the extension cannot keep its tab open with a beforeunload handler, as it could no longer work.
     for (auto const& view : tabs_to_close) {
         if (view)
