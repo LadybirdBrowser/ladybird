@@ -77,7 +77,8 @@
             const emptyElement = document.querySelector("#empty");
             const template = document.querySelector("#extension-template");
 
-            // What the user changed that only takes effect once the browser starts again.
+            // What the user changed that only takes effect once the browser starts again. A browser that owns the profile
+            // applies changes at once, so this is for one that does not, or for a change that such a browser made.
             function describeState(extension) {
                 if (extension.removalPending) return "Removed once Ladybird starts again.";
                 if (extension.removed) return "Could not be removed completely. Remove it again to retry.";

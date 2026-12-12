@@ -158,6 +158,10 @@ static ErrorOr<InstalledExtensionChange, String> change_of(FFI::FfiInstalledChan
         return InstalledExtensionChange::AtNextStart;
     case FFI::FfiInstalledChange::LoadNow:
         return InstalledExtensionChange::LoadNow;
+    case FFI::FfiInstalledChange::UnloadNow:
+        return InstalledExtensionChange::UnloadNow;
+    case FFI::FfiInstalledChange::ReloadNow:
+        return InstalledExtensionChange::ReloadNow;
     case FFI::FfiInstalledChange::Done:
         return InstalledExtensionChange::Done;
     }

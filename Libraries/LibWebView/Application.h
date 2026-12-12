@@ -141,8 +141,8 @@ public:
     // that this has the UI show. Nothing is copied into the profile for good or loaded before then.
     void begin_extension_install(StringView path);
     void answer_extension_install(u64 request_id, bool accepted);
-    // Enables, disables or removes an extension that the user installed. What cannot take effect at once does at the
-    // next start, which the UI tells the user.
+    // Enables, disables or removes an extension that the user installed, which loads or unloads it at once. What cannot
+    // take effect at once, as in a browser that does not own the profile, does at the next start, which the UI tells.
     void set_installed_extension_enabled(StringView id, bool enabled);
     void remove_installed_extension(StringView id);
 
@@ -604,6 +604,7 @@ private:
     void initialize_page_options();
     void initialize_extensions(ProfileOwnership);
     void did_load_extension(NonnullRefPtr<Extension> const&);
+    void load_installed_extension(StringView id, String const& error_title);
 
     void update_ui_process_loader_config();
 
