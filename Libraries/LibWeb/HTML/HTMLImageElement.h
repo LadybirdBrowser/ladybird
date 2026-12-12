@@ -65,7 +65,6 @@ public:
     }
 
     Utf16String alt() const { return get_attribute_value(HTML::AttributeNames::alt); }
-    void set_alt(Utf16View alt) { set_attribute_value(HTML::AttributeNames::alt, alt); }
 
     WebIDL::UnsignedLong width() const;
     void set_width(WebIDL::UnsignedLong);
