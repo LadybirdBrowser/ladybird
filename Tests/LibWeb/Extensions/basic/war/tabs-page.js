@@ -109,6 +109,7 @@ addEventListener("message", async event => {
     report(`removed: ${(await removed).map(details => details.removeInfo.isWindowClosing)}`);
     report(`get removed: ${(await describe(browser.tabs.get(tab.id))).replace(tab.id, "N")}`);
 
+    report(`remove none: ${await describe(browser.tabs.remove([]))}`);
     report(`get not a tab: ${await describe(browser.tabs.get(-5))}`);
     report(`create javascript: ${await describe(browser.tabs.create({ url: "javascript:void 0" }))}`);
     report(`query bad status: ${await describe(browser.tabs.query({ status: "done" }))}`);

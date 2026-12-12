@@ -357,6 +357,71 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, bool 
     return {};
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
+// A call of tabs.remove() that waits for the pages of its tabs to say whether they may close.
+class TabRemoval : public RefCounted<TabRemoval> {
+public:
+    TabRemoval(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 request_id, size_t unanswered)
+        : m_page(page)
+        , m_document_id(document_id)
+        , m_request_id(request_id)
+        , m_unanswered(unanswered)
+    {
+    }
+
+    ~TabRemoval()
+    {
+        if (m_unanswered == 0)
+            return;
+        // NB: The view of a tab went away with the question to its page, so it is closed already. The other tabs close
+        //     once the event loop runs, as the view is on its way out.
+        Core::deferred_invoke([page = m_page, document_id = m_document_id, request_id = m_request_id, declined = m_declined, approved = move(m_approved)] {
+            finish(page, document_id, request_id, declined, approved);
+        });
+    }
+
+    void did_answer(WeakPtr<ViewImplementation> view, bool may_close)
+    {
+        if (may_close)
+            m_approved.append(move(view));
+        else
+            m_declined = true;
+        if (--m_unanswered == 0)
+            finish(m_page, m_document_id, m_request_id, m_declined, m_approved);
+    }
+
+    static void finish(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 request_id, bool declined, Vector<WeakPtr<ViewImplementation>> const& approved)
+    {
+        if (page.is_open()) {
+            Optional<String> error;
+            if (declined)
+                error = "A tab was not closed"_string;
+            page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
+        }
+        for (auto const& view : approved) {
+            if (!view)
+                continue;
+            close(*view);
+        }
+    }
+
+    static void close(ViewImplementation& view)
+    {
+        auto weak_view = view.make_weak_ptr();
+        view.prepare_for_close_without_prompting()();
+        if (weak_view && weak_view->on_close)
+            weak_view->on_close();
+    }
+
+private:
+    NonnullRefPtr<WebContentPage> m_page;
+    Web::HTML::CrossProcessId m_document_id;
+    u64 m_request_id { 0 };
+    size_t m_unanswered { 0 };
+    bool m_declined { false };
+    Vector<WeakPtr<ViewImplementation>> m_approved;
+};
+
 void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String error) {
@@ -437,14 +502,33 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
     case ExtensionTabsAction::Kind::Remove: {
-        // NB: Closing a tab may close the page that asked, or another of the tabs, at once, so the call resolves first.
-        Vector<WeakPtr<ViewImplementation>> views;
-        for (auto tab_id : action.tab_ids)
-            views.append(view_of_tab(tab_id)->make_weak_ptr());
-        resolve({});
-        for (auto const& view : views) {
+        // NB: The page of a tab may keep it open with a beforeunload handler, so the Hub first asks each page that has
+        //     one. The call answers once each did, and then the tabs that may close do, as one of them may be the page
+        //     that asked. A tab that goes away before its page answers counts as closed. The tabs whose pages have no
+        //     such handler close without waiting for any page, so that a page that does not answer keeps only its own
+        //     tab open.
+        Vector<ViewImplementation*> asked;
+        Vector<WeakPtr<ViewImplementation>> closing;
+        for (auto tab_id : action.tab_ids) {
+            auto* view = view_of_tab(tab_id);
+            if (view->needs_beforeunload_check())
+                asked.append(view);
+            else
+                closing.append(view->make_weak_ptr());
+        }
+        if (asked.is_empty()) {
+            TabRemoval::finish(page, document_id, request_id, false, closing);
+            return;
+        }
+        auto removal = adopt_ref(*new TabRemoval(page, document_id, request_id, asked.size()));
+        for (auto* view : asked) {
+            view->request_close_preflight([removal, view = view->make_weak_ptr()](bool may_close) {
+                removal->did_answer(move(view), may_close);
+            });
+        }
+        for (auto const& view : closing) {
             if (view)
-                view->request_close();
+                TabRemoval::close(*view);
         }
         return;
     }
