@@ -81,7 +81,6 @@ public:
     void set_related_target(GC::Ptr<EventTarget> related_target) { m_event_core.related_target = related_target; }
 
     bool cancelled() const { return m_event_core.canceled; }
-    void set_cancelled(bool cancelled) { m_event_core.canceled = cancelled; }
 
     void set_in_passive_listener(bool in_passive_listener) { m_event_core.in_passive_listener = in_passive_listener; }
 
