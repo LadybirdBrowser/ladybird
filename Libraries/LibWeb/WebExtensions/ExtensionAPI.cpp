@@ -11,6 +11,7 @@
 #include <LibGC/Weak.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -23,8 +24,22 @@ namespace Web::WebExtensions {
 
 extern String const& extension_api_surface_script_source;
 
+extern "C" {
+// Defined in Bindings/Rust/src/web_extensions/extension_api.rs.
+void web_extensions_call_handler(WebIDL::CallbackType&, FlatPtr kind, double id, FlatPtr text, FlatPtr json);
+}
+
+// What happens to the requests of a context that wait for their response as it is torn down.
+enum class PendingRequests : u8 {
+    // They fail, as the scripts of the context run on.
+    Reject,
+    // Nothing, as no script of the context runs any more.
+    Drop,
+};
+
 // The API of one document, or of the content scripts of one extension in a document: the handler that the surface
-// script gave, the IDs of the requests that it sent, and the tokens of the events that it did not answer yet.
+// script gave, the IDs of the requests that wait for their response, and the tokens of the events that it did not
+// answer yet.
 class ExtensionContext final : public GC::Cell {
     GC_CELL(ExtensionContext, GC::Cell);
     GC_DECLARE_ALLOCATOR(ExtensionContext);
@@ -51,10 +66,18 @@ public:
     {
         if (m_is_torn_down)
             return 0;
-        auto request_id = m_next_request_id++;
+        // NB: The requests of all contexts have distinct IDs, so that the answer to a request of a context that was
+        //     replaced in its document, as by a later load of its extension, never settles a request of the context
+        //     that replaced it.
+        static u64 s_next_request_id = 1;
+        auto request_id = s_next_request_id++;
+        m_pending_requests.set(request_id);
         m_document->page().client().page_did_send_extension_api_request(m_document->id(), m_content_script_extension_uuid, request_id, move(namespace_name), move(function_name), move(arguments_json));
         return request_id;
     }
+
+    // Returns whether the request is one of the context's that waits for its response, which it no longer does.
+    bool did_receive_response(u64 request_id) { return m_pending_requests.remove(request_id); }
 
     void did_receive_event(u64 token) { m_unanswered_events.set(token); }
     void did_retire_event(u64 token) { m_unanswered_events.remove(token); }
@@ -67,13 +90,26 @@ public:
     }
 
     // NB: The Hub waits for an answer to each event, which a context that goes away can no longer give.
-    void tear_down()
+    void tear_down(PendingRequests pending_requests)
     {
+        // NB: The context stops working first, so that nothing that its scripts do from here on reaches the Hub.
+        m_is_torn_down = true;
+        auto handler = exchange(m_handler, nullptr);
         for (auto token : m_unanswered_events)
             m_document->page().client().page_did_reply_to_extension_event(m_document->id(), m_content_script_extension_uuid, token, false, false, {}, {});
         m_unanswered_events.clear();
-        m_handler = nullptr;
-        m_is_torn_down = true;
+        Vector<u64> request_ids;
+        for (auto request_id : m_pending_requests)
+            request_ids.append(request_id);
+        m_pending_requests.clear();
+        if (pending_requests == PendingRequests::Reject && handler && !request_ids.is_empty()) {
+            // NB: No response reaches the context any more, so what its scripts wait for would never resume. They learn
+            //     of it in a task, so that none of their code runs while the caller still works with the document.
+            HTML::queue_global_task(HTML::Task::Source::Unspecified, handler->callback_context(), GC::create_function(m_document->heap(), GC::captures(*handler, move(request_ids)), [](auto& handler, auto& request_ids) {
+                for (auto request_id : request_ids)
+                    web_extensions_call_handler(handler, "response"_utf16.into_raw(), static_cast<double>(request_id), "The API of these scripts stopped working"_utf16.into_raw(), 0);
+            }));
+        }
     }
 
 private:
@@ -89,7 +125,7 @@ private:
     u64 m_extension_load_serial { 0 };
     GC::Ptr<WebIDL::CallbackType> m_handler;
     bool m_is_torn_down { false };
-    u64 m_next_request_id { 1 };
+    HashTable<u64> m_pending_requests;
     HashTable<u64> m_unanswered_events;
 };
 
@@ -131,7 +167,6 @@ static GC::Ptr<ExtensionContext> find_context(HTML::CrossProcessId document_id, 
 extern "C" {
 // Defined in Bindings/Rust/src/web_extensions/extension_api.rs.
 void web_extensions_run_surface_script(HTML::ClassicScript&, ExtensionContext&, FlatPtr bootstrap_json, bool is_content_script);
-void web_extensions_call_handler(WebIDL::CallbackType&, FlatPtr kind, double id, FlatPtr text, FlatPtr json);
 
 // Called by Bindings/Rust/src/web_extensions/extension_api.rs.
 double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json);
@@ -190,7 +225,7 @@ void document_was_created(DOM::Document& document)
                 return true;
             if (context->content_script_extension_uuid().has_value() || context->document().window() != window)
                 return false;
-            context->tear_down();
+            context->tear_down(PendingRequests::Drop);
             return true;
         });
     }
@@ -215,8 +250,8 @@ bool create_content_script_context(DOM::Document& document, String const& extens
             return false;
         // NB: The extension loaded again, so the API of its scripts of the load before stops working, and the Hub
         //     answers the requests of the document's content scripts of the extension only to the new load's scripts.
-        existing->tear_down();
         contexts().get(document.id())->remove_all_matching([&](auto const& context) { return context.ptr() == existing; });
+        existing->tear_down(PendingRequests::Reject);
     }
     auto context = document.heap().allocate<ExtensionContext>(document, extension_uuid, extension_load_serial);
     document.web_extension_contexts().append(context);
@@ -238,14 +273,16 @@ void document_is_going_away(DOM::Document& document)
         return;
     for (auto const& context : *document_contexts) {
         if (context)
-            context->tear_down();
+            context->tear_down(PendingRequests::Drop);
     }
 }
 
 void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json)
 {
+    // NB: The response goes to the context that sent the request, and to no other of the same extension, as that of
+    //     another load.
     auto context = find_context(document_id, content_script_extension_uuid);
-    if (!context)
+    if (!context || !context->did_receive_response(request_id))
         return;
     auto handler = context->handler();
     if (!handler)
