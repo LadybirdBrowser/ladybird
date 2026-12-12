@@ -177,9 +177,19 @@
             add(listener, argumentsOf) {
                 if (call(MapPrototypeHas, ids, listener)) return;
                 const id = nextHubListenerId++;
+                // NB: The arguments are serialized before the listener counts as added, as serializing them runs code of
+                //     the extension, which may remove the listener again. Their copy has no such code left to run.
+                let argumentsCopy;
+                try {
+                    argumentsCopy = JSONParse(serialize(argumentsOf(id)));
+                } catch (error) {
+                    call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
+                    return;
+                }
+                if (call(MapPrototypeHas, ids, listener)) return;
                 call(MapPrototypeSet, ids, listener, id);
                 call(MapPrototypeSet, listenersById, id, listener);
-                call(PromisePrototypeThen, request(namespaceName, "addListener", argumentsOf(id)), undefined, error => {
+                call(PromisePrototypeThen, request(namespaceName, "addListener", argumentsCopy), undefined, error => {
                     // NB: The listener is not added, unless it was removed and added again since.
                     if (call(MapPrototypeGet, ids, listener) === id) {
                         call(MapPrototypeDelete, ids, listener);
