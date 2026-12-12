@@ -1288,13 +1288,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// methods a property lookup found for the shapes it switched on.
     fn callee_cases(&self, callee: Operand) -> Option<ZoneVec<'a, (u64, Option<u32>)>> {
         let node = self.peek(callee)?.node;
-        // NB: Phis of loop headers get the inputs of their back edges later.
-        let block = &self.graph.blocks[self.block.index()];
-        if block.is_loop_header || !block.phis.contains(&node) {
-            return None;
-        }
         let mut cases = ZoneVec::new_in(self.work);
-        for input in &self.graph.node(node).inputs {
+        for input in self.current_phi_inputs(node)? {
             let bits = self.graph.constant_value(*input)?;
             if value::tag(bits) != value::OBJECT_TAG {
                 return None;
@@ -2630,6 +2625,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             match self.graph.constant_value(value) {
                 Some(value::EMPTY) => self.constant(value::UNDEFINED),
                 Some(_) => value,
+                None if self.graph.node(value).op.never_empty() => value,
                 None => self.emit(Op::EmptyToUndefined, &[value], Some(Repr::Tagged)),
             }
         };

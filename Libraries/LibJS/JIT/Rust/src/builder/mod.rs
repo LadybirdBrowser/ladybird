@@ -1074,6 +1074,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         merged
     }
 
+    /// The inputs of a phi in this block, if they are complete. Loop headers get
+    /// the inputs of their back edges later.
+    fn current_phi_inputs(&self, node: NodeId) -> Option<&[NodeId]> {
+        let block = self.graph.block(self.block);
+        (!block.is_loop_header && block.phis.contains(&node)).then(|| self.graph.node(node).inputs.as_slice())
+    }
+
     fn add_phi(&mut self, inputs: &[NodeId]) -> NodeId {
         let phi = self.graph.add(Op::Phi, inputs, Some(Repr::Tagged), self.function.pc);
         self.graph.blocks[self.block.index()].phis.push(phi);
