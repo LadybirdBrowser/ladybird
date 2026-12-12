@@ -71,6 +71,8 @@ pub(crate) struct HostTables {
     /// The boxes that were scroll snap containers when they were built or their style changed, in the order they first
     /// were, which a re-snap snaps where they still are.
     pub(crate) scroll_snap_containers: RefCell<Vec<NodeSlotId>>,
+    /// The resize the resizer of a box captured the pointer for.
+    pub(crate) resize_action: RefCell<Option<crate::dom::cssom_view::ResizeAction>>,
 }
 
 impl HostTables {

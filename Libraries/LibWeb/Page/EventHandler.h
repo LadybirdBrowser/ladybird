@@ -312,7 +312,7 @@ private:
     struct Target {
         Compositing::RustFFI::NodeSlotId hit_node;
         NonnullRefPtr<Layout::NodeArena> arena;
-        RefPtr<Painting::ChromeWidget> chrome_widget;
+        Optional<Compositing::RustFFI::NodeSlotId> resize_handle;
         bool is_scrollbar { false };
         DOM::NodeIdentity node;
         Optional<int> index_in_node;
@@ -386,7 +386,7 @@ private:
         // target, if any.
         GC::Ptr<DOM::Node> pointer_capture_target;
     };
-    DispatchedPointerEvent dispatch_a_pointer_event_for_a_device_that_supports_hover(Layout::BegunRead const&, PointerEventType, GC::Ptr<DOM::Node> hit_test_target, RefPtr<Painting::ChromeWidget>, MouseEventCoordinates, CSSPixelPoint screen_position, CSSPixelPoint movement, unsigned button, unsigned buttons, unsigned modifiers, int click_count = 0);
+    DispatchedPointerEvent dispatch_a_pointer_event_for_a_device_that_supports_hover(Layout::BegunRead const&, PointerEventType, GC::Ptr<DOM::Node> hit_test_target, Optional<Compositing::RustFFI::NodeSlotId> resize_handle, MouseEventCoordinates, CSSPixelPoint screen_position, CSSPixelPoint movement, unsigned button, unsigned buttons, unsigned modifiers, int click_count = 0);
     template<typename Callback>
     Optional<EventResult> dispatch_mouse_event_to_captured_child(Layout::BegunRead const&, CSSPixelPoint, Callback&&);
     // Whether the next pointer event goes to a capturing element rather than to the hit test target.
@@ -403,10 +403,10 @@ private:
     void report_hovered_node_to_client(GC::Ptr<DOM::Node>);
     void report_hovered_link_to_client(GC::Ptr<DOM::Node>);
 
-    void dispatch_chrome_widget_pointer_event(RefPtr<Painting::ChromeWidget>, Utf16FlyString const& type, unsigned button, CSSPixelPoint visual_viewport_position);
+    void dispatch_chrome_widget_pointer_event(Optional<Compositing::RustFFI::NodeSlotId> resize_handle, PointerEventType, unsigned button, CSSPixelPoint visual_viewport_position);
     void update_nested_navigable_under_pointer(GC::Ptr<HTML::LocalNavigable>);
 
-    void update_cursor(Layout::BegunRead const& read, Layout::Node const*, GC::Ptr<DOM::Node> host_element, Layout::Node const* dispatch_layout_node, RefPtr<Painting::ChromeWidget>, bool hit_text_fragment = false);
+    void update_cursor(Layout::BegunRead const& read, Layout::Node const*, GC::Ptr<DOM::Node> host_element, Layout::Node const* dispatch_layout_node, Optional<Compositing::RustFFI::NodeSlotId> resize_handle, bool hit_text_fragment = false);
     void note_hover_may_be_stale();
     void record_last_known_mouse_position(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers);
     EventResult cancel_drag_and_drop_event(CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers);
@@ -419,7 +419,8 @@ private:
     InputEventsTarget* m_mouse_selection_target { nullptr };
     GC::Ptr<DOM::Range> m_selection_origin;
 
-    RefPtr<Painting::ChromeWidget> m_captured_chrome_widget;
+    // The document whose resizer captured the pointer.
+    GC::Ptr<DOM::Document> m_resize_capture_document;
 
     GC::Weak<DOM::Node> m_effective_legacy_mouse_pointer_position;
     PointerType m_effective_legacy_mouse_pointer_type { PointerType::Mouse };

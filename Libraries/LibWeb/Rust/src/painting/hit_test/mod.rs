@@ -27,10 +27,10 @@ pub enum HitTestItemKind {
     ChromeWidget = 4,
 }
 
-pub const CHROME_WIDGET_NONE: u8 = 0;
-pub const CHROME_WIDGET_RESIZE_HANDLE: u8 = 1;
-pub const CHROME_WIDGET_HORIZONTAL_SCROLLBAR: u8 = 2;
-pub const CHROME_WIDGET_VERTICAL_SCROLLBAR: u8 = 3;
+pub use crate::painting::host::hit_test::{
+    CHROME_WIDGET_HORIZONTAL_SCROLLBAR, CHROME_WIDGET_NONE, CHROME_WIDGET_RESIZE_HANDLE,
+    CHROME_WIDGET_VERTICAL_SCROLLBAR,
+};
 
 pub use crate::painting::border_radii::BorderRadii;
 

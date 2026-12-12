@@ -26,7 +26,7 @@ pub(crate) use owner::{
 mod wait;
 
 pub use clock::hover::FfiHoverPlanInputs;
-pub(crate) use clock::hover::HoverPlan;
+pub(crate) use clock::hover::{HoverPlan, StandardCursor, standard_cursor_for_css_cursor};
 pub(crate) use clock::{ClockPlan, CommittedContent, CommittedFrame, LaneDelivery, SampledFrame};
 pub use document_host::DocumentHost;
 pub(crate) use document_host::OwedWorkPayment;

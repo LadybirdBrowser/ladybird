@@ -11,10 +11,8 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
-#include <LibWeb/Painting/ChromeWidget.h>
 #include <LibWeb/Painting/HitTestQuery.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/Painting/ResizeHandle.h>
 
 namespace Web::Painting {
 
@@ -33,18 +31,13 @@ Layout::RustFFI::FfiHitTestQuery HitTestQuery::ffi_query() const
 
 HitTestResult HitTestQuery::hit_test_result_for(Layout::RustFFI::FfiPointHit const& hit) const
 {
-    auto chrome_widget_kind = static_cast<ChromeWidgetKind>(hit.chrome_widget_kind);
-    RefPtr<ChromeWidget> chrome_widget;
-    if (chrome_widget_kind == ChromeWidgetKind::ResizeHandle)
-        chrome_widget = m_chrome_widget_registry->get_or_create_resize_handle(*m_arena, hit.paintable);
-
     auto const& resolved = hit.resolved;
     auto result = HitTestResult {
         .node = node_identity_of(hit.node),
         .hit_node = hit.hit_node,
         .arena = *m_arena,
-        .chrome_widget = move(chrome_widget),
-        .is_scrollbar = first_is_one_of(chrome_widget_kind, ChromeWidgetKind::HorizontalScrollbar, ChromeWidgetKind::VerticalScrollbar),
+        .resize_handle = hit.chrome_widget_kind == Layout::RustFFI::CHROME_WIDGET_RESIZE_HANDLE ? hit.paintable : Optional<Compositing::RustFFI::NodeSlotId> {},
+        .is_scrollbar = first_is_one_of(hit.chrome_widget_kind, Layout::RustFFI::CHROME_WIDGET_HORIZONTAL_SCROLLBAR, Layout::RustFFI::CHROME_WIDGET_VERTICAL_SCROLLBAR),
         .is_text_fragment = resolved.is_text_fragment,
     };
     if (resolved.has_index_in_node)

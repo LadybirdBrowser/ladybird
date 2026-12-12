@@ -26,18 +26,31 @@ fn read_measured_rows<R>(
     host.read_rows(wait, true, read)
 }
 
+/// The cursor over the resizer of the box in `slot`, or none where the box has no committed box.
+/// https://drafts.csswg.org/css-ui#resize
 #[unsafe(no_mangle)]
-pub extern "C" fn layout_row_paintable_physical_resize_axes(
+pub extern "C" fn render_state_resizer_cursor(
     host: &crate::render_state::DocumentHost,
     slot: NodeSlotId,
-) -> FfiPhysicalResizeAxes {
-    let axes = read_measured_rows(host, super::node_read(), |rows| {
-        crate::painting::chrome_geometry::physical_resize_axes(rows, slot)
+) -> crate::render_state::StandardCursor {
+    use crate::css::css_enums::cursor_predefined;
+    use crate::painting::chrome_geometry::{is_chrome_mirrored, physical_resize_axes};
+    let cursor = read_measured_rows(host, super::node_read(), |rows| {
+        if !rows.paintable_row_is_populated(slot) {
+            return None;
+        }
+        let axes = physical_resize_axes(rows, slot);
+        Some(match (axes.horizontal, axes.vertical) {
+            (true, true) if is_chrome_mirrored(rows, slot) => cursor_predefined::SW_RESIZE,
+            (true, true) => cursor_predefined::SE_RESIZE,
+            (false, true) => cursor_predefined::NS_RESIZE,
+            _ => cursor_predefined::EW_RESIZE,
+        })
     });
-    FfiPhysicalResizeAxes {
-        horizontal: axes.horizontal,
-        vertical: axes.vertical,
-    }
+    cursor.map_or(
+        crate::render_state::StandardCursor::None,
+        crate::render_state::standard_cursor_for_css_cursor,
+    )
 }
 
 #[unsafe(no_mangle)]

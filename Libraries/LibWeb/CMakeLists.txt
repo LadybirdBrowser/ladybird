@@ -471,12 +471,10 @@ set(SOURCES
     Painting/Blending.cpp
     Painting/BoxViews.cpp
     Painting/PaintFacts.cpp
-    Painting/ChromeWidget.cpp
     Painting/DocumentPaintState.cpp
     Painting/HitTestQuery.cpp
     Painting/HitTestResult.cpp
     Painting/PaintingRustBridge.cpp
-    Painting/ResizeHandle.cpp
     Painting/Scrolling.cpp
     Painting/ScrollSnap.cpp
     Painting/SvgPaintResources.cpp

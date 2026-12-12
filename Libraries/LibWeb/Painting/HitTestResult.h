@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/NodeIdentity.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/ChromeWidget.h>
 #include <LibWeb/TextAffinity.h>
 #include <LibWebCommon/PixelUnits.h>
 
@@ -25,7 +24,8 @@ struct HitTestResult {
     DOM::NodeIdentity node;
     Compositing::RustFFI::NodeSlotId hit_node;
     NonnullRefPtr<Layout::NodeArena> arena;
-    RefPtr<ChromeWidget> chrome_widget {};
+    // The box whose resizer was hit.
+    Optional<Compositing::RustFFI::NodeSlotId> resize_handle {};
     // A scrollbar takes the pointer in the compositor, and the scroller is hit here.
     bool is_scrollbar { false };
     size_t index_in_node { 0 };

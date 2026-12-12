@@ -340,13 +340,6 @@ pub extern "C" fn layout_row_paintable_layout_node_shell(
     shell_of(host, read, populated.then_some(slot))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_paintable_is_chrome_mirrored(host: &DocumentHost, slot: NodeSlotId) -> bool {
-    read_rows(host, |rows| {
-        crate::painting::chrome_geometry::is_chrome_mirrored(rows, slot)
-    })
-}
-
 /// The z-index a box paints at, where it has one that applies; the boxes of the top layer have the highest.
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_row_effective_z_index(host: &DocumentHost, id: NodeSlotId, z_index: &mut i32) -> bool {

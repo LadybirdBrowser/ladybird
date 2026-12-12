@@ -1396,3 +1396,135 @@ pub unsafe extern "C" fn rust_dom_range_bounding_client_rect(range: &RangeCell) 
     // SAFETY: Guaranteed by the caller.
     unsafe { range_get_bounding_client_rect(crate::dom::bindings::OnMainThreadByContract::new(), range) }
 }
+
+/// What the pointer does over the resizer of a box, in the order of EventHandler::PointerEventType.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FfiResizerPointerEvent {
+    Down,
+    Up,
+    Move,
+    Cancel,
+}
+
+/// A resize of an element by the resizer of its box, which follows the pointer from where it was pressed.
+/// https://drafts.csswg.org/css-ui#resize
+pub(crate) struct ResizeAction {
+    element: crate::editing::document_editing::WeakNode,
+    pointer_down_origin: CssPixelPoint,
+    initial_border_box_size: crate::layout::used_values::FfiCssPixelSize,
+}
+
+/// Hands a pointer event to the resizer of the box in `slot` of the layout of `document`, or, given the invalid slot, to
+/// the resize the document's resizer captured the pointer for. Answers whether the resizer captures the pointer.
+/// https://drafts.csswg.org/css-ui#resize
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_resizer_pointer_event(
+    document: &NodeCell,
+    slot: NodeSlotId,
+    event: FfiResizerPointerEvent,
+    is_primary_button: bool,
+    position: crate::layout::used_values::FfiCssPixelPoint,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let Some(action_slot) = resize_action(&main_thread, document) else {
+        return false;
+    };
+    let action = if slot == NodeSlotId::INVALID {
+        action_slot.take()
+    } else {
+        None
+    };
+    if event == FfiResizerPointerEvent::Move {
+        if action.is_none() {
+            return false;
+        }
+    } else if !is_primary_button {
+        // NB: Another button pressed or released during a resize leaves the resize going, until primary is released.
+        let captures = action.is_some();
+        action_slot.replace(action);
+        return captures;
+    }
+
+    let element = match &action {
+        Some(action) => action.element.get(),
+        None => {
+            let rows = host_of(&main_thread, document).map(|host| host.fresh_rows(forced_read()));
+            rows.and_then(|rows| crate::dom::box_description::dom_node_of_row(&mut main_thread, document, &rows, slot))
+        }
+    };
+    let Some(element) = element.filter(|element| element.is_connected()) else {
+        return false;
+    };
+    let position = CssPixelPoint::from(position);
+    let action = match action {
+        None => {
+            let initial_border_box_size = host_of(&main_thread, element)
+                .and_then(|host| {
+                    let box_slot = layout_node(&main_thread, host, element)?;
+                    host.read_rows(forced_read(), false, |rows| {
+                        rows.paintable_row_is_populated(box_slot)
+                            .then(|| paintable_geometry::first_fragment_border_box_rect(rows, box_slot).size())
+                    })
+                })
+                .map_or_else(Default::default, Into::into);
+            ResizeAction {
+                element: crate::editing::document_editing::WeakNode::new(element),
+                pointer_down_origin: position,
+                initial_border_box_size,
+            }
+        }
+        Some(action) => {
+            resize_element(&mut main_thread, element, &action, position);
+            action
+        }
+    };
+    if event == FfiResizerPointerEvent::Up {
+        return false;
+    }
+    if let Some(action_slot) = resize_action(&main_thread, document) {
+        action_slot.replace(Some(action));
+    }
+    true
+}
+
+fn resize_action<'a>(
+    main_thread: &'a MainThread<'_>,
+    document: NodeRef,
+) -> Option<&'a core::cell::RefCell<Option<ResizeAction>>> {
+    host_of(main_thread, document).map(|host| &host.host_tables().resize_action)
+}
+
+/// https://drafts.csswg.org/css-ui#resize
+fn resize_element(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    action: &ResizeAction,
+    pointer_position: CssPixelPoint,
+) {
+    use crate::css::property_metadata::property_id;
+    let delta = CssPixelPoint {
+        x: pointer_position.x - action.pointer_down_origin.x,
+        y: pointer_position.y - action.pointer_down_origin.y,
+    };
+    let Some(size) = host_of(main_thread, element).and_then(|host| {
+        let slot = layout_node(main_thread, host, element)?;
+        crate::layout::script_entries::resized_size(host, slot, action.initial_border_box_size, delta)
+    }) else {
+        return;
+    };
+    for (property, length) in [(property_id::WIDTH, size.width), (property_id::HEIGHT, size.height)] {
+        let value = format!("{:.2}px", length.to_double().max(0.0));
+        hooks::set_inline_style_property(
+            main_thread,
+            element,
+            property,
+            Some(&ak::Utf16String::from_ascii(value.as_bytes())),
+        );
+    }
+}

@@ -8,6 +8,11 @@ use crate::layout::node_data::NodeSlotId;
 use crate::layout::used_values;
 use std::ffi::c_void;
 
+pub const CHROME_WIDGET_NONE: u8 = 0;
+pub const CHROME_WIDGET_RESIZE_HANDLE: u8 = 1;
+pub const CHROME_WIDGET_HORIZONTAL_SCROLLBAR: u8 = 2;
+pub const CHROME_WIDGET_VERTICAL_SCROLLBAR: u8 = 3;
+
 /// What the host gives a query of its document's hit test list. The query finds the document scrolled where the scroll
 /// state the host keeps has it.
 #[derive(Clone, Copy)]

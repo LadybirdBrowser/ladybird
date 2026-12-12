@@ -647,29 +647,25 @@ pub extern "C" fn layout_script_auto_scroll_step(
 }
 
 /// The width and height that resizing the element whose box is in `slot` by its resizer sets in its style, as the
-/// pointer moves by `delta` from where it was pressed, given the size of the border box as the resize started. Answers
-/// false where the box has no committed box or does not resize.
+/// pointer moves by `delta` from where it was pressed, given the size of the border box as the resize started, or none
+/// where the box has no committed box or does not resize.
 /// https://drafts.csswg.org/css-ui#resize
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_resized_size(
+pub(crate) fn resized_size(
     host: &DocumentHost,
     slot: NodeSlotId,
-    initial_border_box_size: &FfiCssPixelSize,
-    delta: &FfiCssPixelPoint,
-    out: &mut FfiCssPixelSize,
-) -> bool {
+    initial_border_box_size: FfiCssPixelSize,
+    delta: CssPixelPoint,
+) -> Option<FfiCssPixelSize> {
     use crate::css::css_enums::{box_sizing, resize, writing_mode};
 
     read_rows(host, |rows| {
         if !rows.paintable_row_is_populated(slot) {
-            return false;
+            return None;
         }
-        let Some(style) = rows.node_style_if_live(slot) else {
-            return false;
-        };
+        let style = rows.node_style_if_live(slot)?;
         let resize = style.box_values().resize;
         if resize == resize::NONE {
-            return false;
+            return None;
         }
 
         let horizontal_writing_mode = style.writing_mode() == writing_mode::HORIZONTAL_TB;
@@ -714,8 +710,7 @@ pub extern "C" fn layout_script_resized_size(
             height -= padding.top + padding.bottom + style.border_top_width() + style.border_bottom_width();
         }
 
-        *out = FfiCssPixelSize { width, height };
-        true
+        Some(FfiCssPixelSize { width, height })
     })
 }
 
