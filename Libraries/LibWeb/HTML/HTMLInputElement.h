@@ -201,8 +201,6 @@ public:
     static bool has_type_fact(TypeAttributeState type_state, u32 fact) { return ladybird_input_type_facts.data()[to_underlying(type_state)] & fact; }
     bool has_type_fact(u32 fact) const { return has_type_fact(type_state(), fact); }
 
-    bool has_input_activation_behavior() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR); }
-    bool change_event_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CHANGE_EVENT_APPLIES); }
     bool selection_or_range_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES); }
     bool pattern_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_PATTERN_APPLIES); }
     bool multiple_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_MULTIPLE_APPLIES); }

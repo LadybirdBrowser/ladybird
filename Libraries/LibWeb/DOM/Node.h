@@ -257,10 +257,8 @@ public:
     bool is_html_button_element() const { return fast_is<HTML::HTMLButtonElement>(); }
     bool is_html_input_element() const { return fast_is<HTML::HTMLInputElement>(); }
     bool is_html_link_element() const { return fast_is<HTML::HTMLLinkElement>(); }
-    bool is_html_media_element() const { return fast_is<HTML::HTMLMediaElement>(); }
     bool is_html_script_element() const { return fast_is<HTML::HTMLScriptElement>(); }
     bool is_html_style_element() const { return fast_is<HTML::HTMLStyleElement>(); }
-    bool is_html_template_element() const { return fast_is<HTML::HTMLTemplateElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
     bool is_html_textarea_element() const { return fast_is<HTML::HTMLTextAreaElement>(); }
     bool is_html_frameset_element() const { return fast_is<HTML::HTMLFrameSetElement>(); }

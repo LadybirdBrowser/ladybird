@@ -30,10 +30,8 @@ public:
     void set_name(Utf16FlyString const& name) { m_document_type_core.name = name; }
 
     Utf16String const& public_id() const { return m_document_type_core.public_id; }
-    void set_public_id(Utf16View public_id) { m_document_type_core.public_id = Utf16String::from_utf16(public_id); }
 
     Utf16String const& system_id() const { return m_document_type_core.system_id; }
-    void set_system_id(Utf16View system_id) { m_document_type_core.system_id = Utf16String::from_utf16(system_id); }
 
 private:
     friend struct RustNodeObjectHooks;

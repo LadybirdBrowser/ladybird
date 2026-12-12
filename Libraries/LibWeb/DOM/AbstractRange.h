@@ -58,11 +58,6 @@ protected:
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
-    void set_start_container(GC::Ref<Node> node) { m_range_core.start_container = node; }
-    void set_start_offset(WebIDL::UnsignedLong offset) { m_range_core.start_offset = offset; }
-    void set_end_container(GC::Ref<Node> node) { m_range_core.end_container = node; }
-    void set_end_offset(WebIDL::UnsignedLong offset) { m_range_core.end_offset = offset; }
-
     // NB: libweb_rust reads and writes the boundary points in place, see Rust/src/dom/range.rs.
     RustFFI::RangeCore m_range_core;
 };
