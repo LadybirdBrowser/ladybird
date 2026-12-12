@@ -1328,6 +1328,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             //     its block size transfers through the aspect ratio.
             if !facts.is_replaced_box()
                 && facts.node_has_size_containment()
+                && !facts.has_default_size_under_containment()
                 && self.should_treat_inline_size_as_auto(sized, available_space)
                 && self.preferred_block_size(node, constraints).is_auto()
             {
