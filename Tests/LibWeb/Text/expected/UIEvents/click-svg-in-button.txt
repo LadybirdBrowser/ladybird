@@ -1,0 +1,7 @@
+svg -> svg
+svg -> button
+polygon -> svg
+polygon -> button
+path -> svg
+path -> button
+button -> button

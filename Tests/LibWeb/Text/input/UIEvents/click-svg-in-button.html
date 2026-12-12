@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    label { display: flex; align-items: center; }
+    button { border: 0; padding: 5px; }
+    svg { display: block; width: 24px; height: 24px; stroke: black; }
+    svg:hover { stroke: blue; }
+</style>
+<label>
+    <button>
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" />
+        </svg>
+    </button>
+    <input type="range">
+</label>
+<script>
+    test(() => {
+        const svg = document.querySelector("svg");
+        const button = document.querySelector("button");
+        function onClick(event) {
+            println(`${event.target.localName} -> ${event.currentTarget.localName}`);
+        }
+        svg.addEventListener("click", onClick);
+        button.addEventListener("click", onClick);
+        const { x, y } = svg.getBoundingClientRect();
+        for (const offset of [13, 11, 17, -2]) {
+            internals.mouseMove(x + offset, y + 12);
+            internals.click(x + offset, y + 12);
+        }
+    });
+</script>
