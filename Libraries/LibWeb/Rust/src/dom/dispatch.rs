@@ -143,6 +143,7 @@ pub struct EventHooks {
     pub has_activation_behavior: unsafe extern "C" fn(target: RawEventTargetRef) -> bool,
     /// See [`is_disabled_form_control`].
     pub is_disabled_form_control: unsafe extern "C" fn(target: RawEventTargetRef) -> bool,
+    pub is_mouse_pointer_event: unsafe extern "C" fn(event: RawEventRef) -> bool,
     /// See [`set_touch_target_list`].
     pub set_touch_target_list: unsafe extern "C" fn(event: RawEventRef, touch_targets: ak::Span<'_, EventTargetMember>),
     /// See [`set_target_of_coalesced_events`].
@@ -629,6 +630,10 @@ fn has_activation_behavior(main_thread: &mut MainThread<'_>, target: EventTarget
 fn is_disabled_form_control(main_thread: &mut MainThread<'_>, target: EventTargetRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live target.
     unsafe { (hooks(main_thread).is_disabled_form_control)(target) }
+}
+
+pub(crate) fn is_mouse_pointer_event(main_thread: &mut MainThread<'_>, event: EventRef) -> bool {
+    unsafe { (hooks(main_thread).is_mouse_pointer_event)(event) }
 }
 
 /// Sets `event`'s touch target list to `touch_targets`, and has a TouchEvent's touch lists follow it.

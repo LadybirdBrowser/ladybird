@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="captor">Capture here</div>
+<input>
+<select id="menu"><option>First</option><option>Last</option></select>
+<script>
+    test(() => {
+        const captor = document.getElementById("captor");
+        const select = document.querySelector("select");
+        const input = document.querySelector("input");
+        captor.addEventListener("contextmenu", event => event.preventDefault());
+        document.addEventListener("mousedown", event => {
+            if (event.button === internals.BUTTON_LEFT)
+                println(`Primary mousedown target: ${event.target.id}`);
+        });
+
+        function pressWithCapture(owner, target) {
+            captor.addEventListener("pointerdown", event => owner.setPointerCapture(event.pointerId), { once: true });
+            const start = captor.getBoundingClientRect();
+            const rect = target.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            internals.mouseDown(start.left + 1, start.top + 1, 1, internals.BUTTON_RIGHT);
+            internals.mouseMove(x, y, 0, 2);
+            internals.mouseDown(x, y, 1, internals.BUTTON_LEFT, 0, 3);
+            println(`Picker open: ${select.matches(":open")}`);
+            println(`Focused: ${document.activeElement.localName}`);
+            internals.mouseUp(x, y, internals.BUTTON_LEFT, 0, 2);
+            internals.mouseUp(x, y, internals.BUTTON_RIGHT);
+        }
+
+        pressWithCapture(captor, select);
+        pressWithCapture(select, input);
+    });
+</script>

@@ -1,0 +1,6 @@
+Primary mousedown target: captor
+Picker open: false
+Focused: select
+Primary mousedown target: menu
+Picker open: true
+Focused: input

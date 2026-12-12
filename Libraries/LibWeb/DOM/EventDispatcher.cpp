@@ -157,6 +157,11 @@ struct RustEventHooks {
         return as<Element>(*target).is_disabled_form_control();
     }
 
+    static bool is_mouse_pointer_event(Event* event)
+    {
+        return UIEvents::pointer_event_pointer_type(*event) == u"mouse"sv;
+    }
+
     static void set_touch_target_list(Event* event, ReadonlySpan<GC::Member<EventTarget>> touch_targets)
     {
         event->set_touch_target_list(touch_targets);
@@ -268,6 +273,7 @@ static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .get_the_parent = RustEventHooks::get_the_parent,
     .has_activation_behavior = RustEventHooks::has_activation_behavior,
     .is_disabled_form_control = RustEventHooks::is_disabled_form_control,
+    .is_mouse_pointer_event = RustEventHooks::is_mouse_pointer_event,
     .set_touch_target_list = RustEventHooks::set_touch_target_list,
     .set_target_of_coalesced_events = RustEventHooks::set_target_of_coalesced_events,
     .run_activation_behavior = RustEventHooks::run_activation_behavior,

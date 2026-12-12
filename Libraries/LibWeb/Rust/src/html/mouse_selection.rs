@@ -39,7 +39,7 @@ use crate::html::focus::{
 use crate::html::hyperlink::{creates_a_hyperlink, publish_image_map_areas_if_needed};
 use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
 use crate::html::key_input::{InputEventsTarget, InputEventsTargetKind, active_input_events_target};
-use crate::html::press_targets::{PressTargetQuery, context_menu_url_token, press_target_query};
+use crate::html::press_targets::{PressTargetQuery, context_menu_url_token, press_target_query, select_for_press};
 use crate::html::text_control::{is_text_control, text_control_core, text_node};
 use crate::html::text_control_editing;
 use crate::layout::node_data::{FfiNodeIdentity, NodeSlotId};
@@ -174,6 +174,7 @@ pub struct MouseSelectionInput {
     modifiers: u32,
     /// Whether the press may start a drag and drop.
     press_is_drag_candidate: bool,
+    pressed_node: NullableNodeRef,
     /// The link whose text a context menu press selects, if any.
     link: NullableNodeRef,
 }
@@ -649,8 +650,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // NOTE: Note that focusing is not an activation behavior, i.e. calling the click() method on an element or
         //       dispatching a synthetic click event on it won't cause the element to get focused.
         let editable_hit_node_before_focus = self.hit_node(point);
-        let editing_host_before_focus =
-            editable_hit_node_before_focus.and_then(|node| self.associated_descendant_editing_host(node));
+        let editing_host_before_focus = editable_hit_node_before_focus
+            .filter(|node| node.class_id() != NodeClassId::HTMLSelectElement)
+            .and_then(|node| self.associated_descendant_editing_host(node));
 
         let mut focus_candidate = editing_host_before_focus;
         if focus_candidate.is_none() {
@@ -968,7 +970,15 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     fn press(&mut self, input: &MouseSelectionInput) -> bool {
         let point = CssPixelPoint::from(input.point);
-        let Some(caret) = self.prepare_mouse_selection(point) else {
+        let pressed_select = Option::<NodeRef>::from(input.pressed_node).and_then(select_for_press);
+        let caret = self.prepare_mouse_selection(point);
+        if let Some(select) = pressed_select
+            && select.document() == self.document
+            && self.is_active()
+        {
+            crate::html::select_rendering::handle_dropdown_mousedown(self.main_thread, select);
+        }
+        let Some(caret) = caret else {
             return false;
         };
 
