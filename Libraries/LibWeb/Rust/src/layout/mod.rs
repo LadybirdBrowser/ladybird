@@ -74,7 +74,7 @@ pub mod table_formatting_context;
 pub(crate) mod text_chunker;
 pub(crate) mod text_queries;
 mod text_transform;
-mod trace;
+pub(crate) mod trace;
 mod tree_builder;
 pub(crate) mod tree_mutation;
 pub(crate) mod tree_plan;

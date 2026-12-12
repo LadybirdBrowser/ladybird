@@ -850,20 +850,9 @@ pub unsafe extern "C" fn render_state_take_recording_trace(
     host.host_tables().recording_traces.borrow_mut().push_str(&text);
 }
 
-/// Hands `append_text` the recording traces of `host` and forgets them.
-///
-/// # Safety
-///
-/// `append_text` is called synchronously with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_take_recording_traces(
-    host: &crate::render_state::DocumentHost,
-    context: *mut c_void,
-    append_text: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-) {
-    let traces = std::mem::take(&mut *host.host_tables().recording_traces.borrow_mut());
-    // SAFETY: Guaranteed by the caller.
-    unsafe { append_text(context, traces.as_ptr(), traces.len()) };
+/// The recording traces of `host`, which it forgets.
+pub(crate) fn take_recording_traces(host: &crate::render_state::DocumentHost) -> String {
+    std::mem::take(&mut *host.host_tables().recording_traces.borrow_mut())
 }
 
 /// The recorder state of `host`'s document, for a recording to take, once the last recording was published.
