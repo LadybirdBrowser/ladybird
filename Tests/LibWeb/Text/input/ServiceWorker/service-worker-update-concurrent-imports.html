@@ -1,0 +1,57 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const defineScript = (path, body, options) => server.createEcho("GET", path, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
+            body,
+            replace: true,
+            ...options,
+        });
+        const requestCount = async url => (await fetch(server.recordedRequestCountURL(url))).json();
+        const first = await defineScript("/first.js", "export const first = 1;");
+        const second = await defineScript("/second.js", "export const second = 2;");
+        const script = await defineScript("/worker.js", `import { first } from "./first.js";
+            import { second } from "./second.js";
+            self.onmessage = event => event.source.postMessage(first + second);`);
+        const register = () => navigator.serviceWorker.register(script, { type: "module", updateViaCache: "none" });
+        const registration = await register();
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const blocked = { wait_for_unblock: uniqueID() };
+        await defineScript("/first.js", "export const first = 1;", blocked);
+        await defineScript("/second.js", "export const second = 2;", blocked);
+        const update = registration.update();
+        const duplicate = register();
+        let inFlight = 0;
+        for (let attempt = 0; attempt < 200; ++attempt) {
+            const counts = await Promise.all([requestCount(first), requestCount(second)]);
+            inFlight = counts.filter(count => count === 2).length;
+            if (inFlight === 2)
+                break;
+            await timeout(10);
+        }
+        println(`Import requests before either response: ${inFlight}`);
+        await fetch(`${server.baseURL}/unblock/${blocked.wait_for_unblock}`);
+        await update;
+        println(`Same registration: ${await duplicate === registration}`);
+        println(`Main script requests: ${await requestCount(script)}`);
+        println(`Unchanged imports kept the worker: ${registration.active === worker && !registration.installing && !registration.waiting}`);
+
+        await defineScript("/second.js", "missing", { status: 404 });
+        await registration.update();
+        println(`A failed import kept the worker: ${registration.active === worker && !registration.installing && !registration.waiting}`);
+
+        await defineScript("/second.js", "export const second = 3;");
+        await registration.update();
+        const replacement = registration.installing;
+        await waitForCondition(() => replacement.state === "activated");
+        const reply = new Promise(resolve => navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true }));
+        replacement.postMessage("sum");
+        println(`Sum after one import changed: ${await reply}`);
+        await registration.unregister();
+    });
+</script>

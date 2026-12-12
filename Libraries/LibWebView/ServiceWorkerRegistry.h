@@ -326,10 +326,11 @@ private:
         u64 job_id { 0 };
         RegistrationKey job_queue_key;
         Optional<Web::ServiceWorker::ServiceWorkerId> newest_worker;
-        NonnullRefPtr<ServiceWorkerScriptFetch> script_fetch;
+        HashMap<size_t, NonnullRefPtr<ServiceWorkerScriptFetch>> pending_script_fetches;
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> updated_resource_map;
         bool has_updated_resources { false };
-        Vector<Web::ServiceWorker::ServiceWorkerScriptResource> imported_scripts_to_check;
+
+        void cancel_fetches() const;
     };
 
     struct ReadyRequest {
@@ -365,8 +366,7 @@ private:
     ServiceWorkerScriptFetch::Job script_fetch_job_of(Job const&, Registration const&) const;
     ServiceWorkerScriptFetch::Client script_fetch_client_of(Job const&, Registration const&) const;
     bool abandon_update_if_registration_was_removed(RegistrationKey const& job_queue_key, Job&);
-    void check_the_next_imported_script(u64 job_id);
-    void did_fetch_imported_script_to_check(u64 job_id, ServiceWorkerScriptFetch::Result);
+    void did_fetch_imported_script_to_check(u64 job_id, size_t resource_index, ServiceWorkerScriptFetch::Result);
     void finish_update(OngoingUpdate);
     void set_last_update_check_time(Registration&);
     bool is_stale(Registration const&) const;
