@@ -45,6 +45,19 @@ ErrorOr<void, String> ExtensionRegistry::forget(StringView id)
     return {};
 }
 
+bool ExtensionRegistry::is_pinned_to_toolbar(StringView id) const
+{
+    return FFI::web_extensions_registry_is_pinned_to_toolbar(m_registry, bytes_of(id));
+}
+
+ErrorOr<void, String> ExtensionRegistry::set_pinned_to_toolbar(StringView id, bool pinned)
+{
+    String error;
+    if (!FFI::web_extensions_registry_set_pinned_to_toolbar(m_registry, bytes_of(id), pinned, &error, set_error))
+        return error;
+    return {};
+}
+
 ErrorOr<void, String> ExtensionRegistry::pin_uuid_for_testing(StringView id, StringView uuid)
 {
     String error;

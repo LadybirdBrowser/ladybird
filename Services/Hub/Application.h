@@ -80,6 +80,9 @@ public:
     void did_read_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem);
     void did_get_download_path(u64 request_id, Optional<ByteString>);
 
+    // Puts the toolbar button of the extension with the ID in the toolbar, or takes it off, as the user asked.
+    void set_extension_pinned(StringView extension_id, bool pinned);
+
 private:
     explicit Application(ApplicationHost*);
 

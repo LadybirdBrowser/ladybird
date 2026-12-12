@@ -193,8 +193,12 @@ void Application::send_extension_actions_to_ui()
         return;
     Vector<ExtensionAction> actions;
     Vector<u64> load_serials;
+    bool has_loaded_extensions = false;
     for (auto const& extension : extension_registry().extensions()) {
-        if (!extension->is_loaded() || !extension->has_browser_action())
+        if (!extension->is_loaded())
+            continue;
+        has_loaded_extensions = true;
+        if (!extension->has_browser_action())
             continue;
         load_serials.append(extension->load_serial());
         actions.append({
@@ -203,10 +207,18 @@ void Application::send_extension_actions_to_ui()
             .title = extension->action_title(),
             .icon = m_extension_toolbar_icons.icon_of(*extension),
             .has_popup = !extension->popup_url().is_error(),
+            .pinned = extension_registry().is_pinned_to_toolbar(extension->id()),
         });
     }
     m_extension_toolbar_icons.keep_only(load_serials);
-    ui->async_extension_actions_changed(move(actions));
+    ui->async_extension_actions_changed(move(actions), has_loaded_extensions);
+}
+
+void Application::set_extension_pinned(StringView extension_id, bool pinned)
+{
+    if (auto result = extension_registry().set_pinned_to_toolbar(extension_id, pinned); result.is_error())
+        warnln("Could not change where the toolbar button of the extension {} shows: {}", extension_id, result.error());
+    send_extension_actions_to_ui();
 }
 
 void Application::set_active_view(Optional<u64> view_id)

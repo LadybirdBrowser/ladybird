@@ -497,6 +497,48 @@ pub unsafe extern "C" fn web_extensions_registry_forget(
     })
 }
 
+/// Whether the toolbar button of the extension with the ID shows in the toolbar.
+///
+/// # Safety
+/// `registry` must be live, and `id` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_is_pinned_to_toolbar(
+    registry: &ExtensionRegistry,
+    id: FfiBytes,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        registry.is_pinned_to_toolbar(&id)
+    })
+}
+
+/// Puts the toolbar button of the extension with the ID in the toolbar, or takes it off. Calls `on_error` and returns
+/// false if it cannot.
+///
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_set_pinned_to_toolbar(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    pinned: bool,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        match registry.set_pinned_to_toolbar(&id, pinned) {
+            Ok(()) => true,
+            Err(error) => {
+                report(ctx, on_error, &error);
+                false
+            }
+        }
+    })
+}
+
 /// Gives the extension with the ID the UUID for as long as the registry lives, for tests that name its URLs. Calls
 /// `on_error` and returns false if it cannot.
 ///

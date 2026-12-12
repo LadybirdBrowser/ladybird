@@ -92,6 +92,11 @@ public:
     // --forget-extension.
     ErrorOr<void, String> forget(StringView id);
 
+    // Whether the toolbar button of the extension with the ID shows in the toolbar, rather than only in the extensions
+    // menu. Each one does until the user takes it off.
+    bool is_pinned_to_toolbar(StringView id) const;
+    ErrorOr<void, String> set_pinned_to_toolbar(StringView id, bool pinned);
+
     // Gives the extension with the ID the UUID, which is never written to the file, so that tests know its URLs.
     ErrorOr<void, String> pin_uuid_for_testing(StringView id, StringView uuid);
 

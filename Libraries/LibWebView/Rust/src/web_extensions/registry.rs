@@ -20,6 +20,7 @@ use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestEr
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
 use super::resource_path::{self, ResourcePathError};
 use super::storage;
+use super::toolbar_pins::ToolbarPins;
 use super::ui_text;
 use super::web_accessible_resources::{Requester, WebAccessibleResources};
 use super::zip_archive::{self, ArchiveError};
@@ -709,6 +710,8 @@ pub struct ExtensionRegistry {
     next_install_request: u64,
     /// Whether this browser owns the profile, which prepare_installed_for_start() is told. Until then, it does not.
     ownership: ProfileOwnership,
+    /// Which extensions the user took off the toolbar, which are listed next to the file of UUIDs.
+    toolbar_pins: ToolbarPins,
 }
 
 #[derive(Debug)]
@@ -811,7 +814,22 @@ impl ExtensionRegistry {
             pending_installs: HashMap::new(),
             next_install_request: 1,
             ownership: ProfileOwnership::NotOwner,
+            toolbar_pins: ToolbarPins::load(
+                extensions_directory
+                    .map(|parent| parent.join("toolbar.json"))
+                    .as_deref(),
+            ),
         }
+    }
+
+    /// Whether the toolbar button of the extension with the ID shows in the toolbar.
+    pub fn is_pinned_to_toolbar(&self, id: &str) -> bool {
+        self.toolbar_pins.is_pinned(id)
+    }
+
+    /// Puts the toolbar button of the extension with the ID in the toolbar, or takes it off, which the user asked for.
+    pub fn set_pinned_to_toolbar(&mut self, id: &str, pinned: bool) -> Result<(), String> {
+        self.toolbar_pins.set_pinned(id, pinned)
     }
 
     /// The directory that keeps the storage of the extension with the UUID, if the registry keeps its UUIDs in a file.
@@ -906,7 +924,10 @@ impl ExtensionRegistry {
         if self.loaded_ids.contains(id) {
             return Err(format!("The extension with the ID {id} is loaded"));
         }
-        forget_with(&mut self.uuids, self.storage_root.as_ref(), id, None)
+        let forgotten = forget_with(&mut self.uuids, self.storage_root.as_ref(), id, None)?;
+        // NB: The extension that loads with the ID next starts in the toolbar, as any new one does.
+        self.toolbar_pins.set_pinned(id, true).ok();
+        Ok(forgotten)
     }
 
     /// The warnings about the list of installed extensions, which are given once.
@@ -1205,7 +1226,11 @@ impl ExtensionRegistry {
         self.installed.remove(id, marked_uuid, || match package {
             Some(package) if !is_loaded => forget_with(uuids, storage_root, id, Some(&package?)).map(|_| ()),
             _ => Ok(()),
-        })
+        })?;
+        if !is_loaded {
+            self.toolbar_pins.set_pinned(id, true).ok();
+        }
+        Ok(())
     }
 }
 

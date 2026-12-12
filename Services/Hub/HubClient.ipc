@@ -132,6 +132,8 @@ struct Hub::ExtensionAction {
     // The icon of the button, once it is decoded, if the extension has one.
     Optional<Gfx::ShareableBitmap> icon;
     bool has_popup;
+    // Whether the button shows in the toolbar, rather than only in the extensions menu.
+    bool pinned;
 }
 
 // What the user is asked before an extension is installed from a file. See LibWebView/ExtensionRegistry.h.
@@ -291,7 +293,7 @@ endpoint HubClient
     pip_hide(u64 view_id) =|
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
-    extension_actions_changed(Vector<Hub::ExtensionAction> actions) =|
+    extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|
     extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size) =|
     extension_popup_resize(u64 view_id, Gfx::IntSize size) =|
     extension_popup_close(u64 view_id) =|
