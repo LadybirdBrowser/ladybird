@@ -7,6 +7,8 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <AK/String.h>
+#include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/Forward.h>
@@ -108,13 +110,19 @@ public:
     void update_feedback_button();
     void update_home_button();
     void update_extensions_button();
-    void show_extension_popup(RemoteView const& owner_view, u64 view_id, QString const& extension_name, Gfx::IntSize page_size);
+    void show_extension_popup(RemoteView const& owner_view, u64 view_id, String const& extension_id, QString const& extension_name, Gfx::IntSize page_size);
 
     void set_update_button_label(Optional<QString> const&);
     void show_update_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> link, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept);
     void show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss);
 
 private:
+    void open_extension_popup(String const& extension_id);
+    void show_extension_button_menu(QToolButton&, String const& extension_id);
+    void show_extensions_menu();
+    void open_extensions_page();
+    QToolButton& extension_popup_anchor() const;
+
     void update_update_button_corner();
     void open_update_popover(QWidget& anchor, QString const& title, QString const& text, Optional<MessagePopover::Action> link, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept);
     virtual bool event(QEvent*) override;
@@ -202,9 +210,15 @@ private:
     FeedbackButton* m_feedback_button { nullptr };
     QPointer<FeedbackPopover> m_feedback_popover;
 
+    // The toolbar buttons of the extensions that are in the toolbar, next to the extensions button, which has the menu
+    // of the others.
+    QWidget* m_extension_buttons_bar { nullptr };
+    Vector<QToolButton*> m_extension_buttons;
     QToolButton* m_extensions_button { nullptr };
     QMenu* m_extensions_menu { nullptr };
     QPointer<ExtensionPopover> m_extension_popover;
+    // The extension whose popup is open, which hangs from its button, or from the extensions button if it has none.
+    Optional<String> m_extension_popover_extension_id;
 
     QPushButton* m_update_button { nullptr };
     QMargins m_update_button_margins;
