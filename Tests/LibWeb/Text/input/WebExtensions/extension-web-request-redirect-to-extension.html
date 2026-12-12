@@ -42,10 +42,15 @@
             "redirected by the server to a web-accessible page": await page("server-to-exposed", `${base}/war/redirect-target.html?${id}`),
             "redirected by the server to a private page": await page("server-to-private", `${base}/redirect-target.html?${id}`),
         };
+        const fetchesFromExtension = {
+            "of a private file": `${base}/redirect-target.html`,
+            "redirected to a web-accessible file": await page("extension-to-exposed", `${base}/war/redirect-target.html`),
+            "redirected to a private file": await page("extension-to-private", `${base}/redirect-target.html`),
+        };
         const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
         const iframe = document.createElement("iframe");
         iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/redirect-to-extension-page.html";
-        iframe.onload = () => iframe.contentWindow.postMessage({ id, urls }, "*");
+        iframe.onload = () => iframe.contentWindow.postMessage({ id, urls, fetches: fetchesFromExtension }, "*");
         document.body.appendChild(iframe);
         for (const line of await report) println(line);
     });
