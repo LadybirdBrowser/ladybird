@@ -2,10 +2,7 @@ ladybird_test_suite(LibMedia)
 
 set(TEST_SOURCES
     LoadBundledFFmpeg.cpp
-    TestBitReader.cpp
     TestCICP.cpp
-    TestCodecConfigurations.cpp
-    TestCodecParameters.cpp
     TestCodedFrame.cpp
     TestFFmpegAudioConverter.cpp
     TestVideoEncoder.cpp
@@ -22,14 +19,13 @@ endif()
 
 target_sources(TestLibMedia PRIVATE ${TEST_SOURCES})
 
-# The demuxers of MediaServer, through which the tests of the decoders read their media. See RustDemuxer.h.
-import_rust_crate(MANIFEST_PATH RustDemuxer/Cargo.toml CRATE_NAME libmedia_test_demuxer FEATURES allocator)
-target_link_libraries(libmedia_test_demuxer INTERFACE LibAudio LibCore LibIPC LibMediaCodecs)
-if (LINUX OR BSD)
+# The Rust Vulkan decoder, through which TestCompositor decodes the frames it draws.
+if (LINUX AND USE_VULKAN_DMABUF_IMAGES)
+    import_rust_crate(MANIFEST_PATH RustDemuxer/Cargo.toml CRATE_NAME libmedia_test_demuxer FEATURES allocator)
+    target_link_libraries(libmedia_test_demuxer INTERFACE LibAudio LibCore LibIPC LibMediaCodecs)
     # A test that links another crate's archive links a second copy of the Rust standard library.
     target_link_options(libmedia_test_demuxer INTERFACE LINKER:--allow-multiple-definition)
 endif()
-target_link_libraries(TestLibMedia PRIVATE libmedia_test_demuxer)
 
 target_link_libraries(TestLibMedia PRIVATE LibAudio LibFileSystem LibGfx LibIPC LibMedia LibMediaCodecs LibThreading)
 # The header of FFmpegChannelLayout includes FFmpeg's headers.

@@ -6,8 +6,7 @@
 
 #include <LibMediaCodecs/FFmpeg/FFmpegChannelLayout.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
-
-#include "TestMediaCommon.h"
+#include <LibTest/TestCase.h>
 
 // The bundled libavcodec stands in for a system one; the loader treats it like any other.
 static NonnullOwnPtr<Media::FFmpeg::SystemFFmpeg> load_bundled_library()
