@@ -278,8 +278,8 @@ impl Handler for Rc<Service> {
         Ok(())
     }
 
-    fn view_load_navigation(&mut self, message: messages::ViewLoadNavigation) -> Result<(), Misbehavior> {
-        // LibWebView releases the held source of the navigation if the view has gone away.
+    fn view_load_held_navigation(&mut self, message: messages::ViewLoadHeldNavigation) -> Result<(), Misbehavior> {
+        // LibWebView releases the held navigation if the view has gone away.
         let view = self.browser.find(message.view_id);
         message.apply(view);
         Ok(())
@@ -529,7 +529,7 @@ impl Handler for Rc<Service> {
         reset_private_browsing_session => ResetPrivateBrowsingSession,
         ui_info_changed => UiInfoChanged,
         forget_state_of_discarded_tab => ForgetStateOfDiscardedTab,
-        release_held_source_of_navigation => ReleaseHeldSourceOfNavigation,
+        release_held_navigation => ReleaseHeldNavigation,
         request_platform_features_description => RequestPlatformFeaturesDescription,
         extension_sidebar_opened => ExtensionSidebarOpened,
         set_extension_pinned => SetExtensionPinned,
