@@ -1936,6 +1936,21 @@ static Optional<ExtensionRequestSender> extension_request_sender(WebContentPage 
     return sender;
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender
+// NB: A page of the extension in a tab, or in a frame of one, tells its tab and its frame, as a content script does. The
+//     background page and popups are in no tab.
+static JsonObject extension_page_sender(Extension const& extension, WebContentPage const& page, ExtensionRequestSender const& sender)
+{
+    JsonObject message_sender;
+    message_sender.set("id"sv, extension.id());
+    message_sender.set("url"sv, sender.url.serialize());
+    if (auto tab = ExtensionTabs::tab_json_of_page(extension, page); tab.has_value()) {
+        message_sender.set("tab"sv, MUST(JsonValue::from_string(*tab)));
+        message_sender.set("frameId"sv, sender.navigable.extension_frame_id());
+    }
+    return message_sender;
+}
+
 // NB: An extension that reloads itself each time it starts would reload for ever, so it may reload only so many times in
 //     a short while, after which a request to reload is ignored.
 static constexpr size_t max_fast_extension_reloads = 5;
@@ -2022,10 +2037,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         async_deliver_extension_api_response(document_id, {}, request_id, move(answer.value), {});
         break;
     case ExtensionAPIAnswer::Kind::SendMessage: {
-        JsonObject message_sender;
-        message_sender.set("id"sv, extension->id());
-        message_sender.set("url"sv, sender->url.serialize());
-        send_extension_message(*extension, document_id, {}, message_sender, request_id, answer.value);
+        send_extension_message(*extension, document_id, {}, extension_page_sender(*extension, *this, *sender), request_id, answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::StorageChanged:
@@ -2033,10 +2045,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
         break;
     case ExtensionAPIAnswer::Kind::Connect: {
-        JsonObject port_sender;
-        port_sender.set("id"sv, extension->id());
-        port_sender.set("url"sv, sender->url.serialize());
-        ExtensionPorts::connect(*extension, { this, document_id, {} }, port_sender.serialized(), request_id, answer.value);
+        ExtensionPorts::connect(*extension, { this, document_id, {} }, extension_page_sender(*extension, *this, *sender).serialized(), request_id, answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::PostPortMessage:

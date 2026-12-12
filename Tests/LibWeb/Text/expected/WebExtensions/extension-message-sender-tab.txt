@@ -1,2 +1,2 @@
-page in a tab: tab false, frameId undefined, url /war/sender-tab-target.html
+page in a tab: tab true, frameId 0, url /war/sender-tab-target.html
 background page: tab undefined, frameId undefined
