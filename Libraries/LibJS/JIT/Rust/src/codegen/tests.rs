@@ -3795,13 +3795,37 @@ mod direct_calls {
     }
 
     fn compile_caller(target: DirectCallTarget) -> (Snapshot, CompiledCode) {
-        compile_program_with(&caller(), caller_layout(), &[], |snapshot| {
+        compile_direct_call(&caller(), target)
+    }
+
+    fn compile_direct_call(program: &Program, target: DirectCallTarget) -> (Snapshot, CompiledCode) {
+        compile_program_with(program, caller_layout(), &[], |snapshot| {
             snapshot.executables[0].feedback.call = snapshot.add(&[CallFeedbackSnapshot {
                 target: Some(target.function.function),
                 direct_call: Some(target),
                 ..CallFeedbackSnapshot::default()
             }]);
         })
+    }
+
+    #[test]
+    fn direct_call_fallbacks_keep_the_callers_live_values() {
+        let callee = Callee::new();
+        let program = assemble(|_| {
+            vec![
+                Instruction::Enter,
+                Instruction::Mov {
+                    dst: l(0),
+                    src: argument(1),
+                },
+                call(r(5), argument(0), argument(2), vec![argument(1), c(1)]),
+                Instruction::Return { value: l(0) },
+            ]
+        });
+        let (_, compiled) = compile_direct_call(&program, callee.target(true, false));
+        assert!(compiled.artifact().sites().any(|site| {
+            site.kind() == SiteKind::Leave && site.frame(0).values().any(|(slot, _)| slot == l(0).raw())
+        }));
     }
 
     #[cfg(target_arch = "x86_64")]
