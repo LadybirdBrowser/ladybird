@@ -24,6 +24,7 @@ pub mod popup;
 pub mod profile_files;
 pub mod registry;
 pub mod resource_path;
+pub mod scripting;
 pub mod storage;
 pub mod tabs;
 pub mod toolbar;

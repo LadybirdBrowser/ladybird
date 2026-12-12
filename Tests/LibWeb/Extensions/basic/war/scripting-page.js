@@ -1,0 +1,91 @@
+// Puts scripts and style sheets into the tab that the page that embeds this one names, with the scripting API, and
+// reports what they did.
+addEventListener("message", async event => {
+    const { topPattern } = event.data;
+    const lines = [];
+    const describe = async promise => {
+        try {
+            const results = await promise;
+            if (!Array.isArray(results) || results.length === 0) return JSON.stringify(results);
+            return results
+                .map(({ frameId, result, error }) => {
+                    const frame = frameId === 0 ? "top" : "frame";
+                    if (error !== undefined) return `${frame} threw ${error instanceof Error} ${error.message}`;
+                    return `${frame} ${JSON.stringify(result)}`;
+                })
+                .join(", ");
+        } catch (error) {
+            return `error: ${error.message}`;
+        }
+    };
+    const [tab] = await browser.tabs.query({ url: topPattern });
+    const run = (details, target = {}) =>
+        describe(browser.scripting.executeScript({ target: { tabId: tab.id, ...target }, ...details }));
+
+    lines.push(`func: ${await run({ func: () => document.title })}`);
+    lines.push(`args: ${await run({ func: (a, b) => `${a} ${b.x}`, args: [1, { x: "two" }] })}`);
+    lines.push(`args of a string: ${await run({ func: (...args) => args, args: "document.title = 'changed'" })}`);
+    lines.push(`args of an object: ${await run({ func: (...args) => args, args: { a: 1 } })}`);
+    lines.push(`args of source text: ${await run({ func: a => a, args: ["`); document.title = 'changed'; (`"] })}`);
+    lines.push(
+        `args with __proto__: ${await run({
+            func: a => [Object.getPrototypeOf(a) === Object.prototype, Object.keys(a), a.polluted],
+            args: [JSON.parse('{"__proto__": {"polluted": true}}')],
+        })}`
+    );
+    lines.push(`title after args: ${await run({ func: () => document.title })}`);
+    lines.push(`files: ${await run({ files: ["war/scripting/first.js", "/war/scripting/second.js"] })}`);
+    lines.push(
+        `toJSON of an earlier file: ${await run({ files: ["war/scripting/to-json.js", "war/scripting/to-json-ran.js"] })}`
+    );
+    lines.push(`earlier file throws: ${await run({ files: ["war/scripting/throws.js", "war/scripting/second.js"] })}`);
+    lines.push(`all frames: ${await run({ func: () => location.hostname }, { allFrames: true })}`);
+    lines.push(`frame 0: ${await run({ func: () => location.hostname }, { frameIds: [0] })}`);
+    lines.push(`no frames: ${await run({ func: () => 1 }, { frameIds: [] })}`);
+    lines.push(`no such frame: ${await run({ func: () => 1 }, { frameIds: [0, 2 ** 53] })}`);
+    lines.push(`undefined: ${await run({ func: () => undefined })}`);
+    lines.push(
+        `throws: ${await run({
+            func: () => {
+                throw new Error("thrown");
+            },
+        })}`
+    );
+    lines.push(`promise: ${await run({ func: () => new Promise(resolve => setTimeout(() => resolve("later"))) })}`);
+    lines.push(`rejected promise: ${await run({ func: () => Promise.reject(new TypeError("rejected")) })}`);
+    lines.push(`isolated world: ${await run({ func: () => typeof pageGlobal })}`);
+    lines.push(`main world: ${await run({ func: () => typeof pageGlobal, world: "MAIN" })}`);
+    lines.push(`main world API: ${await run({ func: () => typeof browser, world: "MAIN" })}`);
+    lines.push(`injectImmediately: ${await run({ func: () => 3, injectImmediately: true })}`);
+
+    const color = () => run({ func: () => getComputedStyle(document.body).color });
+    const css = { target: { tabId: tab.id }, css: "body { color: rgb(1, 2, 3) }" };
+    lines.push(`insertCSS: ${await describe(browser.scripting.insertCSS(css))}, color ${await color()}`);
+    lines.push(`removeCSS: ${await describe(browser.scripting.removeCSS(css))}, color ${await color()}`);
+    const userCss = { ...css, origin: "USER" };
+    lines.push(
+        `insertCSS of the user origin: ${await describe(browser.scripting.insertCSS(userCss))}, color ${await color()}`
+    );
+    lines.push(
+        `removeCSS of the author origin: ${await describe(browser.scripting.removeCSS(css))}, color ${await color()}`
+    );
+    lines.push(
+        `removeCSS of the user origin: ${await describe(browser.scripting.removeCSS(userCss))}, color ${await color()}`
+    );
+
+    lines.push(`func and files: ${await run({ func: () => 1, files: ["war/scripting/first.js"] })}`);
+    lines.push(`neither: ${await run({})}`);
+    lines.push(`args with files: ${await run({ files: ["war/scripting/first.js"], args: [1] })}`);
+    lines.push(`file of another: ${await run({ files: ["https://example.com/a.js"] })}`);
+    lines.push(`missing file: ${await run({ files: ["war/scripting/missing.js"] })}`);
+    lines.push(`allFrames and frameIds: ${await run({ func: () => 1 }, { allFrames: true, frameIds: [0] })}`);
+    const ownTab = await browser.tabs.getCurrent();
+    lines.push(
+        `tab without host permission: ${ownTab ? await run({ func: () => 1 }, { tabId: ownTab.id }) : "not in a tab"}`
+    );
+    lines.push(`no tab: ${await run({ func: () => 1 }, { tabId: 2 ** 50 })}`);
+    lines.push(
+        `callback: ${await new Promise(resolve => chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => 4 }, results => resolve(results[0].result)))}`
+    );
+    event.source.postMessage(lines, "*");
+});

@@ -24,7 +24,7 @@ extern "C" {
 // Defined in Bindings/Rust/src/bindings/world_realms.rs.
 GC::Cell* web_bindings_realm_of_wrapper_world_for_window(Web::Bindings::Wrappable* window, Web::Bindings::WrapperWorld* wrapper_world);
 // Defined in Bindings/Rust/src/html/running_scripts.rs.
-bool web_html_run_a_classic_script_for_json_result(Web::HTML::ClassicScript&, FlatPtr* result);
+void web_html_run_a_classic_script_for_settled_json_result(Web::HTML::ClassicScript&, bool wants_result, u64 context, void (*on_settled)(u64 context, bool threw, FlatPtr string));
 }
 
 namespace Web::WebExtensions {
@@ -66,6 +66,16 @@ struct DocumentStyleSheets {
     Vector<InsertedStyleSheet> sheets;
 };
 
+enum class WantsResult : u8 {
+    No,
+    Yes,
+};
+
+struct AwaitedResult {
+    HTML::CrossProcessId document_id;
+    ContentInjectionCallback callback;
+};
+
 }
 
 // NB: A document whose content scripts all ran, or that goes away, has no entry. A document that is collected before
@@ -89,6 +99,14 @@ static HashMap<HTML::CrossProcessId, DocumentInjections>& pending_injections()
 {
     static NeverDestroyed<HashMap<HTML::CrossProcessId, DocumentInjections>> injections;
     return *injections;
+}
+
+// The injections that wait for the promise that their last script gave to settle, by serial. Those of a document that
+// stops being active end then, so that a promise that never settles keeps nothing alive after its document.
+static HashMap<u64, AwaitedResult>& awaited_results()
+{
+    static NeverDestroyed<HashMap<u64, AwaitedResult>> results;
+    return *results;
 }
 
 void document_has_content_scripts(DOM::Document& document, Vector<ContentScriptsOfExtension> scripts)
@@ -148,45 +166,73 @@ static CSS::CascadeOrigin cascade_origin_of(ContentInjection const& injection)
     return injection.is_user_style_sheet ? CSS::CascadeOrigin::User : CSS::CascadeOrigin::Author;
 }
 
-static void inject_now(DOM::Document& document, ContentInjection const& injection, ContentInjectionCallback const& callback)
+// Runs the script of the document, and calls the callback once with the message of what it threw, or else with what its
+// result settled to as JSON if it wants the result, unless the document stops being active before.
+static void run_script_for_settled_result(DOM::Document& document, HTML::ClassicScript& script, WantsResult wants_result, ContentInjectionCallback callback)
+{
+    static u64 next_serial = 1;
+    auto serial = next_serial++;
+    awaited_results().set(serial, { document.id(), move(callback) });
+    web_html_run_a_classic_script_for_settled_json_result(script, wants_result == WantsResult::Yes, serial, [](u64 serial, bool threw, FlatPtr string) {
+        auto result = Utf16String::adopt_raw(string).to_utf8();
+        if (auto awaited = awaited_results().take(serial); awaited.has_value())
+            awaited->callback(threw ? ContentInjectionOutcome::Threw : ContentInjectionOutcome::Done, move(result));
+    });
+}
+
+static void inject_now(DOM::Document& document, ContentInjection const& injection, ContentInjectionCallback callback)
 {
     switch (injection.kind) {
     case ContentInjectionKind::Script: {
-        auto script = create_script(document, injection.extension_uuid, injection.extension_load_serial, injection.api_bootstrap_json, { injection.url, injection.source, ContentScriptWorld::Isolated });
-        if (!script) {
-            callback(ContentInjectionOutcome::Done, {});
-            return;
+        // NB: The scripts run in order, and the result is that of the last one, as JSON. A result that has none, such
+        //     as undefined, is null. A script that throws keeps the others from running.
+        for (size_t index = 0; index < injection.files.size(); ++index) {
+            auto script = create_script(document, injection.extension_uuid, injection.extension_load_serial, injection.api_bootstrap_json, injection.files[index]);
+            if (!script)
+                break;
+            if (index + 1 == injection.files.size()) {
+                run_script_for_settled_result(document, *script, WantsResult::Yes, move(callback));
+                return;
+            }
+            auto outcome = ContentInjectionOutcome::Done;
+            Optional<String> message;
+            run_script_for_settled_result(document, *script, WantsResult::No, [&](ContentInjectionOutcome script_outcome, Optional<String> script_message) {
+                outcome = script_outcome;
+                message = move(script_message);
+            });
+            if (outcome != ContentInjectionOutcome::Done) {
+                callback(outcome, move(message));
+                return;
+            }
         }
-        // NB: The result goes to the extension as JSON. A result that has none, such as undefined, is null.
-        FlatPtr result = 0;
-        if (!web_html_run_a_classic_script_for_json_result(*script, &result)) {
-            callback(ContentInjectionOutcome::Threw, {});
-            return;
-        }
-        callback(ContentInjectionOutcome::Done, Utf16String::adopt_raw(result).to_utf8());
+        callback(ContentInjectionOutcome::Done, {});
         return;
     }
     case ContentInjectionKind::InsertStyleSheet: {
-        auto text = Utf16String::from_utf8(injection.source);
         auto origin = cascade_origin_of(injection);
-        auto handle = document.style_scope().add_injected_style_sheet(text, origin);
         auto& sheets = inserted_style_sheets();
         sheets.remove_all_matching([](auto const&, auto const& entry) { return !entry.document; });
-        sheets.ensure(document.id(), [&] { return DocumentStyleSheets { document, {} }; })
-            .sheets.append({ injection.extension_uuid, move(text), origin, handle });
+        auto& entry = sheets.ensure(document.id(), [&] { return DocumentStyleSheets { document, {} }; });
+        for (auto const& file : injection.files) {
+            auto text = Utf16String::from_utf8(file.source);
+            auto handle = document.style_scope().add_injected_style_sheet(text, origin);
+            entry.sheets.append({ injection.extension_uuid, move(text), origin, handle });
+        }
         callback(ContentInjectionOutcome::Done, {});
         return;
     }
     case ContentInjectionKind::RemoveStyleSheet: {
-        auto text = Utf16String::from_utf8(injection.source);
         auto origin = cascade_origin_of(injection);
         if (auto entry = inserted_style_sheets().find(document.id()); entry != inserted_style_sheets().end() && entry->value.document == &document) {
-            entry->value.sheets.remove_all_matching([&](auto const& sheet) {
-                if (sheet.extension_uuid != injection.extension_uuid || sheet.origin != origin || sheet.text != text)
-                    return false;
-                (void)document.style_scope().remove_injected_style_sheet(sheet.handle);
-                return true;
-            });
+            for (auto const& file : injection.files) {
+                auto text = Utf16String::from_utf8(file.source);
+                entry->value.sheets.remove_all_matching([&](auto const& sheet) {
+                    if (sheet.extension_uuid != injection.extension_uuid || sheet.origin != origin || sheet.text != text)
+                        return false;
+                    (void)document.style_scope().remove_injected_style_sheet(sheet.handle);
+                    return true;
+                });
+            }
             if (entry->value.sheets.is_empty())
                 inserted_style_sheets().remove(entry);
         }
@@ -229,7 +275,7 @@ void inject_content(DOM::Document& document, ContentInjection injection, Content
     }
     load_reached_document(document, injection.extension_uuid, injection.extension_load_serial);
     if (time_came(document, injection.run_at)) {
-        inject_now(document, injection, callback);
+        inject_now(document, injection, move(callback));
         return;
     }
     auto& entry = pending_injections().ensure(document.id(), [&] { return DocumentInjections { document, {} }; });
@@ -253,6 +299,17 @@ void document_stopped_being_active(DOM::Document& document)
     // NB: Destroying a document aborts its parser, which changes its readiness, and no content script may run then.
     if (auto entry = documents().find(document.id()); entry != documents().end() && entry->value.document.ptr().ptr() == &document)
         documents().remove(entry);
+    if (!awaited_results().is_empty()) {
+        Vector<ContentInjectionCallback> ended;
+        awaited_results().remove_all_matching([&](auto const&, auto& awaited) {
+            if (awaited.document_id != document.id())
+                return false;
+            ended.append(move(awaited.callback));
+            return true;
+        });
+        for (auto const& callback : ended)
+            callback(ContentInjectionOutcome::DocumentWentAway, {});
+    }
     if (pending_injections().is_empty())
         return;
     auto entry = pending_injections().find(document.id());
@@ -279,7 +336,7 @@ static void run_injections_whose_time_came(DOM::Document& document)
         auto pending = injections.take(*index);
         if (injections.is_empty())
             pending_injections().remove(entry);
-        inject_now(document, pending.injection, pending.callback);
+        inject_now(document, pending.injection, move(pending.callback));
     }
 }
 

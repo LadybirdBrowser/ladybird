@@ -2041,6 +2041,14 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    // NB: The functions of the scripting API that put content into tabs are run as those of the tabs API are, under
+    //     their qualified names.
+    if (namespace_name == "scripting"sv && function_name.is_one_of("executeScript"sv, "insertCSS"sv, "removeCSS"sv)) {
+        auto qualified_name = MUST(String::formatted("scripting.{}", function_name));
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, qualified_name, arguments_json);
+        return;
+    }
+
     auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ExtensionPage, namespace_name, function_name, arguments_json);
     if (namespace_name == "webRequest"sv)
         ExtensionWebRequests::listeners_may_have_changed();
@@ -2420,9 +2428,9 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
     pending_extension_messages().remove(it);
 }
 
-void WebContentPage::did_inject_extension_content(Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result_json)
+void WebContentPage::did_inject_extension_content(Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result)
 {
-    ExtensionContentScripts::did_inject(*this, document_id, token, outcome, move(result_json));
+    ExtensionContentScripts::did_inject(*this, document_id, token, outcome, move(result));
 }
 
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read

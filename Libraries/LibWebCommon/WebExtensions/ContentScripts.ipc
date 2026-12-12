@@ -55,8 +55,7 @@ struct Web::WebExtensions::ContentInjection {
     String extension_uuid;
     u64 extension_load_serial;
     String api_bootstrap_json;
-    String url;
-    String source;
+    Vector<Web::WebExtensions::ContentScriptFile> files;
     Web::WebExtensions::ContentInjectionTime run_at;
     bool is_user_style_sheet;
 }

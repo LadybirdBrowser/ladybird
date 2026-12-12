@@ -1,0 +1,36 @@
+func: top "Scripting top"
+args: top "1 two"
+args of a string: error: 'args' must be an array.
+args of an object: error: 'args' must be an array.
+args of source text: top "`); document.title = 'changed'; (`"
+args with __proto__: top [true,["__proto__"],null]
+title after args: top "Scripting top"
+files: top 2
+toJSON of an earlier file: top false
+earlier file throws: top threw true thrown by a file
+all frames: top "top.executescript.localhost", frame "frame.executescript.localhost"
+frame 0: top "top.executescript.localhost"
+no frames: []
+no such frame: error: Invalid frame IDs: [9007199254740992].
+undefined: top null
+throws: top threw true thrown
+promise: top "later"
+rejected promise: top threw true rejected
+isolated world: top "undefined"
+main world: top "number"
+main world API: top "undefined"
+injectImmediately: top 3
+insertCSS: undefined, color top "rgb(1, 2, 3)"
+removeCSS: undefined, color top "rgb(0, 0, 0)"
+insertCSS of the user origin: undefined, color top "rgb(1, 2, 3)"
+removeCSS of the author origin: undefined, color top "rgb(1, 2, 3)"
+removeCSS of the user origin: undefined, color top "rgb(0, 0, 0)"
+func and files: error: Exactly one of files and func must be specified.
+neither: error: Exactly one of files and func must be specified.
+args with files: error: 'args' may not be used with file injections.
+file of another: error: Files to be injected must be within the extension
+missing file: error: The file moz-extension://c0ffee00-0000-4000-8000-000000000001/war/scripting/missing.js could not be read
+allFrames and frameIds: error: Cannot specify both 'allFrames' and 'frameIds'.
+tab without host permission: error: Missing host permission for the tab
+no tab: error: Invalid tab ID: 1125899906842624
+callback: 4

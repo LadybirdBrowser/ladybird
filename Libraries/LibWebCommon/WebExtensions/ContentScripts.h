@@ -67,7 +67,7 @@ enum class ContentInjectionTime : u8 {
 // What an injection did in a document.
 enum class ContentInjectionOutcome : u8 {
     Done,
-    // The script threw.
+    // A script threw, or the promise that it gave was rejected.
     Threw,
     // The document went away or stopped being active before the injection.
     DocumentWentAway,
@@ -80,9 +80,8 @@ struct ContentInjection {
     String extension_uuid;
     u64 extension_load_serial;
     String api_bootstrap_json;
-    // The extension URL that names the script in its errors.
-    String url;
-    String source;
+    // The scripts, which run in order, or the style sheets. The URL of each names it in its errors.
+    Vector<ContentScriptFile> files;
     ContentInjectionTime run_at { ContentInjectionTime::DocumentIdle };
     // Whether the style sheet is of the user origin rather than the author origin.
     bool is_user_style_sheet { false };

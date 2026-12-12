@@ -17,7 +17,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
-use super::manifest::{Manifest, RunAt};
+use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 
 /// The ID of the window that a tab is in, as extensions name it with windowId.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/WINDOW_ID_CURRENT
@@ -91,24 +91,23 @@ pub enum Action {
         frame_id: Option<u64>,
         name_json: String,
     },
-    /// tabs.executeScript(), tabs.insertCSS() and tabs.removeCSS(): put the script or the style sheet into the frames
-    /// of the tab that the injection names, or take the style sheet out of them, if the extension has the host
-    /// permission for them.
+    /// tabs.executeScript(), tabs.insertCSS(), tabs.removeCSS() and their scripting counterparts: put the scripts or
+    /// the style sheets into the frames of the tab that the injection names, or take the style sheets out of them, if
+    /// the extension has the host permission for them.
     Inject { tab_id: u64, injection: Injection },
 }
 
 /// What an injection does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InjectionKind {
-    /// tabs.executeScript(), which resolves with the result of the script in each frame.
+    /// Runs the scripts in order, and resolves with the result of the last one in each frame.
     Script,
-    /// tabs.insertCSS()
     InsertStyleSheet,
-    /// tabs.removeCSS(), which takes out the style sheets with the same text that tabs.insertCSS() put in.
+    /// Takes out the style sheets with the same text that an insertion put in.
     RemoveStyleSheet,
 }
 
-/// The text of an injection.
+/// The text of a script or a style sheet of an injection.
 #[derive(Debug, PartialEq)]
 pub enum InjectionSource {
     Code(String),
@@ -121,19 +120,23 @@ pub enum InjectionSource {
 
 /// The details of an injection.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extensionTypes/InjectDetails
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript
 #[derive(Debug, PartialEq)]
 pub struct Injection {
     pub kind: InjectionKind,
-    pub source: InjectionSource,
-    /// Whether it goes into every frame of the tab rather than its top-level frame only.
+    pub sources: Vec<InjectionSource>,
+    /// Whether it goes into every frame of the tab that the extension has the host permission for.
     pub all_frames: bool,
-    /// The one frame that it goes into, if it names one.
-    pub frame_id: Option<u64>,
+    /// The frames that it goes into. With all_frames, the frame that it needs the host permission for, if any.
+    pub frame_ids: Vec<u64>,
     /// Whether it goes into about:blank and about:srcdoc frames, as the document that they inherit their origin from.
     pub match_about_blank: bool,
     pub run_at: RunAt,
+    pub world: ContentScriptWorld,
     /// Whether a style sheet is of the user origin rather than the author origin.
     pub is_user_style_sheet: bool,
+    /// Whether it is of the scripting API, which names the frame of each result, and takes a throw as a result.
+    pub is_of_scripting_api: bool,
 }
 
 /// Which parts of a tab changed, for tabs.onUpdated.
@@ -151,17 +154,18 @@ pub struct Changes {
 #[derive(Debug)]
 pub struct TabAccess {
     has_tabs_permission: bool,
+    pub(super) has_scripting_permission: bool,
     host_permissions: MatchPatternSet,
     uuid: String,
     flavor: ExtensionFlavor,
     own_base_url: String,
 }
 
-fn parse_url(text: &str) -> Option<Url> {
+pub(super) fn parse_url(text: &str) -> Option<Url> {
     basic_parse(text, BasicParseOptions::new())
 }
 
-fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
+pub(super) fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
     match object.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
@@ -169,7 +173,7 @@ fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>,
     }
 }
 
-fn optional_string<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, String> {
+pub(super) fn optional_string<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, String> {
     match object.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => Ok(Some(value)),
@@ -177,8 +181,41 @@ fn optional_string<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Opti
     }
 }
 
+/// The strings of the array in the object, if it has one.
+pub(super) fn optional_strings<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Option<Vec<&'a str>>, String> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(values)) => values
+            .iter()
+            .map(|value| value.as_str().ok_or_else(|| format!("{key} is not a list of strings")))
+            .collect::<Result<_, _>>()
+            .map(Some),
+        Some(_) => Err(format!("{key} is not a list of strings")),
+    }
+}
+
+pub(super) fn optional_run_at(object: &Map<String, Value>) -> Result<Option<RunAt>, String> {
+    match optional_string(object, "runAt")? {
+        None => Ok(None),
+        Some("document_start") => Ok(Some(RunAt::DocumentStart)),
+        Some("document_end") => Ok(Some(RunAt::DocumentEnd)),
+        Some("document_idle") => Ok(Some(RunAt::DocumentIdle)),
+        Some(run_at) => Err(format!("{run_at} is not a value of runAt")),
+    }
+}
+
+/// Whether the cssOrigin of the object is "user" rather than "author", if it has one.
+pub(super) fn optional_is_user_style_sheet(object: &Map<String, Value>) -> Result<Option<bool>, String> {
+    match optional_string(object, "cssOrigin")? {
+        None => Ok(None),
+        Some("author") => Ok(Some(false)),
+        Some("user") => Ok(Some(true)),
+        Some(origin) => Err(format!("{origin} is not a value of cssOrigin")),
+    }
+}
+
 /// The object of properties that a function takes, which may be left out.
-fn properties<'a>(value: &'a Value, name: &str) -> Result<Option<&'a Map<String, Value>>, String> {
+pub(super) fn properties<'a>(value: &'a Value, name: &str) -> Result<Option<&'a Map<String, Value>>, String> {
     match value {
         Value::Null => Ok(None),
         Value::Object(object) => Ok(Some(object)),
@@ -208,7 +245,7 @@ fn optional_frame_id(object: Option<&Map<String, Value>>) -> Result<Option<u64>,
     }
 }
 
-fn tab_id_of(value: &Value) -> Result<u64, String> {
+pub(super) fn tab_id_of(value: &Value) -> Result<u64, String> {
     value
         .as_u64()
         .filter(|id| *id <= (1 << 53))
@@ -249,6 +286,7 @@ impl TabAccess {
             MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
         Self {
             has_tabs_permission: manifest.permissions.api.iter().any(|name| name == "tabs"),
+            has_scripting_permission: manifest.permissions.api.iter().any(|name| name == "scripting"),
             host_permissions,
             uuid: uuid.to_owned(),
             flavor,
@@ -368,17 +406,9 @@ impl TabAccess {
         let details = properties(details, "details")?.ok_or("The details are not an object")?;
         let source = match (optional_string(details, "code")?, optional_string(details, "file")?) {
             (Some(code), None) => InjectionSource::Code(code.to_owned()),
-            (None, Some(file)) => {
-                let url = self.resolve_url(file)?;
-                let parsed = parse_url(&url).ok_or("The URL is not valid")?;
-                if parsed.scheme() != self.flavor.scheme() {
-                    return Err(format!("{url} is not a file of the extension"));
-                }
-                InjectionSource::File {
-                    path: parsed.serialize_path().to_owned(),
-                    url,
-                }
-            }
+            (None, Some(file)) => self
+                .file_of_extension(file)
+                .ok_or_else(|| format!("{file} is not a file of the extension"))?,
             _ => return Err("The details must have either code or file".to_owned()),
         };
         let all_frames = optional_bool(details, "allFrames")?.unwrap_or(false);
@@ -386,25 +416,32 @@ impl TabAccess {
         if all_frames && frame_id.is_some() {
             return Err("allFrames and frameId may not both be given".to_owned());
         }
-        let run_at = match optional_string(details, "runAt")? {
-            None | Some("document_idle") => RunAt::DocumentIdle,
-            Some("document_start") => RunAt::DocumentStart,
-            Some("document_end") => RunAt::DocumentEnd,
-            Some(run_at) => return Err(format!("{run_at} is not a value of runAt")),
-        };
-        let is_user_style_sheet = match optional_string(details, "cssOrigin")? {
-            None | Some("author") => false,
-            Some("user") => true,
-            Some(origin) => return Err(format!("{origin} is not a value of cssOrigin")),
-        };
+        let run_at = optional_run_at(details)?.unwrap_or(RunAt::DocumentIdle);
+        let is_user_style_sheet = optional_is_user_style_sheet(details)?.unwrap_or(false);
         Ok(Injection {
             kind,
-            source,
+            sources: vec![source],
             all_frames,
-            frame_id,
+            // NB: The injection needs the host permission for the top-level frame, also when it goes into every frame.
+            frame_ids: vec![frame_id.unwrap_or(0)],
             match_about_blank: optional_bool(details, "matchAboutBlank")?.unwrap_or(false),
             run_at,
+            world: ContentScriptWorld::Isolated,
             is_user_style_sheet,
+            is_of_scripting_api: false,
+        })
+    }
+
+    /// The file of the extension that the URL, relative to the extension's root, names.
+    pub(super) fn file_of_extension(&self, text: &str) -> Option<InjectionSource> {
+        let url = self.resolve_url(text).ok()?;
+        let parsed = parse_url(&url)?;
+        if parsed.scheme() != self.flavor.scheme() {
+            return None;
+        }
+        Some(InjectionSource::File {
+            path: parsed.serialize_path().to_owned(),
+            url,
         })
     }
 
@@ -435,6 +472,9 @@ impl TabAccess {
         tabs: &[Tab],
         sender_tab: Option<u64>,
     ) -> Result<Action, String> {
+        if let Some(function) = function.strip_prefix("scripting.") {
+            return self.handle_scripting(function, arguments, tabs);
+        }
         let find = |id: u64| {
             tabs.iter()
                 .find(|tab| tab.id == id)
@@ -1006,12 +1046,14 @@ mod tests {
                 tab_id: 1,
                 injection: Injection {
                     kind: InjectionKind::Script,
-                    source: InjectionSource::Code("1".to_owned()),
+                    sources: vec![InjectionSource::Code("1".to_owned())],
                     all_frames: false,
-                    frame_id: None,
+                    frame_ids: vec![0],
                     match_about_blank: false,
                     run_at: RunAt::DocumentIdle,
+                    world: ContentScriptWorld::Isolated,
                     is_user_style_sheet: false,
+                    is_of_scripting_api: false,
                 }
             })
         );
@@ -1024,15 +1066,17 @@ mod tests {
                 tab_id: 2,
                 injection: Injection {
                     kind: InjectionKind::InsertStyleSheet,
-                    source: InjectionSource::File {
+                    sources: vec![InjectionSource::File {
                         url: format!("{SCHEME}://{UUID}/b.css"),
                         path: "/b.css".to_owned()
-                    },
+                    }],
                     all_frames: false,
-                    frame_id: Some(3),
+                    frame_ids: vec![3],
                     match_about_blank: true,
                     run_at: RunAt::DocumentStart,
+                    world: ContentScriptWorld::Isolated,
                     is_user_style_sheet: true,
+                    is_of_scripting_api: false,
                 }
             })
         );
@@ -1042,6 +1086,7 @@ mod tests {
         };
         assert_eq!(injection.kind, InjectionKind::RemoveStyleSheet);
         assert!(injection.all_frames);
+        assert_eq!(injection.frame_ids, vec![0]);
 
         assert!(inject("executeScript", json!([7, {"code": "1"}])).is_err());
         assert!(inject("executeScript", json!([1, {}])).is_err());
