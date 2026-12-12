@@ -67,12 +67,6 @@ fn units_all(units: Utf16StringUnits<'_>, predicate: impl Fn(u16) -> bool) -> bo
     (0..units.len()).all(|index| predicate(units.code_unit_at(index)))
 }
 
-fn is_inclusive_ancestor_of(main_thread: &MainThread<'_>, ancestor: NodeRef, node: NodeRef) -> bool {
-    ancestor
-        .read(main_thread)
-        .is_inclusive_ancestor_of(node.read(main_thread))
-}
-
 fn is_character_data(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::CharacterData)
 }
@@ -864,9 +858,9 @@ struct SerializationRange {
 
 impl SerializationRange {
     /// https://dom.spec.whatwg.org/#concept-range-common-ancestor
-    fn common_ancestor(&self, main_thread: &MainThread<'_>) -> NodeRef {
+    fn common_ancestor(&self) -> NodeRef {
         let mut container = self.start.0;
-        while !is_inclusive_ancestor_of(main_thread, container, self.end.0) {
+        while !container.is_inclusive_ancestor_of(self.end.0) {
             container = container.parent().expect("the start and end of a range share a root");
         }
         container
@@ -916,7 +910,7 @@ fn normalize_content_after_interchange_newline(
             return;
         };
 
-        let common_ancestor = range.common_ancestor(main_thread);
+        let common_ancestor = range.common_ancestor();
         let mut source_node = range.end.0;
         if range.end.1 == 0 {
             while source_node != common_ancestor && source_node.previous_sibling().is_none() {
@@ -1105,7 +1099,7 @@ fn should_serialize_node(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
 
 impl StyledMarkupAccumulator<'_, '_> {
     fn build(&mut self, main_thread: &mut MainThread<'_>) {
-        let common_ancestor = self.range.common_ancestor(main_thread);
+        let common_ancestor = self.range.common_ancestor();
         if is_character_data(common_ancestor) {
             self.append_selected_node(main_thread, common_ancestor, self.fragment, SelectionCoverage::Partial);
             return;
@@ -1128,8 +1122,8 @@ impl StyledMarkupAccumulator<'_, '_> {
 
     fn participates_in_selection(&self, main_thread: &MainThread<'_>, node: NodeRef) -> bool {
         self.range.contains_node(main_thread, node)
-            || is_inclusive_ancestor_of(main_thread, node, self.range.start.0)
-            || is_inclusive_ancestor_of(main_thread, node, self.range.end.0)
+            || node.is_inclusive_ancestor_of(self.range.start.0)
+            || node.is_inclusive_ancestor_of(self.range.end.0)
     }
 
     fn append_selected_node(
@@ -1228,8 +1222,8 @@ impl StyledMarkupAccumulator<'_, '_> {
         // INTEROP: A range ending at offset zero in a text node reaches its div only as traversal ancestry. Blink and
         //          WebKit do not emit that empty transport wrapper. A rendered empty paragraph has its placeholder br
         //          inside StyledMarkupSelection's range and therefore has emitted content by the time we get here.
-        let is_unselected_trailing_wrapper = is_inclusive_ancestor_of(main_thread, source, self.range.end.0)
-            && !is_inclusive_ancestor_of(main_thread, source, self.range.start.0)
+        let is_unselected_trailing_wrapper = source.is_inclusive_ancestor_of(self.range.end.0)
+            && !source.is_inclusive_ancestor_of(self.range.start.0)
             && is_character_data(self.range.end.0)
             && is_element
             && has_local_name(source, "div");
@@ -1305,7 +1299,7 @@ impl StyledMarkupAccumulator<'_, '_> {
         let Some(source_list_item) = source_list_item else {
             return;
         };
-        if is_inclusive_ancestor_of(main_thread, source_list_item, self.range.start.0)
+        if source_list_item.is_inclusive_ancestor_of(self.range.start.0)
             || visible_end.is_end_of_containing_block(main_thread)
         {
             return;

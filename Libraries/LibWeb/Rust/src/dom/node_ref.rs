@@ -305,6 +305,16 @@ impl NodeRef {
         Self::follow(self.core().previous_sibling())
     }
 
+    /// https://dom.spec.whatwg.org/#concept-tree-ancestor
+    pub fn is_ancestor_of(self, other: NodeRef) -> bool {
+        core::iter::successors(other.parent(), |node| node.parent()).any(|node| node == self)
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-tree-inclusive-ancestor
+    pub fn is_inclusive_ancestor_of(self, other: NodeRef) -> bool {
+        other == self || self.is_ancestor_of(other)
+    }
+
     /// https://dom.spec.whatwg.org/#concept-tree-root
     #[inline(always)]
     pub fn root(self) -> NodeRef {

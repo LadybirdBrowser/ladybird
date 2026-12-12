@@ -856,20 +856,8 @@ pub unsafe extern "C" fn rust_html_reset_form_owners_after_subtree_move(
     // NB: An ID-less control can gain a form owner when it enters a different tree scope. Descendants in a nested
     //     shadow tree keep their scope, so only ordinary descendants need this additional reset.
     reset_form_owners_of_elements_with_form_attribute(&mut main_thread, document, |element| {
-        moved_ids || (root_changed && is_inclusive_ancestor(subtree, element))
+        moved_ids || (root_changed && subtree.is_inclusive_ancestor_of(element))
     });
-}
-
-/// Whether `ancestor` is an inclusive ancestor of `node`.
-fn is_inclusive_ancestor(ancestor: NodeRef, node: NodeRef) -> bool {
-    let mut current = Some(node);
-    while let Some(inclusive_ancestor) = current {
-        if inclusive_ancestor == ancestor {
-            return true;
-        }
-        current = inclusive_ancestor.parent();
-    }
-    false
 }
 
 /// Associates `element`, which the HTML parser creates, with `form`, the element pointed to by the form element

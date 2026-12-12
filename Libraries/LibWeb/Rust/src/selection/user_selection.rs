@@ -33,10 +33,6 @@ fn is_contain_element(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     node.is_element() && used_value(main_thread, node) == user_select::CONTAIN
 }
 
-fn is_inclusive_ancestor_of(main_thread: &MainThread<'_>, node: NodeRef, other: NodeRef) -> bool {
-    node.read(main_thread).is_inclusive_ancestor_of(other.read(main_thread))
-}
-
 fn length(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
     node.read(main_thread).length()
 }
@@ -85,13 +81,13 @@ pub(crate) fn set_user_selection(
         //     all. This takes care of the "selection trying to escape from a contain" case.
         while !is_contain_element(main_thread, potential_contain_node)
             && let Some(parent) = potential_contain_node.parent()
-            && !is_inclusive_ancestor_of(main_thread, potential_contain_node, focus_node)
+            && !potential_contain_node.is_inclusive_ancestor_of(focus_node)
         {
             potential_contain_node = parent;
         }
 
         if is_contain_element(main_thread, potential_contain_node)
-            && !is_inclusive_ancestor_of(main_thread, potential_contain_node, focus_node)
+            && !potential_contain_node.is_inclusive_ancestor_of(focus_node)
         {
             if is_before(focus_node, potential_contain_node) {
                 focus_offset = 0;
@@ -118,7 +114,7 @@ pub(crate) fn set_user_selection(
                 potential_contain_node = parent;
             }
             if is_contain_element(main_thread, potential_contain_node)
-                && !is_inclusive_ancestor_of(main_thread, potential_contain_node, anchor_node)
+                && !potential_contain_node.is_inclusive_ancestor_of(anchor_node)
             {
                 let moved = if is_before(potential_contain_node, anchor_node) {
                     move_focus_after_node(potential_contain_node, &mut focus_node, &mut focus_offset)

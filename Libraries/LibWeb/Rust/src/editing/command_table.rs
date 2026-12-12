@@ -301,7 +301,7 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
         //    an allowed child of "p" or a dd or dt, and node is not the ancestor of a prohibited paragraph child.
         for_each_contained_node(main_thread, new_range, |main_thread, node| {
             if is_editable(main_thread, node)
-                && (node_list.is_empty() || !is_ancestor(node_list.last(), node))
+                && (node_list.is_empty() || !node_list.last().is_ancestor_of(node))
                 && (is_non_list_single_line_container(node)
                     || is_allowed_child_of_node(main_thread, NodeOrName::Node(node), NodeOrName::Name(ascii("p")))
                     || is_dd_or_dt(node))
@@ -429,11 +429,6 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
 
     // 11. Return true.
     true
-}
-
-/// Whether `ancestor` is an ancestor of `node`.
-fn is_ancestor(ancestor: NodeRef, node: NodeRef) -> bool {
-    core::iter::successors(node.parent(), |current| current.parent()).any(|current| current == ancestor)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-formatblock-command

@@ -97,12 +97,6 @@ fn attribute_count(node: NodeRef) -> usize {
     node.element_core().map_or(0, |element| element.attributes().len())
 }
 
-fn is_inclusive_ancestor_of(main_thread: &MainThread<'_>, ancestor: NodeRef, node: NodeRef) -> bool {
-    ancestor
-        .read(main_thread)
-        .is_inclusive_ancestor_of(node.read(main_thread))
-}
-
 fn is_before_in_tree_order(main_thread: &MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
     a != b
         && position_of_boundary_point((a.read(main_thread), 0), (b.read(main_thread), 0))
@@ -511,8 +505,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         // INTEROP: Blink and WebKit move paragraphs with a nested replacement. If start integration folded the tracked
         //          replacement start into the paragraph which is subsequently moved for end integration, that nested
         //          replacement invalidates the old start and its boundary becomes an additional completion seam.
-        if self.start_paragraph_was_integrated
-            && is_inclusive_ancestor_of(main_thread, paragraph, self.start_boundary(main_thread).0)
+        if self.start_paragraph_was_integrated && paragraph.is_inclusive_ancestor_of(self.start_boundary(main_thread).0)
         {
             self.normalize_end_text_seam = true;
         }
@@ -881,7 +874,7 @@ fn split_inline_ancestors_at_boundary(
     containing_block: NodeRef,
 ) -> BoundaryPoint {
     assert!(
-        is_inclusive_ancestor_of(main_thread, containing_block, boundary.0),
+        containing_block.is_inclusive_ancestor_of(boundary.0),
         "the boundary is in the containing block"
     );
     let mut boundary = boundary_outside_text(main_thread, boundary);
@@ -944,7 +937,7 @@ fn prepare_inline_insertion_boundary(
     containing_block: NodeRef,
 ) -> InlineInsertionBoundary {
     assert!(
-        is_inclusive_ancestor_of(main_thread, containing_block, boundary.0),
+        containing_block.is_inclusive_ancestor_of(boundary.0),
         "the boundary is in the containing block"
     );
 

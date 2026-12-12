@@ -216,11 +216,6 @@ fn push_contained_nodes(
     });
 }
 
-/// Whether `ancestor` is an ancestor of `node`.
-pub(crate) fn is_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
-    core::iter::successors(node.parent(), |parent| parent.parent()).any(|parent| parent == ancestor)
-}
-
 impl Command {
     /// https://w3c.github.io/editing/docs/execCommand/#inline-command-activated-values
     pub(crate) fn inline_activated_values(self) -> &'static [&'static str] {
@@ -2078,7 +2073,7 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
         //    is not an ancestor of node; node is editable; node is an allowed child of "div"; and node's alignment value is
         //    not alignment.
         push_contained_nodes(main_thread, new_range, node_list, |main_thread, node_list, node| {
-            (node_list.is_empty() || !is_ancestor_of(node_list.last(), node))
+            (node_list.is_empty() || !node_list.last().is_ancestor_of(node))
                 && is_editable(main_thread, node)
                 && is_allowed_child_of_name(main_thread, node, "div")
                 && alignment_value_of_node(main_thread, Some(node)) != alignment
@@ -2207,7 +2202,7 @@ fn push_list_candidates(
 ) {
     push_contained_nodes(main_thread, new_range, node_list, |main_thread, node_list, node| {
         is_editable(main_thread, node)
-            && (node_list.is_empty() || !is_ancestor_of(node_list.last(), node))
+            && (node_list.is_empty() || !node_list.last().is_ancestor_of(node))
             && !is_indentation_element(main_thread, node)
             && is_list_or_list_child_or_allowed_child_of_li(main_thread, node)
     });
@@ -2686,7 +2681,7 @@ pub(crate) fn indent_command_action(main_thread: &mut MainThread<'_>, document: 
             is_editable(main_thread, node)
                 && (is_allowed_child_of_name(main_thread, node, "div")
                     || is_allowed_child_of_name(main_thread, node, "ol"))
-                && (node_list.is_empty() || !is_ancestor_of(node_list.last(), node))
+                && (node_list.is_empty() || !node_list.last().is_ancestor_of(node))
         });
 
         // 6. If the first visible member of node list is an li whose parent is an ol or ul:
@@ -2771,7 +2766,7 @@ pub(crate) fn outdent_command_action(main_thread: &mut MainThread<'_>, document:
         //    any) is not an ancestor of node; node is editable; and either node has no editable descendants, or is an
         //    ol or ul, or is an li whose parent is an ol or ul.
         push_contained_nodes(main_thread, new_range, node_list, |main_thread, node_list, node| {
-            (node_list.is_empty() || !is_ancestor_of(node_list.last(), node))
+            (node_list.is_empty() || !node_list.last().is_ancestor_of(node))
                 && is_editable(main_thread, node)
                 && (!has_editable_descendants(main_thread, node)
                     || is_list(node)
