@@ -17,8 +17,8 @@ renders. A thread other than the document's either shares a `static` with it or 
 fresh `thread_local!` of its own, and either can be wrong, so every one there has to be listed
 below with the reason it is fine on another thread.
 
-The check is a line-based heuristic, not a parser: it misses a static whose type starts on the next
-line or hides its interior mutability behind a type alias.
+The check is a line-based heuristic, not a parser: it misses a static whose type hides its interior
+mutability, behind an alias or in a struct, unless its initializer names it.
 """
 
 import pathlib
@@ -314,7 +314,8 @@ def state_in(root, source_directory, every_thread_local=False):
     for source in sorted(source_directory.glob("**/*.rs")):
         relative = source.relative_to(root).as_posix()
         in_thread_local = False
-        for number, line in enumerate(source.read_text().splitlines(), start=1):
+        lines = source.read_text().splitlines()
+        for number, line in enumerate(lines, start=1):
             if re.match(r"^\s*thread_local!\s*\{", line):
                 in_thread_local = True
                 continue
@@ -326,7 +327,13 @@ def state_in(root, source_directory, every_thread_local=False):
             # A shared reference to constant data is not state: nothing can write it.
             if match.group(3).lstrip().startswith("&"):
                 continue
-            if match.group(1) or INTERIOR_MUTABILITY.search(match.group(3)) or (every_thread_local and in_thread_local):
+            # The initializer can name the interior mutability that the type hides, on any line up to its semicolon.
+            declaration = match.group(3)
+            for continuation in lines[number:]:
+                if declaration.rstrip().endswith(";"):
+                    break
+                declaration += "\n" + continuation
+            if match.group(1) or INTERIOR_MUTABILITY.search(declaration) or (every_thread_local and in_thread_local):
                 yield relative, number, match.group(2)
 
 
