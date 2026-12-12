@@ -1,0 +1,49 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An injection of tabs.executeScript() that waits for its page to be complete does nothing once its extension
+    // unloads.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id } = JSON.parse(await internals.loadTestExtension("unload"));
+        const server = httpTestServer();
+
+        const injectedUrl = await server.createEcho("GET", `/pending-injection-injected-${id}`, { status: 200 });
+        // NB: The image keeps the page from being complete until the page stops loading.
+        const imageUrl = new URL(
+            await server.createEcho("GET", `/pending-injection-image-${id}`, {
+                status: 200,
+                delay_ms: 60000,
+                headers: { "Cache-Control": "no-store", "Content-Type": "image/png" },
+                body: "",
+            })
+        );
+        imageUrl.hostname = "page.unload.localhost";
+        imageUrl.searchParams.set("inject", id);
+        imageUrl.searchParams.set("injected", injectedUrl);
+        const pageUrl = new URL(
+            await server.createEcho("GET", `/pending-injection-page-${id}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><img src="${imageUrl.href}"><script>
+                    addEventListener("message", event => { if (event.data === "stop") stop(); });
+                    addEventListener("load", () => setTimeout(() => opener.postMessage(
+                        { page: "pending-injection", injected: document.documentElement.dataset.injected ?? "no" }, "*")));
+                <\/script>`,
+            })
+        );
+        pageUrl.hostname = "page.unload.localhost";
+
+        const loaded = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.page === "pending-injection") resolve(event.data.injected);
+            })
+        );
+        const page = window.open(pageUrl.href);
+        await server.waitForRequest(injectedUrl);
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+        page.postMessage("stop", "*");
+        println(`injected: ${await loaded}`);
+        page.close();
+    });
+</script>

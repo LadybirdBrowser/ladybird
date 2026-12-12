@@ -3716,6 +3716,11 @@ void ConnectionFromClient::inject_extension_content(Web::PageId page_id, Web::HT
     Web::WebExtensions::inject_content(*document, move(injection), move(reply));
 }
 
+void ConnectionFromClient::cancel_extension_content_injections(Web::PageId, String extension_uuid, u64 extension_load_serial)
+{
+    Web::WebExtensions::cancel_injections(extension_uuid, extension_load_serial);
+}
+
 void ConnectionFromClient::request_file(Web::PageId page_id, Web::FileRequest file_request)
 {
     i32 const id = last_id++;

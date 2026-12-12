@@ -41,6 +41,10 @@ WEB_API void document_is_going_away(DOM::Document&);
 // the realm that the document's Window has in the wrapper world of that load, built from the extension's bootstrap
 // data. The API of an earlier load of the extension in the document stops working. Returns false for a load that was
 // replaced in the document, whose scripts get no API.
+// Scripts or injections of the load of the extension with the UUID reached the document. The API of the content scripts
+// of an earlier load of the extension in the document stops working, and the requests that they wait for fail.
+void load_reached_document(DOM::Document&, String const& extension_uuid, u64 extension_load_serial);
+
 WEB_API bool create_content_script_context(DOM::Document&, String const& extension_uuid, u64 extension_load_serial, String const& bootstrap_json, GC::Cell& world_realm);
 
 // The Hub's response to a request of the document, or of the content scripts of the extension with the UUID in it.

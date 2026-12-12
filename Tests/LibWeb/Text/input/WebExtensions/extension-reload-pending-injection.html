@@ -1,0 +1,59 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // Once a script of the load after a reload of an extension reaches a document, the content scripts of the load
+    // before stop getting what the extension sends, even while the new script waits for its time to run.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id } = JSON.parse(await internals.loadTestExtension("unload"));
+        const server = httpTestServer();
+
+        const steps = new Map();
+        const step = name =>
+            new Promise(resolve => {
+                steps.set(name, resolve);
+            });
+        addEventListener("message", event => {
+            if (event.data?.id === id) steps.get(event.data.step)?.(event.data.value);
+        });
+
+        const reportUrl = await server.createEcho("POST", `/reload-pending-injection-report-${id}`, { status: 200 });
+        // NB: The image keeps the page from being complete until the page stops loading.
+        const imageUrl = new URL(
+            await server.createEcho("GET", `/reload-pending-injection-image-${id}`, {
+                status: 200,
+                delay_ms: 60000,
+                headers: { "Cache-Control": "no-store", "Content-Type": "image/png" },
+                body: "",
+            })
+        );
+        imageUrl.hostname = "page.unload.localhost";
+        imageUrl.searchParams.set("listen", id);
+        const pageUrl = new URL(
+            await server.createEcho("GET", `/reload-pending-injection-page-${id}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><img src="${imageUrl.href}"><script>
+                    addEventListener("message", event => { if (event.data === "stop") stop(); });
+                <\/script>`,
+            })
+        );
+        pageUrl.hostname = "page.unload.localhost";
+
+        const listening = step("listening");
+        const page = window.open(pageUrl.href);
+        println(`listening: ${await listening}`);
+
+        const injected = step("injected");
+        page.postMessage({ reloadAndAsk: id, report: reportUrl }, "*");
+        await server.waitForRequest(reportUrl);
+        const answer = await (await fetch(server.recordedRequestBodyURL(reportUrl))).text();
+        println(`answer: ${answer}`);
+
+        page.postMessage("stop", "*");
+        println(`injected: ${await injected}`);
+        page.close();
+        // NB: The extension of this copy of the test goes away with it.
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>
