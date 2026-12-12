@@ -2961,17 +2961,6 @@ pub(crate) fn normalize_sublists_in_node(
 
 // The exports below answer for the editing algorithms that are still in C++.
 
-/// Runs `steps` with the main thread token and `node`.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread from an FFI entry point.
-unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, NodeRef) -> R) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    steps(&mut main_thread, node)
-}
-
 /// A boundary point as C++ receives it. It holds a GC::Ptr, so it crosses to C++ only by pointer.
 #[repr(C)]
 pub struct EditingBoundaryPoint {
@@ -3001,12 +2990,9 @@ fn create_range(main_thread: &mut MainThread<'_>, start: BoundaryPoint, end: Bou
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_paragraph_range_containing(text: &NodeCell, offset: u32) -> NonNull<RangeCell> {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(text, |main_thread, text| {
-            let (start, end) = paragraph_bounds_containing(main_thread, text, offset);
-            create_range(main_thread, start, end)
-        })
-    }
+    let (mut main_thread, text) = unsafe { main_thread_and_node(text) };
+    let (start, end) = paragraph_bounds_containing(&mut main_thread, text, offset);
+    create_range(&mut main_thread, start, end)
 }
 
 /// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, for the medium
