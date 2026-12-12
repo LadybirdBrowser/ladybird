@@ -1,5 +1,5 @@
 getCurrent: tab number, url hidden
-active in the current window: false, false
+active in the current window: true, true
 create: number, number, number
 loaded: ID first
 onCreated: seen
