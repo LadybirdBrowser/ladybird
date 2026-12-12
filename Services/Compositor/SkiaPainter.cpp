@@ -512,6 +512,15 @@ void SkiaPainter::play_command(DrawScaledDecodedImageFrame const& command)
     auto dst_rect = to_skia_rect(command.dst_rect);
     auto& canvas = surface().canvas();
     auto sampling = to_skia_sampling_options(command.scaling_mode);
+    if (command.scaling_mode == Gfx::ScalingMode::Bilinear && !command.src_rect.has_value()) {
+        auto transform = canvas.getLocalToDeviceAs3x3();
+        if (!transform.isTranslate()) {
+            transform.preScale(dst_rect.width() / image->width(), dst_rect.height() / image->height());
+            auto scale = transform.getMaxScale();
+            if (scale > 0 && scale < 1)
+                sampling = to_skia_sampling_options(Gfx::ScalingMode::BilinearMipmap);
+        }
+    }
     auto should_force_dark = command.apply_force_dark && registered_frame.should_force_dark(command.force_dark_as_fill);
     auto src_rect = command.src_rect.value_or(Gfx::FloatRect { 0, 0, static_cast<float>(image->width()), static_cast<float>(image->height()) });
     auto gain_map_shader = [&]() -> sk_sp<SkShader> {
