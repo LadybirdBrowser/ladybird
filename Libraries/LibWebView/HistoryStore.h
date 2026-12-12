@@ -111,7 +111,7 @@ private:
         virtual Optional<HistoryEntry> entry_for_url(String const& url) = 0;
         virtual Optional<ByteBuffer> root_favicon_for_site(String const& site) = 0;
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) = 0;
-        virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, StringView url_query, size_t limit) = 0;
+        virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit) = 0;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit) = 0;
         virtual Vector<String> referenced_favicon_hashes() = 0;
 
@@ -142,7 +142,7 @@ private:
         virtual Optional<HistoryEntry> entry_for_url(String const& url) override;
         virtual Optional<ByteBuffer> root_favicon_for_site(String const& site) override;
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) override;
-        virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, StringView url_query, size_t limit) override;
+        virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit) override;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit) override;
         virtual Vector<String> referenced_favicon_hashes() override { return {}; }
 
@@ -173,7 +173,7 @@ private:
         virtual Optional<HistoryEntry> entry_for_url(String const& url) override;
         virtual Optional<ByteBuffer> root_favicon_for_site(String const& site) override;
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) override;
-        virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, StringView url_query, size_t limit) override;
+        virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit) override;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit) override;
         virtual Vector<String> referenced_favicon_hashes() override;
 

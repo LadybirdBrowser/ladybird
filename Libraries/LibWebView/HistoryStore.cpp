@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Array.h>
 #include <AK/Debug.h>
 #include <AK/Math.h>
@@ -21,6 +22,7 @@ namespace WebView {
 
 static constexpr auto DEFAULT_AUTOCOMPLETE_SUGGESTION_LIMIT = 8uz;
 static constexpr size_t MINIMUM_TITLE_AUTOCOMPLETE_QUERY_LENGTH = 3;
+static constexpr size_t MAXIMUM_URL_QUERY_FORMS = 3;
 static constexpr i32 HISTORY_DATABASE_BUSY_TIMEOUT_MS = 250;
 
 static constexpr u32 HISTORY_SCHEMA_BASELINE_VERSION = 1u;
@@ -74,14 +76,12 @@ static StringView autocomplete_url_contains_query(StringView query)
     return query;
 }
 
-static bool matches_query(HistoryEntry const& entry, StringView title_query, StringView url_query)
+static bool matches_query(HistoryEntry const& entry, StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries)
 {
     auto searchable_url = autocomplete_searchable_url(entry.url.bytes_as_string_view());
-    if (!url_query.is_empty() && searchable_url.starts_with(url_query, CaseSensitivity::CaseInsensitive))
+    if (any_of(url_prefix_queries, [&](auto const& query) { return searchable_url.starts_with(query, CaseSensitivity::CaseInsensitive); }))
         return true;
-
-    auto url_contains_query = autocomplete_url_contains_query(url_query);
-    if (!url_contains_query.is_empty() && searchable_url.contains(url_contains_query, CaseSensitivity::CaseInsensitive))
+    if (any_of(url_contains_queries, [&](auto const& query) { return searchable_url.contains(query, CaseSensitivity::CaseInsensitive); }))
         return true;
 
     return !title_query.is_empty()
@@ -89,16 +89,14 @@ static bool matches_query(HistoryEntry const& entry, StringView title_query, Str
         && entry.title->contains(title_query, CaseSensitivity::CaseInsensitive);
 }
 
-static u8 match_rank(HistoryEntry const& entry, StringView title_query, StringView url_query)
+static u8 match_rank(HistoryEntry const& entry, StringView title_query, ReadonlySpan<String> url_prefix_queries)
 {
     auto searchable_url = autocomplete_searchable_url(entry.url.bytes_as_string_view());
 
-    if (!url_query.is_empty()) {
-        if (searchable_url.equals_ignoring_ascii_case(url_query))
-            return 0;
-        if (searchable_url.starts_with(url_query, CaseSensitivity::CaseInsensitive))
-            return 1;
-    }
+    if (any_of(url_prefix_queries, [&](auto const& query) { return searchable_url.equals_ignoring_ascii_case(query); }))
+        return 0;
+    if (any_of(url_prefix_queries, [&](auto const& query) { return searchable_url.starts_with(query, CaseSensitivity::CaseInsensitive); }))
+        return 1;
 
     if (!title_query.is_empty() && entry.title.has_value() && entry.title->starts_with_bytes(title_query, CaseSensitivity::CaseInsensitive))
         return 2;
@@ -106,11 +104,11 @@ static u8 match_rank(HistoryEntry const& entry, StringView title_query, StringVi
     return 3;
 }
 
-static void sort_matching_entries(Vector<HistoryEntry const*>& matches, StringView title_query, StringView url_query)
+static void sort_matching_entries(Vector<HistoryEntry const*>& matches, StringView title_query, ReadonlySpan<String> url_prefix_queries)
 {
     quick_sort(matches, [&](auto const* left, auto const* right) {
-        auto left_rank = match_rank(*left, title_query, url_query);
-        auto right_rank = match_rank(*right, title_query, url_query);
+        auto left_rank = match_rank(*left, title_query, url_prefix_queries);
+        auto right_rank = match_rank(*right, title_query, url_prefix_queries);
         if (left_rank != right_rank)
             return left_rank < right_rank;
 
@@ -327,8 +325,12 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
                 decayed_direct_score,
                 score_updated_at,
                 CASE
-                    WHEN ?1 != '' AND LOWER(searchable_url) = LOWER(?1) THEN 0
-                    WHEN ?1 != '' AND LOWER(searchable_url) LIKE LOWER(?1) || '%' THEN 1
+                    WHEN (?1 != '' AND LOWER(searchable_url) = LOWER(?1))
+                        OR (?5 != '' AND LOWER(searchable_url) = LOWER(?5))
+                        OR (?6 != '' AND LOWER(searchable_url) = LOWER(?6)) THEN 0
+                    WHEN (?1 != '' AND SUBSTR(LOWER(searchable_url), 1, LENGTH(?1)) = LOWER(?1))
+                        OR (?5 != '' AND SUBSTR(LOWER(searchable_url), 1, LENGTH(?5)) = LOWER(?5))
+                        OR (?6 != '' AND SUBSTR(LOWER(searchable_url), 1, LENGTH(?6)) = LOWER(?6)) THEN 1
                     WHEN ?3 != '' AND LOWER(title) LIKE LOWER(?3) || '%' THEN 2
                     ELSE 3
                 END AS match_rank
@@ -363,8 +365,12 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
                 FROM History
                 WHERE url LIKE 'http://%' OR url LIKE 'https://%' OR url LIKE 'file:%'
             )
-            WHERE ((?1 != '' AND LOWER(searchable_url) LIKE LOWER(?1) || '%')
+            WHERE ((?1 != '' AND SUBSTR(LOWER(searchable_url), 1, LENGTH(?1)) = LOWER(?1))
+                OR (?5 != '' AND SUBSTR(LOWER(searchable_url), 1, LENGTH(?5)) = LOWER(?5))
+                OR (?6 != '' AND SUBSTR(LOWER(searchable_url), 1, LENGTH(?6)) = LOWER(?6))
                 OR (?2 != '' AND INSTR(LOWER(searchable_url), LOWER(?2)) > 0)
+                OR (?7 != '' AND INSTR(LOWER(searchable_url), LOWER(?7)) > 0)
+                OR (?8 != '' AND INSTR(LOWER(searchable_url), LOWER(?8)) > 0)
                 OR (?3 != '' AND INSTR(LOWER(title), LOWER(?3)) > 0))
             ORDER BY
                 match_rank,
@@ -686,7 +692,21 @@ Vector<HistoryEntry> HistoryStore::autocomplete_entries(StringView query, size_t
     auto title_query = autocomplete_title_query(trimmed_query);
     auto url_query = autocomplete_url_query(trimmed_query);
 
-    auto entries = m_storage->autocomplete_entries(title_query, url_query, limit);
+    auto matches_within_urls = !autocomplete_url_contains_query(url_query).is_empty();
+    Vector<String, MAXIMUM_URL_QUERY_FORMS> url_prefix_queries;
+    Vector<String, MAXIMUM_URL_QUERY_FORMS> url_contains_queries;
+    auto add_url_query = [&](StringView query) {
+        if (query.is_empty())
+            return;
+        url_prefix_queries.append(MUST(String::from_utf8(query)));
+        if (matches_within_urls)
+            url_contains_queries.append(MUST(String::from_utf8(query)));
+    };
+    add_url_query(url_query);
+    for (auto const& serialized_form : serialized_forms_of_address_text(trimmed_query))
+        add_url_query(autocomplete_url_query(serialized_form));
+
+    auto entries = m_storage->autocomplete_entries(title_query, url_prefix_queries, url_contains_queries, limit);
 
     dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] {} history autocomplete suggestions for '{}' (title_query='{}', url_query='{}', limit={}): {}",
         m_storage->name(),
@@ -902,16 +922,16 @@ Optional<ByteBuffer> HistoryStore::TransientStorage::favicon_for_urls_starting_w
     return last_visited->favicon_png;
 }
 
-Vector<HistoryEntry> HistoryStore::TransientStorage::autocomplete_entries(StringView title_query, StringView url_query, size_t limit)
+Vector<HistoryEntry> HistoryStore::TransientStorage::autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit)
 {
     Vector<HistoryEntry const*> matches;
 
     for (auto const& entry : m_entries) {
-        if (matches_query(entry.value, title_query, url_query))
+        if (matches_query(entry.value, title_query, url_prefix_queries, url_contains_queries))
             matches.append(&entry.value);
     }
 
-    sort_matching_entries(matches, title_query, url_query);
+    sort_matching_entries(matches, title_query, url_prefix_queries);
 
     Vector<HistoryEntry> entries;
     entries.ensure_capacity(min(limit, matches.size()));
@@ -1182,13 +1202,14 @@ Optional<HistoryEntry> HistoryStore::PersistedStorage::entry_for_url(String cons
     return entry;
 }
 
-Vector<HistoryEntry> HistoryStore::PersistedStorage::autocomplete_entries(StringView title_query, StringView url_query, size_t limit)
+Vector<HistoryEntry> HistoryStore::PersistedStorage::autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit)
 {
     Vector<HistoryEntry> entries;
     entries.ensure_capacity(min(limit, DEFAULT_AUTOCOMPLETE_SUGGESTION_LIMIT));
-    auto url_query_string = MUST(String::from_utf8(url_query));
     auto title_query_string = MUST(String::from_utf8(title_query));
-    auto url_contains_query_string = MUST(String::from_utf8(autocomplete_url_contains_query(url_query)));
+    auto query_at = [](ReadonlySpan<String> queries, size_t index) {
+        return index < queries.size() ? queries[index] : String {};
+    };
 
     auto outcome = m_database->execute_interruptible_statement(
         m_statements.search_entries,
@@ -1217,10 +1238,14 @@ Vector<HistoryEntry> HistoryStore::PersistedStorage::autocomplete_entries(String
             });
             return {};
         },
-        url_query_string,
-        url_contains_query_string,
+        query_at(url_prefix_queries, 0),
+        query_at(url_contains_queries, 0),
         title_query_string,
-        static_cast<i64>(limit));
+        static_cast<i64>(limit),
+        query_at(url_prefix_queries, 1),
+        query_at(url_prefix_queries, 2),
+        query_at(url_contains_queries, 1),
+        query_at(url_contains_queries, 2));
 
     if (outcome == Database::Database::StatementExecutionOutcome::Interrupted)
         entries.clear();

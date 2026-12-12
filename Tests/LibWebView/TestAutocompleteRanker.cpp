@@ -466,3 +466,37 @@ TEST_CASE(previous_searches_never_become_automatic_completions)
     EXPECT(!suggestions[0].can_be_automatically_selected);
     EXPECT(!suggestions[0].can_be_inline_completed);
 }
+
+TEST_CASE(decoded_address_text_matches_a_serialized_url)
+{
+    auto suggestions = rank("bücher.de/str"sv, { entry("https://xn--bcher-kva.de/stra%C3%9Fe"sv, "Katalog"sv, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+    EXPECT(suggestions[0].can_be_inline_completed);
+
+    suggestions = rank("Straße"sv, { entry("https://xn--bcher-kva.de/stra%C3%9Fe"sv, "Katalog"sv, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+
+    // The Punycode form of 中国 is a prefix of the Punycode form of 新中国.
+    suggestions = rank("中国"sv, { entry("https://xn--fiqs8srwm.com/"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLSubstring);
+    EXPECT(!suggestions[0].can_be_automatically_selected);
+
+    suggestions = rank("example.org/é%CE%A9"sv, { entry("https://example.org/%C3%A9%CE%A9"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::ExactURL);
+
+    suggestions = rank("example.org/strasse"sv, { entry("https://example.org/stra%C3%9Fe"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+
+    suggestions = rank("BÜCHER.DE"sv, { entry("https://xn--bcher-kva.de/"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::ExactURL);
+
+    suggestions = rank("https://us%C3%A9r@example.org/é"sv, { entry("https://us%C3%A9r@example.org/%C3%A9tail"sv, {}, 4) });
+    EXPECT_EQ(suggestions.size(), 1u);
+    EXPECT_EQ(suggestions[0].match_class, WebView::AutocompleteMatchClass::URLPrefix);
+}

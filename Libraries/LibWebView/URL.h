@@ -41,6 +41,10 @@ WEBVIEW_API Vector<URL::URL> sanitize_urls(ReadonlySpan<ByteString> raw_urls);
 // The user info, host and port of an http(s) URL, without "www.". This is how url_for_display() starts.
 WEBVIEW_API String authority_for_display(URL::URL const&);
 WEBVIEW_API String url_for_display(URL::URL const&);
+WEBVIEW_API String url_for_editing(URL::URL const&);
+// Address text with its percent-encoded text decoded where url_for_editing() decodes it.
+WEBVIEW_API String address_text_for_editing(StringView);
+WEBVIEW_API Vector<String> serialized_forms_of_address_text(StringView);
 
 struct URLParts {
     StringView scheme_and_subdomain;
