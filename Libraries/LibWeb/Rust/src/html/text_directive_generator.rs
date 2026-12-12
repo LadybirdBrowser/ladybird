@@ -14,10 +14,10 @@ use super::text_directive::{
     dom_range_of_match, find_a_range_from_a_text_directive, has_white_space_property, split_keeping_empty,
 };
 use crate::dom::editability;
-use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RelativeBoundaryPointPosition, boundary_points_intersect_node, position_of_boundary_point};
 use crate::html::focus::shadow_including_inclusive_descendants_until;
+use crate::html::text_control::is_text_control;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
@@ -44,15 +44,8 @@ fn is_editable_or_editing_host(main_thread: &mut MainThread<'_>, node: NodeRef) 
     node.is_element() && editability::is_editable_or_editing_host(main_thread, node)
 }
 
-fn is_form_associated_text_control_element(node: NodeRef) -> bool {
-    matches!(
-        node.class_id(),
-        NodeClassId::HTMLInputElement | NodeClassId::HTMLTextAreaElement
-    )
-}
-
 fn is_editable_or_text_control(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
-    is_editable_or_editing_host(main_thread, node) || is_form_associated_text_control_element(node)
+    is_editable_or_editing_host(main_thread, node) || is_text_control(&node)
 }
 
 /// The parent of `node`, or the host of `node` if it is a shadow root.

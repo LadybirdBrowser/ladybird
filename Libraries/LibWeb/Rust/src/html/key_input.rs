@@ -50,7 +50,7 @@ use crate::html::focus::{
 use crate::html::input_interaction::{step_for_range_key, step_for_user_interaction};
 use crate::html::input_state::{self, INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR, INPUT_FACT_HAS_DATE_PICKER};
 use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
-use crate::html::text_control::text_control_core;
+use crate::html::text_control::{is_text_control, text_control_core};
 use crate::html::text_control_editing;
 use crate::html::title::body_element;
 use crate::selection::caret_navigation::{
@@ -201,7 +201,7 @@ impl KeyInputState {
     fn input_events_target(&self, main_thread: &MainThread<'_>) -> Option<InputEventsTarget> {
         let document = self.active_document()?;
         let focused_area = self.focused_area()?;
-        let is_form_text_element = is_text_control(focused_area);
+        let is_form_text_element = is_text_control(&focused_area);
 
         // NB: A focused text control edits its own value, even when it is also editable or an editing host (for example
         //     <input contenteditable> or an <input> inside a contenteditable element). So we check for it first. Inputs
@@ -513,10 +513,6 @@ fn is_input(node: Option<NodeRef>) -> Option<NodeRef> {
     node.filter(|node| node.class_id().is_a(NodeClassId::HTMLInputElement))
 }
 
-fn is_text_control(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLInputElement) || node.class_id().is_a(NodeClassId::HTMLTextAreaElement)
-}
-
 fn has_date_picker(input: NodeRef) -> bool {
     input_state::facts(input_state::type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0
 }
@@ -732,7 +728,7 @@ impl InputEventsTarget {
         hooks::input_events_target_move(main_thread, self.node, self.kind, movement, collapse);
     }
 
-    fn is_text_control(self) -> bool {
+    fn is_text_control(&self) -> bool {
         self.kind == InputEventsTargetKind::TextControl
     }
 }
@@ -1177,7 +1173,10 @@ impl KeyInput<'_, '_> {
         let mut target_range = self.target_range_for_input_event(document, input_type);
         if let Some(deletion_range) = deletion_range {
             target_range = TargetRange::none();
-            if !state.focused_area().is_some_and(is_text_control) {
+            if !state
+                .focused_area()
+                .is_some_and(|focused_area| is_text_control(&focused_area))
+            {
                 target_range = deletion_range;
             }
         }
@@ -1428,11 +1427,7 @@ impl KeyInput<'_, '_> {
         let Some(range) = target.deletion_target_range(self.main_thread, input_type) else {
             return EventResult::Handled;
         };
-        let selected = match self
-            .state
-            .focused_area()
-            .filter(|focused_area| is_text_control(*focused_area))
-        {
+        let selected = match self.state.focused_area().filter(is_text_control) {
             Some(control) => {
                 let core = text_control_core(&control);
                 core.selection_start() != core.selection_end()
@@ -1641,7 +1636,7 @@ impl KeyInput<'_, '_> {
             // NB: A read-only text control and a target without a connected scope keep what is selected in them, which
             //     the hook only finds out about.
             let read_only = self.state.focused_area().is_some_and(|focused_area| {
-                is_text_control(focused_area) && !is_mutable(self.main_thread, focused_area)
+                is_text_control(&focused_area) && !is_mutable(self.main_thread, focused_area)
             });
             let scope = target.mouse_selection_scope(self.main_thread);
             let scope_is_gone = trigger == ClipboardActionTrigger::User && !scope.is_some_and(NodeRef::is_connected);
