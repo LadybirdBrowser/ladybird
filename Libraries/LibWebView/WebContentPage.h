@@ -99,6 +99,9 @@ public:
     String dump_process_tree() const;
     Optional<CanonicalNavigable&> hosted_navigable(Web::HTML::CrossProcessId) const;
     bool hosts_active_document_of(CanonicalNavigable const&) const;
+    // What the UI process records of the environment of the navigable's active document, if the page hosts the document
+    // and the client names its environment.
+    RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context_of_active_document(CanonicalNavigable const&, Web::HTML::SerializedEnvironmentSettingsObject const& client) const;
     // The navigable, if the page hosts it or populates a document for it to host.
     Optional<CanonicalNavigable&> hosted_or_populating_navigable(Web::HTML::CrossProcessId) const;
 
@@ -499,6 +502,7 @@ private:
     void did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url);
     void did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id);
     virtual void did_dispatch_dom_content_loaded_for_service_worker_jobs(Web::HTML::EnvironmentId environment_id) override;
+    virtual void did_abort_document_for_service_worker_jobs(Web::HTML::EnvironmentId environment_id) override;
     virtual void did_set_execution_ready_flag(Web::HTML::EnvironmentId environment_id) override;
     virtual void did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url) override;
     virtual void did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;

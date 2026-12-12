@@ -19,8 +19,8 @@
 
 namespace WebView {
 
-// What the UI process records of the environment of the source navigable's active document, which the fetch client
-// names.
+// What the UI process records of the environment of the navigable's active document, which the fetch client names:
+// the source of a navigation, or the client of a service worker job.
 WEBVIEW_API NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigation_source_client_context(CanonicalNavigable const& source_navigable, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching

@@ -1,0 +1,2 @@
+register(): resolved
+update(), stopped during the check of an imported script: resolved

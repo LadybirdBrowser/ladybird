@@ -407,6 +407,13 @@ bool WebContentPage::hosts_active_document_of(CanonicalNavigable const& navigabl
     return navigable.active_document().host() == this;
 }
 
+RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> WebContentPage::client_context_of_active_document(CanonicalNavigable const& navigable, Web::HTML::SerializedEnvironmentSettingsObject const& client) const
+{
+    if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != client.id || !hosts_active_document_of(navigable))
+        return {};
+    return navigation_source_client_context(navigable, client);
+}
+
 // The environments a page names are the window environments of the documents it hosts, and of those populated for it
 // to host.
 void WebContentPage::for_each_hosted_document(Function<IterationDecision(CanonicalDocument&)> const& callback) const
@@ -449,6 +456,9 @@ bool WebContentPage::hosts_an_environment_with_storage_key(Web::StorageAPI::Stor
 void WebContentPage::for_each_hosted_environment(Function<IterationDecision(CanonicalEnvironmentSettingsObject const&, bool has_cross_site_ancestor)> const& callback) const
 {
     for_each_hosted_document([&](CanonicalDocument& document) {
+        // A document whose process was lost is not one this page hosts, though the page can stand in for it.
+        if (document.host() != this)
+            return IterationDecision::Continue;
         auto const& settings = document.relevant_global_object().relevant_settings_object();
         return callback(settings, hosted_environment_has_cross_site_ancestor(settings.id()).value_or(true));
     });
@@ -3954,11 +3964,12 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
 
 Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigation(CanonicalNavigable const& navigable, WebContentPage& page, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
 {
-    if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != fetch_client.id || !page.hosts_active_document_of(navigable))
+    auto client_context = page.client_context_of_active_document(navigable, fetch_client);
+    if (!client_context)
         return {};
     return SourceOfNavigation {
         .page = page,
-        .client_context = navigation_source_client_context(navigable, fetch_client),
+        .client_context = client_context.release_nonnull(),
         .allows_downloading = navigable.active_document().allows_downloading(),
         .embedder_policy = navigable.active_document().embedder_policy(),
     };
@@ -5176,16 +5187,19 @@ void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::Service
     auto settings = hosted_environment(request.client.id);
     if (!settings.has_value())
         return;
+
+    // A job's client is the active document of a navigable.
+    auto navigable = navigable_of_hosted_environment(request.client.id);
+    auto client_context = navigable.has_value() ? client_context_of_active_document(*navigable, request.client) : nullptr;
+    if (!client_context)
+        return;
+
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
         .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(request.client.id).value_or(true),
     };
-    if (auto navigable = navigable_of_hosted_environment(request.client.id); navigable.has_value()) {
-        client_environment.navigable_id = navigable->id();
-        client_environment.top_level_traversable_id = navigable->top_level_traversable().id();
-    }
-    client().session().service_worker_registry->schedule_job(client_environment, move(request));
+    client().session().service_worker_registry->schedule_job(client_environment, client_context.release_nonnull(), move(request));
 }
 
 void WebContentPage::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url)
@@ -5311,6 +5325,13 @@ void WebContentPage::did_dispatch_dom_content_loaded_for_service_worker_jobs(Web
     if (!hosted_environment(environment_id).has_value())
         return;
     client().session().service_worker_registry->client_did_dispatch_dom_content_loaded(environment_id);
+}
+
+void WebContentPage::did_abort_document_for_service_worker_jobs(Web::HTML::EnvironmentId environment_id)
+{
+    if (!hosted_environment(environment_id).has_value())
+        return;
+    client().session().service_worker_registry->cancel_fetches_in_the_context_of(environment_id);
 }
 
 void WebContentPage::did_finish_test(String text)

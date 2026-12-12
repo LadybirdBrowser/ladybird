@@ -66,8 +66,6 @@ struct ServiceWorkerClientEnvironment {
     ServiceWorkerClientConnection connection;
     CanonicalEnvironmentSettingsObject const& settings;
     bool has_cross_site_ancestor { false };
-    Optional<Web::HTML::CrossProcessId> navigable_id {};
-    Optional<Web::HTML::CrossProcessId> top_level_traversable_id {};
 };
 
 class WEBVIEW_API ServiceWorkerRegistry : public Weakable<ServiceWorkerRegistry> {
@@ -97,11 +95,12 @@ public:
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> client_inherits_active_service_worker(Web::HTML::EnvironmentId const& client_id, Web::HTML::EnvironmentId const& creator_id);
     static void client_has_no_active_service_worker(Web::HTML::EnvironmentId const&);
 
-    void schedule_job(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerJobRequest);
+    void schedule_job(ServiceWorkerClientEnvironment const&, NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context, Web::ServiceWorker::ServiceWorkerJobRequest);
     void get_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL client_url);
     void get_registrations(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId);
     void get_ready_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL creation_url);
     void client_did_dispatch_dom_content_loaded(Web::HTML::EnvironmentId const&);
+    void cancel_fetches_in_the_context_of(Web::HTML::EnvironmentId const&);
 
     bool is_service_worker_agent(Web::HTML::WorkerAgentId) const;
     void service_worker_did_run(Web::HTML::WorkerAgentId, Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
@@ -213,7 +212,7 @@ private:
     };
 
     struct NavigationFetchEvent {
-        Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
+        WeakPtr<Web::ServiceWorker::FetchEventChannel> channel;
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
         Web::HTML::EnvironmentId reserved_client;
         Function<void(Web::ServiceWorker::FetchEventResult)> on_complete;
@@ -229,6 +228,7 @@ private:
     struct PartitionTermination {
         Partition partition;
         NonnullRefPtr<Core::Timer> timer;
+        MonotonicTime without_clients_since;
     };
 
     // https://w3c.github.io/ServiceWorker/#dfn-service-worker-registration
@@ -254,6 +254,10 @@ private:
 
         UnixDateTime last_write;
         bool is_stored { false };
+
+        // Started the first time only pending events hold up the registration's activation, which they no longer do once
+        // it has fired.
+        RefPtr<Core::Timer> activation_deadline_timer;
     };
 
     struct MatchedClient {
@@ -293,9 +297,8 @@ private:
         ServiceWorkerClientConnection connection;
         Web::HTML::EnvironmentId environment_id;
         Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> context;
         Web::HTML::SerializedEnvironmentSettingsObject settings;
-        Optional<Web::HTML::CrossProcessId> navigable_id;
-        Optional<Web::HTML::CrossProcessId> top_level_traversable_id;
         bool has_dispatched_dom_content_loaded { false };
     };
 
@@ -499,6 +502,7 @@ private:
     struct NavigationPreload {
         NonnullRefPtr<ServiceWorkerNavigationPreload> preload;
         Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
+        WeakPtr<Web::ServiceWorker::FetchEventChannel> channel;
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
     };
     HashMap<NavigationFetchEventId, NavigationPreload> m_navigation_preloads;

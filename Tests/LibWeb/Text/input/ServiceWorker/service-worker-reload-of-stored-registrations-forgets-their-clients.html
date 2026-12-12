@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Reloading the stored registrations stops the workers of the registrations it discards. A page that such a worker
+    // controlled uses none of the registrations, and creates frames as any other page does.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Service-Worker-Allowed": "/" },
+            body: `self.addEventListener("activate", event => event.waitUntil(clients.claim()));`,
+        });
+
+        const controlled = new Promise(resolve => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
+        const registration = await navigator.serviceWorker.register(script, { scope: "/" });
+        await controlled;
+        println(`Controlled before the reload: ${navigator.serviceWorker.controller !== null}`);
+
+        // An unregistered registration is not stored, so its worker is not loaded again.
+        await registration.unregister();
+        internals.reloadStoredServiceWorkerRegistrations();
+
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        println(`Created a frame after the reload: ${frame.contentDocument !== null}`);
+        println(`Registrations after the reload: ${(await navigator.serviceWorker.getRegistrations()).length}`);
+    });
+</script>
