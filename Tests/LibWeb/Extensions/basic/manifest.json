@@ -71,6 +71,16 @@
             "run_at": "document_end"
         },
         {
+            "matches": ["*://*.executescript.localhost/*after-injection*"],
+            "js": ["content/after-injection-end.js"],
+            "run_at": "document_end"
+        },
+        {
+            "matches": ["*://*.executescript.localhost/*after-injection*"],
+            "js": ["content/after-injection-idle.js"],
+            "run_at": "document_idle"
+        },
+        {
             "matches": ["*://*.contentscript.localhost/*imports*"],
             "js": ["content/imports.js"]
         },

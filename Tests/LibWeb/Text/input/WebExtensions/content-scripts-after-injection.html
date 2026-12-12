@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension page puts a script into a document that is still loading, before the content scripts that the
+    // extension declares for document_end and document_idle run there. Those still run once their time comes.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its pages with an ID of its own.
+        const id = crypto.randomUUID();
+        const echo = async (path, contentType, body, options = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", `${path}-${id}`, {
+                    ...options,
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": contentType },
+                    body,
+                })
+            );
+            url.hostname = "top.executescript.localhost";
+            return url.href;
+        };
+        // NB: The server holds the script of the page until the test lets it go, so the page loads until then.
+        const token = `after-injection-${id}`;
+        const scriptUrl = await echo("/after-injection-script", "text/javascript", "", { wait_for_unblock: token });
+        const pageUrl = await echo(
+            "/after-injection",
+            "text/html",
+            `<!DOCTYPE html><script>opener.postMessage({ url: location.href, script: "loading" }, "*")<\/script><script src="${scriptUrl}"><\/script>`
+        );
+
+        const scripts = [];
+        const waiters = [];
+        addEventListener("message", event => {
+            if (event.data?.url === pageUrl) scripts.push(event.data.script);
+            if (event.data?.injected !== undefined) scripts.push(`injected: ${event.data.injected}`);
+            for (const waiter of [...waiters]) {
+                if (scripts.includes(waiter.script)) {
+                    waiters.splice(waiters.indexOf(waiter), 1);
+                    waiter.resolve();
+                }
+            }
+        });
+        const seen = script =>
+            new Promise(resolve => {
+                if (scripts.includes(script)) resolve();
+                else waiters.push({ script, resolve });
+            });
+
+        const popup = window.open(pageUrl);
+        await seen("loading");
+
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/inject-when-asked.html";
+        const loaded = new Promise(resolve => (iframe.onload = resolve));
+        document.body.appendChild(iframe);
+        await loaded;
+        iframe.contentWindow.postMessage(
+            {
+                topPattern: `*://top.executescript.localhost/*after-injection-${id}`,
+                details: { code: "document.readyState", runAt: "document_start" },
+            },
+            "*"
+        );
+        await seen(`injected: ["loading"]`);
+
+        await fetch(`${server.baseURL}/unblock/${token}`);
+        await seen("idle (complete)");
+        popup.close();
+        for (const script of scripts) println(script);
+    });
+</script>
