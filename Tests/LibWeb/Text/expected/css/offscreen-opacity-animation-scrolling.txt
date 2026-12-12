@@ -1,0 +1,8 @@
+Offscreen keyframe resolution: false
+Offscreen frame request: false
+Offscreen layers: false,false,false
+Visible keyframe resolution: true
+running: 0.25
+paused: 0.75
+competing: 0.25
+Offscreen again: false,false,false

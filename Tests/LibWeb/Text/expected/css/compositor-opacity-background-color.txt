@@ -1,0 +1,3 @@
+Initial nodes: effects=[opacity=0.75]
+background-color div#target
+opacity div#target

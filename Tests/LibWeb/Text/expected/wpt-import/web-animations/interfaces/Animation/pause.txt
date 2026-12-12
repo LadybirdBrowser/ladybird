@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	pause() a running animation
+Pass	pause() from idle
+Pass	pause() from idle with a negative playbackRate
+Pass	pause() from idle with a negative playbackRate and endless effect
+Pass	pause() on a finished animation
