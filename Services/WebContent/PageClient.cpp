@@ -64,6 +64,7 @@
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/Node.h>
+#include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -1009,9 +1010,9 @@ void PageClient::will_begin_rendering_update()
     m_granted_rendering_opportunity_cadence.clear();
 }
 
-// The popup of an extension is as big as its content, which the browser keeps within its limits.
-// FIXME: The content is laid out in the popup's viewport, and fills it at least, so the popup can only grow. Lay it out
-//        at the largest size of a popup to find what it needs.
+// The popup of an extension is as big as its content, which the browser keeps within its limits: as wide as the
+// content's max-content width, and as tall as the content is at the width the popup has. A popup that takes a new width
+// thus lays out again, and then asks for the height at that width.
 void PageClient::report_preferred_size_if_changed()
 {
     if (!page().is_extension_popup() || !page().has_local_traversable())
@@ -1020,18 +1021,16 @@ void PageClient::report_preferred_size_if_changed()
     if (!document)
         return;
 
-    Web::Layout::ForcedReadScope read { *document };
     document->update_layout(Web::DOM::UpdateLayoutReason::ExtensionPopupPreferredSize);
-    auto const* layout_node = document->layout_node(read);
-    if (!layout_node || !Web::Painting::has_committed_box(*layout_node))
+    auto const* arena = document->layout_node_arena_if_created();
+    auto size_of_content = arena ? arena->size_of_content() : Optional<Web::CSSPixelSize> {};
+    if (!size_of_content.has_value())
         return;
-    auto scrolling_area = Web::Painting::scrollable_overflow_rect(*layout_node);
-    if (!scrolling_area.has_value())
-        return;
+
     // NB: The browser keeps a popup within 800x600 CSS pixels, so nothing larger is worth asking for. Clamping first also
-    //     keeps rounding up from overflowing on a huge scrolling area.
+    //     keeps rounding up from overflowing on a huge size.
     auto clamped = [](Web::CSSPixels length, int maximum) { return ceil(clamp(length, Web::CSSPixels(0), Web::CSSPixels(maximum))).to_int(); };
-    Gfx::IntSize size { clamped(scrolling_area->width(), 800), clamped(scrolling_area->height(), 600) };
+    Gfx::IntSize size { clamped(size_of_content->width(), 800), clamped(size_of_content->height(), 600) };
     if (m_last_reported_preferred_size == size)
         return;
     m_last_reported_preferred_size = size;
