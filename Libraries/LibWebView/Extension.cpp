@@ -67,6 +67,8 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_has_browser_action = info.has_browser_action;
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
+    if (info.options_url_path.length != 0)
+        m_options_url_path = string_of(info.options_url_path);
     m_uses_web_requests = info.uses_web_requests;
     m_uses_web_navigation = info.uses_web_navigation;
     m_is_new_to_profile = info.is_new_to_profile;
@@ -247,6 +249,17 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
             on_complete(resource_with_contents(move(response_headers), contents.release_value()));
         });
     });
+}
+
+Optional<URL::URL> Extension::options_url() const
+{
+    if (!m_extension || !m_options_url_path.has_value())
+        return {};
+    // NB: The path names a file of the extension, which this checks again on the URL it makes.
+    auto url = URL::Parser::basic_parse(*m_options_url_path, m_base_url);
+    if (!url.has_value() || !url->origin().is_same_origin(m_base_url.origin()))
+        return {};
+    return url.release_value();
 }
 
 ErrorOr<URL::URL, String> Extension::popup_url(Optional<u64> tab_id) const

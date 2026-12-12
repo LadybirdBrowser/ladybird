@@ -1032,9 +1032,8 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
     Ok(content_scripts)
 }
 
-// NB: options_page names the page only if options_ui does not.
-// FIXME: Check that the path of the page names a file of the extension, as the path of the popup is, once there is an
-//        options page to open.
+// NB: options_page names the page only if options_ui does not. The Hub checks that the page is a file of the extension
+//     as it loads it, as it does for the popup.
 fn read_options_ui(reader: &Reader<'_>) -> Result<Option<OptionsUi>> {
     let options_page = reader.string("options_page")?;
     let Some(options) = reader.object("options_ui")? else {

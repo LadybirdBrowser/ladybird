@@ -2025,6 +2025,17 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    if (namespace_name == "runtime"sv && function_name == "openOptionsPage"sv) {
+        auto opener = sender->navigable.top_level_traversable().view();
+        auto result = ExtensionTabs::open_options_page(*extension, opener, [page = NonnullRefPtr { *this }, document_id, request_id] {
+            if (page->is_open())
+                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
+        });
+        if (result.is_error())
+            async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
+        return;
+    }
+
     if (namespace_name == "tabs"sv) {
         ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, function_name, arguments_json);
         return;

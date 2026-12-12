@@ -68,6 +68,39 @@ const commands = {
             `outside: ${await describe(browser.action.setIcon({ path: "https://example.com/icon.png", tabId }))}`,
         ];
     },
+    // The options page opens in a tab once, however many times it is asked for.
+    // A second call shows the tab of the options page that the first one opened.
+    // Once that tab shows about:blank, a call loads the options page in it again.
+    async options() {
+        const channel = new BroadcastChannel("options");
+        let loaded;
+        const nextLoad = () => new Promise(resolve => (loaded = resolve));
+        channel.onmessage = event => loaded(event.data);
+        let load = nextLoad();
+        await browser.runtime.openOptionsPage();
+        const tabId = await load;
+        await browser.runtime.openOptionsPage();
+        const isOptionsPage = view => view.location.pathname === "/war/options.html";
+        const lines = [`options tabs: ${browser.extension.getViews({ type: "tab" }).filter(isOptionsPage).length}`];
+        // NB: The tab may still tell of the load of the options page, whose URL the extension sees, unlike about:blank.
+        const blank = new Promise(resolve => {
+            const listener = (id, changeInfo, tab) => {
+                if (id !== tabId || tab.status !== "complete" || tab.url !== undefined) return;
+                browser.tabs.onUpdated.removeListener(listener);
+                resolve();
+            };
+            browser.tabs.onUpdated.addListener(listener);
+        });
+        await browser.tabs.update(tabId, { url: "about:blank" });
+        await blank;
+        load = nextLoad();
+        await browser.runtime.openOptionsPage();
+        lines.push(`options page again in its tab: ${(await load) === tabId}`);
+        lines.push(`options tabs: ${browser.extension.getViews({ type: "tab" }).filter(isOptionsPage).length}`);
+        channel.close();
+        await browser.tabs.remove(tabId);
+        return lines;
+    },
     async listen(tabId) {
         browser.action.onClicked.addListener((tab, info) =>
             parent.postMessage({ clicked: `tab ${tab.id === tabId}, button ${info.button}` }, "*")

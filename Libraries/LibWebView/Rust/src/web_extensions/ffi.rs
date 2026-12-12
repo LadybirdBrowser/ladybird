@@ -42,6 +42,8 @@ pub struct FfiExtension {
     background_page_url_path: Option<String>,
     /// The path of the extension URL of the icon of the extension's toolbar button, see toolbar.rs.
     action_icon_url_path: Option<String>,
+    /// The path of the extension URL of the options page, if the manifest names a file of the extension as one.
+    options_url_path: Option<String>,
     /// The storage of the extension, if it may use storage.
     storage: Option<ExtensionStorage>,
     /// The webRequest listeners of the extension's pages, if it may use webRequest.
@@ -217,6 +219,11 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     let base_url = extension.base_url();
     let action_icon_url_path =
         toolbar::action_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE).and_then(registry::url_path_of);
+    let options_url_path = extension
+        .manifest
+        .options_ui
+        .as_ref()
+        .and_then(|options| popup::popup_file_url_path(&extension, &options.page).ok());
     let storage = api::has_permission(&extension, "storage").then(|| {
         ExtensionStorage::new(
             registry.storage_directory(&extension.uuid),
@@ -234,6 +241,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         base_url,
         background_page_url_path,
         action_icon_url_path,
+        options_url_path,
         storage,
         web_requests,
         alarms,
@@ -649,6 +657,8 @@ pub struct FfiExtensionInfo {
     pub has_browser_action: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
+    /// The path of the extension URL of the options page, or empty if it has none.
+    pub options_url_path: FfiBytes,
     pub uses_web_requests: bool,
     pub uses_web_navigation: bool,
     pub is_new_to_profile: bool,
@@ -681,6 +691,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
                 .is_some_and(|background| background.is_persistent()),
             has_browser_action: inner.manifest.browser_action.is_some(),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
+            options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
             uses_web_requests: extension.web_requests.is_some(),
             uses_web_navigation: extension.web_navigation.is_some(),
             is_new_to_profile: inner.is_new_to_profile,

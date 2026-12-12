@@ -33,6 +33,12 @@ Vector<u64> tab_ids();
 // The JSON of the tab, as the extension sees it.
 String tab_json(Extension const&, ViewImplementation const& tab);
 
+// Opens the options page of the extension in a new tab, from the view that asked for it, or shows the tab that has it
+// already. Calls `on_open` once the UI was asked to show the tab.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/openOptionsPage
+// FIXME: Show an options page that does not ask to open in a tab as part of about:extensions, rather than in a tab.
+ErrorOr<void, String> open_options_page(Extension const&, Optional<ViewImplementation&> opener, Function<void()> on_open = {});
+
 // The JSON of the tab that the page is part of, as the extension sees it, if the page is part of a tab.
 Optional<String> tab_json_of_page(Extension const&, WebContentPage const&);
 

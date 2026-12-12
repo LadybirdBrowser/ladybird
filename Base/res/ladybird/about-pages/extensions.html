@@ -93,6 +93,7 @@
                     </details>
                 </div>
                 <label><input type="checkbox" class="extension-enabled" /> Enabled</label>
+                <button class="secondary-button extension-options hidden">Options</button>
                 <button class="secondary-button extension-remove">Remove</button>
             </section>
         </template>
@@ -119,9 +120,12 @@
                 const control = document.activeElement;
                 const row = control?.closest(".extension");
                 if (!row) return null;
-                const className = ["extension-enabled", "extension-remove", "extension-permissions-summary"].find(
-                    name => control.classList.contains(name)
-                );
+                const className = [
+                    "extension-enabled",
+                    "extension-options",
+                    "extension-remove",
+                    "extension-permissions-summary",
+                ].find(name => control.classList.contains(name));
                 return className ? { id: row.dataset.id, className } : null;
             }
 
@@ -129,11 +133,13 @@
                 if (!focused) return;
                 const row = [...extensionsElement.children].find(row => row.dataset.id === focused.id);
                 const control = row?.querySelector(`.${focused.className}`);
-                // NB: A row whose controls are all disabled, as one removed while it runs, gives the focus to Install.
+                // NB: A row whose controls are all disabled or hidden, as one removed while it runs, gives the focus to
+                //     Install.
+                const canTakeFocus = ":not(:disabled):not(.hidden)";
                 const fallback =
-                    row?.querySelector("input:not(:disabled), button:not(:disabled)") ??
+                    row?.querySelector(`input${canTakeFocus}, button${canTakeFocus}`) ??
                     document.querySelector("#install");
-                (control && !control.disabled ? control : fallback).focus();
+                (control?.matches(canTakeFocus) ? control : fallback).focus();
             }
 
             // The rows whose permissions are shown, by the IDs of their extensions, so that they stay shown once the list
@@ -194,6 +200,10 @@
                     enabled.addEventListener("change", () =>
                         ladybird.sendMessage("setEnabled", { id: extension.id, enabled: enabled.checked })
                     );
+
+                    const options = row.querySelector(".extension-options");
+                    options.classList.toggle("hidden", !extension.hasOptions);
+                    options.addEventListener("click", () => ladybird.sendMessage("openOptions", { id: extension.id }));
 
                     const remove = row.querySelector(".extension-remove");
                     // NB: A removal that is not pending is one that failed, which the user may try again.

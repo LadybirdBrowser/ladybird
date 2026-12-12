@@ -38,6 +38,9 @@ onClicked: tab true, button 0
 other tab: "<base>/war/action-page.html?other"
 after navigation: ""
 after close: error: No tab with ID <id>
+options tabs: 1
+options page again in its tab: true
+options tabs: 1
 chrome.action: undefined, chrome.browserAction: undefined
 badge: undefined
 shown: false
