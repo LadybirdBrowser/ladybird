@@ -136,6 +136,7 @@ struct PendingInjection {
     // The load of the extension that asked.
     u64 extension_load_serial { 0 };
     bool is_script { false };
+    bool is_insertion_of_style_sheet { false };
     // The documents that did not do the injection yet, with the page of each and their position in the results.
     struct AwaitedDocument {
         RefPtr<WebContentPage> page;
@@ -145,6 +146,8 @@ struct PendingInjection {
     // The JSON of the result of the script in each document, in the order of the frames, if it has one.
     Vector<Optional<String>> results;
     bool threw { false };
+    // Whether a document did the injection, rather than go away before it.
+    bool was_done { false };
 };
 
 }
@@ -164,6 +167,11 @@ static void answer(PendingInjection const& injection)
     };
     if (injection.threw) {
         respond("The script threw an error"_string, {});
+        return;
+    }
+    // NB: A style sheet that no document took in is not there to be taken out, so its insertion fails.
+    if (injection.is_insertion_of_style_sheet && !injection.was_done) {
+        respond("The tab has no document"_string, {});
         return;
     }
     if (!injection.is_script) {
@@ -253,7 +261,18 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
     }
 
     auto token = Extension::allocate_event_token();
-    PendingInjection pending { requester_page, requester_document_id, request_id, extension.load_serial(), is_script, {}, {}, false };
+    PendingInjection pending {
+        .requester_page = requester_page,
+        .requester_document_id = requester_document_id,
+        .request_id = request_id,
+        .extension_load_serial = extension.load_serial(),
+        .is_script = is_script,
+        .is_insertion_of_style_sheet = action.kind == ExtensionTabsAction::Kind::InsertCSS,
+        .awaited_documents = {},
+        .results = {},
+        .threw = false,
+        .was_done = false,
+    };
     pending.results.resize(targets.size());
     for (size_t index = 0; index < targets.size(); ++index) {
         auto const& target = targets[index];
@@ -266,7 +285,7 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
 
 // NB: The process may be compromised, so the Hub takes the answer only of a document it awaits, from its page, once,
 //     and only a result that is valid JSON of a bounded length.
-void did_inject(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 token, bool threw, Optional<String> result_json)
+void did_inject(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result_json)
 {
     auto it = pending_injections().find(token);
     if (it == pending_injections().end())
@@ -277,7 +296,8 @@ void did_inject(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64
         return;
     auto index = awaited->index;
     injection.awaited_documents.remove(document_id);
-    injection.threw |= threw;
+    injection.threw |= outcome == Web::WebExtensions::ContentInjectionOutcome::Threw;
+    injection.was_done |= outcome != Web::WebExtensions::ContentInjectionOutcome::DocumentWentAway;
     if (injection.is_script && result_json.has_value()) {
         if (!Extension::message_response_error(*result_json).has_value())
             injection.results[index] = move(result_json);

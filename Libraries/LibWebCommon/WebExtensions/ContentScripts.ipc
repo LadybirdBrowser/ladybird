@@ -36,6 +36,13 @@ enum Web::WebExtensions::ContentInjectionTime : u8 {
 }
 
 [ExistingCpp]
+enum Web::WebExtensions::ContentInjectionOutcome : u8 {
+    Done,
+    Threw,
+    DocumentWentAway,
+}
+
+[ExistingCpp]
 struct Web::WebExtensions::ContentInjection {
     Web::WebExtensions::ContentInjectionKind kind;
     String extension_uuid;
