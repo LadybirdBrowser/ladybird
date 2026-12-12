@@ -35,6 +35,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::editing::algorithms::string;
 use crate::html::date_time_fields;
 use crate::html::dates;
 use crate::html::dates::MAX_TIME_VALUE;
@@ -74,10 +75,6 @@ fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: &str)
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
 fn value(input: NodeRef) -> ak::Utf16String {
     text_control_core(&input).value()
-}
-
-fn ascii_string(string: &str) -> ak::Utf16String {
-    ak::Utf16String::from_ascii(string.as_bytes())
 }
 
 /// `value` with the minimum number of digits `width`, as AK formats an integer with "{:0N}": the sign does not count
@@ -1012,7 +1009,7 @@ pub enum InputException {
 
 /// Sets the value of `input` to `value`, as the value IDL attribute's setter does.
 fn set_value(main_thread: &mut MainThread<'_>, input: NodeRef, value: &str) -> Result<(), InputException> {
-    input_state::set_value(main_thread, input, ascii_string(value))
+    input_state::set_value(main_thread, input, string(value))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
@@ -1212,9 +1209,7 @@ pub(crate) fn step_up_or_down(
     //          value, and leave the value alone if that event is canceled or makes the element's node document no
     //          longer fully active.
     //          We also leave it alone if the event changes the element's type or makes it immutable.
-    if user_interaction
-        && !hooks::before_stepping_by_user_interaction(main_thread, input, ascii_string(&value_as_string))
-    {
+    if user_interaction && !hooks::before_stepping_by_user_interaction(main_thread, input, string(&value_as_string)) {
         return Ok(false);
     }
 
@@ -1444,7 +1439,7 @@ pub unsafe extern "C" fn rust_html_input_convert_string_to_number(input: &NodeCe
 pub unsafe extern "C" fn rust_html_input_convert_number_to_string(input: &NodeCell, number: f64) -> usize {
     // SAFETY: Guaranteed by the caller.
     let (_, input) = unsafe { main_thread_and_node(input) };
-    ascii_string(&convert_number_to_string(type_state(input), number)).into_raw()
+    string(&convert_number_to_string(type_state(input), number)).into_raw()
 }
 
 /// Whether the valueAsNumber attribute applies to `input`, an input element, for C++.
