@@ -1,0 +1,5 @@
+extension page, granted host: 200 granted
+extension page, granted host, other path: 200 other path
+extension page, other host: TypeError: Request with 'cors' response tainting failed CORS check
+extension page, redirect to another host: TypeError: Request with 'cors' response tainting failed CORS check
+web page, granted host: TypeError

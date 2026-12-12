@@ -3498,15 +3498,16 @@ void ConnectionFromClient::set_content_blockers(Core::AnonymousBuffer patterns_b
 //     the cache keeps nothing that a listener changed.
 class URLsThatExtensionsObserve final : public Web::Fetch::Fetching::URLSet {
 public:
-    explicit URLsThatExtensionsObserve(NonnullRefPtr<Web::WebExtensions::MatchPatternSet> patterns)
+    // NB: Patterns that are not valid name every URL, so that no request that a listener may see comes from the cache.
+    explicit URLsThatExtensionsObserve(RefPtr<Web::WebExtensions::MatchPatternSet> patterns)
         : m_patterns(move(patterns))
     {
     }
 
-    virtual bool contains(URL::URL const& url) const override { return m_patterns->matches(url); }
+    virtual bool contains(URL::URL const& url) const override { return !m_patterns || m_patterns->matches(url); }
 
 private:
-    NonnullRefPtr<Web::WebExtensions::MatchPatternSet> m_patterns;
+    RefPtr<Web::WebExtensions::MatchPatternSet> m_patterns;
 };
 
 void ConnectionFromClient::set_urls_that_extensions_observe(Vector<String> patterns)
@@ -3755,6 +3756,11 @@ void ConnectionFromClient::handle_extension_resource_return(Web::PageId, i32 req
 void ConnectionFromClient::set_hosted_extension(String uuid, String bootstrap_json)
 {
     Web::WebExtensions::set_hosted_extension(move(uuid), move(bootstrap_json));
+}
+
+void ConnectionFromClient::hosted_extension_did_unload()
+{
+    Web::WebExtensions::hosted_extension_did_unload();
 }
 
 void ConnectionFromClient::deliver_extension_api_response(Web::PageId, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json)

@@ -1,0 +1,57 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page of an extension reads the responses of the hosts that the extension has permissions for, with no CORS, at
+    // any path, and of no other host. A web page gets nothing more.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("cors"));
+        const server = httpTestServer();
+        const url = async (name, host, options) => {
+            const url = new URL(await server.createEcho("GET", `/cors-${name}-${id}`, options));
+            url.hostname = host;
+            return url.href;
+        };
+        const body = text => ({ status: 200, headers: { "Content-Type": "text/plain" }, body: text });
+        const granted = await url("granted", "a.cors-granted.localhost", body("granted"));
+        const other = await url("other", "a.cors-other.localhost", body("other"));
+        // NB: A host permission grants its host whatever its path.
+        const otherPath = await url("path", "a.cors-path.localhost", body("other path"));
+        const redirect = await url("redirect", "a.cors-granted.localhost", {
+            status: 302,
+            headers: { Location: other },
+            body: "",
+        });
+
+        const answers = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            if (event.data?.answer === undefined) return;
+            answers.push(event.data.answer);
+            waiter?.();
+        });
+        const nextAnswer = async () => {
+            while (answers.length === 0) await new Promise(resolve => (waiter = resolve));
+            return answers.shift();
+        };
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/cors-page.html`;
+        document.body.appendChild(iframe);
+        await nextAnswer();
+        const extensionFetch = async (label, url) => {
+            iframe.contentWindow.postMessage(url, "*");
+            println(`extension page, ${label}: ${await nextAnswer()}`);
+        };
+
+        await extensionFetch("granted host", granted);
+        await extensionFetch("granted host, other path", otherPath);
+        await extensionFetch("other host", other);
+        await extensionFetch("redirect to another host", redirect);
+        try {
+            await fetch(granted);
+            println("web page, granted host: read");
+        } catch (error) {
+            println(`web page, granted host: ${error.name}`);
+        }
+    });
+</script>

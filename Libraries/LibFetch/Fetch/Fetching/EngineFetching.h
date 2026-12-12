@@ -91,6 +91,8 @@ public:
 // Sets the URLs whose responses the HTTP memory cache neither serves nor stores, so that each of their requests goes to
 // the network, or no such URLs.
 FETCH_API void set_urls_that_bypass_http_memory_cache(RefPtr<URLSet const>);
+// Sets the URLs whose responses a CORS request of the origin reads as if they were of its own origin, or no such URLs.
+FETCH_API void set_urls_readable_by_origin(URL::Origin const&, RefPtr<URLSet const>);
 FETCH_API bool http_memory_cache_enabled();
 FETCH_API void clear_http_memory_cache_entries();
 FETCH_API size_t http_memory_cache_partition_count_for_testing();

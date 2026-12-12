@@ -11,13 +11,16 @@
 
 namespace Web::WebExtensions {
 
-NonnullRefPtr<MatchPatternSet> MatchPatternSet::create(ReadonlySpan<String> patterns)
+RefPtr<MatchPatternSet> MatchPatternSet::create(ReadonlySpan<String> patterns)
 {
     Vector<ReadonlyBytes> pattern_bytes;
     pattern_bytes.ensure_capacity(patterns.size());
     for (auto const& pattern : patterns)
         pattern_bytes.unchecked_append(pattern.bytes());
-    return adopt_ref(*new MatchPatternSet(FFI::web_extensions_create_match_pattern_set(pattern_bytes.span())));
+    auto* set = FFI::web_extensions_create_match_pattern_set(pattern_bytes.span());
+    if (!set)
+        return nullptr;
+    return adopt_ref(*new MatchPatternSet(set));
 }
 
 MatchPatternSet::MatchPatternSet(FFI::FfiMatchPatternSet* set)
@@ -33,6 +36,11 @@ MatchPatternSet::~MatchPatternSet()
 bool MatchPatternSet::matches(URL::URL const& url) const
 {
     return FFI::web_extensions_match_pattern_set_matches(m_set, url.serialize().bytes());
+}
+
+bool MatchPatternSet::grants_host_of(URL::URL const& url) const
+{
+    return FFI::web_extensions_match_pattern_set_grants_host_of(m_set, url.serialize().bytes());
 }
 
 }

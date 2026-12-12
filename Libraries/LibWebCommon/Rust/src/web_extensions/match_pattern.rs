@@ -363,6 +363,21 @@ impl MatchPattern {
     }
 
     pub(crate) fn matches_url(&self, url: &MatchingUrl<'_>) -> bool {
+        self.matches_host_of_url(url)
+            && match &self.path {
+                Some(path) => path.matches(&url.path_and_query),
+                None => true,
+            }
+    }
+
+    /// Whether the pattern, as a host permission, grants the URL: whether it matches the scheme, host and port of the
+    /// URL, as a host permission does not look at the path.
+    // https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions
+    pub fn grants_host_of<'a>(&self, url: impl Into<UrlRef<'a>>) -> bool {
+        self.matches_host_of_url(&MatchingUrl::new(&url.into()))
+    }
+
+    fn matches_host_of_url(&self, url: &MatchingUrl<'_>) -> bool {
         let scheme = url.scheme;
         if !self.schemes.contains(scheme) {
             return false;
@@ -373,15 +388,8 @@ impl MatchPattern {
         if !self.host.matches(url) {
             return false;
         }
-        if let Some(port) = self.port
-            && url.port.or_else(|| default_port(scheme)) != Some(port)
-        {
-            return false;
-        }
-        match &self.path {
-            Some(path) => path.matches(&url.path_and_query),
-            None => true,
-        }
+        self.port
+            .is_none_or(|port| url.port.or_else(|| default_port(scheme)) == Some(port))
     }
 
     /// Whether the pattern matches every URL of the scheme.
@@ -556,6 +564,13 @@ impl MatchPatternSet {
 
     pub(crate) fn matches_url(&self, url: &MatchingUrl<'_>) -> bool {
         self.patterns.iter().any(|pattern| pattern.matches_url(url))
+    }
+
+    /// Whether any of the patterns, as a host permission, grants the URL, see `MatchPattern::grants_host_of()`.
+    pub fn grants_host_of<'a>(&self, url: impl Into<UrlRef<'a>>) -> bool {
+        let url = url.into();
+        let url = MatchingUrl::new(&url);
+        self.patterns.iter().any(|pattern| pattern.matches_host_of_url(&url))
     }
 
     /// Whether the patterns together match every http and https URL.

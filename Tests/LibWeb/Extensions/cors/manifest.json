@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "CORS test extension",
+    "version": "1.0",
+    "permissions": ["*://*.cors-granted.localhost/*", "*://*.cors-path.localhost/only/*"],
+    "web_accessible_resources": ["cors-page.html", "cors-page.js"]
+}

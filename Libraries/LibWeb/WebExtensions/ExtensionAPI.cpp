@@ -6,7 +6,11 @@
 
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
+#include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
 #include <LibURL/ExtensionScheme.h>
@@ -24,6 +28,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/CallbackType.h>
+#include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 
 namespace Web::WebExtensions {
 
@@ -329,9 +334,52 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bo
         on_view(ctx, view.ptr());
 }
 
+// The URLs of the hosts that the extension has permissions for, whose responses its pages read without CORS.
+class URLsOfHostPermissions final : public Fetch::Fetching::URLSet {
+public:
+    explicit URLsOfHostPermissions(NonnullRefPtr<MatchPatternSet const> patterns)
+        : m_patterns(move(patterns))
+    {
+    }
+
+    virtual bool contains(URL::URL const& url) const override { return m_patterns->grants_host_of(url); }
+
+private:
+    NonnullRefPtr<MatchPatternSet const> m_patterns;
+};
+
 void set_hosted_extension(String uuid, String bootstrap_json)
 {
+    // https://developer.chrome.com/docs/extensions/develop/concepts/network-requests
+    // INTEROP: A page of the extension reads the responses of the hosts that the extension has permissions for, with
+    //          no CORS. Content scripts, which run with the origin of their page, do not.
+    // NB: The Hub sends the extension's own processes only, never a process of web pages, what the extension may read.
+    auto bootstrap = JsonValue::from_string(bootstrap_json);
+    if (!bootstrap.is_error() && bootstrap.value().is_object()) {
+        auto const& object = bootstrap.value().as_object();
+        auto base_url = object.get_string("baseURL"sv).map([](auto const& url) { return URL::Parser::basic_parse(url); });
+        auto permissions = object.get_object("permissions"sv);
+        auto hosts = permissions.has_value() ? permissions->get_array("hosts"sv) : Optional<JsonArray const&> {};
+        if (base_url.has_value() && base_url->has_value() && hosts.has_value()) {
+            Vector<String> patterns;
+            hosts->for_each([&](JsonValue const& host) {
+                if (host.is_string())
+                    patterns.append(host.as_string());
+            });
+            // NB: Patterns that are not valid let the extension's pages read no URL without CORS.
+            RefPtr<Fetch::Fetching::URLSet const> urls;
+            if (auto set = MatchPatternSet::create(patterns))
+                urls = adopt_ref(*new URLsOfHostPermissions(set.release_nonnull()));
+            Fetch::Fetching::set_urls_readable_by_origin((*base_url)->origin(), move(urls));
+        }
+    }
     hosted_extension() = HostedExtension { move(uuid), move(bootstrap_json) };
+}
+
+void hosted_extension_did_unload()
+{
+    // NB: The origin does not matter, as no URL is readable.
+    Fetch::Fetching::set_urls_readable_by_origin(URL::Origin::create_opaque(), nullptr);
 }
 
 void document_was_created(DOM::Document& document)

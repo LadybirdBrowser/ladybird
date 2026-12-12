@@ -229,6 +229,47 @@ void set_urls_that_bypass_http_memory_cache(RefPtr<URLSet const> urls)
     bypass.urls = move(urls);
 }
 
+// The URLs whose responses a CORS request of the origin reads as if they were of its own origin, as the embedder set them.
+struct URLsReadableByOrigin {
+    AK_ALLOC_WITH_KMALLOC;
+
+    Mutex mutex;
+    Atomic<bool> has_urls { false };
+    Optional<URL::Origin> origin;
+    RefPtr<URLSet const> urls;
+};
+
+static URLsReadableByOrigin& urls_readable_by_origin()
+{
+    // NB: The agents of every thread ask.
+    static URLsReadableByOrigin& readable = *new URLsReadableByOrigin;
+    return readable;
+}
+
+static bool origin_may_read_url(URL::Origin const& origin, URL::URL const& url)
+{
+    auto& readable = urls_readable_by_origin();
+    if (!readable.has_urls.load(AK::MemoryOrder::memory_order_acquire))
+        return false;
+    RefPtr<URLSet const> urls;
+    {
+        MutexLocker locker(readable.mutex);
+        if (!readable.origin.has_value() || !readable.origin->is_same_origin(origin))
+            return false;
+        urls = readable.urls;
+    }
+    return urls && urls->contains(url);
+}
+
+void set_urls_readable_by_origin(URL::Origin const& origin, RefPtr<URLSet const> urls)
+{
+    auto& readable = urls_readable_by_origin();
+    MutexLocker locker(readable.mutex);
+    readable.has_urls.store(urls, AK::MemoryOrder::memory_order_release);
+    readable.origin = origin;
+    readable.urls = move(urls);
+}
+
 static RefPtr<Infrastructure::Response> select_response_from_cache(Utf16String const& http_cache, Infrastructure::Request const& request)
 {
     if (!g_http_memory_cache_enabled)
@@ -435,8 +476,17 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
     // AD-HOC: A bundled resource is same origin to the browser's own pages.
     auto is_bundled_resource_load = request->current_url().scheme() == "resource"sv && is_part_of_the_browser(request);
 
+    // AD-HOC: The embedder may let an origin read the responses of some HTTP(S) URLs of other origins, as if they were its
+    //         own, without CORS. Each redirect is checked again, and once one leaves those URLs, the request stays a
+    //         CORS request.
+    auto origin_may_read_current_url = origin && request->mode() == Infrastructure::Request::Mode::CORS
+        && request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic
+        && Infrastructure::is_http_or_https_scheme(request->current_url().scheme())
+        && origin_may_read_url(*origin, request->current_url());
+
     if (
         (origin && request->current_url().origin().is_same_origin(*origin) && request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic)
+        || origin_may_read_current_url
         || is_file_to_file_font_load
         || is_bundled_resource_load
         || request->current_url().scheme() == "data"sv

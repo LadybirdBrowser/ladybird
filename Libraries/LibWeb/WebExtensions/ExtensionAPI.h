@@ -31,6 +31,9 @@ namespace Web::WebExtensions {
 // The process hosts the pages of the extension with the UUID. Documents of its origin get its API, built from the
 // bootstrap data: the JSON of what the API needs from its start.
 WEB_API void set_hosted_extension(String uuid, String bootstrap_json);
+// The extension that the process hosts the pages of was unloaded, and its documents that remain, such as its frames in
+// pages of other origins, get nothing more of its permissions.
+WEB_API void hosted_extension_did_unload();
 
 // The document has its Window and its ID, and no script of it ran yet.
 WEB_API void document_was_created(DOM::Document&);
