@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use super::extension_uuids::{generate_uuid, is_valid_uuid};
 use super::manifest::{MAX_VERSION_LENGTH, Manifest, is_valid_extension_id};
-use super::permission_text::{PermissionGroup, describe_permissions, has_all_websites, split_by_installed};
+use super::permission_text::{Grants, PermissionGroup, describe_permissions, describe_update, has_all_websites};
 use super::profile_files::{self, MissingDirectory};
 use super::ui_text::{MAX_NAME_LENGTH, sanitize_ui_text};
 
@@ -204,7 +204,7 @@ pub const MAX_PROMPT_ENTRIES: usize = 4096;
 pub const MAX_PROMPT_TEXT_LENGTH: usize = 256 * 1024;
 
 /// The prompt for the install of the extension with the manifest, given the extension of the same ID that is installed,
-/// if any, and what that one may do, if it is known. An update that asks for more than the installed version is told
+/// if any, and what that one was granted, if it is known. An update that asks for more than the installed version is told
 /// apart, and one whose installed version is not known is told in full, as new. An extension that asks for more than a
 /// prompt shows is refused, as the user would not see all that they accept.
 pub fn install_prompt(
@@ -212,12 +212,12 @@ pub fn install_prompt(
     display_name: &str,
     manifest: &Manifest,
     installed: Option<&InstalledExtension>,
-    installed_groups: Option<&[PermissionGroup]>,
+    installed_grants: Option<&Grants>,
 ) -> Result<InstallPrompt, String> {
     let groups = describe_permissions(manifest);
     let all_websites = has_all_websites(&groups);
-    let (groups, kept_groups) = match (installed, installed_groups) {
-        (Some(_), Some(installed_groups)) => split_by_installed(groups, installed_groups),
+    let (groups, kept_groups) = match (installed, installed_grants) {
+        (Some(_), Some(installed_grants)) => describe_update(&Grants::of_manifest(manifest), installed_grants),
         _ => (groups, Vec::new()),
     };
     let lines = || groups.iter().chain(&kept_groups).flat_map(|group| group.lines.iter());
@@ -706,7 +706,7 @@ pub(crate) mod tests {
             first_load_pending: false,
             previous_version: None,
         };
-        let installed_groups = describe_permissions(&manifest_of(
+        let installed_grants = Grants::of_manifest(&manifest_of(
             r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["storage"] }"#,
         ));
         let manifest = manifest_of(
@@ -718,7 +718,7 @@ pub(crate) mod tests {
             "T",
             &manifest,
             Some(&installed),
-            Some(&installed_groups),
+            Some(&installed_grants),
         )
         .unwrap();
         assert_eq!(lines_of(&prompt.groups), ["Read and change c.example"]);
