@@ -7,6 +7,7 @@
 //! What the drag-and-drop processing model asks of the nodes it drags and drops onto, see
 //! Bindings/Rust/src/html/drag_and_drop.rs. https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
 
+use crate::dom::bindings::cell_of;
 use crate::dom::editability;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::hooks;
@@ -25,12 +26,6 @@ crate::stage::main_thread_ffi_entries!(without_host);
 pub(crate) fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     core::iter::successors(Some(node), |node| node.parent())
         .find(|&node| node.class_id().is_a(NodeClassId::HTMLElement) && draggable(main_thread, node))
-}
-
-/// The cell of a node that the node the caller holds keeps alive for as long as the caller makes no call into C++.
-fn cell_of(_this: &NodeCell, node: NodeRef) -> &NodeCell {
-    // SAFETY: The node lives as long as the node the caller holds, for as long as the caller makes no call into C++.
-    unsafe { &*core::ptr::from_ref(node.cell()) }
 }
 
 /// See first_draggable_inclusive_ancestor().

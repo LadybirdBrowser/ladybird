@@ -903,7 +903,7 @@ pub unsafe fn is_connected(this: &NodeCell) -> bool {
 
 /// The cell of a node that the DOM keeps alive for as long as it keeps `this` alive, which the caller holds.
 #[inline(always)]
-fn cell_of(_this: &NodeCell, node: NodeRef) -> &NodeCell {
+pub(crate) fn cell_of(_this: &NodeCell, node: NodeRef) -> &NodeCell {
     // SAFETY: The node lives as long as the node the caller holds, for as long as the caller makes no call into C++.
     unsafe { &*core::ptr::from_ref(node.cell()) }
 }
