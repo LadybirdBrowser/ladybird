@@ -286,7 +286,7 @@ mod tests {
     }
 
     fn children(parent: NodeRef) -> Vec<NodeRef> {
-        core::iter::successors(parent.first_child(), |child| child.next_sibling()).collect()
+        parent.children().collect()
     }
 
     fn children_backwards(parent: NodeRef) -> Vec<NodeRef> {

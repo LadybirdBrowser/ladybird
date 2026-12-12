@@ -70,10 +70,6 @@ fn set_member(member: &NodeMember, node: Option<NodeRef>) {
     member.set(node.map(NodeRef::pointer));
 }
 
-fn children(parent: NodeRef) -> impl Iterator<Item = NodeRef> {
-    core::iter::successors(parent.first_child(), |child| child.next_sibling())
-}
-
 fn has_attribute_named(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
     element
         .read(main_thread)
@@ -570,7 +566,7 @@ fn update_list_box(main_thread: &mut MainThread<'_>, select: NodeRef) {
             assigned.push(option);
         }
         let kept = assigned.len();
-        for child in children(select) {
+        for child in select.children() {
             match child.class_id() {
                 NodeClassId::HTMLOptionElement => {
                     assigned.push(child);
@@ -720,7 +716,7 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
         label: label.into_raw(),
         value: ak::Utf16String::default().into_raw(),
     };
-    for child in children(select) {
+    for child in select.children() {
         let hidden = has_attribute_named(main_thread, child, "hidden");
         match child.class_id() {
             NodeClassId::HTMLOptGroupElement if !hidden => {
@@ -731,7 +727,7 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
                     .map(|label| label.to_utf16_string())
                     .unwrap_or_default();
                 items.push(empty_item(SelectPickerItemKind::GroupStart, label));
-                for grandchild in children(child) {
+                for grandchild in child.children() {
                     if grandchild.class_id() == NodeClassId::HTMLOptionElement
                         && !has_attribute_named(main_thread, grandchild, "hidden")
                     {

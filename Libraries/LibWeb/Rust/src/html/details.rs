@@ -329,7 +329,7 @@ fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) 
         return;
     };
 
-    let children = || core::iter::successors(details.first_child(), |child| child.next_sibling());
+    let children = || details.children();
     let summary = children().find(|child| child.class_id() == NodeClassId::HTMLSummaryElement);
     let summary_assignment: Vec<NodeRef> = summary.into_iter().collect();
 
@@ -367,7 +367,8 @@ fn needs_default_summary(details: NodeRef) -> bool {
     if summary_slot.first_child().is_some() {
         return false;
     }
-    !core::iter::successors(details.first_child(), |child| child.next_sibling())
+    !details
+        .children()
         .any(|child| child.class_id() == NodeClassId::HTMLSummaryElement)
 }
 

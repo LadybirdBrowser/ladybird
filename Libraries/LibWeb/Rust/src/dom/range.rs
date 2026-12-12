@@ -1005,7 +1005,7 @@ fn flat_tree_child_count_of_host_or_slot(node: NodeRef) -> usize {
         return assigned_node_count(node);
     }
     let shadow_root = node.shadow_root().expect("the node is a shadow host");
-    core::iter::successors(shadow_root.first_child(), |child| child.next_sibling()).count()
+    shadow_root.children().count()
 }
 
 /// The index of `node` among the children of its parent in the flat tree, or none where it is not in the flat tree.
@@ -1027,7 +1027,8 @@ fn flat_tree_position(mut node: NodeRef, offset: u32) -> Option<(NodeRef, SmallV
         indices.push(offset as usize);
     } else if offset == 0 {
         indices.push(0);
-    } else if let Some(child) = core::iter::successors(node.first_child(), |child| child.next_sibling())
+    } else if let Some(child) = node
+        .children()
         .nth(offset as usize)
         .filter(|&child| index_in_flat_tree(child).is_some())
     {

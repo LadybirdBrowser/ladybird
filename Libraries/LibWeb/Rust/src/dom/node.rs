@@ -221,7 +221,7 @@ impl<'a> Node<'a> {
             | NodeType::PROCESSING_INSTRUCTION_NODE
             | NodeType::COMMENT_NODE => self.data().units().len(),
             // 3. Return the number of node’s children.
-            _ => core::iter::successors(self.first_child(), |child| child.next_sibling()).count(),
+            _ => self.children().count(),
         }
     }
 

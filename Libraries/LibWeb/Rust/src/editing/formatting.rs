@@ -114,8 +114,7 @@ fn push_children(list: &mut RootedNodes<'_>, node: NodeRef) {
 
 /// The number of children of `node`.
 pub(crate) fn child_count(node: NodeRef) -> u32 {
-    u32::try_from(core::iter::successors(node.first_child(), |child| child.next_sibling()).count())
-        .expect("a child count fits in an unsigned long")
+    u32::try_from(node.children().count()).expect("a child count fits in an unsigned long")
 }
 
 /// Whether `a` is before `b` in tree order.
@@ -1954,7 +1953,8 @@ pub(crate) fn outdent(main_thread: &mut MainThread<'_>, node: NodeRef) {
             // 3. Let target be the child of current ancestor that is equal to either node or the last member of ancestor
             //    list.
             let last_member = (!ancestor_list.is_empty()).then(|| ancestor_list.last());
-            let target = core::iter::successors(current_ancestor.first_child(), |child| child.next_sibling())
+            let target = current_ancestor
+                .children()
                 .find(|&child| child == node || Some(child) == last_member)
                 .expect("current ancestor has the target as a child");
 

@@ -1450,8 +1450,7 @@ fn wrap_cloned_list_items(main_thread: &mut MainThread<'_>, common_ancestor: Nod
     if fragment.first_child().is_none() {
         return;
     }
-    let contains_only_list_items =
-        core::iter::successors(fragment.first_child(), |child| child.next_sibling()).all(is_li);
+    let contains_only_list_items = fragment.children().all(is_li);
     if !contains_only_list_items {
         return;
     }

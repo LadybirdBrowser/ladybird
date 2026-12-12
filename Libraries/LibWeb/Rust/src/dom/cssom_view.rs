@@ -95,7 +95,7 @@ fn committed_box(facts: &GeometryReadFacts) -> Option<NodeSlotId> {
 
 /// https://dom.spec.whatwg.org/#document-element
 pub(crate) fn document_element(document: NodeRef) -> Option<NodeRef> {
-    core::iter::successors(document.first_child(), |child| child.next_sibling()).find(|child| child.is_element())
+    document.children().find(|child| child.is_element())
 }
 
 /// The host of the render state of the document of `element`, if a style engine tracks it.
@@ -1196,7 +1196,7 @@ fn next_in_pre_order(node: NodeRef) -> Option<NodeRef> {
 
 /// The child of `node` at `index`, if it has one.
 fn child_at_index(node: NodeRef, index: u32) -> Option<NodeRef> {
-    core::iter::successors(node.first_child(), |child| child.next_sibling()).nth(index as usize)
+    node.children().nth(index as usize)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects

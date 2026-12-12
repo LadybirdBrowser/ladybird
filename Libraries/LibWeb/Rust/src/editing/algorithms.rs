@@ -61,7 +61,7 @@ pub(crate) fn is_html_element(node: NodeRef) -> bool {
 }
 
 pub(crate) fn child_at_index(node: NodeRef, index: usize) -> Option<NodeRef> {
-    core::iter::successors(node.first_child(), |child| child.next_sibling()).nth(index)
+    node.children().nth(index)
 }
 
 /// The node after `node` in tree order, within the inclusive descendants of `stay_within` where one is given.
@@ -2917,7 +2917,7 @@ pub(crate) fn normalize_sublists_in_node(
         let mut new_item: Option<NodeRef> = None;
 
         // 3. While item has an ol or ul child:
-        while core::iter::successors(item.first_child(), |child| child.next_sibling()).any(is_list) {
+        while item.children().any(is_list) {
             // 1. Let child be the last child of item.
             let child = item.last_child().expect("item has an ol or ul child");
 
