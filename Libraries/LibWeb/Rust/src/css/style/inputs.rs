@@ -1891,7 +1891,15 @@ impl StyleEngine {
                     .pseudo_style_records()
                     .map(|(node, style_record)| (node, style_record.raw())),
             )
-            .filter_map(|(node, style_record)| uses_changed_font(style_record).then_some(node))
+            .filter_map(|(node, style_record)| {
+                (uses_changed_font(style_record)
+                    || self
+                        .retained
+                        .live_style
+                        .as_ref()
+                        .is_some_and(|live| live.boxless_pseudo_reads_font_metrics(node)))
+                .then_some(node)
+            })
             .collect();
         // An element and its pseudo-elements may both be users: what it owes merges. A font input
         // asks for no rematch, which a reaction merged with it may still ask for.
@@ -1944,12 +1952,13 @@ impl StyleEngine {
             // NB: The line-height of a single-line input settles against the metrics of its first available font.
             let settles_line_height = facts & super::bridge::element_adjustment_fact::CHECK_INPUT_LINE_HEIGHT != 0;
             let reads_font_metrics = live.is_none_or(|live| live.reads_font_metrics(node));
-            if (is_document_element || settles_line_height || reads_font_metrics)
-                && (element_uses_filled_font(node)
-                    || (reads_font_metrics
-                        && projection
-                            .inheritance_parent(node)
-                            .is_some_and(element_uses_filled_font)))
+            if live.is_some_and(|live| live.boxless_pseudo_reads_font_metrics(node))
+                || (is_document_element || settles_line_height || reads_font_metrics)
+                    && (element_uses_filled_font(node)
+                        || (reads_font_metrics
+                            && projection
+                                .inheritance_parent(node)
+                                .is_some_and(element_uses_filled_font)))
             {
                 restyled.push(node);
             }

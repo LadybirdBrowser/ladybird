@@ -1,0 +1,14 @@
+literal: none, none, 0
+normal: none, none, 0
+fallback: none, none, 0
+empty: "", "", 2
+inherited: none, none, 0
+registered: none, none, 0
+empty::after animationend
+empty::after animationstart
+empty::before animationend
+empty::before animationstart
+inherited: "", "", 2
+registered: "", "", 2
+inherited: none, none, 0
+registered: none, none, 0

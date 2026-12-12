@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    section {
+        container-type: inline-size;
+        width: 200px;
+        --width: 15px;
+    }
+    #pseudo::before, #host::before {
+        content: var(--label);
+        display: block;
+        height: 10px;
+    }
+    #pseudo::before, #host {
+        --label: if(style(--width > 10cqw): "x"; else: none);
+    }
+    #element {
+        --size: if(style(--width > 10cqw): 10px; else: 0px);
+        height: var(--size);
+    }
+    #host {
+        container-type: inline-size;
+        width: 50px;
+    }
+</style>
+<section id="pseudo"></section>
+<section><div id="element"></div></section>
+<section><div id="host"></div></section>
+<script>
+    test(() => {
+        for (const container of document.querySelectorAll("section")) {
+            const target = container.firstElementChild ?? container;
+            const heights = [200, 100, 200].map(width => {
+                container.style.width = width + "px";
+                return target.offsetHeight;
+            });
+            println(target.id + " " + heights.join(" "));
+        }
+    });
+</script>

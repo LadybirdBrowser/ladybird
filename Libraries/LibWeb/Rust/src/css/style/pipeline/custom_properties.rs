@@ -8,9 +8,9 @@
 //! what its other declarations substitute against them.
 
 use super::super::custom_property_cascade::{
-    PreparedCustomFunctions, SubstitutionAttributes, SubstitutionInputs, engine_resolution_context,
-    substitute_against_stores, value_calls_custom_functions, value_reads_attributes, value_reads_conditions,
-    value_reads_inherited_values, value_reads_substitution_subject,
+    PreparedCustomFunctions, StyleQueryReferences, SubstitutionAttributes, SubstitutionInputs,
+    engine_resolution_context, substitute_against_stores, value_calls_custom_functions, value_reads_attributes,
+    value_reads_conditions, value_reads_inherited_values, value_reads_substitution_subject,
 };
 use super::super::*;
 use crate::css::cascaded_properties::resolve_declared_custom_properties;
@@ -102,6 +102,10 @@ pub(in crate::css::style) trait SubstitutingSubject {
 
     /// What the conditions of an `if()` compute against.
     fn style_query_inputs(&self) -> Option<crate::css::cascaded_properties::StyleQueryInputs>;
+
+    fn style_query_references(&self) -> Option<&StyleQueryReferences> {
+        None
+    }
 
     /// The custom functions the element's calls reach, with the declarations their conditions
     /// select for it.
@@ -347,6 +351,9 @@ impl RetainedState {
         });
         let style_query = subject.and_then(SubstitutingSubject::style_query_inputs);
         let functions = subject.and_then(SubstitutingSubject::custom_functions);
+        let mut references = subject
+            .and_then(SubstitutingSubject::style_query_references)
+            .map(std::cell::RefCell::borrow_mut);
         let mut resolution_context = engine_resolution_context(
             &parse_context,
             Some(&cascaded_store),
@@ -357,6 +364,7 @@ impl RetainedState {
             style_query.as_ref(),
             functions.as_ref(),
         );
+        resolution_context.style_query_dependencies = references.as_deref_mut();
         // https://drafts.csswg.org/css-values-5/#random-caching
         // A random function in a registered value computes against the base value its random
         // caching key draws once. The keys not drawn yet are drawn between passes, and the
@@ -539,7 +547,7 @@ impl RetainedState {
             media: &self.document_media,
             attributes: attributes.as_ref(),
             style_query: style_query.as_ref(),
-            style_query_references: None,
+            style_query_references: stores.subject.style_query_references(),
             functions: functions.as_ref(),
         };
         substitute_against_stores(

@@ -183,7 +183,8 @@ impl RetainedState {
                 bases.apply_to(context);
             }
             let inline_axis_is_horizontal = contexts.remaining.subject_inline_axis_is_horizontal;
-            self.note_container_unit_reads_for_host(node, unit_mask, inline_axis_is_horizontal, pseudo_kind.is_some());
+            let axes = crate::css::style_compute::container_relative_axes_read(unit_mask, inline_axis_is_horizontal);
+            self.note_length_reads_for_host(node, axes, pseudo_kind.is_some(), false);
         }
         contexts
     }

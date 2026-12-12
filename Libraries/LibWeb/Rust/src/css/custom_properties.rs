@@ -1374,7 +1374,6 @@ struct ASFResolutionContext<'a> {
     /// The queried element's sibling count and index, which tree-counting functions in a style
     /// query resolve against, where they are known.
     style_query_tree_counting: Option<(u64, u64)>,
-    /// Where whether a style query reads the sibling position is noted.
     style_query_dependencies: Option<&'a mut Option<Box<StyleQueryDependencies>>>,
     custom_property_finalization: CustomPropertyFinalization<'a>,
     registered_value_reads: Option<&'a mut RegisteredValueReads>,
@@ -1388,6 +1387,18 @@ struct ASFResolutionContext<'a> {
 }
 
 impl ASFResolutionContext<'_> {
+    fn note_style_query_container_units(&mut self, mask: u8) {
+        if mask == 0 {
+            return;
+        }
+        if let Some(reads) = self.registered_value_reads.as_deref_mut() {
+            reads.container_unit_mask |= mask;
+        }
+        if let Some(dependencies) = self.style_query_dependencies.as_deref_mut() {
+            dependencies.get_or_insert_default().container_unit_mask |= mask;
+        }
+    }
+
     fn note_style_query_sibling_position_dependency(&mut self) {
         if let Some(reads) = self.registered_value_reads.as_deref_mut() {
             reads.sibling_position = true;
@@ -1398,11 +1409,11 @@ impl ASFResolutionContext<'_> {
     }
 }
 
-/// What the style queries of one resolution read beside the custom properties: whether they
-/// read the element's sibling position.
+/// What the style queries of one resolution read besides the custom properties.
 #[derive(Clone, Default)]
 pub(crate) struct StyleQueryDependencies {
     pub(crate) sibling_position: bool,
+    pub(crate) container_unit_mask: u8,
 }
 
 /// The tokens of each value by its address, with the value where nothing else keeps it for as long as the cache.
@@ -2495,10 +2506,14 @@ impl StyleRangeValue {
             StyleValueData::Number { value } => (CanonicalNumericType::Number, value),
             StyleValueData::Integer { value } => (CanonicalNumericType::Number, f64::from(value)),
             StyleValueData::Percentage { value } => (CanonicalNumericType::Percentage, value),
-            StyleValueData::Length { value, unit } => (
-                CanonicalNumericType::Length,
-                CalcNumericValue::Length { value, unit }.to_canonical_number(length_resolution),
-            ),
+            StyleValueData::Length { value, unit } => {
+                let mask = crate::css::style_compute::container_relative_length_unit_bit(unit);
+                context.note_style_query_container_units(mask);
+                (
+                    CanonicalNumericType::Length,
+                    CalcNumericValue::Length { value, unit }.to_canonical_number(length_resolution),
+                )
+            }
             StyleValueData::Angle { value, unit } => (
                 CanonicalNumericType::Angle,
                 CalcNumericValue::Angle { value, unit }.to_canonical_number(length_resolution),
@@ -2524,7 +2539,9 @@ impl StyleRangeValue {
                 (CanonicalNumericType::Number, value as f64)
             }
             StyleValueData::Calculated { .. } => {
-                if crate::css::style_compute::collect_external_value_dependencies(value).uses_tree_counting_function {
+                let dependencies = crate::css::style_compute::collect_external_value_dependencies(value);
+                context.note_style_query_container_units(dependencies.container_relative_length_unit_mask);
+                if dependencies.uses_tree_counting_function {
                     context.note_style_query_sibling_position_dependency();
                 }
                 match tree_counting

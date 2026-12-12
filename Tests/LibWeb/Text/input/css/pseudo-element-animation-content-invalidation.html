@@ -1,0 +1,235 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    @keyframes pulse { to { opacity: 0.5; } }
+    div::before, div::after {
+        display: block;
+        height: 10px;
+        animation: pulse 100s paused;
+    }
+    #before::before, #after::after { content: attr(data-c type(<string>), none); }
+    #inherited::before { content: var(--value); }
+    @property --show {
+        syntax: "yes | no";
+        inherits: false;
+        initial-value: no;
+    }
+    @function --label() {
+        result: none;
+        @container parent style(--show: yes) { result: "text"; }
+    }
+    #container::before { content: --label(); }
+    @property --length {
+        syntax: "<length>";
+        inherits: false;
+        initial-value: 0px;
+    }
+    html, body, #root-font { font-size: 10px; line-height: 10px; }
+    #root-font::before { --length: 1rem; }
+    #root-line::after { --length: 1rlh; }
+    #container-unit::before { --length: 10cqw; }
+    #container-height::after { --length: 10cqh; }
+    #host-font::before { --length: 1em; }
+    #font-metric, #own-metric::after { font: 20px TestFace, sans-serif; }
+    #font-metric::before, #own-metric::after { --length: 1ch; }
+    #root-font::before, #root-line::after, #container-unit::before, #container-height::after,
+    #host-font::before,
+    #font-metric::before, #own-metric::after {
+        content: if(style(--length: 20px): "x"; else: none);
+    }
+    #monospace::before {
+        font-family: monospace;
+        --length: 1em;
+        content: if(style(--length: 16px): "x"; else: none);
+    }
+    @property --color {
+        syntax: "<color>";
+        inherits: false;
+        initial-value: black;
+    }
+    #scheme { color-scheme: only light; }
+    #scheme::before {
+        color-scheme: normal;
+        --color: light-dark(black, white);
+        content: if(style(--color: white): "x"; else: none);
+    }
+    #registration::before { content: var(--late, none); }
+    #animated::before { content: var(--label, none); }
+    @keyframes reveal { from { content: none; } to { content: "text"; } }
+    .host { content: none; }
+    #script::before, #mixed::after, #css::after, #transition::before { content: inherit; }
+    #fallback::after { content: var(--missing, inherit); }
+    #css { animation: reveal 100s linear paused; }
+    #transition { transition: content 100s linear allow-discrete; }
+</style>
+<div id="before" data-c="none"></div>
+<div id="after" data-c="none"></div>
+<section style="--value: none"><div id="inherited"></div></section>
+<section style="container-name: parent"><div id="container"></div></section>
+<div id="root-font"></div>
+<div id="root-line"></div>
+<section style="container-type: inline-size; width: 100px"><div id="container-unit"></div></section>
+<section style="container-type: size; height: 100px"><div id="container-height"></div></section>
+<div id="host-font"></div>
+<section style="font-size: medium"><div id="monospace"></div></section>
+<div id="scheme"></div>
+<div id="font-metric"></div>
+<div id="own-metric"></div>
+<div id="registration"></div>
+<div id="animated"></div>
+<div id="script" class="host"></div>
+<div id="fallback" class="host"></div>
+<div id="mixed" class="host"></div>
+<div id="css" class="host"></div>
+<div id="transition" class="host"></div>
+<script>
+    promiseTest(async () => {
+        function dump(element) {
+            const height = element.offsetHeight;
+            const animations = element.getAnimations({ subtree: true });
+            println(`${element.id}: ${height}px, animations = ${animations.length}`);
+        }
+
+        for (const id of ["before", "after"]) {
+            const element = document.getElementById(id);
+            dump(element);
+            element.dataset.c = '"text"';
+            dump(element);
+            element.dataset.c = "none";
+            dump(element);
+        }
+
+        const inherited = document.getElementById("inherited");
+        dump(inherited);
+        for (const value of ['"text"', "none"]) {
+            inherited.parentElement.style.setProperty("--value", value);
+            dump(inherited);
+        }
+
+        const container = document.getElementById("container");
+        dump(container);
+        for (const value of ["yes", "no"]) {
+            container.parentElement.style.setProperty("--show", value);
+            dump(container);
+        }
+
+        for (const [id, property] of [["root-font", "fontSize"], ["root-line", "lineHeight"]]) {
+            const target = document.getElementById(id);
+            dump(target);
+            for (const size of ["20px", "10px"]) {
+                document.documentElement.style[property] = size;
+                dump(target);
+            }
+        }
+
+        for (const [id, axis] of [["container-unit", "width"], ["container-height", "height"]]) {
+            const target = document.getElementById(id);
+            dump(target);
+            for (const size of ["200px", "100px"]) {
+                target.parentElement.style[axis] = size;
+                dump(target);
+            }
+        }
+
+        function checkFontAnimation(target, animatedElement, size) {
+            dump(target);
+            const animation = animatedElement.animate({ fontSize: [size, size] }, 100000);
+            animation.pause();
+            animation.currentTime = 1;
+            dump(target);
+            animation.cancel();
+            dump(target);
+        }
+
+        const font = document.getElementById("host-font");
+        checkFontAnimation(font, font, "20px");
+        const mono = document.getElementById("monospace");
+        checkFontAnimation(mono, mono.parentElement, "16px");
+
+        const scheme = document.getElementById("scheme");
+        const meta = document.createElement("meta");
+        meta.name = "color-scheme";
+        document.head.appendChild(meta);
+        for (const value of ["light", "dark", "light"]) {
+            meta.content = value;
+            dump(scheme);
+        }
+        meta.remove();
+
+        const metric = document.getElementById("font-metric");
+        const ownMetric = document.getElementById("own-metric");
+        const face = new FontFace("TestFace", 'url("../../../Ref/data/fonts/Ahem.ttf")');
+        document.fonts.add(face);
+        dump(metric);
+        dump(ownMetric);
+        await face.load();
+        dump(metric);
+        dump(ownMetric);
+        document.fonts.delete(face);
+        dump(metric);
+        dump(ownMetric);
+
+        const frame = document.createElement("iframe");
+        frame.width = 100;
+        frame.srcdoc = `<!doctype html><style>
+            @property --length { syntax: "<length>"; inherits: false; initial-value: 0px; }
+            @keyframes pulse { to { opacity: 0.5; } }
+            div::before {
+                display: block;
+                height: 10px;
+                animation: pulse 100s paused;
+                --length: 10vw;
+                content: if(style(--length: 20px): "x"; else: none);
+            }
+        </style><div id="viewport"></div>`;
+        await new Promise(resolve => {
+            frame.onload = resolve;
+            document.body.appendChild(frame);
+        });
+        const viewport = frame.contentDocument.getElementById("viewport");
+        for (const width of [100, 200, 100]) {
+            frame.width = width;
+            await animationFrame();
+            await animationFrame();
+            dump(viewport);
+        }
+
+        const animated = document.getElementById("animated");
+        dump(animated);
+        const animation = animated.animate({ "--label": ['"text"', '"text"'] }, 100000);
+        animation.pause();
+        animation.currentTime = 10;
+        dump(animated);
+        animation.cancel();
+        dump(animated);
+
+        function checkHost(id, start) {
+            const host = document.getElementById(id);
+            dump(host);
+            const animation = start(host);
+            animation.pause();
+            animation.currentTime = 75000;
+            dump(host);
+            if (animation instanceof CSSTransition)
+                animation.currentTime = 25000;
+            else
+                animation.cancel();
+            dump(host);
+        }
+
+        const content = ["none", '"text"'];
+        checkHost("script", host => host.animate({ content }, 100000));
+        checkHost("fallback", host => host.animate({ content }, 100000));
+        checkHost("mixed", host => host.animate({ content, color: ["black", "red"] }, 100000));
+        checkHost("css", host => host.getAnimations()[0]);
+        checkHost("transition", host => {
+            host.style.content = '"text"';
+            return host.getAnimations()[0];
+        });
+
+        const registration = document.getElementById("registration");
+        dump(registration);
+        CSS.registerProperty({ name: "--late", syntax: "<string>", inherits: true, initialValue: '"text"' });
+        dump(registration);
+    });
+</script>
