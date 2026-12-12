@@ -691,7 +691,6 @@ pub unsafe extern "C" fn rust_editing_showing_writing_suggestion(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_writing_suggestions_are_settled(document: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    is_settled(unsafe { NodeRef::from_cell(document, &main_thread) })
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    is_settled(document)
 }

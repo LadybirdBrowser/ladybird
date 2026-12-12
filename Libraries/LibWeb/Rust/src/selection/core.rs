@@ -181,9 +181,7 @@ impl SelectionCore {
     /// The core of a new, empty selection of `document`.
     pub fn new(document: &NodeCell) -> Self {
         // SAFETY: The caller passes a live document, on the main thread.
-        let main_thread = unsafe { main_thread() };
-        // SAFETY: Guaranteed by the caller.
-        let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+        let (_, document) = unsafe { main_thread_and_node(document) };
         Self {
             range: WrappableMember::null(),
             document: NodeMember::new(document.pointer()),
