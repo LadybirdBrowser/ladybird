@@ -66,6 +66,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_deferred_code(&mut self) -> Result<(), CompileFailure> {
         self.emit_deferred_vm_cache_probes()?;
         self.emit_deferred_cache_probes()?;
+        self.emit_deferred_direct_calls()?;
         self.emit_deferred_allocations();
         self.emit_deferred_storage_growths();
         Ok(())
