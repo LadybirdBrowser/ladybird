@@ -8,12 +8,8 @@
  */
 
 #include "FilterStyleValue.h"
-#include <LibWeb/CSS/CalculationResolutionContext.h>
 #include <LibWeb/CSS/Serialize.h>
-#include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 
@@ -32,21 +28,6 @@ static_assert(to_underlying(Gfx::ColorFilterType::Invert) == 3);
 static_assert(to_underlying(Gfx::ColorFilterType::Opacity) == 4);
 static_assert(to_underlying(Gfx::ColorFilterType::Saturate) == 5);
 static_assert(to_underlying(Gfx::ColorFilterType::Sepia) == 6);
-
-float BlurFilterStyleValue::resolved_radius() const
-{
-    return Length::from_style_value(radius(), {}).absolute_length_to_px_without_rounding();
-}
-
-float HueRotateFilterStyleValue::angle_degrees() const
-{
-    return Angle::from_style_value(angle(), {}).to_degrees();
-}
-
-float ColorFilterStyleValue::resolved_amount() const
-{
-    return number_from_style_value(amount(), 1);
-}
 
 bool is_filter_style_value_list(StyleValue const& value)
 {

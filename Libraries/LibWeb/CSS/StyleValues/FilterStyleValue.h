@@ -41,7 +41,6 @@ protected:
 class BlurFilterStyleValue final : public FilterStyleValue {
 public:
     ValueComparingNonnullRefPtr<StyleValue const> radius() const { return filter_value(); }
-    float resolved_radius() const;
 
 private:
     friend class StyleValue;
@@ -74,7 +73,6 @@ private:
 class HueRotateFilterStyleValue final : public FilterStyleValue {
 public:
     ValueComparingNonnullRefPtr<StyleValue const> angle() const { return filter_value(); }
-    float angle_degrees() const;
 
 private:
     friend class StyleValue;
@@ -91,7 +89,6 @@ class ColorFilterStyleValue final : public FilterStyleValue {
 public:
     Gfx::ColorFilterType operation() const { return static_cast<Gfx::ColorFilterType>(m_value->filter.color_operation); }
     ValueComparingNonnullRefPtr<StyleValue const> amount() const { return filter_value(); }
-    float resolved_amount() const;
 
 private:
     friend class StyleValue;
