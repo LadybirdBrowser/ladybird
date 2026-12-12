@@ -24,7 +24,6 @@
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DevToolsBanner.h>
-#include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
@@ -647,9 +646,6 @@ void BrowserWindow::initialize_ladybird_menu()
     set_shortcut_hint(*downloads_action, *application.open_downloads_action());
     add_menu_action(*m_ladybird_menu, "Extensions"sv, [this] {
         new_tab_from_url(URL::URL::about("extensions"sv), Web::HTML::ActivateTab::Yes, TabLocation::after_current_tab());
-    });
-    add_menu_action(*m_ladybird_menu, "Install Extension from File…"sv, [] {
-        choose_extension_to_install();
     });
     m_ladybird_menu->addSeparator();
 
