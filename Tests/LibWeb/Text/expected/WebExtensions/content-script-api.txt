@@ -1,4 +1,4 @@
-page: browser undefined, chrome undefined
+page: browser undefined, chrome keys [loadTimes,csi,app]
 browser: extension, i18n, runtime, storage
 runtime: connect, getManifest, getURL, id, lastError, onConnect, onMessage, sendMessage
 chrome: extension, i18n, runtime, storage

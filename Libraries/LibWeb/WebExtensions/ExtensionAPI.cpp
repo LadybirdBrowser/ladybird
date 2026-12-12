@@ -398,6 +398,11 @@ void hosted_extension_did_unload()
     Fetch::Fetching::set_urls_readable_by_origin(URL::Origin::create_opaque(), nullptr);
 }
 
+bool process_hosts_extension_pages()
+{
+    return hosted_extension().has_value();
+}
+
 void document_was_created(DOM::Document& document)
 {
     auto const& extension = hosted_extension();

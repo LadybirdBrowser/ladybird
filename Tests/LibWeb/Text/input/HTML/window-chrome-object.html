@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const descriptor = Object.getOwnPropertyDescriptor(window, "chrome");
+        println(`typeof chrome: ${typeof chrome}`);
+        println(`writable ${descriptor.writable}, enumerable ${descriptor.enumerable}, configurable ${descriptor.configurable}`);
+        println(`prototype is Object.prototype: ${Object.getPrototypeOf(chrome) === Object.prototype}`);
+        println(`keys: ${Object.keys(chrome).join(", ")}`);
+        println(`app keys: ${Object.keys(chrome.app).join(", ")}`);
+        println(`loadTimes keys: ${Object.keys(chrome.loadTimes()).join(", ")}`);
+        println(`csi keys: ${Object.keys(chrome.csi()).join(", ")}`);
+        const loadTimes = chrome.loadTimes();
+        println(`requestTime is seconds since the epoch: ${Math.abs(loadTimes.requestTime - performance.timing.navigationStart / 1000) < 1}`);
+        println(`navigationType: ${loadTimes.navigationType}`);
+        println(`csi tran: ${chrome.csi().tran}`);
+        println(`getDetails(): ${chrome.app.getDetails()}`);
+        println(`getIsInstalled(): ${chrome.app.getIsInstalled()}`);
+        println(`runningState(): ${chrome.app.runningState()}`);
+        println(`InstallState: ${JSON.stringify(chrome.app.InstallState)}`);
+        println(`RunningState: ${JSON.stringify(chrome.app.RunningState)}`);
+        for (const call of [
+            () => chrome.app.getDetails(undefined),
+            () => chrome.app.getIsInstalled(42),
+            () => chrome.app.runningState(42),
+            () => chrome.app.installState(42),
+            () => chrome.app.installState(() => {}, undefined),
+        ]) {
+            try {
+                call();
+                println("no exception");
+            } catch (error) {
+                println(`${error.name}: ${error.message}`);
+            }
+        }
+        println(`installState(null): ${chrome.app.installState(null)}`);
+        const order = [];
+        let errorEvents = 0;
+        window.addEventListener("error", event => {
+            ++errorEvents;
+            event.preventDefault();
+        });
+        const result = chrome.app.installState(state => order.push(`callback: ${state}`));
+        chrome.app.installState(() => {
+            order.push("throwing callback");
+            throw new Error("thrown by the callback");
+        });
+        chrome.app.installState(() => {
+            println(`installState() returns: ${result}`);
+            println(`order: ${order.join(", ")}`);
+            println(`error events: ${errorEvents}`);
+            done();
+        });
+        Promise.resolve().then(() => order.push("microtask"));
+        order.push("sync");
+    });
+</script>
