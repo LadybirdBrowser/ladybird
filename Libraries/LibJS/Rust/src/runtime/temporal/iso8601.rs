@@ -367,25 +367,35 @@ impl<'a> ISO8601Parser<'a> {
         //     TimeDesignator Time DateTimeUTCOffset[~Z][opt] TimeZoneAnnotation[opt] Annotations[opt]
         //     Time DateTimeUTCOffset[~Z][opt] TimeZoneAnnotation[opt] Annotations[opt]
         let has_time_designator = self.parse_time_designator();
-
-        if !has_time_designator {
-            // NB: This looks ahead without committing, so the state is restored either way.
-            let saved_state = self.state.clone();
-
-            // It is a Syntax Error if ParseText(Time DateTimeUTCOffset[~Z], DateSpecMonthDay) is a Parse Node.
-            // It is a Syntax Error if ParseText(Time DateTimeUTCOffset[~Z], DateSpecYearMonth) is a Parse Node.
-            let is_month_day_or_year_month = self.parse_date_spec_month_day() || self.parse_date_spec_year_month();
-            self.state = saved_state;
-            if is_month_day_or_year_month {
-                return false;
-            }
-        }
+        let time_start_index = self.state.position;
 
         if !self.parse_time() {
             return false;
         }
 
         self.parse_date_time_utc_offset(ZDesignator::No);
+
+        if !has_time_designator {
+            // NB: This parses the time and offset as a date without committing. A match fails the whole parse, so the
+            //     state only needs to be restored when there is no match.
+            let saved_state = self.state.clone();
+            let time_end_index = self.state.position;
+
+            // It is a Syntax Error if ParseText(Time DateTimeUTCOffset[~Z], DateSpecMonthDay) is a Parse Node.
+            self.state.position = time_start_index;
+            if self.parse_date_spec_month_day() && self.state.position == time_end_index {
+                return false;
+            }
+
+            // It is a Syntax Error if ParseText(Time DateTimeUTCOffset[~Z], DateSpecYearMonth) is a Parse Node.
+            self.state.position = time_start_index;
+            if self.parse_date_spec_year_month() && self.state.position == time_end_index {
+                return false;
+            }
+
+            self.state = saved_state;
+        }
+
         self.parse_time_zone_annotation();
         self.parse_annotations();
 

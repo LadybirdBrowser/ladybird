@@ -24,6 +24,20 @@ describe("correct behavior", () => {
         expect(createdPlainTime.nanosecond).toBe(0);
     });
 
+    test("unambiguous string need not contain a time designator", () => {
+        // Each of these begins with a valid YYYY-MM, YYYYMM, MM-DD, or MMDD, but the time and offset as a whole are not
+        // a valid year-month or month-day.
+        const values = [
+            ["2020-0101", "20:20:00"],
+            ["2021-1230", "20:21:00"],
+            ["121430", "12:14:30"],
+            ["12-14:00", "12:00:00"],
+        ];
+        for (const [value, expected] of values) {
+            expect(Temporal.PlainTime.from(value).toString()).toBe(expected);
+        }
+    });
+
     test("ZonedDateTime instance argument", () => {
         const zonedDateTime = new Temporal.ZonedDateTime(1627318123456789000n, "UTC");
         const createdPlainTime = Temporal.PlainTime.from(zonedDateTime);
