@@ -25,9 +25,9 @@ NodeArena::NodeArena(RenderDocument& render_document)
 NodeArena::~NodeArena() = default;
 
 // The right and bottom edges of the margin box of an absolutely positioned box, where no ancestor that clips its
-// overflow cuts it off. Only the chain of containing blocks from its own up to the root counts, as an ancestor that
-// clips its overflow clips no box whose containing block is outside it, and the root's overflow and that of the
-// viewport are those of the page itself.
+// overflow cuts it off. Only the chain of containing blocks from its own up to the root or the viewport counts, as an
+// ancestor that clips its overflow clips no box whose containing block is outside it, and the root's overflow and that
+// of the viewport are those of the page itself.
 static CSSPixelPoint far_edges_of_positioned_box(NodeWithStyle const& box, Node const& root)
 {
     auto border_box = Painting::absolute_border_box_rect(box);
@@ -37,8 +37,8 @@ static CSSPixelPoint far_edges_of_positioned_box(NodeWithStyle const& box, Node 
     auto clipped_right = right;
     auto clipped_bottom = bottom;
     for (auto const* ancestor = box.containing_block(); ancestor; ancestor = ancestor->containing_block()) {
-        if (ancestor == &root)
-            return { clipped_right, clipped_bottom };
+        if (ancestor == &root || ancestor->is_viewport())
+            break;
         if (!Painting::has_committed_box(*ancestor))
             continue;
         auto padding_box = Painting::absolute_padding_box_rect(*ancestor);
@@ -47,8 +47,7 @@ static CSSPixelPoint far_edges_of_positioned_box(NodeWithStyle const& box, Node 
         if (ancestor->overflow_y() != CSS::Overflow::Visible)
             clipped_bottom = min(clipped_bottom, padding_box.bottom());
     }
-    // NB: A box whose containing block is outside the root, as the viewport, is clipped by nothing in the page.
-    return { right, bottom };
+    return { clipped_right, clipped_bottom };
 }
 
 Optional<CSSPixelSize> NodeArena::size_of_content() const
@@ -79,6 +78,15 @@ Optional<CSSPixelSize> NodeArena::size_of_content() const
     root->for_each_in_inclusive_subtree([&](Node const& node) {
         auto const* box = as_if<NodeWithStyle>(node);
         if (box && box->is_absolutely_positioned() && Painting::has_committed_box(*box)) {
+            // NB: A fixed box is placed in the viewport, whose size this is to give, so only its own size counts. Else
+            //     a box at the bottom or the right of the viewport would keep the popup from shrinking.
+            if (box->is_fixed_position()) {
+                auto const& margin = Painting::box_model(*box).margin;
+                auto border_box = Painting::absolute_border_box_rect(*box);
+                width = max(width, margin.left + border_box.width() + margin.right);
+                bottom = max(bottom, margin.top + border_box.height() + margin.bottom);
+                return TraversalDecision::Continue;
+            }
             auto edges = far_edges_of_positioned_box(*box, *root);
             width = max(width, edges.x());
             bottom = max(bottom, edges.y());
