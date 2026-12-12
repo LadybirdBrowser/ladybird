@@ -79,8 +79,15 @@
     const pendingRequests = new MapConstructor();
 
     function request(namespaceName, functionName, args) {
+        return requestWithJSON(namespaceName, functionName, () => serialize(args));
+    }
+
+    // Sends a request whose arguments the function serializes, or gives serialized already. The promise rejects with
+    // what serializing them throws.
+    function requestWithJSON(namespaceName, functionName, argumentsJSON) {
         return new PromiseConstructor((resolve, reject) => {
-            const requestId = send(namespaceName, functionName, serialize(args));
+            const json = typeof argumentsJSON === "function" ? argumentsJSON() : argumentsJSON;
+            const requestId = send(namespaceName, functionName, json);
             call(MapPrototypeSet, pendingRequests, requestId, { resolve, reject });
         });
     }
@@ -180,11 +187,11 @@
             add(listener, argumentsOf) {
                 if (call(MapPrototypeHas, ids, listener)) return;
                 const id = nextHubListenerId++;
-                // NB: The arguments are serialized before the listener counts as added, as serializing them runs code of
-                //     the extension, which may remove the listener again. Their copy has no such code left to run.
-                let argumentsCopy;
+                // NB: The arguments are serialized once, before the listener counts as added, as serializing them runs
+                //     code of the extension, which may remove the listener again.
+                let argumentsJSON;
                 try {
-                    argumentsCopy = JSONParse(serialize(argumentsOf(id)));
+                    argumentsJSON = serialize(argumentsOf(id));
                 } catch (error) {
                     call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
                     return;
@@ -192,14 +199,23 @@
                 if (call(MapPrototypeHas, ids, listener)) return;
                 call(MapPrototypeSet, ids, listener, id);
                 call(MapPrototypeSet, listenersById, id, listener);
-                call(PromisePrototypeThen, request(namespaceName, "addListener", argumentsCopy), undefined, error => {
-                    // NB: The listener is not added, unless it was removed and added again since.
-                    if (call(MapPrototypeGet, ids, listener) === id) {
-                        call(MapPrototypeDelete, ids, listener);
-                        call(MapPrototypeDelete, listenersById, id);
+                call(
+                    PromisePrototypeThen,
+                    requestWithJSON(namespaceName, "addListener", argumentsJSON),
+                    undefined,
+                    error => {
+                        // NB: The listener is not added, unless it was removed and added again since.
+                        if (call(MapPrototypeGet, ids, listener) === id) {
+                            call(MapPrototypeDelete, ids, listener);
+                            call(MapPrototypeDelete, listenersById, id);
+                        }
+                        call(
+                            consoleError,
+                            console,
+                            `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`
+                        );
                     }
-                    call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
-                });
+                );
             },
             remove(listener) {
                 const id = call(MapPrototypeGet, ids, listener);

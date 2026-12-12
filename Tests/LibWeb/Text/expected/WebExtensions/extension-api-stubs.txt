@@ -39,6 +39,7 @@ permissions.remove({"permissions":["storage"]}): rejects The permissions that th
 chrome.permissions.contains() with a callback: true
 permissions.getAll(): true, 3
 permissions events: true
+toJSON calls of webRequest.onBeforeRequest.addListener(): 2
 tabs.onReplaced has the listener: true
 tabs events: true
 runtime events: true

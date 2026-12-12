@@ -82,6 +82,17 @@
     const all = await browser.permissions.getAll();
     report(`permissions.getAll(): ${all.permissions.includes("storage")}, ${all.origins.length}`);
     report(`permissions events: ${isEvent(browser.permissions.onAdded) && isEvent(browser.permissions.onRemoved)}`);
+    // NB: The arguments of a listener with a filter are serialized once, which runs code of the extension once.
+    let toJSONCalls = 0;
+    Array.prototype.toJSON = function () {
+        ++toJSONCalls;
+        return Array.from(this);
+    };
+    const filteredListener = () => {};
+    browser.webRequest.onBeforeRequest.addListener(filteredListener, { urls: ["*://nothing.invalid/*"] });
+    delete Array.prototype.toJSON;
+    report(`toJSON calls of webRequest.onBeforeRequest.addListener(): ${toJSONCalls}`);
+    browser.webRequest.onBeforeRequest.removeListener(filteredListener);
     // NB: Events that never fire take listeners.
     const listener = () => {};
     chrome.tabs.onReplaced.addListener(listener);
