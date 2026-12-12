@@ -1,0 +1,20 @@
+a2: 16px
+b2: 16px
+c2: 16px
+d2: 10px
+@media all: .valid
+@supports (display: block): .valid
+@layer a: .valid
+@container (width > 0px): .valid
+@starting-style: .valid
+@scope: .invalid, .valid
+stylesheet --x: .valid
+@media all --x: .valid
+@supports (display: block) --x: .valid
+@layer a --x: .valid
+@container (width > 0px) --x: .valid
+@starting-style --x: .valid
+.outer --x: & .invalid, & .valid
+--x: hover
+groups: 2, .valid
+style: 2, 1
