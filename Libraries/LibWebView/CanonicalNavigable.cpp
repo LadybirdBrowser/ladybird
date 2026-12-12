@@ -1750,16 +1750,23 @@ bool CanonicalNavigable::is_script_closable() const
 
 void CanonicalNavigable::document_completely_finished_loading(CanonicalDocument& document)
 {
+    // NB: A document that document.open() replaced the contents of loads again, which extensions do not see as a load.
+    auto was_completely_loaded = document.is_completely_loaded();
     document.set_completely_loaded();
     if (&document != &active_document())
         return;
     send_replicated_state();
     send_completely_finished_loading_to_container();
-    ExtensionWebNavigation::active_document_did_complete(*this);
+    if (!was_completely_loaded)
+        ExtensionWebNavigation::active_document_did_complete(*this);
 }
 
 void CanonicalNavigable::document_did_dispatch_dom_content_loaded(CanonicalDocument& document)
 {
+    // NB: A document that document.open() replaced the contents of fires DOMContentLoaded again, which extensions are
+    //     told of only once.
+    if (document.has_dispatched_dom_content_loaded())
+        return;
     document.set_has_dispatched_dom_content_loaded();
     if (&document == &active_document())
         ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
