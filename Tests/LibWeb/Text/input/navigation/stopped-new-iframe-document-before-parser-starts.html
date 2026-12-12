@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The parent stops the iframe's new document as soon as it can reach it, before the document's parser has started.
+    function stopFromParentAsSoonAsActive(label, url) {
+        return new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            document.body.appendChild(iframe);
+            iframe.src = url;
+            const channel = new MessageChannel();
+            channel.port1.onmessage = () => {
+                const doc = iframe.contentDocument;
+                if (!doc || !doc.URL.startsWith(url)) {
+                    channel.port2.postMessage(null);
+                    return;
+                }
+                const readyStateAtStop = doc.readyState;
+                iframe.contentWindow.stop();
+                doc.write("<p>written</p>");
+                setTimeout(() => {
+                    const written = doc.documentElement?.textContent.includes("written") ?? false;
+                    println(`${label}: readyState ${readyStateAtStop} at stop, ${doc.readyState} after; document.write() ${written ? "wrote" : "ignored"}`);
+                    iframe.remove();
+                    resolve();
+                }, 100);
+            };
+            channel.port2.postMessage(null);
+        });
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const createEcho = (contentType, body) =>
+            server.createEcho("GET", `/stopped-new-iframe-document-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": contentType },
+                body,
+            });
+        await stopFromParentAsSoonAsActive("html", await createEcho("text/html", "<p>" + "x".repeat(4096) + "</p>"));
+        await stopFromParentAsSoonAsActive("text", await createEcho("text/plain", "x".repeat(4096)));
+        done();
+    });
+</script>

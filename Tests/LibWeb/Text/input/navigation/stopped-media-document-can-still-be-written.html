@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The parent stops the iframe's media document while its response is still arriving, then writes to it.
+    function stopAndWrite(server, label, url, token) {
+        return new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            document.body.appendChild(iframe);
+            iframe.src = url;
+            const channel = new MessageChannel();
+            channel.port1.onmessage = async () => {
+                const doc = iframe.contentDocument;
+                if (!doc || !doc.URL.startsWith(url)) {
+                    channel.port2.postMessage(null);
+                    return;
+                }
+                const readyStates = [];
+                doc.addEventListener("readystatechange", () => readyStates.push(doc.readyState));
+                const readyStateAtStop = doc.readyState;
+                iframe.contentWindow.stop();
+                doc.open();
+                doc.write("<p>written</p>");
+                doc.close();
+                await fetch(`${server.baseURL}/unblock/${token}`);
+                setTimeout(() => {
+                    const written = doc.documentElement?.textContent.includes("written") ?? false;
+                    println(`${label}: readyState ${readyStateAtStop} at stop; changes after: ${readyStates.join(", ") || "none"}; document.write() ${written ? "wrote" : "ignored"}`);
+                    iframe.remove();
+                    resolve();
+                }, 300);
+            };
+            channel.port2.postMessage(null);
+        });
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        for (const [label, contentType] of [["image", "image/png"], ["audio", "audio/wav"], ["video", "video/mp4"]]) {
+            const token = crypto.randomUUID();
+            const url = await server.createEcho("GET", `/stopped-media-document-${token}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": contentType },
+                body: "x".repeat(4096),
+            });
+            await stopAndWrite(server, label, `${url}?chunks=16,4080&chunk_unblock_tokens=${token}`, token);
+        }
+        done();
+    });
+</script>

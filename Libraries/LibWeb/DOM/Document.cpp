@@ -6908,6 +6908,17 @@ void Document::abort()
         // 3. Make document unsalvageable given document and "parser-aborted".
         make_unsalvageable("parser-aborted"_utf16);
     }
+    // AD-HOC: Abort a navigation's parser that hasn't been created yet too, as step 11 of document.open() does, and
+    //         update the document's readiness as aborting it with updateReadiness set to true would.
+    else if (m_navigation_parser_is_pending) {
+        m_navigation_parser_is_pending = false;
+        m_active_parser_was_aborted = true;
+        m_navigation_parser_was_aborted = true;
+        m_deferred_parser_start = nullptr;
+        update_readiness(HTML::DocumentReadyState::Interactive);
+        update_readiness(HTML::DocumentReadyState::Complete);
+        release_service_worker_jobs_waiting_for_dom_content_loaded();
+    }
 
     // NB: Stopped fetches discard their completion tasks, so their elements cannot release rendering themselves.
     while (!m_render_blocking_elements.is_empty()) {
@@ -8250,9 +8261,13 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
 void Document::set_ready_to_run_scripts()
 {
     m_ready_to_run_scripts = true;
-    if (auto callback = m_deferred_parser_start) {
-        m_deferred_parser_start = nullptr;
-        callback->function()();
+    // The parser starts in a task of its own: This runs while a history step is being applied, and the parser can
+    // run script.
+    if (m_deferred_parser_start) {
+        HTML::queue_global_task(HTML::Task::Source::Networking, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
+            if (auto callback = exchange(document->m_deferred_parser_start, nullptr))
+                callback->function()();
+        }));
     }
 }
 

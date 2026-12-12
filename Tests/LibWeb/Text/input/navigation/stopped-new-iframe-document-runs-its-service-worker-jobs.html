@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The parent registers a service worker for the iframe's new document before the document's parser has started,
+    // then stops the document, which never dispatches DOMContentLoaded. The registration job still runs.
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const plainText = await server.createEcho("GET", `/plain-text-${crypto.randomUUID()}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "",
+        });
+        const frameURL = await server.createEcho("GET", `/frame-${crypto.randomUUID()}.html`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: "<p>" + "x".repeat(4096) + "</p>",
+        });
+
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        iframe.src = frameURL;
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+            const doc = iframe.contentDocument;
+            if (!doc || !doc.URL.startsWith(frameURL)) {
+                channel.port2.postMessage(null);
+                return;
+            }
+            const registration = iframe.contentWindow.navigator.serviceWorker.register(plainText).then(
+                () => "registered",
+                error => `rejected with ${error.name}`);
+            const readyStateAtStop = doc.readyState;
+            iframe.contentWindow.stop();
+            const timeout = new Promise(resolve => setTimeout(() => resolve("still pending after 5 seconds"), 5000));
+            Promise.race([registration, timeout]).then(outcome => {
+                println(`readyState at stop: ${readyStateAtStop}; registration: ${outcome}`);
+                done();
+            });
+        };
+        channel.port2.postMessage(null);
+    });
+</script>

@@ -210,6 +210,8 @@ static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> docume
 
     // FIXME: Actually follow the spec! This is just the ad-hoc code we had before, modified somewhat.
 
+    document->set_navigation_parser_is_pending(true);
+
     Optional<String> content_encoding;
     if (auto maybe_encoding = type.parameters().get("charset"sv); maybe_encoding.has_value())
         content_encoding = *maybe_encoding;
@@ -225,10 +227,14 @@ static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> docume
         if (source.is_error()) {
             // FIXME: Insert error message into the document.
             dbgln("Failed to decode XML document: {}", source.error());
+            document->set_navigation_parser_is_pending(false);
             convert_to_xml_error_document(document, Utf16String::formatted("Failed to decode XML document: {}", source.error()));
             return;
         }
         auto run_xml_parser = GC::create_function(GC::Heap::the(), GC::captures(document, url, response_header_list, source.release_value()), [](auto& document, auto& url, auto& response_header_list, auto& source_string) {
+            if (document->navigation_parser_was_aborted())
+                return;
+            document->set_navigation_parser_is_pending(false);
             if (auto error = XMLParser::parse_document(*document, source_string, XMLScriptingSupport::Enabled, PreserveXMLComments::Yes); error.has_value()) {
                 // FIXME: Insert error message into the document.
                 dbgln("Failed to parse XML document: {}", *error);

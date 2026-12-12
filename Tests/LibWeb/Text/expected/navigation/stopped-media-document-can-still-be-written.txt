@@ -1,0 +1,3 @@
+image: readyState loading at stop; changes after: none; document.write() wrote
+audio: readyState loading at stop; changes after: none; document.write() wrote
+video: readyState loading at stop; changes after: none; document.write() wrote

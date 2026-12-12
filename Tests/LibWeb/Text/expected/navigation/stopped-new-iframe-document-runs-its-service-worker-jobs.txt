@@ -1,0 +1,1 @@
+readyState at stop: loading; registration: rejected with SecurityError
