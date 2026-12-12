@@ -132,8 +132,7 @@ mod members {
 
     /// https://dom.spec.whatwg.org/#dom-event-composedpath
     pub(crate) fn composed_path(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        let composed_path = unsafe { dom_bindings::event_composed_path(this.cell()) };
+        let composed_path = dom_bindings::event_composed_path(cx, this.cell());
         let values = MarkedVec::new(cx.vm());
         for target in composed_path {
             // SAFETY: The event keeps the targets of its composed path alive, and converting them runs no script.

@@ -310,32 +310,33 @@ pub(crate) fn scroll_parent(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
-pub(crate) fn offset_parent(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn offset_parent(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live HTML element, the bindings run on the main thread, and the offset parent is a live
     //         element.
     Ok(unsafe {
-        libweb_rust::dom::cssom_view::html_element_offset_parent(this.cell()).map(|element| DomNode::from_cell(element))
+        libweb_rust::dom::cssom_view::html_element_offset_parent(cx, this.cell())
+            .map(|element| DomNode::from_cell(element))
     })
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsettop
-pub(crate) fn offset_top(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-    long_layout_metric(this, LayoutMetric::OffsetTop)
+pub(crate) fn offset_top(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    long_layout_metric(this, cx, LayoutMetric::OffsetTop)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetleft
-pub(crate) fn offset_left(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-    long_layout_metric(this, LayoutMetric::OffsetLeft)
+pub(crate) fn offset_left(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    long_layout_metric(this, cx, LayoutMetric::OffsetLeft)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetwidth
-pub(crate) fn offset_width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-    long_layout_metric(this, LayoutMetric::OffsetWidth)
+pub(crate) fn offset_width(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    long_layout_metric(this, cx, LayoutMetric::OffsetWidth)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetheight
-pub(crate) fn offset_height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-    long_layout_metric(this, LayoutMetric::OffsetHeight)
+pub(crate) fn offset_height(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    long_layout_metric(this, cx, LayoutMetric::OffsetHeight)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-innertext

@@ -17,6 +17,7 @@
 //! ImageContinuation, and the Rust bindings keep what it continues with until they call continue_image().
 
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
+use crate::stage::OnMainThread;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::rc::Rc;
@@ -1820,16 +1821,15 @@ pub unsafe extern "C" fn rust_html_image_update_the_image_data(img: &NodeCell, c
 ///
 /// # Safety
 ///
-/// The img element must be live, its core must be the one it embeds, the strings and the cells of the state must be
-/// live, and the call must be made on the main thread.
+/// The img element must be live, its core must be the one it embeds, the strings and the cells of the state must be live.
 pub unsafe fn continue_image(
+    cx: impl OnMainThread,
     img: &NodeCell,
     core: &ImageCore,
     continuation: ImageContinuation,
     state: &ImageContinuationState,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = MainThread::of(cx);
     // SAFETY: Guaranteed by the caller.
     let image = unsafe { image(img, core, &main_thread) };
     let main_thread = &mut main_thread;

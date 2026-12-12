@@ -91,8 +91,7 @@ pub(crate) fn get_b_box(
     // A newly created DOMRect object that defines the computed bounding box is returned.
     // If the element's geometric attributes are missing or have invalid values (e.g. negative width or height), such
     // that the element is not rendered, then a DOMRect with x, y, width and height all set to 0 is returned.
-    // SAFETY: The element is a live SVG graphics element, and the bindings run on the main thread.
-    match unsafe { svg_graphics_element_get_b_box(this.cell()) } {
+    match svg_graphics_element_get_b_box(cx, this.cell()) {
         BoundingBox::Rect(rect) => Ok(allocate(cx.vm(), |_| {
             DOMRect::new(
                 f64::from(rect.x),
@@ -119,14 +118,12 @@ fn dom_matrix(cx: &BrandedCallContext<'_>, transform: libgfx_rust::AffineTransfo
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getCTM
 pub(crate) fn get_ctm(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
-    // SAFETY: The element is a live SVG graphics element, and the bindings run on the main thread.
-    let ctm = unsafe { svg_graphics_element_get_ctm(this.cell()) };
+    let ctm = svg_graphics_element_get_ctm(cx, this.cell());
     Ok(ctm.map(|ctm| dom_matrix(cx, ctm)))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getScreenCTM
 pub(crate) fn get_screen_ctm(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<DOMMatrix>>> {
-    // SAFETY: The element is a live SVG graphics element, and the bindings run on the main thread.
-    let ctm = unsafe { svg_graphics_element_get_screen_ctm(this.cell()) };
+    let ctm = svg_graphics_element_get_screen_ctm(cx, this.cell());
     Ok(ctm.map(|ctm| dom_matrix(cx, ctm)))
 }

@@ -18,6 +18,7 @@ use crate::html::html_element::draggable;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -32,10 +33,10 @@ pub(crate) fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, n
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn draggable_inclusive_ancestor(node: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, this) = unsafe { main_thread_and_node(node) };
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn draggable_inclusive_ancestor(cx: impl OnMainThread, node: &NodeCell) -> Option<&NodeCell> {
+    let (main_thread, this) = crate::dom::bindings::main_thread_and_node(cx, node);
     first_draggable_inclusive_ancestor(&main_thread, this).map(|element| cell_of(node, element))
 }
 
@@ -47,18 +48,13 @@ pub unsafe fn draggable_inclusive_ancestor(node: &NodeCell) -> Option<&NodeCell>
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_first_draggable_inclusive_ancestor(node: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    unsafe { draggable_inclusive_ancestor(node) }
+    unsafe { draggable_inclusive_ancestor(crate::dom::bindings::OnMainThreadByContract::new(), node) }
 }
 
 /// Step 7.2 of the drag-and-drop processing model for one of the dragged nodes: the URLs it adds to urls.
 /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn urls_of_dragged_node(node: &NodeCell) -> Vec<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub fn urls_of_dragged_node(cx: impl OnMainThread, node: &NodeCell) -> Vec<ak::Utf16String> {
+    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
     let class_id = node.class_id();
     let url_attribute = if class_id.is_a(NodeClassId::HTMLAnchorElement) {
         // If the node is an a element with an href attribute
@@ -92,13 +88,8 @@ pub unsafe fn urls_of_dragged_node(node: &NodeCell) -> Vec<ak::Utf16String> {
 /// Whether `node` is a text control (a textarea, or an input element whose type attribute is in the Text state) or an
 /// editing host or editable element, which a drag of text can drop into.
 /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn is_text_drop_target(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+pub fn is_text_drop_target(cx: impl OnMainThread, node: &NodeCell) -> bool {
+    let (main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
     if editability::is_editable_or_editing_host(&main_thread, node) {
         return true;
     }
@@ -111,10 +102,10 @@ pub unsafe fn is_text_drop_target(node: &NodeCell) -> bool {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn inclusive_ancestor_element(node: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, this) = unsafe { main_thread_and_node(node) };
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn inclusive_ancestor_element(cx: impl OnMainThread, node: &NodeCell) -> Option<&NodeCell> {
+    let (_, this) = crate::dom::bindings::main_thread_and_node(cx, node);
     core::iter::successors(Some(this), |node| node.parent())
         .find(|node| node.is_element())
         .map(|element| cell_of(node, element))

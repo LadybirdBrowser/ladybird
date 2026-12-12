@@ -516,13 +516,8 @@ pub fn event_target_attribute(cx: impl OnMainThread, this: &EventCell) -> Option
 /// https://dom.spec.whatwg.org/#dom-event-composedpath
 ///
 /// The event keeps the targets alive until it is dispatched anew, which no step that does not run script does.
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
-pub unsafe fn event_composed_path(this: &EventCell) -> Vec<NonNull<EventTargetCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let composed_path = unsafe { dispatch_event_composed_path(this) };
+pub fn event_composed_path(cx: impl OnMainThread, this: &EventCell) -> Vec<NonNull<EventTargetCell>> {
+    let composed_path = dispatch_event_composed_path(event(cx, this));
     composed_path
         .into_iter()
         .filter_map(|target| NonNull::new(target.as_ptr().cast_mut()))
@@ -724,7 +719,7 @@ fn main_thread(cx: impl OnMainThread) -> MainThread<'static> {
 
 /// The event target, as the steps of a member of EventTarget hold it.
 #[inline(always)]
-fn event_target(cx: impl OnMainThread, this: &EventTargetCell) -> EventTargetRef {
+pub(crate) fn event_target(cx: impl OnMainThread, this: &EventTargetCell) -> EventTargetRef {
     // SAFETY: The reference to the cell is valid for the call, so the event target is live.
     unsafe { EventTargetRef::from_cell(this, &main_thread(cx)) }
 }
@@ -793,7 +788,7 @@ pub unsafe fn preserve_wrappable_main_world_wrapper(wrappable: NonNull<c_void>) 
 
 /// The node, as the steps of a member of an interface it implements hold it.
 #[inline(always)]
-fn node(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
+pub(crate) fn node(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
     // SAFETY: The reference to the cell is valid for the call, so the node is live.
     unsafe { NodeRef::from_cell(node, &main_thread(cx)) }
 }
@@ -801,7 +796,7 @@ fn node(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
 /// The main thread token of a call of the bindings, and the node, as the steps of a member of an interface it
 /// implements hold it.
 #[inline(always)]
-fn main_thread_and_node(cx: impl OnMainThread, cell: &NodeCell) -> (MainThread<'static>, NodeRef) {
+pub(crate) fn main_thread_and_node(cx: impl OnMainThread, cell: &NodeCell) -> (MainThread<'static>, NodeRef) {
     (main_thread(cx), node(cx, cell))
 }
 

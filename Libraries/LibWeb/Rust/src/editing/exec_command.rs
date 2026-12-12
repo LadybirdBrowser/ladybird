@@ -7,6 +7,7 @@
 //! execCommand() and the queryCommand*() methods of a document, and the commands that the user's edits run.
 //! https://w3c.github.io/editing/docs/execCommand/#methods-to-query-and-execute-commands
 
+use crate::stage::OnMainThread;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
@@ -258,17 +259,13 @@ fn clipboard_command_is_enabled(main_thread: &mut MainThread<'_>, document: Node
 ///
 /// `compliant_value` answers the value of the call: the Trusted Types compliant string of the value where its argument
 /// says the command is insertHTML, and the stringified value otherwise. It can run script.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-pub unsafe fn exec_command<E>(
+pub fn exec_command<E>(
+    cx: impl OnMainThread,
     document: &NodeCell,
     command: &Utf16String,
     compliant_value: impl FnOnce(bool) -> Result<Utf16String, E>,
 ) -> Result<bool, ExecCommandError<E>> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     let main_thread = &mut main_thread;
     let command = command.as_units();
 
@@ -1000,17 +997,13 @@ pub enum QueryCommand {
 }
 
 /// The answer of the query method `which` for `command`.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-pub unsafe fn query_command(
+pub fn query_command(
+    cx: impl OnMainThread,
     document: &NodeCell,
     which: QueryCommand,
     command: &Utf16String,
 ) -> Result<bool, NotAnHtmlDocument> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     let main_thread = &mut main_thread;
     let command = command.as_units();
 
@@ -1044,16 +1037,12 @@ pub unsafe fn query_command(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-pub unsafe fn query_command_value(
+pub fn query_command_value(
+    cx: impl OnMainThread,
     document: &NodeCell,
     command: &Utf16String,
 ) -> Result<Utf16String, NotAnHtmlDocument> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
 
     // AD-HOC: This is not directly mentioned in the spec, but all major browsers limit editing API calls to HTML documents
     if !is_html_document(document) {

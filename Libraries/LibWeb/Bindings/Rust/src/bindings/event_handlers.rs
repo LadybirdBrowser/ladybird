@@ -15,6 +15,7 @@
 //! and dom::event_handlers compiles those whose value is uncompiled. Script of a wrapper world other than the main one gets
 //! and sets the event handlers of its own world, see dom::event_handlers.
 
+use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
@@ -202,10 +203,10 @@ pub(crate) fn event_handler_getter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
     let object = this_object::<NUMBER>(vm, SecurityCheckType::Getter)?;
     let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner.of_event_target() };
     let world = other_world_of_running_script(vm);
-    // SAFETY: The object and the world are live, the event type is interned for as long as the program runs, and the
-    //         bindings run on the main thread.
+    // SAFETY: The object and the world are live, and the event type is interned for as long as the program runs.
     let value = unsafe {
         event_handlers::event_handler_attribute(
+            on_main_thread(vm),
             &*object.cast::<EventTargetCell>(),
             event_type::<NUMBER>(),
             owner,
@@ -246,10 +247,11 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
     let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
     let value = NonNull::new(event_handler_value(vm, value));
     let world = other_world_of_running_script(vm);
-    // SAFETY: The object, the world and the value are live, the event type is interned for as long as the program
-    //         runs, and the bindings run on the main thread.
+    // SAFETY: The object, the world and the value are live, and the event type is interned for as long as the program
+    //         runs.
     unsafe {
         event_handlers::set_event_handler_attribute_of(
+            on_main_thread(vm),
             &*object.cast::<EventTargetCell>(),
             event_type::<NUMBER>(),
             owner.of_event_target(),

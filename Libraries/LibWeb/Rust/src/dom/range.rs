@@ -8,6 +8,7 @@
 //! here, how boundary points compare, and the steps of tree and data mutation that keep live ranges where they were.
 //! https://dom.spec.whatwg.org/#ranges
 
+use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
@@ -1413,11 +1414,11 @@ fn cell_kept_by_range<'a>(_range: &'a RangeCell, node: Node<'_>) -> &'a NodeCell
 ///
 /// # Safety
 ///
-/// The range must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn range_start_container(this: &RangeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe fn range_start_container(cx: impl OnMainThread, this: &RangeCell) -> &NodeCell {
+    let main_thread = MainThread::of(cx);
     // The startContainer getter steps are to return this’s start node.
     cell_kept_by_range(this, this.core().start(&main_thread).0)
 }
@@ -1426,11 +1427,11 @@ pub unsafe fn range_start_container(this: &RangeCell) -> &NodeCell {
 ///
 /// # Safety
 ///
-/// The range must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn range_end_container(this: &RangeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe fn range_end_container(cx: impl OnMainThread, this: &RangeCell) -> &NodeCell {
+    let main_thread = MainThread::of(cx);
     // The endContainer getter steps are to return this’s end node.
     cell_kept_by_range(this, this.core().end(&main_thread).0)
 }
@@ -1474,24 +1475,24 @@ pub unsafe fn range_collapsed(this: &RangeCell) -> bool {
 ///
 /// # Safety
 ///
-/// The range must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn range_common_ancestor_container(this: &RangeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe fn range_common_ancestor_container(cx: impl OnMainThread, this: &RangeCell) -> &NodeCell {
+    let main_thread = MainThread::of(cx);
     // The commonAncestorContainer getter steps are to return the result of getting the common ancestor of this.
     cell_kept_by_range(this, get_the_common_ancestor(&main_thread, this.core()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-compareboundarypoints
-///
-/// # Safety
-///
-/// The ranges must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn range_compare_boundary_points(this: &RangeCell, how: u16, source_range: &RangeCell) -> RangeComparison {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub fn range_compare_boundary_points(
+    cx: impl OnMainThread,
+    this: &RangeCell,
+    how: u16,
+    source_range: &RangeCell,
+) -> RangeComparison {
+    let main_thread = MainThread::of(cx);
     compare_boundary_points(&main_thread, this.core(), how, source_range.core())
 }
 
@@ -1501,11 +1502,15 @@ pub unsafe fn range_compare_boundary_points(this: &RangeCell, how: u16, source_r
 ///
 /// # Safety
 ///
-/// The range and node must be live, and the call must be made on the main thread.
+/// The range and node must be live.
 #[inline(always)]
-pub unsafe fn range_is_point_in_range(this: &RangeCell, node: &NodeCell, node_offset: u32) -> RangeComparison {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe fn range_is_point_in_range(
+    cx: impl OnMainThread,
+    this: &RangeCell,
+    node: &NodeCell,
+    node_offset: u32,
+) -> RangeComparison {
+    let main_thread = MainThread::of(cx);
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     is_point_in_range(&main_thread, this.core(), node, node_offset)
@@ -1515,11 +1520,15 @@ pub unsafe fn range_is_point_in_range(this: &RangeCell, node: &NodeCell, node_of
 ///
 /// # Safety
 ///
-/// The range and node must be live, and the call must be made on the main thread.
+/// The range and node must be live.
 #[inline(always)]
-pub unsafe fn range_compare_point(this: &RangeCell, node: &NodeCell, node_offset: u32) -> RangeComparison {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe fn range_compare_point(
+    cx: impl OnMainThread,
+    this: &RangeCell,
+    node: &NodeCell,
+    node_offset: u32,
+) -> RangeComparison {
+    let main_thread = MainThread::of(cx);
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     compare_point(&main_thread, this.core(), node, node_offset)
@@ -1529,11 +1538,10 @@ pub unsafe fn range_compare_point(this: &RangeCell, node: &NodeCell, node_offset
 ///
 /// # Safety
 ///
-/// The range and node must be live, and the call must be made on the main thread.
+/// The range and node must be live.
 #[inline(always)]
-pub unsafe fn range_intersects_node(this: &RangeCell, node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub unsafe fn range_intersects_node(cx: impl OnMainThread, this: &RangeCell, node: &NodeCell) -> bool {
+    let main_thread = MainThread::of(cx);
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     intersects_node(&main_thread, this.core(), node)
@@ -1560,15 +1568,15 @@ pub enum SetBoundaryPoints {
 ///
 /// # Safety
 ///
-/// The range and node must be live, and the call must be made on the main thread.
+/// The range and node must be live.
 #[inline(always)]
 pub unsafe fn range_set_boundary_points(
+    cx: impl OnMainThread,
     this: &RangeCell,
     node: &NodeCell,
     method: SetBoundaryPoints,
 ) -> RangeException {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = MainThread::of(cx);
     let exception = {
         // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
         let node = unsafe { Node::from_cell(node, &main_thread) };
@@ -1597,27 +1605,17 @@ pub unsafe fn range_set_boundary_points(
 /// https://dom.spec.whatwg.org/#dom-range-collapse
 ///
 /// Tells the range's selection and highlights of the change, as DOM::Range does.
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn range_collapse(this: &RangeCell, to_start: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+pub fn range_collapse(cx: impl OnMainThread, this: &RangeCell, to_start: bool) {
+    let mut main_thread = MainThread::of(cx);
     collapse(this.core(), to_start);
     hooks::range_collapsed(&mut main_thread, NonNull::from(this));
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-stringifier
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn range_stringify(this: &RangeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+pub fn range_stringify(cx: impl OnMainThread, this: &RangeCell) -> ak::Utf16String {
+    let main_thread = MainThread::of(cx);
     stringify(&main_thread, this.core())
 }
 

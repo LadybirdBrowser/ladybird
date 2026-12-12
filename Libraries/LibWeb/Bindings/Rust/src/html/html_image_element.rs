@@ -9,6 +9,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
@@ -467,11 +468,19 @@ impl ImageContinuationCaptures {
             .expect("a continuation that fetches has its shared resource request")
     }
 
-    /// Continues the algorithm, and answers what continue_image() answers.
+    /// Continues the algorithm, and answers what continue_image(cx) answers.
     fn run(&self) -> bool {
         // SAFETY: The captures keep the img element alive, which embeds the core, and the cells and the strings of the
         //         state, and the bindings run on the main thread.
-        unsafe { continue_image(self.image.cell(), self.core.as_ref(), self.continuation, &self.state()) }
+        unsafe {
+            continue_image(
+                OnMainThreadByContract::new(),
+                self.image.cell(),
+                self.core.as_ref(),
+                self.continuation,
+                &self.state(),
+            )
+        }
     }
 
     /// A cell of steps that continue the algorithm once.

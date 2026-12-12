@@ -1546,8 +1546,7 @@ pub(crate) fn exec_command(
             "Document execCommand",
         )
     };
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    match unsafe { exec_command::exec_command(this.cell(), &command_id, compliant_value) } {
+    match exec_command::exec_command(cx, this.cell(), &command_id, compliant_value) {
         Ok(result) => Ok(result),
         Err(ExecCommandError::NotAnHtmlDocument) => Err(not_an_html_document("execCommand")),
         Err(ExecCommandError::Value(exception)) => Err(exception),
@@ -1562,55 +1561,59 @@ fn not_an_html_document(method: &str) -> Exception {
     )
 }
 
-fn query_command(this: &DomNode, which: QueryCommand, command_id: &Utf16String, method: &str) -> WebIdlResult<bool> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { exec_command::query_command(this.cell(), which, command_id) }.map_err(|_| not_an_html_document(method))
+fn query_command(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    which: QueryCommand,
+    command_id: &Utf16String,
+    method: &str,
+) -> WebIdlResult<bool> {
+    exec_command::query_command(cx, this.cell(), which, command_id).map_err(|_| not_an_html_document(method))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandenabled()
 pub(crate) fn query_command_enabled(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     command_id: Utf16String,
 ) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::Enabled, &command_id, "queryCommandEnabled")
+    query_command(this, cx, QueryCommand::Enabled, &command_id, "queryCommandEnabled")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
 pub(crate) fn query_command_indeterm(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     command_id: Utf16String,
 ) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::Indeterm, &command_id, "queryCommandIndeterm")
+    query_command(this, cx, QueryCommand::Indeterm, &command_id, "queryCommandIndeterm")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
 pub(crate) fn query_command_state(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     command_id: Utf16String,
 ) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::State, &command_id, "queryCommandState")
+    query_command(this, cx, QueryCommand::State, &command_id, "queryCommandState")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandsupported()
 pub(crate) fn query_command_supported(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     command_id: Utf16String,
 ) -> WebIdlResult<bool> {
-    query_command(this, QueryCommand::Supported, &command_id, "queryCommandSupported")
+    query_command(this, cx, QueryCommand::Supported, &command_id, "queryCommandSupported")
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
 pub(crate) fn query_command_value(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     command_id: Utf16String,
 ) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { exec_command::query_command_value(this.cell(), &command_id) }
+    exec_command::query_command_value(cx, this.cell(), &command_id)
         .map_err(|_| not_an_html_document("queryCommandValue"))
 }
 

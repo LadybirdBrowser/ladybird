@@ -8,6 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm, which the listener of
 //! every activated event handler runs.
 
+use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
@@ -107,6 +108,7 @@ fn process_event_handler_for_event(
     // SAFETY: The event and the world are live, and the bindings run on the main thread.
     let value = unsafe {
         event_handlers::current_event_handler_for_event(
+            on_main_thread(vm),
             event.cast::<EventCell>().as_ref(),
             other_world.and_then(|world| NonNull::new(world.as_ptr())),
         )

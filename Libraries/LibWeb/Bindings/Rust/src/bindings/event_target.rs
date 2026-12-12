@@ -9,6 +9,7 @@
 //! hold it as their wrappable, so that the C++ bindings of EventTarget and Event run on it, and its wrappers are the
 //! object's.
 
+use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -704,10 +705,10 @@ fn event_target_of(object: &impl Wrappable) -> *mut c_void {
 ///     dom::event_handlers.
 pub(crate) fn event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_type: &str) -> Value {
     let name = Utf16FlyString::from_utf8(event_type);
-    // SAFETY: The EventTarget and the world are live, the name is held for the call, and the bindings run on the main
-    //         thread.
+    // SAFETY: The EventTarget and the world are live, and the name is held for the call.
     let value = unsafe {
         event_handlers::event_handler_attribute(
+            on_main_thread(vm),
             &*event_target_of(object).cast::<EventTargetCell>(),
             name.raw_identity(),
             event_handlers::EventHandlerOwner::Object,
@@ -723,10 +724,10 @@ pub(crate) fn event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_ty
 pub(crate) fn set_event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_type: &str, value: Value) {
     let value = NonNull::new(event_handler_value(vm, value));
     let name = Utf16FlyString::from_utf8(event_type);
-    // SAFETY: The EventTarget, the world and the value are live, the name is held for the call, and the bindings run
-    //         on the main thread.
+    // SAFETY: The EventTarget, the world and the value are live, and the name is held for the call.
     unsafe {
         event_handlers::set_event_handler_attribute_of(
+            on_main_thread(vm),
             &*event_target_of(object).cast::<EventTargetCell>(),
             name.raw_identity(),
             event_handlers::EventHandlerOwner::Object,

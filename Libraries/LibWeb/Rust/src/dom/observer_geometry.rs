@@ -16,6 +16,7 @@ use crate::layout::node_data::NodeKind;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead};
 use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -166,26 +167,16 @@ fn calculate_box_size_of(
 
 /// The size of the box `observed_box` of `target`.
 /// https://drafts.csswg.org/resize-observer-1/#calculate-box-size
-///
-/// # Safety
-///
-/// The target must be a live element, and the call must be made on the main thread.
-pub unsafe fn calculate_box_size(target: &NodeCell, observed_box: ObservedBox) -> BoxSize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
+pub fn calculate_box_size(cx: impl OnMainThread, target: &NodeCell, observed_box: ObservedBox) -> BoxSize {
+    let (mut main_thread, target) = crate::dom::bindings::main_thread_and_node(cx, target);
     let (target_box, _) = target_box(&main_thread, target);
     calculate_box_size_of(&mut main_thread, target, target_box.as_ref(), observed_box)
 }
 
 /// What creating and populating a ResizeObserverEntry for `target` reads from its boxes.
 /// https://drafts.csswg.org/resize-observer-1/#create-and-populate-resizeobserverentry-h
-///
-/// # Safety
-///
-/// The target must be a live element, and the call must be made on the main thread.
-pub unsafe fn resize_observer_entry_geometry(target: &NodeCell) -> EntryGeometry {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
+pub fn resize_observer_entry_geometry(cx: impl OnMainThread, target: &NodeCell) -> EntryGeometry {
+    let (mut main_thread, target) = crate::dom::bindings::main_thread_and_node(cx, target);
     let (target_box, is_horizontal) = target_box(&main_thread, target);
     let target_box = target_box.as_ref();
     let mut size_of = |observed_box| calculate_box_size_of(&mut main_thread, target, target_box, observed_box);
