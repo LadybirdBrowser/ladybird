@@ -16,6 +16,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_slice;
+use crate::editing::algorithms::ascii;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -46,11 +47,6 @@ fn prepend_token(value: &mut Vec<u16>, token: Utf16StringUnits<'_>, lowercase: b
         .collect();
     prefix.push(u16::from(b' '));
     value.splice(0..0, prefix);
-}
-
-/// The code units of the ASCII string `ascii`.
-fn ascii_units(ascii: &str) -> Utf16StringUnits<'_> {
-    Utf16StringUnits::Ascii(ascii.as_bytes())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -292,7 +288,7 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
         // 3. Add contact to hint tokens.
         // 4. Let IDL value be the concatenation of contact, a U+0020 SPACE character, and the previous value of IDL
         //    value.
-        prepend_token(&mut idl_value, ascii_units(contact), false);
+        prepend_token(&mut idl_value, ascii(contact), false);
 
         // 5. If the indexth entry in tokens is the first entry, then skip to the step labeled done.
         if index == 0 {
@@ -313,7 +309,7 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
         // 2. Insert mode at the start of scope tokens.
         // 3. Add mode to hint tokens.
         // 4. Let IDL value be the concatenation of mode, a U+0020 SPACE character, and the previous value of IDL value.
-        prepend_token(&mut idl_value, ascii_units(mode), false);
+        prepend_token(&mut idl_value, ascii(mode), false);
 
         // 5. If the indexth entry in tokens is the first entry, then skip to the step labeled done.
         if index == 0 {
