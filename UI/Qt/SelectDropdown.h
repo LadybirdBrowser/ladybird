@@ -28,20 +28,21 @@ public:
 
     explicit SelectDropdown(QWidget* parent);
 
-    void open(u64 request_id, QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const&);
+    void open(u64 request_id, QPoint const& global_position, int minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> const&);
     void close_without_reporting();
 
     Function<void(u64 request_id, Optional<u32> const& selected_item_id)> on_closed;
 
 private:
     void keyPressEvent(QKeyEvent*) override;
-    void populate(QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const&);
+    void populate(QPoint const& global_position, int minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> const&);
     void retire_actions();
 
     struct PendingOpen {
         u64 request_id { 0 };
         QPoint global_position;
         int minimum_width { 0 };
+        float item_font_size { 0 };
         Vector<Web::HTML::SelectItem> items;
     };
 
