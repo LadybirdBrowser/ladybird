@@ -509,6 +509,14 @@ def send_fetch(bidi, context, url, options=None):
     )
 
 
+def abort_fetch_waiting_at_the_prompt(bidi, context, command):
+    # The browser's prompt for credentials stays open.
+    time.sleep(0.5)
+    bidi.evaluate(context, "0")
+    assert command not in bidi.responses, bidi.responses[command]
+    bidi.evaluate(context, "globalThis.fetchAtThePrompt.abort()")
+
+
 def fetch_records(bidi, command):
     result = bidi.response(command)
     assert result["type"] == "success" and result["result"]["type"] == "success", result
@@ -1148,6 +1156,10 @@ def check_network_authentication_gates(bidi, context, server, kinds, credentials
             options = json.dumps(fetch_options)
             if kind == "stream":
                 options = "{method: 'POST', credentials: 'include', duplex: 'half', body: new ReadableStream({start(controller) {controller.enqueue(new Uint8Array([97])); controller.close();}})}"
+            if kind == "default":
+                options = (
+                    "{credentials: 'include', signal: (globalThis.fetchAtThePrompt = new AbortController()).signal}"
+                )
             pending = bidi.send(
                 "script.evaluate",
                 {
@@ -1163,6 +1175,8 @@ def check_network_authentication_gates(bidi, context, server, kinds, credentials
                 if credentials is not None:
                     params["credentials"] = credentials
                 bidi.command("network.continueWithAuth", params)
+                if kind == "default":
+                    abort_fetch_waiting_at_the_prompt(bidi, context, pending)
             else:
                 # Observe an invalid block immediately, rather than waiting for the blocked fetch to time out.
                 while pending not in bidi.responses:
@@ -1174,8 +1188,9 @@ def check_network_authentication_gates(bidi, context, server, kinds, credentials
             result = fetch_records(bidi, pending)
             if kind == "stream":
                 assert result == {"error": "TypeError"}, result
+            elif kind == "default":
+                assert result == {"error": "AbortError"}, result
             else:
-                # The browser has no credentials of its own to send for the default action either.
                 assert result == {"status": 401, "body": "authentication required"}, result
             bidi.evaluate(context, "0")
             assert not any(
@@ -1208,13 +1223,15 @@ def check_network_continue_response_auth(bidi, context, server, credentials):
     try:
         with server.interception_lock:
             server.interception_requests.clear()
-        options = {"method": "POST", "body": "continue-response-body"} if credentials else {}
+        options_source = json.dumps({"method": "POST", "body": "continue-response-body"})
+        if not credentials:
+            options_source = "{signal: (globalThis.fetchAtThePrompt = new AbortController()).signal}"
         pending = bidi.send(
             "script.evaluate",
             {
                 "target": {"context": context},
                 "awaitPromise": True,
-                "expression": f"fetch({json.dumps(url)}, {json.dumps(options)}).then(async response => JSON.stringify({{status: response.status, body: await response.text()}}), error => JSON.stringify({{error: error.name}}))",
+                "expression": f"fetch({json.dumps(url)}, {options_source}).then(async response => JSON.stringify({{status: response.status, body: await response.text()}}), error => JSON.stringify({{error: error.name}}))",
             },
         )
         event = intercepted_event(bidi, "network.authRequired", url)
@@ -1222,6 +1239,8 @@ def check_network_continue_response_auth(bidi, context, server, credentials):
         if credentials:
             params["credentials"] = {"type": "password", "username": "user", "password": "pass"}
         bidi.command("network.continueResponse", params)
+        if not credentials:
+            abort_fetch_waiting_at_the_prompt(bidi, context, pending)
         while pending not in bidi.responses:
             assert not any(
                 event["method"] == "network.authRequired" and event["params"]["request"]["url"] == url
@@ -1243,8 +1262,7 @@ def check_network_continue_response_auth(bidi, context, server, credentials):
             authorization = [value for key, value in records[1]["headers"] if key.lower() == "authorization"]
             assert authorization == ["Basic dXNlcjpwYXNz"], records
         else:
-            # The browser has no credentials of its own to send.
-            assert result == {"status": 401, "body": "authentication required"}, result
+            assert result == {"error": "AbortError"}, result
             assert len(records) == 1 and records[0]["method"] == "GET", records
         bidi.evaluate(context, "0")
         assert not any(

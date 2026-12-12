@@ -5,6 +5,7 @@
  */
 
 #include <LibCore/EventLoop.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/PictureInPictureWindow.h>
 
@@ -142,6 +143,13 @@ HeadlessWebView::HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSi
 
     on_request_alert = [this](auto const&) {
         m_pending_dialog = Web::PendingDialog::Alert;
+    };
+
+    // The prompt stays open in a browser that WebDriver controls, like the dialog of a page. Any other browser without
+    // a UI has nobody to give credentials.
+    on_request_authentication = [this](auto request_id, auto const&, auto) {
+        if (!Application::browser_options().webdriver_browser_endpoint.has_value())
+            authentication_closed(request_id, {});
     };
 
     on_request_confirm = [this](auto const&) {
