@@ -50,6 +50,8 @@ addEventListener("message", async event => {
 
     const current = await browser.tabs.getCurrent();
     report(`getCurrent: tab ${typeof current.id}, url ${"url" in current ? "seen" : "hidden"}`);
+    const activeTabs = await browser.tabs.query({ active: true, currentWindow: true });
+    report(`active in the current window: ${current.active}, ${activeTabs.some(each => each.id === current.id)}`);
 
     const tab = await browser.tabs.create({ url: first, active: false });
     ownTabs.add(tab.id);
