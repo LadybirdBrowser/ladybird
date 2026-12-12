@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg width="300" height="100">
+    <text id="label" x="5" y="40"><tspan><tspan id="first">A</tspan></tspan><tspan id="second">B</tspan></text>
+    <text x="50%" y="80" text-anchor="middle"><tspan id="centered">AB</tspan></text>
+    <rect id="sibling" width="5" height="5" />
+</svg>
+<script>
+    test(() => {
+        const label = document.getElementById("label");
+        const first = document.getElementById("first");
+        const second = document.getElementById("second");
+        const sibling = document.getElementById("sibling");
+        const start = () => second.getStartPositionOfChar(0).x;
+        const initial = start();
+        const centered = document.getElementById("centered");
+        const centeredStart = () => centered.getStartPositionOfChar(0).x;
+        const initialCenteredStart = centeredStart();
+
+        sibling.setAttribute("width", "20");
+        println(start() === initial);
+        println(centeredStart() === initialCenteredStart);
+        println(label.getStartPositionOfChar(1).x === initial);
+
+        first.firstChild.data = "AAAA";
+        const moved = start();
+        println(moved > initial);
+        println(label.getStartPositionOfChar(4).x === moved);
+
+        sibling.setAttribute("width", "30");
+        println(start() === moved);
+        second.setAttribute("x", "150");
+        println(start());
+        println(label.getStartPositionOfChar(4).x);
+
+        label.ownerSVGElement.setAttribute("width", "400");
+        println(centeredStart() - initialCenteredStart === 50);
+        centered.firstChild.data = "ABCD";
+        println(centeredStart() < initialCenteredStart + 50);
+    });
+</script>
