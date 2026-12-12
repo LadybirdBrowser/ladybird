@@ -20,12 +20,12 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::qualified_name::XML_NAMESPACE;
 use super::qualified_name::XMLNS_NAMESPACE;
-use super::strings::code_units;
 use super::strings::equals_ignoring_ascii_case;
 use super::strings::units_contain_ascii;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal;
 use super::strings::units_equal_ascii;
+use super::strings::{code_units, push_units};
 use crate::html::template::template_contents;
 use crate::stage::MainThread;
 
@@ -162,17 +162,6 @@ type LocalPrefixesMap = HashMap<Utf16FlyString, Utf16FlyString>;
 fn is(name: &Name, ascii: &str) -> bool {
     name.as_ref()
         .is_some_and(|name| units_equal_ascii(name.as_units(), ascii))
-}
-
-/// Appends the code units `units` to `markup`.
-#[inline(always)]
-fn append(markup: &mut Vec<u16>, units: Utf16StringUnits<'_>) {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            markup.extend(units.iter().map(|&unit| u16::from(unit)));
-        }
-        Utf16StringUnits::Utf16(units) => markup.extend_from_slice(units),
-    }
 }
 
 /// Appends the ASCII string `ascii` to `markup`.
@@ -403,7 +392,7 @@ fn serialization_of_the_id(markup: &mut Vec<u16>, id: Utf16StringUnits<'_>) {
 
     // 2. Return the concatenation of q, id, and q.
     markup.push(q);
-    append(markup, id);
+    push_units(markup, id);
     markup.push(q);
 }
 
@@ -651,7 +640,7 @@ impl Serializer<'_, '_> {
                     append_ascii(self.markup, " xmlns:");
 
                     // 3. The value of candidate prefix;
-                    append(self.markup, prefix.as_units());
+                    push_units(self.markup, prefix.as_units());
 
                     // 4. "="" (U+003D EQUALS SIGN, U+0022 QUOTATION MARK);
                     append_ascii(self.markup, "=\"");
@@ -671,7 +660,7 @@ impl Serializer<'_, '_> {
             // 7. If candidate prefix is not null, then append to result the concatenation of candidate prefix with ":"
             //    (U+003A COLON).
             if let Some(candidate_prefix) = &candidate_prefix {
-                append(self.markup, candidate_prefix.as_units());
+                push_units(self.markup, candidate_prefix.as_units());
                 append_ascii(self.markup, ":");
             }
 
@@ -693,7 +682,7 @@ impl Serializer<'_, '_> {
 
             // 9. Append the following strings to result, in the order listed:
             // 1. The value of attr's localName;
-            append(self.markup, local_name.as_units());
+            push_units(self.markup, local_name.as_units());
 
             // 2. "="" (U+003D EQUALS SIGN, U+0022 QUOTATION MARK);
             append_ascii(self.markup, "=\"");
@@ -788,7 +777,7 @@ impl Serializer<'_, '_> {
             }
 
             // 3. Otherwise, append to qualified name the value of node's localName.
-            append(self.markup, local_name.as_units());
+            push_units(self.markup, local_name.as_units());
 
             // 4. Append the value of qualified name to markup.
             qualified_name_end = self.markup.len();
@@ -820,9 +809,9 @@ impl Serializer<'_, '_> {
             if let Some(candidate_prefix) = &candidate_prefix {
                 // 1. Append to qualified name the concatenation of candidate prefix, ":" (U+003A COLON), and node's
                 //    localName.
-                append(self.markup, candidate_prefix.as_units());
+                push_units(self.markup, candidate_prefix.as_units());
                 append_ascii(self.markup, ":");
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
 
                 // 2. If the local default namespace is not null (there exists a locally-defined default namespace
                 //    declaration attribute) and its value is not the XML namespace, then let inherited ns get the value
@@ -857,9 +846,9 @@ impl Serializer<'_, '_> {
 
                 // 3. Append to qualified name the concatenation of prefix, ":" (U+003A COLON), and node's localName.
                 let prefix = prefix.expect("the prefix is not null");
-                append(self.markup, prefix.as_units());
+                push_units(self.markup, prefix.as_units());
                 append_ascii(self.markup, ":");
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
 
                 // 4. Append the value of qualified name to markup.
                 qualified_name_end = self.markup.len();
@@ -870,7 +859,7 @@ impl Serializer<'_, '_> {
                 append_ascii(self.markup, " xmlns:");
 
                 // 3. The value of prefix;
-                append(self.markup, prefix.as_units());
+                push_units(self.markup, prefix.as_units());
 
                 // 4. "="" (U+003D EQUALS SIGN, U+0022 QUOTATION MARK);
                 append_ascii(self.markup, "=\"");
@@ -899,7 +888,7 @@ impl Serializer<'_, '_> {
                 start_tag_declared_default_namespace = true;
 
                 // 2. Append to qualified name the value of node's localName.
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
 
                 // 3. Let the value of inherited ns be ns.
                 inherited_ns = ns.clone();
@@ -924,7 +913,7 @@ impl Serializer<'_, '_> {
             //    markup.
             else {
                 debug_assert!(local_default_namespace.is_some() && local_default_namespace == ns);
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
                 inherited_ns = ns.clone();
                 qualified_name_end = self.markup.len();
             }
@@ -1061,7 +1050,7 @@ impl Serializer<'_, '_> {
 
         // Otherwise, return the concatenation of "<!--", node's data, and "-->".
         append_ascii(self.markup, "<!--");
-        append(self.markup, data);
+        push_units(self.markup, data);
         append_ascii(self.markup, "-->");
         Ok(())
     }
@@ -1137,7 +1126,7 @@ impl Serializer<'_, '_> {
 
         // 6. Append the value of the node's name attribute to markup. For a node belonging to an HTML document, the
         //    value will be all lowercase.
-        append(self.markup, core.name().units());
+        push_units(self.markup, core.name().units());
 
         // 7. If the node's publicId is not the empty string then append the following, in the order listed, to markup:
         if !public_id.is_empty() {
@@ -1210,13 +1199,13 @@ impl Serializer<'_, '_> {
         append_ascii(self.markup, "<?");
 
         // 2. The value of node's target;
-        append(self.markup, target);
+        push_units(self.markup, target);
 
         // 3. " " (U+0020 SPACE);
         append_ascii(self.markup, " ");
 
         // 4. The value of node's data;
-        append(self.markup, data);
+        push_units(self.markup, data);
 
         // 5. "?>" (U+003F QUESTION MARK, U+003E GREATER-THAN SIGN).
         append_ascii(self.markup, "?>");
@@ -1236,7 +1225,7 @@ impl Serializer<'_, '_> {
 
         // 1. Let markup be the concatenation of "<![CDATA[", node's data, and "]]>".
         append_ascii(self.markup, "<![CDATA[");
-        append(self.markup, data);
+        push_units(self.markup, data);
         append_ascii(self.markup, "]]>");
 
         // 2. Return markup.

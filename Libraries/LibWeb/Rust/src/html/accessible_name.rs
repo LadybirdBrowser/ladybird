@@ -28,7 +28,7 @@ use crate::dom::queries::descendant_text_content;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
-use crate::dom::strings::units_equal_ascii;
+use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::editing::algorithms::is_text;
 use crate::html::aria_role::AriaRole;
 use crate::html::aria_role::role_from_raw;
@@ -54,17 +54,8 @@ enum ShouldComputeRole {
     Yes,
 }
 
-fn append_units(text: &mut Vec<u16>, units: Utf16StringUnits<'_>) {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            text.extend(units.iter().map(|&unit| u16::from(unit)));
-        }
-        Utf16StringUnits::Utf16(units) => text.extend_from_slice(units),
-    }
-}
-
 fn append_string(text: &mut Vec<u16>, string: &ak::Utf16String) {
-    append_units(text, string.as_units());
+    push_units(text, string.as_units());
 }
 
 fn to_vec(string: &ak::Utf16String) -> Vec<u16> {
@@ -142,7 +133,7 @@ impl Computation<'_, '_> {
         let element = element.read(self.main_thread).as_element()?;
         attribute(element, name).map(|value| {
             let mut text = Vec::new();
-            append_units(&mut text, value.units());
+            push_units(&mut text, value.units());
             text
         })
     }
@@ -166,7 +157,7 @@ impl Computation<'_, '_> {
     }
 
     fn append_data(&self, text: &mut Vec<u16>, node: NodeRef) {
-        append_units(text, node.read(self.main_thread).data().units());
+        push_units(text, node.read(self.main_thread).data().units());
     }
 
     /// The value of an input element that has a value attribute.
@@ -644,7 +635,7 @@ impl Computation<'_, '_> {
                 && units_equal_ascii(name.local_name().units(), "title")
         })?;
         let mut text = Vec::new();
-        append_units(&mut text, attribute.value().units());
+        push_units(&mut text, attribute.value().units());
         Some(text)
     }
 

@@ -12,7 +12,6 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use std::collections::HashMap;
 
-use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
 use crate::css::css_enums::{keyword, visibility, white_space_collapse};
@@ -28,7 +27,7 @@ use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::XML_NAMESPACE;
 use crate::dom::range::{RangeCell, range_boundary_points};
-use crate::dom::strings::units_equal_ascii;
+use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::html::presentational_hints::{attribute, equals_ignoring_case, has_attribute};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::render_state::{BegunRead, DocumentHost};
@@ -223,16 +222,6 @@ fn parse_the_fragment_directive(fragment_directive: &[u8]) -> Vec<TextDirective>
 
     // 4. Return output.
     output
-}
-
-/// Appends `units` to `output`.
-pub(super) fn push_units(output: &mut Vec<u16>, units: Utf16StringUnits<'_>) {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            output.extend(units.iter().map(|&unit| u16::from(unit)));
-        }
-        Utf16StringUnits::Utf16(units) => output.extend_from_slice(units),
-    }
 }
 
 /// The code point at `offset` in `text`, as AK's Utf16View::code_point_at() reads it: an unpaired surrogate is its own
