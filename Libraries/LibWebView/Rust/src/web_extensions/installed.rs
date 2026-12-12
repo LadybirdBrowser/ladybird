@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
 
 use super::extension_uuids::{generate_uuid, is_valid_uuid};
-use super::manifest::{Manifest, is_valid_extension_id};
+use super::manifest::{MAX_VERSION_LENGTH, Manifest, is_valid_extension_id};
 use super::profile_files::{self, MissingDirectory};
 use super::ui_text::{MAX_NAME_LENGTH, escape_ui_text, sanitize_ui_text};
 
@@ -49,6 +49,9 @@ pub struct InstalledExtension {
     /// Whether the extension has not loaded since it was installed, so that it is told it was installed when it first
     /// loads, even if that is at the next start.
     pub first_load_pending: bool,
+    /// The version that last ran before the extension was updated, if the update has not loaded since, so that it is
+    /// told it was updated when it first loads, even if that is at the next start.
+    pub previous_version: Option<String>,
 }
 
 impl InstalledExtension {
@@ -63,6 +66,7 @@ impl InstalledExtension {
             "updateTime": self.update_time,
             "removed": self.removed,
             "firstLoadPending": self.first_load_pending,
+            "previousVersion": self.previous_version,
         })
     }
 
@@ -97,16 +101,24 @@ impl InstalledExtension {
             }
         }
         let text = |value: &Value| value.as_str().map(str::to_owned);
+        let optional_text = |value: &Value| match value {
+            Value::Null => Some(None),
+            value => value.as_str().map(|text| Some(text.to_owned())),
+        };
         let name = field(object, &id, "name", text, id.clone())?;
         let version = field(object, &id, "version", text, String::new())?;
+        // NB: The versions are kept as the manifests have them, as the extension is told them, and are made fit to show
+        //     where they are shown. One longer than a manifest may have is not told.
+        let is_version = |version: &String| version.len() <= MAX_VERSION_LENGTH;
         Ok(Self {
             name: sanitize_ui_text(&name, MAX_NAME_LENGTH),
-            version: sanitize_ui_text(&version, MAX_NAME_LENGTH),
+            version: Some(version).filter(is_version).unwrap_or_default(),
             enabled: field(object, &id, "enabled", Value::as_bool, true)?,
             install_time: field(object, &id, "installTime", Value::as_u64, 0)?,
             update_time: field(object, &id, "updateTime", Value::as_u64, 0)?,
             removed: field(object, &id, "removed", Value::as_bool, false)?,
             first_load_pending: field(object, &id, "firstLoadPending", Value::as_bool, false)?,
+            previous_version: field(object, &id, "previousVersion", optional_text, None)?.filter(is_version),
             id,
             uuid,
         })
@@ -233,7 +245,9 @@ pub fn install_prompt(
     Ok(InstallPrompt {
         id: id.to_owned(),
         name: display_name.to_owned(),
-        version: sanitize_ui_text(&manifest.version, MAX_NAME_LENGTH),
+        // NB: The version is kept as the manifest has it, as the extension is told it, and is made fit to show where it
+        //     is shown.
+        version: manifest.version.clone(),
         api_permissions,
         hosts,
         all_websites,
@@ -512,10 +526,20 @@ impl InstalledExtensions {
                         update_time: now,
                         removed: false,
                         first_load_pending: true,
+                        previous_version: None,
                     });
                     entries.last_mut().expect("an entry was just added")
                 }
             };
+            if entry.removed {
+                // NB: The user removed the extension, so installing it again is a new install, as the prompt said,
+                //     even if a removal that is not done yet leaves it its data.
+                entry.first_load_pending = true;
+                entry.previous_version = None;
+            } else if !entry.first_load_pending && entry.previous_version.is_none() {
+                // NB: An update that has not loaded yet is still an update of the version that ran before it.
+                entry.previous_version = Some(entry.version.clone());
+            }
             entry.name = prompt.name.clone();
             entry.version = prompt.version.clone();
             entry.update_time = now;
@@ -566,11 +590,12 @@ impl InstalledExtensions {
         })
     }
 
-    /// Notes that the installed extension loaded for the first time since it was installed.
+    /// Notes that the installed extension loaded for the first time since it was installed or updated.
     pub fn did_first_load(&mut self, id: &str) -> Result<(), String> {
         self.update(|entries| {
             if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
                 entry.first_load_pending = false;
+                entry.previous_version = None;
             }
             Ok(())
         })
@@ -680,6 +705,7 @@ pub(crate) mod tests {
             update_time: 1,
             removed: false,
             first_load_pending: false,
+            previous_version: None,
         };
         let prompt = install_prompt("t@example.com", "T", &manifest, Some(&installed)).unwrap();
         assert_eq!(prompt.hosts, ["https://c.example/*"]);

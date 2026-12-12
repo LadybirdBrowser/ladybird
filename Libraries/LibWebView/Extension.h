@@ -271,6 +271,8 @@ public:
     bool uses_web_navigation() const { return m_uses_web_navigation; }
     // Whether the profile had no UUID for the extension before it loaded, so that runtime.onInstalled fires.
     bool is_new_to_profile() const { return m_is_new_to_profile; }
+    // The version that ran before, if the extension was updated since, so that runtime.onInstalled fires.
+    Optional<String> const& previous_version() const { return m_previous_version; }
     // Calls the callback for each of the documents whose webNavigation listeners see the event of the navigation, with
     // the JSON of the event's arguments. The documents are those of the extension that are active, and it forgets the
     // listeners of any other.
@@ -328,6 +330,7 @@ private:
     bool m_uses_web_requests { false };
     bool m_uses_web_navigation { false };
     bool m_is_new_to_profile { false };
+    Optional<String> m_previous_version;
     u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };

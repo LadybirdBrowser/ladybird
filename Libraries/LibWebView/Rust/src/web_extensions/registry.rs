@@ -190,6 +190,8 @@ pub struct Extension {
     /// Whether the profile had no UUID for the extension before it loaded, as for an extension that was just installed,
     /// or one whose UUID is pinned.
     pub is_new_to_profile: bool,
+    /// The version that ran before, if this is the first load of an installed extension since it was updated.
+    pub previous_version: Option<String>,
 }
 
 // Where an extension loaded from, and the ID that it was given, if any, so that it can load again from there.
@@ -567,6 +569,7 @@ impl Extension {
             web_accessible_resources,
             display_name,
             is_new_to_profile,
+            previous_version: None,
         })
     }
 
@@ -884,9 +887,10 @@ impl ExtensionRegistry {
         let mut extension = self
             .load_from(&path, undeclared_id, Some(id))
             .map_err(|error| error.to_string())?;
-        // NB: The extension was loaded before, so it is not new to the profile, even if its UUID could not be kept or was
-        //     pinned.
+        // NB: The extension was loaded before, so it is neither new to the profile nor updated, even if its UUID could
+        //     not be kept or was pinned.
         extension.is_new_to_profile = false;
+        extension.previous_version = None;
         Ok(extension)
     }
 
@@ -985,6 +989,7 @@ impl ExtensionRegistry {
             .ok_or_else(|| "This browser keeps no installed extensions".to_owned())?;
         let update_time = extension.update_time;
         let first_load_pending = extension.first_load_pending;
+        let previous_version = extension.previous_version.clone();
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
         let mut loaded = self
             .load_with(&path, UndeclaredId::Installed(id))
@@ -996,9 +1001,12 @@ impl ExtensionRegistry {
         // NB: The UUID of an installed extension is bound as the user accepts the install, before it first loads, so
         //     the list tells whether it is new to the profile. Only the browser that owns the profile installs, so only
         //     that one tells the extension, and only once the list says it did, so that it is not told again at the
-        //     next start. If the list cannot say so now, the extension is told at a later load instead.
-        if first_load_pending && self.ownership == ProfileOwnership::Owner {
-            loaded.is_new_to_profile = self.installed.did_first_load(id).is_ok();
+        //     next start. If the list cannot say so now, the extension is told at a later load instead. So is one that
+        //     was updated.
+        if (first_load_pending || previous_version.is_some()) && self.ownership == ProfileOwnership::Owner {
+            let is_told = self.installed.did_first_load(id).is_ok();
+            loaded.is_new_to_profile = is_told && first_load_pending;
+            loaded.previous_version = previous_version.filter(|_| is_told && !first_load_pending);
         }
         Ok(loaded)
     }
@@ -1978,6 +1986,7 @@ mod tests {
         registry.did_unload(&first.id);
         let again = registry.load_again(&first.id).unwrap();
         assert!(!again.is_new_to_profile);
+        assert!(again.previous_version.is_none());
 
         let profile = TemporaryDirectory::new("profile");
         let downloads = TemporaryDirectory::new("downloads");
@@ -1992,6 +2001,7 @@ mod tests {
         registry.did_unload(&id);
         let again = registry.load_again(&id).unwrap();
         assert!(!again.is_new_to_profile);
+        assert!(again.previous_version.is_none());
     }
 
     #[test]
@@ -2388,6 +2398,94 @@ mod tests {
         restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(restarted.load_installed(&other_id).unwrap().is_new_to_profile);
         assert!(!restarted.load_installed(&id).unwrap().is_new_to_profile);
+    }
+
+    #[test]
+    fn an_installed_extension_is_told_of_an_update_as_the_update_first_loads() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let install = |registry: &mut ExtensionRegistry, file: &str, manifest: &str, now: u64| {
+            let (request, _) = registry
+                .begin_install(&write_package(&downloads, file, manifest))
+                .unwrap();
+            registry.answer_install(request, true, now).unwrap().unwrap()
+        };
+
+        // An update before the first load is still an install.
+        let (id, _) = install(&mut registry, "v1.xpi", INSTALLED_V1, 1);
+        install(&mut registry, "v2.xpi", INSTALLED_V2, 2);
+        let first = registry.load_installed(&id).unwrap();
+        assert!(first.is_new_to_profile && first.previous_version.is_none());
+
+        // An update of a running extension tells the version that ran, once.
+        assert_eq!(
+            install(&mut registry, "v1.xpi", INSTALLED_V1, 3).1,
+            InstalledChange::ReloadNow
+        );
+        registry.did_unload(&id);
+        let updated = registry.load_installed(&id).unwrap();
+        assert!(!updated.is_new_to_profile);
+        assert_eq!(updated.previous_version.as_deref(), Some("2"));
+        registry.did_unload(&id);
+        assert!(registry.load_installed(&id).unwrap().previous_version.is_none());
+
+        // So does one that first loads at the next start, even after two updates.
+        registry.set_installed_enabled(&id, false).unwrap();
+        registry.did_unload(&id);
+        install(&mut registry, "v2.xpi", INSTALLED_V2, 4);
+        install(&mut registry, "v1.xpi", INSTALLED_V1, 5);
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        let updated = restarted.load_installed(&id).unwrap();
+        assert_eq!(updated.previous_version.as_deref(), Some("1"));
+
+        // The version is told as the manifest has it, not as the browser shows it.
+        let spaced = r#"{ "manifest_version": 2, "name": "Installed", "version": "1.0  beta",
+            "browser_specific_settings": { "gecko": { "id": "installed@example.com" } } }"#;
+        let (_, prompt) = restarted
+            .begin_install(&write_package(&downloads, "spaced.xpi", spaced))
+            .unwrap();
+        assert_eq!(prompt.version, "1.0  beta");
+        install(&mut restarted, "spaced.xpi", spaced, 6);
+        restarted.did_unload(&id);
+        assert_eq!(restarted.load_installed(&id).unwrap().manifest.version, "1.0  beta");
+        restarted.did_unload(&id);
+        install(&mut restarted, "v2.xpi", INSTALLED_V2, 7);
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        let updated = restarted.load_installed(&id).unwrap();
+        assert_eq!(updated.previous_version.as_deref(), Some("1.0  beta"));
+    }
+
+    #[test]
+    fn an_extension_installed_again_after_its_removal_is_new() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        registry.prepare_installed_for_start(ProfileOwnership::Owner);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        assert!(registry.load_installed(&id).unwrap().is_new_to_profile);
+        registry.did_unload(&id);
+
+        // NB: A browser that does not own the profile only marks the extension removed.
+        let mut other = profile_registry(&profile);
+        other.ownership = ProfileOwnership::NotOwner;
+        assert_eq!(other.remove_installed(&id).unwrap(), InstalledChange::AtNextStart);
+
+        // NB: So that the list is read again, without the removal done, as it would be at the next start.
+        let mut registry = profile_registry(&profile);
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        assert_eq!(prompt.installed_version, None);
+        registry.answer_install(request, true, 2).unwrap().unwrap();
+        let again = registry.load_installed(&id).unwrap();
+        assert!(again.is_new_to_profile);
+        assert!(again.previous_version.is_none());
     }
 
     #[test]
