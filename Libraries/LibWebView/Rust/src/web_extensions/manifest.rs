@@ -85,11 +85,15 @@ impl Background {
     }
 }
 
-/// The toolbar button of an extension: browser_action in Manifest V2, and action in Manifest V3.
+/// The toolbar button of an extension: browser_action in Manifest V2, and action in Manifest V3. A page_action of
+/// Manifest V2 without a browser_action is the toolbar button too, which shows for the tabs that the extension shows it
+/// for.
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_action
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/action
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/page_action
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct BrowserAction {
+    pub is_page_action: bool,
     pub default_icon: Option<Icon>,
     pub default_title: Option<String>,
     pub default_popup: Option<String>,
@@ -401,6 +405,7 @@ const MODELED_KEYS: &[&str] = &[
     "icons",
     "background",
     "browser_action",
+    "page_action",
     "action",
     "commands",
     "content_scripts",
@@ -649,7 +654,7 @@ impl Manifest {
         // INTEROP: A key of the other manifest version is not used, with a warning, rather than make the manifest
         //          invalid.
         let keys_of_other_version: &[&str] = if manifest_version >= 3 {
-            &["browser_action", "applications"]
+            &["browser_action", "page_action", "applications"]
         } else {
             &["action", "host_permissions", "optional_host_permissions"]
         };
@@ -925,10 +930,17 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
     } else {
         "browser_action"
     };
-    let Some(action) = reader.object(key)? else {
+    let mut is_page_action = false;
+    let mut action = reader.object(key)?;
+    if action.is_none() && manifest_version < 3 {
+        action = reader.object("page_action")?;
+        is_page_action = action.is_some();
+    }
+    let Some(action) = action else {
         return Ok(None);
     };
     Ok(Some(BrowserAction {
+        is_page_action,
         default_icon: read_icon(&action, "default_icon")?,
         default_title: action.string("default_title")?,
         default_popup: action.string("default_popup")?,
@@ -1599,6 +1611,27 @@ mod tests {
         .unwrap();
         assert_eq!(manifest.browser_action, None);
         assert_eq!(manifest.warnings, ["action: Is not used in Manifest V2"]);
+    }
+
+    #[test]
+    fn a_page_action_is_the_toolbar_button_without_a_browser_action() {
+        let page_action = |keys: &str| {
+            parse(&format!(
+                r#"{{ "manifest_version": 2, "name": "T", "version": "1", {keys} }}"#
+            ))
+            .unwrap()
+            .browser_action
+            .unwrap()
+        };
+        let action = page_action(r#""page_action": { "default_popup": "page.html" }"#);
+        assert!(action.is_page_action);
+        assert_eq!(action.default_popup.as_deref(), Some("page.html"));
+        let action = page_action(r#""page_action": {}, "browser_action": { "default_popup": "browser.html" }"#);
+        assert!(!action.is_page_action);
+        assert_eq!(action.default_popup.as_deref(), Some("browser.html"));
+        let manifest = manifest_v3(r#""page_action": {}"#).unwrap();
+        assert_eq!(manifest.browser_action, None);
+        assert_eq!(manifest.warnings, ["page_action: Is not used in Manifest V3"]);
     }
 
     #[test]

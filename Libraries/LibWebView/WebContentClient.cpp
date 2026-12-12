@@ -1050,13 +1050,13 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
     auto view_id = view ? Optional<u64> { view->view_id() } : Optional<u64> {};
     // NB: An extension that unloads may close pages of this process, so the change happens after this message.
     Core::deferred_invoke([action = move(action), argument = move(argument), answer = move(answer), view_id] mutable {
-        if (action == "click-action"sv) {
+        if (action.is_one_of("click-action"sv, "action-state"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {
                 answer("The page has no view"_string);
                 return;
             }
-            answer(ExtensionActions::click_for_testing(*view, argument));
+            answer(action == "click-action"sv ? ExtensionActions::click_for_testing(*view, argument) : ExtensionActions::state_for_testing(*view, argument));
             return;
         }
         if (action == "unload"sv) {

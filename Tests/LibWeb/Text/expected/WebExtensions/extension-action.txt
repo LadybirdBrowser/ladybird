@@ -1,5 +1,29 @@
+title: "Action"
+title of the tab: "Tab"
+global title: "Global"
+badge: "7"
+badge colors: [255,0,0,255], [1,2,3,255]
+not a color: error: The color is not a color
+user settings: {"isOnToolbar":true}
+enabled: false, true
+state: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":false,"popup":null}
+click while disabled: ""
 click: ""
 onClicked: tab true, button 0
+set: undefined
+with image data: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null,"icon":"2x2","iconFirstPixel":[0,255,0,255]}
+set: undefined
+outside: error: The icon's path is not a file of the extension
+with an icon file: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null,"icon":"3x3","iconFirstPixel":[0,0,255,255]}
+set: undefined
+with a large icon: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null,"icon":"64x32","iconFirstPixel":[255,255,255,255]}
+null: undefined
+empty: undefined
+with the icon of the manifest: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null}
+rgb(255 0 0): undefined, [255,0,0,255]
+rgba(0, 0, 255, 0.5): undefined, [0,0,255,128]
+transparent: undefined, [0,0,0,0]
+nope: error: The color is not a color, [0,0,0,0]
 popup: ""
 popup of the tab: "<base>/war/action-page.html?popup"
 global popup: ""
@@ -14,3 +38,9 @@ onClicked: tab true, button 0
 other tab: "<base>/war/action-page.html?other"
 after navigation: ""
 after close: error: No tab with ID <id>
+chrome.action: undefined, chrome.browserAction: undefined
+badge: undefined
+shown: false
+shown after show(): true
+title: "Page action"
+page action: true

@@ -2020,7 +2020,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    if (namespace_name.is_one_of("action"sv, "browserAction"sv)) {
+    if (namespace_name.is_one_of("action"sv, "browserAction"sv, "pageAction"sv)) {
         ExtensionActions::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
         return;
     }

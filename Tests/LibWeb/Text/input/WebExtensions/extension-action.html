@@ -1,8 +1,8 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script>
-    // A click on the toolbar button of an extension opens the popup that is in effect for the tab, or else tells the
-    // extension with onClicked.
+    // The toolbar button of an extension shows what the extension sets, for each tab or for all of them, and a click
+    // on it opens the popup that is in effect for the tab, or else tells the extension with onClicked.
     promiseTest(async () => {
         // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("action"));
@@ -32,10 +32,30 @@
             println(`onClicked: ${(await nextMessage(message => message.clicked !== undefined)).clicked}`);
         };
 
-        // NB: The extension goes away after the test, and so does the popup that it opens.
+        const printState = async label => {
+            const state = JSON.parse(await internals.extensionActionState(id));
+            if (state.popup) state.popup = state.popup.replace(uuid, "<uuid>");
+            println(`${label}: ${JSON.stringify(state)}`);
+        };
+
+        // NB: The extensions go away after the test, and so does the popup that it opens.
+        let pageAction = null;
         try {
+            await run("values");
+            await printState("state");
+            println(`click while disabled: "${await internals.clickExtensionAction(id)}"`);
+            await run("enable");
             await run("listen");
             await click();
+            await run("image data icon");
+            await printState("with image data");
+            await run("path icon");
+            await printState("with an icon file");
+            await run("large icon");
+            await printState("with a large icon");
+            await run("reset icon");
+            await printState("with the icon of the manifest");
+            await run("badge color");
             await run("popup");
             println(`click with a popup: "${await internals.clickExtensionAction(id)}"`);
             // NB: The popup is open at once, and has the URL of its document once that loads.
@@ -46,8 +66,19 @@
             await run("no popup");
             await click();
             await run("other tab");
+
+            pageAction = JSON.parse(await internals.loadTestExtension("page-action"));
+            const pageActionFrame = document.createElement("iframe");
+            pageActionFrame.src = `moz-extension://${pageAction.uuid}/page-action-page.html`;
+            document.body.appendChild(pageActionFrame);
+            const pageActionReport = await nextMessage(
+                message => message.lines !== undefined && message.command === undefined
+            );
+            for (const line of pageActionReport.lines) println(line);
+            println(`page action: ${JSON.parse(await internals.extensionActionState(pageAction.id)).enabled}`);
         } finally {
             await internals.unloadExtension(id);
+            if (pageAction) await internals.unloadExtension(pageAction.id);
         }
     });
 </script>

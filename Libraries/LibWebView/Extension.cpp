@@ -65,7 +65,6 @@ Extension::Extension(FFI::FfiExtension* extension)
         m_background_page_url_path = string_of(info.background_page_url_path);
     m_background_is_persistent = info.background_is_persistent;
     m_has_browser_action = info.has_browser_action;
-    m_action_title = string_of(info.action_title);
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
     m_uses_web_requests = info.uses_web_requests;
@@ -311,12 +310,35 @@ Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) con
     Optional<ExtensionActionState> result;
     FFI::web_extensions_extension_action_state(m_extension, tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiActionState const* ffi_state) {
         ExtensionActionState state;
+        state.title = string_of(ffi_state->title);
+        state.badge_text = string_of(ffi_state->badge_text);
+        for (size_t i = 0; i < 4; ++i) {
+            state.badge_background_color[i] = ffi_state->badge_background_color[i];
+            state.badge_text_color[i] = ffi_state->badge_text_color[i];
+        }
+        state.enabled = ffi_state->enabled;
         if (ffi_state->popup_url_path.length > 0)
             state.popup_url_path = string_of(ffi_state->popup_url_path);
         state.popup_is_set = ffi_state->popup_is_set;
+        state.icon_serial = ffi_state->icon_serial;
+        state.icon_width = ffi_state->icon_width;
+        state.icon_height = ffi_state->icon_height;
+        if (ffi_state->icon_serial != 0)
+            state.icon_rgba = MUST(ByteBuffer::copy(ffi_state->icon_rgba.data, ffi_state->icon_rgba.length));
         *static_cast<Optional<ExtensionActionState>*>(context) = move(state);
     });
     return result;
+}
+
+Vector<u64> Extension::action_tabs() const
+{
+    Vector<u64> tab_ids;
+    if (m_extension) {
+        FFI::web_extensions_extension_action_tabs(m_extension, &tab_ids, [](void* context, u64 tab_id) {
+            static_cast<Vector<u64>*>(context)->append(tab_id);
+        });
+    }
+    return tab_ids;
 }
 
 bool Extension::clear_action_tab(u64 tab_id)

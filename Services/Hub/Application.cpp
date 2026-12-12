@@ -17,6 +17,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/UpdateCheck.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 
@@ -195,6 +196,31 @@ void Application::choose_extension_to_install()
         ui->async_choose_extension_to_install();
 }
 
+// The icon that the toolbar button shows: the one that the extension set, as pixels that the Hub only copies, or that
+// of the manifest, once it is decoded. The icons that the extension set are kept by their serials while they show.
+Optional<Gfx::ShareableBitmap> Application::extension_action_icon(WebView::Extension const& extension, WebView::ExtensionActionState const& state, HashMap<u64, Gfx::ShareableBitmap>& icons_in_use)
+{
+    if (state.icon_serial == 0)
+        return m_extension_toolbar_icons.icon_of(extension);
+    if (auto icon = icons_in_use.get(state.icon_serial); icon.has_value())
+        return *icon;
+    Optional<Gfx::ShareableBitmap> icon;
+    if (auto kept_icon = m_extension_action_icons.get(state.icon_serial); kept_icon.has_value())
+        icon = *kept_icon;
+    if (!icon.has_value()) {
+        // NB: The size is at most 256 pixels wide and high, as the Hub checked.
+        auto size = Gfx::IntSize { static_cast<int>(state.icon_width), static_cast<int>(state.icon_height) };
+        auto bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Unpremultiplied, size);
+        if (bitmap.is_error() || state.icon_rgba.size() != static_cast<size_t>(size.width()) * size.height() * 4)
+            return m_extension_toolbar_icons.icon_of(extension);
+        for (int y = 0; y < size.height(); ++y)
+            memcpy(bitmap.value()->scanline_u8(y), state.icon_rgba.offset_pointer(y * size.width() * 4), size.width() * 4);
+        icon = bitmap.value()->to_shareable_bitmap();
+    }
+    icons_in_use.set(state.icon_serial, *icon);
+    return icon;
+}
+
 void Application::send_extension_actions_to_ui()
 {
     auto* ui = ConnectionFromUI::the();
@@ -202,6 +228,7 @@ void Application::send_extension_actions_to_ui()
         return;
     Vector<ExtensionAction> actions;
     Vector<u64> load_serials;
+    HashMap<u64, Gfx::ShareableBitmap> action_icons;
     bool has_loaded_extensions = false;
     for (auto const& extension : extension_registry().extensions()) {
         if (!extension->is_loaded())
@@ -210,15 +237,43 @@ void Application::send_extension_actions_to_ui()
         if (!extension->has_browser_action())
             continue;
         load_serials.append(extension->load_serial());
+        auto state_of = [&](Optional<u64> tab_id) -> Optional<ExtensionActionState> {
+            auto state = extension->action_state(tab_id);
+            if (!state.has_value())
+                return {};
+            auto color_of = [](Array<u8, 4> const& rgba) { return Gfx::Color(rgba[0], rgba[1], rgba[2], rgba[3]); };
+            return ExtensionActionState {
+                .title = move(state->title),
+                .icon = extension_action_icon(*extension, *state, action_icons),
+                .badge_text = move(state->badge_text),
+                .badge_background_color = color_of(state->badge_background_color),
+                .badge_text_color = color_of(state->badge_text_color),
+                .enabled = state->enabled,
+            };
+        };
+        auto state = state_of({});
+        if (!state.has_value())
+            continue;
+        Vector<ExtensionActionTab> tabs;
+        // NB: The UI gets the values of only the tabs that windows show, and those of another tab once one shows it.
+        for (auto tab_id : extension->action_tabs()) {
+            auto view = WebView::ViewImplementation::find_view_by_id(tab_id);
+            if (!view.has_value() || !view->is_current_tab_of_window())
+                continue;
+            if (auto tab_state = state_of(tab_id); tab_state.has_value())
+                tabs.append({ .tab_id = tab_id, .state = tab_state.release_value() });
+        }
         actions.append({
             .extension_id = extension->id(),
             .display_name = extension->name(),
-            .title = extension->action_title(),
-            .icon = m_extension_toolbar_icons.icon_of(*extension),
+            .state = state.release_value(),
+            .tabs = move(tabs),
             .pinned = extension_registry().is_pinned_to_toolbar(extension->id()),
+            .is_page_action = extension->action_namespace() == "pageAction"sv,
         });
     }
     m_extension_toolbar_icons.keep_only(load_serials);
+    m_extension_action_icons = move(action_icons);
     ui->async_extension_actions_changed(move(actions), has_loaded_extensions);
 }
 

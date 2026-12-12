@@ -1,0 +1,12 @@
+{
+    "manifest_version": 2,
+    "name": "Page action test extension",
+    "version": "1.0",
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "page_action": {
+        "default_title": "Page action"
+    },
+    "web_accessible_resources": ["page-action-page.html", "page-action-page.js"]
+}

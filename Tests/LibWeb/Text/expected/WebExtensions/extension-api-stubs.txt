@@ -79,12 +79,14 @@ privacy.websites.resistFingerprinting: resolves {"value":false,"levelOfControl":
 privacy.websites.thirdPartyCookiesAllowed: resolves {"value":false,"levelOfControl":"not_controllable"}
 privacy.websites.topicsEnabled: resolves {"value":false,"levelOfControl":"not_controllable"}
 privacy.websites.hyperlinkAuditingEnabled.clear(): resolves false
-browserAction.setIcon(): resolves undefined
-browserAction.setBadgeText(): resolves undefined
 browserAction.getTitle(): resolves "Basic"
 browserAction.getPopup(): resolves "moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest"
 browserAction.openPopup(): rejects browserAction.openPopup() is not supported
 browserAction.onClicked: true
+pageAction.show(): resolves undefined
+pageAction.isShown(): resolves false
+pageAction.getTitle(): resolves "Basic page"
+pageAction.onClicked: true
 storage.managed.get(): rejects Managed storage manifest not found
 storage.managed.onChanged: true
 runtime.setUninstallURL("https://example.com/goodbye"): resolves undefined

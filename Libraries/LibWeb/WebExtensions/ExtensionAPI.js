@@ -48,6 +48,15 @@
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
     const consoleError = console.error;
+    const fetchFunction = globalObject.fetch;
+    const createImageBitmapFunction = globalObject.createImageBitmap;
+    const OffscreenCanvasConstructor = globalObject.OffscreenCanvas;
+    const NumberPrototypeToString = Number.prototype.toString;
+    const MathMax = Math.max;
+    const MathRound = Math.round;
+    const StringPrototypeIndexOf = String.prototype.indexOf;
+    const StringPrototypeSplit = String.prototype.split;
+    const NumberParseInt = Number.parseInt;
     const reportError = globalObject.reportError;
     const navigatorObject = globalObject.navigator;
     const navigatorGlobalPrivacyControlGetter = ObjectGetOwnPropertyDescriptor(
@@ -1077,6 +1086,30 @@
         const manifest = bootstrap.manifest;
         const nothing = () => undefined;
 
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
+        // NB: A stub, for an extension of Manifest V2 whose toolbar button is its browser_action, and that has a
+        //     page_action too. Its page action shows for no tab, so it is never clicked.
+        // FIXME: Give such an extension a page action of its own.
+        if (
+            bootstrap.action === "browserAction" &&
+            manifest.page_action !== null &&
+            typeof manifest.page_action === "object"
+        ) {
+            const title =
+                localizedManifestString(manifest.page_action.default_title) || localizedManifestString(manifest.name);
+            api.pageAction = {
+                show: stubFunction(takesCallbacks, nothing),
+                hide: stubFunction(takesCallbacks, nothing),
+                isShown: stubFunction(takesCallbacks, () => false),
+                setTitle: stubFunction(takesCallbacks, nothing),
+                getTitle: stubFunction(takesCallbacks, () => title),
+                setIcon: stubFunction(takesCallbacks, nothing),
+                setPopup: stubFunction(takesCallbacks, nothing),
+                getPopup: stubFunction(takesCallbacks, () => ""),
+                onClicked: makeEvent().event,
+            };
+        }
+
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
         // NB: A stub. No notification is shown, so none is ever clicked or closed.
         if (hasPermission("notifications")) {
@@ -1289,38 +1322,6 @@
                 }),
             };
         }
-
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
-        // NB: The Hub keeps the popup of the toolbar button and tells of clicks on it. The rest is a stub: the toolbar
-        //     button shows what the manifest gives it, so setting what it shows does nothing.
-        const actionName = bootstrap.action;
-        if (actionName !== null) {
-            const manifestAction = actionName === "action" ? manifest.action : manifest.browser_action;
-            const title =
-                localizedManifestString(manifestAction.default_title) || localizedManifestString(manifest.name);
-            const firstArgument = args => [args[0] ?? null];
-            api[actionName] = {
-                setIcon: stubFunction(takesCallbacks, nothing),
-                setTitle: stubFunction(takesCallbacks, nothing),
-                getTitle: stubFunction(takesCallbacks, () => title),
-                setPopup: asyncFunction(actionName, "setPopup", takesCallbacks, firstArgument, nothing),
-                getPopup: asyncFunction(actionName, "getPopup", takesCallbacks, firstArgument),
-                setBadgeText: stubFunction(takesCallbacks, nothing),
-                getBadgeText: stubFunction(takesCallbacks, () => ""),
-                setBadgeBackgroundColor: stubFunction(takesCallbacks, nothing),
-                getBadgeBackgroundColor: stubFunction(takesCallbacks, () => [0, 0, 0, 0]),
-                setBadgeTextColor: stubFunction(takesCallbacks, nothing),
-                getBadgeTextColor: stubFunction(takesCallbacks, () => [255, 255, 255, 255]),
-                enable: stubFunction(takesCallbacks, nothing),
-                disable: stubFunction(takesCallbacks, nothing),
-                isEnabled: stubFunction(takesCallbacks, () => true),
-                getUserSettings: stubFunction(takesCallbacks, () => ({ isOnToolbar: false })),
-                // NB: Only the user opens the popup of an extension.
-                openPopup: stubFunction(takesCallbacks, notSupported(`${actionName}.openPopup`)),
-                onClicked: onActionClicked.event,
-            };
-        }
     }
 
     function buildAPI(takesCallbacks) {
@@ -1508,9 +1509,175 @@
                 webRequest[webRequestEventNames[i]] = webRequestEvents[webRequestEventNames[i]];
             api.webRequest = webRequest;
         }
+        // NB: Only an extension with a toolbar button has the API of the button.
+        if (bootstrap.action !== null) api[bootstrap.action] = buildAction(bootstrap.action, takesCallbacks);
         // NB: Only an extension with the publicSuffix permission has the publicSuffix API.
         if (bootstrap.publicSuffix === true) api.publicSuffix = publicSuffixAPI;
         return api;
+    }
+
+    // The largest width and height of the images of an icon that the Hub gets, which is twice that of the icons of the
+    // toolbar, so that they are sharp on screens of two pixels per point too.
+    const MAX_ICON_IMAGE_SIZE = 64;
+    const HEX_BYTES = [];
+    for (let i = 0; i < 256; ++i) HEX_BYTES[i] = (i < 16 ? "0" : "") + call(NumberPrototypeToString, i, 16);
+
+    // The bitmap of the image at the path, which is a file of the extension, relative to this page.
+    async function loadIconBitmap(path) {
+        if (typeof path !== "string") throw new TypeErrorConstructor("The path is not a string");
+        const url = new URLConstructor(path, globalObject.location.href).href;
+        if (!call(StringPrototypeStartsWith, url, bootstrap.baseURL))
+            throw new ErrorConstructor("The icon's path is not a file of the extension");
+        let response;
+        try {
+            response = await call(fetchFunction, globalObject, url);
+        } catch {
+            throw new ErrorConstructor(`The icon ${path} could not be loaded`);
+        }
+        if (!response.ok) throw new ErrorConstructor(`The icon ${path} could not be loaded`);
+        return await call(createImageBitmapFunction, globalObject, await response.blob());
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/ImageDataType
+    // The image of a path or an ImageData as the Hub reads it: scaled down to fit MAX_ICON_IMAGE_SIZE, with its pixels
+    // as hexadecimal of RGBA.
+    async function iconImageForHub(image, isPath) {
+        if (!isPath && (image === null || typeof image !== "object"))
+            throw new TypeErrorConstructor("The image data is not an ImageData");
+        const bitmap = isPath
+            ? await loadIconBitmap(image)
+            : await call(createImageBitmapFunction, globalObject, image);
+        const scale = MAX_ICON_IMAGE_SIZE / MathMax(bitmap.width, bitmap.height, MAX_ICON_IMAGE_SIZE);
+        const width = MathMax(1, MathRound(bitmap.width * scale));
+        const height = MathMax(1, MathRound(bitmap.height * scale));
+        const canvas = new OffscreenCanvasConstructor(width, height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0, width, height);
+        const data = context.getImageData(0, 0, width, height).data;
+        let hex = "";
+        for (let i = 0; i < data.length; ++i) hex += HEX_BYTES[data[i]];
+        return { width, height, data: hex };
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/setIcon
+    // NB: The page loads and decodes the images that the paths name, so that the Hub gets only their pixels, of each
+    //     size: an ImageData or a path is that of the icon of 16 pixels.
+    async function setIconDetailsForHub(details) {
+        if (details === null || typeof details !== "object")
+            throw new TypeErrorConstructor("The details are not an object");
+        const forHub = { tabId: details.tabId ?? null, windowId: details.windowId ?? null };
+        // NB: An ImageData has no keys of its own, but it is no empty object.
+        const isEmpty = value =>
+            value === undefined ||
+            value === null ||
+            (typeof value === "object" && typeof value.width !== "number" && ObjectKeys(value).length === 0);
+        // INTEROP: Details with neither image data nor a path give the button the icon of the manifest again.
+        const isPath = isEmpty(details.imageData);
+        const source = isPath ? details.path : details.imageData;
+        if (isEmpty(source)) {
+            forHub.imageData = null;
+            return forHub;
+        }
+        const sized =
+            typeof source === "string" || (!isPath && typeof source.width === "number") ? { 16: source } : source;
+        const sizes = ObjectKeys(sized);
+        const images = {};
+        for (let i = 0; i < sizes.length; ++i) images[sizes[i]] = await iconImageForHub(sized[sizes[i]], isPath);
+        forHub.imageData = images;
+        return forHub;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/ColorValue
+    // The details of a setter of a badge color, with a CSS color as the RGBA bytes that the Hub reads. The engine parses
+    // the color, as a canvas does its fill style, so that the Hub parses no CSS. A string that is no color goes to the
+    // Hub as it is, which refuses it.
+    function badgeColorDetailsForHub(args) {
+        const details = args[0] ?? null;
+        if (details === null || typeof details !== "object" || typeof details.color !== "string") return [details];
+        const context = new OffscreenCanvasConstructor(1, 1).getContext("2d");
+        context.fillStyle = "#000000";
+        context.fillStyle = details.color;
+        const serialized = context.fillStyle;
+        context.fillStyle = "#ffffff";
+        context.fillStyle = details.color;
+        if (context.fillStyle !== serialized) return [details];
+        let color;
+        if (serialized[0] === "#") {
+            const byte = i => NumberParseInt(call(StringPrototypeSlice, serialized, i, i + 2), 16);
+            color = [byte(1), byte(3), byte(5), 255];
+        } else {
+            // NB: A color that is not opaque serializes as rgba(r, g, b, a).
+            const components = call(
+                StringPrototypeSplit,
+                call(StringPrototypeSlice, serialized, call(StringPrototypeIndexOf, serialized, "(") + 1, -1),
+                ","
+            );
+            color = [+components[0], +components[1], +components[2], MathRound(+components[3] * 255)];
+        }
+        return [{ tabId: details.tabId ?? null, windowId: details.windowId ?? null, color }];
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
+    // The API of the extension's toolbar button, whose state the Hub keeps.
+    function buildAction(namespaceName, takesCallbacks) {
+        const firstArgument = args => [args[0] ?? null];
+        const getter = name => asyncFunction(namespaceName, name, takesCallbacks, firstArgument);
+        // NB: A setter resolves with nothing.
+        const nothing = () => undefined;
+        const setter = name => asyncFunction(namespaceName, name, takesCallbacks, firstArgument, nothing);
+        const action = {
+            getTitle: getter("getTitle"),
+            setTitle: setter("setTitle"),
+            getPopup: getter("getPopup"),
+            setPopup: setter("setPopup"),
+            setIcon: promiseFunction(takesCallbacks, args =>
+                call(
+                    PromisePrototypeThen,
+                    call(PromisePrototypeThen, setIconDetailsForHub(args[0]), details =>
+                        request(namespaceName, "setIcon", [details])
+                    ),
+                    nothing
+                )
+            ),
+            // NB: Only the user opens the popup of an extension.
+            openPopup: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor(`${namespaceName}.openPopup() is not supported`);
+            }),
+            onClicked: onActionClicked.event,
+        };
+        if (namespaceName === "pageAction") {
+            action.show = setter("show");
+            action.hide = setter("hide");
+            action.isShown = getter("isShown");
+            return action;
+        }
+        action.getBadgeText = getter("getBadgeText");
+        action.setBadgeText = setter("setBadgeText");
+        action.getBadgeBackgroundColor = getter("getBadgeBackgroundColor");
+        action.setBadgeBackgroundColor = asyncFunction(
+            namespaceName,
+            "setBadgeBackgroundColor",
+            takesCallbacks,
+            badgeColorDetailsForHub,
+            nothing
+        );
+        action.getBadgeTextColor = getter("getBadgeTextColor");
+        action.setBadgeTextColor = asyncFunction(
+            namespaceName,
+            "setBadgeTextColor",
+            takesCallbacks,
+            badgeColorDetailsForHub,
+            nothing
+        );
+        action.enable = setter("enable");
+        action.disable = setter("disable");
+        action.isEnabled = getter("isEnabled");
+        action.getUserSettings = asyncFunction(namespaceName, "getUserSettings", takesCallbacks, () => []);
+        // FIXME: Fire onUserSettingsChanged as the user puts the button in the toolbar or takes it out.
+        if (namespaceName === "action") action.onUserSettingsChanged = makeEvent().event;
+        return action;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getViews

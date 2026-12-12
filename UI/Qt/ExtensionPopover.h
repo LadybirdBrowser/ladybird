@@ -38,8 +38,12 @@ Vector<Hub::ExtensionAction> const& extension_actions();
 void set_extension_actions(Vector<Hub::ExtensionAction>, bool has_loaded_extensions);
 // Whether any extension is loaded, with a toolbar button or not.
 bool has_loaded_extensions();
+// What the toolbar button of an extension shows for the tab, or for any tab without a state of its own.
+Hub::ExtensionActionState const& extension_action_state(Hub::ExtensionAction const&, Optional<u64> tab_id);
 // The icon of the toolbar button of an extension, or a null icon if it has none.
-QIcon icon_of_extension_action(Hub::ExtensionAction const&);
+QIcon icon_of_extension_action(Hub::ExtensionActionState const&);
+// The icon, of the size, with the badge of the state over it, if it has one.
+QIcon icon_with_extension_badge(QIcon const&, Hub::ExtensionActionState const&, int size, QPalette const&);
 
 // The popup of an extension: a card that hangs from the extensions button, and shows the extension's page. Its header
 // names the extension, as the Hub knows it, so that the page cannot pass as part of the browser.
