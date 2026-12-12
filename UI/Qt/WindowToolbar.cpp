@@ -2363,7 +2363,7 @@ void WindowToolbar::show_extensions_menu()
     m_extensions_menu->clear();
     auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
     if (in_private_window) {
-        auto* note = m_extensions_menu->addAction("Extensions do not run in private windows");
+        auto* note = m_extensions_menu->addAction("Extensions are off in private windows");
         note->setEnabled(false);
         m_extensions_menu->addSeparator();
     }

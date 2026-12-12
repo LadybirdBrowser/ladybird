@@ -134,15 +134,15 @@ impl LoadError {
     /// dialog. Display gives the details, for the terminal.
     pub fn user_message(&self) -> &'static str {
         match self {
-            Self::NotFound(_) => "The extension could not be found.",
-            Self::InvalidArchive(_) | Self::NoManifest => "The file is not an extension.",
+            Self::NotFound(_) => "The file is missing.",
+            Self::InvalidArchive(_) | Self::NoManifest => "This file isn\u{2019}t an extension.",
             Self::CorruptFile(_) | Self::InvalidManifest(_) | Self::InvalidLocale { .. } => "The extension is damaged.",
-            Self::MissingFile { .. } => "The extension is missing files.",
-            Self::FileTooLarge { .. } => "The extension has a file that is too large.",
+            Self::MissingFile { .. } => "The extension is incomplete.",
+            Self::FileTooLarge { .. } => "A file in the extension is too large.",
             Self::ContentScriptsTooLarge { .. } => "The extension is too large.",
             Self::AlreadyLoaded(_) => "The extension is already running.",
-            Self::Uuid(_) => "Could not save the extension.",
-            Self::IdNotInstalled { .. } | Self::IdChanged { .. } => "The extension changed since it was added.",
+            Self::Uuid(_) => "Couldn\u{2019}t save the extension.",
+            Self::IdNotInstalled { .. } | Self::IdChanged { .. } => "The extension changed after it was added.",
             Self::IdOfAnotherDirectory { .. } => "Another copy of this extension is in use.",
         }
     }
@@ -167,6 +167,8 @@ pub enum InstallError {
     NotInstalled(String),
     /// The profile could not be read or written.
     Profile(String),
+    /// What the prompt was made for changed before the user answered it, as by another prompt.
+    Changed(String),
 }
 
 impl From<String> for InstallError {
@@ -195,7 +197,9 @@ impl fmt::Display for InstallError {
                 zip_archive::MAX_ARCHIVE_LENGTH / (1024 * 1024)
             ),
             Self::Load(error) => error.fmt(formatter),
-            Self::TooMuchToShow(message) | Self::Profile(message) => formatter.write_str(message),
+            Self::TooMuchToShow(message) | Self::Profile(message) | Self::Changed(message) => {
+                formatter.write_str(message)
+            }
             Self::NotInstalled(id) => write!(formatter, "No enabled extension with the ID {id} is installed"),
         }
     }
@@ -205,14 +209,15 @@ impl InstallError {
     /// What the user is told of the error, as LoadError::user_message() gives it.
     pub fn user_message(&self) -> &'static str {
         match self {
-            Self::NotOwner => "Ladybird is already running with this profile.",
-            Self::NotAFile => "Choose an extension file, not a folder.",
-            Self::Unreadable(_) => "Could not read the file.",
+            Self::NotOwner => "Another copy of Ladybird is using this profile.",
+            Self::NotAFile => "Choose a file, not a folder.",
+            Self::Unreadable(_) => "Couldn\u{2019}t read the file.",
             Self::TooLarge => "The file is too large.",
             Self::Load(error) => error.user_message(),
-            Self::TooMuchToShow(_) => "The extension asks for too many permissions to list.",
-            Self::NotInstalled(_) => "The extension is not installed.",
-            Self::Profile(_) => "Could not save the extension.",
+            Self::TooMuchToShow(_) => "The extension requests too many permissions.",
+            Self::NotInstalled(_) => "The extension isn\u{2019}t installed.",
+            Self::Profile(_) => "Couldn\u{2019}t save the extension.",
+            Self::Changed(_) => "Something changed. Try again.",
         }
     }
 }
@@ -1334,7 +1339,7 @@ impl ExtensionRegistry {
         }
         if self.install_state(&pending.prompt.id) != expected {
             std::fs::remove_file(&pending.staged_package).ok();
-            return Err(InstallError::Profile(format!(
+            return Err(InstallError::Changed(format!(
                 "{} was installed, updated or loaded meanwhile, so it was not changed. Install it again to see what it \
                  asks for now",
                 pending.prompt.name
@@ -2814,7 +2819,10 @@ mod tests {
     fn assert_is_user_message(message: &str) {
         assert!(message.len() <= 200, "{message}");
         assert!(message.ends_with('.'), "{message}");
-        assert_eq!(message.matches(". ").count(), 0, "{message}");
+        // NB: The one message of two sentences tells what to do next.
+        if message != "Something changed. Try again." {
+            assert_eq!(message.matches(". ").count(), 0, "{message}");
+        }
         for word in ["ID", "UUID", "manifest", "/", "--", "{", "\\"] {
             assert!(!message.contains(word), "{message}");
         }
@@ -2883,6 +2891,7 @@ mod tests {
             InstallError::TooMuchToShow("Too many".to_owned()),
             InstallError::NotInstalled("a@example.org".to_owned()),
             InstallError::Profile("Could not write /a/installed.json".to_owned()),
+            InstallError::Changed("It was installed meanwhile".to_owned()),
         ];
         for error in &errors {
             assert_is_user_message(error.user_message());

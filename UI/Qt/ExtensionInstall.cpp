@@ -28,7 +28,7 @@ static QWidget* dialog_parent()
 
 void choose_extension_to_install()
 {
-    auto path = QFileDialog::getOpenFileName(dialog_parent(), "Install Extension from File", QDir::homePath(), "Extensions (*.xpi *.zip)");
+    auto path = QFileDialog::getOpenFileName(dialog_parent(), "Install Extension", QDir::homePath(), "Extensions (*.xpi *.zip)");
     if (path.isEmpty())
         return;
     if (auto* hub = HubConnection::the_if_connected())
@@ -116,7 +116,7 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
     layout->addWidget(scroll_area, 1);
 
     if (prompt.replaces_folder_copy)
-        layout->addWidget(plain_label("Replaces the copy loaded from a folder. Its data is deleted.", dialog));
+        layout->addWidget(plain_label("Replaces the copy loaded from a folder and erases its data.", dialog));
     layout->addWidget(plain_label(qstring_from_ak_string(prompt.notice), dialog));
 
     auto* buttons = new QDialogButtonBox(dialog);
