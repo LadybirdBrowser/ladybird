@@ -35,7 +35,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
-use crate::dom::strings::units_equal_ascii;
+use crate::editing::algorithms::has_local_name;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -296,19 +296,6 @@ const DEFAULT_ROLES_OF_LOCAL_NAMES: [(&str, AriaRole); 30] = [
     ("u", AriaRole::generic),
 ];
 
-fn has_local_name(main_thread: &MainThread<'_>, element: NodeRef, local_name: &str) -> bool {
-    element
-        .read(main_thread)
-        .as_element()
-        .is_some_and(|element| units_equal_ascii(element.local_name().units(), local_name))
-}
-
-fn has_one_of_local_names(main_thread: &MainThread<'_>, element: NodeRef, local_names: &[&str]) -> bool {
-    local_names
-        .iter()
-        .any(|local_name| has_local_name(main_thread, element, local_name))
-}
-
 /// The parent of `node` in the flat tree, where it is an element. The accessibility tree follows the flat tree, so the
 /// context a role depends on does too.
 fn flat_tree_parent_element(node: NodeRef) -> Option<NodeRef> {
@@ -543,7 +530,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
         let table = core::iter::successors(element.parent(), |ancestor| ancestor.parent())
             .find(|ancestor| ancestor.class_id() == NodeClassId::HTMLTableElement)?;
 
-        if has_local_name(main_thread, element, "th") {
+        if has_local_name(element, &["th"]) {
             // https://w3c.github.io/html-aam/#el-th-columnheader
             // th (is a column header or column group header): columnheader role
             // https://w3c.github.io/html-aam/#el-th-rowheader
@@ -579,10 +566,10 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
                 //         el-th and el-th-in-row tests at https://wpt.fyi/results/html-aam/table-roles.html require
                 //         doing these ancestor checks — and implementing them causes the behavior to match that of
                 //         other engines.
-                if has_local_name(main_thread, ancestor, "thead") {
+                if has_local_name(ancestor, &["thead"]) {
                     return Some(Role::columnheader);
                 }
-                if has_local_name(main_thread, ancestor, "tbody") {
+                if has_local_name(ancestor, &["tbody"]) {
                     return Some(Role::rowheader);
                 }
             }
@@ -619,10 +606,10 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
     }
 
     // https://www.w3.org/TR/html-aria/#el-aside
-    if has_local_name(main_thread, element, "aside") {
+    if has_local_name(element, &["aside"]) {
         // https://w3c.github.io/html-aam/#el-aside
         for ancestor in ancestor_elements(element) {
-            if has_one_of_local_names(main_thread, ancestor, &["article", "aside", "nav", "section"])
+            if has_local_name(ancestor, &["article", "aside", "nav", "section"])
                 && accessible_name_is_empty(main_thread, element)
             {
                 return Some(Role::generic);
@@ -634,13 +621,13 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
 
     // https://www.w3.org/TR/html-aria/#el-footer
     // https://www.w3.org/TR/html-aria/#el-header
-    let is_footer = has_local_name(main_thread, element, "footer");
-    if is_footer || has_local_name(main_thread, element, "header") {
+    let is_footer = has_local_name(element, &["footer"]);
+    if is_footer || has_local_name(element, &["header"]) {
         // If not a descendant of an article, aside, main, nav or section element, or an element with role=article,
         // complementary, main, navigation or region then (footer) role=contentinfo (header) role=banner. Otherwise,
         // role=generic.
         for ancestor in ancestor_elements(element) {
-            if has_one_of_local_names(main_thread, ancestor, &["article", "aside", "main", "nav", "section"])
+            if has_local_name(ancestor, &["article", "aside", "main", "nav", "section"])
                 || matches!(
                     role_or_default(main_thread, ancestor),
                     Some(Role::article | Role::complementary | Role::main | Role::navigation | Role::region)
@@ -659,7 +646,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
     }
 
     // https://www.w3.org/TR/html-aria/#el-section
-    if has_local_name(main_thread, element, "section") {
+    if has_local_name(element, &["section"]) {
         // role=region if the section element has an accessible name
         if !accessible_name_is_empty(main_thread, element) {
             return Some(Role::region);
@@ -670,7 +657,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
 
     DEFAULT_ROLES_OF_LOCAL_NAMES
         .iter()
-        .find(|(local_name, _)| has_local_name(main_thread, element, local_name))
+        .find(|(local_name, _)| has_local_name(element, &[local_name]))
         .map(|(_, role)| *role)
 }
 
