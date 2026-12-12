@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .row, .inner { display: flex; }
+    .tall { height: 100px; }
+    img { display: block; }
+</style>
+<div class="row tall"><div class="inner"><img></div></div>
+<div class="row"><div class="inner tall"><img></div></div>
+<div class="row"><div class="inner">
+    <img><span style="line-height: 100px">text</span>
+</div></div>
+<div style="position: relative; height: 100px">
+    <div class="inner" style="position: absolute; top: 0; bottom: 0">
+        <img>
+    </div>
+</div>
+<div class="row tall"><div class="inner"><img></div></div>
+<script>
+    promiseTest(async () => {
+        const images = [...document.images];
+        const wide = images.pop();
+        for (const image of images)
+            image.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'/%3E";
+        await Promise.all(images.map(image => image.decode()));
+
+        for (const image of images)
+            println(`${image.offsetWidth} ${image.offsetHeight}`);
+
+        wide.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='30'/%3E";
+        await wide.decode();
+        for (const style of ["", "max-height: 60px", "align-self: start"]) {
+            wide.style.cssText = style;
+            println(`${wide.parentElement.offsetWidth} ${wide.offsetWidth} ${wide.offsetHeight}`);
+        }
+    });
+</script>
