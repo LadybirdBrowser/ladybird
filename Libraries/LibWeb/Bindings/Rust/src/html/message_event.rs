@@ -49,11 +49,7 @@ impl<'vm> MessageEventInit<'vm> {
     /// The dictionary with the default value of each member.
     pub(crate) fn new(vm: &'vm Vm) -> Self {
         Self {
-            parent: EventInit {
-                bubbles: false,
-                cancelable: false,
-                composed: false,
-            },
+            parent: EventInit::default(),
             data: StoredValue::NULL,
             origin: UsvString::from_utf8(""),
             last_event_id: Utf16String::from_utf8(""),

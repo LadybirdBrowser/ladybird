@@ -183,11 +183,7 @@ pub(crate) fn dispatch_storage_events(
             (remote_storage, change),
             |vm, (remote_storage, change)| {
                 let event_init = StorageEventInit {
-                    parent: EventInit {
-                        bubbles: false,
-                        cancelable: false,
-                        composed: false,
-                    },
+                    parent: EventInit::default(),
                     key: change.key.clone(),
                     old_value: change.old_value.clone(),
                     new_value: change.new_value.clone(),

@@ -384,11 +384,7 @@ pub unsafe extern "C" fn web_rust_html_storage_for_each_item(
 /// createEvent().
 pub(crate) fn create_storage_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
     let event_init = StorageEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         key: None,
         old_value: None,
         new_value: None,

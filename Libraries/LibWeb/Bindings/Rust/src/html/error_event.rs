@@ -155,11 +155,7 @@ pub extern "C" fn web_rust_error_event_create(
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
     let event_init = ErrorEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         message: message.to_utf16_string(),
         filename: UsvString::from_utf16_string(&Utf16String::default()),
         lineno: 0,

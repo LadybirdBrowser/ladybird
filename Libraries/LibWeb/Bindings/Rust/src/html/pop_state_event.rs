@@ -104,11 +104,7 @@ pub extern "C" fn web_rust_pop_state_event_create(
     let state = history_state(history);
     let vm = Vm::of_this_thread();
     let event_init = PopStateEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         state,
         has_ua_visual_transition: false,
     };
