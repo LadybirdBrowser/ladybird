@@ -52,7 +52,11 @@ addEventListener("message", async event => {
     // NB: document.open() makes the document load again, so a script for when it is idle waits until it goes away.
     lines.push(`document.open: ${await run({ code: "document.open(); 1" })}`);
     const waiting = run({ code: "2", runAt: "document_idle" });
+    const waitingCss = describe(
+        browser.tabs.insertCSS(tab.id, { code: "body { color: rgb(7, 8, 9) }", runAt: "document_idle" })
+    );
     lines.push(`reload: ${await run({ code: "location.reload()", runAt: "document_start" })}`);
     lines.push(`waiting when the document went away: ${await waiting}`);
+    lines.push(`insertCSS waiting when the document went away: ${await waitingCss}`);
     event.source.postMessage(lines, "*");
 });
