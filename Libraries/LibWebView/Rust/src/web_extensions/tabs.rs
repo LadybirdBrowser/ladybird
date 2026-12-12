@@ -186,6 +186,15 @@ fn properties<'a>(value: &'a Value, name: &str) -> Result<Option<&'a Map<String,
     }
 }
 
+/// FIXME: Send messages and connect ports to the document that a documentId names. Until then, what is for one document
+///        goes to none rather than to the others.
+fn refuse_document_id(object: Option<&Map<String, Value>>) -> Result<(), String> {
+    match object.and_then(|object| object.get("documentId")) {
+        None | Some(Value::Null) => Ok(()),
+        Some(_) => Err("documentId is not supported".to_owned()),
+    }
+}
+
 /// The frameId of the object, if it has one.
 fn optional_frame_id(object: Option<&Map<String, Value>>) -> Result<Option<u64>, String> {
     match object.and_then(|object| object.get("frameId")) {
@@ -509,10 +518,11 @@ impl TabAccess {
                 };
                 Ok(Action::Reload { tab_id, bypass_cache })
             }
-            // FIXME: Send the message to the document that options.documentId names.
             ("sendMessage", [id, message, options]) => {
                 let tab_id = find(tab_id_of(id)?)?.id;
-                let frame_id = optional_frame_id(properties(options, "options")?)?;
+                let options = properties(options, "options")?;
+                refuse_document_id(options)?;
+                let frame_id = optional_frame_id(options)?;
                 Ok(Action::SendMessage {
                     tab_id,
                     frame_id,
@@ -522,7 +532,9 @@ impl TabAccess {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
             ("connect", [id, connect_info]) => {
                 let tab_id = find(tab_id_of(id)?)?.id;
-                let frame_id = optional_frame_id(properties(connect_info, "connectInfo")?)?;
+                let connect_info_object = properties(connect_info, "connectInfo")?;
+                refuse_document_id(connect_info_object)?;
+                let frame_id = optional_frame_id(connect_info_object)?;
                 Ok(Action::Connect {
                     tab_id,
                     frame_id,
@@ -911,6 +923,8 @@ mod tests {
         );
         assert!(send(json!([7, "hi", null])).is_err());
         assert!(send(json!([2, "hi", {"frameId": -1}])).is_err());
+        assert!(send(json!([2, "hi", {"documentId": "A"}])).is_err());
+        assert!(send(json!([2, "hi", {"documentId": null}])).is_ok());
         assert!(send(json!([2, "hi", "frame"])).is_err());
         assert!(send(json!([2, "hi"])).is_err());
     }
