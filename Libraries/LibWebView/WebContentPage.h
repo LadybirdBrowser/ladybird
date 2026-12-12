@@ -140,11 +140,9 @@ public:
     static Optional<SourceOfNavigation> source_of_navigation(CanonicalNavigable const&, WebContentPage&, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
     // The source in the process whose active document's environment the fetch client is.
     static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
-    // A navigation that the browser's UI may hold on to before it loads it, such as one for a link opened in a tab that
-    // waits to load in the background, keeps the source found for it now, as its source document may be gone by then.
-    static void hold_source_of_navigation(Web::HTML::PreparedNavigationDescriptor const&);
-    static Optional<SourceOfNavigation> take_held_source_of_navigation(Utf16String const& navigation_id, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
-    static void release_held_source_of_navigation(Utf16String const& navigation_id);
+    // Holds a navigation while the browser's UI opens a view to load it in, which names it by its navigation ID.
+    static void hold_navigation(NavigationFromPage);
+    static Optional<NavigationFromPage> take_held_navigation(Utf16String const& navigation_id);
     static RefPtr<WebContentPage> page_with_id(Web::PageId);
 
     // Where the user chose to save a download the browser's UI started, before its response was fetched.

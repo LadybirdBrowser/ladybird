@@ -37,7 +37,7 @@
 
 namespace {
 
-// Holds the source of a navigation opened in a new tab, as the Hub does, and leaves the navigation for the test to load.
+// Holds a navigation opened in a new tab, as the Hub does, for the test to load.
 class TestApplication : public Test::HeadlessApplication {
     WEB_VIEW_APPLICATION(TestApplication)
 
@@ -47,13 +47,13 @@ public:
     {
     }
 
-    mutable Optional<Web::HTML::PreparedNavigationDescriptor> background_tab_navigation;
+    mutable Optional<Utf16String> background_tab_navigation_id;
 
 private:
-    virtual void open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab, WebView::ViewImplementation const*) const override
+    virtual void open_navigation_in_new_tab(WebView::WebContentPage::NavigationFromPage navigation, Web::HTML::ActivateTab, WebView::ViewImplementation const*) const override
     {
-        WebView::WebContentPage::hold_source_of_navigation(navigation);
-        background_tab_navigation = move(navigation);
+        background_tab_navigation_id = navigation.descriptor.navigation_id;
+        WebView::WebContentPage::hold_navigation(move(navigation));
     }
 };
 
@@ -1137,8 +1137,8 @@ void expect_context_menu_saves_a_link_under_its_download_name(Core::AnonymousBuf
     EXPECT_EQ(name_after(WebView::ContextMenuNavigationAction::SaveAs), "statement (1).bin"sv);
 }
 
-// A link opened from its context menu in a background tab still loads after the process of its page has exited.
-void expect_held_link_loads_after_its_source_process_exited(Core::AnonymousBuffer const& theme)
+// A link opened from a context menu loads though the process of its page exited with the menu open.
+void expect_link_opens_after_its_source_process_exited(Core::AnonymousBuffer const& theme)
 {
     TestHttpServer page_server { {}, {}, {} };
     TestHttpServer link_server { "Content-Type: text/html\r\n"sv, MUST(ByteBuffer::copy("<p>Linked</p>"sv.bytes())), {} };
@@ -1147,12 +1147,12 @@ void expect_held_link_loads_after_its_source_process_exited(Core::AnonymousBuffe
     show_link(*view, link_server.page_url());
 
     auto menu = open_context_menu(*view, { 50, 50 });
-    view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Link, WebView::ContextMenuNavigationAction::OpenInNewTab);
-    auto navigation = TestApplication::the().background_tab_navigation.release_value();
     kill_page_process(*view);
+    view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Link, WebView::ContextMenuNavigationAction::OpenInNewTab);
+    auto navigation = WebView::WebContentPage::take_held_navigation(TestApplication::the().background_tab_navigation_id.release_value());
 
     auto background_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
-    load_page(*background_view, link_server.page_url(), [&] { background_view->load(move(navigation)); });
+    load_page(*background_view, link_server.page_url(), [&] { background_view->load(navigation.release_value()); });
 }
 
 void expect_navigation_renders_sniffed_html(Core::AnonymousBuffer const& theme)
@@ -1233,7 +1233,7 @@ TEST_CASE(navigation_downloads)
     expect_context_menu_saves_images_as_their_elements_fetch_them(theme);
     expect_context_menu_saves_a_link_under_its_download_name(theme);
     expect_context_menu_save_reports_its_violation(theme);
-    expect_held_link_loads_after_its_source_process_exited(theme);
+    expect_link_opens_after_its_source_process_exited(theme);
 
     outln("PASS: navigation responses and hyperlinks download byte for byte");
 }

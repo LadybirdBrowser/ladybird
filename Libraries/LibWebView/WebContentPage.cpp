@@ -929,7 +929,8 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     navigation.source_snapshot_params.allows_downloading = source_document.allows_downloading();
     navigation.source_page_id = source_page->id();
 
-    target->begin_navigation(move(navigation), move(source_page));
+    auto source_of_this_navigation = source_of_navigation(*source, *source_page, *fetch_client);
+    target->begin_navigation(move(navigation), move(source_of_this_navigation));
 }
 
 void WebContentPage::did_post_message_to_navigable(Web::HTML::CrossProcessId navigable_id, Web::HTML::PostedMessageDescriptor posted_message)
@@ -1253,9 +1254,9 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
         //     click handler opened.
         if (!view().take_input_to_open_link_in_new_tab({}, *this))
             return;
-        view().open_navigation_in_new_tab(move(verified_navigation), open_in_background ? Web::HTML::ActivateTab::No : Web::HTML::ActivateTab::Yes);
+        view().open_navigation_in_new_tab(from_page.release_value(), open_in_background ? Web::HTML::ActivateTab::No : Web::HTML::ActivateTab::Yes);
     } else {
-        view().load(move(verified_navigation));
+        view().load(from_page.release_value());
     }
 }
 
@@ -1275,7 +1276,7 @@ void WebContentPage::did_middle_click_link(Web::HTML::PreparedNavigationDescript
     //     That click opens the link whatever activation the page used up for other things.
     if (!view().take_input_to_open_link_in_new_tab({}, *this))
         return;
-    view().open_navigation_in_new_tab(move(verified_navigation), Web::HTML::ActivateTab::No);
+    view().open_navigation_in_new_tab(from_page.release_value(), Web::HTML::ActivateTab::No);
 }
 
 void WebContentPage::handle_external_url_from_navigation(URL::URL const& url, URL::Origin const& initiator_origin, bool has_transient_activation)
@@ -4060,43 +4061,21 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navi
     return source;
 }
 
-struct HeldSourceOfNavigation {
-    Web::HTML::EnvironmentId environment_id;
-    WebContentPage::SourceOfNavigation source;
-};
-
-static HashMap<Utf16String, HeldSourceOfNavigation>& held_sources_of_navigation()
+static HashMap<Utf16String, WebContentPage::NavigationFromPage>& held_navigations()
 {
-    static auto& held_sources = *new HashMap<Utf16String, HeldSourceOfNavigation>;
-    return held_sources;
+    static auto& navigations = *new HashMap<Utf16String, WebContentPage::NavigationFromPage>;
+    return navigations;
 }
 
-void WebContentPage::hold_source_of_navigation(Web::HTML::PreparedNavigationDescriptor const& navigation)
+void WebContentPage::hold_navigation(NavigationFromPage navigation)
 {
-    auto const& fetch_client = navigation.source_snapshot_params.fetch_client;
-    if (!fetch_client.has_value() || !navigation.source_page_id.has_value())
-        return;
-    auto source_page = page_with_id(*navigation.source_page_id);
-    if (!source_page)
-        return;
-    auto source = find_source_of_navigation(source_page->client(), *fetch_client);
-    if (!source.has_value())
-        return;
-    // NB: The browser's UI loads the navigation, which takes its held source, or lets go of the source if it never does.
-    held_sources_of_navigation().set(navigation.navigation_id, { .environment_id = fetch_client->id, .source = source.release_value() });
+    auto navigation_id = navigation.descriptor.navigation_id;
+    held_navigations().set(move(navigation_id), move(navigation));
 }
 
-Optional<WebContentPage::SourceOfNavigation> WebContentPage::take_held_source_of_navigation(Utf16String const& navigation_id, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
+Optional<WebContentPage::NavigationFromPage> WebContentPage::take_held_navigation(Utf16String const& navigation_id)
 {
-    auto held = held_sources_of_navigation().take(navigation_id);
-    if (!held.has_value() || held->environment_id != fetch_client.id)
-        return {};
-    return move(held->source);
-}
-
-void WebContentPage::release_held_source_of_navigation(Utf16String const& navigation_id)
-{
-    held_sources_of_navigation().remove(navigation_id);
+    return held_navigations().take(navigation_id);
 }
 
 // A navigation the user starts in the browser's UI may load every file of every extension, a traversal to an entry

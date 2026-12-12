@@ -1093,37 +1093,26 @@ void ViewImplementation::set_has_system_focus(bool has_system_focus)
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    load(traversable().prepare_navigation(url, {}, history_handling), StartedInBrowserUI::Yes);
-}
-
-static bool process_hosting_may_read_local_files(Web::HTML::EnvironmentId const& environment_id)
-{
-    bool may_read_local_files = false;
-    WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (!client.hosted_environment(environment_id).has_value())
-            return IterationDecision::Continue;
-        may_read_local_files = client.may_read_local_files();
-        return IterationDecision::Break;
-    });
-    return may_read_local_files;
+    load(traversable().prepare_navigation(url, {}, history_handling), {}, StartedInBrowserUI::Yes);
 }
 
 // A navigation a page asked the browser's UI to start for it — a link opened with a middle-click, e.g. — whose
 // source is still that page.
-void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation)
+void ViewImplementation::load(WebContentPage::NavigationFromPage navigation)
 {
-    load(move(navigation), StartedInBrowserUI::No);
+    load(move(navigation.descriptor), move(navigation.source), StartedInBrowserUI::No);
 }
 
-void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, StartedInBrowserUI started_in_browser_ui)
+void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation)
 {
-    Optional<WebContentPage::SourceOfNavigation> held_source;
-    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value())
-        held_source = WebContentPage::take_held_source_of_navigation(navigation.navigation_id, *fetch_client);
+    load(move(navigation), {}, StartedInBrowserUI::No);
+}
 
+void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, Optional<WebContentPage::SourceOfNavigation> source, StartedInBrowserUI started_in_browser_ui)
+{
     // NB: A page can't have the browser's UI load a file: URL that its own navigation couldn't.
-    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; navigation.url.scheme() == "file"sv && fetch_client.has_value()) {
-        if (!process_hosting_may_read_local_files(fetch_client->id))
+    if (navigation.url.scheme() == "file"sv && navigation.source_snapshot_params.fetch_client.has_value()) {
+        if (!source.has_value() || source->may_read_local_file == MayReadLocalFile::No)
             return;
     }
 
@@ -1137,8 +1126,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
             m_text_fragment_indication_is_visible = true;
         m_browser_ui_load = BrowserUILoad { navigation.navigation_id, navigation.url };
     }
-    auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr;
-    traversable().begin_navigation(move(navigation), move(source_page), move(held_source), started_in_browser_ui);
+    traversable().begin_navigation(move(navigation), move(source), started_in_browser_ui);
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
     dump_session_history("load"sv);
@@ -1167,10 +1155,10 @@ void ViewImplementation::open_url_in_new_tab(URL::URL const& url, Web::HTML::Act
     Application::the().open_url_in_new_tab(url, activate_tab, this);
 }
 
-void ViewImplementation::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab)
+void ViewImplementation::open_navigation_in_new_tab(WebContentPage::NavigationFromPage navigation, Web::HTML::ActivateTab activate_tab)
 {
-    if (!is_url_handled_internally(navigation.url)) {
-        handle_external_url_from_user_input(navigation.url);
+    if (!is_url_handled_internally(navigation.descriptor.url)) {
+        handle_external_url_from_user_input(navigation.descriptor.url);
         return;
     }
 
@@ -1182,10 +1170,10 @@ void ViewImplementation::open_navigation_in_new_tab(Web::HTML::PreparedNavigatio
     Application::the().open_navigation_in_new_tab(move(navigation), activate_tab, this);
 }
 
-void ViewImplementation::open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, IsPrivate is_private)
+void ViewImplementation::open_navigation_in_new_window(WebContentPage::NavigationFromPage navigation, IsPrivate is_private)
 {
-    if (!is_url_handled_internally(navigation.url)) {
-        handle_external_url_from_user_input(navigation.url);
+    if (!is_url_handled_internally(navigation.descriptor.url)) {
+        handle_external_url_from_user_input(navigation.descriptor.url);
         return;
     }
 
@@ -5640,21 +5628,23 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
 {
     // NB: A retry is a navigation that the user started in the browser's UI only if the one it retries was.
     if (!retry.navigation.has_value()) {
-        load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui);
+        load(traversable().prepare_navigation(retry.url, {}, history_handling), {}, retry.started_in_browser_ui);
         return;
     }
     auto navigation = retry.navigation.release_value();
     // NB: Retrying is the user's own doing. A retried HTTP(S) navigation whose source document is gone, so that it
     //     would make no request, goes to its URL as one from the browser's UI does.
-    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value() && navigation.url.scheme().is_one_of("http"sv, "https"sv)) {
-        auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr;
-        if (!source_page || !WebContentPage::find_source_of_navigation(source_page->client(), *fetch_client).has_value()) {
-            load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui);
+    Optional<WebContentPage::SourceOfNavigation> source;
+    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value()) {
+        if (auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr)
+            source = WebContentPage::find_source_of_navigation(source_page->client(), *fetch_client);
+        if (!source.has_value() && navigation.url.scheme().is_one_of("http"sv, "https"sv)) {
+            load(traversable().prepare_navigation(retry.url, {}, history_handling), {}, retry.started_in_browser_ui);
             return;
         }
     }
     navigation.history_handling = history_handling;
-    load(move(navigation), retry.started_in_browser_ui);
+    load(move(navigation), move(source), retry.started_in_browser_ui);
 }
 
 void ViewImplementation::prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry)
@@ -6320,19 +6310,19 @@ void ViewImplementation::do_context_menu_navigation_action(u64 context_menu_id, 
 
     switch (action) {
     case ContextMenuNavigationAction::Open:
-        load(move(navigation.descriptor));
+        load(move(navigation));
         break;
     case ContextMenuNavigationAction::OpenInNewTab:
-        open_navigation_in_new_tab(move(navigation.descriptor), Web::HTML::ActivateTab::No);
+        open_navigation_in_new_tab(move(navigation), Web::HTML::ActivateTab::No);
         break;
     case ContextMenuNavigationAction::OpenInNewWindow:
         if (is_private() == IsPrivate::No)
-            open_navigation_in_new_window(move(navigation.descriptor), IsPrivate::No);
+            open_navigation_in_new_window(move(navigation), IsPrivate::No);
         break;
     case ContextMenuNavigationAction::OpenInPrivateWindow:
         // NB: A private window's navigation keeps the page as its initiator, but sends no referrer.
         navigation.descriptor.referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::NoReferrer;
-        open_navigation_in_new_window(move(navigation.descriptor), IsPrivate::Yes);
+        open_navigation_in_new_window(move(navigation), IsPrivate::Yes);
         break;
     case ContextMenuNavigationAction::Download:
     case ContextMenuNavigationAction::SaveAs: {

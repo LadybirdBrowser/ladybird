@@ -498,12 +498,11 @@ void ConnectionFromUI::view_did_choose_permission_prompt_device(u64 view_id, Web
         view->did_choose_permission_prompt_device(request, device_id);
 }
 
-void ConnectionFromUI::view_load_navigation(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation)
+void ConnectionFromUI::view_load_held_navigation(u64 view_id, Utf16String navigation_id)
 {
-    if (auto* view = find_view(view_id))
-        view->load(move(navigation));
-    else
-        WebView::WebContentPage::release_held_source_of_navigation(navigation.navigation_id);
+    auto navigation = WebView::WebContentPage::take_held_navigation(navigation_id);
+    if (auto* view = find_view(view_id); view && navigation.has_value())
+        view->load(navigation.release_value());
 }
 
 void ConnectionFromUI::view_traverse_the_history_to_step(u64 view_id, i32 step)
@@ -990,9 +989,9 @@ void ConnectionFromUI::forget_state_of_discarded_tab(u64 discarded_tab_state_id)
     WebView::ViewImplementation::forget_state_of_discarded_tab(discarded_tab_state_id);
 }
 
-void ConnectionFromUI::release_held_source_of_navigation(Utf16String navigation_id)
+void ConnectionFromUI::release_held_navigation(Utf16String navigation_id)
 {
-    WebView::WebContentPage::release_held_source_of_navigation(navigation_id);
+    (void)WebView::WebContentPage::take_held_navigation(navigation_id);
 }
 
 Messages::HubServer::ViewHistoryStepAtDeltaResponse ConnectionFromUI::view_history_step_at_delta(u64 view_id, i32 delta)

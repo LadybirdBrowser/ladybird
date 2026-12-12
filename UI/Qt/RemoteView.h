@@ -259,10 +259,10 @@ public:
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_forget_state_of_discarded_tab(discarded_tab_state_id);
     }
-    static void release_held_source_of_navigation(Utf16String const& navigation_id)
+    static void release_held_navigation(Utf16String const& navigation_id)
     {
         if (auto* hub = HubConnection::the_if_connected())
-            hub->async_release_held_source_of_navigation(navigation_id);
+            hub->async_release_held_navigation(navigation_id);
     }
     void exit_fullscreen() { HubConnection::the().async_view_exit_fullscreen(view_id()); }
     void deny_fullscreen_window() { HubConnection::the().async_view_deny_fullscreen_window(view_id()); }

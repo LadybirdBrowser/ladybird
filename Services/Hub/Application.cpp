@@ -316,23 +316,23 @@ void Application::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate
         ui->async_app_open_url_in_new_window(url, is_private);
 }
 
-void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, WebView::ViewImplementation const* source_view) const
+void Application::open_navigation_in_new_tab(WebView::WebContentPage::NavigationFromPage navigation, Web::HTML::ActivateTab activate_tab, WebView::ViewImplementation const* source_view) const
 {
     if (auto* ui = ConnectionFromUI::the()) {
-        // NB: The UI may wait to load a navigation that opens in the background.
-        if (activate_tab == Web::HTML::ActivateTab::No)
-            WebView::WebContentPage::hold_source_of_navigation(navigation);
         auto source = new_tab_source(source_view);
-        ui->async_app_open_navigation_in_new_tab(move(navigation), activate_tab, source.view_id, source.is_private);
+        ui->async_app_open_navigation_in_new_tab(navigation.descriptor, activate_tab, source.view_id, source.is_private);
+        WebView::WebContentPage::hold_navigation(move(navigation));
     } else {
         WebView::Application::open_navigation_in_new_tab(move(navigation), activate_tab, source_view);
     }
 }
 
-void Application::open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private)
+void Application::open_navigation_in_new_window(WebView::WebContentPage::NavigationFromPage navigation, WebView::IsPrivate is_private)
 {
-    if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_open_navigation_in_new_window(move(navigation), is_private);
+    if (auto* ui = ConnectionFromUI::the()) {
+        ui->async_app_open_navigation_in_new_window(navigation.descriptor, is_private);
+        WebView::WebContentPage::hold_navigation(move(navigation));
+    }
 }
 
 NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path(ByteString const& file) const
