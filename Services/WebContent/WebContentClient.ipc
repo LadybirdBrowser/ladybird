@@ -293,6 +293,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     [NotRouted] did_request_open_extension_popup_for_testing(Web::PageId page_id, u64 request_id, String extension_id) =|
     [NotRouted] did_request_extension_popup_state_for_testing(Web::PageId page_id) => (String json)
     [NotRouted] did_request_extension_popup_state_change_for_testing(Web::PageId page_id, u64 request_id, String state) =|
+    [NotRouted] did_request_extension_change_for_testing(Web::PageId page_id, u64 request_id, String action, String argument) =|
     did_request_click_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
     did_request_click_notification_by_id_for_testing(Web::PageId page_id, u64 browser_notification_id) =|
     did_request_dismiss_notification_for_testing(Web::PageId page_id, u64 notification_id) =|

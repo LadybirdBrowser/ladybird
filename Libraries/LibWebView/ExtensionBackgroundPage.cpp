@@ -58,6 +58,15 @@ ExtensionBackgroundPage::ExtensionBackgroundPage(Extension& extension)
 
 ExtensionBackgroundPage::~ExtensionBackgroundPage() = default;
 
+void ExtensionBackgroundPage::when_loaded_for_testing(Function<void()> callback)
+{
+    if (has_finished_loading()) {
+        callback();
+        return;
+    }
+    m_on_load_for_testing.append(move(callback));
+}
+
 // NB: An extension whose background page is not persistent would have it started and stopped as events need it. Until
 //     the browser can do that, it runs for as long as the extension is loaded, as a persistent one does.
 void ExtensionBackgroundPage::start()
@@ -90,6 +99,8 @@ void ExtensionBackgroundPage::start()
         m_restarts_after_crashes = 0;
         m_load_finished_at = MonotonicTime::now();
         fire_installed_once();
+        for (auto& callback : exchange(m_on_load_for_testing, {}))
+            callback();
     };
     // NB: Placement gives the page the extension's process as it loads, since the page's origin is the extension's.
     m_view->load_from_browser_ui(*url);

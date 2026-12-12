@@ -2908,6 +2908,20 @@ static GC::Ref<WebIDL::Promise> promise_for_extension_popup_answer(HTML::Window&
     return promise;
 }
 
+GC::Ref<WebIDL::Promise> Internals::load_test_extension(Utf16String const& name)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("load"_string, name.to_utf8(), on_answer);
+    });
+}
+
+GC::Ref<WebIDL::Promise> Internals::unload_extension(Utf16String const& id)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("unload"_string, id.to_utf8(), on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::open_extension_popup(Utf16String const& extension_id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

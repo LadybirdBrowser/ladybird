@@ -409,6 +409,7 @@ private:
     virtual void page_did_request_open_extension_popup_for_testing(String const& extension_id, GC::Ref<GC::Function<void(String)>> on_answer) override;
     virtual String page_did_request_extension_popup_state_for_testing() override;
     virtual void page_did_request_extension_popup_state_change_for_testing(String const& state, GC::Ref<GC::Function<void(String)>> on_answer) override;
+    virtual void page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) override;
     virtual void page_did_request_click_notification_for_testing(u64 notification_id) override;
     virtual void page_did_request_click_notification_by_id_for_testing(u64 browser_notification_id) override;
     virtual void page_did_request_dismiss_notification_for_testing(u64 notification_id) override;

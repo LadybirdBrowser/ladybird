@@ -34,6 +34,8 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileSystemStore.h>
@@ -1031,6 +1033,45 @@ void WebContentClient::did_request_extension_popup_state_change_for_testing(Web:
         return;
     }
     Application::the().when_extension_popup_state_changes_for_testing(*view, move(state), move(answer));
+}
+
+void WebContentClient::did_request_extension_change_for_testing(Web::PageId page_id, u64 request_id, String action, String argument)
+{
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
+        did_misbehave("did_request_extension_change_for_testing"sv, "not a test"sv);
+        return;
+    }
+    auto* page = this->page(page_id);
+    if (!page)
+        return;
+    auto answer = extension_popup_answer_for_testing(*page, request_id);
+    // NB: An extension that unloads may close pages of this process, so the change happens after this message.
+    Core::deferred_invoke([action = move(action), argument = move(argument), answer = move(answer)] mutable {
+        if (action == "unload"sv) {
+            auto result = Application::the().unload_extension(argument);
+            answer(result.is_error() ? result.release_error() : String {});
+            return;
+        }
+        auto directory = action == "load"sv ? Application::the().test_extension_directory(argument) : Optional<ByteString> {};
+        if (!directory.has_value()) {
+            answer("No test extension has that name"_string);
+            return;
+        }
+        auto extension = Application::the().load_extension_with_new_id_for_testing(*directory);
+        if (extension.is_error()) {
+            answer(extension.release_error());
+            return;
+        }
+        JsonObject loaded;
+        loaded.set("id"sv, extension.value()->id());
+        loaded.set("uuid"sv, extension.value()->uuid());
+        auto* background_page = extension.value()->background_page();
+        if (!background_page) {
+            answer(loaded.serialized());
+            return;
+        }
+        background_page->when_loaded_for_testing([loaded = loaded.serialized(), answer = move(answer)] { answer(loaded); });
+    });
 }
 
 Messages::WebContentClient::DidRequestIsUserVerifyingPlatformAuthenticatorAvailableResponse WebContentClient::did_request_is_user_verifying_platform_authenticator_available(Web::PageId page_id)

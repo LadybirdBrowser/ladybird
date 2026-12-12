@@ -187,6 +187,9 @@ public:
     // Sends the message, as JSON, from the document of the extension to the content scripts of the extension in the
     // pages of the traversable, or in its frame with the ID, and answers the request with the first answer.
     void send_extension_message_to_content_scripts(Extension const&, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, u64 request_id, CanonicalTraversable const&, Optional<u64> frame_id, String const& message_json);
+    // The extension with the UUID unloaded, so the messages of its documents and content scripts that wait for an answer
+    // fail, and the documents they went to wait for nothing.
+    static void extension_did_unload(String const& extension_uuid);
     RefPtr<CanonicalDocument> hosted_document_with_id(Web::HTML::CrossProcessId) const;
     bool hosts_a_document_with_top_level_origin(URL::Origin const&) const;
     bool document_may_use(Web::HTML::CrossProcessId, Web::Permissions::PermissionName) const;

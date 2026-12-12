@@ -419,6 +419,13 @@ interface Internals {
     // Resolves with the state of the popup, as extensionPopupState() gives it, once the browser has changed it so that
     // it is no longer the state given.
     Promise<DOMString> extensionPopupStateChange(DOMString state);
+    // Loads the test extension with the name as a new extension, with an ID and a UUID of its own, as each copy of a
+    // test that runs at the same time needs. Resolves with {"id", "uuid"} as JSON once its background page has loaded,
+    // or with why it could not load.
+    Promise<DOMString> loadTestExtension(DOMString name);
+    // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
+    // with why it was not.
+    Promise<DOMString> unloadExtension(DOMString id);
 
     // Runs a command of the WebAuthn WebDriver extension, https://w3c.github.io/webauthn/#sctn-automation, with its
     // parameters as JSON, and returns {"value": ...} or {"error": a WebDriver error code} as JSON.

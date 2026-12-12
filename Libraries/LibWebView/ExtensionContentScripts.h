@@ -55,6 +55,10 @@ void page_did_close(WebContentPage&);
 // The document is no longer the active document of its navigable, so the injections that await it stop waiting.
 void document_did_go_away(Web::HTML::CrossProcessId);
 
+// The extension with the UUID unloaded, so the scripts that it put into documents are no longer its content scripts,
+// even if it loads again.
+void extension_did_unload(String const& extension_uuid);
+
 // Calls the callback for each active document in which the content scripts of the extension run, with the page that
 // hosts it and its navigable.
 void for_each_document(Extension const&, Function<void(WebContentPage&, CanonicalNavigable const&)> const&);

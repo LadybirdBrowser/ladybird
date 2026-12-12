@@ -1168,6 +1168,8 @@ public:
     virtual String page_did_request_extension_popup_state_for_testing() { return "null"_string; }
     // Calls back with the state of the popup once it is no longer the one given.
     virtual void page_did_request_extension_popup_state_change_for_testing([[maybe_unused]] String const& state, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("null"_string); }
+    // Has the browser load a test extension as a new extension, or unload an extension, and calls back with its answer.
+    virtual void page_did_request_extension_change_for_testing([[maybe_unused]] String const& action, [[maybe_unused]] String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("Not supported"_string); }
     virtual void page_did_release_held_permission_prompt_for_testing([[maybe_unused]] u32 waiters) { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing([[maybe_unused]] u64 milliseconds) { return {}; }
     virtual void page_did_request_show_notification([[maybe_unused]] u64 notification_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] NotificationsAPI::NotificationData const&, [[maybe_unused]] RefPtr<Gfx::Bitmap const> icon) { }

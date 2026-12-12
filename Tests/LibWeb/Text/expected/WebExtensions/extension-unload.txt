@@ -1,0 +1,11 @@
+port message: ping
+fetch before unload: cancelled
+beforeunload page: ready
+unload: ""
+disconnected: true
+beforeunload page closed
+hold: rejected: Could not establish connection. Receiving end does not exist.
+echo: rejected: The content scripts of the document cannot use the API of the extension
+storage: rejected: The content scripts of the document cannot use the API of the extension
+fetch after unload: 200
+unload again: "No extension with the ID <id> is loaded"

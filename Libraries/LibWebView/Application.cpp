@@ -39,6 +39,7 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/CSS/PropertyList.h>
@@ -58,7 +59,9 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionPopup.h>
+#include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
@@ -97,6 +100,7 @@
 #include <LibWebView/Utilities.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebDriverBiDi.h>
 #include <LibWebView/WebDriverBrowserConnection.h>
 #include <LibWebView/WebUI/ExtensionsUI.h>
@@ -907,6 +911,51 @@ ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension(StringView
     auto extension = TRY(m_extension_registry->load(directory));
     did_load_extension(extension);
     return extension;
+}
+
+ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension_with_new_id_for_testing(StringView directory)
+{
+    auto extension = TRY(m_extension_registry->load_with_new_id_for_testing(directory));
+    did_load_extension(extension);
+    return extension;
+}
+
+ErrorOr<void, String> Application::unload_extension(StringView id)
+{
+    auto extension = m_extension_registry->find_by_id(id);
+    if (!extension)
+        return MUST(String::formatted("No extension with the ID {} is loaded", id));
+    auto uuid = extension->uuid();
+
+    // NB: The pages of the extension close, as the extension is gone: its popups, and the tabs that show its pages. Its
+    //     background page closes as the registry forgets it.
+    Vector<u64> popups_to_close;
+    for (auto const& [owner_view_id, popup] : m_extension_popups) {
+        if (popup->extension_id() == id)
+            popups_to_close.append(owner_view_id);
+    }
+    for (auto owner_view_id : popups_to_close)
+        close_extension_popup(owner_view_id);
+    Vector<WeakPtr<ViewImplementation>> tabs_to_close;
+    ViewImplementation::for_each_view([&](ViewImplementation& view) {
+        auto url = view.url();
+        if (view.is_exposed_to_webdriver() && URL::is_extension_scheme(url.scheme()) && url.host().has_value() && url.serialized_host() == uuid)
+            tabs_to_close.append(view.make_weak_ptr());
+        return IterationDecision::Continue;
+    });
+
+    m_extension_registry->unload(*extension);
+    ExtensionPorts::extension_did_unload(uuid);
+    WebContentPage::extension_did_unload(uuid);
+    ExtensionContentScripts::extension_did_unload(uuid);
+    ExtensionWebRequests::extension_did_unload(*extension);
+    // NB: A page of the extension cannot keep its tab open with a beforeunload handler, as it could no longer work.
+    for (auto const& view : tabs_to_close) {
+        if (view)
+            view->prepare_for_close_without_prompting()();
+    }
+    extensions_did_change();
+    return {};
 }
 
 void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)

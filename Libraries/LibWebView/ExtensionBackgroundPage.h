@@ -34,6 +34,8 @@ public:
     bool is_running() const { return m_view; }
     // Whether the page loaded and ran its scripts since it last started.
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }
+    // Calls the callback once the page has finished loading, at once if it has.
+    void when_loaded_for_testing(Function<void()>);
 
     static constexpr u32 max_restarts_after_crashes = 3;
     static constexpr u32 max_restarts_in_total = 20;
@@ -54,6 +56,7 @@ private:
     Optional<MonotonicTime> m_load_finished_at;
     // Whether runtime.onInstalled fired in the page, which it does once for an extension that is new to the profile.
     bool m_has_fired_installed { false };
+    Vector<Function<void()>> m_on_load_for_testing;
 };
 
 }

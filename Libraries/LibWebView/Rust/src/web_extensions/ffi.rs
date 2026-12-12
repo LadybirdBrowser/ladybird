@@ -20,7 +20,8 @@ use super::installed::InstallPrompt;
 use super::manifest::RunAt;
 use super::popup;
 use super::registry::{
-    Extension, ExtensionRegistry, InstalledChange, ProfileOwnership, ResourceAccess, ResourceSource,
+    Extension, ExtensionRegistry, InstalledChange, ProfileOwnership, ResourceAccess, ResourceSource, UndeclaredId,
+    new_undeclared_id,
 };
 use super::storage::ExtensionStorage;
 use super::tabs::{self, TabAccess};
@@ -121,6 +122,45 @@ pub unsafe extern "C" fn web_extensions_registry_load(
             }
         }
     })
+}
+
+/// Loads the extension in the directory as a new extension, with an ID of its own if its manifest declares none, as
+/// tests do that load an extension once for each copy of the test that runs. Otherwise as web_extensions_registry_load().
+///
+/// # Safety
+/// As for web_extensions_registry_load().
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_load_with_new_id_for_testing(
+    registry: &mut ExtensionRegistry,
+    directory: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> *mut FfiExtension {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let directory = unsafe { path_of(directory) };
+        let id = new_undeclared_id();
+        match registry.load_with(&directory, UndeclaredId::Given(&id)) {
+            Ok(extension) => ffi_extension_of(registry, extension),
+            Err(error) => {
+                report(ctx, on_error, &terminal_text(&error.to_string()));
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+/// The extension with the ID was unloaded, so another one with the ID may load.
+///
+/// # Safety
+/// `registry` must be live, and `id` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_did_unload(registry: &mut ExtensionRegistry, id: FfiBytes) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        registry.did_unload(&id);
+    });
 }
 
 fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut FfiExtension {

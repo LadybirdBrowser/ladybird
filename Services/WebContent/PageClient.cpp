@@ -1561,6 +1561,13 @@ void PageClient::page_did_request_extension_popup_state_change_for_testing(Strin
     client().async_did_request_extension_popup_state_change_for_testing(m_id, request_id, state);
 }
 
+void PageClient::page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer)
+{
+    auto request_id = ++m_next_extension_popup_request_id_for_testing;
+    m_pending_extension_popup_answers_for_testing.set(request_id, on_answer);
+    client().async_did_request_extension_change_for_testing(m_id, request_id, action, argument);
+}
+
 void PageClient::did_answer_extension_popup_request_for_testing(u64 request_id, String const& answer)
 {
     if (auto on_answer = m_pending_extension_popup_answers_for_testing.take(request_id); on_answer.has_value())
