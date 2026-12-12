@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const type of ["email", "number", "text"]) {
+            const field = document.createElement("input");
+            field.type = type;
+            document.body.append(field);
+            internals.sendText(field, "12");
+            internals.sendKey(field, "Left");
+            field.value = "345";
+            internals.sendText(field, "6");
+            println(type + " changed: " + field.value);
+            internals.sendKey(field, "Left");
+            field.value = field.value;
+            internals.sendText(field, "7");
+            println(type + " unchanged: " + field.value);
+        }
+    });
+</script>
