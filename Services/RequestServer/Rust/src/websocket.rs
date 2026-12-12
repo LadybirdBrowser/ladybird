@@ -377,13 +377,12 @@ impl WebSocket {
         self.pump();
     }
 
-    /// Tells the UI process that the client stopped the request of the opening handshake, if it is still connecting.
+    /// Tells the UI process that the client stopped the request of the opening handshake, unless its end was reported
+    /// already. A handshake whose response was accepted may still wait for its cookies to be stored before it opens.
     pub fn stop_web_request(&self) {
-        if self.ready_state() == ReadyState::Connecting {
-            self.report_web_request_finish(None, true);
-            // NB: The connection does not go on with what the listeners decide about the response.
-            self.web_request_response.borrow_mut().take();
-        }
+        self.report_web_request_finish(None, true);
+        // NB: The connection does not go on with what the listeners decide about the response.
+        self.web_request_response.borrow_mut().take();
     }
 
     /// Tells the UI process, once, that the request of the opening handshake finished, if the webRequest listeners of
