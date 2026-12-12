@@ -266,7 +266,8 @@ void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, Sty
 {
     // NB: An image with no map has no image map areas to write: a row starts out with no areas, and when an image loses
     //     its map, the document's publication pass clears what its row had.
-    if (auto* image_element = as_if<HTML::HTMLImageElement>(layout_node.dom_node()); image_element && image_element->has_attribute(HTML::AttributeNames::usemap))
+    auto* dom_node = layout_node.dom_node();
+    if (auto* image_element = as_if<HTML::HTMLImageElement>(dom_node); image_element && image_element->has_attribute(HTML::AttributeNames::usemap))
         DOM::RustFFI::rust_html_publish_associated_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), image_element);
     if (style_holds_image_values == StyleHoldsImageValues::Yes)
         push_layer_image_paint_facts_onto(layout_node);
@@ -276,7 +277,6 @@ void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, Sty
     //     its style until the removal takes it away.
     // NB: kind_takes_paint_facts_from_element() in Rust/src/layout/node_facts.rs lists the kinds this switch takes
     //     facts for, and the two must stay in sync.
-    auto* dom_node = layout_node.dom_node();
     switch (layout_node.kind()) {
     case Layout::RustFFI::NodeKind::CheckBox:
     case Layout::RustFFI::NodeKind::RadioButton:

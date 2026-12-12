@@ -312,6 +312,11 @@ bool NodeWithStyle::keeps_style_until_rebuilt(CSS::StyleRecordID style_record_id
     return true;
 }
 
+static Painting::StyleHoldsImageValues style_holds_image_values(CSS::InstalledStyle const& style)
+{
+    return has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::HoldsImageValues) ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No;
+}
+
 void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity)
 {
     // The render side installed the record in this node's row ahead of the host, with everything below that follows
@@ -346,7 +351,12 @@ void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity)
     // such as size containment arriving on a kept layout node.
     if (!installed_by_render_state)
         RustFFI::render_state_reinherit_anonymous_descendants(document_host(), slot_id(this), display().is_table_inside());
-    attach_style_resources();
+    // A box following its element can read the image flag from the record the element already holds.
+    // Viewport propagation and anonymous box inheritance can give the box a different record.
+    if (auto const* style = element ? &element->installed_style() : nullptr; style && style->groups() == m_style_record)
+        attach_style_resources(m_style_record_identity, style_holds_image_values(*style));
+    else
+        attach_style_resources();
     // A pseudo layout node can outlive replacement of the DOM pseudo's record until the layout
     // tree is rebuilt. Root its record across that gap, including metadata-only style changes that
     // keep the existing layout node.
@@ -354,18 +364,13 @@ void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity)
         pin_style_record_for_cxx_consumers();
 }
 
-static bool style_record_holds_image_values(Layout::BegunRead const& read, CSS::StyleComputer const& style_computer, CSS::StyleRecordID style_record)
-{
-    return has_flag(style_computer.install_style(read, style_record).dependency_flags(), CSS::StyleRecordDependencyFlag::HoldsImageValues);
-}
-
 void NodeWithStyle::attach_style_resources()
 {
     // The style engine notes at publication whether a record holds an <image> anywhere this node would load and
     // observe one. Nearly every style holds none, and that answer is one flag read; the walk below stays for the
     // styles that do.
-    auto holds_image_values = style_record_holds_image_values(held_read(), document().style_computer(), m_style_record_identity);
-    attach_style_resources(m_style_record_identity, holds_image_values ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No);
+    auto holds_image_values = style_holds_image_values(document().style_computer().install_style(held_read(), m_style_record_identity));
+    attach_style_resources(m_style_record_identity, holds_image_values);
 }
 
 void NodeWithStyle::attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues holds_image_values)
@@ -497,10 +502,9 @@ void NodeWithStyle::release_pinned_style_record()
 
 static Node const* scroll_snap_container_of(NodeWithStyle const& node, DOM::Element const* element)
 {
-    auto const& read = node.held_read();
     // The scroll snap properties specified on the root element apply to the viewport rather than to its own box.
     if (node.is_viewport() || (element && element->is_document_element()))
-        return node.document().unsafe_layout_node(read);
+        return node.document().unsafe_layout_node(node.held_read());
     if (!node.is_scroll_container())
         return nullptr;
     return &node;
