@@ -98,7 +98,7 @@ pub(crate) fn local_name(node: &NodeRef) -> Option<Utf16StringUnits<'_>> {
         .map(|element| element.qualified_name().parts().local_name().units())
 }
 
-fn is_one_of(name: Utf16StringUnits<'_>, names: &[&str]) -> bool {
+pub(crate) fn is_one_of(name: Utf16StringUnits<'_>, names: &[&str]) -> bool {
     names.iter().any(|candidate| units_equal_ascii(name, candidate))
 }
 

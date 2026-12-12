@@ -32,6 +32,7 @@ use std::alloc::Layout;
 use libgc_api::member::write_barrier;
 
 use super::dispatch;
+use super::event_handlers::is_one_of;
 use super::event_target::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 use super::event_target::EventTargetCell;
@@ -44,7 +45,6 @@ use super::node_class::NodeClassId;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
 use super::strings::BorrowedString;
-use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -466,12 +466,6 @@ fn update_listener_type_summaries(target: EventTargetRef, list: &EventListenerLi
     target
         .core()
         .set_listener_types(capture_listener_types, bubble_listener_types);
-}
-
-/// Whether `string` is one of the ASCII strings `strings`.
-#[inline(always)]
-fn is_one_of(string: &BorrowedString, strings: &[&str]) -> bool {
-    strings.iter().any(|ascii| units_equal_ascii(string.units(), ascii))
 }
 
 /// The first child of `parent` for which `predicate` holds.
