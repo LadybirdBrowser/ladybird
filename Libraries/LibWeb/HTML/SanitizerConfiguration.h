@@ -39,7 +39,6 @@ enum class SanitizerAction : u8 {
 };
 
 WEB_API bool sanitizer_config_allows_comments(SanitizerConfiguration const&);
-WEB_API bool sanitizer_config_allows_processing_instruction_target(Utf16View const& target, SanitizerConfiguration const&);
 WEB_API SanitizerAction sanitizer_action_for_element_name(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_, SanitizerConfiguration const&);
 WEB_API bool sanitizer_config_allows_attribute(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_, Utf16View const& value, Utf16FlyString const& element_local_name, Optional<Utf16FlyString> const& element_namespace, SanitizerConfiguration const&);
 
