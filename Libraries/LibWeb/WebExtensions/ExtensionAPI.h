@@ -35,6 +35,9 @@ WEB_API void set_hosted_extension(String uuid, String bootstrap_json);
 // pages of other origins, get nothing more of its permissions.
 WEB_API void hosted_extension_did_unload();
 
+// Whether the process hosts the pages of an extension.
+WEB_API bool process_hosts_extension_pages();
+
 // The document has its Window and its ID, and no script of it ran yet.
 WEB_API void document_was_created(DOM::Document&);
 // The document is being destroyed, and its API stops working.
