@@ -21,7 +21,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/SVG/SVGFilterElement.h>
 
 namespace Web::Painting {
 
@@ -35,13 +34,6 @@ void set_paint_viewport_scrollbars(bool enabled)
 bool should_paint_viewport_scrollbars()
 {
     return g_paint_viewport_scrollbars;
-}
-
-GC::Ptr<SVG::SVGFilterElement> resolve_svg_filter_reference(CSS::ComputedValuesFFI::ComputedStyleValueHandle const& url_value, Layout::NodeWithStyle const& layout_node)
-{
-    auto fragment = CSS::ComputedFilterView::url_fragment(url_value);
-    auto referenced_element = fragment.is_empty() ? nullptr : layout_node.document().get_element_by_id(fragment);
-    return referenced_element ? as_if<SVG::SVGFilterElement>(*referenced_element) : nullptr;
 }
 
 Compositing::RustFFI::NodeSlotId committed_row_slot(Layout::Node const& node)

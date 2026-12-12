@@ -73,17 +73,6 @@ public:
         return RustStyleValueHandle::retained(static_cast<StyleValueFFI::StyleValueData const*>(m_filter.filter_list.pointer));
     }
 
-    static Utf16String url_fragment(ComputedValuesFFI::ComputedStyleValueHandle const& handle)
-    {
-        auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(handle.pointer);
-        VERIFY(value && value->tag == StyleValueFFI::StyleValueData::Tag::Url);
-        auto url = url_from_rust_data(value->url._0->url, value->url._0->url_type, value->url._0->modifiers);
-        auto const& url_string = url.url();
-        if (url_string.is_empty() || !url_string.starts_with('#'))
-            return {};
-        return Utf16String::from_utf16(url_string.substring_view(1));
-    }
-
 private:
     ComputedValuesFFI::ComputedFilter const& m_filter;
 };

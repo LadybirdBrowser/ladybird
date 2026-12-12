@@ -39,7 +39,6 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Painting/SvgPaintResources.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
@@ -437,7 +436,7 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr ur
     }
 
     // NB: Every filter a list refers to counts toward one budget, as a CSS filter's one resolved filter does.
-    if (!Painting::svg_filter_fits_primitive_budget(*filter, *primitives_used))
+    if (!Layout::RustFFI::rust_svg_filter_fits_primitive_budget(filter, primitives_used))
         return false;
 
     for (auto const* child = filter->first_child(); child; child = child->next_sibling()) {

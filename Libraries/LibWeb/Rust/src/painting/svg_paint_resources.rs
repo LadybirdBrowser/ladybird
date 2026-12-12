@@ -371,3 +371,15 @@ mod tests {
         assert!(!resources.has_enrolled_entries());
     }
 }
+
+/// What resolving the SVG paint resource that a row's `url()` names found.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SvgPaintResourceResolution {
+    /// The resource, which was written out.
+    Resolved,
+    /// No resource the row can use.
+    NotFound,
+    /// Nothing the frame being painted can use: the DOM has moved on from the frame, or the resource has no style yet.
+    /// The row keeps what was resolved for it before, and the resources are resolved again.
+    NotYet,
+}

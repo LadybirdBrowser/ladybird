@@ -219,7 +219,6 @@
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/Painting/SvgPaintResources.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
@@ -3486,8 +3485,9 @@ Layout::RustFFI::FfiPaintPreparationHostCallbacks Document::paint_preparation_ho
             auto navigable = document.navigable();
             viewport->visual_context_tree_inputs.force_dark = navigable && navigable->force_dark_applies_to_active_document();
             viewport->device_viewport_size = navigable ? navigable->viewport_size_in_device_pixels() : Gfx::IntSize {}; },
-        .resolve_svg_filter = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, void const* url_value, void* sink) { return Painting::push_svg_filter_reference(*read, *static_cast<Document*>(context), slot, url_value, sink); },
-        .resolve_svg_paint_server = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, bool is_stroke, void* sink) { return Painting::push_svg_paint_server_description(*read, *static_cast<Document*>(context), slot, is_stroke, sink); },
+        .svg_paint_resources_document = [](void* context) -> Node const* {
+            auto const& document = *static_cast<Document*>(context);
+            return document.svg_paint_resources_are_as_painted_frame_saw_them() ? &document : nullptr; },
         .require_display_list_recording = [](void* context, bool request_frame) {
             auto& document = *static_cast<Document*>(context);
             if (request_frame)

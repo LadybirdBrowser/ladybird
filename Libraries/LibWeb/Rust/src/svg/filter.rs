@@ -11,7 +11,9 @@
 use core::ffi::c_void;
 
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{Color, CompositingAndBlendingOperator, IntRect, InterpolationColorSpace};
+use libgfx_rust::{
+    Color, CompositingAndBlendingOperator, FloatRect, IntRect, InterpolationColorSpace, enclosing_int_rect,
+};
 
 use crate::css::css_enums::color_interpolation;
 use crate::css::parser::value_parser::parse_attribute_as_css_type;
@@ -19,18 +21,25 @@ use crate::css::style_compute::{absolute_length_to_px, length_unit_is_absolute};
 use crate::css::style_value::StyleValueData;
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::element::Element;
+use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute_in_no_namespace, equals_ignoring_case};
+use crate::layout::node_data::NodeSlotId;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::painting::host::visual_context::{
     FfiSvgFilterPrimitiveKind, FfiSvgFilterRegion, SUBREGION_SPECIFIES_HEIGHT, SUBREGION_SPECIFIES_WIDTH,
     SUBREGION_SPECIFIES_X, SUBREGION_SPECIFIES_Y, SvgFilterPrimitiveValues,
 };
+use crate::painting::paint_read::GeometryRead;
+use crate::painting::paintable_geometry::absolute_rect_or_default;
 use crate::painting::svg_filter::SvgFilterPrimitive;
 use crate::painting::svg_paint_resources::PublishedSvgFilter;
+use crate::painting::svg_paint_resources::SvgPaintResourceResolution;
+use crate::stage::MainThread;
 use crate::svg::attribute_parser::{
     parse_svg_integer, parse_svg_number, parse_svg_number_optional_number, parse_svg_preserve_aspect_ratio,
     parse_svg_table_values,
@@ -555,6 +564,87 @@ fn filter_primitive(element: Element<'_>, dest_width: i32, dest_height: i32) -> 
     Some(primitive)
 }
 
+/// Adds the primitives of the `<filter>` `filter` to `primitives_used`, those used so far by the filters applied
+/// together, and answers whether that leaves them within what they may have between them. A filter list that does not
+/// fails to apply.
+pub(crate) fn filter_fits_primitive_budget(filter: Node<'_>, primitives_used: &mut usize) -> bool {
+    // INTEROP: Other engines treat a filter with more than a few hundred primitives as an error, which also keeps a
+    //          chain of thousands of primitives from overflowing the stack of the painter that applies them one by one,
+    //          and from taking seconds to apply.
+    const MAX_PRIMITIVES: usize = 256;
+    for child in filter.children() {
+        if child.as_element().is_some() {
+            *primitives_used += 1;
+            if *primitives_used > MAX_PRIMITIVES {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Adds the primitives of the `<filter>` `filter` to `primitives_used`, and answers whether they fit, as
+/// filter_fits_primitive_budget() does.
+///
+/// # Safety
+///
+/// `filter` must be a live SVGFilterElement, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_svg_filter_fits_primitive_budget(filter: &NodeCell, primitives_used: &mut usize) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The filter is live.
+    filter_fits_primitive_budget(unsafe { Node::from_cell(filter, &main_thread) }, primitives_used)
+}
+
+/// Resolves the SVG filter that the `url()` value `url` of the filter list of the row in `slot` names, of the layout of
+/// `document`, into `published`.
+pub(crate) fn resolve_filter_reference(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    rows: &impl GeometryRead,
+    slot: NodeSlotId,
+    url: &StyleValueData,
+    published: &mut PublishedSvgFilter,
+) -> SvgPaintResourceResolution {
+    let StyleValueData::Url(url) = url else {
+        panic!("a filter reference is a url");
+    };
+    let mut units = Vec::new();
+    url.url.units().append_to(&mut units);
+    let filter = (units.len() > 1 && units[0] == u16::from(b'#'))
+        .then(|| get_an_element_by_id(document, ak::Utf16StringUnits::Utf16(&units[1..])))
+        .flatten()
+        .filter(|element| element.class_id() == NodeClassId::SVGFilterElement);
+    let Some(filter) = filter else {
+        return SvgPaintResourceResolution::NotFound;
+    };
+    let filter = filter.read(main_thread);
+    if !filter_fits_primitive_budget(filter, &mut 0) {
+        return SvgPaintResourceResolution::NotFound;
+    }
+    // FIXME: A style update that stops at MAX_STYLE_UPDATE_PASSES can leave a resource in a hidden subtree without the
+    //        style it restores to it, so such a resource waits for a later frame.
+    let primitive_has_no_style = filter.children().any(|child| {
+        child.class_id().is_a(NodeClassId::SVGElement)
+            && child
+                .as_element()
+                .is_some_and(|element| element.installed_style().is_none())
+    });
+    if primitive_has_no_style {
+        return SvgPaintResourceResolution::NotYet;
+    }
+    let rect = absolute_rect_or_default(rows, slot);
+    let dest_size = enclosing_int_rect(FloatRect {
+        x: rect.x.to_float(),
+        y: rect.y.to_float(),
+        width: rect.width.to_float(),
+        height: rect.height.to_float(),
+    });
+    push_filter_primitives(filter, published, dest_size.width, dest_size.height);
+    SvgPaintResourceResolution::Resolved
+}
+
 /// Builds the filter graph of the `<filter>` `filter` into `sink`, for an element whose painted size is `dest_width` by
 /// `dest_height` device pixels: its filter region and each of its primitives, in order.
 ///
@@ -575,6 +665,12 @@ pub unsafe extern "C" fn rust_svg_filter_push_primitives(
     let published = unsafe { &mut *sink.cast::<PublishedSvgFilter>() };
     // SAFETY: The filter is live.
     let filter = unsafe { Node::from_cell(filter, &main_thread) };
+    push_filter_primitives(filter, published, dest_width, dest_height);
+}
+
+/// Builds the filter graph of the `<filter>` `filter` into `published`, for an element whose painted size is
+/// `dest_width` by `dest_height` device pixels: its filter region and each of its primitives, in order.
+fn push_filter_primitives(filter: Node<'_>, published: &mut PublishedSvgFilter, dest_width: i32, dest_height: i32) {
     let filter_element = filter.as_element().expect("a filter is an element");
 
     let units_are_object_bounding_box = |name: &str, initial: u16| {

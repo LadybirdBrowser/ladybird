@@ -8,34 +8,38 @@
 //! patterns it references describe them, which painting fills and strokes shapes with.
 //! https://svgwg.org/svg2-draft/pservers.html
 
-use core::ffi::c_void;
 use std::collections::HashSet;
 
 use libgfx_rust::{AffineTransform, Color, InterpolationColorSpace};
 
 use crate::css::css_enums::color_interpolation;
+use crate::css::style_value::RetainedString;
+use crate::dom::box_description::dom_node_of_row;
 use crate::dom::element::Element;
 use crate::dom::hooks::encoding_parse_url;
 use crate::dom::id_map::get_an_element_by_id;
-use crate::dom::node::{Node, NodeCell};
+use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
+use crate::layout::node_data::{NodeKind, NodeSlotId};
+use crate::layout::row_reads::RowSnapshot;
 use crate::layout::svg_formatting_context::{FfiSvgAttributeFacts, FfiSvgNumberPercentage};
 use crate::painting::display_list::commands::OptionalAffineTransform;
 use crate::painting::host::{
     FfiSvgGradientDescription, FfiSvgGradientKind, FfiSvgGradientSpreadMethod, FfiSvgPatternDescription,
 };
+use crate::painting::paint_read::PaintRead;
 use crate::painting::svg_paint_resources::{
     PublishedSvgGradient, PublishedSvgGradientStop, PublishedSvgPaintServer, PublishedSvgPattern,
+    SvgPaintResourceResolution,
 };
 use crate::stage::MainThread;
 use crate::svg::attribute_parser::{
     parse_svg_number_percentage, parse_svg_spread_method, parse_svg_transform_matrix, parse_svg_units,
     parse_svg_view_box,
 };
-
-crate::stage::main_thread_ffi_entries!(without_host);
+use crate::svg::style_references::{decode_fragment_identifier, paint_url};
 
 /// The value of the attribute of `element` in no namespace whose local name is `name`, as a number or a percentage, or
 /// none where it is not present or invalid.
@@ -189,23 +193,10 @@ fn color_stops(main_thread: &MainThread<'_>, chain: &[NodeRef]) -> Vec<Published
         .collect()
 }
 
-/// Makes `sink`, the paint server handed to the callback, the gradient that `gradient` and the gradients its href
-/// references describe, with its color stops.
-///
-/// # Safety
-///
-/// `gradient` must be a live linearGradient or radialGradient element and `sink` a live PublishedSvgPaintServer that
-/// nothing else uses during the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_gradient_push_paint_server(gradient: &NodeCell, sink: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let sink = unsafe { &mut *sink.cast::<PublishedSvgPaintServer>() };
-    // SAFETY: The gradient is live.
-    let gradient = unsafe { NodeRef::from_cell(gradient, &main_thread) };
-    let chain = gradient_chain(&mut main_thread, gradient);
-    let main_thread = &main_thread;
+/// Makes `sink` the gradient that `gradient` and the gradients its href references describe, with its color stops.
+fn push_gradient_paint_server(main_thread: &mut MainThread<'_>, gradient: NodeRef, sink: &mut PublishedSvgPaintServer) {
+    let chain = gradient_chain(main_thread, gradient);
+    let main_thread = &*main_thread;
     let element = gradient
         .read(main_thread)
         .as_element()
@@ -379,46 +370,25 @@ pub(crate) fn write_pattern_facts(
     facts.pattern_height = inherited_number_percentage(main_thread, &chain, "height");
 }
 
-/// The pattern whose children are the content of `pattern`: the first in its href chain that has child elements, or
-/// null if none has.
-///
-/// # Safety
-///
-/// `pattern` must be a live pattern element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_pattern_content_element(pattern: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The pattern is live.
-    let pattern = unsafe { NodeRef::from_cell(pattern, &main_thread) };
-    let chain = pattern_chain(&mut main_thread, pattern);
+/// The pattern whose children are the content of `pattern`: the first in its href chain that has child elements, if
+/// any has.
+fn pattern_content_element(main_thread: &mut MainThread<'_>, pattern: NodeRef) -> Option<NodeRef> {
+    let chain = pattern_chain(main_thread, pattern);
     chain
         .into_iter()
-        .find(|pattern| pattern.read(&main_thread).children().any(|child| child.is_element()))
-        .map_or(core::ptr::null(), |pattern| pattern.cell() as *const NodeCell)
+        .find(|pattern| pattern.read(main_thread).children().any(|child| child.is_element()))
 }
 
-/// Makes `sink`, the paint server handed to the callback, the pattern that `pattern` and the patterns its href
-/// references describe, whose tile `pattern_box` lays out.
-///
-/// # Safety
-///
-/// `pattern` must be a live pattern element and `sink` a live PublishedSvgPaintServer that nothing else uses during
-/// the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_pattern_push_paint_server(
-    pattern: &NodeCell,
-    sink: *mut c_void,
-    pattern_box: crate::layout::node_data::NodeSlotId,
+/// Makes `sink` the pattern that `pattern` and the patterns its href references describe, whose tile `pattern_box`
+/// lays out.
+fn push_pattern_paint_server(
+    main_thread: &mut MainThread<'_>,
+    pattern: NodeRef,
+    sink: &mut PublishedSvgPaintServer,
+    pattern_box: NodeSlotId,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let sink = unsafe { &mut *sink.cast::<PublishedSvgPaintServer>() };
-    // SAFETY: The pattern is live.
-    let pattern = unsafe { NodeRef::from_cell(pattern, &main_thread) };
-    let chain = pattern_chain(&mut main_thread, pattern);
-    let main_thread = &main_thread;
+    let chain = pattern_chain(main_thread, pattern);
+    let main_thread = &*main_thread;
     let element = pattern.read(main_thread).as_element().expect("a pattern is an element");
     let number_percentage = |name: &str| inherited_number_percentage(main_thread, &chain, name);
     let description = FfiSvgPatternDescription {
@@ -450,4 +420,79 @@ pub unsafe extern "C" fn rust_svg_pattern_push_paint_server(
         description,
         css_transform,
     });
+}
+
+/// The element `element` names by the URL `url`: the text after the first `#` of the URL as written, decoded, as an id
+/// in its document or else in the shadow tree it is in.
+// FIXME: Complete and use the entire URL, not just the fragment.
+fn element_named_by_url(element: NodeRef, url: &RetainedString) -> Option<NodeRef> {
+    let mut units = Vec::new();
+    url.units().append_to(&mut units);
+    let fragment_offset = units.iter().position(|&unit| unit == u16::from(b'#'))?;
+    let fragment = decode_fragment_identifier(&units[fragment_offset + 1..]);
+    if fragment.is_empty() {
+        return None;
+    }
+    let id = ak::Utf16StringUnits::Utf16(&fragment);
+    get_an_element_by_id(element.document(), id).or_else(|| {
+        let root = element.root();
+        root.is_shadow_root().then(|| get_an_element_by_id(root, id)).flatten()
+    })
+}
+
+/// Resolves the paint server that the fill, or with `is_stroke` the stroke, of the row in `slot` of the layout of
+/// `document` names into `published`.
+pub(crate) fn resolve_paint_server(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    snapshot: &RowSnapshot,
+    rows: &impl PaintRead,
+    slot: NodeSlotId,
+    is_stroke: bool,
+    published: &mut PublishedSvgPaintServer,
+) -> SvgPaintResourceResolution {
+    let graphics_element = dom_node_of_row(main_thread, document, snapshot, slot)
+        .filter(|node| node.class_id().is_a(NodeClassId::SVGGraphicsElement));
+    let Some(graphics_element) = graphics_element else {
+        return SvgPaintResourceResolution::NotFound;
+    };
+    let paint_server = rows.node_style_if_live(slot).and_then(|style| {
+        let svg = style.inherited_svg();
+        paint_url(if is_stroke { &svg.stroke } else { &svg.fill })
+            .and_then(|url| element_named_by_url(graphics_element, url))
+    });
+    let Some(paint_server) = paint_server else {
+        return SvgPaintResourceResolution::NotFound;
+    };
+    let is_gradient = paint_server.class_id().is_a(NodeClassId::SVGGradientElement);
+    if !is_gradient && paint_server.class_id() != NodeClassId::SVGPatternElement {
+        return SvgPaintResourceResolution::NotFound;
+    }
+    // FIXME: A style update that stops at MAX_STYLE_UPDATE_PASSES can leave a resource in a hidden subtree without the
+    //        style it restores to it, so such a resource waits for a later frame.
+    let has_style = paint_server
+        .read(main_thread)
+        .as_element()
+        .is_some_and(|element| element.installed_style().is_some());
+    if !has_style {
+        return SvgPaintResourceResolution::NotYet;
+    }
+    if is_gradient {
+        push_gradient_paint_server(main_thread, paint_server, published);
+        return SvgPaintResourceResolution::Resolved;
+    }
+    let Some(content_element) = pattern_content_element(main_thread, paint_server) else {
+        return SvgPaintResourceResolution::Resolved;
+    };
+    let mut child = rows.node_first_child_if_live(slot);
+    while let Some(candidate) = child {
+        if rows.node_kind_if_live(candidate) == Some(NodeKind::SVGPatternBox)
+            && dom_node_of_row(main_thread, document, snapshot, candidate) == Some(content_element)
+        {
+            push_pattern_paint_server(main_thread, paint_server, published, candidate);
+            break;
+        }
+        child = rows.node_next_sibling_if_live(candidate);
+    }
+    SvgPaintResourceResolution::Resolved
 }

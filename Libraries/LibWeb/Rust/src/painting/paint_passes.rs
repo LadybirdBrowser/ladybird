@@ -10,11 +10,11 @@
 use crate::css::css_pixels::CssPixelPoint;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::host::{
-    FfiPaintPreparationHostCallbacks, FfiSvgPaintResourceResolution, FfiVisualContextTreeInputs, RootBackgroundSource,
-};
+use crate::painting::host::{FfiPaintPreparationHostCallbacks, FfiVisualContextTreeInputs, RootBackgroundSource};
 use crate::painting::paint_read::PaintRead;
-use crate::painting::svg_paint_resources::{PublishedSvgFilter, PublishedSvgPaintServer, SvgPaintResourceKind};
+use crate::painting::svg_paint_resources::{
+    PublishedSvgFilter, PublishedSvgPaintServer, SvgPaintResourceKind, SvgPaintResourceResolution,
+};
 use crate::painting::visual_context::compositor_scroll_table::{
     CompositorScrollInputs, refresh_compositor_scroll_table,
 };
@@ -366,7 +366,7 @@ fn committed_viewport(arena: &LayoutNodeArena) -> Option<NodeSlotId> {
 /// scrollable overflow and root background, the visual contexts and the scroll state. Every entry that hands the host
 /// what they are prepared into calls this first, and it returns at once where nothing was written to the render state
 /// since they were prepared last.
-pub(crate) fn prepare_paint_properties(main_thread: &MainThread, host: &DocumentHost, read: &BegunRead) {
+pub(crate) fn prepare_paint_properties(main_thread: &mut MainThread, host: &DocumentHost, read: &BegunRead) {
     let notes = host.paint_preparation();
     if host.paint_preparation_is_current() && !notes.visual_contexts_need_update.get() {
         return;
@@ -464,7 +464,7 @@ fn settle_scrollable_overflow_and_root_background(
 /// Brings the visual context tree of `host`'s document up to date, with the SVG paint resources it is built from, where
 /// the document's viewport box is committed.
 fn update_visual_contexts(
-    main_thread: &MainThread,
+    main_thread: &mut MainThread,
     host: &DocumentHost,
     read: &BegunRead,
     callbacks: &FfiPaintPreparationHostCallbacks,
@@ -511,7 +511,7 @@ fn painting_timing_enabled() -> bool {
 /// resolve, the document resolves it from the DOM, and the render state publishes what it resolved. Answers whether a
 /// published resource changed, or nothing where the document's viewport box is not committed.
 fn sync_svg_paint_resources(
-    main_thread: &MainThread,
+    main_thread: &mut MainThread,
     host: &DocumentHost,
     read: &BegunRead,
     callbacks: &FfiPaintPreparationHostCallbacks,
@@ -523,20 +523,31 @@ fn sync_svg_paint_resources(
     let Some(requests) = requests else {
         return Some(false);
     };
+    // A frame whose layout flew beside the event loop is painted as its style and layout saw the DOM, while the URLs
+    // resolve in the DOM as it is now. So once script has changed an SVG paint resource since, the frame keeps the
+    // resources resolved for it before.
+    let resolution_context = callbacks
+        .svg_paint_resources_document(main_thread)
+        .map(|document| (document, host.fresh_rows(read)));
     let mut not_yet = false;
-    let resolved = requests
-        .into_iter()
-        .filter_map(|request| match request {
+    let mut resolve = |main_thread: &mut MainThread, rows: &crate::painting::paint_read::PaintSource<'_>, request| {
+        let Some((document, snapshot)) = &resolution_context else {
+            not_yet = true;
+            return None;
+        };
+        match request {
             SvgPaintResourceRequest::PaintServer { slot, kind } => {
                 let mut published = PublishedSvgPaintServer::None;
-                let resolution = callbacks.resolve_svg_paint_server(
+                let resolution = crate::svg::paint_servers::resolve_paint_server(
                     main_thread,
-                    read,
+                    *document,
+                    snapshot,
+                    rows,
                     slot,
                     kind == SvgPaintResourceKind::Stroke,
                     &mut published,
                 );
-                if resolution == FfiSvgPaintResourceResolution::NotYet {
+                if resolution == SvgPaintResourceResolution::NotYet {
                     not_yet = true;
                     return None;
                 }
@@ -546,21 +557,28 @@ fn sync_svg_paint_resources(
                 let mut published = PublishedSvgFilter::default();
                 for url in &urls {
                     let mut candidate = PublishedSvgFilter::default();
-                    match callbacks.resolve_svg_filter(main_thread, read, slot, url.pointer().cast(), &mut candidate) {
-                        FfiSvgPaintResourceResolution::Resolved => {
+                    match crate::svg::filter::resolve_filter_reference(
+                        main_thread,
+                        *document,
+                        rows,
+                        slot,
+                        url.data(),
+                        &mut candidate,
+                    ) {
+                        SvgPaintResourceResolution::Resolved => {
                             published = candidate;
                             if published.failed {
                                 break;
                             }
                         }
-                        FfiSvgPaintResourceResolution::NotFound => {
+                        SvgPaintResourceResolution::NotFound => {
                             published = PublishedSvgFilter {
                                 failed: true,
                                 ..Default::default()
                             };
                             break;
                         }
-                        FfiSvgPaintResourceResolution::NotYet => {
+                        SvgPaintResourceResolution::NotYet => {
                             not_yet = true;
                             return None;
                         }
@@ -568,8 +586,14 @@ fn sync_svg_paint_resources(
                 }
                 Some(ResolvedSvgPaintResource::Filter { slot, kind, published })
             }
-        })
-        .collect();
+        }
+    };
+    let resolved = host.read_rows(read, false, |rows| {
+        requests
+            .into_iter()
+            .filter_map(|request| resolve(main_thread, rows, request))
+            .collect()
+    });
     Some(run(read, host, PassEffect::StalesPaintPreparation, |arena| {
         if not_yet {
             arena.svg_paint_resources_mut().note_changed();

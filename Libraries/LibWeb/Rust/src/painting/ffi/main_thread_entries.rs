@@ -517,8 +517,8 @@ pub extern "C" fn render_state_first_wheel_scrollable_box_along_axis_in_containi
 /// `host` must be a live document host, on its document's thread, as the calling entry's contract requires.
 unsafe fn prepare_paint_properties(host: &crate::render_state::DocumentHost, read: &crate::render_state::BegunRead) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    crate::painting::paint_passes::prepare_paint_properties(&main_thread, host, read);
+    let mut main_thread = unsafe { main_thread(host) };
+    crate::painting::paint_passes::prepare_paint_properties(&mut main_thread, host, read);
 }
 
 /// Whether the visual context tree of `host`'s document, prepared up to date, changed since a frame last took it to the

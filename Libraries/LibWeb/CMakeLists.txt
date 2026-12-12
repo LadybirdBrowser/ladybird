@@ -475,7 +475,6 @@ set(SOURCES
     Painting/PaintingRustBridge.cpp
     Painting/Scrolling.cpp
     Painting/ScrollSnap.cpp
-    Painting/SvgPaintResources.cpp
     PermissionsAPI/Permissions.cpp
     PermissionsAPI/PermissionStore.cpp
     PictureInPicture/PictureInPictureController.cpp

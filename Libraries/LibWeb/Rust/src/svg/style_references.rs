@@ -43,7 +43,7 @@ fn first_comma_item(value: &StyleValueData) -> &StyleValueData {
 }
 
 /// The URL the paint `paint` names, where it names one.
-fn paint_url(paint: &ComputedSvgPaint) -> Option<&RetainedString> {
+pub(crate) fn paint_url(paint: &ComputedSvgPaint) -> Option<&RetainedString> {
     if paint.kind != SVG_PAINT_URL {
         return None;
     }
@@ -70,7 +70,7 @@ fn style_reference_urls(style: Option<ComputedValuesView<'_>>) -> [Option<&Retai
 }
 
 /// The decoded fragment identifier `fragment`, the text after the `#` of a URL.
-fn decode_fragment_identifier(fragment: &[u16]) -> Vec<u16> {
+pub(crate) fn decode_fragment_identifier(fragment: &[u16]) -> Vec<u16> {
     if !fragment.contains(&u16::from(b'%')) {
         return fragment.to_vec();
     }

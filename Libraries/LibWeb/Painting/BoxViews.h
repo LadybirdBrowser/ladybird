@@ -23,9 +23,6 @@ namespace Web::Painting {
 WEB_API void set_paint_viewport_scrollbars(bool enabled);
 bool should_paint_viewport_scrollbars();
 
-// One url() reference of a filter list, resolved against the SVG <filter> element it names.
-WEB_API GC::Ptr<SVG::SVGFilterElement> resolve_svg_filter_reference(CSS::ComputedValuesFFI::ComputedStyleValueHandle const& url_value, Layout::NodeWithStyle const&);
-
 Compositing::RustFFI::NodeSlotId committed_row_slot(Layout::Node const&);
 Compositing::RustFFI::NodeSlotId viewport_row_slot(Layout::BegunRead const&, DOM::Document const&);
 

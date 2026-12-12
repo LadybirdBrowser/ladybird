@@ -180,7 +180,6 @@ ffi_entry!(crate::layout::ArenaMainThreadFfiEntry);
 ffi_entry!(crate::svg::filter::MainThreadFfiEntry);
 ffi_entry!(crate::svg::geometry::MainThreadFfiEntry);
 ffi_entry!(crate::dom::svg_graphics_element::MainThreadFfiEntry);
-ffi_entry!(crate::svg::paint_servers::MainThreadFfiEntry);
 ffi_entry!(crate::svg::style_references::MainThreadFfiEntry);
 ffi_entry!(crate::dom::user_select::MainThreadFfiEntry);
 ffi_entry!(crate::dom::highlight_states::MainThreadFfiEntry);
