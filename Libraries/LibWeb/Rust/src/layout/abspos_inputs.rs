@@ -106,6 +106,7 @@ pub(crate) enum AbsposAxisAlignment {
     /// baseline alignment.
     Stretch,
     Edge(AxisEdge),
+    Grid(box_alignment::SelfAlignment),
     /// https://drafts.csswg.org/css-anchor-position-1/#anchor-center
     /// Centers the box over its default anchor box, which starts at `anchor_start` in the containing block rect.
     AnchorCenter {

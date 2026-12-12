@@ -3087,7 +3087,22 @@ impl<'pass> AbsposEngine<'pass> {
                 let available = containing_block_size - start_inset - end_inset - margin_box_size;
                 match placement.alignment {
                     None if start.is_auto() => None,
-                    None => Some(align_within_insets(
+                    Some(AbsposAxisAlignment::Grid(alignment)) if start.is_auto() => {
+                        let edge = match alignment.position_for(available, OverflowSafety::Unsafe) {
+                            SelfPosition::Edge(edge) => edge,
+                            _ => alignment.container_start,
+                        };
+                        Some(start_inset + edge.offset(available))
+                    }
+                    // https://drafts.csswg.org/css-align-3/#valdef-align-self-auto
+                    // Behaves as normal if the box has no parent, or when determining the actual position of an
+                    // absolutely positioned box.
+                    Some(AbsposAxisAlignment::Grid(alignment))
+                        if self.own_self_alignment_keyword(sized, inline_axis).is_none() =>
+                    {
+                        Some(start_inset + alignment.container_start.offset(available))
+                    }
+                    None | Some(AbsposAxisAlignment::Grid(_)) => Some(align_within_insets(
                         self.own_self_alignment(sized, inputs.containing_block, inline_axis)?,
                         start_inset,
                         end_inset,
@@ -3288,19 +3303,29 @@ impl<'pass> AbsposEngine<'pass> {
         // The used value of any auto inset properties and auto margin properties resolves to 0.
         // NB: The box is aligned within its inset-modified containing block through its insets above. Now that it is
         //     placed, its used insets go back to the values of its inset properties.
-        let (aligns_inline, aligns_block) = inputs.containing_block_info.anchor_aligned_axes();
-        if aligns_inline || aligns_block {
+        let info = &inputs.containing_block_info;
+        if info.derives_from_own_computed_values() {
             let style = self
                 .style(node)
                 .with_resolved_insets(inputs.resolved_anchor_insets.as_ref());
-            let containing_block_size = inputs.containing_block_info.rect.size;
-            if aligns_inline {
-                used_insets.left = style.inset_left().to_px(containing_block_size.inline_size);
-                used_insets.right = style.inset_right().to_px(containing_block_size.inline_size);
+            // https://drafts.csswg.org/css-position-3/#resolving-inset-overconstraint
+            // AD-HOC: Normal alignment calls for the gap to the margin edge as the weaker inset. For interoperability,
+            //         getComputedStyle() preserves both specified insets even when alignment changes that gap.
+            let restore_insets =
+                |alignment, start: style_values::InsetValue<'_>, end: style_values::InsetValue<'_>| match alignment {
+                    Some(AbsposAxisAlignment::Grid(_)) => !start.is_auto() && !end.is_auto(),
+                    Some(_) => true,
+                    None => false,
+                };
+            let (left, right) = (style.inset_left(), style.inset_right());
+            if restore_insets(info.inline_placement.alignment, left, right) {
+                used_insets.left = left.to_px(info.rect.size.inline_size);
+                used_insets.right = right.to_px(info.rect.size.inline_size);
             }
-            if aligns_block {
-                used_insets.top = style.inset_top().to_px(containing_block_size.block_size);
-                used_insets.bottom = style.inset_bottom().to_px(containing_block_size.block_size);
+            let (top, bottom) = (style.inset_top(), style.inset_bottom());
+            if restore_insets(info.block_placement.alignment, top, bottom) {
+                used_insets.top = top.to_px(info.rect.size.block_size);
+                used_insets.bottom = bottom.to_px(info.rect.size.block_size);
             }
         }
         let mut placed_child = laid_out.placed_child();

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #grid {
+        display: grid;
+        position: relative;
+        width: 300px;
+        height: 150px;
+    }
+    #child {
+        position: absolute;
+        width: 100px;
+        height: 50px;
+        inset: 0 10% 10% 0;
+    }
+</style>
+<div id="grid"><div id="child"></div></div>
+<script>
+    test(() => {
+        const grid = document.getElementById("grid");
+        const child = document.getElementById("child");
+        function check(gridStyle, childStyle) {
+            grid.style.cssText = gridStyle;
+            child.style.cssText = childStyle;
+            const style = getComputedStyle(child);
+            const rect = child.getBoundingClientRect();
+            const origin = grid.getBoundingClientRect();
+            println(`at ${rect.left - origin.left},${rect.top - origin.top} with insets ${style.top} ${style.right} ${style.bottom} ${style.left}`);
+        }
+        check("", "");
+        check("place-items: center", "");
+        check("", "place-self: end");
+        check("", "inset: 5px auto auto 10px");
+        check("direction: rtl", "inset: 10%");
+        check("place-items: center", "inset: auto 10%");
+        check("grid-template: 100px / 200px", "grid-area: 1 / 1 / 2 / 2; place-self: center");
+    });
+</script>

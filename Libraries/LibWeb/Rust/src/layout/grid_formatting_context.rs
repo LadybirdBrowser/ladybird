@@ -6981,13 +6981,9 @@ impl<'pass> GridFormattingContext<'pass> {
     /// The placement of an absolutely positioned item in its grid area. Normal and stretch alignment do not stretch
     /// such an item, so they align it to the start of its area, as for an unstretched in-flow item.
     fn abspos_item_placement(&self, node: Node, axis: Axis) -> abspos_inputs::AxisPlacement {
-        let alignment = match Self::aligned_position(self.item_alignment_of(node, axis), false, CssPixels::default()) {
-            SelfPosition::Edge(edge) => AbsposAxisAlignment::Edge(edge),
-            SelfPosition::Normal | SelfPosition::Stretch | SelfPosition::Baseline => AbsposAxisAlignment::Stretch,
-        };
         abspos_inputs::AxisPlacement {
             mode: abspos_inputs::AbsposAxisMode::InsetFromRect,
-            alignment: Some(alignment),
+            alignment: Some(AbsposAxisAlignment::Grid(self.item_alignment_of(node, axis))),
         }
     }
 
