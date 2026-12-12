@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 19 tests
 
-18 Pass
-1 Fail
+19 Pass
 Pass	img src and srcset omitted
 Pass	img src and srcset omitted on newly-created image
 Pass	img src and srcset omitted on newly-created-and-inserted image
@@ -20,6 +19,6 @@ Pass	async src broken test
 Pass	async src removal test
 Pass	async srcset removal test
 Pass	async src available image lookup test
-Fail	async pending request test
+Pass	async pending request test
 Pass	not loadable
 Pass	invalid URL

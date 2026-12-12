@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const image = new Image();
+        image.src = await httpTestServer().createEcho("GET", `/complete-${uniqueID()}.png`, {
+            status: 200,
+            headers: { "Content-Type": "image/png", "Access-Control-Allow-Origin": "*" },
+            body: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAD0lEQVR4nGNgaGAAIQgFAA4OAgFhGn2EAAAAAElFTkSuQmCC",
+            body_encoding: "base64",
+        });
+        await image.decode();
+        println(image.complete);
+        const loaded = new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = reject;
+        });
+        image.crossOrigin = "anonymous";
+        println(image.complete);
+        await loaded;
+        println(image.complete);
+
+        const cached = image.src;
+        image.src = cached + "?uncached";
+        println(image.complete);
+        image.src = cached;
+        println(image.complete);
+        await Promise.resolve();
+        println(image.complete);
+    });
+</script>
