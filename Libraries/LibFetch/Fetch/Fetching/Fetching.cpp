@@ -1642,9 +1642,9 @@ RedirectHopPreparation prepare_redirect_hop(Infrastructure::FetchParams const& f
     //         This response will be discarded in favor of either a network error or the redirect response, so
     //         release its lease and stop the request if it is still active. A manual redirect's response is
     //         discarded when the agent answers the redirect.
-    // NB: The body of a redirect that has a location URL is stopped as the redirect is followed, which RequestServer
-    //     reports to the listeners of extensions as a redirect, not as a stop. A redirect that a check below fails
-    //     is followed no further.
+    // NB: The body of a redirect that has a location URL is stopped as the redirect is followed, so that the network
+    //     process learns that the request ended in a redirect rather than in a stop. A redirect that a check below
+    //     fails is followed no further.
     if (request->redirect_mode() != Infrastructure::Request::RedirectMode::Manual)
         fetch_params.discard_response_body(*internal_response, location_url_or_error.is_error() ? Engine::BodyStopReason::Stopped : Engine::BodyStopReason::RedirectIsFollowed);
 
