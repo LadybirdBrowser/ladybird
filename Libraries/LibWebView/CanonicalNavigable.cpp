@@ -1205,7 +1205,8 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument c
     if (document.web_ui_host().has_value())
         return process && process->hosted_web_ui() == document.web_ui_host() ? process : nullptr;
     if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value()) {
-        if (process && process->hosted_extension_uuid() == extension_uuid)
+        // NB: A process that acted for an extension that unloaded since acts for none, even if it loaded again.
+        if (process && process->hosted_extension() && process->hosted_extension_uuid() == extension_uuid)
             return process;
         // NB: A top-level navigable has no reporting page, but the view that displays it is as private as its tab.
         Optional<IsPrivate> is_private;
