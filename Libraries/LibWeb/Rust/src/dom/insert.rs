@@ -20,7 +20,6 @@ use super::links::SubtreeRoots;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
-use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
@@ -35,6 +34,7 @@ use super::steps::connecting_text_insertion_steps_do_nothing;
 use super::steps::insertion_steps_do_nothing;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::bump_dom_tree_version;
+use crate::editing::algorithms::is_li;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -259,7 +259,7 @@ fn insert_nodes<I: Inserter>(
 
     // NB: Only an inserted li element can make the insertion renumber a list. The parser's insertions leave the list
     //     numbering alone, see InsertionKind::Parser.
-    if I::KIND == InsertionKind::Dom && nodes.iter().any(|&node| is_html_li_element(node)) {
+    if I::KIND == InsertionKind::Dom && nodes.iter().any(|&node| is_li(node)) {
         hooks::schedule_list_item_renumbering(main_thread, nodes);
     }
 
@@ -393,12 +393,6 @@ fn document_allows_child(parent: NodeRef, node: NodeRef) -> bool {
         NodeType::ELEMENT_NODE => !has_child_of_type(NodeType::ELEMENT_NODE),
         _ => false,
     }
-}
-
-/// Whether `node` is an li element in the HTML namespace.
-#[inline(always)]
-fn is_html_li_element(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLLIElement)
 }
 
 /// Step 7.7 of inserting nodes: the walk over the shadow-including inclusive descendants of `node`, which has just
