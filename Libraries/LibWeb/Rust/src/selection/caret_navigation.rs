@@ -76,12 +76,7 @@ unsafe extern "C" {
     safe fn unicode_code_point_has_separator_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_has_symbol_general_category(code_point: u32) -> bool;
     safe fn unicode_code_point_extends_grapheme_cluster(code_point: u32) -> bool;
-    safe fn unicode_code_point_has_mark_general_category(code_point: u32) -> bool;
-}
-
-/// Whether `code_point` has the general category M.
-pub(crate) fn code_point_has_mark_general_category(code_point: u32) -> bool {
-    unicode_code_point_has_mark_general_category(code_point)
+    pub(crate) safe fn unicode_code_point_has_mark_general_category(code_point: u32) -> bool;
 }
 
 /// Whether a selection modification moves the caret, collapsing the selection, or extends the selection.

@@ -123,9 +123,6 @@ fn is_cut_command(command: Utf16StringUnits<'_>) -> bool {
 }
 
 // https://w3c.github.io/editing/docs/execCommand/#properties-of-commands
-fn find_command(command: Utf16StringUnits<'_>) -> Option<EditingCommand> {
-    EditingCommand::named(command)
-}
 
 // https://w3c.github.io/editing/docs/execCommand/#dfn-map-an-edit-command-to-input-type-value
 fn mapped_value(command: EditingCommand) -> &'static str {
@@ -343,7 +340,7 @@ pub unsafe fn exec_command<E>(
         if !query_command_enabled_steps(main_thread, document, command) {
             return Ok(false);
         }
-        if let Some(found) = find_command(command)
+        if let Some(found) = EditingCommand::named(command)
             && !matches!(found, EditingCommand::Undo | EditingCommand::Redo)
             && command_applies_to_text_control(found, control)
         {
@@ -357,7 +354,7 @@ pub unsafe fn exec_command<E>(
     let found = if is_clipboard_command(command) {
         None
     } else {
-        find_command(command)
+        EditingCommand::named(command)
     };
     let result = exec_command_internal(main_thread, document, found, &value, None, 0, None, None);
     // NB: A page that edits for the user in an editing host, such as from a keydown or paste handler or a toolbar
@@ -883,7 +880,7 @@ fn query_command_enabled_steps(
     if is_clipboard_command(command) {
         return clipboard_command_is_enabled(main_thread, document, is_cut_command(command));
     }
-    let Some(command) = find_command(command) else {
+    let Some(command) = EditingCommand::named(command) else {
         return false;
     };
 
@@ -1035,21 +1032,21 @@ pub unsafe fn query_command(
         QueryCommand::Indeterm => {
             // 1. If command is not supported or has no indeterminacy, return false.
             // 2. Return true if command is indeterminate, otherwise false.
-            find_command(command).is_some_and(|command| is_indeterminate(main_thread, document, command))
+            EditingCommand::named(command).is_some_and(|command| is_indeterminate(main_thread, document, command))
         }
         QueryCommand::State => {
             // 1. If command is not supported or has no state, return false.
             // 2. If the state override for command is set, return it.
             // 3. Return true if command's state is true, otherwise false.
             // NB: Only the inline formatting commands have state overrides, which their state takes into account.
-            find_command(command).is_some_and(|command| command_state(main_thread, document, command))
+            EditingCommand::named(command).is_some_and(|command| command_state(main_thread, document, command))
         }
         QueryCommand::Supported => {
             // When the queryCommandSupported(command) method on the Document interface is invoked, the user agent must
             // return true if command is supported and available within the current script on the current site, and
             // false otherwise.
             // NB: The copy and cut commands are defined by the clipboard API, and execCommand() triggers their actions.
-            find_command(command).is_some() || is_clipboard_command(command)
+            EditingCommand::named(command).is_some() || is_clipboard_command(command)
         }
     })
 }
@@ -1075,7 +1072,7 @@ pub unsafe fn query_command_value(
 
     // 1. If command is not supported or has no value, return the empty string.
     // NB: A command without a value has the empty string as its value.
-    let Some(command) = find_command(command.as_units()) else {
+    let Some(command) = EditingCommand::named(command.as_units()) else {
         return Ok(Utf16String::default());
     };
 
