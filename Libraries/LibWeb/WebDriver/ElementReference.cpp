@@ -401,7 +401,11 @@ GC::RootVector<GC::Ref<Web::DOM::Element>> pointer_interactable_tree(Web::HTML::
     auto center_point = center_point_or_error.release_value();
 
     // 5. Return the elements from point given the coordinates center point.
-    return browsing_context.active_document()->elements_from_point(center_point.x().to_double(), center_point.y().to_double());
+    GC::RootVector<GC::Ref<Web::DOM::Element>> elements;
+    Web::DOM::RustFFI::rust_dom_elements_from_point(browsing_context.active_document(), center_point.x().to_double(), center_point.y().to_double(), &elements, [](void* elements, Web::DOM::Node const* element) {
+        static_cast<GC::RootVector<GC::Ref<Web::DOM::Element>>*>(elements)->append(const_cast<Web::DOM::Element&>(as<Web::DOM::Element>(*element)));
+    });
+    return elements;
 }
 
 // https://w3c.github.io/webdriver/#dfn-get-or-create-a-shadow-root-reference

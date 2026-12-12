@@ -1641,6 +1641,22 @@ pub(crate) fn caret_at_point(
     .unwrap_or_else(FfiCaretAt::none)
 }
 
+/// Everything under `point`, topmost first, as `query` reads the rows of `host`, spending `read`, each naming the area of
+/// an image map it hits.
+pub(crate) fn all_point_hits(
+    host: &crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    query: &crate::painting::host::FfiHitTestQuery,
+    point: FfiCssPixelPoint,
+) -> Vec<crate::painting::host::FfiPointHit> {
+    with_point_query(host, read, query, point, Vec::new(), |rows, source, point_query| {
+        crate::painting::hit_test::walk::all_hits(source, point_query)
+            .iter()
+            .map(|hit| ffi_point_hit(rows, source, hit, query.root_element, ImageMapArea::Resolve))
+            .collect()
+    })
+}
+
 /// Hands `visit` everything under `point`, topmost first.
 ///
 /// # Safety

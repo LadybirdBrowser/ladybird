@@ -1505,8 +1505,6 @@ public:
     Utf16FlyString design_mode() const;
     WebIDL::ExceptionOr<void> set_design_mode(Utf16View);
 
-    Element const* element_from_point(double x, double y);
-    GC::RootVector<GC::Ref<Element>> elements_from_point(double x, double y);
     GC::Ptr<Element const> scrolling_element() const;
 
     void set_needs_animated_style_update(Animations::EffectRef const&);

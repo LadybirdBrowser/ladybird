@@ -9,6 +9,7 @@
 //! text for a context menu or place the caret for a paste.
 
 use core::cell::Cell;
+use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
 use crate::css::css_enums::{positioning, user_select};
@@ -19,7 +20,7 @@ use crate::dom::box_description::{describe_box, describe_node};
 use crate::dom::cssom_view::{
     ClientRect, document_element, forced_read, range_get_bounding_client_rect, range_get_client_rects,
 };
-use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event};
+use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::hooks::{self, FocusAction, FocusStep, GeometryRead, GeometryReadFacts, ImageStep, box_kind};
 use crate::dom::node::NodeCell;
@@ -43,7 +44,7 @@ use crate::html::text_control::{is_text_control, text_control_core, text_node};
 use crate::layout::node_data::{FfiNodeIdentity, NodeSlotId};
 use crate::layout::node_facts::kind_is_text;
 use crate::layout::text_queries::{host_inline_word_range, host_text_word_range};
-use crate::painting::ffi::{FfiChromeMetrics, caret_at_point, hit_caret_position, topmost_point_hit};
+use crate::painting::ffi::{FfiChromeMetrics, all_point_hits, caret_at_point, hit_caret_position, topmost_point_hit};
 use crate::painting::host::{
     CHROME_WIDGET_HORIZONTAL_SCROLLBAR, CHROME_WIDGET_RESIZE_HANDLE, CHROME_WIDGET_VERTICAL_SCROLLBAR,
     FfiBoundaryIdentity, FfiCaretBoundaryKind, FfiHitTestQuery,
@@ -85,6 +86,16 @@ pub struct MouseSelection {
 }
 
 impl MouseSelection {
+    /// A selection that follows no mouse, for the steps that only hit test.
+    fn idle() -> Self {
+        Self {
+            mode: Cell::new(MOUSE_SELECTION_MODE_NONE),
+            target_kind: Cell::new(InputEventsTargetKind::EditingHost),
+            target: NodeMember::null(),
+            origin: RangeMember::null(),
+        }
+    }
+
     fn target(&self) -> Option<InputEventsTarget> {
         self.target.get().map(|node| InputEventsTarget {
             kind: self.target_kind.get(),
@@ -105,6 +116,14 @@ impl MouseSelection {
         self.origin.set(None);
         self.target.set(None);
     }
+}
+
+/// How [`MouseSelector::for_each_hit_element`] walks the boxes under a point.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HitWalk {
+    /// OPTIMIZATION: The topmost box usually has an element, so it is tried alone first.
+    TopmostFirst,
+    All,
 }
 
 /// What C++ asks of the mouse selection, see rust_html_mouse_selection_step().
@@ -1585,6 +1604,92 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         caret.debug_rect.is_some()
     }
 
+    /// The point (`x`, `y`), unless either is negative or it is beyond the size of the viewport.
+    fn point_in_viewport(&self, x: f64, y: f64) -> Option<CssPixelPoint> {
+        let position = CssPixelPoint {
+            x: CssPixels::nearest_value_for(x),
+            y: CssPixels::nearest_value_for(y),
+        };
+        // FIXME: This should account for the size of the scroll bar.
+        let is_outside = x < 0.0
+            || y < 0.0
+            || position.x > CssPixels::from_raw(self.facts.viewport_width)
+            || position.y > CssPixels::from_raw(self.facts.viewport_height);
+        (!is_outside).then_some(position)
+    }
+
+    /// Hands `visit` the element associated with each box under `position`, topmost first, retargeted against
+    /// `context`, until it breaks. With [`HitWalk::TopmostFirst`], the topmost box is tried alone before the walk of
+    /// all of them, which a break at the topmost box then skips.
+    fn for_each_hit_element(
+        &mut self,
+        context: NodeRef,
+        position: CssPixelPoint,
+        walk: HitWalk,
+        mut visit: impl FnMut(NodeRef) -> ControlFlow<()>,
+    ) {
+        let Some(query) = self.hit_test_query() else {
+            return;
+        };
+        let document = self.document;
+        let Some(host) = document.document_core().style_engine_host() else {
+            return;
+        };
+        let mut skipped_hits = 0;
+        if walk == HitWalk::TopmostFirst {
+            let read = host.begun_read_of_script_call(forced_read());
+            let Some(hit) = topmost_point_hit(host, read, &query, position.into()) else {
+                return;
+            };
+            if self.visit_hit_element(context, &hit, &mut visit).is_break() {
+                return;
+            }
+            skipped_hits = 1;
+        }
+        let read = host.begun_read_of_script_call(forced_read());
+        for hit in all_point_hits(host, read, &query, position.into())
+            .iter()
+            .skip(skipped_hits)
+        {
+            if self.visit_hit_element(context, hit, &mut visit).is_break() {
+                return;
+            }
+        }
+    }
+
+    fn visit_hit_element(
+        &mut self,
+        context: NodeRef,
+        hit: &crate::painting::host::FfiPointHit,
+        visit: &mut impl FnMut(NodeRef) -> ControlFlow<()>,
+    ) -> ControlFlow<()> {
+        let Some(node) = self.resolve(hit.node) else {
+            return ControlFlow::Continue(());
+        };
+        // NB: Text fragments use their DOM parent element, or the host when directly under a shadow root.
+        let element = if node.is_element() {
+            Some(node)
+        } else if node.class_id().is_a(NodeClassId::Text) {
+            node.parent()
+                .and_then(|parent| {
+                    if parent.is_shadow_root() {
+                        parent.host()
+                    } else {
+                        Some(parent)
+                    }
+                })
+                .filter(|parent| parent.is_element())
+        } else {
+            None
+        };
+        // INTEROP: Chrome and Safari retarget hit elements against the document or shadow root making the query.
+        // https://dom.spec.whatwg.org/#retarget
+        match element {
+            Some(element) => visit(retarget_node(element, context)),
+            None => ControlFlow::Continue(()),
+        }
+    }
+
     /// https://drafts.csswg.org/cssom-view/#dom-document-caretpositionfrompoint
     fn caret_position_for_script(
         &mut self,
@@ -1596,18 +1701,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // 2. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll
         //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
         //    return null.
-        let position = CssPixelPoint {
-            x: CssPixels::nearest_value_for(x),
-            y: CssPixels::nearest_value_for(y),
-        };
-        // FIXME: This should account for the size of the scroll bar.
-        if x < 0.0
-            || y < 0.0
-            || position.x > CssPixels::from_raw(self.facts.viewport_width)
-            || position.y > CssPixels::from_raw(self.facts.viewport_height)
-        {
-            return None;
-        }
+        let position = self.point_in_viewport(x, y)?;
 
         // Ensure the layout tree exists prior to hit testing.
         self.prepare(GeometryRead::CaretPositionFromPoint);
@@ -1776,14 +1870,125 @@ pub unsafe fn document_caret_position_from_point<'a>(
     shadow_roots: &[&NodeCell],
 ) -> Option<(&'a NodeCell, u32, Option<ClientRect>)> {
     let (mut main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
-    let state = MouseSelection {
-        mode: Cell::new(MOUSE_SELECTION_MODE_NONE),
-        target_kind: Cell::new(InputEventsTargetKind::EditingHost),
-        target: NodeMember::null(),
-        origin: RangeMember::null(),
-    };
+    let state = MouseSelection::idle();
     let mut selector = MouseSelector::new(&mut main_thread, &state, document_ref);
     let (node, offset, client_rect) = selector.caret_position_for_script(x, y, shadow_roots)?;
     // SAFETY: The node is in the document, which keeps it alive until the caller next calls into C++.
     Some((unsafe { &*core::ptr::from_ref(node.cell()) }, offset, client_rect))
+}
+
+/// What elementFromPoint() answers for `context`, a document or a shadow root.
+/// https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
+///
+/// # Safety
+///
+/// The context must be live. The element is only guaranteed to stay alive until the caller next calls into C++, so the
+/// caller must root it, as wrapping it does, before then.
+pub unsafe fn element_from_point(
+    cx: impl crate::dom::bindings::OnMainThread,
+    context: &NodeCell,
+    x: f64,
+    y: f64,
+) -> Option<&NodeCell> {
+    let (mut main_thread, context) = crate::dom::bindings::main_thread_and_node(cx, context);
+    let state = MouseSelection::idle();
+    let document = context.document();
+    let mut selector = MouseSelector::new(&mut main_thread, &state, document);
+
+    // 1. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll
+    //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any), or
+    //    there is no viewport associated with the document, return null and terminate these steps.
+    let position = selector.point_in_viewport(x, y)?;
+
+    // NB: Ensure the layout tree exists prior to hit testing.
+    selector.prepare(GeometryRead::ElementFromPoint);
+
+    // 2. If there is a box in the viewport that would be a target for hit testing at coordinates x,y, when applying the transforms
+    //    that apply to the descendants of the viewport, return the associated element and terminate these steps.
+    let mut hit_element = None;
+    selector.for_each_hit_element(context, position, HitWalk::TopmostFirst, |element| {
+        hit_element = Some(element);
+        ControlFlow::Break(())
+    });
+
+    // 3. If the document has a root element, return the root element and terminate these steps.
+    // 4. Return null.
+    let element = hit_element.or_else(|| document_element(document))?;
+    // SAFETY: The element is in the document, which keeps it alive until the caller next calls into C++.
+    Some(unsafe { &*core::ptr::from_ref(element.cell()) })
+}
+
+/// Hands `append` each element of what elementsFromPoint() answers for `context`, a document or a shadow root, in
+/// order. The element is only guaranteed to stay alive until `append` next calls into C++, so it must root it, as
+/// wrapping it does, before then.
+/// https://drafts.csswg.org/cssom-view/#dom-document-elementsfrompoint
+pub fn elements_from_point(
+    cx: impl crate::dom::bindings::OnMainThread,
+    context: &NodeCell,
+    x: f64,
+    y: f64,
+    mut append: impl FnMut(&NodeCell),
+) {
+    let (mut main_thread, context) = crate::dom::bindings::main_thread_and_node(cx, context);
+    let state = MouseSelection::idle();
+    let document = context.document();
+    let mut selector = MouseSelector::new(&mut main_thread, &state, document);
+
+    // 1. Let sequence be a new empty sequence.
+    // NB: The nodes are only compared, as the document keeps them alive.
+    let mut sequence = Vec::new();
+
+    // 2. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll bar (if any),
+    //    or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
+    //    or there is no viewport associated with the document, return sequence and terminate these steps.
+    let Some(position) = selector.point_in_viewport(x, y) else {
+        return;
+    };
+
+    // NB: Ensure the layout tree exists prior to hit testing.
+    selector.prepare(GeometryRead::ElementsFromPoint);
+
+    // 3. For each box in the viewport, in paint order, starting with the topmost box, that would be a target for
+    //    hit testing at coordinates x,y even if nothing would be overlapping it, when applying the transforms that
+    //    apply to the descendants of the viewport, append the associated element to sequence.
+    selector.for_each_hit_element(context, position, HitWalk::All, |element| {
+        // NB: Avoid duplicates when multiple boxes resolve or retarget to the same element.
+        if !sequence.contains(&element) {
+            sequence.push(element);
+        }
+        ControlFlow::Continue(())
+    });
+
+    // 4. If the document has a root element, and the last item in sequence is not the root element,
+    //    append the root element to sequence.
+    if let Some(root_element) = document_element(document)
+        && sequence.last() != Some(&root_element)
+    {
+        sequence.push(root_element);
+    }
+
+    // 5. Return sequence.
+    for element in sequence {
+        append(element.cell());
+    }
+}
+
+/// Hands `append` each element of what elementsFromPoint() answers for `document`, in order, for WebDriver.
+///
+/// # Safety
+///
+/// The document must be live, the call must be made on the main thread, and the callback must root each element it is
+/// handed before it calls into C++.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_elements_from_point(
+    document: &NodeCell,
+    x: f64,
+    y: f64,
+    context: *mut core::ffi::c_void,
+    append: unsafe extern "C" fn(*mut core::ffi::c_void, &NodeCell),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let cx = unsafe { crate::dom::bindings::OnMainThreadByContract::new() };
+    // SAFETY: Guaranteed by the caller.
+    elements_from_point(cx, document, x, y, |element| unsafe { append(context, element) });
 }

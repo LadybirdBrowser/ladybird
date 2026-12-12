@@ -23,8 +23,8 @@ use std::ffi::c_void;
 mod main_thread_entries;
 
 pub(crate) use main_thread_entries::{
-    MainThreadFfiEntry, caret_at_point, hit_caret_position, main_visual_context_tree, take_recording_traces,
-    topmost_point_hit,
+    MainThreadFfiEntry, all_point_hits, caret_at_point, hit_caret_position, main_visual_context_tree,
+    take_recording_traces, topmost_point_hit,
 };
 
 crate::render_state::held_node_entries!();

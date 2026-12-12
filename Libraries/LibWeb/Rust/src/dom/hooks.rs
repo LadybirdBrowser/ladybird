@@ -4842,6 +4842,10 @@ pub enum GeometryRead {
     MouseSelection,
     /// Brings the whole layout of the node, a document, up to date, as caretPositionFromPoint() reads it.
     CaretPositionFromPoint,
+    /// Brings the whole layout of the node, a document, up to date, as elementFromPoint() reads it.
+    ElementFromPoint,
+    /// Brings the whole layout of the node, a document, up to date, as elementsFromPoint() reads it.
+    ElementsFromPoint,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.

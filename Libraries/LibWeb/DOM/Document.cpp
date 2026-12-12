@@ -8947,16 +8947,6 @@ WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)
     return {};
 }
 
-Element const* Document::element_from_point(double x, double y)
-{
-    return calculate_element_from_point(*this, x, y);
-}
-
-GC::RootVector<GC::Ref<Element>> Document::elements_from_point(double x, double y)
-{
-    return calculate_elements_from_point(*this, x, y);
-}
-
 // https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
 GC::Ptr<Element const> Document::scrolling_element() const
 {
