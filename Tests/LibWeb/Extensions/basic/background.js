@@ -252,6 +252,19 @@ browser.webRequest.onBeforeSendHeaders.addListener(
             ];
             return { requestHeaders: [...details.requestHeaders, ...cookies] };
         }
+        // NB: The validators that the cache added are in the headers, but leave the request once it changes them.
+        if (path.endsWith("/send-headers-validators")) {
+            const validators = details.requestHeaders
+                .filter(header => ["if-none-match", "if-modified-since"].includes(header.name.toLowerCase()))
+                .map(header => header.name.toLowerCase());
+            if (validators.length > 0)
+                return {
+                    requestHeaders: [
+                        ...details.requestHeaders,
+                        { name: "X-Seen-Validators", value: validators.join(",") },
+                    ],
+                };
+        }
         const asksForChange = details.requestHeaders.some(header => header.name.toLowerCase() === "x-change");
         if (path.endsWith("/send-headers-not-modified") && asksForChange) {
             const conditional = [
