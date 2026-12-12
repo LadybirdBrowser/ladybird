@@ -31,7 +31,7 @@ TEST_CASE(native_import_resource_owner_retains_rules_without_cssom)
     auto* parse = ValueParserFFI::rust_parse_css_stylesheet_syntax(ffi_utf16_view(u"@import url('sheet.css') layer(外) screen;"sv), &context);
     RustRuleList roots { ValueParserFFI::rust_css_syntax_native_rules(parse) };
     ValueParserFFI::rust_css_syntax_parse_free(parse);
-    auto identity = roots.identity_at(0);
+    auto identity = roots.at(0).identity();
     auto import = StyleSheetImport::create(roots.at(0), nullptr);
     roots.clear();
 

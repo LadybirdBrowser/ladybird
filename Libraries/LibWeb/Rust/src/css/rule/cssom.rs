@@ -606,7 +606,7 @@ impl NativeRuleList {
     }
 
     pub fn cssom_identity_at(&self, index: usize) -> u64 {
-        super::rust_rule_list_identity_at(self, index)
+        super::rule_list_identity_at(self, index)
     }
 
     pub fn cssom_insert_rule(&self, index: usize, rule: Rc<NativeRule>, nested: bool) -> RuleInsertionResult {
