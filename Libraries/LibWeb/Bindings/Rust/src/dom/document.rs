@@ -913,7 +913,6 @@ unsafe extern "C" {
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
     fn web_dom_document_reset_load_completion_for_open(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
-    fn web_dom_document_cancel_parser_completion_for_open(document: *mut c_void);
     fn web_dom_document_create_script_created_parser(document: *mut c_void);
     fn web_dom_document_update_readiness_to_loading(document: *mut c_void);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
@@ -1659,8 +1658,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     unsafe { web_dom_document_set_page_showing(document_pointer, false) };
 
     // INTEROP: Cancel completion of the parser that document.open() is about to replace.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_cancel_parser_completion_for_open(document_pointer) };
+    dom_bindings::document_cancel_parser_completion_for_open(cx, document.cell());
 
     // INTEROP: The HTML Standard leaves discarding pending scripts unspecified. Blink and WebKit discard their
     //          parser script runner's pending parsing-blocking and deferred scripts when replacing the parser, and

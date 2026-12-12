@@ -3172,6 +3172,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("EventTargetDataField", "void*"),
         // NB: C++ keeps the field as an OwnPtr of its Node::RareData, which only it names.
         ("RareDataField", "void*"),
+        // NB: C++ only checks whether the field is null.
+        ("EndStateField", "void const*"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),
         ("StyleEngineHostField", "Web::Layout::RustFFI::DocumentHost*"),

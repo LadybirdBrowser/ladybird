@@ -875,7 +875,6 @@ public:
     void reset_editing_state_for_open();
     void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
     void reset_load_completion_for_open();
-    void cancel_parser_completion_for_open();
     void create_script_created_parser();
 
     GC::Ptr<HTML::WindowProxy const> default_view() const;
@@ -981,11 +980,9 @@ public:
     void decrement_number_of_things_delaying_the_load_event(Badge<DocumentLoadEventDelayer>);
 
     // The state of "the end", which Rust/src/html/the_end.rs keeps.
-    HTML::Parser::EndState const* html_parser_end_state() const { return m_html_parser_end_state; }
-    void set_html_parser_end_state(HTML::Parser::EndState const*);
     void schedule_html_parser_end_check();
     void did_change_whether_it_delays_its_container();
-    bool has_html_parser_end_state() const { return m_html_parser_end_state != nullptr; }
+    bool has_html_parser_end_state() const { return m_document_core.parser_end_state != nullptr; }
 
     void add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
     void remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
@@ -2105,7 +2102,6 @@ private:
     GC::Ptr<HTML::History> m_history;
 
     size_t m_number_of_things_delaying_the_load_event { 0 };
-    HTML::Parser::EndState const* m_html_parser_end_state { nullptr };
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#concept-document-salvageable
     bool m_salvageable { true };

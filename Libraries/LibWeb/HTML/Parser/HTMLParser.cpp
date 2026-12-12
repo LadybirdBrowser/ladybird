@@ -25,7 +25,6 @@
 #include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
-#include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/DOM/DocumentType.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
@@ -332,17 +331,13 @@ extern "C" {
 void rust_html_the_end(DOM::Document&, Parser::HtmlParser const*, u64 parser_generation);
 void rust_html_the_end_run_progress_check(DOM::Document&, Platform::Timer&);
 void rust_html_the_end_run_task(DOM::Document&, Platform::Timer&, TheEndTask);
-void rust_html_the_end_finish_loading(DOM::Document&, Parser::EndState const&);
 void rust_html_the_end_timed_out(DOM::Document&);
 
-Parser::EndState const* web_html_the_end_document_state(DOM::Document&);
-void web_html_the_end_set_document_state(DOM::Document&, Parser::EndState const*);
 HTMLParser* web_html_the_end_document_parser(DOM::Document&, u64& parser_generation);
 bool web_html_the_end_query(DOM::Document&, TheEndQuery);
 void web_html_the_end_run(DOM::Document&, TheEndOperation);
 DOM::Element* web_html_the_end_indicated_element(DOM::Document&);
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement&);
-void web_html_the_end_finish_loading_while_delaying_the_load_event(DOM::Document&, Parser::EndState const&);
 void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
 void web_html_the_end_defer_progress_check(DOM::Document&, Platform::Timer&);
 Platform::Timer* web_html_the_end_start_timeout(DOM::Document&);
@@ -364,16 +359,6 @@ void HTMLParser::the_end(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> pa
     if (parser)
         VERIFY(document == parser->m_document);
     rust_html_the_end(document, parser ? parser->m_rust_parser : nullptr, document->parser_generation());
-}
-
-Parser::EndState const* web_html_the_end_document_state(DOM::Document& document)
-{
-    return document.html_parser_end_state();
-}
-
-void web_html_the_end_set_document_state(DOM::Document& document, Parser::EndState const* state)
-{
-    document.set_html_parser_end_state(state);
 }
 
 HTMLParser* web_html_the_end_document_parser(DOM::Document& document, u64& parser_generation)
@@ -544,12 +529,6 @@ DOM::Element* web_html_the_end_indicated_element(DOM::Document& document)
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement& svg_element)
 {
     svg_element.dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(svg_element))));
-}
-
-void web_html_the_end_finish_loading_while_delaying_the_load_event(DOM::Document& document, Parser::EndState const& state)
-{
-    DOM::DocumentLoadEventDelayer load_event_delayer(document);
-    rust_html_the_end_finish_loading(document, state);
 }
 
 void web_html_the_end_queue_task(DOM::Document& document, Platform::Timer& timer, TheEndTask task)
