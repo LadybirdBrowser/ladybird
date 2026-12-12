@@ -449,7 +449,7 @@ void CanonicalNavigable::admit_navigation(URL::URL url, Utf16String navigation_i
 {
     auto retry = prepare_navigation_to_retry(url, start_request);
     if (source.has_value())
-        retry.source_page_id = source->page->id();
+        retry.source_page_id = source->page_id;
 
     // AD-HOC: Step 25 waits while a navigation being finalized is to activate a document in another page, so that it
     //         runs in the page hosting the navigable once that is settled.
