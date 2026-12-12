@@ -1203,15 +1203,13 @@ impl RetainedState {
         &self,
         node: StyleNodeID,
     ) -> Option<Option<&Arc<crate::css::custom_properties::CustomPropertyStore>>> {
-        let environment = self.computed_group_sets.custom_property_environment_identity(node);
-        let sampled = self
-            .element_custom_property_data
-            .get(&node)
-            .filter(|held| {
-                held.sampled_over.is_some() && (environment == Some(held.identity) || held.sampled_over == environment)
-            })?
-            .identity;
-        Some(self.custom_property_environments.store(sampled))
+        let held = self.element_custom_property_data.get(&node)?;
+        let sampled_over = held.sampled_over?;
+        let environment = self.computed_group_sets.custom_property_environment_identity(node)?;
+        if environment != held.identity && environment != sampled_over {
+            return None;
+        }
+        Some(self.custom_property_environments.store(held.identity))
     }
 
     /// Install the record of a style the host made holding `payloads`, whose computed values are
