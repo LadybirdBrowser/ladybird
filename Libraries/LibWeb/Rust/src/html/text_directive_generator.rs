@@ -17,6 +17,7 @@ use crate::dom::editability;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RelativeBoundaryPointPosition, boundary_points_intersect_node, position_of_boundary_point};
+use crate::html::focus::shadow_including_inclusive_descendants_until;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
@@ -60,27 +61,6 @@ fn parent_or_shadow_host_node(node: NodeRef) -> Option<NodeRef> {
         true => node.host(),
         false => node.parent(),
     }
-}
-
-/// Calls `callback` with each shadow-including inclusive descendant of `node`, in shadow-including tree order, until it
-/// answers true, and answers whether it did.
-fn shadow_including_inclusive_descendants_until(node: NodeRef, callback: &mut impl FnMut(NodeRef) -> bool) -> bool {
-    if callback(node) {
-        return true;
-    }
-    if let Some(shadow_root) = node.shadow_root()
-        && shadow_including_inclusive_descendants_until(shadow_root, callback)
-    {
-        return true;
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if shadow_including_inclusive_descendants_until(current, callback) {
-            return true;
-        }
-        child = current.next_sibling();
-    }
-    false
 }
 
 /// Whether a text fragment can be generated for the selection of `document` from `start` to `end`: the selection holds
