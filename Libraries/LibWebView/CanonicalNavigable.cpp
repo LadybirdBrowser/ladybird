@@ -2141,8 +2141,8 @@ void CanonicalNavigable::end_navigation(CanonicalNavigation& navigation)
 
 BlobURLStore* CanonicalNavigable::blob_url_store() const
 {
-    auto page = reporting_page();
-    return page ? page->client().session().blob_url_store.ptr() : nullptr;
+    auto view = top_level_traversable().view();
+    return view.has_value() ? view->session().blob_url_store.ptr() : nullptr;
 }
 
 void CanonicalNavigable::retain_blob_url_token(URL::BlobURLEntry::Token token)
