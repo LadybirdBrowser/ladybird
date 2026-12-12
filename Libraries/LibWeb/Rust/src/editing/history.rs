@@ -1842,9 +1842,7 @@ pub(crate) fn selection_changed(main_thread: &mut MainThread<'_>, document: Node
 /// The node must be live, and the call must be made on the main thread.
 unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, NodeRef) -> R) -> R {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     steps(&mut main_thread, node)
 }
 

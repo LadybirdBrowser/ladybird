@@ -1040,9 +1040,7 @@ pub unsafe extern "C" fn rust_html_run_light_dismiss_activities(
     client_y: f64,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
 
     // To run light dismiss activities, given a PointerEvent event:
 

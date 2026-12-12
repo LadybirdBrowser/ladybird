@@ -486,9 +486,7 @@ pub unsafe extern "C" fn rust_dom_insert_adjacent_text(
     list: &RootedNodeListCore,
 ) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The strings are live for the call.
     let (where_, data) = unsafe { (BorrowedString::from_raw(where_), BorrowedString::from_raw(data)) };
     // SAFETY: The list lives for the call, and only this code uses it.

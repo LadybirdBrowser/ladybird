@@ -432,9 +432,7 @@ pub(crate) fn children_changed_steps(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_frameset_element_publish_layout_data(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     publish_layout_data(&main_thread, element);
 }
 
@@ -447,8 +445,6 @@ pub unsafe extern "C" fn rust_html_frameset_element_publish_layout_data(element:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_frameset_element_layout_data_changed(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     layout_data_changed(&main_thread, element);
 }

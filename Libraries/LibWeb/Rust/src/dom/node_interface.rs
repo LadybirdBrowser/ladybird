@@ -186,9 +186,7 @@ pub extern "C" fn rust_dom_heap_region_base_copy() -> *mut usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_text_content(node: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     text_content(&mut main_thread, node).map_or(0, ak::Utf16String::into_raw)
 }
 
@@ -209,9 +207,7 @@ pub unsafe extern "C" fn rust_dom_set_text_content(
     exception: &mut HookException,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     let empty = ak::Utf16String::default();
     // SAFETY: The string is live for the call.
     let value = unsafe { string_or_empty(value, &empty) };
@@ -230,9 +226,7 @@ pub unsafe extern "C" fn rust_dom_set_text_content(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_node_value(node: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     node_value(&mut main_thread, node).map_or(0, ak::Utf16String::into_raw)
 }
 
@@ -277,9 +271,7 @@ pub(super) fn set_node_value(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_string_replace_all(parent: &NodeCell, string: usize, list: &RootedNodeListCore) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let parent = unsafe { NodeRef::from_cell(parent, &main_thread) };
+    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
     // SAFETY: The string is live for the call.
     let string = unsafe { BorrowedString::from_raw(string) };
     // SAFETY: The list lives for the call, and only this code uses it.
@@ -296,9 +288,7 @@ pub unsafe extern "C" fn rust_dom_string_replace_all(parent: &NodeCell, string: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_node_length(node: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
     node.read(&main_thread).length()
 }
 
@@ -311,9 +301,7 @@ pub unsafe extern "C" fn rust_dom_node_length(node: &NodeCell) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_owner_document(node: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     // The ownerDocument getter steps are to return null, if this is a document; otherwise this’s node document.
     if node.node_type() == NodeType::DOCUMENT_NODE {
         return None;

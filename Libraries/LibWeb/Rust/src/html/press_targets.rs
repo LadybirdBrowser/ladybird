@@ -161,9 +161,7 @@ pub enum PressTargetQuery {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_press_target_query(node: &NodeCell, query: PressTargetQuery) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
     match query {
         PressTargetQuery::IsInsideButton => is_inside_button(node),
         PressTargetQuery::IsInsideNonEditableDraggableElement => {
@@ -183,9 +181,7 @@ pub unsafe extern "C" fn rust_html_press_target_query(node: &NodeCell, query: Pr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_link_reached_by_click(click_target: &NodeCell) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let click_target = unsafe { NodeRef::from_cell(click_target, &main_thread) };
+    let (main_thread, click_target) = unsafe { main_thread_and_node(click_target) };
     link_reached_by_click(&main_thread, click_target).map_or(core::ptr::null(), |link| core::ptr::from_ref(link.cell()))
 }
 
@@ -317,9 +313,7 @@ pub unsafe extern "C" fn rust_html_context_menu_url_token(
     end: &mut usize,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
+    let (main_thread, text) = unsafe { main_thread_and_node(text) };
     let Some((token_start, token_end)) = context_menu_url_token(&main_thread, text, offset) else {
         return false;
     };

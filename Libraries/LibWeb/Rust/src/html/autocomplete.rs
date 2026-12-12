@@ -362,8 +362,6 @@ pub(crate) fn autocomplete(main_thread: &MainThread<'_>, element: NodeRef) -> ak
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_autocomplete_credential_type_is_webauthn(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     autofill_processing_model(&main_thread, element).credential_type_is_webauthn
 }

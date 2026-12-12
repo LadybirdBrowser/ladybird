@@ -693,9 +693,7 @@ pub unsafe extern "C" fn rust_xml_parse_document(
     error: &mut usize,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let failure = match parse_xml_document(
         &mut main_thread,
         document,

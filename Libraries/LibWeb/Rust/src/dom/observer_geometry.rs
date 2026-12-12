@@ -172,9 +172,7 @@ fn calculate_box_size_of(
 /// The target must be a live element, and the call must be made on the main thread.
 pub unsafe fn calculate_box_size(target: &NodeCell, observed_box: ObservedBox) -> BoxSize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
     let (target_box, _) = target_box(&main_thread, target);
     calculate_box_size_of(&mut main_thread, target, target_box.as_ref(), observed_box)
 }
@@ -187,9 +185,7 @@ pub unsafe fn calculate_box_size(target: &NodeCell, observed_box: ObservedBox) -
 /// The target must be a live element, and the call must be made on the main thread.
 pub unsafe fn resize_observer_entry_geometry(target: &NodeCell) -> EntryGeometry {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
     let (target_box, is_horizontal) = target_box(&main_thread, target);
     let target_box = target_box.as_ref();
     let mut size_of = |observed_box| calculate_box_size_of(&mut main_thread, target, target_box, observed_box);

@@ -558,9 +558,7 @@ pub unsafe extern "C" fn rust_dom_run_insertion_steps(
     any_node_has_post_connection_steps: &mut bool,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     run_insertion_steps_for_subtree::<DomInserter>(
         &mut main_thread,
         node,

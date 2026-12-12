@@ -311,9 +311,7 @@ pub(crate) fn set_document_body(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_document_title(document: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (main_thread, document) = unsafe { main_thread_and_node(document) };
     document_title(&main_thread, document).into_raw()
 }
 
@@ -326,9 +324,7 @@ pub unsafe extern "C" fn rust_html_document_title(document: &NodeCell) -> usize 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_document_title_element(document: &NodeCell) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (_, document) = unsafe { main_thread_and_node(document) };
     title_element(document).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }
 
@@ -341,8 +337,6 @@ pub unsafe extern "C" fn rust_html_document_title_element(document: &NodeCell) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_document_body_element(document: &NodeCell) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (_, document) = unsafe { main_thread_and_node(document) };
     body_element(document).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }

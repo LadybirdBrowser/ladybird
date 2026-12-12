@@ -295,9 +295,7 @@ pub unsafe extern "C" fn rust_dom_attach_a_shadow_root(
     shadow: &mut NullableNodeRef,
 ) -> AttachShadowRootResult {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     match attach_a_shadow_root(&mut main_thread, element, options) {
         Ok(Some(new_shadow)) => {
             *shadow = NullableNodeRef::from(Some(new_shadow));
@@ -351,8 +349,6 @@ fn set_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_shadow_root(element: &NodeCell, shadow_root: RawNullableNodeRef) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (_, element) = unsafe { main_thread_and_node(element) };
     set_shadow_root(element, shadow_root.into());
 }

@@ -871,9 +871,7 @@ pub(crate) fn computed_heading_offset(main_thread: &MainThread<'_>, element: Nod
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_element_click(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     click(&mut main_thread, element);
 }
 
@@ -886,9 +884,7 @@ pub unsafe extern "C" fn rust_html_element_click(element: &NodeCell) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_computed_heading_level(element: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     computed_heading_level(&main_thread, element)
 }
 
@@ -901,9 +897,7 @@ pub unsafe extern "C" fn rust_html_computed_heading_level(element: &NodeCell) ->
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_translation_mode(element: &NodeCell) -> TranslationMode {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     translation_mode(&main_thread, element)
 }
 
@@ -916,9 +910,7 @@ pub unsafe extern "C" fn rust_html_translation_mode(element: &NodeCell) -> Trans
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_spellcheck(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     spellcheck(&mut main_thread, element)
 }
 
@@ -931,8 +923,6 @@ pub unsafe extern "C" fn rust_html_spellcheck(element: &NodeCell) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_used_autocorrection_state(element: &NodeCell) -> AutocorrectionState {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     used_autocorrection_state(&main_thread, element)
 }

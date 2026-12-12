@@ -246,9 +246,7 @@ pub(super) fn shadow_including_root(node: NodeRef) -> NodeRef {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_shadow_including_root(node: &NodeCell) -> &NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     // SAFETY: The root is live as long as the node is.
     unsafe { &*core::ptr::from_ref(shadow_including_root(node).cell()) }
 }
@@ -415,9 +413,7 @@ fn containing_shadow_root(node: NodeRef) -> Option<NodeRef> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_containing_shadow_root(node: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     // SAFETY: The shadow root is live as long as the node is.
     containing_shadow_root(node).map(|root| unsafe { &*core::ptr::from_ref(root.cell()) })
 }
@@ -521,9 +517,7 @@ pub(crate) fn descendant_text_content(main_thread: &MainThread<'_>, node: NodeRe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_descendant_text_content(node: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
     descendant_text_content(&main_thread, node).into_raw()
 }
 
@@ -536,9 +530,7 @@ pub unsafe extern "C" fn rust_dom_descendant_text_content(node: &NodeCell) -> us
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_child_text_content(node: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
     child_text_content(&main_thread, node).into_raw()
 }
 
@@ -903,9 +895,7 @@ pub unsafe extern "C" fn rust_dom_locate_a_namespace(
     prefix_is_null: bool,
 ) -> LocatedNamespace {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     // SAFETY: The prefix is live for the call.
     let prefix = (!prefix_is_null).then(|| unsafe { BorrowedString::from_raw(prefix) });
     locate_a_namespace(node, prefix)

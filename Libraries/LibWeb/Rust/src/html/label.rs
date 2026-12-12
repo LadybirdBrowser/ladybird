@@ -182,8 +182,6 @@ pub(crate) fn activation_behavior(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_label_control(label: &NodeCell) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The label is live.
-    let label = unsafe { NodeRef::from_cell(label, &main_thread) };
+    let (main_thread, label) = unsafe { main_thread_and_node(label) };
     control(&main_thread, label).map_or(core::ptr::null(), |control| core::ptr::from_ref(control.cell()))
 }

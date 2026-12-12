@@ -632,9 +632,7 @@ fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef, core: &Scr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_execute_script(element: &NodeCell, core: &ScriptCore) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     execute_script(&mut main_thread, element, core);
 }
 
@@ -700,9 +698,7 @@ pub unsafe extern "C" fn rust_prepare_script(
     parser_document: Option<&NodeCell>,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The node is live.
     let parser_document = parser_document.map(|document| unsafe { NodeRef::from_cell(document, &main_thread) });
     prepare_script(&mut main_thread, element, core, parser_document);

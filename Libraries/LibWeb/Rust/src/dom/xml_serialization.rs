@@ -1260,9 +1260,7 @@ pub unsafe extern "C" fn rust_dom_xml_serialization(
     exception: &mut XmlSerializationException,
 ) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     let mut markup = Vec::new();
     let serialized = match children_only {
         // AD-HOC: XML serialization algorithm returns the "outer" XML serialization of the node.

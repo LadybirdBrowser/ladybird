@@ -990,9 +990,7 @@ pub unsafe extern "C" fn rust_html_input_create_date_time_fields(input: &NodeCel
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_forget_date_time_fields(input: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (_, input) = unsafe { main_thread_and_node(input) };
     if let Some(state) = state(input) {
         state.container.set(None);
         state.fields.borrow_mut().clear();
@@ -1007,9 +1005,7 @@ pub unsafe extern "C" fn rust_html_input_forget_date_time_fields(input: &NodeCel
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_date_time_fields_container(input: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let this = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (_, this) = unsafe { main_thread_and_node(input) };
     // SAFETY: The input keeps the container alive, for as long as the caller makes no call into C++.
     container(this).map(|container| unsafe { &*core::ptr::from_ref(container.cell()) })
 }
@@ -1022,9 +1018,7 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_container(input: &Node
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_update_date_time_fields(input: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     update(&mut main_thread, input);
 }
 
@@ -1052,9 +1046,7 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_focus_changed(
     keep_active_field: bool,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     if !has_fields(input) {
         return;
     }
@@ -1076,9 +1068,7 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_focus_changed(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: &NodeCell, target: Option<&NodeCell>) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     let Some(target) = target else {
         return;
     };
@@ -1126,9 +1116,7 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: &Node
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_commit_date_time_value(input: &NodeCell, value: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The input is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     let value = input_state::sanitize_value(&mut main_thread, input, value);

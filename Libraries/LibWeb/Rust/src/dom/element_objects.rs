@@ -788,9 +788,7 @@ pub unsafe extern "C" fn rust_dom_create_element(
     custom_element_state: u8,
 ) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let index = RUST_OWNED_ELEMENT_CLASS_INDICES[class_id.index()];
     debug_assert!(index != u8::MAX, "Rust defines the objects of the class");
     let name = attributes::hold_qualified_name(name);

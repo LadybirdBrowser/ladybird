@@ -428,9 +428,7 @@ pub unsafe extern "C" fn rust_html_text_control_handle_insert(
     length: usize,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let control = unsafe { NodeRef::from_cell(control, &main_thread) };
+    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
     // SAFETY: Guaranteed by the caller.
     let (input_type, data) = unsafe {
         (
@@ -451,9 +449,7 @@ pub unsafe extern "C" fn rust_html_text_control_handle_insert(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_text_control_handle_delete(control: &NodeCell, input_type: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let control = unsafe { NodeRef::from_cell(control, &main_thread) };
+    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
     // SAFETY: Guaranteed by the caller.
     let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
     handle_delete(&mut main_thread, control, &input_type);
@@ -474,9 +470,7 @@ pub unsafe extern "C" fn rust_html_text_control_deletion_target_range(
     end: &mut usize,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let control = unsafe { NodeRef::from_cell(control, &main_thread) };
+    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
     // SAFETY: Guaranteed by the caller.
     let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
     let Some(range) = deletion_target_range(&mut main_thread, control, &input_type) else {
@@ -652,9 +646,7 @@ pub unsafe extern "C" fn rust_html_text_control_move_cursor(
     collapse: bool,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let control = unsafe { NodeRef::from_cell(control, &main_thread) };
+    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
     move_cursor(&mut main_thread, control, movement, collapse)
 }
 
@@ -672,9 +664,7 @@ pub unsafe extern "C" fn rust_html_text_control_move_selection_end_to(
     collapse: bool,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let control = unsafe { NodeRef::from_cell(control, &main_thread) };
+    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
     let affinity = if downstream {
         TEXT_AFFINITY_DOWNSTREAM
     } else {

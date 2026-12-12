@@ -474,9 +474,7 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_marquee_run_frame(marquee: &NodeCell, generation: u64, now: f64) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let marquee = unsafe { NodeRef::from_cell(marquee, &main_thread) };
+    let (mut main_thread, marquee) = unsafe { main_thread_and_node(marquee) };
     run_frame(&mut main_thread, marquee, generation, now);
 }
 

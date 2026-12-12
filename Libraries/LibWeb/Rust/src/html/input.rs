@@ -1344,9 +1344,7 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_number_size_in_characters(input: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
     number_input_size_in_characters(&main_thread, input).unwrap_or(0)
 }
 
@@ -1358,9 +1356,7 @@ pub unsafe extern "C" fn rust_html_input_number_size_in_characters(input: &NodeC
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_minimum(input: &NodeCell) -> InputNumber {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
     minimum(&main_thread, input).into()
 }
 
@@ -1386,9 +1382,7 @@ pub unsafe extern "C" fn rust_html_input_range_state(input: &NodeCell) -> InputR
     use crate::html::constraint_validation::{VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW};
 
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // If an element has a minimum or a maximum, it has range limitations.
     if !value_as_number_applies(type_state(input))
         || (minimum(&main_thread, input).is_none() && maximum(&main_thread, input).is_none())
@@ -1415,9 +1409,7 @@ pub unsafe extern "C" fn rust_html_input_range_state(input: &NodeCell) -> InputR
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_maximum(input: &NodeCell) -> InputNumber {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
     maximum(&main_thread, input).into()
 }
 
@@ -1429,9 +1421,7 @@ pub unsafe extern "C" fn rust_html_input_maximum(input: &NodeCell) -> InputNumbe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_allowed_value_step(input: &NodeCell) -> InputNumber {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
     allowed_value_step(&main_thread, input).into()
 }
 
@@ -1445,9 +1435,7 @@ pub unsafe extern "C" fn rust_html_input_allowed_value_step(input: &NodeCell) ->
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_convert_string_to_number(input: &NodeCell, string: usize) -> InputNumber {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (_, input) = unsafe { main_thread_and_node(input) };
     // SAFETY: The caller passes one reference to the string.
     let string = unsafe { ak::Utf16String::from_raw_owned(string) };
     convert_string_to_number(type_state(input), &string.to_utf16()).into()
@@ -1462,9 +1450,7 @@ pub unsafe extern "C" fn rust_html_input_convert_string_to_number(input: &NodeCe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_convert_number_to_string(input: &NodeCell, number: f64) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (_, input) = unsafe { main_thread_and_node(input) };
     ascii_string(&convert_number_to_string(type_state(input), number)).into_raw()
 }
 
@@ -1476,9 +1462,7 @@ pub unsafe extern "C" fn rust_html_input_convert_number_to_string(input: &NodeCe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_value_as_number_applies(input: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (_, input) = unsafe { main_thread_and_node(input) };
     value_as_number_applies(type_state(input))
 }
 
@@ -1490,8 +1474,6 @@ pub unsafe extern "C" fn rust_html_input_value_as_number_applies(input: &NodeCel
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_value_as_number(input: &NodeCell) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (_, input) = unsafe { main_thread_and_node(input) };
     value_as_number(input)
 }

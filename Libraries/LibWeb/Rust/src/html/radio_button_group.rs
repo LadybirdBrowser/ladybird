@@ -612,9 +612,7 @@ pub(crate) fn legacy_canceled_activation_behavior(main_thread: &mut MainThread<'
 
 unsafe fn input_entry(input: &NodeCell) -> (MainThread<'static>, NodeRef) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
     (main_thread, input)
 }
 

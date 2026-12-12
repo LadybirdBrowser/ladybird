@@ -139,8 +139,6 @@ pub(crate) fn attribute_change_steps(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_data_list_input_notification_ran(data_list: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let data_list = unsafe { NodeRef::from_cell(data_list, &main_thread) };
+    let (_, data_list) = unsafe { main_thread_and_node(data_list) };
     set_input_notification_queued(data_list, false);
 }

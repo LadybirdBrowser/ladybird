@@ -314,9 +314,7 @@ fn ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AffineTrans
 /// The element must be a live SVG graphics element, and the call must be made on the main thread.
 pub unsafe fn svg_graphics_element_get_b_box(element: &NodeCell) -> BoundingBox {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     bounding_box(&mut main_thread, element)
 }
 
@@ -327,9 +325,7 @@ pub unsafe fn svg_graphics_element_get_b_box(element: &NodeCell) -> BoundingBox 
 /// The element must be a live SVG graphics element, and the call must be made on the main thread.
 pub unsafe fn svg_graphics_element_get_screen_ctm(element: &NodeCell) -> Option<AffineTransform> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     screen_ctm(&mut main_thread, element)
 }
 
@@ -340,9 +336,7 @@ pub unsafe fn svg_graphics_element_get_screen_ctm(element: &NodeCell) -> Option<
 /// The element must be a live SVG graphics element, and the call must be made on the main thread.
 pub unsafe fn svg_graphics_element_get_ctm(element: &NodeCell) -> Option<AffineTransform> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     ctm(&mut main_thread, element)
 }
 

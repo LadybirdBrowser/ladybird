@@ -382,9 +382,7 @@ pub struct MeterValues {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_meter_values(meter: &NodeCell) -> MeterValues {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let meter = unsafe { NodeRef::from_cell(meter, &main_thread) };
+    let (main_thread, meter) = unsafe { main_thread_and_node(meter) };
     let element = as_element(&main_thread, meter);
     MeterValues {
         actual: actual_value(element),
@@ -579,9 +577,7 @@ pub struct ProgressValues {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_progress_values(progress: &NodeCell) -> ProgressValues {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let progress = unsafe { NodeRef::from_cell(progress, &main_thread) };
+    let (main_thread, progress) = unsafe { main_thread_and_node(progress) };
     let element = as_element(&main_thread, progress);
     ProgressValues {
         value: progress_value(element),
@@ -598,9 +594,7 @@ pub unsafe extern "C" fn rust_html_progress_values(progress: &NodeCell) -> Progr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_slider_track(element: &NodeCell) -> Option<NonNull<NodeCell>> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (_, element) = unsafe { main_thread_and_node(element) };
     let bar = match element.class_id() {
         NodeClassId::HTMLMeterElement => &meter_core(&element).bar,
         NodeClassId::HTMLProgressElement => &progress_core(&element).bar,

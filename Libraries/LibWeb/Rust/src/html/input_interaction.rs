@@ -298,9 +298,7 @@ pub(crate) fn focus_update_steps_commit_changes(main_thread: &mut MainThread<'_>
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_commit_pending_changes(input: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     commit_pending_changes(&mut main_thread, input);
 }
 
@@ -312,9 +310,7 @@ pub unsafe extern "C" fn rust_html_input_commit_pending_changes(input: &NodeCell
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_commit_changes_that_lost_focus(input: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     did_lose_focus(&mut main_thread, input);
 }
 
@@ -326,9 +322,7 @@ pub unsafe extern "C" fn rust_html_input_commit_changes_that_lost_focus(input: &
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_handle_return_key(input: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     handle_return_key(&mut main_thread, input);
 }
 
@@ -344,9 +338,7 @@ pub unsafe extern "C" fn rust_html_input_step_for_user_interaction(
     commit_change: bool,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     step_for_user_interaction(&mut main_thread, input, is_down, commit_change);
 }
 
@@ -358,9 +350,7 @@ pub unsafe extern "C" fn rust_html_input_step_for_user_interaction(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_set_slider_value_from_user(input: &NodeCell, number: f64, commit: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     set_slider_value_from_user(&mut main_thread, input, number, commit);
 }
 
@@ -373,9 +363,7 @@ pub unsafe extern "C" fn rust_html_input_set_slider_value_from_user(input: &Node
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_set_slider_value_from_fraction(input: &NodeCell, fraction: f64) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     let (Some(minimum), Some(maximum)) = (minimum(&main_thread, input), maximum(&main_thread, input)) else {
         return;
     };
@@ -401,9 +389,7 @@ pub unsafe extern "C" fn rust_html_input_set_slider_value_from_fraction(input: &
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_finish_slider_drag(input: &NodeCell, value_before_edit: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // SAFETY: Guaranteed by the caller.
     let value_before_edit = unsafe { ak::Utf16String::from_raw_borrowed(value_before_edit) };
     finish_slider_drag(&mut main_thread, input, &value_before_edit);
@@ -468,9 +454,7 @@ fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, va
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_did_pick_color(input: &NodeCell, picked_value: usize, closed: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // SAFETY: Guaranteed by the caller.
     let picked_value = unsafe { ak::Utf16String::from_raw_owned(picked_value) };
     did_pick_color(&mut main_thread, input, picked_value, closed);
@@ -486,9 +470,7 @@ pub unsafe extern "C" fn rust_html_input_did_pick_color(input: &NodeCell, picked
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_did_dismiss_color_picker(input: &NodeCell, value_before_picker: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // SAFETY: Guaranteed by the caller.
     let value_before_picker = unsafe { ak::Utf16String::from_raw_owned(value_before_picker) };
     did_dismiss_color_picker(&mut main_thread, input, value_before_picker);

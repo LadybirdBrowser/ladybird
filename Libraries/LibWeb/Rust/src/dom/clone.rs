@@ -373,9 +373,7 @@ pub unsafe extern "C" fn rust_dom_clone_a_node(
     copy: &mut NullableNodeRef,
 ) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
     // SAFETY: The list lives for the call, and only this code uses it.

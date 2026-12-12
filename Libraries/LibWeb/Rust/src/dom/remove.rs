@@ -361,9 +361,7 @@ fn run_removing_steps_for_subtree(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_remove(node: &NodeCell, suppress_observers: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     remove(&mut main_thread, node, suppress_observers);
 }
 
@@ -375,9 +373,7 @@ pub unsafe extern "C" fn rust_dom_remove(node: &NodeCell, suppress_observers: bo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_remove_all_children(parent: &NodeCell, suppress_observers: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let parent = unsafe { NodeRef::from_cell(parent, &main_thread) };
+    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
     remove_all_children(&mut main_thread, parent, suppress_observers);
 }
 

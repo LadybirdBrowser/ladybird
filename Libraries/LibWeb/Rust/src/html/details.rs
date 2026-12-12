@@ -380,9 +380,7 @@ fn needs_default_summary(details: NodeRef) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_details_create_default_summary_if_needed(details: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let details = unsafe { NodeRef::from_cell(details, &main_thread) };
+    let (mut main_thread, details) = unsafe { main_thread_and_node(details) };
     if !needs_default_summary(details) {
         return;
     }
