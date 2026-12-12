@@ -238,11 +238,39 @@ for (const type of ["main_frame", "sub_frame"]) {
     );
 }
 
+// Two listeners of the page that see other details of an event both answer it, once both of them got it, and the
+// one that changes the headers answers last.
+const listenersOfTwoGroups = new Map();
+const twoGroupsGotEvent = url => {
+    let calls = listenersOfTwoGroups.get(url);
+    if (!calls) {
+        calls = { count: 0 };
+        calls.both = new Promise(resolve => (calls.resolve = resolve));
+        listenersOfTwoGroups.set(url, calls);
+    }
+    if (++calls.count === 2) calls.resolve();
+    return calls.both;
+};
+browser.webRequest.onBeforeSendHeaders.addListener(
+    details => {
+        if (details.url.endsWith("/send-headers-two-groups")) return twoGroupsGotEvent(details.url).then(() => ({}));
+    },
+    { urls: ["<all_urls>"] },
+    ["blocking"]
+);
+
 // The background page adds a header to requests, changes the headers of responses, and cancels and redirects requests
 // once their response headers arrived.
 browser.webRequest.onBeforeSendHeaders.addListener(
     details => {
         const path = new URL(details.url).pathname;
+        if (path.endsWith("/send-headers-two-groups")) {
+            const headers = [...details.requestHeaders, { name: "X-Extension", value: "answered last" }];
+            return twoGroupsGotEvent(details.url)
+                .then(() => {})
+                .then(() => {})
+                .then(() => ({ requestHeaders: headers }));
+        }
         if (path.endsWith("/send-headers") || path.endsWith("/send-headers-cached"))
             return { requestHeaders: [...details.requestHeaders, { name: "X-Extension", value: "added" }] };
         if (path.endsWith("/send-cookies")) {

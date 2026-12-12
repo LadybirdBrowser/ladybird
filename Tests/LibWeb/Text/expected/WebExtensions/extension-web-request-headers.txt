@@ -1,4 +1,5 @@
 request header added: ["added"]
+request header added by the listener that answered last: undefined
 cookie headers added: ["a=1; b=2"]
 response header added: saw 200
 response header removed: null
