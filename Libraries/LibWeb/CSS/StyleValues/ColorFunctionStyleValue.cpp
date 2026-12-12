@@ -30,8 +30,7 @@ ValueComparingNonnullRefPtr<ColorFunctionStyleValue const> ColorFunctionStyleVal
     Optional<Utf16FlyString> name,
     ValueComparingRefPtr<StyleValue const> origin_color)
 {
-    auto const& descriptor = color_function_descriptor_for(color_type);
-    VERIFY(descriptor.serialization_behavior == SerializationBehavior::SrgbLegacy || color_syntax == ColorSyntax::Modern);
+    VERIFY(color_syntax == ColorSyntax::Modern || first_is_one_of(color_type, ColorType::RGB, ColorType::HSL));
 
     return adopt_ref(*new (nothrow) ColorFunctionStyleValue(
         color_type, move(c1), move(c2), move(c3), move(alpha), color_syntax, move(name), move(origin_color)));

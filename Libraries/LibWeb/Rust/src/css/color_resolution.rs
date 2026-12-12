@@ -331,7 +331,7 @@ pub(crate) fn format_to_8bit_compatible(value: u8) -> ([u8; 3], usize) {
     ([nth_digit(rounded_to_one_digit, 3), 0, 0], 1)
 }
 
-/// Mirrors Web::CSS::ChannelDescriptor; is_hue stands in for ChannelKind::Hue.
+/// How a channel of a color function resolves and serializes.
 pub(crate) struct ChannelDescriptor {
     pub is_hue: bool,
     pub percent_reference: f32,
@@ -339,7 +339,7 @@ pub(crate) struct ChannelDescriptor {
     pub serialize_clamp_max: Option<f64>,
 }
 
-/// Mirrors Web::CSS::SerializationBehavior.
+/// How a color function serializes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SerializationBehavior {
     /// rgb(), hsl(): commas or slash chosen via ColorSyntax; serializes via the sRGB shortcut.
@@ -352,7 +352,7 @@ pub(crate) enum SerializationBehavior {
     ColorFunction,
 }
 
-/// Mirrors Web::CSS::ColorFunctionDescriptor.
+/// The name, serialization and channels of a color function.
 pub(crate) struct ColorFunctionDescriptor {
     pub name: &'static str,
     pub behavior: SerializationBehavior,
