@@ -1373,6 +1373,15 @@ impl ExtensionRegistry {
                 pending.prompt.name
             )));
         }
+        // NB: An extension that is new to the profile starts in the toolbar, as its removal may not have been able to
+        //     reset that. That is changed before a copy loaded from a folder is stopped, so that a failure loses
+        //     nothing.
+        if pending.state.installed_version.is_none()
+            && let Err(error) = self.toolbar_pins.set_pinned(&pending.prompt.id, true)
+        {
+            std::fs::remove_file(&pending.staged_package).ok();
+            return Err(InstallError::Profile(error));
+        }
         if pending.prompt.replaces_folder_copy {
             let id = pending.prompt.id.clone();
             // NB: The extension that is replaced stops first, so that what it keeps can be deleted, and the request is
@@ -1408,14 +1417,6 @@ impl ExtensionRegistry {
                 }
             }
             self.load_sources.remove(&id);
-        }
-        // NB: An extension that is new to the profile starts in the toolbar, as its removal may not have been able to
-        //     reset that.
-        if pending.state.installed_version.is_none()
-            && let Err(error) = self.toolbar_pins.set_pinned(&pending.prompt.id, true)
-        {
-            std::fs::remove_file(&pending.staged_package).ok();
-            return Err(InstallError::Profile(error));
         }
         self.installed_package_will_change(&pending.prompt.id);
         let path = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
@@ -3143,6 +3144,36 @@ mod tests {
             registry.answer_install(second, true, 20),
             Err(InstallError::Changed(_))
         ));
+    }
+
+    #[test]
+    fn a_folder_copy_is_kept_when_its_toolbar_entry_cannot_be_reset() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
+        let development = extension_directory(INSTALLED_V1);
+        let loaded = registry.load(&development.path).unwrap();
+        let storage = registry.storage_directory(&loaded.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        registry.set_pinned_to_toolbar(id, false).unwrap();
+        registry.did_unload(id);
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert!(prompt.replaces_folder_copy);
+
+        // NB: A directory where the lock of the toolbar file goes keeps the file from being changed.
+        let lock = profile.path.join("Extensions/toolbar.json.lock");
+        std::fs::remove_file(&lock).ok();
+        std::fs::create_dir_all(&lock).unwrap();
+        assert!(matches!(
+            registry.answer_install(request, true, 1),
+            Err(InstallError::Profile(_))
+        ));
+        assert!(storage.is_dir());
+        assert!(registry.installed().is_empty());
+        assert_eq!(registry.uuids.as_ref().unwrap().binding(id).unwrap().0, loaded.uuid);
     }
 
     #[test]
