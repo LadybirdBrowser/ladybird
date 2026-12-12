@@ -113,5 +113,8 @@ pub(crate) fn replace_data(
 #[inline(always)]
 pub(crate) fn length_in_utf16_code_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
     // SAFETY: The node is a live CharacterData node, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::character_data_length(this.cell()) })
+    let length = unsafe { dom_bindings::character_data_length_in_code_units(this.cell()) };
+    // The length getter steps are to return this’s length.
+    // NB: The bindings return the length as an unsigned long, as the C++ ones did.
+    Ok(length as u32)
 }

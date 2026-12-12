@@ -1187,20 +1187,6 @@ pub unsafe fn next_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
         .map(|sibling| cell_of(this, sibling))
 }
 
-/// https://dom.spec.whatwg.org/#dom-characterdata-length
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, and the call must be made on the main thread.
-#[inline(always)]
-pub unsafe fn character_data_length(this: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(this) };
-    // The length getter steps are to return this’s length.
-    // NB: The bindings return the length as an unsigned long, as the C++ ones did.
-    node.read(&main_thread).length() as u32
-}
-
 /// https://dom.spec.whatwg.org/#dom-text-wholetext
 ///
 /// # Safety
