@@ -17,14 +17,13 @@ use super::installed_records::{InstalledRecord, InstalledRecordID, InstalledReco
 use super::tree::StyleNodeID;
 use crate::css::computed_longhand_table::DEPENDS_ON_VIEWPORT_METRICS;
 use crate::css::computed_values::computed_group_output_mask;
-use crate::css::computed_values::style_group_payloads_hold_image_values;
 use crate::css::host_shared::HostShared;
 use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::ShadowPayload;
 use crate::css::style_value::retained_value_depends_on_current_color;
 
 /// The record holds an `<image>` in a property whose images a layout node loads and observes.
-/// Derived from the record's payloads; see `style_group_payloads_hold_image_values`.
+/// Derived from the record's payloads; see `StyleGroups::holds_image_values`.
 pub(crate) const HOLDS_IMAGE_VALUES: u8 = 1 << 4;
 /// The record is display:none, or its inheritance parent's record is in a display:none subtree.
 pub(crate) const IN_DISPLAY_NONE_SUBTREE: u8 = 1 << 2;
@@ -37,9 +36,7 @@ pub(super) fn record_dependency_flags(
     facts: &super::pipeline::RecordFacts,
     payloads: &crate::css::computed_values::StyleGroups,
 ) -> u8 {
-    // SAFETY: The caller holds a reference to each of the payloads.
-    let holds_image_values = unsafe { style_group_payloads_hold_image_values(&payloads.pointers()) };
-    view_dependency_flags(facts, holds_image_values)
+    view_dependency_flags(facts, payloads.holds_image_values())
 }
 
 /// What a view of a record with `facts`, whose groups hold images or not, says its values depend on.
@@ -1422,8 +1419,7 @@ impl ComputedGroupSets {
         let final_style_record = self.next_animation_overlay_record();
         let installed = self.installed.get(base).expect("installed style record is live");
         let mut dependency_flags = installed.dependency_flags();
-        // SAFETY: Published style-group payloads stay live while their records do.
-        if unsafe { style_group_payloads_hold_image_values(&payloads.pointers()) } {
+        if payloads.holds_image_values() {
             dependency_flags |= HOLDS_IMAGE_VALUES;
         }
         if let Some(in_display_none_subtree) = in_display_none_subtree {

@@ -792,8 +792,7 @@ impl StyleEngine {
         ) else {
             return true;
         };
-        // SAFETY: Published style-group payloads stay live while their records do.
-        unsafe { crate::css::computed_values::style_group_payloads_move_image_values(&old.pointers(), &new.pointers()) }
+        new.image_values_differ_from(Some(old))
     }
 
     /// Whether `record` makes its element a list item, which generates a marker.
