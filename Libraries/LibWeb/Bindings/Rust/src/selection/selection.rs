@@ -560,13 +560,6 @@ pub extern "C" fn web_selection_is_collapsed(selection: &InterfaceCell) -> bool 
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_selection_add_range(selection: &InterfaceCell, range: *mut c_void) {
-    let range = NonNull::new(range).expect("C++ passes a range");
-    // SAFETY: C++ passes a live range, on the main thread.
-    unsafe { selection_core::add_range(&selection_of(selection).core, range.cast::<RangeCell>().as_ref()) };
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_selection_remove_all_ranges(selection: &InterfaceCell) {
     selection_of(selection).remove_all_ranges_steps();
 }
@@ -579,12 +572,6 @@ pub extern "C" fn web_selection_collapse(
     offset: u32,
 ) -> SelectionOutcome {
     into_outcome(selection_of(selection).collapse_steps(node_from_abi(node), offset))
-}
-
-/// collapseToStart() if `to_start`, otherwise collapseToEnd().
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_collapse_to(selection: &InterfaceCell, to_start: bool) -> SelectionOutcome {
-    into_outcome(selection_of(selection).collapse_to_steps(to_start))
 }
 
 #[unsafe(no_mangle)]
