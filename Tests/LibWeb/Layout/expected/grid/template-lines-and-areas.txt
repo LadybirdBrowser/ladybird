@@ -6,7 +6,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
           frag 0 from TextNode start: 0, length: 3, rect: [8,8 21.609375x16] baseline: 13
               "1fr"
           TextNode <#text> (not painted)
-        BlockContainer <div.item-right> at [269.328125,8] [0+0+0 522.65625 0+0+0] [0+0+0 16 0+0+0] [BFC] children: inline
+        BlockContainer <div.item-right> at [269.328125,8] [0+0+0 522.671875 0+0+0] [0+0+0 16 0+0+0] [BFC] children: inline
           frag 0 from TextNode start: 0, length: 3, rect: [269.328125,8 21.609375x16] baseline: 13
               "1fr"
           TextNode <#text> (not painted)

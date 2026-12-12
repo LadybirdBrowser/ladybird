@@ -18,20 +18,20 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
           frag 0 from TextNode start: 0, length: 1, rect: [315.28125,18 6.78125x14] baseline: 11
               "4"
           TextNode <#text> (not painted)
-        BlockContainer <div.grid-item> at [365.5625,18] [0+0+10 33.78125 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
+        BlockContainer <div.grid-item> at [365.5625,18] [0+0+10 33.765625 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
           frag 0 from TextNode start: 0, length: 1, rect: [378.75,18 7.390625x14] baseline: 11
               "5"
           TextNode <#text> (not painted)
-        BlockContainer <div.grid-item> at [429.34375,18] [0+0+10 33.78125 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
-          frag 0 from TextNode start: 0, length: 1, rect: [442.40625,18 7.640625x14] baseline: 11
+        BlockContainer <div.grid-item> at [429.328125,18] [0+0+10 33.78125 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
+          frag 0 from TextNode start: 0, length: 1, rect: [442.390625,18 7.640625x14] baseline: 11
               "6"
           TextNode <#text> (not painted)
-        BlockContainer <div.grid-item> at [493.125,18] [0+0+10 33.78125 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
-          frag 0 from TextNode start: 0, length: 1, rect: [506.203125,18 7.625x14] baseline: 11
+        BlockContainer <div.grid-item> at [493.109375,18] [0+0+10 33.78125 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
+          frag 0 from TextNode start: 0, length: 1, rect: [506.1875,18 7.625x14] baseline: 11
               "7"
           TextNode <#text> (not painted)
-        BlockContainer <div.grid-item> at [556.90625,18] [0+0+10 33.78125 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
-          frag 0 from TextNode start: 0, length: 1, rect: [569.640625,18 8.296875x14] baseline: 11
+        BlockContainer <div.grid-item> at [556.890625,18] [0+0+10 33.78125 10+0+0] [0+0+10 14 10+0+0] [BFC] children: inline
+          frag 0 from TextNode start: 0, length: 1, rect: [569.625,18 8.296875x14] baseline: 11
               "8"
           TextNode <#text> (not painted)
 

@@ -228,15 +228,6 @@ struct FragmentainerRunParts {
 }
 
 impl PixelFraction {
-    pub(crate) fn new(numerator: CssPixels, denominator: CssPixels) -> Self {
-        assert_ne!(denominator, CssPixels::default());
-        Self { numerator, denominator }
-    }
-
-    pub(crate) fn zero() -> Self {
-        Self::new(CssPixels::default(), CssPixels::from_integer(1))
-    }
-
     pub(crate) fn multiply(self, value: CssPixels) -> CssPixels {
         if self.denominator == CssPixels::default() {
             return CssPixels::default();
@@ -251,12 +242,6 @@ impl PixelFraction {
         }
         let wide = value.raw_value() as i64 * self.denominator.raw_value() as i64;
         CssPixels::from_raw((wide / self.numerator.raw_value() as i64).clamp(i32::MIN as i64, i32::MAX as i64) as i32)
-    }
-
-    pub(crate) fn max(self, other: Self) -> Self {
-        let left = self.numerator.raw_value() as i64 * other.denominator.raw_value() as i64;
-        let right = other.numerator.raw_value() as i64 * self.denominator.raw_value() as i64;
-        if left >= right { self } else { other }
     }
 }
 
