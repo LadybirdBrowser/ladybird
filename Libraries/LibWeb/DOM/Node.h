@@ -346,7 +346,6 @@ public:
     GC::Ptr<Document> owner_document() const;
 
     Element const* enclosing_link_element() const;
-    HTML::HTMLElement const* enclosing_html_element() const;
 
     Utf16String child_text_content() const;
 
@@ -660,7 +659,6 @@ protected:
     void build_accessibility_tree(AccessibilityTreeNode& parent);
 
     // The first ID token of an aria-labelledby or aria-describedby value that names an element in the document.
-    static Optional<Utf16View> first_valid_id(Utf16View, Document const&);
 
 private:
     friend class TreeNode<Node>;

@@ -48,7 +48,6 @@ public:
     //     time stamp of the event.
     [[nodiscard]] static GC::Ref<Event> create(HTML::EnvironmentSettingsObject const& relevant_settings_object, Utf16FlyString const& event_name, EventInit const& event_init = {});
     [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create_bubbling_composed(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
 
