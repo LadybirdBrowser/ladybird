@@ -1044,6 +1044,7 @@ QString devtools_banner_style_sheet(QPalette const& palette)
     auto hover = style_sheet_color(chrome_surface_hover(palette));
     auto pressed = style_sheet_color(chrome_surface_pressed(palette));
     auto text = style_sheet_color(chrome_text(palette));
+    auto link = style_sheet_color(Theme::panel().link);
 
     return qformatted(R"(
 QWidget#LadybirdDevToolsBanner {{
@@ -1073,8 +1074,20 @@ QWidget#LadybirdDevToolsBanner QPushButton:pressed {{
     background: {4};
     border-color: {2};
 }}
+
+QWidget#LadybirdDevToolsBanner QPushButton#LadybirdDevToolsBannerLink {{
+    color: {6};
+    border: 0;
+    padding: 2px 3px;
+}}
+
+QWidget#LadybirdDevToolsBanner QPushButton#LadybirdDevToolsBannerLink:hover,
+QWidget#LadybirdDevToolsBanner QPushButton#LadybirdDevToolsBannerLink:pressed {{
+    background: transparent;
+    text-decoration: underline;
+}}
 )",
-        background, border, control_border, hover, pressed, text);
+        background, border, control_border, hover, pressed, text, link);
 }
 
 QString notification_bar_style_sheet(QPalette const& palette)
