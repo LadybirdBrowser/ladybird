@@ -2250,6 +2250,7 @@ void WindowToolbar::update_extensions_button()
     //        private window are disabled.
     auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
     auto activity = ChromeStyle::window_activity(*this);
+    update_extensions_menu_rows(tab_id);
     Vector<Hub::ExtensionAction const*> pinned;
     for (auto const& action : actions) {
         // NB: A page action shows only for the tabs that the extension shows it for, and a disabled browser action
@@ -2349,6 +2350,13 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     menu->popup(QCursor::pos());
 }
 
+static void show_extension_menu_row_state(QToolButton& open_button, Hub::ExtensionActionState const& state, bool can_open)
+{
+    open_button.setIcon(icon_of_extension_action(state));
+    open_button.setToolTip(qstring_from_ak_string(state.title));
+    open_button.setEnabled(can_open);
+}
+
 // A row of the extensions menu: the extension, which a click on runs as one on its toolbar button, and a button that puts
 // it in the toolbar.
 static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const& action, Hub::ExtensionActionState const& state, bool can_open, Function<void()> on_open, Function<void()> on_pin)
@@ -2363,11 +2371,10 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
     open_button->setAutoRaise(true);
     open_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     open_button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    open_button->setIcon(icon_of_extension_action(state));
+    open_button->setObjectName("extensionMenuOpenButton");
     // NB: A button takes '&' as the start of a shortcut, so the name escapes it to show as written.
     open_button->setText(escape_ampersands(qstring_from_ak_string(action.display_name)));
-    open_button->setToolTip(qstring_from_ak_string(state.title));
-    open_button->setEnabled(can_open);
+    show_extension_menu_row_state(*open_button, state, can_open);
     QObject::connect(open_button, &QToolButton::clicked, &menu, [&menu, on_open = move(on_open)] {
         menu.close();
         on_open();
@@ -2386,7 +2393,31 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
     layout->addWidget(pin_button);
 
     row_action->setDefaultWidget(row);
+    row_action->setProperty("extensionId", qstring_from_ak_string(action.extension_id));
     return row_action;
+}
+
+// NB: The rows of the menu while it is open show what changed, but stay the rows they were until it opens again.
+void WindowToolbar::update_extensions_menu_rows(Optional<u64> tab_id)
+{
+    if (!m_extensions_menu->isVisible())
+        return;
+    auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
+    for (auto* menu_action : m_extensions_menu->actions()) {
+        auto* row_action = qobject_cast<QWidgetAction*>(menu_action);
+        if (!row_action)
+            continue;
+        auto extension_id = row_action->property("extensionId").toString();
+        auto* open_button = row_action->defaultWidget()->findChild<QToolButton*>("extensionMenuOpenButton");
+        if (!open_button)
+            continue;
+        for (auto const& action : extension_actions()) {
+            if (qstring_from_ak_string(action.extension_id) != extension_id)
+                continue;
+            auto const& state = extension_action_state(action, tab_id);
+            show_extension_menu_row_state(*open_button, state, state.enabled && !in_private_window);
+        }
+    }
 }
 
 void WindowToolbar::show_extensions_menu()
