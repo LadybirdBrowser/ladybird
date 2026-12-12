@@ -1,0 +1,13 @@
+When a frame’s document is stopped before it finishes loading, Ladybird
+now stops counting it as delaying its container’s load event, and has
+the container check its load event again. The stopped document and its
+frame element still fire no load event.
+
+Chrome 159.0.8154.58 and Firefox 151.0 do the same, run on a frame
+stopped at first sight and on one stopped while parsing: The container’s
+load event fires, and neither the frame’s window nor its frame element
+gets one. WebKit 26.5 had finished parsing the frame before the stop in
+both runs, so it doesn’t show this case. In Blink, StopAllLoaders() of
+FrameLoader cancels parsing, stops the DocumentLoader, and then calls
+DidFinishNavigation(), which has the parent frame run CheckCompleted().
+In Gecko, nsDocShell::StopInternal() stops the document’s viewer.
