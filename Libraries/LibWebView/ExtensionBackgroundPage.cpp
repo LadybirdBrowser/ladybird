@@ -58,15 +58,30 @@ ExtensionBackgroundPage::ExtensionBackgroundPage(Extension& extension)
 {
 }
 
-ExtensionBackgroundPage::~ExtensionBackgroundPage() = default;
-
-void ExtensionBackgroundPage::when_loaded_for_testing(Function<void()> callback)
+ExtensionBackgroundPage::~ExtensionBackgroundPage()
 {
+    did_stop_for_good("The extension unloaded"_string);
+}
+
+void ExtensionBackgroundPage::when_loaded_for_testing(Function<void(Optional<String>)> callback)
+{
+    // NB: A page that loaded and then stopped for good is not loaded any more.
+    if (m_stopped_for_good_because.has_value()) {
+        callback(m_stopped_for_good_because);
+        return;
+    }
     if (has_finished_loading()) {
-        callback();
+        callback({});
         return;
     }
     m_on_load_for_testing.append(move(callback));
+}
+
+void ExtensionBackgroundPage::did_stop_for_good(String reason)
+{
+    m_stopped_for_good_because = move(reason);
+    for (auto& callback : exchange(m_on_load_for_testing, {}))
+        callback(m_stopped_for_good_because);
 }
 
 // NB: An extension whose background page is not persistent would have it started and stopped as events need it. Until
@@ -80,6 +95,7 @@ void ExtensionBackgroundPage::start()
     auto view = BackgroundPageView::create();
     if (view.is_error()) {
         warnln("Unable to start the background page of the extension {}: {}", m_extension.id(), view.error());
+        did_stop_for_good(MUST(String::formatted("The background page could not start: {}", view.error())));
         return;
     }
     m_view = view.release_value();
@@ -102,7 +118,7 @@ void ExtensionBackgroundPage::start()
         m_load_finished_at = MonotonicTime::now();
         fire_installed_once();
         for (auto& callback : exchange(m_on_load_for_testing, {}))
-            callback();
+            callback({});
     };
     // NB: Placement gives the page the extension's process as it loads, since the page's origin is the extension's.
     m_view->load_from_browser_ui(*url);
@@ -145,6 +161,7 @@ void ExtensionBackgroundPage::did_crash()
         m_restarts_in_total = 0;
     if (m_restarts_after_crashes >= max_restarts_after_crashes || m_restarts_in_total >= max_restarts_in_total) {
         warnln("The background page of the extension {} crashed too often, and is not started again", m_extension.id());
+        did_stop_for_good("The background page crashed too often"_string);
         return;
     }
     ++m_restarts_after_crashes;
