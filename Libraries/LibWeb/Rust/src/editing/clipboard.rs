@@ -29,9 +29,9 @@ use crate::dom::range::{
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::xml_serialization::xml_serialization_of_children;
 use crate::editing::algorithms::{
-    BoundaryPoint, child_at_index, create_html_element, has_class, has_local_name, is_ascii_space, is_br,
-    is_character_data, is_html_element, is_inline_node, is_li, is_list, is_prohibited_paragraph_child, is_text,
-    is_void_element, resolved_keyword, resolved_value,
+    BoundaryPoint, child_at_index, create_html_element, has_class, has_local_name, is_br, is_character_data,
+    is_html_element, is_inline_node, is_li, is_list, is_prohibited_paragraph_child, is_text, is_void_element,
+    resolved_keyword, resolved_value,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::formatting::child_count;
@@ -50,6 +50,7 @@ use crate::painting::ffi::{render_state_text_has_lines, render_state_text_line_b
 use crate::render_state::DocumentHost;
 use crate::selection::caret_navigation::read_layout_for_editing;
 use crate::stage::MainThread;
+use ak::character_types::is_ascii_space;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 

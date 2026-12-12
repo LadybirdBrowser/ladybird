@@ -52,6 +52,7 @@ use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::dates::is_leap_year;
 use crate::html::focus::focused_area;
+use crate::html::frameset::trim_ascii_space;
 use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
 use crate::html::input_state;
@@ -253,22 +254,10 @@ fn is_ascii_whitespace_unit(unit: u16) -> bool {
     matches!(unit, 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D)
 }
 
-fn trim_ascii_whitespace(units: &[u16]) -> &[u16] {
-    let start = units
-        .iter()
-        .position(|&unit| !is_ascii_whitespace_unit(unit))
-        .unwrap_or(units.len());
-    let end = units
-        .iter()
-        .rposition(|&unit| !is_ascii_whitespace_unit(unit))
-        .map_or(start, |end| end + 1);
-    &units[start..end]
-}
-
 /// The integer that all of `units` but leading and trailing ASCII whitespace spell, as AK's to_number<i32>() parses
 /// it.
 fn parse_integer(units: &[u16]) -> Option<i32> {
-    let units = trim_ascii_whitespace(units);
+    let units = trim_ascii_space(units);
     let (negative, digits) = match units.first() {
         Some(&unit) if unit == u16::from(b'-') => (true, &units[1..]),
         Some(&unit) if unit == u16::from(b'+') => (false, &units[1..]),

@@ -34,7 +34,7 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::strings::units_slice;
 use crate::editing::algorithms::{
-    child_at_index, is_ascii_space, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
+    child_at_index, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
     previous_in_pre_order, resolved_keyword,
 };
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
@@ -55,6 +55,7 @@ use crate::painting::ffi::{
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use ak::character_types::is_ascii_space;
 
 crate::stage::main_thread_ffi_entries!();
 

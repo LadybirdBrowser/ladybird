@@ -39,7 +39,7 @@ use ak::character_types::is_ascii_space;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// `input` without the ASCII whitespace at its start and end, as AK's trim_ascii_whitespace() has it.
-fn trim_ascii_space(input: &[u16]) -> &[u16] {
+pub(crate) fn trim_ascii_space(input: &[u16]) -> &[u16] {
     let start = input
         .iter()
         .position(|&unit| !is_ascii_space(unit))
