@@ -1003,6 +1003,9 @@ pub struct FfiNavigation {
     pub is_forward_back: bool,
     /// Empty if the event has no error.
     pub error: FfiBytes,
+    /// The tab that opened the tab, or -1 if the event does not tell of one, with the frame that opened it.
+    pub source_tab_id: i64,
+    pub source_frame_id: u64,
 }
 
 /// Calls `on_recipient` for each document of the extension whose webNavigation listeners see the event of the
@@ -1060,6 +1063,9 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
             url: &url,
             transition: (!transition_type.is_empty()).then_some((transition_type.as_str(), qualifiers)),
             error: (!error.is_empty()).then_some(error.as_str()),
+            source: u64::try_from(navigation.source_tab_id)
+                .ok()
+                .map(|source_tab_id| (source_tab_id, navigation.source_frame_id)),
         };
         for ((namespace_id, local_id), arguments_json) in web_navigation.recipients(&event, &info) {
             let arguments = FfiBytes::from_slice(arguments_json.as_bytes());
