@@ -202,6 +202,7 @@ private:
         int count { 0 };
         int columns { 1 };
         int tile_width { 0 };
+        int row_pitch { 0 };
         int height { 0 };
         // While the sidebar opens or closes, the tiles move between their grid in the open sidebar, at 0, and the
         // collapsed sidebar's one column, at 1, whose rows are this wide.
