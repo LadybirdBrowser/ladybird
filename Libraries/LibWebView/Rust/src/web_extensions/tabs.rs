@@ -588,15 +588,12 @@ impl TabAccess {
             .transpose()?;
 
         // FIXME: Know which window each tab is in. Until the Hub does, a tab is in the current window unless it is the
-        //        active tab of another window, which it is if it is active while another tab has the focus.
+        //        active tab of another window, which it is if it is active while another tab has the focus. The one
+        //        window ID that tabs have names the current window too.
         let some_tab_has_focus = tabs.iter().any(|tab| tab.focused);
         let is_in_current_window = |tab: &Tab| !(some_tab_has_focus && tab.active && !tab.focused);
         let is_in_window = |tab: &Tab, id: i64| {
-            if id == WINDOW_ID_CURRENT {
-                is_in_current_window(tab)
-            } else {
-                u64::try_from(id) == Ok(tab.window_id)
-            }
+            (id == WINDOW_ID_CURRENT || u64::try_from(id) == Ok(tab.window_id)) && is_in_current_window(tab)
         };
 
         Ok(tabs
@@ -737,6 +734,8 @@ mod tests {
             ids(&query(&with_tabs, json!({"windowId": -2, "active": true})).unwrap()),
             [1]
         );
+        assert_eq!(ids(&query(&with_tabs, json!({"windowId": 1})).unwrap()), [1, 2]);
+        assert_eq!(ids(&query(&with_tabs, json!({"currentWindow": true})).unwrap()), [1, 2]);
 
         // NB: Without the permission, no tab matches a query for its URL or its title.
         let without = access(&[]);
