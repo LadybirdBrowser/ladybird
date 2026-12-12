@@ -383,6 +383,53 @@ impl MatchPattern {
         self.matches_every_host_with_scheme(scheme) && self.path.is_none()
     }
 
+    /// Whether the pattern grants the hosts of the other one as a host permission: whether it matches URLs of every
+    /// scheme, host and port that the other one matches URLs of, as a host permission does not look at the path.
+    // https://developer.chrome.com/docs/extensions/reference/api/permissions#method-contains
+    pub fn grants_hosts_of(&self, other: &MatchPattern) -> bool {
+        if self.schemes == Schemes::AllUrls {
+            return true;
+        }
+        let schemes = match other.schemes {
+            Schemes::AllUrls => return false,
+            Schemes::Wildcard => self.schemes == Schemes::Wildcard,
+            Schemes::One(scheme) => self.schemes.contains(scheme),
+        };
+        let hosts = match (&self.host, &other.host) {
+            (HostPattern::Any, _) => true,
+            (_, HostPattern::Any) => false,
+            (HostPattern::Exact(host), HostPattern::Exact(other_host)) => host == other_host,
+            (HostPattern::Exact(_), HostPattern::DomainAndSubdomains { .. }) => false,
+            (
+                HostPattern::DomainAndSubdomains {
+                    domain,
+                    includes_empty_file_host,
+                },
+                HostPattern::Exact(other_host) | HostPattern::DomainAndSubdomains { domain: other_host, .. },
+            ) => {
+                let other_includes_empty_file_host = matches!(
+                    other.host,
+                    HostPattern::DomainAndSubdomains {
+                        includes_empty_file_host: true,
+                        ..
+                    }
+                );
+                // NB: The empty host of a file URL is one that the pattern matches.
+                if *includes_empty_file_host
+                    && matches!(&other.host, HostPattern::Exact(other_host) if other_host.is_empty())
+                {
+                    return schemes && (self.port.is_none() || self.port == other.port);
+                }
+                (*includes_empty_file_host || !other_includes_empty_file_host)
+                    && (other_host == domain
+                        || (other_host.len() > domain.len()
+                            && other_host.ends_with(domain.as_str())
+                            && other_host.as_bytes()[other_host.len() - domain.len() - 1] == b'.'))
+            }
+        };
+        schemes && hosts && (self.port.is_none() || self.port == other.port)
+    }
+
     /// Whether the pattern matches URLs of every host with the scheme, on any port, if only with some paths. A host
     /// permission grants that, as it does not look at the path.
     pub fn matches_every_host_with_scheme(&self, scheme: &str) -> bool {
@@ -478,6 +525,32 @@ impl MatchPatternSet {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_pattern_grants_the_hosts_of_the_patterns_that_it_covers() {
+        let grants = |pattern: &str, other: &str| {
+            MatchPattern::parse(pattern)
+                .unwrap()
+                .grants_hosts_of(&MatchPattern::parse(other).unwrap())
+        };
+        assert!(grants("<all_urls>", "file:///*"));
+        assert!(grants("*://*/*", "https://a.example/b"));
+        assert!(!grants("*://*/*", "<all_urls>"));
+        assert!(!grants("*://*/*", "file:///*"));
+        assert!(grants("https://*.example.com/*", "https://a.b.example.com/*"));
+        assert!(grants("https://*.example.com/*", "https://*.a.example.com/*"));
+        assert!(grants("https://*.example.com/*", "https://example.com/*"));
+        assert!(!grants("https://*.example.com/*", "https://badexample.com/*"));
+        assert!(!grants("https://*.example.com/*", "http://example.com/*"));
+        assert!(!grants("https://example.com/*", "https://*.example.com/*"));
+        assert!(!grants("https://example.com/*", "https://*/*"));
+        assert!(grants("https://example.com/a/*", "https://example.com/b"));
+        assert!(grants("https://example.com/*", "https://example.com:8080/*"));
+        assert!(!grants("https://example.com:8080/*", "https://example.com/*"));
+        assert!(grants("file://*.localhost/*", "file:///*"));
+        assert!(grants("file://*.localhost/*", "file://localhost/*"));
+        assert!(!grants("file://*.localhost./*", "file:///*"));
+    }
+
     use super::*;
     use liburl_rust::{BasicParseOptions, Url, basic_parse};
 

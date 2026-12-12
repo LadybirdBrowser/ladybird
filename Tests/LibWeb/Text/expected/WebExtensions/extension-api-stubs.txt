@@ -28,6 +28,17 @@ windows.get(7): rejects Invalid window ID: 7
 windows.getAll(): 1
 windows.create(): rejects windows.create() is not supported
 windows events: true
+permissions.contains({"permissions":["storage"]}): resolves true
+permissions.contains({"permissions":["storage","cookies"]}): resolves false
+permissions.contains({"origins":["*://a.webrequest.localhost/*"]}): resolves true
+permissions.contains({"origins":["https://example.com/*"]}): resolves false
+permissions.contains({"origins":["not a pattern"]}): rejects An origin is not a match pattern
+permissions.request({"permissions":["storage"]}): resolves true
+permissions.request({"permissions":["cookies"]}): rejects Only permissions that the manifest names may be requested
+permissions.remove({"permissions":["storage"]}): rejects The permissions that the extension was installed with cannot be removed
+chrome.permissions.contains() with a callback: true
+permissions.getAll(): true, 3
+permissions events: true
 tabs.onReplaced has the listener: true
 tabs events: true
 runtime events: true

@@ -1314,6 +1314,17 @@
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
         if (isContentScript) return api;
         api.tabs = tabs;
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
+        // NB: The permissions of the extension never change, so onAdded and onRemoved never fire.
+        const permissionsArgument = args => [args[0] ?? null];
+        api.permissions = {
+            contains: asyncFunction("permissions", "contains", takesCallbacks, permissionsArgument),
+            getAll: asyncFunction("permissions", "getAll", takesCallbacks, () => []),
+            request: asyncFunction("permissions", "request", takesCallbacks, permissionsArgument),
+            remove: asyncFunction("permissions", "remove", takesCallbacks, permissionsArgument),
+            onAdded: makeEvent().event,
+            onRemoved: makeEvent().event,
+        };
         // NB: Only an extension with the alarms permission has the alarms API.
         if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
         addStubs(api, takesCallbacks);

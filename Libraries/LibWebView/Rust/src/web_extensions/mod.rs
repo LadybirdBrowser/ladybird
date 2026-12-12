@@ -18,6 +18,7 @@ pub mod installed;
 pub mod manifest;
 pub mod messages;
 pub mod permission_text;
+pub mod permissions;
 pub mod popup;
 pub mod profile_files;
 pub mod registry;

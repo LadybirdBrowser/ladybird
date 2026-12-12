@@ -61,6 +61,27 @@
     report(
         `windows events: ${["onCreated", "onRemoved", "onFocusChanged", "onBoundsChanged"].every(name => isEvent(browser.windows[name]))}`
     );
+    // NB: The extension has the permissions of its manifest, and asks for none other.
+    const permissions = [
+        ["contains", { permissions: ["storage"] }],
+        ["contains", { permissions: ["storage", "cookies"] }],
+        ["contains", { origins: ["*://a.webrequest.localhost/*"] }],
+        ["contains", { origins: ["https://example.com/*"] }],
+        ["contains", { origins: ["not a pattern"] }],
+        ["request", { permissions: ["storage"] }],
+        ["request", { permissions: ["cookies"] }],
+        ["remove", { permissions: ["storage"] }],
+    ];
+    for (const [name, argument] of permissions)
+        report(
+            `permissions.${name}(${JSON.stringify(argument)}): ${await settle(browser.permissions[name](argument))}`
+        );
+    report(
+        `chrome.permissions.contains() with a callback: ${await new Promise(resolve => chrome.permissions.contains({ permissions: ["alarms"] }, resolve))}`
+    );
+    const all = await browser.permissions.getAll();
+    report(`permissions.getAll(): ${all.permissions.includes("storage")}, ${all.origins.length}`);
+    report(`permissions events: ${isEvent(browser.permissions.onAdded) && isEvent(browser.permissions.onRemoved)}`);
     // NB: Events that never fire take listeners.
     const listener = () => {};
     chrome.tabs.onReplaced.addListener(listener);

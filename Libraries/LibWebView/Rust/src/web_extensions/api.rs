@@ -10,6 +10,8 @@
 use serde_json::{Value, json};
 
 use super::alarms::{self, ExtensionAlarms};
+use super::manifest::Permissions;
+use super::permissions;
 use super::popup;
 use super::registry::Extension;
 use super::storage::{self, AreaName, ExtensionStorage, Outcome};
@@ -122,6 +124,9 @@ pub struct Context<'a> {
     pub web_requests: Option<&'a mut WebRequestListeners>,
     pub alarms: Option<&'a mut ExtensionAlarms>,
     pub web_navigation: Option<&'a mut WebNavigationListeners>,
+    /// The permissions that the extension has, and those that its manifest names as optional.
+    pub permissions: &'a Permissions,
+    pub optional_permissions: &'a Permissions,
 }
 
 /// Runs the function of the namespace that a page of the extension called, with the arguments, a JSON array.
@@ -148,6 +153,12 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         };
         return match web_requests.handle(context.document, function, &arguments) {
             Ok(()) => Answer::Result("null".to_owned()),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    if namespace == "permissions" {
+        return match permissions::handle(context.permissions, context.optional_permissions, function, &arguments) {
+            Ok(result) => Answer::Result(result.to_string()),
             Err(error) => Answer::Error(error),
         };
     }
@@ -206,6 +217,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The names of alarms have up to 1024 characters.
         ("alarms", "create" | "get" | "clear") => Some(MAX_ALARMS_ARGUMENTS_LENGTH),
         ("alarms", "getAll" | "clearAll") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: The origins of a permissions object may be many URL patterns.
+        ("permissions", "contains" | "request" | "remove") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
+        ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("tabs", "get" | "getCurrent" | "reload" | "addListener" | "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
         _ => None,
@@ -359,6 +373,10 @@ mod tests {
     use super::*;
 
     const ID: &str = "test@extensions.tests.ladybird.org";
+    static NO_PERMISSIONS: Permissions = Permissions {
+        api: Vec::new(),
+        hosts: Vec::new(),
+    };
 
     fn context(storage: Option<&mut ExtensionStorage>) -> Context<'_> {
         Context {
@@ -368,6 +386,8 @@ mod tests {
             web_requests: None,
             alarms: None,
             web_navigation: None,
+            permissions: &NO_PERMISSIONS,
+            optional_permissions: &NO_PERMISSIONS,
         }
     }
 
