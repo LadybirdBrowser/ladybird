@@ -257,6 +257,9 @@ impl WebNavigationListeners {
                         Some(Value::Array(urls)) => {
                             Some(urls.iter().map(parse_url_filter).collect::<Result<Vec<_>, _>>()?)
                         }
+                        // INTEROP: A filter without URL filters lets the listener see every navigation, as one that is
+                        //          not given does.
+                        None => None,
                         _ => return Err("The filter has no list of URL filters".to_owned()),
                     },
                     _ => return Err("The filter is not an object".to_owned()),
@@ -451,11 +454,18 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_without_url_filters_lets_the_listener_see_every_navigation() {
+        let mut listeners = WebNavigationListeners::default();
+        listen(&mut listeners, 1, "{}").unwrap();
+        assert_eq!(ids_for(&listeners, "https://example.com/"), [1]);
+        assert_eq!(ids_for(&listeners, "about:blank"), [1]);
+    }
+
+    #[test]
     fn listeners_that_are_not_valid_are_refused() {
         let mut listeners = WebNavigationListeners::default();
         for filter in [
             "1",
-            "{}",
             r#"{"url":{}}"#,
             r#"{"url":[1]}"#,
             r#"{"url":[{"hostIs":"a"}]}"#,
