@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <AK/AtomicRefCounted.h>
 #include <AK/Forward.h>
 #include <AK/RefPtr.h>
 #include <AK/Variant.h>
@@ -81,8 +82,15 @@ void append_user_agent_client_hints_for_request(Infrastructure::Request&);
 FETCH_API Utf16String network_request_failed_error_message(Optional<StringView> error_message);
 
 FETCH_API void set_http_memory_cache_enabled(bool enabled);
-// Sets the match patterns of the URLs whose requests a webRequest listener of an extension may see.
-FETCH_API void set_urls_that_extensions_observe(ReadonlySpan<String> patterns);
+// URLs that the embedder names, which any thread may ask about.
+class FETCH_API URLSet : public AtomicRefCounted<URLSet> {
+public:
+    virtual ~URLSet() = default;
+    virtual bool contains(URL::URL const&) const = 0;
+};
+// Sets the URLs whose responses the HTTP memory cache neither serves nor stores, so that each of their requests goes to
+// the network, or no such URLs.
+FETCH_API void set_urls_that_bypass_http_memory_cache(RefPtr<URLSet const>);
 FETCH_API bool http_memory_cache_enabled();
 FETCH_API void clear_http_memory_cache_entries();
 FETCH_API size_t http_memory_cache_partition_count_for_testing();

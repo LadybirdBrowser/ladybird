@@ -314,7 +314,7 @@ NonnullRefPtr<Request> Request::clone() const
     new_request->set_traversable_for_user_prompts(m_traversable_for_user_prompts);
     new_request->set_keepalive(m_keepalive);
     new_request->set_initiator_type(m_initiator_type);
-    new_request->set_web_request_chain_id(m_web_request_chain_id);
+    new_request->set_redirect_chain_id(m_redirect_chain_id);
     new_request->set_service_workers_mode(m_service_workers_mode);
     new_request->set_initiator(m_initiator);
     new_request->set_destination(m_destination);

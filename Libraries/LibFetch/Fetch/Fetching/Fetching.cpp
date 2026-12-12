@@ -63,7 +63,6 @@
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
-#include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 
 namespace Web::Fetch::Fetching {
 
@@ -193,53 +192,48 @@ Optional<Utf16String> determine_the_http_cache_partition(Infrastructure::Request
     return key->disk_cache_partition();
 }
 
-// NB: Extensions see a request only once it reaches RequestServer. The memory cache serves and stores no response for a
-//     URL whose requests a webRequest listener of an extension may see, so that the listener sees each of them, and
-//     the cache keeps nothing that a listener changed.
-struct URLsThatExtensionsObserve {
+// The URLs whose responses the memory cache neither serves nor stores, as the embedder set them.
+struct URLsThatBypassHTTPMemoryCache {
     AK_ALLOC_WITH_KMALLOC;
 
     Mutex mutex;
-    Atomic<bool> has_patterns { false };
-    RefPtr<WebExtensions::MatchPatternSet> patterns;
+    Atomic<bool> has_urls { false };
+    RefPtr<URLSet const> urls;
 };
 
-static URLsThatExtensionsObserve& urls_that_extensions_observe()
+static URLsThatBypassHTTPMemoryCache& urls_that_bypass_http_memory_cache()
 {
     // NB: The agents of every thread ask.
-    static URLsThatExtensionsObserve& urls = *new URLsThatExtensionsObserve;
-    return urls;
+    static URLsThatBypassHTTPMemoryCache& bypass = *new URLsThatBypassHTTPMemoryCache;
+    return bypass;
 }
 
-static bool extensions_observe_requests_for(URL::URL const& url)
+static bool bypasses_http_memory_cache(URL::URL const& url)
 {
-    auto& urls = urls_that_extensions_observe();
-    if (!urls.has_patterns.load(AK::MemoryOrder::memory_order_acquire))
+    auto& bypass = urls_that_bypass_http_memory_cache();
+    if (!bypass.has_urls.load(AK::MemoryOrder::memory_order_acquire))
         return false;
-    RefPtr<WebExtensions::MatchPatternSet> patterns;
+    RefPtr<URLSet const> urls;
     {
-        MutexLocker locker(urls.mutex);
-        patterns = urls.patterns;
+        MutexLocker locker(bypass.mutex);
+        urls = bypass.urls;
     }
-    return patterns && patterns->matches(url);
+    return urls && urls->contains(url);
 }
 
-void set_urls_that_extensions_observe(ReadonlySpan<String> patterns)
+void set_urls_that_bypass_http_memory_cache(RefPtr<URLSet const> urls)
 {
-    RefPtr<WebExtensions::MatchPatternSet> set;
-    if (!patterns.is_empty())
-        set = WebExtensions::MatchPatternSet::create(patterns);
-    auto& urls = urls_that_extensions_observe();
-    MutexLocker locker(urls.mutex);
-    urls.has_patterns.store(set, AK::MemoryOrder::memory_order_release);
-    urls.patterns = move(set);
+    auto& bypass = urls_that_bypass_http_memory_cache();
+    MutexLocker locker(bypass.mutex);
+    bypass.has_urls.store(urls, AK::MemoryOrder::memory_order_release);
+    bypass.urls = move(urls);
 }
 
 static RefPtr<Infrastructure::Response> select_response_from_cache(Utf16String const& http_cache, Infrastructure::Request const& request)
 {
     if (!g_http_memory_cache_enabled)
         return {};
-    if (extensions_observe_requests_for(request.current_url()))
+    if (bypasses_http_memory_cache(request.current_url()))
         return {};
 
     // NB: A navigation's response comes from RequestServer, so that the UI process can take it from there. The UI
@@ -274,7 +268,7 @@ static RefPtr<HTTP::MemoryCache> store_response_in_cache(Utf16String const& http
         return nullptr;
     if (request.cache_mode() == HTTP::CacheMode::NoStore)
         return nullptr;
-    if (extensions_observe_requests_for(request.current_url()))
+    if (bypasses_http_memory_cache(request.current_url()))
         return nullptr;
 
     return HTTPCache::the().create_entry(http_cache, request, response);
@@ -1917,8 +1911,8 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
 
     // NB: The request goes on with the same ID after a redirect, which it follows as the same request. The clones of the
     //     request that go out have it too.
-    while (request->web_request_chain_id() == 0)
-        request->set_web_request_chain_id(get_random<u64>());
+    while (request->redirect_chain_id() == 0)
+        request->set_redirect_chain_id(get_random<u64>());
 
     // AD-HOC: Fetch has no step that runs the WebDriver BiDi cache behavior steps, so they run here. Their "bypass",
     //         which network.setCacheBehavior leaves to the implementation, sets the request's cache mode to "no-store".
@@ -2448,7 +2442,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     bool is_cors_preflight = request->method() == "OPTIONS"sv && request->header_list()->contains("Access-Control-Request-Method"sv);
     if (!is_cors_preflight) {
         load_request.set_web_request_type(ContentBlocker::web_request_type_from_fetch_metadata(request->destination(), request->initiator_type(), request->mode()));
-        load_request.set_web_request_chain_id(request->web_request_chain_id());
+        load_request.set_redirect_chain_id(request->redirect_chain_id());
     }
     // NB: The document of a navigation is the one that started it, not the one that it navigates to.
     if (auto const& client = request->client_snapshot())

@@ -80,15 +80,15 @@ public:
     // not see, and the URL of the document that the request is for, if any.
     StringView web_request_type() const { return m_web_request_type; }
     void set_web_request_type(StringView type) { m_web_request_type = type; }
-    u64 web_request_chain_id() const { return m_web_request_chain_id; }
-    void set_web_request_chain_id(u64 id) { m_web_request_chain_id = id; }
+    u64 redirect_chain_id() const { return m_redirect_chain_id; }
+    void set_redirect_chain_id(u64 id) { m_redirect_chain_id = id; }
     Optional<URL::URL> const& web_request_document_url() const { return m_web_request_document_url; }
     void set_web_request_document_url(Optional<URL::URL> url) { m_web_request_document_url = move(url); }
 
     Optional<URL::URL> const& top_level_creation_url() const { return m_top_level_creation_url; }
     void set_top_level_creation_url(Optional<URL::URL> url) { m_top_level_creation_url = move(url); }
 
-    // The URL whose response redirected the request here, if a server or a webRequest listener of an extension did.
+    // The URL whose response redirected the request here, if one did.
     Optional<URL::URL> const& url_that_redirected() const { return m_url_that_redirected; }
     void set_url_that_redirected(Optional<URL::URL> url) { m_url_that_redirected = move(url); }
 
@@ -123,7 +123,7 @@ private:
     Optional<URL::URL> m_source_url;
     StringView m_web_request_type;
     Optional<URL::URL> m_web_request_document_url;
-    u64 m_web_request_chain_id { 0 };
+    u64 m_redirect_chain_id { 0 };
     Optional<URL::URL> m_top_level_creation_url;
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;

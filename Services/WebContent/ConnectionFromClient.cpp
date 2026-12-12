@@ -108,6 +108,7 @@
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/WebDriver/Error.h>
+#include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
@@ -3492,9 +3493,28 @@ void ConnectionFromClient::set_content_blockers(Core::AnonymousBuffer patterns_b
         m_page_host->invalidate_user_style();
 }
 
+// NB: Extensions see a request only once it reaches RequestServer. The memory cache serves and stores no response for a
+//     URL whose requests a webRequest listener of an extension may see, so that the listener sees each of them, and
+//     the cache keeps nothing that a listener changed.
+class URLsThatExtensionsObserve final : public Web::Fetch::Fetching::URLSet {
+public:
+    explicit URLsThatExtensionsObserve(NonnullRefPtr<Web::WebExtensions::MatchPatternSet> patterns)
+        : m_patterns(move(patterns))
+    {
+    }
+
+    virtual bool contains(URL::URL const& url) const override { return m_patterns->matches(url); }
+
+private:
+    NonnullRefPtr<Web::WebExtensions::MatchPatternSet> m_patterns;
+};
+
 void ConnectionFromClient::set_urls_that_extensions_observe(Vector<String> patterns)
 {
-    Web::Fetch::Fetching::set_urls_that_extensions_observe(patterns);
+    RefPtr<Web::Fetch::Fetching::URLSet const> urls;
+    if (!patterns.is_empty())
+        urls = adopt_ref(*new URLsThatExtensionsObserve(Web::WebExtensions::MatchPatternSet::create(patterns)));
+    Web::Fetch::Fetching::set_urls_that_bypass_http_memory_cache(move(urls));
 }
 
 void ConnectionFromClient::set_force_dark_settings(Web::PageId page_id, bool enabled, HashMap<String, bool> per_host)
