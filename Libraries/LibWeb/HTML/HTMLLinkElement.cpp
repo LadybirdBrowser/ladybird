@@ -412,7 +412,7 @@ void HTMLLinkElement::finish_fetching_and_processing_linked_resource(DOM::RustFF
     if (m_fetch_controller) {
         m_fetch_controller->stop_fetch();
         m_fetch_controller = nullptr;
-        document().remove_from_script_blocking_style_sheet_set(*this);
+        DOM::RustFFI::rust_html_script_blocking_style_sheet_set_remove(&document(), this);
     }
 
     using enum DOM::RustFFI::LinkStep;
@@ -753,7 +753,7 @@ bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(Fetch::Infras
 
     // 2. If el contributes a script-blocking style sheet, append el to its node document's script-blocking style sheet set.
     if (contributes_a_script_blocking_style_sheet())
-        document().script_blocking_style_sheet_set().set(*this);
+        DOM::RustFFI::rust_html_script_blocking_style_sheet_set_append(&document(), this);
 
     // 3. If el's media attribute's value matches the environment and el is potentially render-blocking, then block rendering on el.
     auto media_matches_environment = CSS::RustMediaList::parse(media()).evaluate(document());
@@ -1388,7 +1388,7 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
                         return;
                     // NB: An inactive document's element tasks cannot run. Release its result here.
                     if (&link->document() != loaded_document.ptr() || !loaded_document->is_fully_active()) {
-                        loaded_document->remove_from_script_blocking_style_sheet_set(*link);
+                        DOM::RustFFI::rust_html_script_blocking_style_sheet_set_remove(loaded_document.ptr(), link.ptr());
                         link->cancel_pending_stylesheet_processing();
                         return;
                     }
@@ -1401,7 +1401,7 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
                                 return;
                             if (&link->document() != loaded_document.ptr() || !loaded_document->is_fully_active()
                                 || !link->is_browsing_context_connected() || !link->has_link_type(DOM::RustFFI::LINK_TYPE_STYLESHEET)) {
-                                loaded_document->remove_from_script_blocking_style_sheet_set(*link);
+                                DOM::RustFFI::rust_html_script_blocking_style_sheet_set_remove(loaded_document.ptr(), link.ptr());
                                 link->finish_processing_stylesheet_resource(fetch_generation);
                                 return;
                             }
@@ -1488,7 +1488,7 @@ void HTMLLinkElement::cancel_pending_stylesheet_processing(UnblockRendering unbl
 
 void HTMLLinkElement::stop_blocking_on_style_sheet(UnblockRendering unblock_rendering)
 {
-    document().remove_from_script_blocking_style_sheet_set(*this);
+    DOM::RustFFI::rust_html_script_blocking_style_sheet_set_remove(&document(), this);
     if (unblock_rendering == UnblockRendering::Yes)
         this->unblock_rendering();
     m_document_load_event_delayer.clear();
@@ -1501,12 +1501,12 @@ void HTMLLinkElement::finish_processing_stylesheet_resource(u64 fetch_generation
         return;
 
     // 6. If el contributes a script-blocking style sheet, then:
-    if (document().script_blocking_style_sheet_set().contains(*this)) {
+    if (DOM::RustFFI::rust_html_script_blocking_style_sheet_set_contains(&document(), this)) {
         // 1. Assert: el's node document's script-blocking style sheet set contains el.
-        VERIFY(document().script_blocking_style_sheet_set().contains(*this));
+        VERIFY(DOM::RustFFI::rust_html_script_blocking_style_sheet_set_contains(&document(), this));
 
         // 2. Remove el from its node document's script-blocking style sheet set.
-        document().remove_from_script_blocking_style_sheet_set(*this);
+        DOM::RustFFI::rust_html_script_blocking_style_sheet_set_remove(&document(), this);
     }
 
     // 7. Unblock rendering on el.

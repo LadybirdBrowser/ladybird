@@ -1181,7 +1181,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
 
     visitor.visit(m_adopted_style_sheets);
-    visitor.visit(m_script_blocking_style_sheet_set);
 
     visitor.visit(m_active_view_transition);
     visitor.visit(m_dynamic_view_transition_style_sheet);
@@ -3905,11 +3904,6 @@ void RustFFI::web_dom_document_bump_form_controls_version(Node* document)
 }
 
 // NB: What the script elements ask of documents, see Rust/src/html/script.rs.
-bool RustFFI::web_dom_document_has_a_style_sheet_that_is_blocking_scripts(Node* document)
-{
-    return as<Document>(*document).has_a_style_sheet_that_is_blocking_scripts();
-}
-
 size_t RustFFI::web_dom_document_encoding_or_default(Node* document)
 {
     return as<Document>(*document).encoding_or_default().into_raw();
@@ -4120,11 +4114,6 @@ bool RustFFI::web_dom_document_top_level_traversable_is_navigable_of(Node* docum
 {
     auto navigable = document->navigable();
     return navigable && navigable->top_level_traversable() == top_document->navigable();
-}
-
-bool RustFFI::web_dom_document_has_script_blocking_style_sheets(Node* document)
-{
-    return !as<Document>(*document).script_blocking_style_sheet_set().is_empty();
 }
 
 bool RustFFI::web_dom_document_or_an_ancestor_has_target_element(Node* document)
@@ -4987,19 +4976,6 @@ Utf16String Document::dump_dom_tree_as_json() const
     return builder.to_string();
 }
 
-// https://html.spec.whatwg.org/multipage/semantics.html#has-a-style-sheet-that-is-blocking-scripts
-bool Document::has_a_style_sheet_that_is_blocking_scripts() const
-{
-    // 1. If document's script-blocking style sheet set is not empty, then return true.
-    // INTEROP: The spec goes on to also return true when the container document's script-blocking style sheet set is
-    //          non-empty (steps 2-4). No engine implements that fully: Blink and WebKit only ever consult the
-    //          document's own set, and Gecko only consults ancestor documents for parser-blocking scripts, not for
-    //          deferred or module scripts. Blocking child document scripts on the container document's style sheets
-    //          makes iframes needlessly wait for the embedding page's CSS, so match Blink and WebKit by only
-    //          considering our own set.
-    return !m_script_blocking_style_sheet_set.is_empty();
-}
-
 void Document::set_referrer(Utf16String referrer)
 {
     m_referrer = move(referrer);
@@ -5536,14 +5512,6 @@ void Document::schedule_html_parser_end_check()
         else if (!navigable->delays_the_load_event_of_its_container())
             navigable->report_state_to_remote_container();
     }
-}
-
-void Document::remove_from_script_blocking_style_sheet_set(Element& element)
-{
-    // NB: Removing from the set can unblock this document's parser or parser end state, both of which wait for the
-    //     set to become empty. Always schedule the wake-up here so no removal site can forget it.
-    m_script_blocking_style_sheet_set.remove(element);
-    schedule_html_parser_end_check();
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
