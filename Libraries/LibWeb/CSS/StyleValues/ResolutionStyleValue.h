@@ -7,23 +7,21 @@
 #pragma once
 
 #include <LibWeb/CSS/Resolution.h>
-#include <LibWeb/CSS/StyleValues/DimensionStyleValue.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 
 namespace Web::CSS {
 
-class ResolutionStyleValue : public DimensionStyleValue {
+class ResolutionStyleValue : public StyleValue {
 public:
     virtual ~ResolutionStyleValue() override = default;
 
     Resolution resolution() const { return Resolution(m_value->resolution.value, static_cast<ResolutionUnit>(m_value->resolution.unit)); }
-    virtual double raw_value() const override { return m_value->resolution.value; }
-    virtual Utf16FlyString unit_name() const override { return resolution().unit_name(); }
 
 private:
     friend class StyleValue;
 
     explicit ResolutionStyleValue(StyleValueFFI::StyleValueData const* data)
-        : DimensionStyleValue(Type::Resolution, data)
+        : StyleValue(Type::Resolution, data)
     {
     }
 };
