@@ -134,17 +134,6 @@
 
     report(`storage.managed.get(): ${await settle(browser.storage.managed.get())}`);
     report(`storage.managed.onChanged: ${isEvent(browser.storage.managed.onChanged)}`);
-    for (const [area, level] of [
-        ["local", "TRUSTED_CONTEXTS"],
-        ["local", "TRUSTED_AND_UNTRUSTED_CONTEXTS"],
-        ["session", "TRUSTED_CONTEXTS"],
-        ["session", "TRUSTED_AND_UNTRUSTED_CONTEXTS"],
-        ["session", "EVERYONE"],
-    ]) {
-        const result = await settle(browser.storage[area].setAccessLevel({ accessLevel: level }));
-        report(`storage.${area}.setAccessLevel(${level}): ${result}`);
-    }
-
     await new Promise(resolve =>
         chrome.windows.getCurrent(window => {
             report(

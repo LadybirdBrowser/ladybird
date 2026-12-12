@@ -1,0 +1,77 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension can keep a storage area from its content scripts, which run in the processes of web pages. They can
+    // then neither use the area nor hear of its changes, until the extension opens it to them again.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("storage-access"));
+
+        const answers = [];
+        let answerWaiter = null;
+        const reports = new Map();
+        const waiters = new Map();
+        addEventListener("message", event => {
+            if (event.data?.answer !== undefined) {
+                answers.push(event.data.answer);
+                answerWaiter?.();
+                return;
+            }
+            if (event.data?.id !== id) return;
+            reports.set(event.data.step, event.data.value);
+            waiters.get(event.data.step)?.(event.data.value);
+        });
+        const nextAnswer = async () => {
+            while (answers.length === 0) await new Promise(resolve => (answerWaiter = resolve));
+            return answers.shift();
+        };
+        const report = step =>
+            new Promise(resolve => {
+                if (reports.has(step)) resolve(reports.get(step));
+                else waiters.set(step, resolve);
+            });
+
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/storage-page.html`;
+        document.body.appendChild(iframe);
+        await nextAnswer();
+        const extensionPage = async (area, functionName, argument) => {
+            iframe.contentWindow.postMessage([area, functionName, argument], "*");
+            const answer = await nextAnswer();
+            println(`extension page, ${area}.${functionName}(${JSON.stringify(argument) ?? ""}): ${answer}`);
+        };
+
+        const server = httpTestServer();
+        const url = new URL(
+            await server.createEcho("GET", `/storage-access-${id}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>",
+            })
+        );
+        url.hostname = "page.storage-access.localhost";
+        const popup = window.open(url.href);
+        await report("ready");
+        const contentScript = async step => {
+            popup.postMessage({ id, step }, "*");
+            println(`content script, ${step}: ${await report(step)}`);
+        };
+
+        await contentScript("local.get open");
+        await contentScript("session.get closed");
+        await extensionPage("local", "setAccessLevel", { accessLevel: "TRUSTED_CONTEXTS" });
+        await extensionPage("local", "set", { kept: 1 });
+        await contentScript("local.get kept");
+        await contentScript("setAccessLevel");
+        await extensionPage("local", "setAccessLevel", { accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" });
+        await extensionPage("local", "set", { shared: 1 });
+        // NB: The change that the area was kept from the content script never reached it, so the first one it hears of
+        //     is the one after the area opened.
+        println(`content script, first change: ${await report("change 1")}`);
+        await contentScript("local.get shared");
+        await extensionPage("session", "setAccessLevel", { accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" });
+        await contentScript("session.get open");
+        await extensionPage("local", "setAccessLevel", { accessLevel: "EVERYONE" });
+        popup.close();
+    });
+</script>

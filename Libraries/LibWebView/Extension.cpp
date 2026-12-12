@@ -282,13 +282,18 @@ Optional<String> Extension::check_api_request(StringView namespace_name, StringV
     return error;
 }
 
-ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId document_id, StringView namespace_name, StringView function_name, StringView arguments_json) const
+bool Extension::storage_area_is_open_to_content_scripts(StringView area_name) const
+{
+    return m_extension && FFI::web_extensions_extension_storage_area_is_open_to_content_scripts(m_extension, bytes_of(area_name));
+}
+
+ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId document_id, APIRequester requester, StringView namespace_name, StringView function_name, StringView arguments_json) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension)
         return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
-    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &answer, [](void* context, FFI::FfiAnswerKind kind, u64 port_id, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, requester == APIRequester::ContentScript, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), &answer, [](void* context, FFI::FfiAnswerKind kind, u64 port_id, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         switch (kind) {
         case FFI::FfiAnswerKind::Result:

@@ -61,11 +61,6 @@ browserAction.openPopup(): rejects browserAction.openPopup() is not supported
 browserAction.onClicked: true
 storage.managed.get(): rejects Managed storage manifest not found
 storage.managed.onChanged: true
-storage.local.setAccessLevel(TRUSTED_CONTEXTS): rejects storage.local does not support this access level
-storage.local.setAccessLevel(TRUSTED_AND_UNTRUSTED_CONTEXTS): resolves undefined
-storage.session.setAccessLevel(TRUSTED_CONTEXTS): resolves undefined
-storage.session.setAccessLevel(TRUSTED_AND_UNTRUSTED_CONTEXTS): resolves undefined
-storage.session.setAccessLevel(EVERYONE): rejects EVERYONE is not an access level
 chrome.windows.getCurrent(callback): true, lastError: undefined
 chrome.windows.get(7, callback): lastError: Invalid window ID: 7
 after the page changed built-ins: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest

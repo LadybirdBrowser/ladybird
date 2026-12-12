@@ -24,7 +24,7 @@ use super::registry::{
     self, Extension, ExtensionRegistry, InstallError, InstalledChange, ProfileOwnership, ResourceAccess,
     ResourceSource, UndeclaredId, new_undeclared_id,
 };
-use super::storage::ExtensionStorage;
+use super::storage::{self, ExtensionStorage};
 use super::tabs::{self, TabAccess};
 use super::toolbar;
 use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
@@ -954,17 +954,40 @@ pub enum FfiAnswerKind {
     Reload,
 }
 
+/// Whether the content scripts of the extension may use the storage area, such as "local", and hear of its changes.
+///
+/// # Safety
+/// `extension` must be live and `area` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_storage_area_is_open_to_content_scripts(
+    extension: &FfiExtension,
+    area: FfiBytes,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let area = unsafe { area.to_string_lossy() };
+        match (&extension.storage, storage::AreaName::parse(&area)) {
+            (Some(storage), Some(area)) => {
+                storage.access_level(area) == storage::AccessLevel::TrustedAndUntrustedContexts
+            }
+            _ => false,
+        }
+    })
+}
+
 /// Runs a request of a page of the extension, see api::handle_request(), and calls `on_answer` with what to do.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
 /// `ctx`. A StorageChanged answer has no bytes if nothing changed. The port ID is that of PostPortMessage and
-/// DisconnectPort, and 0 for any other answer.
+/// DisconnectPort, and 0 for any other answer. `is_content_script` says whether the request comes from a content script,
+/// in the process of a web page, as the Hub knows from the process that sent it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     extension: &mut FfiExtension,
     document_namespace_id: u64,
     document_local_id: u64,
+    is_content_script: bool,
     namespace: FfiBytes,
     function: FfiBytes,
     arguments_json: FfiBytes,
@@ -983,6 +1006,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
         let context = api::Context {
             extension_id: &extension.extension.id,
             document: (document_namespace_id, document_local_id),
+            is_content_script,
             storage: extension.storage.as_mut(),
             web_requests: extension.web_requests.as_mut(),
             alarms: extension.alarms.as_mut(),

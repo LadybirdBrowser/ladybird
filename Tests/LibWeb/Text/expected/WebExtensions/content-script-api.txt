@@ -8,7 +8,7 @@ echo: hello
 sender: id true, url true, frameId 0
 sender tab: number, url undefined
 storage: "stored"
-storage.session: undefined
+storage.session: object
 storage areas that changed: local, local
 getManifest: Basic test extension
 port: from a content script, sender tab object

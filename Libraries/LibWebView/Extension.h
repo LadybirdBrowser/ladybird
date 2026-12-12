@@ -268,8 +268,16 @@ public:
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
     // The error of a request that the Hub refuses before it reads its arguments, if it does.
     static Optional<String> check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length);
+    // Who sent a request, which the Hub knows from the process that it came from.
+    enum class APIRequester : u8 {
+        ExtensionPage,
+        // A content script, which runs in the process of a web page.
+        ContentScript,
+    };
     // Runs the function of the namespace that a document of the extension called, with its arguments as a JSON array.
-    ExtensionAPIAnswer handle_api_request(Web::HTML::CrossProcessId document_id, StringView namespace_name, StringView function_name, StringView arguments_json) const;
+    ExtensionAPIAnswer handle_api_request(Web::HTML::CrossProcessId document_id, APIRequester, StringView namespace_name, StringView function_name, StringView arguments_json) const;
+    // Whether the content scripts of the extension may use the storage area, such as "local", and hear of its changes.
+    bool storage_area_is_open_to_content_scripts(StringView area_name) const;
 
     // Arms the timer for the next alarm of the extension, if it has one. When alarms are due, alarms.onAlarm fires in
     // the documents of the extension.

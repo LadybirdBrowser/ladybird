@@ -1,0 +1,13 @@
+content script, local.get open: resolved {}
+content script, session.get closed: rejected: Access to storage is not allowed from this context.
+extension page, local.setAccessLevel({"accessLevel":"TRUSTED_CONTEXTS"}): resolved undefined
+extension page, local.set({"kept":1}): resolved undefined
+content script, local.get kept: rejected: Access to storage is not allowed from this context.
+content script, setAccessLevel: rejected: Context cannot set the storage access level
+extension page, local.setAccessLevel({"accessLevel":"TRUSTED_AND_UNTRUSTED_CONTEXTS"}): resolved undefined
+extension page, local.set({"shared":1}): resolved undefined
+content script, first change: local shared
+content script, local.get shared: resolved {"kept":1,"shared":1}
+extension page, session.setAccessLevel({"accessLevel":"TRUSTED_AND_UNTRUSTED_CONTEXTS"}): resolved undefined
+content script, session.get open: resolved {}
+extension page, local.setAccessLevel({"accessLevel":"EVERYONE"}): rejected: EVERYONE is not an access level

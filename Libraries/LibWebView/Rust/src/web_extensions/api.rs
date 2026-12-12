@@ -14,7 +14,7 @@ use super::manifest::Permissions;
 use super::permissions;
 use super::popup;
 use super::registry::Extension;
-use super::storage::{self, AreaName, ExtensionStorage, Outcome};
+use super::storage::{self, AccessLevel, AreaName, ExtensionStorage, Outcome};
 use super::web_navigation::WebNavigationListeners;
 use super::web_request::{self, DocumentKey, WebRequestListeners};
 
@@ -120,6 +120,9 @@ pub const NO_RECEIVER_ERROR: &str = "Could not establish connection. Receiving e
 pub struct Context<'a> {
     pub extension_id: &'a str,
     pub document: DocumentKey,
+    /// Whether the request comes from a content script, in the process of a web page, rather than from a page of the
+    /// extension in its own process, as the Hub knows from the process that sent it.
+    pub is_content_script: bool,
     pub storage: Option<&'a mut ExtensionStorage>,
     pub web_requests: Option<&'a mut WebRequestListeners>,
     pub alarms: Option<&'a mut ExtensionAlarms>,
@@ -136,7 +139,8 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         Err(error) => return Answer::Error(error),
     };
     if let Some(area) = namespace.strip_prefix("storage.") {
-        return storage_request(context.storage, area, function, &arguments).unwrap_or_else(Answer::Error);
+        return storage_request(context.storage, context.is_content_script, area, function, &arguments)
+            .unwrap_or_else(Answer::Error);
     }
     if namespace == "alarms" {
         let Some(extension_alarms) = context.alarms else {
@@ -205,6 +209,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             "storage.local" | "storage.sync" | "storage.session",
             "get" | "getBytesInUse" | "set" | "remove" | "clear",
         ) => Some(MAX_ARGUMENTS_LENGTH),
+        ("storage.local" | "storage.sync" | "storage.session", "setAccessLevel") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: The filter of a listener may have many URL patterns.
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
@@ -318,6 +323,7 @@ fn port_id_of(value: &Value) -> Result<u64, String> {
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage
 fn storage_request(
     storage: Option<&mut ExtensionStorage>,
+    is_content_script: bool,
     area: &str,
     function: &str,
     arguments: &[Value],
@@ -328,6 +334,25 @@ fn storage_request(
     let Some(area) = AreaName::parse(area) else {
         return Err(format!("storage.{area} is not supported"));
     };
+    // https://developer.chrome.com/docs/extensions/reference/api/storage#method-StorageArea-setAccessLevel
+    if function == "setAccessLevel" {
+        if is_content_script {
+            return Err("Context cannot set the storage access level".to_owned());
+        }
+        let level = match arguments {
+            [Value::Object(options)] => options.get("accessLevel").and_then(Value::as_str),
+            _ => None,
+        };
+        let Some(level) = level.and_then(AccessLevel::parse) else {
+            return Err("The access level is not one".to_owned());
+        };
+        storage.set_access_level(area, level)?;
+        return Ok(Answer::Result("null".to_owned()));
+    }
+    // NB: The extension may keep an area from its content scripts, which run in the processes of web pages.
+    if is_content_script && storage.access_level(area) == AccessLevel::TrustedContexts {
+        return Err("Access to storage is not allowed from this context.".to_owned());
+    }
     Ok(match storage.handle(area, function, arguments)? {
         Outcome::Result(json) => Answer::Result(json),
         Outcome::Changed(event_arguments) => Answer::StorageChanged(event_arguments),
@@ -382,6 +407,7 @@ mod tests {
         Context {
             extension_id: ID,
             document: (1, 1),
+            is_content_script: false,
             storage,
             web_requests: None,
             alarms: None,
@@ -500,6 +526,58 @@ mod tests {
         assert_eq!(
             handle_request(context, "alarms", "getAll", "[]"),
             Answer::Result("[]".to_owned())
+        );
+    }
+
+    #[test]
+    fn content_scripts_use_only_the_areas_that_the_extension_opens_to_them() {
+        let mut storage = ExtensionStorage::new(None, false);
+        let mut request = |is_content_script: bool, namespace: &str, function: &str, arguments: &str| {
+            let mut context = context(Some(&mut storage));
+            context.is_content_script = is_content_script;
+            handle_request(context, namespace, function, arguments)
+        };
+        let refused = Answer::Error("Access to storage is not allowed from this context.".to_owned());
+        assert_eq!(
+            request(true, "storage.local", "get", "[null]"),
+            Answer::Result("{}".to_owned())
+        );
+        assert_eq!(request(true, "storage.session", "get", "[null]"), refused);
+        assert_eq!(
+            request(
+                true,
+                "storage.local",
+                "setAccessLevel",
+                r#"[{"accessLevel":"TRUSTED_CONTEXTS"}]"#
+            ),
+            Answer::Error("Context cannot set the storage access level".to_owned())
+        );
+        let set = |level: &str| format!(r#"[{{"accessLevel":"{level}"}}]"#);
+        assert_eq!(
+            request(false, "storage.local", "setAccessLevel", &set("TRUSTED_CONTEXTS")),
+            Answer::Result("null".to_owned())
+        );
+        assert_eq!(request(true, "storage.local", "get", "[null]"), refused);
+        assert_eq!(request(true, "storage.local", "set", r#"[{"a":1}]"#), refused);
+        assert_eq!(
+            request(false, "storage.local", "get", "[null]"),
+            Answer::Result("{}".to_owned())
+        );
+        assert!(is_error(&request(
+            false,
+            "storage.local",
+            "setAccessLevel",
+            &set("ALL")
+        )));
+        request(
+            false,
+            "storage.session",
+            "setAccessLevel",
+            &set("TRUSTED_AND_UNTRUSTED_CONTEXTS"),
+        );
+        assert_eq!(
+            request(true, "storage.session", "get", "[null]"),
+            Answer::Result("{}".to_owned())
         );
     }
 

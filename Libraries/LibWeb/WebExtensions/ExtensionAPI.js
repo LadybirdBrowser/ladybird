@@ -46,7 +46,6 @@
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
     const consoleError = console.error;
-    const consoleWarn = console.warn;
     const reportError = globalObject.reportError;
 
     function call(func, thisValue, ...args) {
@@ -892,9 +891,6 @@
         const storage = { onChanged: onStorageChanged.event };
         for (let i = 0; i < storageAreaNames.length; ++i) {
             const areaName = storageAreaNames[i];
-            // NB: storage.session holds what an extension keeps from the processes of web pages, where content scripts
-            //     run, so content scripts do not get it.
-            if (isContentScript && areaName === "session") continue;
             const namespaceName = `storage.${areaName}`;
             const area = {
                 get: asyncFunction(namespaceName, "get", takesCallbacks, normalizeStorageGetArguments),
@@ -908,30 +904,21 @@
                 remove: asyncFunction(namespaceName, "remove", takesCallbacks, args => [args[0]]),
                 clear: asyncFunction(namespaceName, "clear", takesCallbacks, () => []),
                 // https://developer.chrome.com/docs/extensions/reference/api/storage#method-StorageArea-setAccessLevel
-                // NB: The Hub gives content scripts storage.local and storage.sync, and never storage.session, whatever
-                //     the level. storage.local and storage.sync accept only the level that already holds, as keeping
-                //     content scripts out of them would not happen. storage.session accepts either level, as an
-                //     extension often asks for the wider one as it starts, which must not stop it. Its content scripts
-                //     still cannot use it, which the console tells of.
-                setAccessLevel: stubFunction(takesCallbacks, args => {
-                    if (isContentScript) throw new ErrorConstructor("Context cannot set the storage access level");
-                    const options = args[0];
-                    const level = options !== null && typeof options === "object" ? options.accessLevel : undefined;
-                    if (level !== "TRUSTED_CONTEXTS" && level !== "TRUSTED_AND_UNTRUSTED_CONTEXTS")
-                        throw new TypeErrorConstructor(`${level} is not an access level`);
-                    if (areaName === "session") {
-                        if (level === "TRUSTED_AND_UNTRUSTED_CONTEXTS")
-                            call(
-                                consoleWarn,
-                                console,
-                                "storage.session stays out of reach of content scripts: the access level is not applied"
-                            );
-                        return undefined;
-                    }
-                    if (level !== "TRUSTED_AND_UNTRUSTED_CONTEXTS")
-                        throw new ErrorConstructor(`${namespaceName} does not support this access level`);
-                    return undefined;
-                }),
+                // NB: The Hub keeps the level, and refuses the calls of content scripts to an area that is not open to
+                //     them, and the call of a content script to set the level.
+                setAccessLevel: asyncFunction(
+                    namespaceName,
+                    "setAccessLevel",
+                    takesCallbacks,
+                    args => {
+                        const options = args[0];
+                        const level = options !== null && typeof options === "object" ? options.accessLevel : undefined;
+                        if (level !== "TRUSTED_CONTEXTS" && level !== "TRUSTED_AND_UNTRUSTED_CONTEXTS")
+                            throw new TypeErrorConstructor(`${level} is not an access level`);
+                        return [{ accessLevel: level }];
+                    },
+                    () => undefined
+                ),
                 onChanged: call(MapPrototypeGet, onStorageAreaChanged, areaName).event,
             };
             const constants = ObjectEntries(bootstrap.storage[areaName]);

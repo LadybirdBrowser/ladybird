@@ -2024,7 +2024,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    auto answer = extension->handle_api_request(document_id, namespace_name, function_name, arguments_json);
+    auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ExtensionPage, namespace_name, function_name, arguments_json);
     if (namespace_name == "webRequest"sv)
         ExtensionWebRequests::listeners_may_have_changed();
     if (namespace_name == "alarms"sv)
@@ -2082,15 +2082,15 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     auto respond = [&](Optional<String> error, Optional<String> result_json) {
         async_deliver_extension_api_response(document_id, extension_uuid, request_id, move(error), move(result_json));
     };
-    // NB: storage.session holds what an extension keeps from the processes of web pages, where content scripts run.
+    // NB: The Hub refuses a storage area that the extension keeps from its content scripts.
     auto is_content_script_function = (namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv))
-        || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv);
+        || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv, "storage.session"sv);
     if (!is_content_script_function) {
         respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         return;
     }
 
-    auto answer = extension->handle_api_request(document_id, namespace_name, function_name, arguments_json);
+    auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ContentScript, namespace_name, function_name, arguments_json);
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
         respond({}, move(answer.value));
@@ -2142,12 +2142,12 @@ void WebContentPage::fire_storage_changed(Extension const& extension, IsPrivate 
     });
     if (is_private == IsPrivate::Yes)
         return;
-    // NB: The arguments are the changes and the name of the storage area, which the Hub made. Content scripts do not
-    //     get storage.session.
+    // NB: The arguments are the changes and the name of the storage area, which the Hub made. Content scripts hear only
+    //     of the areas that the extension opens to them.
     auto arguments = JsonValue::from_string(changes_json);
     if (arguments.is_error() || !arguments.value().is_array() || arguments.value().as_array().size() != 2)
         return;
-    if (auto const& area_name = arguments.value().as_array().at(1); !area_name.is_string() || area_name.as_string() == "session"sv)
+    if (auto const& area_name = arguments.value().as_array().at(1); !area_name.is_string() || !extension.storage_area_is_open_to_content_scripts(area_name.as_string()))
         return;
     ExtensionContentScripts::for_each_document(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable) {
         page.async_deliver_extension_event(navigable.active_document().id(), extension.uuid(), 0, "storage.onChanged"_string, changes_json);

@@ -16,6 +16,7 @@
 //! did. The directory of the files is made as the extension loads, and a call fails once it is gone, as when the
 //! extension was forgotten meanwhile, rather than make it again.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -91,6 +92,44 @@ impl AreaName {
         }
     }
 }
+
+/// Which contexts may use a storage area: the extension's own pages only, or its content scripts too.
+/// https://developer.chrome.com/docs/extensions/reference/api/storage#type-AccessLevel
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AccessLevel {
+    TrustedContexts,
+    TrustedAndUntrustedContexts,
+}
+
+impl AccessLevel {
+    pub fn parse(level: &str) -> Option<Self> {
+        match level {
+            "TRUSTED_CONTEXTS" => Some(Self::TrustedContexts),
+            "TRUSTED_AND_UNTRUSTED_CONTEXTS" => Some(Self::TrustedAndUntrustedContexts),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TrustedContexts => "TRUSTED_CONTEXTS",
+            Self::TrustedAndUntrustedContexts => "TRUSTED_AND_UNTRUSTED_CONTEXTS",
+        }
+    }
+
+    // INTEROP: storage.session holds what an extension keeps from the processes of web pages, where content scripts
+    //          run, unless the extension opens it to them.
+    fn default_of(area: AreaName) -> Self {
+        match area {
+            AreaName::Local | AreaName::Sync => Self::TrustedAndUntrustedContexts,
+            AreaName::Session => Self::TrustedContexts,
+        }
+    }
+}
+
+/// The file in the storage directory of an extension that keeps the access levels it set, as other browsers keep them
+/// across restarts too.
+const ACCESS_LEVELS_FILE: &str = "access-levels.json";
 
 /// The constants of each storage area's object, as JSON for the pages of the extension.
 pub fn quota_constants() -> Value {
@@ -520,6 +559,48 @@ pub struct ExtensionStorage {
     local: Area,
     sync: Area,
     session: Area,
+    /// The access levels that the extension set, of local, sync and session, and the stamp of the file that they were
+    /// read from, if they are kept in one.
+    access_levels: RefCell<([Option<AccessLevel>; 3], Option<FileStamp>)>,
+    access_levels_file: Option<PathBuf>,
+}
+
+fn index_of(area: AreaName) -> usize {
+    match area {
+        AreaName::Local => 0,
+        AreaName::Sync => 1,
+        AreaName::Session => 2,
+    }
+}
+
+/// The access levels of each area, as closed as they can be.
+const CLOSED_ACCESS_LEVELS: [Option<AccessLevel>; 3] = [Some(AccessLevel::TrustedContexts); 3];
+
+/// The access levels in the file, and its stamp. An area that the file has no level for has none. A file that cannot be
+/// read, or that is not valid, which the browser never writes, keeps every area from content scripts.
+fn read_access_levels(file: &Path) -> ([Option<AccessLevel>; 3], Option<FileStamp>) {
+    let Ok(stamp) = file_stamp(file) else {
+        return (CLOSED_ACCESS_LEVELS, None);
+    };
+    if stamp.is_none() {
+        return ([None; 3], None);
+    }
+    let Ok(text) = resource_path::read_at_most(file, 4096) else {
+        return (CLOSED_ACCESS_LEVELS, None);
+    };
+    let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(&text) else {
+        return (CLOSED_ACCESS_LEVELS, None);
+    };
+    let mut levels = [None; 3];
+    for area in [AreaName::Local, AreaName::Sync, AreaName::Session] {
+        levels[index_of(area)] = object.get(area.as_str()).map(|level| {
+            level
+                .as_str()
+                .and_then(AccessLevel::parse)
+                .unwrap_or(AccessLevel::TrustedContexts)
+        });
+    }
+    (levels, stamp)
 }
 
 impl ExtensionStorage {
@@ -544,7 +625,56 @@ impl ExtensionStorage {
             ),
             sync: Area::new(AreaName::Sync, SYNC_QUOTAS, SYNC_QUOTAS.bytes, file(AreaName::Sync)),
             session: Area::new(AreaName::Session, AreaName::Session.quotas(), SESSION_QUOTA_BYTES, None),
+            access_levels: RefCell::new(([None; 3], None)),
+            access_levels_file: directory.map(|directory| directory.join(ACCESS_LEVELS_FILE)),
         }
+    }
+
+    /// The access levels that the extension set, which are read from their file again if another process of the
+    /// profile replaced it since they last were.
+    // NB: The file is only ever replaced whole, so it is read without the lock.
+    fn access_levels(&self) -> [Option<AccessLevel>; 3] {
+        let mut access_levels = self.access_levels.borrow_mut();
+        let Some(file) = &self.access_levels_file else {
+            return access_levels.0;
+        };
+        match file_stamp(file) {
+            Ok(stamp) if stamp.is_some() && stamp == access_levels.1 => {}
+            _ => *access_levels = read_access_levels(file),
+        }
+        access_levels.0
+    }
+
+    /// Which contexts may use the area.
+    pub fn access_level(&self, area: AreaName) -> AccessLevel {
+        self.access_levels()[index_of(area)].unwrap_or_else(|| AccessLevel::default_of(area))
+    }
+
+    /// Sets which contexts may use the area, which lasts until the extension sets it again, or is removed.
+    pub fn set_access_level(&mut self, area: AreaName, level: AccessLevel) -> Result<(), String> {
+        let Some(file) = self.access_levels_file.clone() else {
+            self.access_levels.get_mut().0[index_of(area)] = Some(level);
+            return Ok(());
+        };
+        // NB: Other processes of the profile may set the levels of other areas, so the file is read again under its
+        //     lock, and written with the one level changed.
+        let _lock = profile_files::lock(&lock_path(&file), MissingDirectory::Fail)?;
+        let (mut levels, _) = read_access_levels(&file);
+        levels[index_of(area)] = Some(level);
+        let mut object = Map::new();
+        for area in [AreaName::Local, AreaName::Sync, AreaName::Session] {
+            if let Some(level) = levels[index_of(area)] {
+                object.insert(area.as_str().to_owned(), Value::from(level.as_str()));
+            }
+        }
+        profile_files::replace(
+            &file,
+            Value::Object(object).to_string().as_bytes(),
+            MissingDirectory::Fail,
+        )
+        .map_err(|error| format!("Could not write {}: {error}", file.display()))?;
+        *self.access_levels.get_mut() = read_access_levels(&file);
+        Ok(())
     }
 
     /// Runs the function of the storage area, with its arguments.
@@ -580,6 +710,66 @@ mod tests {
             panic!("get() fails");
         };
         json
+    }
+
+    #[test]
+    fn access_levels_last_across_loads() {
+        let directory = TemporaryDirectory::new("extension-storage-access-levels");
+        let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(
+            storage.access_level(AreaName::Local),
+            AccessLevel::TrustedAndUntrustedContexts
+        );
+        assert_eq!(storage.access_level(AreaName::Session), AccessLevel::TrustedContexts);
+        storage
+            .set_access_level(AreaName::Local, AccessLevel::TrustedContexts)
+            .unwrap();
+        let storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(storage.access_level(AreaName::Local), AccessLevel::TrustedContexts);
+        assert_eq!(
+            storage.access_level(AreaName::Sync),
+            AccessLevel::TrustedAndUntrustedContexts
+        );
+    }
+
+    #[test]
+    fn access_levels_of_other_processes_are_kept() {
+        let directory = TemporaryDirectory::new("extension-storage-access-levels-shared");
+        let mut first = ExtensionStorage::new(Some(directory.path.clone()), false);
+        let mut second = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(
+            second.access_level(AreaName::Local),
+            AccessLevel::TrustedAndUntrustedContexts
+        );
+        first
+            .set_access_level(AreaName::Local, AccessLevel::TrustedContexts)
+            .unwrap();
+        assert_eq!(second.access_level(AreaName::Local), AccessLevel::TrustedContexts);
+        second
+            .set_access_level(AreaName::Session, AccessLevel::TrustedAndUntrustedContexts)
+            .unwrap();
+        assert_eq!(first.access_level(AreaName::Local), AccessLevel::TrustedContexts);
+        assert_eq!(
+            first.access_level(AreaName::Session),
+            AccessLevel::TrustedAndUntrustedContexts
+        );
+    }
+
+    #[test]
+    fn access_levels_file_that_is_not_valid_keeps_every_area_closed() {
+        let directory = TemporaryDirectory::new("extension-storage-access-levels-not-valid");
+        std::fs::write(directory.path.join(ACCESS_LEVELS_FILE), b"{").unwrap();
+        let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(storage.access_level(AreaName::Local), AccessLevel::TrustedContexts);
+        assert_eq!(storage.access_level(AreaName::Sync), AccessLevel::TrustedContexts);
+        storage
+            .set_access_level(AreaName::Session, AccessLevel::TrustedAndUntrustedContexts)
+            .unwrap();
+        assert_eq!(storage.access_level(AreaName::Local), AccessLevel::TrustedContexts);
+        assert_eq!(
+            storage.access_level(AreaName::Session),
+            AccessLevel::TrustedAndUntrustedContexts
+        );
     }
 
     #[test]
