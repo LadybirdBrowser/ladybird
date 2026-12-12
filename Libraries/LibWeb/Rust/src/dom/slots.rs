@@ -27,9 +27,7 @@
 //! signal slots of the similar-origin window agent, is done through SlotHooks, whose callbacks fire only where an
 //! assignment changes.
 
-use core::alloc::Layout;
 use core::cell::Cell;
-use core::mem::offset_of;
 
 use ak::Utf16StringUnits;
 use hashbrown::HashSet;
@@ -50,6 +48,7 @@ use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::raw_buffer::RawBuffer;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
 use super::shadow_root::core_of;
@@ -64,14 +63,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// A list of nodes that the cell which embeds it holds strongly, laid out as C++ reads it: the nodes as GC::Member<Node>s
 /// in a buffer Rust allocates, as many as the size, with room for the capacity. Only Rust writes it, and traces every
 /// node of it as the cell's edges are visited. C++ has Rust free the buffer as it destroys the cell.
-#[repr(C)]
-pub struct NodeListField {
-    items: Cell<*mut NodeMember>,
-    size: Cell<u32>,
-    capacity: Cell<u32>,
-}
-
-const _: () = assert!(size_of::<NodeListField>() == 16 && align_of::<NodeListField>() == 8);
+#[repr(transparent)]
+pub struct NodeListField(RawBuffer<NodeMember>);
 
 // SAFETY: Visits every node of the list in place.
 unsafe impl Trace for NodeListField {
@@ -82,19 +75,12 @@ unsafe impl Trace for NodeListField {
         unsafe { visitor.visit_owned_slots(self.pointers()) };
     }
 }
-const _: () = assert!(offset_of!(NodeListField, items) == 0);
-const _: () = assert!(offset_of!(NodeListField, size) == 8);
-const _: () = assert!(offset_of!(NodeListField, capacity) == 12);
 
 impl NodeListField {
     /// A list that holds no nodes, and no buffer.
     #[inline(always)]
     pub(crate) const fn new() -> Self {
-        Self {
-            items: Cell::new(core::ptr::null_mut()),
-            size: Cell::new(0),
-            capacity: Cell::new(0),
-        }
+        Self(RawBuffer::new())
     }
 
     #[cfg(test)]
@@ -104,27 +90,27 @@ impl NodeListField {
 
     #[inline(always)]
     pub fn len(&self) -> usize {
-        self.size.get() as usize
+        self.0.len()
     }
 
     #[inline(always)]
     pub fn is_empty(&self) -> bool {
-        self.size.get() == 0
+        self.0.len() == 0
     }
 
     /// The compressed pointers of the nodes, read for as long as the list is borrowed, during which nothing may call
     /// into C++.
     #[inline(always)]
     fn pointers(&self) -> &[NodeMember] {
-        // SAFETY: The buffer holds `size` nodes, which only Rust writes, or is null where the list never had any.
-        unsafe { ak::slice_from_raw_parts(self.items.get(), self.len()) }
+        // SAFETY: Nothing grows or frees the buffer while the list is borrowed.
+        unsafe { self.0.as_slice() }
     }
 
     /// The start of the buffer, which holds the nodes as GC::Member<Node>s, for C++, which reads them while the list
     /// does not change.
     #[inline(always)]
     pub(crate) fn as_ptr(&self) -> *const NodeMember {
-        self.items.get()
+        self.0.as_ptr()
     }
 
     /// The node at `index`.
@@ -161,15 +147,15 @@ impl NodeListField {
     pub(crate) fn insert(&self, index: usize, node: NodeRef) {
         let size = self.len();
         assert!(index <= size);
-        self.reserve(size + 1);
+        self.0.reserve(size + 1, 4);
         // SAFETY: The buffer has room for one more node past the `size` it holds, which move up by one from `index`.
         unsafe {
-            let items = self.items.get();
+            let items = self.0.as_ptr();
             core::ptr::copy(items.add(index), items.add(index + 1), size - index);
             items.add(index).write(NodeMember::null());
             (*items.add(index)).set(Some(node.pointer()));
+            self.0.set_len(size + 1);
         }
-        self.size.set(self.size.get() + 1);
     }
 
     pub(crate) fn remove(&self, index: usize) {
@@ -177,69 +163,35 @@ impl NodeListField {
         assert!(index < size);
         // SAFETY: The buffer holds `size` nodes, which move down by one onto `index`.
         unsafe {
-            let items = self.items.get();
+            let items = self.0.as_ptr();
             core::ptr::copy(items.add(index + 1), items.add(index), size - index - 1);
+            self.0.set_len(size - 1);
         }
-        self.size.set(self.size.get() - 1);
     }
 
     /// Empties the list, which keeps its buffer.
     pub(crate) fn clear(&self) {
-        self.size.set(0);
+        self.0.clear();
     }
 
     /// Makes the list hold the nodes `pointers` names, in that order.
     pub(super) fn set_to(&self, pointers: &[NodePointer]) {
-        self.size.set(0);
-        self.reserve(pointers.len());
+        self.0.clear();
+        self.0.reserve(pointers.len(), 4);
         // SAFETY: The buffer has room for every node.
         unsafe {
-            let items = self.items.get();
+            let items = self.0.as_ptr();
             for (index, &pointer) in pointers.iter().enumerate() {
                 items.add(index).write(NodeMember::null());
                 (*items.add(index)).set(Some(pointer));
             }
+            self.0.set_len(pointers.len());
         }
-        self.size.set(pointers.len() as u32);
-    }
-
-    fn reserve(&self, needed: usize) {
-        let capacity = self.capacity.get() as usize;
-        if needed <= capacity {
-            return;
-        }
-        let new_capacity = needed.max(capacity * 2).max(4);
-        let new_capacity_u32 = u32::try_from(new_capacity).expect("a list of nodes is never that long");
-        let new_layout = Layout::array::<NodeMember>(new_capacity).expect("a list of nodes is never that long");
-        // SAFETY: The buffer was allocated with the layout of `capacity` nodes, or is null where `capacity` is 0, and
-        //         neither layout is zero-sized.
-        let items = unsafe {
-            match capacity {
-                0 => std::alloc::alloc(new_layout),
-                _ => std::alloc::realloc(
-                    self.items.get().cast(),
-                    Layout::array::<NodeMember>(capacity).unwrap(),
-                    new_layout.size(),
-                ),
-            }
-        };
-        if items.is_null() {
-            std::alloc::handle_alloc_error(new_layout);
-        }
-        self.items.set(items.cast());
-        self.capacity.set(new_capacity_u32);
     }
 
     /// Frees the buffer, which leaves the list empty.
     pub(crate) fn free(&self) {
-        let capacity = self.capacity.get() as usize;
-        if capacity != 0 {
-            // SAFETY: The buffer was allocated with the layout of `capacity` nodes.
-            unsafe { std::alloc::dealloc(self.items.get().cast(), Layout::array::<NodeMember>(capacity).unwrap()) };
-        }
-        self.items.set(core::ptr::null_mut());
-        self.size.set(0);
-        self.capacity.set(0);
+        self.0.free();
     }
 }
 
