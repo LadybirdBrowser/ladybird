@@ -707,12 +707,7 @@ void NavigationParamsCreation::report_violation_of_request(Web::ContentSecurityP
     auto const* container_document = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::ContainerDocument>();
     if (!container_document || !m_other_process_steps.report_container_document_violation)
         return;
-    Optional<Web::ContentSecurityPolicy::RemoteViolationDirective> directive;
-    if (violation.effective_directive == "frame-src"sv)
-        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc;
-    else if (violation.effective_directive == "object-src"sv)
-        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::ObjectSrc;
-    if (directive.has_value())
+    if (auto directive = Web::ContentSecurityPolicy::remote_violation_directive_from_name(violation.effective_directive); directive.has_value())
         m_other_process_steps.report_container_document_violation(*directive, container_document->policy_index, violation.resource);
 }
 

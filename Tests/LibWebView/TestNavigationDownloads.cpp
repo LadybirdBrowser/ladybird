@@ -1078,6 +1078,35 @@ void expect_context_menu_saves_images_as_their_elements_fetch_them(Core::Anonymo
     }
 }
 
+void expect_context_menu_save_reports_its_violation(Core::AnonymousBuffer const& theme)
+{
+    auto png = MUST(decode_base64(png_base64));
+    TestHttpServer page_server { {}, {}, {} };
+    TestHttpServer image_server { "Content-Type: image/png\r\n"sv, png, {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*view, page_server.page_url());
+    show_image(*view, MUST(String::formatted("image.src = \"{}\";", image_server.url())));
+
+    // NB: A policy the document gains after the image loaded blocks only the save.
+    view->run_javascript(R"({
+        document.addEventListener("securitypolicyviolation", event => { document.title = `violated ${event.effectiveDirective}`; });
+        const meta = document.createElement("meta");
+        meta.httpEquiv = "Content-Security-Policy";
+        meta.content = "img-src 'none'";
+        document.head.append(meta);
+    })"_string);
+    auto menu = open_context_menu(*view, { 50, 50 });
+    view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Resource, WebView::ContextMenuNavigationAction::Download);
+
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return view->title() == "violated img-src"sv || !deadline->is_active(); });
+    if (view->title() != "violated img-src"sv) {
+        warnln("FAIL: the document was not told of the save's violation of img-src within 30 seconds");
+        VERIFY_NOT_REACHED();
+    }
+}
+
 // Shows a link in the top-left corner of the view. The script sets other attributes of `link`.
 void show_link(WebView::HeadlessWebView& view, URL::URL const& url, StringView set_attributes = {})
 {
@@ -1203,6 +1232,7 @@ TEST_CASE(navigation_downloads)
     expect_context_menu_saves_local_images(theme);
     expect_context_menu_saves_images_as_their_elements_fetch_them(theme);
     expect_context_menu_saves_a_link_under_its_download_name(theme);
+    expect_context_menu_save_reports_its_violation(theme);
     expect_held_link_loads_after_its_source_process_exited(theme);
 
     outln("PASS: navigation responses and hyperlinks download byte for byte");
