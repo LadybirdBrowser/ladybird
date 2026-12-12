@@ -14,6 +14,7 @@ use super::{
     ArenaChange, ArenaFacts, ChangeQueue, EngineFacts, ForcedRead, Landing, Moves, NoFrameInFlight, Owed, RenderState,
     RenderWait, RowWrite, StateFacts, on_render_side, post_to_render_side,
 };
+use crate::cow_map::CowSet;
 use crate::css::style::rule_writes::{PublishedRules, RuleWrite};
 use crate::css::style::style_job::{SealedStyleInputs, StyleJobAnswer};
 use crate::css::style::tree::StyleNodeID;
@@ -1462,11 +1463,11 @@ impl DocumentHost {
     }
 
     /// Answers `read` from the rows as of every write the host made, as [`Self::read_rows`] does, handing it the text
-    /// rows that do not carry the text they render as well, by slot index.
+    /// rows that do not yet carry the text they render.
     pub(crate) fn read_rows_with_rendered_text<R>(
         &self,
         wait: impl RenderWait,
-        read: impl FnOnce(&PaintSource<'_>, &[NodeSlotId]) -> R,
+        read: impl FnOnce(&PaintSource<'_>, &CowSet<NodeSlotId>) -> R,
     ) -> R {
         let rows = self.rows_as_of_writes(wait, MeasuredOverflow::None);
         read(

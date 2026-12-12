@@ -8,6 +8,7 @@ use super::LayoutNodeArena;
 use super::node_data::{GENERATED_FOR_FIRST_LETTER, NodeKind, NodeSlotId};
 use super::node_facts::{kind_is_box, kind_is_text, node_style_view};
 use super::rendered_text::{FfiTextSourceRange, RenderedTextBoundary, ensure_text_content};
+use crate::cow_map::CowSet;
 use crate::css::css_enums::{visibility, white_space_collapse};
 use crate::css::style::tree::StyleNodeID;
 use crate::painting::paint_read::PaintRead;
@@ -187,18 +188,15 @@ pub(crate) fn rendered_text_with_dom_offsets(
 
 /// [`rendered_text`] as `rows` carry it, where they carry the rendered text of each of the text node's rows: a text row
 /// carries what [`rendered_text`] answers unless it is among `awaiting_render`, the rows that wait for their text to be
-/// rendered again, by slot index.
+/// rendered again.
 pub(crate) fn rendered_text_of_rows(
     rows: &impl PaintRead,
-    awaiting_render: &[NodeSlotId],
+    awaiting_render: &CowSet<NodeSlotId>,
     primary: NodeSlotId,
 ) -> Option<Vec<u16>> {
     let mut text = Vec::new();
     for &node in rows.text_fragments(primary).as_slice() {
-        if awaiting_render
-            .binary_search_by_key(&node.index, |row| row.index)
-            .is_ok()
-        {
+        if awaiting_render.contains(&node) {
             return None;
         }
         text.extend_from_slice(&rows.rendered_text(node)?.text);
