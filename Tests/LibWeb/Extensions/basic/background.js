@@ -97,6 +97,9 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case "installed":
             sendResponse(installed);
             return;
+        case "colorSchemeChange":
+            colorSchemeChanges = colorSchemeChanges.then(() => changeColorScheme().then(sendResponse));
+            return true;
         case "storageChanges":
             sendResponse(storageChanges.get(message.page) ?? []);
             storageChanges.delete(message.page);
@@ -104,6 +107,19 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     if (message === "plain") sendResponse("a message without an extension ID");
 });
+
+// Nothing renders the background page, and it still learns that its color scheme changed. It changes the scheme for one
+// page at a time, as other copies of a test may ask at the same time.
+let colorSchemeChanges = Promise.resolve();
+function changeColorScheme() {
+    const query = matchMedia("(prefers-color-scheme: dark)");
+    const isDark = !query.matches;
+    const changed = new Promise(resolve =>
+        query.addEventListener("change", event => resolve(event.matches === isDark), { once: true })
+    );
+    internals.setPreferredColorScheme(isDark ? "dark" : "light");
+    return changed;
+}
 
 // The background page keeps the storage changes that it saw since a page last asked for them, by the ID that the keys
 // of the page start with.

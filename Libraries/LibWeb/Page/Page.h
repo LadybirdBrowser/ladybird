@@ -289,6 +289,11 @@ public:
     bool top_level_traversable_is_closable_by_script() const { return m_top_level_traversable_is_closable_by_script; }
     void set_top_level_traversable_is_closable_by_script(bool closable) { m_top_level_traversable_is_closable_by_script = closable; }
 
+    // The browser never renders some pages that it keeps open for itself, so their documents are hidden for good, and
+    // have no rendering opportunities that would evaluate their media queries.
+    bool is_never_rendered() const { return m_is_never_rendered; }
+    void set_is_never_rendered(bool is_never_rendered) { m_is_never_rendered = is_never_rendered; }
+
     // The popup of a WebExtension's toolbar button is browser UI, which script of the popup can always close, and
     // which the browser sizes to fit its content, as the page tells it.
     bool is_extension_popup() const { return m_extension_view_type == WebExtensions::ExtensionViewType::Popup; }
@@ -739,6 +744,7 @@ private:
 
     bool m_is_scripting_enabled { true };
     bool m_top_level_traversable_is_closable_by_script { true };
+    bool m_is_never_rendered { false };
     WebExtensions::ExtensionViewType m_extension_view_type { WebExtensions::ExtensionViewType::None };
     Optional<u64> m_extension_tab_id;
     bool m_should_block_pop_ups { true };

@@ -4683,6 +4683,9 @@ void ViewImplementation::prepare_page_for_navigable(WebContentPage& page)
     if (auto focused_navigable_id = traversable().focused_navigable_id(); focused_navigable_id.has_value())
         page.async_set_focused_navigable(*focused_navigable_id);
     page.async_set_document_cookie_version_buffer(m_document_cookie_version_buffer);
+    // NB: Nothing ever renders a background page, in any process that hosts its documents.
+    if (m_is_extension_background_page)
+        page.async_set_page_is_never_rendered(true);
     if (m_debugger_is_attached)
         page.async_attach_debugger();
     // The page's sound plays while it hosts the tab's documents, unless the tab is muted.
