@@ -2125,7 +2125,7 @@ impl Executable {
         self.interpreter_tier.get()
     }
 
-    /// Moves the executable's frames to the handlers of `tier`, the next time the interpreter enters one of them.
+    /// Selects the handlers of `tier` when the interpreter enters a frame or resumes it after a tier-up check.
     pub fn set_interpreter_tier(&self, tier: InterpreterTier) {
         match tier {
             InterpreterTier::Plain => {}

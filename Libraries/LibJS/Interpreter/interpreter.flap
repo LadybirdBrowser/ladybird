@@ -410,8 +410,8 @@ inline fn normalize_completion_value(initial_value: Value) -> (Value, Value) {
 # Switches to the dispatch table of the executable whose frame the interpreter
 # continues in. Only the profiling build switches: the plain build's handlers
 # run every frame while the JIT is off, and while it is on, the plain
-# handlers' frames keep the table they run with until the next profiling
-# handler switches frames (see the executable's interpreter tier).
+# handlers keep their table until a profiling handler changes frames or
+# checks the tier-up budget.
 inline fn switch_dispatch_table(executable: Executable) @profiling {
     let dispatch_table_index: u32 = alias(executable.dispatch_table_index);
     let vm = current_vm();
@@ -1266,11 +1266,6 @@ inline fn consume_tier_up_budget(cost: i32, target_pc: u32, is_loop: u32) @profi
     if executable.tier_up_budget <= 0 {
         let shifted_pc = target_pc << 1;
         let encoded_pc = shifted_pc | is_loop;
-        # NB: When the policy moves the executable to other handlers at a
-        #     function entry, the running frame keeps its handlers until the
-        #     interpreter enters another frame. At a loop back edge, the frame
-        #     switches to them, or continues in JIT code (on-stack
-        #     replacement).
         let control: i32 = call_helper_with_two_arguments(asm_helper_tier_up_check, current_vm(), encoded_pc);
         if control != 0 {
             guard control > 0 else @cold {
@@ -1278,6 +1273,9 @@ inline fn consume_tier_up_budget(cost: i32, target_pc: u32, is_loop: u32) @profi
             };
             continue_running_execution_context();
         }
+        # The tier may have changed. Collect feedback starting with this
+        # invocation, without re-executing Enter or counting a back edge twice.
+        switch_dispatch_table(exec_ctx.executable);
     }
 }
 
