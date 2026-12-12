@@ -52,7 +52,6 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The range method range_change_contents() runs.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RangeContentsMethod {
     ExtractContents,
@@ -64,7 +63,6 @@ pub enum RangeContentsMethod {
 
 /// The DOMException a range method throws, or none, with the offset an IndexSizeError names, or the PreInsertValidity
 /// that RangeException::PreInsertValidity throws.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeOutcome {
     pub exception: RangeException,
