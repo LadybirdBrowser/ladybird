@@ -281,6 +281,7 @@ impl IntRect {
             self.height + top + bottom,
         )
     }
+    #[inline]
     pub fn united(self, other: Self) -> Self {
         if self.is_empty() {
             return other;
@@ -294,6 +295,7 @@ impl IntRect {
         let bottom = self.bottom().max(other.bottom());
         Self::new(left, top, right - left, bottom - top)
     }
+    #[inline]
     pub fn intersected(self, other: Self) -> Self {
         let left = self.x.max(other.x);
         let right = self.right().min(other.right());
