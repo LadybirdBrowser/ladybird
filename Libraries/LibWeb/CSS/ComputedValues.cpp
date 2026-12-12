@@ -13,26 +13,20 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
-#include <LibWeb/CSS/StyleValues/BackgroundSizeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorSchemeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ContentStyleValue.h>
-#include <LibWeb/CSS/StyleValues/CounterDefinitionsStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CustomIdentStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FilterStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FunctionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/IntegerStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/OpacityValueStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/CSS/StyleValues/TimeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/DOM/Document.h>
@@ -81,8 +75,6 @@ static_assert(alignof(RustStyleValueHandle) == alignof(StyleValueFFI::StyleValue
 static_assert(sizeof(Gfx::Color) == sizeof(u32));
 static_assert(to_underlying(ColorSyntax::Legacy) == 0);
 static_assert(to_underlying(ColorSyntax::Modern) == 1);
-static_assert(to_underlying(ShadowPlacement::Outer) == 0);
-static_assert(to_underlying(ShadowPlacement::Inner) == 1);
 static_assert(to_underlying(MixBlendMode::Normal) == 0);
 static_assert(to_underlying(Isolation::Auto) == 0);
 static_assert(sizeof(LineStyle) == sizeof(u8));
@@ -224,10 +216,6 @@ static_assert(to_underlying(StyleGroupIndex::Count) == 22);
 static_assert(to_underlying(TransformBox::ViewBox) == 4);
 static_assert(to_underlying(TransformStyle::Flat) == 0);
 static_assert(to_underlying(BackfaceVisibility::Visible) == 0);
-static_assert(to_underlying(FilterStyleValue::Kind::Blur) == 0);
-static_assert(to_underlying(FilterStyleValue::Kind::DropShadow) == 1);
-static_assert(to_underlying(FilterStyleValue::Kind::HueRotate) == 2);
-static_assert(to_underlying(FilterStyleValue::Kind::Color) == 3);
 static_assert(to_underlying(ColorStyleValue::ColorType::RGB) == 0);
 static_assert(to_underlying(ColorStyleValue::ColorType::HSL) == 4);
 static_assert(to_underlying(ColorStyleValue::ColorType::HWB) == 5);
