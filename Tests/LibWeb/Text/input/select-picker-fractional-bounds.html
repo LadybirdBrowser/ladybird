@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<select style="position: absolute; left: 10px; width: 80px"><option>One</option></select>
+<script>
+    test(() => {
+        const select = document.querySelector("select");
+        for (const [top, height] of [[20.75, 20.5], [20.25, 20.5], [20.5, 20.5], [-0.75, 20.5], [20, 20]]) {
+            select.style.top = top + "px";
+            select.style.height = height + "px";
+            internals.sendKey(select, "Space");
+            const anchor = internals.lastSelectPickerAnchor();
+            println(`${top} + ${height}: Top: ${anchor.top}, bottom: ${anchor.bottom}`);
+            internals.chooseSelectPickerItem("One");
+        }
+    });
+</script>

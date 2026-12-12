@@ -482,7 +482,7 @@ private:
     Compositor::SealedPresentation seal_presentation(Layout::BegunRead const&, DOM::Document&, PaintConfig const&, bool records_display_list);
     void finish_recording_in_flight(RecordingInFlight&, Layout::RustFFI::FfiRecordingLanding, bool presented_other_scroll_offsets);
 
-    Optional<CSSPixelPoint> to_local_root_viewport_position(CSSPixelPoint);
+    Optional<CSSPixelRect> to_local_root_viewport_rect(CSSPixelRect);
 
     // A navigation the UI process is to continue: it checks unloading, then creates the navigation params.
     struct NavigationParkedForPopulation {

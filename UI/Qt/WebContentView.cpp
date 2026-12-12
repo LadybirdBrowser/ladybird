@@ -437,10 +437,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
             show_tooltip(map_point_to_global_position(position), qstring_from_utf16_string(message), *this);
     };
 
-    on_request_select_dropdown = [this](u64 request_id, Gfx::IntPoint content_position, i32 minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> items) {
+    on_request_select_dropdown = [this](u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) {
         // NB: Showing the dropdown runs a nested event loop, which may destroy this view along with this callback. So it
         //     runs with nothing of the request on the stack.
-        QTimer::singleShot(0, m_select_dropdown, [this, request_id, content_position, minimum_width, item_font_size, items = AK::move(items), crash_count = m_select_dropdown_crash_count, refreshes_showing_menu = m_select_dropdown->isVisible() && m_select_dropdown_closes_queued == 0] {
+        QTimer::singleShot(0, m_select_dropdown, [this, request_id, select_rect, item_font_size, items = AK::move(items), crash_count = m_select_dropdown_crash_count, refreshes_showing_menu = m_select_dropdown->isVisible() && m_select_dropdown_closes_queued == 0] {
             // NB: A request from a page that crashed since doesn't open, and neither do new options for a menu the user
             //     has closed since. The page hears that the request closed without a choice, as it can be another
             //     select's.
@@ -454,7 +454,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
             //     dropdown opens from the top-level window instead, which can change when the tab moves to another one.
             if (m_select_dropdown->parentWidget() != this->window())
                 m_select_dropdown->setParent(this->window(), m_select_dropdown->windowFlags());
-            m_select_dropdown->open(request_id, map_point_to_global_position(content_position), minimum_width, item_font_size, items);
+            auto top_left = map_point_to_global_position(select_rect.top_left());
+            auto bottom_left = map_point_to_global_position(select_rect.bottom_left());
+            auto size = QSize(qRound(select_rect.width() / device_pixel_ratio()), bottom_left.y() - top_left.y());
+            m_select_dropdown->open(request_id, { top_left, size }, item_font_size, items);
         });
     };
 

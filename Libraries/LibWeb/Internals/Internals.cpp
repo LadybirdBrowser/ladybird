@@ -969,6 +969,12 @@ String Internals::select_picker_items()
     return builder.to_string_without_validation();
 }
 
+GC::Ref<Geometry::DOMRect> Internals::last_select_picker_anchor()
+{
+    auto rect = page().last_select_dropdown_rect();
+    return Geometry::DOMRect::create(rect.x().to_double(), rect.y().to_double(), rect.width().to_double(), rect.height().to_double());
+}
+
 void Internals::choose_select_picker_item(Utf16String const& label)
 {
     Optional<u32> chosen_item_id;

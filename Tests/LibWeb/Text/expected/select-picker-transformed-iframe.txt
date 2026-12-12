@@ -1,0 +1,14 @@
+1x none: 20,16 to 100,36
+1x scale(2): 30,22 to 190,62
+1x scale(1.5, 0.5): 25,13 to 145,23
+1x translateX(100px) rotate(90deg): 84,20 to 104,100
+1x translateX(120px) scaleX(-1): 40,16 to 120,36
+2x none: 30,22 to 190,62
+2x scale(2): 50,34 to 370,114
+2x scale(1.5, 0.5): 40,16 to 280,36
+2x translateX(100px) rotate(90deg): 158,30 to 198,190
+2x translateX(120px) scaleX(-1): 70,22 to 230,62
+1x nested untransformed: 70,100 to 150,120
+1x nested opposite rotations: 70,100 to 150,120
+2x nested untransformed: 130,190 to 290,230
+2x nested opposite rotations: 130,190 to 290,230
