@@ -69,7 +69,9 @@ DOM::Document* web_html_dom_parser_parse_from_string(EnvironmentSettingsObject* 
         document->parse_html_from_a_string(compliant_string.utf16_view());
     } else {
         // -> Otherwise
-        document = DOM::Document::create(associated_document.page(), associated_document.relevant_global_event_target(), associated_document.url());
+        // AD-HOC: Creating an XMLDocument for the XML types matches the behavior of existing browsers.
+        // Spec issue: https://github.com/whatwg/html/issues/11372
+        document = DOM::XMLDocument::create(associated_document.page(), associated_document.relevant_global_event_target(), associated_document.url());
         document->set_content_type(Bindings::idl_enum_to_string(type));
         document->set_document_type(DOM::Document::Type::XML);
 

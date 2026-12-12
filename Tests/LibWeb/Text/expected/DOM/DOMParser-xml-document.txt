@@ -1,1 +1,1 @@
-Document
+XMLDocument
