@@ -14,13 +14,8 @@
 #include <LibWeb/CSS/FontResolution.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ColorSchemeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/CustomIdentStyleValue.h>
-#include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FunctionStyleValue.h>
-#include <LibWeb/CSS/StyleValues/IntegerStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
@@ -452,7 +447,7 @@ ValueComparingNonnullRefPtr<Gfx::Font const> ComputedStyleWorkingSet::first_avai
 
 int ComputedStyleWorkingSet::math_depth() const
 {
-    return property(PropertyID::MathDepth).as_integer().integer();
+    return property(PropertyID::MathDepth).rust_style_value_data()->integer.value;
 }
 
 Optional<FontSizeAdjust> ComputedStyleWorkingSet::font_size_adjust() const

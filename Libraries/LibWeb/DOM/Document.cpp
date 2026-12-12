@@ -69,7 +69,6 @@
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/StyleValues/ColorSchemeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
@@ -3349,8 +3348,11 @@ void Document::obtain_supported_color_schemes()
 
             // 2. If parsed is a valid CSS 'color-scheme' property value, then return parsed.
             if (!parsed.is_null() && parsed->is_color_scheme()) {
-                supported_color_schemes = parsed->as_color_scheme().schemes();
-                supported_color_schemes_are_only = parsed->as_color_scheme().only();
+                auto const& color_scheme = *parsed->rust_style_value_data()->color_scheme._0;
+                supported_color_schemes.emplace();
+                for (size_t i = 0; i < color_scheme.schemes.length; ++i)
+                    supported_color_schemes->append(CSS::css_string_from_rust(&color_scheme.schemes.pointer[i]));
+                supported_color_schemes_are_only = color_scheme.only;
                 return TraversalDecision::Break;
             }
         }

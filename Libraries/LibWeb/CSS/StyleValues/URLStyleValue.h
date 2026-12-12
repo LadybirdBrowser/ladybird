@@ -42,23 +42,4 @@ inline URL url_from_rust_data(StyleValueFFI::RetainedString const& url_string, u
     return URL(url_text_from_rust_data(url_string), static_cast<URL::Type>(url_type), move(modifiers));
 }
 
-class URLStyleValue final : public StyleValueWithDefaultOperators<URLStyleValue> {
-public:
-    virtual ~URLStyleValue() override = default;
-
-    URL url() const
-    {
-        auto const& data = *m_value->url._0;
-        return url_from_rust_data(data.url, data.url_type, data.modifiers);
-    }
-
-private:
-    friend class StyleValue;
-
-    explicit URLStyleValue(StyleValueFFI::StyleValueData const* data)
-        : StyleValueWithDefaultOperators(Type::URL, data)
-    {
-    }
-};
-
 }

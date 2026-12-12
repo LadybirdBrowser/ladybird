@@ -14,7 +14,6 @@
 #endif
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/FontResolution.h>
-#include <LibWeb/CSS/StyleValues/CustomIdentStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
@@ -405,7 +404,7 @@ static RequestedShapeFeatures shape_features_for(ComputedFontCacheKey const& key
     } else if (palette->is_custom_ident() && family_feature_values) {
         // <palette-identifier>: This value identifies a CSS-defined palette to use. If no applicable
         // @font-palette-values rule is present, this value behaves as normal.
-        if (auto values = family_feature_values->palettes.get(palette->as_custom_ident().custom_ident()); values.has_value()) {
+        if (auto values = family_feature_values->palettes.get(string_from_style_value(*palette)); values.has_value()) {
             features.palette.base = values->base_palette;
             features.palette.base_index = values->base_palette_index;
             features.palette.overrides = values->override_colors;
