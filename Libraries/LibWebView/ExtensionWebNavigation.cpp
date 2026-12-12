@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -144,18 +147,24 @@ void active_document_did_complete(CanonicalNavigable const& navigable)
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
 void handle_frames_request(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
 {
+    // NB: Only the frames of the tab that the details name are collected. The Hub checks the details, and finds no
+    //     such tab if they name none.
+    Optional<u64> tab_id;
+    if (auto arguments = JsonValue::from_string(arguments_json); !arguments.is_error() && arguments.value().is_array()) {
+        auto const& array = arguments.value().as_array();
+        if (array.size() == 1 && array[0].is_object())
+            tab_id = array[0].as_object().get_u64("tabId"sv);
+    }
     Vector<ExtensionFrame> frames;
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        if (!ExtensionTabs::is_tab(view) || !view.has_traversable())
-            return IterationDecision::Continue;
-        view.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+    if (auto view = tab_id.has_value() ? ViewImplementation::find_view_by_id(*tab_id) : OptionalNone {};
+        view.has_value() && ExtensionTabs::is_tab(*view) && view->has_traversable()) {
+        view->traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
             auto frame = navigation_of(navigable, navigable.active_document_url());
             if (frame.has_value())
                 frames.append({ frame->tab_id, frame->frame_id, frame->parent_frame_id, frame->url.serialize().to_byte_string() });
             return IterationDecision::Continue;
         });
-        return IterationDecision::Continue;
-    });
+    }
     auto answer = extension.handle_web_navigation_frames_request(function_name, arguments_json, frames);
     if (answer.kind == ExtensionAPIAnswer::Kind::Result)
         page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));
