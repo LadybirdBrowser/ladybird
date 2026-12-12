@@ -21,7 +21,6 @@
 #include <LibWeb/SVG/SMILTimeContainer.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGViewElement.h>
-#include <LibWeb/Selection/Selection.h>
 
 namespace Web::SVG {
 
@@ -227,17 +226,6 @@ Optional<Layout::RustFFI::FfiSvgViewBox> SVGSVGElement::active_view_box() const
     return {};
 }
 
-float SVGSVGElement::current_scale() const
-{
-    dbgln("(STUBBED) SVGSVGElement::current_scale(). Called on: {}", debug_description());
-    return 1.0f;
-}
-
-void SVGSVGElement::set_current_scale(float)
-{
-    dbgln("(STUBBED) SVGSVGElement::set_current_scale(). Called on: {}", debug_description());
-}
-
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
 // On getting currentTranslate, the SVGSVGElement object's current translate point object is returned.
 GC::Ref<Geometry::DOMPointReadOnly> SVGSVGElement::current_translate() const
@@ -257,25 +245,6 @@ GC::Ref<DOM::NodeList> SVGSVGElement::get_enclosure_list() const
 {
     dbgln("(STUBBED) SVGSVGElement::get_enclosure_list(). Called on: {}", debug_description());
     return DOM::StaticNodeList::create(ReadonlySpan<GC::Ref<DOM::Node>> {});
-}
-
-bool SVGSVGElement::check_intersection() const
-{
-    dbgln("(STUBBED) SVGSVGElement::check_intersection(). Called on: {}", debug_description());
-    return false;
-}
-
-bool SVGSVGElement::check_enclosure() const
-{
-    dbgln("(STUBBED) SVGSVGElement::check_enclosure(). Called on: {}", debug_description());
-    return false;
-}
-
-void SVGSVGElement::deselect_all() const
-{
-    // This is equivalent to calling document.getSelection().removeAllRanges() on the document that this ‘svg’ element is in.
-    if (auto selection = document().get_selection())
-        selection->remove_all_ranges();
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
@@ -394,20 +363,7 @@ enum class SVGSVGElementNodeList : u8 {
     Enclosure,
 };
 
-enum class SVGSVGElementBoolean : u8 {
-    CheckIntersection,
-    CheckEnclosure,
-    AnimationsPaused,
-};
-
-enum class SVGSVGElementNumber : u8 {
-    CurrentScale,
-    CurrentTime,
-};
-
 enum class SVGSVGElementSteps : u8 {
-    SetCurrentScale,
-    DeselectAll,
     PauseAnimations,
     UnpauseAnimations,
     SetCurrentTime,
@@ -415,8 +371,8 @@ enum class SVGSVGElementSteps : u8 {
 
 extern "C" {
 DOM::NodeList* web_svg_svg_element_node_list(SVGSVGElement*, SVGSVGElementNodeList);
-bool web_svg_svg_element_boolean(SVGSVGElement*, SVGSVGElementBoolean);
-float web_svg_svg_element_number(SVGSVGElement*, SVGSVGElementNumber);
+bool web_svg_svg_element_animations_paused(SVGSVGElement*);
+float web_svg_svg_element_current_time(SVGSVGElement*);
 void web_svg_svg_element_steps(SVGSVGElement*, SVGSVGElementSteps, float value);
 }
 
@@ -431,39 +387,19 @@ DOM::NodeList* web_svg_svg_element_node_list(SVGSVGElement* element, SVGSVGEleme
     VERIFY_NOT_REACHED();
 }
 
-bool web_svg_svg_element_boolean(SVGSVGElement* element, SVGSVGElementBoolean which)
+bool web_svg_svg_element_animations_paused(SVGSVGElement* element)
 {
-    switch (which) {
-    case SVGSVGElementBoolean::CheckIntersection:
-        return element->check_intersection();
-    case SVGSVGElementBoolean::CheckEnclosure:
-        return element->check_enclosure();
-    case SVGSVGElementBoolean::AnimationsPaused:
-        return element->animations_paused();
-    }
-    VERIFY_NOT_REACHED();
+    return element->animations_paused();
 }
 
-float web_svg_svg_element_number(SVGSVGElement* element, SVGSVGElementNumber which)
+float web_svg_svg_element_current_time(SVGSVGElement* element)
 {
-    switch (which) {
-    case SVGSVGElementNumber::CurrentScale:
-        return element->current_scale();
-    case SVGSVGElementNumber::CurrentTime:
-        return element->get_current_time();
-    }
-    VERIFY_NOT_REACHED();
+    return element->get_current_time();
 }
 
 void web_svg_svg_element_steps(SVGSVGElement* element, SVGSVGElementSteps which, float value)
 {
     switch (which) {
-    case SVGSVGElementSteps::SetCurrentScale:
-        element->set_current_scale(value);
-        return;
-    case SVGSVGElementSteps::DeselectAll:
-        element->deselect_all();
-        return;
     case SVGSVGElementSteps::PauseAnimations:
         element->pause_animations();
         return;

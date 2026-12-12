@@ -33,17 +33,10 @@ public:
     //         corresponding presentation attributes but other browsers reflect the attribute values instead - see
     //         https://github.com/w3c/svgwg/issues/1153
 
-    float current_scale() const;
-    void set_current_scale(float);
-
     GC::Ref<Geometry::DOMPointReadOnly> current_translate() const;
 
     GC::Ref<DOM::NodeList> get_intersection_list() const;
     GC::Ref<DOM::NodeList> get_enclosure_list() const;
-    bool check_intersection() const;
-    bool check_enclosure() const;
-
-    void deselect_all() const;
 
     void pause_animations();
     void unpause_animations();

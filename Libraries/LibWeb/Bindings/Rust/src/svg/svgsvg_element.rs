@@ -94,33 +94,16 @@ enum SVGSVGElementNodeList {
 
 #[derive(Clone, Copy)]
 #[repr(u8)]
-enum SVGSVGElementBoolean {
-    CheckIntersection = 0,
-    CheckEnclosure = 1,
-    AnimationsPaused = 2,
-}
-
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum SVGSVGElementNumber {
-    CurrentScale = 0,
-    CurrentTime = 1,
-}
-
-#[derive(Clone, Copy)]
-#[repr(u8)]
 enum SVGSVGElementSteps {
-    SetCurrentScale = 0,
-    DeselectAll = 1,
-    PauseAnimations = 2,
-    UnpauseAnimations = 3,
-    SetCurrentTime = 4,
+    PauseAnimations = 0,
+    UnpauseAnimations = 1,
+    SetCurrentTime = 2,
 }
 
 unsafe extern "C" {
     fn web_svg_svg_element_node_list(element: *mut c_void, which: SVGSVGElementNodeList) -> *mut c_void;
-    fn web_svg_svg_element_boolean(element: *mut c_void, which: SVGSVGElementBoolean) -> bool;
-    fn web_svg_svg_element_number(element: *mut c_void, which: SVGSVGElementNumber) -> f32;
+    fn web_svg_svg_element_animations_paused(element: *mut c_void) -> bool;
+    fn web_svg_svg_element_current_time(element: *mut c_void) -> f32;
     fn web_svg_svg_element_steps(element: *mut c_void, which: SVGSVGElementSteps, value: f32);
 }
 
@@ -130,29 +113,20 @@ fn node_list(this: &DomNode, cx: &BrandedCallContext<'_>, which: SVGSVGElementNo
         .expect("the svg element returns a NodeList")
 }
 
-fn boolean(this: &DomNode, which: SVGSVGElementBoolean) -> bool {
-    // SAFETY: The node is a live svg element.
-    unsafe { web_svg_svg_element_boolean(this.as_ptr(), which) }
-}
-
-fn number(this: &DomNode, which: SVGSVGElementNumber) -> f32 {
-    // SAFETY: The node is a live svg element.
-    unsafe { web_svg_svg_element_number(this.as_ptr(), which) }
-}
-
 fn steps(this: &DomNode, which: SVGSVGElementSteps, value: f32) {
     // SAFETY: The node is a live svg element.
     unsafe { web_svg_svg_element_steps(this.as_ptr(), which, value) }
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
-pub(crate) fn current_scale(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
-    Ok(number(this, SVGSVGElementNumber::CurrentScale))
+pub(crate) fn current_scale(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
+    // FIXME: Implement the current scale of the outermost svg element.
+    Ok(1.0)
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
-pub(crate) fn set_current_scale(this: &DomNode, _: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
-    steps(this, SVGSVGElementSteps::SetCurrentScale, value);
+pub(crate) fn set_current_scale(_: &DomNode, _: &BrandedCallContext<'_>, _: f32) -> WebIdlResult<()> {
+    // FIXME: Implement the current scale of the outermost svg element.
     Ok(())
 }
 
@@ -178,27 +152,34 @@ pub(crate) fn get_enclosure_list(
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__checkIntersection
 pub(crate) fn check_intersection(
-    this: &DomNode,
+    _: &DomNode,
     _: &BrandedCallContext<'_>,
     _: DomNode,
     _: AnyDOMRectReadOnly,
 ) -> WebIdlResult<bool> {
-    Ok(boolean(this, SVGSVGElementBoolean::CheckIntersection))
+    // FIXME: Check whether the element intersects with the rectangle.
+    Ok(false)
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__checkEnclosure
 pub(crate) fn check_enclosure(
-    this: &DomNode,
+    _: &DomNode,
     _: &BrandedCallContext<'_>,
     _: DomNode,
     _: AnyDOMRectReadOnly,
 ) -> WebIdlResult<bool> {
-    Ok(boolean(this, SVGSVGElementBoolean::CheckEnclosure))
+    // FIXME: Check whether the rectangle encloses the element.
+    Ok(false)
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__deselectAll
-pub(crate) fn deselect_all(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    steps(this, SVGSVGElementSteps::DeselectAll, 0.0);
+pub(crate) fn deselect_all(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // This is equivalent to calling document.getSelection().removeAllRanges() on the document that this ‘svg’ element
+    // is in.
+    let document = crate::dom::node::owner_document(this, cx)?.expect("an svg element has a node document");
+    if let Some(selection) = crate::dom::document::get_selection(&document, cx)? {
+        crate::selection::selection::Selection::remove_all_ranges(&selection, cx)?;
+    }
     Ok(())
 }
 
@@ -237,12 +218,14 @@ pub(crate) fn unpause_animations(this: &DomNode, _: &BrandedCallContext<'_>) -> 
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__animationsPaused
 pub(crate) fn animations_paused(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    Ok(boolean(this, SVGSVGElementBoolean::AnimationsPaused))
+    // SAFETY: The node is a live svg element.
+    Ok(unsafe { web_svg_svg_element_animations_paused(this.as_ptr()) })
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__getCurrentTime
 pub(crate) fn get_current_time(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
-    Ok(number(this, SVGSVGElementNumber::CurrentTime))
+    // SAFETY: The node is a live svg element.
+    Ok(unsafe { web_svg_svg_element_current_time(this.as_ptr()) })
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__setCurrentTime
