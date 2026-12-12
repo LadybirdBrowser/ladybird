@@ -4981,12 +4981,12 @@ void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::Serial
                     }
                     handle_as_a_download(*session, response_url, *header_list, bytes->bytes(), proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, {}, move(report_download_finished));
                 }); },
-            // NB: Main fetch checks the request against its client's connect-src.
             .on_violation = [source](Web::ContentSecurityPolicy::RequestViolation violation) {
                 auto const* client = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::RemoteClient>();
-                if (!client || violation.effective_directive != "connect-src"sv)
+                if (!client)
                     return;
-                source.report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective::ConnectSrc, client->policy_index, violation.resource); },
+                if (auto directive = Web::ContentSecurityPolicy::remote_violation_directive_from_name(violation.effective_directive); directive.has_value())
+                    source.report_violation(*directive, client->policy_index, violation.resource); },
             .on_transport_activity = {},
         });
     downloader.add_pending_download(pending_download_id, { *session, move(fetch_controller) });
