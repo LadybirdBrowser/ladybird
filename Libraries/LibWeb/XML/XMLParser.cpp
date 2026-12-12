@@ -12,7 +12,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/HTMLOrSVGScriptElement.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -60,22 +59,13 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> XMLParser::parse_fragment(Va
     return GC::Ref { *fragment };
 }
 
-void web_xml_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool scripting_enabled, bool has_disabled_attribute)
+void web_xml_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool has_disabled_attribute)
 {
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(element))
         media_element->set_blocked_on_parser();
-
-    // When an XML parser with XML scripting support enabled creates a script element,
-    // it must have its parser document set and its "force async" flag must be unset.
-    // FIXME: If the parser was created as part of the XML fragment parsing algorithm, then the element must be marked as "already started" also.
-    // AD-HOC: SVG script elements are processed like HTML script elements, since SVG defines them as equivalent.
-    if (auto* script_element = as_if<HTML::HTMLOrSVGScriptElement>(element); script_element && scripting_enabled) {
-        script_element->set_parser_document(XMLParser::badge(), document);
-        script_element->set_force_async(XMLParser::badge(), false);
-    }
 
     // AD-HOC: Let <link> elements know which document they were originally parsed for.
     //         This is used for the script-blocking and render-blocking logic.
@@ -85,51 +75,21 @@ void web_xml_parser_did_create_element(DOM::Element& element, DOM::Document& doc
     }
 }
 
-void web_xml_parser_element_popped(DOM::Element& element, DOM::Document& document, bool scripting_enabled)
+void web_xml_parser_media_element_popped(HTML::HTMLMediaElement& element)
 {
-    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-    // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
-    // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
-    // the element's blocked-on-parser flag to false.
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(element))
-        media_element->did_pop_off_parser_stack_of_open_elements();
+    element.did_pop_off_parser_stack_of_open_elements();
+}
 
-    // When an XML parser with XML scripting support enabled creates a script element, [...]
-    // When the element's end tag is subsequently parsed,
-    auto* script_element = as_if<HTML::HTMLOrSVGScriptElement>(element);
-    if (!script_element || !scripting_enabled)
-        return;
-
-    // the user agent must perform a microtask checkpoint,
+void web_xml_parser_perform_a_microtask_checkpoint()
+{
     HTML::perform_a_microtask_checkpoint();
-    // and then prepare the script element.
-    // AD-HOC: Set the script text value for Trusted Types as the HTML parser does, matching other engines.
-    script_element->set_script_text_from_parser();
-    script_element->prepare_script(XMLParser::badge());
+}
 
-    // If this causes there to be a pending parsing-blocking script, then the user agent must run the following steps:
-    auto pending_parsing_blocking_script = document.pending_parsing_blocking_script();
-    if (!pending_parsing_blocking_script)
-        return;
-
-    // 1. Block this instance of the XML parser, such that the event loop will not run tasks that invoke it.
-    // NOTE: Noop.
-
-    // 2. Spin the event loop until the parser's Document has no style sheet that is blocking scripts and the pending parsing-blocking script's "ready to be parser-executed" flag is set.
-    if (document.has_a_style_sheet_that_is_blocking_scripts() || !pending_parsing_blocking_script->is_ready_to_be_parser_executed()) {
-        HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { document }, pending_parsing_blocking_script->as_element()), [](GC::Ref<DOM::Document>& document, DOM::Element& script) {
-            return !document->has_a_style_sheet_that_is_blocking_scripts() && as<HTML::HTMLOrSVGScriptElement>(script).is_ready_to_be_parser_executed();
-        }));
-    }
-
-    // 3. Unblock this instance of the XML parser, such that tasks that invoke it can again be run.
-    // NOTE: Noop.
-
-    // 4. Execute the script element given by the pending parsing-blocking script.
-    pending_parsing_blocking_script->execute_script();
-
-    // 5. Set the pending parsing-blocking script to null.
-    document.set_pending_parsing_blocking_script(nullptr);
+void web_xml_parser_spin_the_event_loop_until_script_is_ready(DOM::Document& document, DOM::Element& script)
+{
+    HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { document }, script), [](GC::Ref<DOM::Document>& document, DOM::Element& script) {
+        return !document->has_a_style_sheet_that_is_blocking_scripts() && DOM::RustFFI::rust_html_script_element_is_ready_to_be_parser_executed(&script);
+    }));
 }
 
 }

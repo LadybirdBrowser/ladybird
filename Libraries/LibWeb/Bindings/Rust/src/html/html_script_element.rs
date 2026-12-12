@@ -9,7 +9,6 @@
 
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute, TokenListAttribute};
-use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::strings::units_equal_ascii;
 
 use crate::bindings::WebIdlResult;
@@ -24,20 +23,6 @@ use crate::trusted_types::trusted_script::TrustedScriptOrDOMString;
 use crate::trusted_types::trusted_script_url::TrustedScriptURLOrUSVString;
 use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_type_compliant_string_for_script};
 
-/// The setters of HTMLScriptElement that set the script text, which C++ keeps, as
-/// web_html_script_element_set_script_text() takes them.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum ScriptTextSetter {
-    Text = 0,
-    TextContent = 1,
-    InnerText = 2,
-}
-
-unsafe extern "C" {
-    fn web_html_script_element_set_script_text(element: *const NodeCell, setter: ScriptTextSetter, value: usize);
-}
-
 fn async_attribute() -> ReflectedAttribute {
     ReflectedAttribute::short("async").expect("async is a short string")
 }
@@ -50,19 +35,11 @@ fn src_attribute() -> ReflectedAttribute {
     ReflectedAttribute::short("src").expect("src is a short string")
 }
 
-/// Sets the script text of this to `value`, the steps that follow getting the Trusted Type compliant string in the
-/// setter, which C++ runs.
-fn set_script_text(this: &DomNode, setter: ScriptTextSetter, value: &Utf16String) {
-    // SAFETY: The node is a live HTML script element, the string is lent for the call, and the bindings run on the
-    //         main thread.
-    unsafe { web_html_script_element_set_script_text(this.cell(), setter, value.raw_identity()) };
-}
-
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
 pub(crate) fn r#async(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // 1. If this's force async is true, then return true.
     // SAFETY: The node is a live HTML script element.
-    if unsafe { dom_bindings::script_element_force_async(this.cell()) } {
+    if unsafe { dom_bindings::script_element_force_async(cx, this.cell()) } {
         return Ok(true);
     }
 
@@ -75,7 +52,7 @@ pub(crate) fn r#async(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResu
 pub(crate) fn set_async(this: &DomNode, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
     // 1. Set this's force async to false.
     // SAFETY: The node is a live HTML script element.
-    unsafe { dom_bindings::set_script_element_force_async(this.cell(), false) };
+    unsafe { dom_bindings::set_script_element_force_async(cx, this.cell(), false) };
 
     // 2. If the given value is true, then set this's async content attribute to the empty string.
     // 3. Otherwise, remove this's async content attribute.
@@ -115,8 +92,11 @@ pub(crate) fn set_text(
     )?;
 
     // 2. Set this’s script text value to the given value.
+    // SAFETY: The node is an HTML script element.
+    unsafe { dom_bindings::set_script_element_script_text(cx, this.cell(), &value) };
+
     // 3. String replace all with the given value within this.
-    set_script_text(this, ScriptTextSetter::Text, &value);
+    dom_bindings::string_replace_all(cx, this.cell(), &value);
     Ok(())
 }
 
@@ -202,8 +182,12 @@ pub(crate) fn set_text_content(
     )?;
 
     // 2. Set this’s script text value to value.
+    // SAFETY: The node is an HTML script element.
+    unsafe { dom_bindings::set_script_element_script_text(cx, this.cell(), &value) };
+
     // 3. Run set text content with this and value.
-    set_script_text(this, ScriptTextSetter::TextContent, &value);
+    // NB: Setting the text content of an element is to string replace all with value within it.
+    dom_bindings::string_replace_all(cx, this.cell(), &value);
     Ok(())
 }
 
@@ -231,8 +215,11 @@ pub(crate) fn set_inner_text(
     )?;
 
     // 2. Set this’s script text value to value.
+    // SAFETY: The node is an HTML script element.
+    unsafe { dom_bindings::set_script_element_script_text(cx, this.cell(), &value) };
+
     // 3. Run set the inner text steps with this and value.
-    set_script_text(this, ScriptTextSetter::InnerText, &value);
+    dom_bindings::html_element_set_inner_text(cx, this.cell(), &value);
     Ok(())
 }
 

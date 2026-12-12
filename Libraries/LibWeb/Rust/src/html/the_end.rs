@@ -31,6 +31,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::parser::HtmlParser;
+use crate::html::script;
 use crate::stage::MainThread;
 
 /// A C++ HTML::HTMLParser, or null for none.
@@ -58,10 +59,8 @@ enum Phase {
 #[derive(Clone, Copy)]
 enum Query {
     IsFullyActive,
-    HasAStyleSheetThatIsBlockingScripts,
     HasABrowsingContext,
     AnythingIsDelayingTheLoadEvent,
-    HasScriptsToExecuteAsSoonAsPossible,
     ForceLoadAtTop,
     HasPendingTextDirectives,
     PendingTextDirectiveScrollAllowed,
@@ -88,7 +87,6 @@ enum Operation {
     UpdateLayoutIfContainerIsRendered,
     ScrollToTheFragment,
     ScrollToTheFragmentAllowingTextDirectiveScroll,
-    RemoveFirstScriptToExecuteWhenParsingHasFinished,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
     SetDOMContentLoadedEventEndTime,
@@ -137,14 +135,6 @@ unsafe extern "C" {
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
     /// The element that is the indicated part of the Document, or null.
     fn web_html_the_end_indicated_element(document: &NodeCell) -> Option<NonNull<NodeCell>>;
-    /// The first script in the list of scripts that will execute when the Document has finished parsing, or none, and
-    /// in `*is_ready`, whether its "ready to be parser-executed" flag is set.
-    fn web_html_the_end_first_script_to_execute_when_parsing_has_finished(
-        document: &NodeCell,
-        is_ready: &mut bool,
-    ) -> Option<NonNull<NodeCell>>;
-    /// Executes the script element `script`. NB: Runs script.
-    fn web_html_the_end_execute_script(script: NonNull<NodeCell>);
     /// Fires an event named load at the svg element `svg`. NB: Runs script.
     fn web_html_the_end_fire_load_event_at_svg_element(svg: &NodeCell);
     /// Runs rust_html_the_end_finish_loading() with `state` while something delays the load event of the Document.
@@ -345,8 +335,11 @@ impl EndState {
             return;
         }
 
+        // SAFETY: The document is live, and the steps run on the main thread.
+        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+
         if let Some(target) = self.fragment_target_awaiting_style_sheets.get()
-            && !query(document, Query::HasAStyleSheetThatIsBlockingScripts)
+            && !script::has_a_style_sheet_that_is_blocking_scripts(document_ref)
         {
             self.fragment_target_awaiting_style_sheets.set(None);
             // SAFETY: The document is live.
@@ -361,26 +354,19 @@ impl EndState {
         match self.phase.get() {
             Phase::WaitingForDeferredScripts => {
                 // 5. While the list of scripts that will execute when the document has finished parsing is not empty:
-                loop {
-                    let mut is_ready = false;
-                    // SAFETY: The document is live.
-                    let Some(first_script) = (unsafe {
-                        web_html_the_end_first_script_to_execute_when_parsing_has_finished(document, &mut is_ready)
-                    }) else {
-                        break;
-                    };
-
+                while let Some(first_script) = script::first_script_to_execute_when_parsing_has_finished(document_ref) {
                     // 1. Spin the event loop until the first script in the list of scripts that will execute when the
                     //    document has finished parsing has its "ready to be parser-executed" flag set and the parser's
                     //    Document has no style sheet that is blocking scripts.
-                    if !is_ready || query(document, Query::HasAStyleSheetThatIsBlockingScripts) {
+                    if !script::is_ready_to_be_parser_executed(&mut main_thread, first_script)
+                        || script::has_a_style_sheet_that_is_blocking_scripts(document_ref)
+                    {
                         return;
                     }
 
                     // 2. Execute the first script in the list of scripts that will execute when the document has
                     //    finished parsing.
-                    // SAFETY: The list keeps the script alive.
-                    unsafe { web_html_the_end_execute_script(first_script) };
+                    script::execute_script(&mut main_thread, first_script);
 
                     // INTEROP: The script may have called document.open(), cancelling this parser's completion and
                     //          clearing its list of deferred scripts. Blink, WebKit, and Gecko detach or terminate the
@@ -391,7 +377,7 @@ impl EndState {
 
                     // 3. Remove the first script element from the list of scripts that will execute when the document
                     //    has finished parsing (i.e. shift out the first entry in the list).
-                    run(document, Operation::RemoveFirstScriptToExecuteWhenParsingHasFinished);
+                    script::remove_first_script_to_execute_when_parsing_has_finished(document_ref);
                 }
 
                 self.advance_to_dom_content_loaded_phase(document);
@@ -403,7 +389,7 @@ impl EndState {
                 if self.phase.get() == Phase::WaitingForASAPScripts {
                     // 7. Spin the event loop until the set of scripts that will execute as soon as possible and the
                     //    list of scripts that will execute in order as soon as possible are empty.
-                    if query(document, Query::HasScriptsToExecuteAsSoonAsPossible) {
+                    if script::has_scripts_to_execute_as_soon_as_possible(document_ref) {
                         return;
                     }
 
@@ -441,7 +427,9 @@ impl EndState {
                 // SAFETY: The document is live.
                 let indicated_element = unsafe { web_html_the_end_indicated_element(document) };
                 if let Some(indicated_element) = indicated_element {
-                    if query(document, Query::HasAStyleSheetThatIsBlockingScripts) {
+                    // SAFETY: The document is live, and the steps run on the main thread.
+                    let (_, document_ref) = unsafe { main_thread_and_node(document) };
+                    if script::has_a_style_sheet_that_is_blocking_scripts(document_ref) {
                         self.fragment_target_awaiting_style_sheets.set(Some(indicated_element));
                     } else {
                         run(document, Operation::ScrollToTheFragment);

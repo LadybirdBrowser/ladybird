@@ -649,7 +649,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLScriptElement,
-        ElementSteps::NONE.with_attribute_change_steps(script::attribute_change_steps),
+        ElementSteps::NONE
+            .with_payload(&script::PAYLOAD)
+            .with_attribute_change_steps(script::attribute_change_steps)
+            .with_post_connection_steps(script::post_connection_steps)
+            .with_children_changed_steps(script::children_changed_steps)
+            .with_adopting_steps(script::adopting_steps)
+            .with_cloning_steps(script::cloning_steps),
     ),
     (
         NodeClassId::HTMLSelectElement,
@@ -800,6 +806,15 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_removing_steps(svg::animation::mpath_removing_steps)
             .with_moving_steps(svg::animation::mpath_moving_steps)
             .with_attribute_change_steps(svg::animation::mpath_attribute_change_steps),
+    ),
+    (
+        NodeClassId::SVGScriptElement,
+        ElementSteps::box_kind(ElementBoxKind::NoBox)
+            .with_attribute_change_steps(script::svg_attribute_change_steps)
+            .with_post_connection_steps(script::post_connection_steps)
+            .with_children_changed_steps(script::children_changed_steps)
+            .with_adopting_steps(script::adopting_steps)
+            .with_cloning_steps(script::cloning_steps),
     ),
     (
         NodeClassId::SVGTitleElement,

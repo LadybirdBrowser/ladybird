@@ -13,8 +13,9 @@
 //! attr-elements of elements (see html/attr_associated.rs), the state of popovers and the popover lists of documents
 //! (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers of documents (see
 //! top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the constraint
-//! validation state of submittable elements (see html/constraint_validation.rs), and the DOMTokenLists of the reflected
-//! IDL attributes of elements (see html/reflected_token_lists.rs). Most nodes have none of these, so a node spends no
+//! validation state of submittable elements (see html/constraint_validation.rs), the DOMTokenLists of the reflected
+//! IDL attributes of elements (see html/reflected_token_lists.rs), and the state of SVG script elements and the scripts
+//! that documents are going to execute (see html/script.rs). Most nodes have none of these, so a node spends no
 //! more than the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
@@ -44,6 +45,8 @@ use crate::html::input_extras::InputExtrasField;
 use crate::html::popover::PopoverField;
 use crate::html::popover::PopoverListsField;
 use crate::html::radio_button_group::RadioButtonGroupsField;
+use crate::html::script::DocumentScriptsField;
+use crate::html::script::SvgScriptCoreField;
 use crate::stage::MainThread;
 use crate::svg::animation::SmilField;
 use crate::svg::reflected_objects::ReflectedObjectsField;
@@ -111,6 +114,10 @@ pub(crate) struct RarerExtras {
     /// The state of an SVG animation element, the timeline of an outermost svg element, or what a document does for
     /// them.
     pub(crate) smil: SmilField,
+    /// The state of an SVG script element.
+    pub(crate) svg_script_core: SvgScriptCoreField,
+    /// The scripts that a document is going to execute, and its ignore-destructive-writes counter.
+    pub(crate) document_scripts: DocumentScriptsField,
 }
 
 impl RareExtras {
@@ -147,6 +154,8 @@ unsafe impl Trace for RareExtrasField {
                 rarer.reflected_objects.trace(visitor);
                 rarer.date_time_fields.trace(visitor);
                 rarer.smil.trace(visitor);
+                rarer.svg_script_core.trace(visitor);
+                rarer.document_scripts.trace(visitor);
             }
         }
     }

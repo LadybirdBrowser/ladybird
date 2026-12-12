@@ -90,6 +90,8 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::script;
+use crate::html::script::with_parser_changing_children;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
 use crate::html::speculative_html_parser::document_base_url;
 use crate::html::template::set_template_contents;
@@ -129,29 +131,11 @@ pub enum EncodingConfidence {
     Irrelevant,
 }
 
-/// What a pending parsing-blocking script is waiting for, see web_html_parser_pending_parsing_blocking_script().
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code, reason = "C++ passes them")]
-pub enum PendingParsingBlockingScript {
-    None,
-    NotReady,
-    Ready,
-}
-
 unsafe extern "C" {
     /// Lets the document know the parser made progress, if it is still the document's parser.
     fn web_html_parser_did_run(host: Host);
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
     fn web_html_parser_perform_pre_progress_microtask_checkpoint();
-    fn web_html_parser_set_script_text_from_parser(element: usize);
-    fn web_html_parser_prepare_script(element: usize);
-    fn web_html_parser_has_pending_parsing_blocking_script(host: Host) -> bool;
-    /// Whether the document's pending parsing-blocking script is ready to be parser-executed while the document has
-    /// no style sheet that is blocking scripts.
-    fn web_html_parser_pending_parsing_blocking_script(host: Host) -> PendingParsingBlockingScript;
-    /// Takes the document's pending parsing-blocking script and executes it.
-    fn web_html_parser_execute_pending_parsing_blocking_script(host: Host);
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     fn web_html_parser_defer_resume_check(host: Host);
     /// Sets `*out_encoding` to the name of the encoding the document has.
@@ -165,8 +149,6 @@ unsafe extern "C" {
     fn ladybird_html_parser_log_parse_error(parser: *mut c_void, message_ptr: *const u8, message_len: usize);
     fn ladybird_html_parser_parse_errors_enabled() -> bool;
     fn ladybird_html_parser_handle_element_popped(element: usize);
-    fn ladybird_html_parser_set_script_source_line(parser: *mut c_void, element: usize, source_line_number: usize);
-    fn ladybird_html_parser_mark_script_already_started(parser: *mut c_void, element: usize);
     fn ladybird_html_parser_attach_declarative_shadow_root(
         host: usize,
         mode: RustFfiHtmlShadowRootMode,
@@ -207,21 +189,8 @@ unsafe extern "C" {
         parsing_fragment: bool,
         has_disabled_attribute: bool,
     );
-    /// Sets up the C++ state of `element`, a media or script element or one whose token had a duplicate attribute, that
-    /// the parser that made it sets up, where `parser_document` is the parser's Document.
-    fn web_html_parser_finish_creating_element(
-        element: &NodeCell,
-        parser_document: &NodeCell,
-        scripting_mode: ParserScriptingMode,
-        parsing_fragment: bool,
-        had_duplicate_attribute: bool,
-    );
-
-    /// Sets the flag of the script element `script` that says the parser changes its children, and gives what the flag
-    /// was before, see HTMLOrSVGScriptElement::ParserChildrenChangeScope.
-    fn web_html_script_begin_parser_children_change(script: &NodeCell) -> bool;
-    /// Sets the flag of the script element `script` that says the parser changes its children back to what it was.
-    fn web_html_script_end_parser_children_change(script: &NodeCell, was_changing_children: bool);
+    /// Records that the token of `element`, which the parser made from it, had a duplicate attribute.
+    fn web_html_parser_set_had_duplicate_attribute(element: &NodeCell);
 }
 
 /// The node whose handle tree construction has, `handle`.
@@ -573,24 +542,24 @@ unsafe extern "C" fn create_an_element_for_the_token(
         unsafe { web_html_parser_change_throw_on_dynamic_markup_insertion_counter(document.cell(), false) };
     }
 
-    // NB: C++ marks a media element blocked on the parser, sets up a script element and records a duplicate attribute,
-    //     see web_html_parser_finish_creating_element().
-    let class_id = element.class_id();
-    if had_duplicate_attribute
-        || class_id.is_a(NodeClassId::HTMLMediaElement)
-        || class_id == NodeClassId::HTMLScriptElement
-        || class_id == NodeClassId::SVGScriptElement
-    {
-        // SAFETY: The nodes are live.
-        unsafe {
-            web_html_parser_finish_creating_element(
-                element.cell(),
-                parser.document(),
-                parser.scripting_mode,
-                parser.parsing_fragment,
-                had_duplicate_attribute,
-            );
+    // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
+    if script::is_script_element_class(element.class_id()) {
+        // SAFETY: The parser's document is live.
+        let parser_document = unsafe { NodeRef::from_cell(parser.document(), &main_thread) };
+        if !parser.parsing_fragment && parser.scripting_mode != ParserScriptingMode::Fragment {
+            script::set_parser_document(&mut main_thread, element, parser_document);
         }
+        if parser.scripting_mode != ParserScriptingMode::Fragment {
+            script::set_force_async(&mut main_thread, element, false);
+        }
+        if parser.parsing_fragment && parser.scripting_mode != ParserScriptingMode::Fragment {
+            script::set_already_started(&mut main_thread, element, true);
+        }
+    }
+
+    if had_duplicate_attribute {
+        // SAFETY: The element is live.
+        unsafe { web_html_parser_set_had_duplicate_attribute(element.cell()) };
     }
 
     // FIXME: 20. If element has an xmlns attribute in the XMLNS namespace whose value is not exactly the same as the
@@ -635,25 +604,10 @@ fn handle_of(node: Option<NodeRef>) -> usize {
     node.map_or(0, |node| core::ptr::from_ref(node.cell()).expose_provenance())
 }
 
-/// Runs `steps`, which change the children of `parent`, telling `parent` that the parser changes them where it is a
-/// script element, whose children changed steps then know the change is not one that script made.
-pub(crate) fn with_parser_changing_children<R>(parent: NodeRef, steps: impl FnOnce() -> R) -> R {
-    let class_id = parent.class_id();
-    if class_id != NodeClassId::HTMLScriptElement && class_id != NodeClassId::SVGScriptElement {
-        return steps();
-    }
-    // SAFETY: The script element is live.
-    let was_changing_children = unsafe { web_html_script_begin_parser_children_change(parent.cell()) };
-    let result = steps();
-    // SAFETY: The script element is live.
-    unsafe { web_html_script_end_parser_children_change(parent.cell(), was_changing_children) };
-    result
-}
-
 /// Inserts `node`, which the parser has just created or moves, into `parent` before `child`.
 /// https://dom.spec.whatwg.org/#concept-node-insert
 fn insert_node_for_parser(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
-    with_parser_changing_children(parent, || {
+    with_parser_changing_children(main_thread, parent, |main_thread| {
         // OPTIMIZATION: A tree that the style engine does not track has no style to update as the node joins it.
         if !parent.is_tracked_by_style_engine() {
             parser_insert(main_thread, node, parent, child);
@@ -726,9 +680,9 @@ unsafe extern "C" fn insert_text(parent: usize, offset: usize, text: RustFfiHtml
     if let Some(previous_text) =
         child_before_offset(parent, offset).filter(|child| child.class_id().is_a(NodeClassId::Text))
     {
-        with_parser_changing_children(parent, || {
-            let length = previous_text.read(&main_thread).data().units().len();
-            replace_data(&mut main_thread, previous_text, length, 0, data.as_units(), None);
+        with_parser_changing_children(&mut main_thread, parent, |main_thread| {
+            let length = previous_text.read(main_thread).data().units().len();
+            replace_data(main_thread, previous_text, length, 0, data.as_units(), None);
         });
         return;
     }
@@ -1121,6 +1075,34 @@ unsafe extern "C" fn sanitizer_action(parser: *mut c_void, element: usize) -> u8
     parser.sanitizer_action_for_element_name(local_name, namespace) as u8
 }
 
+unsafe extern "C" fn set_script_source_line(_parser: *mut c_void, element: usize, source_line_number: usize) {
+    // SAFETY: Tree construction calls this on the main thread with a live element.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: As above.
+    let element = unsafe { node_from_handle(element, &main_thread) };
+    if script::is_script_element_class(element.class_id()) {
+        script::set_source_line_number(&mut main_thread, element, source_line_number);
+    }
+}
+
+unsafe extern "C" fn mark_script_already_started(_parser: *mut c_void, element: usize) {
+    // SAFETY: Tree construction calls this on the main thread with a live element.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: As above.
+    let element = unsafe { node_from_handle(element, &main_thread) };
+    if element.class_id() == NodeClassId::HTMLScriptElement {
+        script::set_already_started(&mut main_thread, element, true);
+    }
+}
+
+unsafe extern "C" fn set_script_text_from_parser(element: usize) {
+    // SAFETY: Tree construction calls this on the main thread with a live script element.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: As above.
+    let element = unsafe { node_from_handle(element, &main_thread) };
+    script::set_script_text_from_parser(&mut main_thread, element);
+}
+
 /// The DOM operations of tree construction.
 static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     document_node,
@@ -1136,8 +1118,8 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     add_missing_attribute,
     remove_node,
     handle_element_popped: ladybird_html_parser_handle_element_popped,
-    set_script_source_line: ladybird_html_parser_set_script_source_line,
-    mark_script_already_started: ladybird_html_parser_mark_script_already_started,
+    set_script_source_line,
+    mark_script_already_started,
     parent_node,
     element_cannot_be_inserted,
     node_index,
@@ -1153,7 +1135,7 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     sanitizer_action,
     child_at_index,
     declarative_shadow_root_attributes,
-    set_script_text_from_parser: web_html_parser_set_script_text_from_parser,
+    set_script_text_from_parser,
 };
 
 /// An HTML parser, https://html.spec.whatwg.org/multipage/parsing.html#html-parser
@@ -1571,8 +1553,14 @@ impl HtmlParser {
     }
 
     fn has_pending_parsing_blocking_script(&self) -> bool {
-        // SAFETY: The host is live.
-        !self.parsing_fragment && unsafe { web_html_parser_has_pending_parsing_blocking_script(self.host) }
+        !self.parsing_fragment && self.pending_parsing_blocking_script().is_some()
+    }
+
+    /// The pending parsing-blocking script of the parser's Document.
+    fn pending_parsing_blocking_script(&self) -> Option<NodeRef> {
+        // SAFETY: The parser's document is live, and the parser runs on the main thread.
+        let (_, document) = unsafe { main_thread_and_node(self.document()) };
+        script::pending_parsing_blocking_script(document)
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-incdata
@@ -1597,15 +1585,17 @@ impl HtmlParser {
 
         // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
         // Set script's script text value to its child text content.
+        // SAFETY: The parser runs on the main thread.
+        let mut main_thread = unsafe { main_thread() };
         // SAFETY: The script element is live, as the tree construction stage kept it.
-        unsafe { web_html_parser_set_script_text_from_parser(script) };
+        let script = unsafe { node_from_handle(script, &main_thread) };
+        script::set_script_text_from_parser(&mut main_thread, script);
 
         // If the active speculative HTML parser is null, then prepare the script element script. This might cause
         // some script to execute, which might cause new characters to be inserted into the tokenizer, and might cause
         // the tokenizer to output more tokens, resulting in a reentrant invocation of the parser.
         // NB: The active speculative HTML parser is null here (see above).
-        // SAFETY: As above.
-        unsafe { web_html_parser_prepare_script(script) };
+        script::prepare_script(&mut main_thread, script);
 
         // Decrement the parser's script nesting level by one.
         self.decrement_script_nesting_level();
@@ -1664,15 +1654,17 @@ impl HtmlParser {
 
         // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
         // Set script's script text value to its child text content.
+        // SAFETY: The parser runs on the main thread.
+        let mut main_thread = unsafe { main_thread() };
         // SAFETY: The script element is live, as the tree construction stage kept it.
-        unsafe { web_html_parser_set_script_text_from_parser(script) };
+        let script = unsafe { node_from_handle(script, &main_thread) };
+        script::set_script_text_from_parser(&mut main_thread, script);
 
         // If the active speculative HTML parser is null and the user agent supports SVG, then Process the SVG script
         // element according to the SVG rules. [SVG]
         // NB: The active speculative HTML parser is null here. SVG defines the SVG script element as equivalent to the
         //     HTML script element, so it is prepared as one.
-        // SAFETY: As above.
-        unsafe { web_html_parser_prepare_script(script) };
+        script::prepare_script(&mut main_thread, script);
 
         // Decrement the parser's script nesting level by one.
         self.decrement_script_nesting_level();
@@ -1748,8 +1740,13 @@ impl HtmlParser {
         //    blocking scripts and the script's ready to be parser-executed becomes true.
         // NB: The async equivalent: return without taking the script; schedule_resume_check() re-fires this method
         //     when the relevant state changes.
-        // SAFETY: The host is live.
-        if unsafe { web_html_parser_pending_parsing_blocking_script(self.host) } != PendingParsingBlockingScript::Ready
+        let Some(pending_script) = self.pending_parsing_blocking_script() else {
+            return;
+        };
+        // SAFETY: The parser's document is live, and the parser runs on the main thread.
+        let (mut main_thread, document) = unsafe { main_thread_and_node(self.document()) };
+        if script::has_a_style_sheet_that_is_blocking_scripts(document)
+            || !script::is_ready_to_be_parser_executed(&mut main_thread, pending_script)
         {
             return;
         }
@@ -1790,10 +1787,14 @@ impl HtmlParser {
         self.parser_pause_flag.set(false);
 
         // 1. Let the script be the pending parsing-blocking script.
+        let script = script::pending_parsing_blocking_script(document)
+            .expect("the document has a pending parsing-blocking script");
+
         // 2. Set the pending parsing-blocking script to null.
+        script::set_pending_parsing_blocking_script(&mut main_thread, document, None);
+
         // 11. Execute the script element the script.
-        // SAFETY: The host is live.
-        unsafe { web_html_parser_execute_pending_parsing_blocking_script(self.host) };
+        script::execute_script(&mut main_thread, script);
 
         // 12. Decrement the parser's script nesting level by one.
         self.decrement_script_nesting_level();

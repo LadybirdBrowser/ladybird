@@ -45,23 +45,12 @@ void rust_html_the_end_visit_edges(EndState const&, GC::Cell::Visitor*);
 
 }
 
-// What the document's pending parsing-blocking script waits for, see web_html_parser_pending_parsing_blocking_script().
-enum class PendingParsingBlockingScript : u8 {
-    None,
-    NotReady,
-    Ready,
-};
-
 extern "C" {
 void web_html_parser_did_run(HTMLParser&);
-PendingParsingBlockingScript web_html_parser_pending_parsing_blocking_script(HTMLParser&);
-void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
 void web_html_parser_defer_resume_check(HTMLParser&);
 void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool increment);
 void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool parsing_fragment, bool has_disabled_attribute);
-void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool parsing_fragment, bool had_duplicate_attribute);
-void ladybird_html_parser_set_script_source_line(void*, size_t element, size_t source_line_number);
-void ladybird_html_parser_mark_script_already_started(void*, size_t element);
+void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, SanitizerConfiguration const*, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments);
 }
 
@@ -130,8 +119,6 @@ public:
     SanitizerConfiguration const* sanitizer_configuration() const { return m_sanitizer_configuration.has_value() ? &*m_sanitizer_configuration : nullptr; }
     void set_sanitizer_configuration(SanitizerConfiguration const&);
 
-    static void prepare_script_element(HTMLOrSVGScriptElement&);
-
     enum class UpdateReadiness {
         No,
         Yes,
@@ -156,13 +143,10 @@ public:
 
 private:
     friend void web_html_parser_did_run(HTMLParser&);
-    friend void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
     friend void web_html_parser_defer_resume_check(HTMLParser&);
     friend void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool);
     friend void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool, bool);
-    friend void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool, bool);
-    friend void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
-    friend void ladybird_html_parser_mark_script_already_started(void*, size_t);
+    friend void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
     friend HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View, SanitizerConfiguration const*, Parser::HtmlParser const*&, bool&);
 
     // The badge that the functions above that set up the C++ state of nodes for the parser show.
@@ -185,7 +169,6 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
 
-    void execute_pending_parsing_blocking_script();
     void did_run();
 
     // The input the parser was created with, for the document's source.

@@ -13,7 +13,6 @@
 use ak::Utf16StringUnits;
 
 use crate::dom::character_data::replace_data;
-use crate::dom::character_data::units_of_view;
 use core::ffi::c_void;
 
 use crate::css::css_enums;
@@ -229,26 +228,6 @@ pub(crate) fn set_outer_text(
     }
 
     Ok(())
-}
-
-/// Runs the set the inner text steps for `element`, an HTML element, with the value whose code units C++ passes as a
-/// view of `length` Latin-1 code units at `latin1`, where it is not null, or UTF-16 code units at `utf16`.
-///
-/// # Safety
-///
-/// The element must be live, the code units live for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_the_inner_text_steps(
-    element: &NodeCell,
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: The code units are live for the call.
-    let value = unsafe { units_of_view(latin1, utf16, length) };
-    set_the_inner_text_steps(&mut main_thread, element, value);
 }
 
 /// An item of the list that the rendered text collection steps produce.

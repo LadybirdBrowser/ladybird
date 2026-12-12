@@ -147,7 +147,6 @@
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
-#include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/HTMLTableCaptionElement.h>
@@ -218,7 +217,6 @@
 #include <LibWeb/SVG/SVGPatternElement.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/SVG/SVGScriptElement.h>
 #include <LibWeb/SVG/SVGStyleElement.h>
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/SVG/TagNames.h>
@@ -1128,7 +1126,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_text_fragment_ranges);
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_appropriate_template_contents_owner_document);
-    visitor.visit(m_pending_parsing_blocking_script);
     visitor.visit(m_history);
     if (m_html_parser_end_state)
         HTML::Parser::rust_html_the_end_visit_edges(*m_html_parser_end_state, &visitor);
@@ -1150,9 +1147,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
     visitor.visit(m_visual_viewport);
-    visitor.visit(m_scripts_to_execute_when_parsing_has_finished);
-    visitor.visit(m_scripts_to_execute_in_order_as_soon_as_possible);
-    visitor.visit(m_scripts_to_execute_as_soon_as_possible);
     for (auto& pending_scroll_event : m_pending_scroll_events)
         visitor.visit(pending_scroll_event.event_target);
     // A MediaQueryList with change listeners must outlive its last script reference to receive change events.
@@ -1620,16 +1614,6 @@ void Document::cancel_parser_completion_for_open()
     if (auto* state = exchange(m_html_parser_end_state, nullptr))
         HTML::Parser::rust_html_the_end_cancel(state);
     HTML::discard_speculative_preloads(*this);
-}
-
-void Document::discard_pending_scripts_for_open()
-{
-    if (auto* pending_parsing_blocking_script = this->pending_parsing_blocking_script())
-        pending_parsing_blocking_script->stop_delaying_document_load_event({});
-    for (auto& script : m_scripts_to_execute_when_parsing_has_finished)
-        as<HTML::HTMLOrSVGScriptElement>(*script).stop_delaying_document_load_event({});
-    m_pending_parsing_blocking_script = nullptr;
-    m_scripts_to_execute_when_parsing_has_finished.clear();
 }
 
 void Document::create_script_created_parser()
@@ -3894,32 +3878,6 @@ GC::Ref<Range> Document::create_range()
     return Range::create(*this);
 }
 
-// https://dom.spec.whatwg.org/#dom-document-createevent
-void Document::set_pending_parsing_blocking_script(HTML::HTMLOrSVGScriptElement* script)
-{
-    m_pending_parsing_blocking_script = script ? &script->as_element() : nullptr;
-}
-
-HTML::HTMLOrSVGScriptElement* Document::pending_parsing_blocking_script()
-{
-    if (!m_pending_parsing_blocking_script)
-        return nullptr;
-    return &as<HTML::HTMLOrSVGScriptElement>(*m_pending_parsing_blocking_script);
-}
-
-HTML::HTMLOrSVGScriptElement& Document::take_pending_parsing_blocking_script(Badge<HTML::HTMLParser>)
-{
-    VERIFY(m_pending_parsing_blocking_script);
-    auto script = m_pending_parsing_blocking_script;
-    m_pending_parsing_blocking_script = nullptr;
-    return as<HTML::HTMLOrSVGScriptElement>(*script);
-}
-
-void Document::add_script_to_execute_when_parsing_has_finished(Badge<HTML::HTMLOrSVGScriptElement>, HTML::HTMLOrSVGScriptElement& script)
-{
-    m_scripts_to_execute_when_parsing_has_finished.append(script.as_element());
-}
-
 void Document::take_over_live_ranges(Document& old_document)
 {
     GC::RootVector<GC::Ref<Range>> ranges_to_transfer;
@@ -3945,6 +3903,32 @@ bool RustFFI::web_dom_documents_have_same_relevant_settings_object(Node* a, Node
 void RustFFI::web_dom_document_bump_form_controls_version(Node* document)
 {
     as<Document>(*document).bump_form_controls_version();
+}
+
+// NB: What the script elements ask of documents, see Rust/src/html/script.rs.
+bool RustFFI::web_dom_document_has_a_style_sheet_that_is_blocking_scripts(Node* document)
+{
+    return as<Document>(*document).has_a_style_sheet_that_is_blocking_scripts();
+}
+
+size_t RustFFI::web_dom_document_encoding_or_default(Node* document)
+{
+    return as<Document>(*document).encoding_or_default().into_raw();
+}
+
+void RustFFI::web_dom_document_schedule_html_parser_end_check(Node* document)
+{
+    as<Document>(*document).schedule_html_parser_end_check();
+}
+
+void* RustFFI::web_dom_document_delay_the_load_event(Node* document)
+{
+    return new DocumentLoadEventDelayer(as<Document>(*document));
+}
+
+void RustFFI::web_dom_document_stop_delaying_the_load_event(void* delayer)
+{
+    delete static_cast<DocumentLoadEventDelayer*>(delayer);
 }
 
 DocumentType const* Document::doctype() const
@@ -10916,10 +10900,8 @@ extern "C" {
 u32 web_dom_document_throw_on_dynamic_markup_insertion_counter(Document const*);
 bool web_dom_document_active_parser_was_aborted(Document const*);
 u32 web_dom_document_unload_counter(Document const*);
-u32 web_dom_document_ignore_destructive_writes_counter(Document const*);
 void web_dom_document_document_write_depth(Document const*, size_t* depth, bool* limit_reached);
 void web_dom_document_set_document_write_depth(Document*, size_t depth, bool limit_reached);
-bool web_dom_document_has_pending_parsing_blocking_script(Document const*);
 HTML::HTMLParser* web_dom_document_parser(Document const*);
 HTML::HTMLParser* web_dom_document_active_parser(Document const*);
 Document* web_dom_document_entry_document();
@@ -10940,7 +10922,6 @@ void web_dom_document_set_no_quirks_mode(Document*);
 void web_dom_document_reset_load_completion_for_open(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
 void web_dom_document_cancel_parser_completion_for_open(Document*);
-void web_dom_document_discard_pending_scripts_for_open(Document*);
 void web_dom_document_create_script_created_parser(Document*);
 void web_dom_document_update_readiness_to_loading(Document*);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
@@ -10976,11 +10957,6 @@ u32 web_dom_document_unload_counter(Document const* document)
     return document->unload_counter();
 }
 
-u32 web_dom_document_ignore_destructive_writes_counter(Document const* document)
-{
-    return document->ignore_destructive_writes_counter();
-}
-
 void web_dom_document_document_write_depth(Document const* document, size_t* depth, bool* limit_reached)
 {
     *depth = document->document_write_depth();
@@ -10990,11 +10966,6 @@ void web_dom_document_document_write_depth(Document const* document, size_t* dep
 void web_dom_document_set_document_write_depth(Document* document, size_t depth, bool limit_reached)
 {
     document->set_document_write_depth(depth, limit_reached);
-}
-
-bool web_dom_document_has_pending_parsing_blocking_script(Document const* document)
-{
-    return document->has_pending_parsing_blocking_script();
 }
 
 HTML::HTMLParser* web_dom_document_parser(Document const* document)
@@ -11099,11 +11070,6 @@ void web_dom_document_set_page_showing(Document* document, bool value)
 void web_dom_document_cancel_parser_completion_for_open(Document* document)
 {
     document->cancel_parser_completion_for_open();
-}
-
-void web_dom_document_discard_pending_scripts_for_open(Document* document)
-{
-    document->discard_pending_scripts_for_open();
 }
 
 void web_dom_document_create_script_created_parser(Document* document)

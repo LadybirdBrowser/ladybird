@@ -44,7 +44,8 @@ use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::parser::utf16_view_from_ffi;
-use crate::html::parser::with_parser_changing_children;
+use crate::html::script;
+use crate::html::script::with_parser_changing_children;
 use crate::html::template::template_contents;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::stage::MainThread;
@@ -63,17 +64,15 @@ pub enum XmlScriptingSupport {
 }
 
 unsafe extern "C" {
-    /// Sets up the C++ state of `element`, a media, script or link element that the parser just created in `document`,
-    /// as an XML parser with XML scripting support enabled does if `scripting_enabled`.
-    fn web_xml_parser_did_create_element(
-        element: &NodeCell,
-        document: &NodeCell,
-        scripting_enabled: bool,
-        has_disabled_attribute: bool,
-    );
-    /// Runs the steps for a media element or a script element that the parser pops off its stack of open elements,
-    /// those of a script element only if `scripting_enabled`. NB: Can run script.
-    fn web_xml_parser_element_popped(element: &NodeCell, document: &NodeCell, scripting_enabled: bool);
+    /// Sets up the C++ state of `element`, a media or link element that the parser just created in `document`.
+    fn web_xml_parser_did_create_element(element: &NodeCell, document: &NodeCell, has_disabled_attribute: bool);
+    /// Runs the steps for `element`, a media element that the parser pops off its stack of open elements.
+    fn web_xml_parser_media_element_popped(element: &NodeCell);
+    /// Spins the event loop until `document` has no style sheet that is blocking scripts and the "ready to be
+    /// parser-executed" flag of `script`, a script element, is set. NB: Can run script.
+    fn web_xml_parser_spin_the_event_loop_until_script_is_ready(document: &NodeCell, script: &NodeCell);
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
+    fn web_xml_parser_perform_a_microtask_checkpoint();
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
 }
 
@@ -237,7 +236,7 @@ impl<'a> XmlDocumentBuilder<'a> {
 
     /// Appends `node` to `parent`, which the parser inserts it into.
     fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
-        with_parser_changing_children(parent, || {
+        with_parser_changing_children(main_thread, parent, |main_thread| {
             let validity = pre_insert(main_thread, node, parent, None, &[node]);
             assert!(validity == PreInsertValidity::Valid, "the parser appends a valid child");
         });
@@ -349,21 +348,23 @@ impl<'a> XmlDocumentBuilder<'a> {
             set_keep_custom_element_registry_null(main_thread, element, true);
         }
 
-        // NB: C++ sets up a media element, a script element and a link element.
         let class_id = element.class_id();
-        if class_id.is_a(NodeClassId::HTMLMediaElement)
-            || class_id == NodeClassId::HTMLScriptElement
-            || class_id == NodeClassId::SVGScriptElement
-            || class_id == NodeClassId::HTMLLinkElement
-        {
+
+        // When an XML parser with XML scripting support enabled creates a script element,
+        // it must have its parser document set and its "force async" flag must be unset.
+        // FIXME: If the parser was created as part of the XML fragment parsing algorithm, then the element must be
+        //        marked as "already started" also.
+        // AD-HOC: SVG script elements are processed like HTML script elements, since SVG defines them as equivalent.
+        if script::is_script_element_class(class_id) && self.scripting_enabled {
+            script::set_parser_document(main_thread, element, self.document);
+            script::set_force_async(main_thread, element, false);
+        }
+
+        // NB: C++ sets up a media element and a link element.
+        if class_id.is_a(NodeClassId::HTMLMediaElement) || class_id == NodeClassId::HTMLLinkElement {
             // SAFETY: The nodes are live.
             unsafe {
-                web_xml_parser_did_create_element(
-                    element.cell(),
-                    self.document.cell(),
-                    self.scripting_enabled,
-                    has_disabled_attribute,
-                );
+                web_xml_parser_did_create_element(element.cell(), self.document.cell(), has_disabled_attribute);
             }
         }
         self.insert_element(main_thread, open_elements, rows, element, attributes);
@@ -391,7 +392,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         } else {
             current_node
         };
-        with_parser_changing_children(current_node, || {
+        with_parser_changing_children(main_thread, current_node, |main_thread| {
             let validity = pre_insert(main_thread, element, parent, None, &[element]);
             assert!(validity == PreInsertValidity::Valid, "the parser appends a valid child");
         });
@@ -430,7 +431,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         open_elements.push(element);
     }
 
-    fn element_end(&mut self, open_elements: &mut RootedNodes<'_>) {
+    fn element_end(&mut self, main_thread: &mut MainThread<'_>, open_elements: &mut RootedNodes<'_>) {
         if self.has_error {
             return;
         }
@@ -442,19 +443,66 @@ impl<'a> XmlDocumentBuilder<'a> {
         }
 
         let element = open_elements.last();
-        self.element_popped(element, self.scripting_enabled);
+        self.element_popped(main_thread, element);
         open_elements.truncate(open_elements.len() - 1);
     }
 
-    fn element_popped(&self, element: NodeRef, scripting_enabled: bool) {
-        let class_id = element.class_id();
-        if class_id.is_a(NodeClassId::HTMLMediaElement)
-            || class_id == NodeClassId::HTMLScriptElement
-            || class_id == NodeClassId::SVGScriptElement
+    fn element_popped(&self, main_thread: &mut MainThread<'_>, element: NodeRef) {
+        // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+        // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
+        // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and
+        // set the element's blocked-on-parser flag to false.
+        if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
+            // SAFETY: The element is live.
+            unsafe { web_xml_parser_media_element_popped(element.cell()) };
+        }
+
+        // When an XML parser with XML scripting support enabled creates a script element, [...]
+        // When the element's end tag is subsequently parsed,
+        if !script::is_script_element_class(element.class_id()) || !self.scripting_enabled {
+            return;
+        }
+
+        // the user agent must perform a microtask checkpoint,
+        // SAFETY: The parser runs on the main thread.
+        unsafe { web_xml_parser_perform_a_microtask_checkpoint() };
+
+        // and then prepare the script element.
+        // AD-HOC: Set the script text value for Trusted Types as the HTML parser does, matching other engines.
+        script::set_script_text_from_parser(main_thread, element);
+        script::prepare_script(main_thread, element);
+
+        // If this causes there to be a pending parsing-blocking script, then the user agent must run the following
+        // steps:
+        let Some(pending_parsing_blocking_script) = script::pending_parsing_blocking_script(self.document) else {
+            return;
+        };
+
+        // 1. Block this instance of the XML parser, such that the event loop will not run tasks that invoke it.
+        // NOTE: Noop.
+
+        // 2. Spin the event loop until the parser's Document has no style sheet that is blocking scripts and the
+        //    pending parsing-blocking script's "ready to be parser-executed" flag is set.
+        if script::has_a_style_sheet_that_is_blocking_scripts(self.document)
+            || !script::is_ready_to_be_parser_executed(main_thread, pending_parsing_blocking_script)
         {
             // SAFETY: The nodes are live.
-            unsafe { web_xml_parser_element_popped(element.cell(), self.document.cell(), scripting_enabled) };
+            unsafe {
+                web_xml_parser_spin_the_event_loop_until_script_is_ready(
+                    self.document.cell(),
+                    pending_parsing_blocking_script.cell(),
+                );
+            }
         }
+
+        // 3. Unblock this instance of the XML parser, such that tasks that invoke it can again be run.
+        // NOTE: Noop.
+
+        // 4. Execute the script element given by the pending parsing-blocking script.
+        script::execute_script(main_thread, pending_parsing_blocking_script);
+
+        // 5. Set the pending parsing-blocking script to null.
+        script::set_pending_parsing_blocking_script(main_thread, self.document, None);
     }
 
     fn text(&mut self, main_thread: &mut MainThread<'_>, open_elements: &RootedNodes<'_>, data: &str) {
@@ -467,7 +515,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             return;
         }
         let data = ak::Utf16String::from_utf8(data);
-        with_parser_changing_children(parent, || {
+        with_parser_changing_children(main_thread, parent, |main_thread| {
             if let Some(last) = parent
                 .last_child()
                 .filter(|child| child.class_id().is_a(NodeClassId::Text))
@@ -499,7 +547,8 @@ impl<'a> XmlDocumentBuilder<'a> {
             // agent must honor user preferences for automatic text track selection, populate the list of pending text
             // tracks, and set the element's blocked-on-parser flag to false.
             if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
-                self.element_popped(element, false);
+                // SAFETY: The element is live.
+                unsafe { web_xml_parser_media_element_popped(element.cell()) };
             }
         }
 
@@ -581,7 +630,7 @@ fn parse_xml_document(
                         }
                         builder.element_start(main_thread, open_elements, &rows, start, &attributes);
                     }
-                    kind::END => builder.element_end(open_elements),
+                    kind::END => builder.element_end(main_thread, open_elements),
                     kind::TEXT => {
                         // OPTIMIZATION: Text with references in it is a row for each piece, which the Text node takes
                         //               at once.

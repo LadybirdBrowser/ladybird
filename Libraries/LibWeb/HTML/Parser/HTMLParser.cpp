@@ -47,7 +47,6 @@
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -68,7 +67,6 @@
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/SVG/SVGScriptElement.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
@@ -278,16 +276,6 @@ void HTMLParser::abort(UpdateReadiness update_readiness)
     Parser::rust_html_parser_abort(m_rust_parser, update_readiness == UpdateReadiness::Yes);
 }
 
-void HTMLParser::prepare_script_element(HTMLOrSVGScriptElement& script)
-{
-    script.prepare_script(Badge<HTMLParser> {});
-}
-
-void HTMLParser::execute_pending_parsing_blocking_script()
-{
-    document().take_pending_parsing_blocking_script({}).execute_script();
-}
-
 void HTMLParser::did_run()
 {
     if (m_document->parser().ptr() == this)
@@ -297,10 +285,8 @@ void HTMLParser::did_run()
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
 enum class TheEndQuery : u8 {
     IsFullyActive,
-    HasAStyleSheetThatIsBlockingScripts,
     HasABrowsingContext,
     AnythingIsDelayingTheLoadEvent,
-    HasScriptsToExecuteAsSoonAsPossible,
     ForceLoadAtTop,
     HasPendingTextDirectives,
     PendingTextDirectiveScrollAllowed,
@@ -317,7 +303,6 @@ enum class TheEndOperation : u8 {
     UpdateLayoutIfContainerIsRendered,
     ScrollToTheFragment,
     ScrollToTheFragmentAllowingTextDirectiveScroll,
-    RemoveFirstScriptToExecuteWhenParsingHasFinished,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
     SetDOMContentLoadedEventEndTime,
@@ -360,8 +345,6 @@ HTMLParser* web_html_the_end_document_parser(DOM::Document&, u64& parser_generat
 bool web_html_the_end_query(DOM::Document&, TheEndQuery);
 void web_html_the_end_run(DOM::Document&, TheEndOperation);
 DOM::Element* web_html_the_end_indicated_element(DOM::Document&);
-DOM::Element* web_html_the_end_first_script_to_execute_when_parsing_has_finished(DOM::Document&, bool& is_ready);
-void web_html_the_end_execute_script(DOM::Element&);
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement&);
 void web_html_the_end_finish_loading_while_delaying_the_load_event(DOM::Document&, Parser::EndState const&);
 void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
@@ -408,15 +391,10 @@ bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
     switch (query) {
     case TheEndQuery::IsFullyActive:
         return document.is_fully_active();
-    case TheEndQuery::HasAStyleSheetThatIsBlockingScripts:
-        return document.has_a_style_sheet_that_is_blocking_scripts();
     case TheEndQuery::HasABrowsingContext:
         return document.browsing_context() != nullptr;
     case TheEndQuery::AnythingIsDelayingTheLoadEvent:
         return document.anything_is_delaying_the_load_event();
-    case TheEndQuery::HasScriptsToExecuteAsSoonAsPossible:
-        return !document.scripts_to_execute_as_soon_as_possible().is_empty()
-            || !document.scripts_to_execute_in_order_as_soon_as_possible().is_empty();
     case TheEndQuery::ForceLoadAtTop:
         return document.policy_container()->force_load_at_top;
     case TheEndQuery::HasPendingTextDirectives:
@@ -494,9 +472,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::ScrollToTheFragmentAllowingTextDirectiveScroll:
         document.scroll_to_the_fragment(true);
-        return;
-    case TheEndOperation::RemoveFirstScriptToExecuteWhenParsingHasFinished:
-        (void)document.scripts_to_execute_when_parsing_has_finished().take_first();
         return;
     case TheEndOperation::SetDOMContentLoadedEventStartTime:
         document.load_timing_info().dom_content_loaded_event_start_time = current_high_resolution_time_of(document);
@@ -576,20 +551,6 @@ DOM::Element* web_html_the_end_indicated_element(DOM::Document& document)
 {
     auto indicated_part = document.determine_the_indicated_part();
     return indicated_part.has<DOM::Element*>() ? indicated_part.get<DOM::Element*>() : nullptr;
-}
-
-DOM::Element* web_html_the_end_first_script_to_execute_when_parsing_has_finished(DOM::Document& document, bool& is_ready)
-{
-    auto& scripts = document.scripts_to_execute_when_parsing_has_finished();
-    if (scripts.is_empty())
-        return nullptr;
-    is_ready = as<HTMLOrSVGScriptElement>(*scripts.first()).is_ready_to_be_parser_executed();
-    return scripts.first().ptr();
-}
-
-void web_html_the_end_execute_script(DOM::Element& script)
-{
-    as<HTMLOrSVGScriptElement>(script).execute_script();
 }
 
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement& svg_element)
@@ -688,21 +649,10 @@ void web_html_parser_did_create_element(DOM::Element& element, DOM::Document& do
         media_element->set_blocked_on_parser();
 }
 
-void web_html_parser_finish_creating_element(DOM::Element& element, DOM::Document& parser_document, ParserScriptingMode scripting_mode, bool parsing_fragment, bool had_duplicate_attribute)
+void web_html_parser_set_had_duplicate_attribute(DOM::Element& element)
 {
-    // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
-    if (auto* script_element = as_if<HTMLOrSVGScriptElement>(element)) {
-        if (!parsing_fragment && scripting_mode != ParserScriptingMode::Fragment)
-            script_element->set_parser_document(HTMLParser::badge(), parser_document);
-        if (scripting_mode != ParserScriptingMode::Fragment)
-            script_element->set_force_async(HTMLParser::badge(), false);
-        if (parsing_fragment && scripting_mode != ParserScriptingMode::Fragment)
-            script_element->set_already_started(HTMLParser::badge(), true);
-    }
-
     // AD-HOC: See AD-HOC comment on Element.m_had_duplicate_attribute_during_tokenization about why this is done.
-    if (had_duplicate_attribute)
-        element.set_had_duplicate_attribute_during_tokenization(HTMLParser::badge());
+    element.set_had_duplicate_attribute_during_tokenization(HTMLParser::badge());
 }
 
 DOM::Document& HTMLParser::document()
@@ -969,9 +919,6 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
 extern "C" {
 void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
 void web_html_parser_perform_pre_progress_microtask_checkpoint();
-void web_html_parser_set_script_text_from_parser(size_t element);
-void web_html_parser_prepare_script(size_t element);
-bool web_html_parser_has_pending_parsing_blocking_script(HTMLParser&);
 void web_html_parser_document_encoding(HTMLParser&, ReadonlyBytes& out_encoding);
 }
 
@@ -1002,38 +949,6 @@ extern "C" void web_html_parser_perform_pre_progress_microtask_checkpoint()
     web_html_set_aside_the_javascript_execution_context_stack();
     perform_a_microtask_checkpoint();
     web_html_restore_the_javascript_execution_context_stack();
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
-extern "C" void web_html_parser_set_script_text_from_parser(size_t element)
-{
-    // Set script's script text value to its child text content.
-    as<HTMLOrSVGScriptElement>(node_from_html_parser_ffi(element)).set_script_text_from_parser();
-}
-
-extern "C" void web_html_parser_prepare_script(size_t element)
-{
-    HTMLParser::prepare_script_element(as<HTMLOrSVGScriptElement>(node_from_html_parser_ffi(element)));
-}
-
-extern "C" bool web_html_parser_has_pending_parsing_blocking_script(HTMLParser& parser)
-{
-    return parser.document().pending_parsing_blocking_script();
-}
-
-extern "C" PendingParsingBlockingScript web_html_parser_pending_parsing_blocking_script(HTMLParser& parser)
-{
-    auto* pending = parser.document().pending_parsing_blocking_script();
-    if (!pending)
-        return PendingParsingBlockingScript::None;
-    if (parser.document().has_a_style_sheet_that_is_blocking_scripts() || !pending->is_ready_to_be_parser_executed())
-        return PendingParsingBlockingScript::NotReady;
-    return PendingParsingBlockingScript::Ready;
-}
-
-extern "C" void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser& parser)
-{
-    parser.execute_pending_parsing_blocking_script();
 }
 
 extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)
@@ -1074,7 +989,6 @@ static DOM::Node& node_from_html_parser_ffi(size_t node)
 
 static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node* child)
 {
-    HTMLOrSVGScriptElement::ParserChildrenChangeScope script_children_change { parent };
     if (!parent.is_tracked_by_style_engine()) {
         parent.parser_insert_before(node, child);
         return;
@@ -1129,31 +1043,6 @@ extern "C" void ladybird_html_parser_handle_element_popped(size_t element)
     // the element's blocked-on-parser flag to false.
     if (auto* media_element = as_if<HTMLMediaElement>(node_from_html_parser_ffi(element)))
         media_element->did_pop_off_parser_stack_of_open_elements();
-}
-
-extern "C" void ladybird_html_parser_set_script_source_line(void*, size_t element, size_t source_line_number)
-{
-    if (auto* script_element = as_if<HTMLOrSVGScriptElement>(node_from_html_parser_ffi(element)))
-        script_element->set_source_line_number(HTMLParser::badge(), source_line_number);
-}
-
-extern "C" void ladybird_html_parser_mark_script_already_started(void*, size_t element)
-{
-    if (auto* script = as_if<HTMLScriptElement>(node_from_html_parser_ffi(element)))
-        script->set_already_started(HTMLParser::badge(), true);
-}
-
-extern "C" bool web_html_script_begin_parser_children_change(DOM::Node& script);
-extern "C" void web_html_script_end_parser_children_change(DOM::Node& script, bool was_changing_children);
-
-extern "C" bool web_html_script_begin_parser_children_change(DOM::Node& script)
-{
-    return as<HTMLOrSVGScriptElement>(script).begin_parser_children_change();
-}
-
-extern "C" void web_html_script_end_parser_children_change(DOM::Node& script, bool was_changing_children)
-{
-    as<HTMLOrSVGScriptElement>(script).end_parser_children_change(was_changing_children);
 }
 
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t host, RustFfiHtmlShadowRootMode mode, RustFfiHtmlSlotAssignmentMode slot_assignment, bool clonable, bool serializable, bool delegates_focus, bool keep_custom_element_registry_null)
