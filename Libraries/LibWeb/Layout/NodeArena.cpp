@@ -24,16 +24,31 @@ NodeArena::NodeArena(RenderDocument& render_document)
 
 NodeArena::~NodeArena() = default;
 
-// The right edge of the margin box of an absolutely positioned box, where no ancestor that clips its overflow, from its
-// containing block up to the root, cuts it off.
-static CSSPixels right_edge_of_positioned_box(NodeWithStyle const& box, Node const& root)
+// The right and bottom edges of the margin box of an absolutely positioned box, where no ancestor that clips its
+// overflow cuts it off. Only the chain of containing blocks from its own up to the root counts, as an ancestor that
+// clips its overflow clips no box whose containing block is outside it, and the root's overflow and that of the
+// viewport are those of the page itself.
+static CSSPixelPoint far_edges_of_positioned_box(NodeWithStyle const& box, Node const& root)
 {
-    auto right = Painting::absolute_border_box_rect(box).right() + Painting::box_model(box).margin.right;
-    for (auto const* ancestor = box.containing_block(); ancestor && ancestor != &root; ancestor = ancestor->parent()) {
-        if (ancestor->overflow_x() != CSS::Overflow::Visible && Painting::has_committed_box(*ancestor))
-            right = min(right, Painting::absolute_padding_box_rect(*ancestor).right());
+    auto border_box = Painting::absolute_border_box_rect(box);
+    auto const& margin = Painting::box_model(box).margin;
+    auto right = border_box.right() + margin.right;
+    auto bottom = border_box.bottom() + margin.bottom;
+    auto clipped_right = right;
+    auto clipped_bottom = bottom;
+    for (auto const* ancestor = box.containing_block(); ancestor; ancestor = ancestor->containing_block()) {
+        if (ancestor == &root)
+            return { clipped_right, clipped_bottom };
+        if (!Painting::has_committed_box(*ancestor))
+            continue;
+        auto padding_box = Painting::absolute_padding_box_rect(*ancestor);
+        if (ancestor->overflow_x() != CSS::Overflow::Visible)
+            clipped_right = min(clipped_right, padding_box.right());
+        if (ancestor->overflow_y() != CSS::Overflow::Visible)
+            clipped_bottom = min(clipped_bottom, padding_box.bottom());
     }
-    return right;
+    // NB: A box whose containing block is outside the root, as the viewport, is clipped by nothing in the page.
+    return { right, bottom };
 }
 
 Optional<CSSPixelSize> NodeArena::size_of_content() const
@@ -57,14 +72,17 @@ Optional<CSSPixelSize> NodeArena::size_of_content() const
     if (auto overflow = Painting::scrollable_overflow_rect(*root); overflow.has_value())
         bottom = max(bottom, overflow->bottom());
 
-    // NB: The max-content width leaves out absolutely positioned boxes, so the content is at least as wide as where
-    //     their margin boxes end, as far as they show. The document element's own box is not part of it, as that is as
-    //     wide as the viewport.
+    // NB: The max-content width and the overflow leave out some absolutely positioned boxes, so the content reaches at
+    //     least as far as their margin boxes do in the document, as far as they show. The document element's own box
+    //     is not part of the width, as that is as wide as the viewport.
     auto width = CSSPixels::from_raw(raw_max_content_width);
     root->for_each_in_inclusive_subtree([&](Node const& node) {
         auto const* box = as_if<NodeWithStyle>(node);
-        if (box && box->is_absolutely_positioned() && Painting::has_committed_box(*box))
-            width = max(width, right_edge_of_positioned_box(*box, *root) - border_box.left());
+        if (box && box->is_absolutely_positioned() && Painting::has_committed_box(*box)) {
+            auto edges = far_edges_of_positioned_box(*box, *root);
+            width = max(width, edges.x());
+            bottom = max(bottom, edges.y());
+        }
         return TraversalDecision::Continue;
     });
     return CSSPixelSize { width, bottom };

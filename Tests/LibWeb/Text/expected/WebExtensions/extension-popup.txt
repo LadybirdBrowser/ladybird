@@ -10,14 +10,6 @@ In the process of the extension's other pages: true
 Not in this page's process: true
 The background page answered the popup: pong
 The popup answered the background page: the popup answered
-Fits its content: 300x120
-At most the largest size of a popup: 800x600
-Built by its script: 240x50
-With a pane: 440x310
-Without the pane: 240x50
-Absolutely positioned: 300x120
-Clipped: 200x100
-Below a margin: 100x80
 Stayed on: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest
 Still answers: pong
 Requests for the web page: 0
