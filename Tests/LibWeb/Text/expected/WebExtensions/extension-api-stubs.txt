@@ -61,6 +61,9 @@ browserAction.openPopup(): rejects browserAction.openPopup() is not supported
 browserAction.onClicked: true
 storage.managed.get(): rejects Managed storage manifest not found
 storage.managed.onChanged: true
+runtime.setUninstallURL("https://example.com/goodbye"): resolves undefined
+runtime.setUninstallURL(""): resolves undefined
+runtime.setUninstallURL("ftp://example.com/"): rejects Invalid URL: "ftp://example.com/".
 chrome.windows.getCurrent(callback): true, lastError: undefined
 chrome.windows.get(7, callback): lastError: Invalid window ID: 7
 after the page changed built-ins: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest

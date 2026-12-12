@@ -1307,6 +1307,20 @@
             ];
             for (let i = 0; i < inertRuntimeEvents.length; ++i) runtime[inertRuntimeEvents[i]] = makeEvent().event;
             runtime.reload = () => requestWithoutAnswer("reload", "[]");
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/setUninstallURL
+            // NB: A stub. The browser opens no page as it removes an extension, so the URL is checked, then forgotten.
+            runtime.setUninstallURL = stubFunction(takesCallbacks, args => {
+                const url = args[0];
+                if (url === undefined || url === null || url === "") return undefined;
+                if (typeof url !== "string" || url.length > 1023)
+                    throw new TypeErrorConstructor("The URL is not a string of at most 1023 characters");
+                let protocol = null;
+                try {
+                    protocol = new URLConstructor(url).protocol;
+                } catch {}
+                if (protocol !== "http:" && protocol !== "https:") throw new ErrorConstructor(`Invalid URL: "${url}".`);
+                return undefined;
+            });
             if (bootstrap.nativeMessaging === true) {
                 runtime.connectNative = name => connectNative(name, takesCallbacks);
                 runtime.sendNativeMessage = promiseFunction(takesCallbacks, args =>

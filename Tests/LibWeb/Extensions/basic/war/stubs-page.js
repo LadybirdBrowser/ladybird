@@ -134,6 +134,8 @@
 
     report(`storage.managed.get(): ${await settle(browser.storage.managed.get())}`);
     report(`storage.managed.onChanged: ${isEvent(browser.storage.managed.onChanged)}`);
+    for (const url of ["https://example.com/goodbye", "", "ftp://example.com/"])
+        report(`runtime.setUninstallURL("${url}"): ${await settle(browser.runtime.setUninstallURL(url))}`);
     await new Promise(resolve =>
         chrome.windows.getCurrent(window => {
             report(
