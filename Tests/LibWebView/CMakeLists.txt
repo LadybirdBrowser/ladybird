@@ -199,6 +199,7 @@ if (NOT WIN32)
         TestInspectDOMTree.cpp
         TestLinkHoverStatus.cpp
         TestLocalFileNavigation.cpp
+        TestLostDocumentHosting.cpp
         TestNavigationDownloads.cpp
         TestNavigationFetch.cpp
         TestNavigationRequestServerClients.cpp
