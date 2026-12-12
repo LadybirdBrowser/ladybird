@@ -65,9 +65,9 @@ use crate::html::input;
 use crate::html::input_extras::ensure_input_extras;
 use crate::html::input_extras::input_extras;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
+use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::INPUT_FACT_MAXLENGTH_APPLIES;
 use crate::html::input_state::INPUT_FACT_PLACEHOLDER_APPLIES;
-use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::facts;
 use crate::html::input_state::non_negative_attribute;
 use crate::html::input_state::sanitize_value;
@@ -368,7 +368,7 @@ pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: 
     // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
     relevant_value_was_changed(main_thread, input);
 
-    if facts(type_state(input)) & INPUT_FACT_SELECTION_APPLIES != 0 {
+    if facts(type_state(input)) & INPUT_FACT_HAS_SELECTABLE_TEXT != 0 {
         // NB: The length truncates to the width of the offsets, as it did in C++.
         #[expect(clippy::cast_possible_truncation, reason = "the offsets are 32 bits wide")]
         let length = value.length_in_code_units() as u32;
