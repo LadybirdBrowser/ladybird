@@ -1,0 +1,10 @@
+With force dark on, Ladybird now resolves a darkening blend mode
+(multiply, darken, color-burn, plus-darker) as normal for a box that has
+no background color of its own.
+
+Chrome 158 doesn’t: Its DarkModeFilter recolors the backdrop and leaves
+the blend mode alone, so a photo multiplied onto a light tile comes out
+near black there too (checked by running the reduced case from the issue
+with --enable-features=WebContentsForceDark). Gecko and WebKit have no
+force dark mode. So this departs from Chrome by choice: Pages can’t
+observe force dark, and the departure keeps such photos readable.
