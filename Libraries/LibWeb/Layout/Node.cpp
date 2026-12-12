@@ -317,9 +317,10 @@ void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity)
     // The render side installed the record in this node's row ahead of the host, with everything below that follows
     // from it in the layout tree: the node adopts it as its own.
     bool const installed_by_render_state = style_record_installed_by_render_state(*this, style_record_identity);
-    if (!installed_by_render_state && keeps_style_until_rebuilt(style_record_identity))
-        return;
     bool const changes_published_record = m_style_record_identity != style_record_identity || m_has_layout_derived_style;
+    // When the box already holds this record, the display check would compare the record with itself.
+    if (changes_published_record && !installed_by_render_state && keeps_style_until_rebuilt(style_record_identity))
+        return;
     m_background_images.clear();
     m_mask_images.clear();
     m_border_image_source.clear();
