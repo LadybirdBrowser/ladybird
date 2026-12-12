@@ -1,0 +1,17 @@
+<!doctype html>
+<link rel="match" href="../expected/transformed-image-downscaling-ref.html">
+<style>
+    body { margin: 0; }
+    img, svg { position: absolute; top: 0; }
+    img { width: 400px; transform-origin: 0 0; transform: scale(.27); }
+</style>
+<img src="../data/black-white-stripes.png" style="left:0">
+<svg width="108" height="108" style="left:108px">
+    <image href="../data/black-white-stripes.png" width="400" height="400" transform="scale(.27)"/>
+</svg>
+<svg width="108" height="108" viewBox="0 0 400 400" style="left:216px">
+    <image href="../data/black-white-stripes.png" width="400" height="400"/>
+</svg>
+<div style="position:absolute;left:432px;transform:scale(-.27,.27);transform-origin:0 0">
+    <img src="../data/black-white-stripes.png" style="transform:none">
+</div>
