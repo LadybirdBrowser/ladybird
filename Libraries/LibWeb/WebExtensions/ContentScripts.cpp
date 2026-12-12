@@ -52,6 +52,18 @@ struct DocumentInjections {
     Vector<PendingInjection> injections;
 };
 
+struct InsertedStyleSheet {
+    String extension_uuid;
+    Utf16String text;
+    CSS::CascadeOrigin origin;
+    u64 handle { 0 };
+};
+
+struct DocumentStyleSheets {
+    GC::Weak<DOM::Document> document;
+    Vector<InsertedStyleSheet> sheets;
+};
+
 }
 
 // NB: A document whose content scripts all ran, or that goes away, has no entry. A document that is collected before
@@ -60,6 +72,14 @@ static HashMap<HTML::CrossProcessId, DocumentContentScripts>& documents()
 {
     static NeverDestroyed<HashMap<HTML::CrossProcessId, DocumentContentScripts>> documents;
     return *documents;
+}
+
+// The style sheets that extensions put in each document, which only the extension that put one in takes out. A document
+// that is collected leaves a dead entry, which the next style sheet that an extension puts in removes.
+static HashMap<HTML::CrossProcessId, DocumentStyleSheets>& inserted_style_sheets()
+{
+    static NeverDestroyed<HashMap<HTML::CrossProcessId, DocumentStyleSheets>> sheets;
+    return *sheets;
 }
 
 // The injections whose time did not come yet, of each document.
@@ -137,15 +157,33 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
         callback(false, Utf16String::adopt_raw(result).to_utf8());
         return;
     }
-    case ContentInjectionKind::InsertStyleSheet:
-        document.style_scope().add_injected_style_sheet(Utf16String::from_utf8(injection.source), cascade_origin_of(injection));
+    case ContentInjectionKind::InsertStyleSheet: {
+        auto text = Utf16String::from_utf8(injection.source);
+        auto origin = cascade_origin_of(injection);
+        auto handle = document.style_scope().add_injected_style_sheet(text, origin);
+        auto& sheets = inserted_style_sheets();
+        sheets.remove_all_matching([](auto const&, auto const& entry) { return !entry.document; });
+        sheets.ensure(document.id(), [&] { return DocumentStyleSheets { document, {} }; })
+            .sheets.append({ injection.extension_uuid, move(text), origin, handle });
         callback(false, {});
         return;
-    case ContentInjectionKind::RemoveStyleSheet:
-        // FIXME: Take out only the style sheets that the extension put in.
-        (void)document.style_scope().remove_injected_style_sheets(Utf16String::from_utf8(injection.source), cascade_origin_of(injection));
+    }
+    case ContentInjectionKind::RemoveStyleSheet: {
+        auto text = Utf16String::from_utf8(injection.source);
+        auto origin = cascade_origin_of(injection);
+        if (auto entry = inserted_style_sheets().find(document.id()); entry != inserted_style_sheets().end() && entry->value.document == &document) {
+            entry->value.sheets.remove_all_matching([&](auto const& sheet) {
+                if (sheet.extension_uuid != injection.extension_uuid || sheet.origin != origin || sheet.text != text)
+                    return false;
+                (void)document.style_scope().remove_injected_style_sheet(sheet.handle);
+                return true;
+            });
+            if (entry->value.sheets.is_empty())
+                inserted_style_sheets().remove(entry);
+        }
         callback(false, {});
         return;
+    }
     }
     VERIFY_NOT_REACHED();
 }
