@@ -85,6 +85,8 @@ HeadlessWebView::HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSi
 {
     // A headless window is exactly its viewport, so every page gets the viewport as its window size.
     m_window_size = viewport_size.to_type<int>();
+    // NB: A headless view is a window of its own, and the one tab of a window is its current tab.
+    set_current_tab_of_window(true);
 
     on_new_web_view = [this](auto, auto, CanonicalTraversable& traversable) {
         auto web_view = HeadlessWebView::create_child(*this, traversable);
