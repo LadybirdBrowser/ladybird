@@ -900,12 +900,27 @@ public:
 
     void set_window(HTML::Window&);
 
-    WebIDL::ExceptionOr<void> write(Utf16View text);
-    WebIDL::ExceptionOr<void> writeln(Utf16View text);
-
-    WebIDL::ExceptionOr<Document*> open(Optional<Utf16String> const& = {}, Optional<Utf16String> const& = {});
     WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> open(Utf16View url, Utf16View name, Utf16View features);
-    WebIDL::ExceptionOr<void> close();
+    u32 throw_on_dynamic_markup_insertion_counter() const { return m_throw_on_dynamic_markup_insertion_counter; }
+    u32 ignore_destructive_writes_counter() const { return m_ignore_destructive_writes_counter; }
+    size_t document_write_depth() const { return m_document_write_depth; }
+    bool document_write_limit_reached() const { return m_document_write_limit_reached; }
+    void set_document_write_depth(size_t depth, bool limit_reached)
+    {
+        m_document_write_depth = depth;
+        m_document_write_limit_reached = limit_reached;
+    }
+
+    // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
+    void erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants();
+    void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
+    void abort_pending_navigation_parser_for_open();
+    void reset_editing_state_for_open();
+    void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
+    void reset_load_completion_for_open();
+    void cancel_parser_completion_for_open();
+    void discard_pending_scripts_for_open();
+    void create_script_created_parser();
 
     GC::Ptr<HTML::WindowProxy const> default_view() const;
     GC::Ptr<HTML::WindowProxy> default_view();
@@ -1970,12 +1985,6 @@ private:
     bool showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const;
 
     void evaluate_media_rules();
-
-    enum class AddLineFeed {
-        Yes,
-        No,
-    };
-    WebIDL::ExceptionOr<void> run_the_document_write_steps(Utf16View text, AddLineFeed line_feed);
 
     Element* find_a_potential_indicated_element(Utf16View fragment) const;
 

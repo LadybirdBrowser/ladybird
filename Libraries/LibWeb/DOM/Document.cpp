@@ -1596,239 +1596,80 @@ void Document::remove_find_in_page_highlighted_matches_whose_text_changed()
         page().stop_dimming_for_find_in_page();
 }
 
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-write
-WebIDL::ExceptionOr<void> Document::write(Utf16View text)
+// NB: The document open steps run these steps of LibWeb, see Bindings/Rust/src/dom/document.rs.
+void Document::erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants()
 {
-    // The document.write(...text) method steps are to run the document write steps with this, text, false, and "Document write".
-    return run_the_document_write_steps(text, AddLineFeed::No);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-writeln
-WebIDL::ExceptionOr<void> Document::writeln(Utf16View text)
-{
-    // The document.writeln(...text) method steps are to run the document write steps with this, text, true, and "Document writeln".
-    return run_the_document_write_steps(text, AddLineFeed::Yes);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
-WebIDL::ExceptionOr<void> Document::run_the_document_write_steps(Utf16View text, AddLineFeed line_feed)
-{
-    // NB: The Rust bindings run steps 1 to 4, see Bindings/Rust/src/dom/document.rs.
-    Utf16StringBuilder string;
-    string.append(text);
-
-    // 5. If lineFeed is true, append U+000A LINE FEED to string.
-    if (line_feed == AddLineFeed::Yes)
-        string.append_ascii('\n');
-
-    // 6. If document is an XML document, then throw an "InvalidStateError" DOMException.
-    if (is_xml_document())
-        return WebIDL::InvalidStateError::create("write() called on XML document."_utf16);
-
-    // 7. If document's throw-on-dynamic-markup-insertion counter is greater than 0, then throw an "InvalidStateError" DOMException.
-    if (m_throw_on_dynamic_markup_insertion_counter > 0)
-        return WebIDL::InvalidStateError::create("throw-on-dynamic-markup-insertion-counter greater than zero."_utf16);
-
-    // 8. If document's active parser was aborted is true, then return.
-    if (m_active_parser_was_aborted)
-        return {};
-
-    // AD-HOC: The document write steps don't bound recursive parser invocations. Limit nested writes so a script
-    // can't keep writing itself indefinitely, and suppress further writes until the outermost call returns.
-    static constexpr size_t maximum_write_depth = 21;
-    if (m_document_write_depth >= maximum_write_depth || m_document_write_limit_reached) {
-        m_document_write_limit_reached = true;
-        return {};
-    }
-    ++m_document_write_depth;
-    ScopeGuard restore_write_depth = [&] {
-        if (--m_document_write_depth == 0)
-            m_document_write_limit_reached = false;
-    };
-
-    // 9. If the insertion point is undefined, then:
-    if (!(m_parser && m_parser->is_insertion_point_defined())) {
-        // 1. If document's unload counter is greater than 0 or document's ignore-destructive-writes counter is greater than 0, then return.
-        if (m_unload_counter > 0 || m_ignore_destructive_writes_counter > 0)
-            return {};
-
-        // 2. Run the document open steps with document.
-        TRY(open());
-    }
-
-    // 10. Insert string into the input stream just before the insertion point.
-    m_parser->insert_input_at_insertion_point(string.view());
-
-    // 11. If document's pending parsing-blocking script is null, then have the HTML parser process string, one code
-    //     point at a time, processing resulting tokens as they are emitted, and stopping when the tokenizer reaches
-    //     the insertion point or when the processing of the tokenizer is aborted by the tree construction stage (this
-    //     can happen if a script end tag token is emitted by the tokenizer).
-    if (!has_pending_parsing_blocking_script())
-        m_parser->run(HTML::HTMLParser::StopAtInsertionPoint::Yes);
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open
-WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Optional<Utf16String> const&)
-{
-    // 1. If document is an XML document, then throw an "InvalidStateError" DOMException.
-    if (is_xml_document())
-        return WebIDL::InvalidStateError::create("open() called on XML document."_utf16);
-
-    // 2. If document's throw-on-dynamic-markup-insertion counter is greater than 0, then throw an "InvalidStateError" DOMException.
-    if (m_throw_on_dynamic_markup_insertion_counter > 0)
-        return WebIDL::InvalidStateError::create("throw-on-dynamic-markup-insertion-counter greater than zero."_utf16);
-
-    // 3. Let entryDocument be the entry global object's associated Document.
-    // NB: The entry global object is the global object of the entry settings object.
-    auto* entry_window = as_if<HTML::Window>(HTML::entry_settings_object().global_object_impl());
-    VERIFY(entry_window);
-    auto& entry_document = entry_window->associated_document();
-
-    // 4. If document's origin is not same origin to entryDocument's origin, then throw a "SecurityError" DOMException.
-    if (origin() != entry_document.origin())
-        return WebIDL::SecurityError::create("Document.origin() not the same as entryDocument's."_utf16);
-
-    // 5. If document has an active parser whose script nesting level is greater than 0, then return document.
-    if (m_parser && m_parser->script_nesting_level() > 0)
-        return this;
-
-    // 6. Similarly, if document's unload counter is greater than 0, then return document.
-    if (m_unload_counter > 0)
-        return this;
-
-    // 7. If document's active parser was aborted is true, then return document.
-    if (m_active_parser_was_aborted)
-        return this;
-
-    // 8. If document's node navigable is non-null and document's node navigable's ongoing navigation is a navigation ID, then stop loading document's node navigable.
-    // AD-HOC: Inform the navigation API about aborting navigation in document's node navigable first, even when its
-    //         ongoing navigation is not a navigation ID, so a same-document navigate event is aborted too.
-    //         See https://github.com/whatwg/html/pull/13321
-    if (auto navigable = this->navigable()) {
-        navigable->inform_the_navigation_api_about_aborting_navigation();
-        if (navigable->ongoing_navigation().has<Utf16String>())
-            navigable->stop_loading();
-    }
-
-    // 9. For each shadow-including inclusive descendant node of document, erase all event listeners and handlers given node.
     for_each_shadow_including_inclusive_descendant([](Node& node) {
         node.erase_all_event_listeners_and_handlers();
         return TraversalDecision::Continue;
     });
+}
 
-    // 10. If document is the associated Document of document's relevant global object, then erase all event listeners
-    //     and handlers given document's relevant global object.
+void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated()
+{
     if (auto* window = as_if<HTML::Window>(*m_relevant_global_event_target); window && &window->associated_document() == this)
         window->erase_all_event_listeners_and_handlers();
+}
 
-    // 11. If document has an active parser, then abort that parser.
-    if (auto parser = active_parser()) {
-        parser->abort();
-    }
-    // AD-HOC: The parser of a document that a navigation loads is created once there's input for it, rather than along
-    //         with the document, so it may not exist yet. Abort it before it exists: Drop its pending start, and never
-    //         create it.
-    else if (m_navigation_parser_is_pending) {
-        m_navigation_parser_is_pending = false;
-        m_navigation_parser_was_aborted = true;
-        m_deferred_parser_start = nullptr;
-        release_service_worker_jobs_waiting_for_dom_content_loaded();
-    }
+void Document::abort_pending_navigation_parser_for_open()
+{
+    if (!m_navigation_parser_is_pending)
+        return;
+    m_navigation_parser_is_pending = false;
+    m_navigation_parser_was_aborted = true;
+    m_deferred_parser_start = nullptr;
+    release_service_worker_jobs_waiting_for_dom_content_loaded();
+}
 
-    // 12. Replace all with null within document.
-    replace_all(nullptr);
-
-    // https://w3c.github.io/editing/docs/execCommand/#state-override
-    // When document.open() is called and a document's singleton objects are all replaced by new instances of those
-    // objects, editing state associated with that document (including the CSS styling flag, default single-line
-    // container name, and any state overrides or value overrides) must be reset.
+// https://w3c.github.io/editing/docs/execCommand/#state-override
+void Document::reset_editing_state_for_open()
+{
     m_document_core.editing_flags &= ~(RustFFI::DOCUMENT_EDITING_CSS_STYLING_FLAG | RustFFI::DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P);
     if (has_command_overrides())
         RustFFI::rust_editing_reset_command_overrides(this);
+}
 
-    // 13. If document is fully active:
-    if (is_fully_active()) {
-        // 1. Let newURL be a copy of entryDocument's URL.
-        auto new_url = entry_document.url();
-        // 2. If entryDocument is not document, then set newURL's fragment to null.
-        if (&entry_document != this)
-            new_url.set_fragment({});
+void Document::run_the_url_and_history_update_steps_for_open(Document const& entry_document)
+{
+    // 1. Let newURL be a copy of entryDocument's URL.
+    auto new_url = entry_document.url();
 
-        // 3. Run the URL and history update steps with document and newURL.
-        HTML::perform_url_and_history_update_steps(*this, move(new_url));
-    }
+    // 2. If entryDocument is not document, then set newURL's fragment to null.
+    if (&entry_document != this)
+        new_url.set_fragment({});
 
-    // AD-HOC: Record that this document was an initial about:blank before document.open() cleared the flag, so the
-    //         Navigation API can keep entries and events disabled.
-    if (is_initial_about_blank())
-        HTML::relevant_window(*this).navigation()->set_was_initial_about_blank_opened();
+    // 3. Run the URL and history update steps with document and newURL.
+    HTML::perform_url_and_history_update_steps(*this, move(new_url));
+}
 
-    // 14. Set document's is initial about:blank to false.
-    set_is_initial_about_blank(false);
-
-    // 15. If document's iframe load in progress flag is set, then set document's mute iframe load flag.
-    // AD-HOC: Other engines only skip the load of a document opened during its iframe load, so opening it again
-    //         later unmutes it. See https://github.com/whatwg/html/issues/4292
-    set_mute_iframe_load(iframe_load_in_progress());
-
-    // 16. Set document to no-quirks mode.
-    set_quirks_mode(QuirksMode::No);
-
-    // INTEROP: The HTML Standard says the document open steps do not affect whether a Document is ready for post-load
-    //          tasks. Blink and WebKit reset their corresponding frame load-completion state, while Gecko marks the
-    //          document loader as opened but not loaded. Reset our load gating flag for the replacement contents too.
-    //          Blink only treats document.open() as part of a load when the parent document still has to fire
-    //          its load event, so keep the flag when the container's document has already fired its load event:
-    //          nothing waits on the replacement contents then, and a later load of an ancestor must not wait on
-    //          them either. The replacement contents still fire a load event of their own, so a document that is
-    //          reopened in turn below them is part of their load.
+void Document::reset_load_completion_for_open()
+{
     if (auto container_document = this->container_document(); !container_document || container_document->load_event_still_needed())
         set_ready_for_post_load_tasks(false);
     m_opened_contents_still_loading = true;
+}
 
-    // INTEROP: The HTML Standard does not reset the page showing flag in the document open steps. Browsers allow a
-    //          completed Document to be reopened and complete loading again, so mark the replaced contents as no longer
-    //          showing without firing pagehide or otherwise unloading the Document.
-    set_page_showing(false);
-
-    // INTEROP: Cancel completion of the parser that document.open() is about to replace.
+void Document::cancel_parser_completion_for_open()
+{
     if (auto* state = exchange(m_html_parser_end_state, nullptr))
         HTML::Parser::rust_html_the_end_cancel(state);
     HTML::discard_speculative_preloads(*this);
+}
 
-    // INTEROP: The HTML Standard leaves discarding pending scripts unspecified. Blink and WebKit discard their
-    //          parser script runner's pending parsing-blocking and deferred scripts when replacing the parser, and
-    //          Gecko cancels pending parser script loads when terminating the parser. Stop discarded scripts from
-    //          delaying the replacement document's load event before removing them from the parser's queues.
+void Document::discard_pending_scripts_for_open()
+{
     if (auto* pending_parsing_blocking_script = this->pending_parsing_blocking_script())
         pending_parsing_blocking_script->stop_delaying_document_load_event({});
     for (auto& script : m_scripts_to_execute_when_parsing_has_finished)
         as<HTML::HTMLOrSVGScriptElement>(*script).stop_delaying_document_load_event({});
     m_pending_parsing_blocking_script = nullptr;
     m_scripts_to_execute_when_parsing_has_finished.clear();
+}
 
-    // 17. Create an HTML parser whose allow declarative shadow roots is document's allow declarative shadow roots, and
-    //     associate it with document. This is a script-created parser (meaning that it can be closed by the document.open()
-    //     and document.close() methods, and that the tokenizer will wait for an explicit call to document.close() before
-    //     emitting an end-of-file token). The encoding confidence is irrelevant.
+void Document::create_script_created_parser()
+{
     m_parser = HTML::HTMLParser::create_for_scripting(*this);
     m_parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots());
-
-    // 18. Set the insertion point to point at just before the end of the input stream (which at this point will be empty).
-    m_parser->update_insertion_point();
-
-    // 19. Update the current document readiness of document to "loading".
-    update_readiness(HTML::DocumentReadyState::Loading);
-
-    // INTEROP: The HTML Standard leaves the during-loading navigation ID for WebDriver BiDi null for the contents that
-    //          document.open() loads. Other engines report the load of the contents as a navigation of its own.
-    if (WebDriver::BiDi::is_active())
-        m_navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
-
-    // 20. Return document.
-    return this;
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open-window
@@ -1840,54 +1681,6 @@ WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> Document::open(Utf16View url, Ut
 
     // 2. Return the result of running the window open steps with url, name, and features.
     return window()->window_open_steps(url, name, features);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#closing-the-input-stream
-WebIDL::ExceptionOr<void> Document::close()
-{
-    // 1. If document is an XML document, then throw an "InvalidStateError" DOMException exception.
-    if (is_xml_document())
-        return WebIDL::InvalidStateError::create("close() called on XML document."_utf16);
-
-    // 2. If document's throw-on-dynamic-markup-insertion counter is greater than 0, then throw an "InvalidStateError" DOMException.
-    if (m_throw_on_dynamic_markup_insertion_counter > 0)
-        return WebIDL::InvalidStateError::create("throw-on-dynamic-markup-insertion-counter greater than zero."_utf16);
-
-    // 3. If there is no script-created parser associated with the document, then return.
-    if (!m_parser || !m_parser->is_script_created() || m_parser->is_input_stream_closed())
-        return {};
-
-    auto parser = m_parser;
-
-    // 4. Insert an explicit "EOF" character at the end of the parser's input stream.
-    parser->insert_eof();
-
-    // 5. If there is a pending parsing-blocking script, then return.
-    if (has_pending_parsing_blocking_script()) {
-        parser->run_the_end_when_parsing_stops();
-        return {};
-    }
-
-    // 6. Run the tokenizer, processing resulting tokens as they are emitted, and stopping when the tokenizer reaches the explicit "EOF" character or spins the event loop.
-    parser->run();
-
-    // INTEROP: Running the tokenizer can invoke author code which calls document.open(), replacing the parser.
-    //          Blink, WebKit, and Gecko detach or terminate the old parser in this case, so do not attach its
-    //          completion callback to the replacement parser.
-    if (m_parser != parser)
-        return {};
-
-    // run() may have paused on a blocking script (e.g. from document.write inside an inline script).
-    // NB: An SVG script that the parser is executing keeps the parser paused, so run() did not tokenize anything. The
-    //     outermost invocation of the parser reaches the explicit "EOF" character once that script is done.
-    if (has_pending_parsing_blocking_script() || parser->is_paused()) {
-        parser->run_the_end_when_parsing_stops();
-        return {};
-    }
-
-    HTML::HTMLParser::the_end(parser->document(), parser);
-
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
@@ -11818,6 +11611,298 @@ void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html,
     auto string = Utf16String::from_raw(html);
     document->parse_html_from_a_string(string.utf16_view(), sanitizer_config.has_value() ? &*sanitizer_config : nullptr);
 }
+}
+
+}
+
+namespace Web::DOM {
+
+// Called by the document write steps, the document open steps and the close() method steps, which the Rust bindings
+// of Document run, see Bindings/Rust/src/dom/document.rs.
+extern "C" {
+u32 web_dom_document_throw_on_dynamic_markup_insertion_counter(Document const*);
+bool web_dom_document_active_parser_was_aborted(Document const*);
+u32 web_dom_document_unload_counter(Document const*);
+u32 web_dom_document_ignore_destructive_writes_counter(Document const*);
+void web_dom_document_document_write_depth(Document const*, size_t* depth, bool* limit_reached);
+void web_dom_document_set_document_write_depth(Document*, size_t depth, bool limit_reached);
+bool web_dom_document_has_pending_parsing_blocking_script(Document const*);
+HTML::HTMLParser* web_dom_document_parser(Document const*);
+HTML::HTMLParser* web_dom_document_active_parser(Document const*);
+Document* web_dom_document_entry_document();
+bool web_dom_document_is_same_origin(Document const*, Document const*);
+HTML::LocalNavigable* web_dom_document_node_navigable(Document const*);
+void web_dom_document_erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(Document*);
+void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
+void web_dom_document_abort_pending_navigation_parser_for_open(Document*);
+void web_dom_document_reset_editing_state_for_open(Document*);
+bool web_dom_document_is_fully_active(Document const*);
+void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
+bool web_dom_document_is_initial_about_blank(Document const*);
+void web_dom_document_set_is_initial_about_blank(Document*, bool);
+void web_dom_document_set_was_initial_about_blank_opened(Document*);
+bool web_dom_document_iframe_load_in_progress(Document const*);
+void web_dom_document_set_mute_iframe_load(Document*, bool);
+void web_dom_document_set_no_quirks_mode(Document*);
+void web_dom_document_reset_load_completion_for_open(Document*);
+void web_dom_document_set_page_showing(Document*, bool);
+void web_dom_document_cancel_parser_completion_for_open(Document*);
+void web_dom_document_discard_pending_scripts_for_open(Document*);
+void web_dom_document_create_script_created_parser(Document*);
+void web_dom_document_update_readiness_to_loading(Document*);
+void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
+void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
+bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const*);
+void web_html_navigable_stop_loading(HTML::LocalNavigable*);
+bool web_html_parser_is_insertion_point_defined(HTML::HTMLParser const*);
+void web_html_parser_update_insertion_point(HTML::HTMLParser*);
+void web_html_parser_insert_input_at_insertion_point(HTML::HTMLParser*, FlatPtr string);
+void web_html_parser_run(HTML::HTMLParser*, bool stop_at_insertion_point);
+size_t web_html_parser_script_nesting_level(HTML::HTMLParser const*);
+bool web_html_parser_is_script_created(HTML::HTMLParser const*);
+bool web_html_parser_is_input_stream_closed(HTML::HTMLParser const*);
+bool web_html_parser_is_paused(HTML::HTMLParser const*);
+void web_html_parser_insert_eof(HTML::HTMLParser*);
+void web_html_parser_abort(HTML::HTMLParser*);
+void web_html_parser_run_the_end_when_parsing_stops(HTML::HTMLParser*);
+void web_html_parser_the_end(HTML::HTMLParser*);
+}
+
+u32 web_dom_document_throw_on_dynamic_markup_insertion_counter(Document const* document)
+{
+    return document->throw_on_dynamic_markup_insertion_counter();
+}
+
+bool web_dom_document_active_parser_was_aborted(Document const* document)
+{
+    return document->active_parser_was_aborted();
+}
+
+u32 web_dom_document_unload_counter(Document const* document)
+{
+    return document->unload_counter();
+}
+
+u32 web_dom_document_ignore_destructive_writes_counter(Document const* document)
+{
+    return document->ignore_destructive_writes_counter();
+}
+
+void web_dom_document_document_write_depth(Document const* document, size_t* depth, bool* limit_reached)
+{
+    *depth = document->document_write_depth();
+    *limit_reached = document->document_write_limit_reached();
+}
+
+void web_dom_document_set_document_write_depth(Document* document, size_t depth, bool limit_reached)
+{
+    document->set_document_write_depth(depth, limit_reached);
+}
+
+bool web_dom_document_has_pending_parsing_blocking_script(Document const* document)
+{
+    return document->has_pending_parsing_blocking_script();
+}
+
+HTML::HTMLParser* web_dom_document_parser(Document const* document)
+{
+    return document->parser().ptr();
+}
+
+HTML::HTMLParser* web_dom_document_active_parser(Document const* document)
+{
+    return document->active_parser().ptr();
+}
+
+// NB: The entry global object's associated Document. The entry global object is the global object of the entry
+//     settings object.
+Document* web_dom_document_entry_document()
+{
+    auto* entry_window = as_if<HTML::Window>(HTML::entry_settings_object().global_object_impl());
+    VERIFY(entry_window);
+    return &entry_window->associated_document();
+}
+
+bool web_dom_document_is_same_origin(Document const* document, Document const* other)
+{
+    return document->origin() == other->origin();
+}
+
+HTML::LocalNavigable* web_dom_document_node_navigable(Document const* document)
+{
+    return document->navigable().ptr();
+}
+
+void web_dom_document_erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(Document* document)
+{
+    document->erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants();
+}
+
+void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document* document)
+{
+    document->erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
+}
+
+void web_dom_document_abort_pending_navigation_parser_for_open(Document* document)
+{
+    document->abort_pending_navigation_parser_for_open();
+}
+
+void web_dom_document_reset_editing_state_for_open(Document* document)
+{
+    document->reset_editing_state_for_open();
+}
+
+bool web_dom_document_is_fully_active(Document const* document)
+{
+    return document->is_fully_active();
+}
+
+void web_dom_document_run_the_url_and_history_update_steps_for_open(Document* document, Document const* entry_document)
+{
+    document->run_the_url_and_history_update_steps_for_open(*entry_document);
+}
+
+bool web_dom_document_is_initial_about_blank(Document const* document)
+{
+    return document->is_initial_about_blank();
+}
+
+void web_dom_document_set_is_initial_about_blank(Document* document, bool value)
+{
+    document->set_is_initial_about_blank(value);
+}
+
+void web_dom_document_set_was_initial_about_blank_opened(Document* document)
+{
+    HTML::relevant_window(*document).navigation()->set_was_initial_about_blank_opened();
+}
+
+bool web_dom_document_iframe_load_in_progress(Document const* document)
+{
+    return document->iframe_load_in_progress();
+}
+
+void web_dom_document_set_mute_iframe_load(Document* document, bool value)
+{
+    document->set_mute_iframe_load(value);
+}
+
+void web_dom_document_set_no_quirks_mode(Document* document)
+{
+    document->set_quirks_mode(QuirksMode::No);
+}
+
+void web_dom_document_reset_load_completion_for_open(Document* document)
+{
+    document->reset_load_completion_for_open();
+}
+
+void web_dom_document_set_page_showing(Document* document, bool value)
+{
+    document->set_page_showing(value);
+}
+
+void web_dom_document_cancel_parser_completion_for_open(Document* document)
+{
+    document->cancel_parser_completion_for_open();
+}
+
+void web_dom_document_discard_pending_scripts_for_open(Document* document)
+{
+    document->discard_pending_scripts_for_open();
+}
+
+void web_dom_document_create_script_created_parser(Document* document)
+{
+    document->create_script_created_parser();
+}
+
+void web_dom_document_update_readiness_to_loading(Document* document)
+{
+    document->update_readiness(HTML::DocumentReadyState::Loading);
+}
+
+void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* document)
+{
+    if (WebDriver::BiDi::is_active())
+        document->set_during_loading_navigation_id_for_webdriver_bidi(Utf16String::from_utf8(Crypto::generate_random_uuid()));
+}
+
+void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable* navigable)
+{
+    navigable->inform_the_navigation_api_about_aborting_navigation();
+}
+
+bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const* navigable)
+{
+    return navigable->ongoing_navigation().has<Utf16String>();
+}
+
+void web_html_navigable_stop_loading(HTML::LocalNavigable* navigable)
+{
+    navigable->stop_loading();
+}
+
+bool web_html_parser_is_insertion_point_defined(HTML::HTMLParser const* parser)
+{
+    return parser->is_insertion_point_defined();
+}
+
+void web_html_parser_update_insertion_point(HTML::HTMLParser* parser)
+{
+    parser->update_insertion_point();
+}
+
+void web_html_parser_insert_input_at_insertion_point(HTML::HTMLParser* parser, FlatPtr string)
+{
+    auto input = Utf16String::from_raw(string);
+    parser->insert_input_at_insertion_point(input.utf16_view());
+}
+
+void web_html_parser_run(HTML::HTMLParser* parser, bool stop_at_insertion_point)
+{
+    parser->run(stop_at_insertion_point ? HTML::HTMLParser::StopAtInsertionPoint::Yes : HTML::HTMLParser::StopAtInsertionPoint::No);
+}
+
+size_t web_html_parser_script_nesting_level(HTML::HTMLParser const* parser)
+{
+    return parser->script_nesting_level();
+}
+
+bool web_html_parser_is_script_created(HTML::HTMLParser const* parser)
+{
+    return parser->is_script_created();
+}
+
+bool web_html_parser_is_input_stream_closed(HTML::HTMLParser const* parser)
+{
+    return parser->is_input_stream_closed();
+}
+
+bool web_html_parser_is_paused(HTML::HTMLParser const* parser)
+{
+    return parser->is_paused();
+}
+
+void web_html_parser_insert_eof(HTML::HTMLParser* parser)
+{
+    parser->insert_eof();
+}
+
+void web_html_parser_abort(HTML::HTMLParser* parser)
+{
+    parser->abort();
+}
+
+void web_html_parser_run_the_end_when_parsing_stops(HTML::HTMLParser* parser)
+{
+    parser->run_the_end_when_parsing_stops();
+}
+
+void web_html_parser_the_end(HTML::HTMLParser* parser)
+{
+    HTML::HTMLParser::the_end(parser->document(), parser);
 }
 
 }
