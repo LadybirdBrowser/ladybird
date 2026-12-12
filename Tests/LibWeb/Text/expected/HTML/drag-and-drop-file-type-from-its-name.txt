@@ -1,0 +1,4 @@
+console.log: file type "", item type ""
+clip.mp4: file type "video/mp4", item type "video/mp4"
+drawing.svg: file type "image/svg+xml", item type "image/svg+xml"
+README: file type "", item type ""

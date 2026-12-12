@@ -641,8 +641,9 @@ pub(crate) fn type_of_file_name(name: &str) -> String {
             on_child_name,
         );
     }
-    // NB: This is what a name whose extension stands for nothing is guessed to be.
-    if mime_type == "application/octet-stream" {
+    // NB: This is what a name whose extension stands for nothing is guessed to be. The extra/ types are internal ones,
+    //     which name no MIME type.
+    if mime_type == "application/octet-stream" || mime_type.starts_with("extra/") {
         mime_type.clear();
     }
     mime_type
