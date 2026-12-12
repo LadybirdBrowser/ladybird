@@ -3976,6 +3976,7 @@ pub(crate) fn lay_out_root(
     root: NodeSlotId,
     stage: LayoutStageFacts,
     should_collect_devtools_layout_data: bool,
+    measures_max_content_inline_size: bool,
 ) -> commit::CommitNotifications {
     assert!(!root.is_invalid());
     // The style rewrites enroll the affected boxes' text children for content sync, so the sync
@@ -3991,6 +3992,7 @@ pub(crate) fn lay_out_root(
     LayoutStageJob {
         kind: LayoutStageKind::Root {
             should_collect_devtools_layout_data,
+            measures_max_content_inline_size,
         },
         root,
         stage,
@@ -4041,6 +4043,8 @@ struct LayoutStageInput<'a> {
 struct LayoutStageOutput {
     fragments: fragment_tree::CompletedPassFragments,
     host_findings: super::run_state::HostFindings,
+    /// The max-content inline size of the document's content, if the stage was asked to measure it.
+    max_content_inline_size: Option<CssPixels>,
 }
 
 /// One layout stage: computes the fragments of the whole document from its viewport, or of one
@@ -4053,8 +4057,15 @@ struct LayoutStageJob {
 
 #[derive(Clone, Copy)]
 enum LayoutStageKind {
-    Root { should_collect_devtools_layout_data: bool },
-    Boundary { containing_block: NodeSlotId },
+    Root {
+        should_collect_devtools_layout_data: bool,
+        /// Whether the stage measures the max-content inline size of the document's content, as for a page that is
+        /// as big as its content.
+        measures_max_content_inline_size: bool,
+    },
+    Boundary {
+        containing_block: NodeSlotId,
+    },
 }
 
 impl LayoutStageJob {
@@ -4074,7 +4085,12 @@ impl LayoutStageJob {
         let output = match kind {
             LayoutStageKind::Root {
                 should_collect_devtools_layout_data,
-            } => compute_root_layout(input, should_collect_devtools_layout_data),
+                measures_max_content_inline_size,
+            } => compute_root_layout(
+                input,
+                should_collect_devtools_layout_data,
+                measures_max_content_inline_size,
+            ),
             LayoutStageKind::Boundary { containing_block } => compute_subtree_layout_fragments(input, containing_block),
         };
         let mut notifications = commit::commit_replacing(root, state.arena_mut(), &output.fragments);
@@ -4092,6 +4108,11 @@ impl LayoutStageJob {
             .arena_mut()
             .note_container_bases_read_by_committed_layout(container_length_reads);
         notifications.prepend_layout_messages(messages);
+        if matches!(kind, LayoutStageKind::Root { .. }) {
+            state
+                .arena_mut()
+                .note_max_content_inline_size(output.max_content_inline_size);
+        }
         let (arena, scratch) = state.arena_mut_and_layout_scratch();
         scratch.layout_trace.hand_back_to(&mut arena.layout_trace);
         scratch.end_layout_pass(arena);
@@ -4115,7 +4136,11 @@ impl LayoutStageJob {
 
 /// The full layout stage: computes the fragments of the document from its viewport, without the
 /// host.
-fn compute_root_layout(input: LayoutStageInput<'_>, should_collect_devtools_layout_data: bool) -> LayoutStageOutput {
+fn compute_root_layout(
+    input: LayoutStageInput<'_>,
+    should_collect_devtools_layout_data: bool,
+    measures_max_content_inline_size: bool,
+) -> LayoutStageOutput {
     let LayoutStageInput {
         arena,
         scratch,
@@ -4217,13 +4242,21 @@ fn compute_root_layout(input: LayoutStageInput<'_>, should_collect_devtools_layo
                 None,
                 root_layout.into_fragment_arrival(&entry_run),
             );
-            finish_entry_pass(
+            // NB: The content's max-content inline size does not depend on the viewport's, so a page that is as big as
+            //     its content is measured in whatever viewport it has now.
+            let max_content_inline_size = (measures_max_content_inline_size && root_for_layout == root).then(|| {
+                sizing_context::SizingContext::new(entry_run_state, pass)
+                    .calculate_max_content_inline_size(sizing_context::SizedBox::unheld(root), root_constraints)
+            });
+            let mut output = finish_entry_pass(
                 entry_run_state,
                 entry_fragments,
                 &pass,
                 &host_findings_outside_runs,
                 should_collect_devtools_layout_data,
-            )
+            );
+            output.max_content_inline_size = max_content_inline_size;
+            output
         },
     )
 }
@@ -4266,6 +4299,7 @@ fn finish_entry_pass(
     LayoutStageOutput {
         fragments: pass_fragments,
         host_findings,
+        max_content_inline_size: None,
     }
 }
 
