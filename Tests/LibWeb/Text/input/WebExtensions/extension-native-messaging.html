@@ -1,0 +1,14 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the nativeMessaging permission can ask for a native application, which is never found, as the
+    // browser starts no other program for an extension.
+    promiseTest(async () => {
+        const { uuid } = JSON.parse(await internals.loadTestExtension("native-messaging"));
+        const lines = new Promise(resolve => addEventListener("message", event => resolve(event.data)));
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/native-page.html`;
+        document.body.appendChild(iframe);
+        for (const line of await lines) println(line);
+    });
+</script>

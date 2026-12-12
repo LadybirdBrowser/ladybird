@@ -1,0 +1,10 @@
+API: function, function, object
+browser port: name com.example.app, error null
+browser onDisconnect: same port true, error No such native application com.example.app
+browser postMessage after: Error: Attempt to postMessage on disconnected port
+browser sendNativeMessage: rejected: No such native application com.example.app
+browser bad name: Error: Type error for parameter application (String "com example" must match /^\w+(\.\w+)*$/) for runtime.connectNative.
+chrome onDisconnect: lastError Specified native messaging host not found.
+chrome sendNativeMessage: undefined, lastError Specified native messaging host not found.
+chrome promise: rejected: Specified native messaging host not found.
+chrome bad name: lastError Invalid native messaging host name specified.

@@ -83,6 +83,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "alarms": has_permission(extension, "alarms"),
         "webNavigation": has_permission(extension, "webNavigation"),
         "publicSuffix": has_permission(extension, "publicSuffix"),
+        "nativeMessaging": has_permission(extension, "nativeMessaging"),
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
     })
     .to_string()
@@ -193,6 +194,9 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             _ => Err("Wrong number of arguments".to_owned()),
         },
         ("runtime", "reload") => expect_no_arguments(&arguments).map(|()| Answer::Reload),
+        ("runtime", "connectNative" | "sendNativeMessage") => {
+            native_application(context.permissions, &arguments).map(|never| match never {})
+        }
         _ => Err(format!("{namespace}.{function}() is not supported")),
     };
     answer.unwrap_or_else(Answer::Error)
@@ -204,7 +208,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("runtime", "getPlatformInfo") => Some(SMALL_ARGUMENTS_LENGTH),
         ("runtime", "sendMessage" | "postPortMessage") => Some(MAX_ARGUMENTS_LENGTH),
         ("runtime" | "tabs", "connect") => Some(MAX_CONNECT_ARGUMENTS_LENGTH),
-        ("runtime", "disconnectPort" | "reload") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("runtime", "disconnectPort" | "reload" | "connectNative" | "sendNativeMessage") => {
+            Some(SMALL_ARGUMENTS_LENGTH)
+        }
         (
             "storage.local" | "storage.sync" | "storage.session",
             "get" | "getBytesInUse" | "set" | "remove" | "clear",
@@ -357,6 +363,29 @@ fn storage_request(
         Outcome::Result(json) => Answer::Result(json),
         Outcome::Changed(event_arguments) => Answer::StorageChanged(event_arguments),
     })
+}
+
+// https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
+// The native application that runtime.connectNative() and runtime.sendNativeMessage() name, which is never found, as
+// the browser starts no other program for an extension.
+fn native_application(permissions: &Permissions, arguments: &[Value]) -> Result<std::convert::Infallible, String> {
+    if !permissions.api.iter().any(|name| name == "nativeMessaging") {
+        return Err("The extension does not have the nativeMessaging permission".to_owned());
+    }
+    let [Value::String(name)] = arguments else {
+        return Err("The name of the native application is not a string".to_owned());
+    };
+    // INTEROP: A name is made of lowercase ASCII letters, digits, "_" and ".", where each "." is between two others.
+    let is_valid_name = !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'.')
+        && name.split('.').all(|part| !part.is_empty());
+    if !is_valid_name {
+        return Err("Invalid native messaging host name specified.".to_owned());
+    }
+    // FIXME: Look up the manifest of the native messaging host, once the browser can run one for an extension.
+    Err("Specified native messaging host not found.".to_owned())
 }
 
 fn expect_no_arguments(arguments: &[Value]) -> Result<(), String> {
@@ -512,6 +541,40 @@ mod tests {
             "sendMessage",
             "[null,1,2]"
         )));
+    }
+
+    #[test]
+    fn no_native_application_is_found() {
+        let request = |permissions: &Permissions, function: &str, arguments: &str| {
+            let mut context = context(None);
+            context.permissions = permissions;
+            handle_request(context, "runtime", function, arguments)
+        };
+        let native_messaging = Permissions {
+            api: vec!["nativeMessaging".to_owned()],
+            hosts: vec![],
+        };
+        let not_found = Answer::Error("Specified native messaging host not found.".to_owned());
+        assert_eq!(
+            request(&native_messaging, "connectNative", r#"["com.example.app_1"]"#),
+            not_found
+        );
+        assert_eq!(
+            request(&native_messaging, "sendNativeMessage", r#"["com.example.app"]"#),
+            not_found
+        );
+        for name in ["", "Com.example", "com..example", ".com", "com.", "com example"] {
+            assert_eq!(
+                request(&native_messaging, "connectNative", &format!("[{name:?}]")),
+                Answer::Error("Invalid native messaging host name specified.".to_owned()),
+                "{name}"
+            );
+        }
+        assert!(is_error(&request(&native_messaging, "connectNative", "[1]")));
+        assert_eq!(
+            request(&NO_PERMISSIONS, "connectNative", r#"["com.example.app"]"#),
+            Answer::Error("The extension does not have the nativeMessaging permission".to_owned())
+        );
     }
 
     #[test]

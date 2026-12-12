@@ -45,7 +45,7 @@
     };
 
     report(
-        `API: connect ${typeof browser.runtime.connect}, onConnect ${typeof browser.runtime.onConnect}, connectNative ${typeof browser.runtime.connectNative}`
+        `API: connect ${typeof browser.runtime.connect}, onConnect ${typeof browser.runtime.onConnect}, connectNative ${typeof browser.runtime.connectNative}, sendNativeMessage ${typeof chrome.runtime.sendNativeMessage}`
     );
 
     const disconnects = new Map();

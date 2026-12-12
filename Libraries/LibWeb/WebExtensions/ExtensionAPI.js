@@ -561,7 +561,76 @@
         if (!state.isOpen) return;
         state.isOpen = false;
         if (error !== null) state.port.error = ObjectFreeze({ message: error });
+        // NB: A port of the chrome namespace tells its listeners of the error with runtime.lastError.
+        if (error !== null && state.setsLastError) {
+            const lastErrorValue = { message: error };
+            call(MapPrototypeForEach, state.onDisconnect.snapshot(), (value, listener) =>
+                callWithLastError(listener, lastErrorValue, [state.port])
+            );
+            return;
+        }
         dispatchEvent(state.onDisconnect, [state.port]);
+    }
+
+    // https://developer.chrome.com/docs/extensions/reference/api/runtime#method-connectNative
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connectNative
+    // The Hub never finds the native application, so the port closes once it answers, with the error that each
+    // namespace gives.
+    // INTEROP: The browser namespace refuses a name that is not words between dots at once, and names the application in
+    //          its error.
+    function isWordsBetweenDots(name) {
+        if (name.length === 0) return false;
+        let previousWasDot = true;
+        for (let i = 0; i < name.length; ++i) {
+            const codeUnit = call(StringPrototypeCharCodeAt, name, i);
+            if (codeUnit === 0x2e) {
+                if (previousWasDot) return false;
+                previousWasDot = true;
+                continue;
+            }
+            const isWordCharacter =
+                (codeUnit >= 0x30 && codeUnit <= 0x39) ||
+                (codeUnit >= 0x41 && codeUnit <= 0x5a) ||
+                (codeUnit >= 0x61 && codeUnit <= 0x7a) ||
+                codeUnit === 0x5f;
+            if (!isWordCharacter) return false;
+            previousWasDot = false;
+        }
+        return !previousWasDot;
+    }
+    function checkNativeApplicationName(name, functionName, takesCallbacks) {
+        if (takesCallbacks) {
+            if (typeof name !== "string") throw new TypeErrorConstructor("The name of the application is not a string");
+            return;
+        }
+        if (typeof name !== "string" || !isWordsBetweenDots(name))
+            throw new ErrorConstructor(
+                `Type error for parameter application (String "${name}" must match /^\\w+(\\.\\w+)*$/) for runtime.${functionName}.`
+            );
+    }
+
+    function nativeApplicationError(name, error, takesCallbacks) {
+        return takesCallbacks ? errorMessage(error) : `No such native application ${name}`;
+    }
+
+    function connectNative(name, takesCallbacks) {
+        checkNativeApplicationName(name, "connectNative", takesCallbacks);
+        const state = makePort(name, undefined);
+        state.setsLastError = takesCallbacks;
+        call(PromisePrototypeThen, request("runtime", "connectNative", [name]), undefined, error =>
+            didClosePort(state, nativeApplicationError(name, error, takesCallbacks))
+        );
+        return state.port;
+    }
+
+    function sendNativeMessage(args, takesCallbacks) {
+        const name = args[0];
+        checkNativeApplicationName(name, "sendNativeMessage", takesCallbacks);
+        // NB: The message is serialized as for an application, which may throw, but no application gets it.
+        serialize(args[1]);
+        return call(PromisePrototypeThen, request("runtime", "sendNativeMessage", [name]), undefined, error => {
+            throw new ErrorConstructor(nativeApplicationError(name, error, takesCallbacks));
+        });
     }
 
     // runtime.connect() and tabs.connect(), whose arguments the Hub checks.
@@ -1238,6 +1307,14 @@
             ];
             for (let i = 0; i < inertRuntimeEvents.length; ++i) runtime[inertRuntimeEvents[i]] = makeEvent().event;
             runtime.reload = () => requestWithoutAnswer("reload", "[]");
+            if (bootstrap.nativeMessaging === true) {
+                runtime.connectNative = name => connectNative(name, takesCallbacks);
+                runtime.sendNativeMessage = promiseFunction(takesCallbacks, args =>
+                    sendNativeMessage(args, takesCallbacks)
+                );
+                // NB: This never fires, as no native application runs to connect.
+                runtime.onConnectNative = makeEvent().event;
+            }
         }
         const lastErrorDescriptor = {
             get() {

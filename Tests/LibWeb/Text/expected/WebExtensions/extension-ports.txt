@@ -1,4 +1,4 @@
-API: connect function, onConnect object, connectNative undefined
+API: connect function, onConnect object, connectNative undefined, sendNativeMessage undefined
 name: true, sender: undefined, error: null
 echo: {"echo":{"a":[1]},"sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}
 echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}
