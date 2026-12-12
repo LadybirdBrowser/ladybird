@@ -27,6 +27,7 @@
                 headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
                 body: `<!DOCTYPE html><img src="${imageUrl.href}"><script>
                     addEventListener("message", event => { if (event.data === "stop") stop(); });
+                    opener.postMessage({ page: "pending-injection-ready" }, "*");
                     addEventListener("load", () => setTimeout(() => opener.postMessage(
                         { page: "pending-injection", injected: document.documentElement.dataset.injected ?? "no" }, "*")));
                 <\/script>`,
@@ -34,6 +35,11 @@
         );
         pageUrl.hostname = "page.unload.localhost";
 
+        const ready = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.page === "pending-injection-ready") resolve();
+            })
+        );
         const loaded = new Promise(resolve =>
             addEventListener("message", event => {
                 if (event.data?.page === "pending-injection") resolve(event.data.injected);
@@ -42,6 +48,8 @@
         const page = window.open(pageUrl.href);
         await server.waitForRequest(injectedUrl);
         println(`unload: "${await internals.unloadExtension(id)}"`);
+        // NB: The page listens for "stop" once its script runs.
+        await ready;
         page.postMessage("stop", "*");
         println(`injected: ${await loaded}`);
         page.close();
