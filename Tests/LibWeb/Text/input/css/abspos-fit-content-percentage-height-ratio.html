@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    section { position: relative; width: 300px; height: 200px; }
+    div {
+        position: absolute;
+        width: fit-content;
+        height: 10%;
+        aspect-ratio: 1;
+        border: 2px solid;
+    }
+</style>
+<section>
+    <div></div>
+    <div style="aspect-ratio:2"></div>
+    <div style="height:20px"></div>
+    <div style="box-sizing:border-box"></div>
+    <div style="height:0"></div>
+    <div style="height:calc(10% + 5px);width:max-content"></div>
+    <div style="width:min-content;aspect-ratio:2"></div>
+    <div style="writing-mode:vertical-rl"></div>
+    <div style="min-height:25px;aspect-ratio:2">a</div>
+    <div style="max-height:15px;aspect-ratio:2">a</div>
+    <div style="width:50%;aspect-ratio:2"></div>
+</section>
+<script>
+    test(() => {
+        for (const box of document.querySelectorAll("div"))
+            println(`${box.offsetWidth}x${box.offsetHeight}`);
+    });
+</script>
