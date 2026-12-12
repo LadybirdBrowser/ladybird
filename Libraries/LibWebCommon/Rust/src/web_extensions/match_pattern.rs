@@ -85,6 +85,10 @@ const WILDCARD_SCHEMES: &[&str] = &["http", "https", "ws", "wss"];
 const REQUEST_FILTER_SCHEMES_WITHOUT_REQUESTS: &[&str] =
     &["data", "moz-extension", "chrome-extension", "uuid-in-package"];
 
+// INTEROP: The schemes of the URLs of extension pages, which a URL pattern of tabs.query() may name, as other browsers let
+//          it name any scheme.
+const EXTENSION_PAGE_SCHEMES: &[&str] = &["moz-extension", "chrome-extension"];
+
 pub(crate) fn default_port(scheme: &str) -> Option<u16> {
     match scheme {
         "http" | "ws" => Some(80),
@@ -282,6 +286,11 @@ impl MatchPattern {
     /// Parses a match pattern. A string that is not a valid match pattern gives an error, so it can never match
     /// anything by accident.
     pub fn parse(pattern: &str) -> Result<Self, MatchPatternError> {
+        Self::parse_with_schemes(pattern, &[])
+    }
+
+    // Parses a match pattern that may also name the other schemes.
+    fn parse_with_schemes(pattern: &str, other_schemes: &[&'static str]) -> Result<Self, MatchPatternError> {
         if pattern.len() > MAX_MATCH_PATTERN_LENGTH {
             return Err(MatchPatternError::TooLong);
         }
@@ -306,7 +315,11 @@ impl MatchPattern {
         let scheme = &pattern[..scheme_end];
         let schemes = if scheme == "*" {
             Schemes::Wildcard
-        } else if let Some(permitted) = PERMITTED_SCHEMES.iter().find(|permitted| **permitted == scheme) {
+        } else if let Some(permitted) = PERMITTED_SCHEMES
+            .iter()
+            .chain(other_schemes)
+            .find(|permitted| **permitted == scheme)
+        {
             Schemes::One(permitted)
         } else {
             return Err(MatchPatternError::UnsupportedScheme);
@@ -516,13 +529,40 @@ impl MatchPatternSet {
     /// Parses each pattern, and fails on the first that is not valid with a message that names it, for an extension to
     /// read.
     pub fn parse_naming_invalid<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
-        Self::parse_each(patterns, |_| true)
+        Self::parse_each(patterns, |_| true, &[])
+    }
+
+    /// Parses the URL patterns of tabs.query(), which may also name the URLs of the pages of the extension whose URLs
+    /// have the host, and fails on the first that is not valid with a message that names it. A pattern of the URLs of
+    /// extension pages matches only those of the extension: one that names another extension matches nothing, so that
+    /// no extension learns of the pages of another.
+    pub fn parse_tab_query<'a>(
+        patterns: impl IntoIterator<Item = &'a str>,
+        extension_host: &str,
+    ) -> Result<Self, String> {
+        let mut set = Self::parse_each(patterns, |_| true, EXTENSION_PAGE_SCHEMES)?;
+        set.patterns.retain_mut(|pattern| {
+            let Schemes::One(scheme) = pattern.schemes else {
+                return true;
+            };
+            if !EXTENSION_PAGE_SCHEMES.contains(&scheme) {
+                return true;
+            }
+            let names_extension = match &pattern.host {
+                HostPattern::Any => true,
+                HostPattern::Exact(host) => host == extension_host,
+                HostPattern::DomainAndSubdomains { .. } => false,
+            };
+            pattern.host = HostPattern::Exact(extension_host.to_owned());
+            names_extension && pattern.port.is_none()
+        });
+        Ok(set)
     }
 
     /// Parses the URL patterns of a webRequest filter, which may also name schemes of URLs whose requests no extension
     /// is told of, and fails on the first that is not valid with a message that names it.
     pub fn parse_request_filter<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
-        Self::parse_each(patterns, Self::may_match_requests)
+        Self::parse_each(patterns, Self::may_match_requests, &[])
     }
 
     /// Whether a URL pattern of a webRequest filter may match requests, which those of the schemes of URLs whose
@@ -536,6 +576,7 @@ impl MatchPatternSet {
     fn parse_each<'a>(
         patterns: impl IntoIterator<Item = &'a str>,
         may_match: impl Fn(&str) -> bool,
+        other_schemes: &[&'static str],
     ) -> Result<Self, String> {
         // NB: The message names at most this many characters of the pattern.
         const MAX_NAMED_LENGTH: usize = 200;
@@ -543,7 +584,7 @@ impl MatchPatternSet {
             .into_iter()
             .filter(|pattern| may_match(pattern))
             .map(|pattern| {
-                MatchPattern::parse(pattern).map_err(|error| {
+                MatchPattern::parse_with_schemes(pattern, other_schemes).map_err(|error| {
                     let named: String = pattern.chars().take(MAX_NAMED_LENGTH).collect();
                     let ellipsis = if named.len() < pattern.len() { "..." } else { "" };
                     format!("The URL pattern {named:?}{ellipsis} is not valid: {error}")

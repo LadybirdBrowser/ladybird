@@ -603,7 +603,9 @@ impl TabAccess {
             ),
             Some(_) => return Err("url is not a URL pattern or a list of them".to_owned()),
         };
-        let urls = urls.map(MatchPatternSet::parse_naming_invalid).transpose()?;
+        let urls = urls
+            .map(|urls| MatchPatternSet::parse_tab_query(urls, &self.uuid))
+            .transpose()?;
 
         // FIXME: Know which window each tab is in. Until the Hub does, a tab is in the current window unless it is the
         //        active tab of another window, which it is if it is active while another tab has the focus. The one
@@ -768,6 +770,40 @@ mod tests {
         assert!(query(&with_tabs, json!({"status": "done"})).is_err());
         assert!(query(&with_tabs, json!({"active": 1})).is_err());
         assert!(query(&with_tabs, json!([])).is_err());
+    }
+
+    #[test]
+    fn queries_find_the_pages_of_the_extension_only() {
+        const OTHER_UUID: &str = "11111111-2222-4333-8444-555555555555";
+        let own_page = format!("{SCHEME}://{UUID}/app/app.html");
+        let other_page = format!("{SCHEME}://{OTHER_UUID}/app/app.html");
+        let tabs = [
+            Tab {
+                id: 1,
+                url: &own_page,
+                ..Tab::default()
+            },
+            Tab {
+                id: 2,
+                url: &other_page,
+                ..Tab::default()
+            },
+        ];
+        let query = |access: &TabAccess, url: &str| match access.handle("query", &[json!({ "url": url })], &tabs, None)
+        {
+            Ok(Action::Result(json)) => Ok(ids(&serde_json::from_str::<Vec<Value>>(&json).unwrap())),
+            Ok(action) => panic!("query() asks for {action:?}"),
+            Err(error) => Err(error),
+        };
+        for access in [access(&[]), access(&["tabs", "<all_urls>"])] {
+            assert_eq!(query(&access, &own_page), Ok(vec![1]));
+            assert_eq!(query(&access, &format!("{SCHEME}://{UUID}/*")), Ok(vec![1]));
+            assert_eq!(query(&access, &format!("{SCHEME}://*/app/*")), Ok(vec![1]));
+            assert_eq!(query(&access, &other_page), Ok(vec![]));
+            assert_eq!(query(&access, &format!("{SCHEME}://*.{UUID}/*")), Ok(vec![]));
+            assert_eq!(query(&access, &format!("{SCHEME}://{UUID}:1/*")), Ok(vec![]));
+            assert!(query(&access, &format!("{SCHEME}:/{UUID}/*")).is_err());
+        }
     }
 
     #[test]
