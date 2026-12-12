@@ -1726,8 +1726,18 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
         window->erase_all_event_listeners_and_handlers();
 
     // 11. If document has an active parser, then abort that parser.
-    if (auto parser = active_parser())
+    if (auto parser = active_parser()) {
         parser->abort();
+    }
+    // AD-HOC: The parser of a document that a navigation loads is created once there's input for it, rather than along
+    //         with the document, so it may not exist yet. Abort it before it exists: Drop its pending start, and never
+    //         create it.
+    else if (m_navigation_parser_is_pending) {
+        m_navigation_parser_is_pending = false;
+        m_navigation_parser_was_aborted = true;
+        m_deferred_parser_start = nullptr;
+        release_service_worker_jobs_waiting_for_dom_content_loaded();
+    }
 
     // 12. Replace all with null within document.
     replace_all(nullptr);
@@ -5272,6 +5282,14 @@ void Document::scroll_to_the_beginning_of_the_document()
         navigable->store_scroll_offset({ .node_id = unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, Painting::CompositorScrollRequest::ProgrammaticJump);
 }
 
+// Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
+// was aborted never does.
+void Document::release_service_worker_jobs_waiting_for_dom_content_loaded()
+{
+    if (m_has_service_worker_jobs_waiting_for_dom_content_loaded)
+        page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*this).id);
+}
+
 // https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
 void Document::update_readiness(HTML::DocumentReadyState readiness_value)
 {
@@ -5989,6 +6007,7 @@ void Document::set_parser(Badge<HTML::HTMLParser>, HTML::HTMLParser& parser)
 {
     ++m_parser_generation;
     m_parser = parser;
+    m_navigation_parser_is_pending = false;
 }
 
 void Document::detach_parser()

@@ -1,0 +1,3 @@
+text: original not parsed before open(), replaced after
+html: original not parsed before open(), replaced after
+srcdoc: original not parsed before open(), replaced after

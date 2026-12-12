@@ -150,7 +150,8 @@ static WebIDL::ExceptionOr<void> load_html_document(GC::Ref<DOM::Document> docum
         auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, source->bytes(), mime_type);
         parser->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
         document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
-            parser->run_and_record_source();
+            if (!parser->aborted())
+                parser->run_and_record_source();
         }));
     }
 
@@ -168,6 +169,7 @@ static WebIDL::ExceptionOr<void> load_html_document(GC::Ref<DOM::Document> docum
     //    document's relevant global object to have the parser to process the implied EOF character, which eventually
     //    causes a load event to be fired.
     else {
+        document->set_navigation_parser_is_pending(true);
         auto container_document = navigation_params.navigable ? navigation_params.navigable->container_document() : nullptr;
         auto parser = HTML::IncrementalDocumentParser::create(document, *navigation_params.response, container_document);
         parser->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
@@ -259,6 +261,7 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
 
     // 2. Set document's parser cannot change the mode flag to true.
     document->set_parser_cannot_change_the_mode(true);
+    document->set_navigation_parser_is_pending(true);
 
     // 3. Set document's mode to "no-quirks".
     document->set_quirks_mode(DOM::QuirksMode::No);
@@ -297,6 +300,8 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
         }
 
         auto run_text_parser = GC::create_function(GC::Heap::the(), GC::captures(document, move(decoded), url, response_header_list, move(encoding)), [](auto& document, auto& decoded, auto& url, auto& response_header_list, auto& encoding) {
+            if (document->navigation_parser_was_aborted())
+                return;
             auto parser = HTML::HTMLParser::create_with_open_input_stream(document);
             parser->update_insertion_point();
 
@@ -464,6 +469,7 @@ static void load_pdf_document(GC::Ref<DOM::Document> document, GC::Ref<Fetch::In
     static NeverDestroyed<ByteBuffer> viewer_bytes { MUST(Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv))->clone_data() };
 
     document->set_is_pdf_viewer();
+    document->set_navigation_parser_is_pending(true);
     add_pdf_viewer_ready_listener(document, pdf_response);
 
     // 6. Either associate document with a custom rendering that is not rendered using the normal Document rendering
@@ -471,12 +477,15 @@ static void load_pdf_document(GC::Ref<DOM::Document> document, GC::Ref<Fetch::In
     // 7. Act as if the user agent had stopped parsing document.
     // NB: Parsing the viewer's markup runs both steps, once the document can run scripts.
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(document), [](auto& document) {
+        if (document->navigation_parser_was_aborted())
+            return;
         auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, *viewer_bytes);
         if (document->ready_to_run_scripts()) {
             parser->run_and_record_source();
         } else {
             document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
-                parser->run_and_record_source();
+                if (!parser->aborted())
+                    parser->run_and_record_source();
             }));
         }
     }));

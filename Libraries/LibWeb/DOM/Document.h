@@ -897,6 +897,7 @@ public:
 
     bool has_service_worker_jobs_waiting_for_dom_content_loaded() const { return m_has_service_worker_jobs_waiting_for_dom_content_loaded; }
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
+    void release_service_worker_jobs_waiting_for_dom_content_loaded();
     void update_readiness(HTML::DocumentReadyState);
 
     Utf16String last_modified() const;
@@ -1487,6 +1488,8 @@ public:
     void set_ready_to_run_scripts();
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
     bool has_deferred_parser_start() const { return !!m_deferred_parser_start; }
+    bool navigation_parser_was_aborted() const { return m_navigation_parser_was_aborted; }
+    void set_navigation_parser_is_pending(bool pending) { m_navigation_parser_is_pending = pending; }
 
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_latest_entry; }
     void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
@@ -2483,6 +2486,9 @@ private:
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#scripts-may-run-for-the-newly-created-document
     bool m_ready_to_run_scripts { false };
+    bool m_navigation_parser_was_aborted { false };
+    // Set while a navigation that loads this document will create its parser, but hasn't yet.
+    bool m_navigation_parser_is_pending { false };
     GC::Ptr<GC::Function<void()>> m_deferred_parser_start;
 
     Vector<GC::Ref<DOM::Element>> m_potentially_named_elements;
