@@ -29,7 +29,6 @@ use super::node_core::NodeType;
 use super::node_objects::create_text;
 use super::node_ref::NodeRef;
 use super::queries::concatenated_data;
-use super::queries::is_text;
 use super::range::adjust_live_ranges_for_normalize;
 use super::range::adjust_live_ranges_for_replaced_data;
 use super::range::adjust_live_ranges_for_split_text;
@@ -39,6 +38,7 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::raw_strings_equal;
 use crate::css::style::dom_inputs;
+use crate::editing::algorithms::is_text;
 use crate::editing::history;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
@@ -427,18 +427,7 @@ pub(super) fn normalize(main_thread: &mut MainThread<'_>, this: NodeRef, nodes: 
         if is_exclusive_text(node) {
             nodes.push(node);
         }
-        current = node.first_child().or_else(|| {
-            let mut up = node;
-            loop {
-                if up == this {
-                    return None;
-                }
-                if let Some(next) = up.next_sibling() {
-                    return Some(next);
-                }
-                up = up.parent().expect("a descendant of this has a parent");
-            }
-        });
+        current = node.next_in_subtree(this);
     }
 
     for index in 0..nodes.len() {

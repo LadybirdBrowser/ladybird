@@ -608,18 +608,7 @@ fn next_in_scope(core: &CollectionCore, node: NodeRef) -> Option<NodeRef> {
     if core.scope == CollectionScope::Children {
         return node.next_sibling();
     }
-    if let Some(first_child) = node.first_child() {
-        return Some(first_child);
-    }
-    let root = core.root();
-    let mut current = node;
-    while current != root {
-        if let Some(next_sibling) = current.next_sibling() {
-            return Some(next_sibling);
-        }
-        current = current.parent().expect("a descendant of the root has a parent");
-    }
-    None
+    node.next_in_subtree(core.root())
 }
 
 /// The node before `node` in tree order that is in the scope of `core`, or none before the first.

@@ -42,15 +42,11 @@ use crate::dom::remove::remove;
 use crate::dom::replace::replace;
 use crate::dom::replace::replace_all_collecting;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::editing::algorithms::is_text;
 use crate::html::option;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Whether `node` is a Text node.
-fn is_text(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::Text)
-}
 
 /// Appends `node`, a new node, to `fragment`, a new DocumentFragment node.
 fn append_to_fragment(main_thread: &mut MainThread<'_>, node: NodeRef, fragment: NodeRef) {
