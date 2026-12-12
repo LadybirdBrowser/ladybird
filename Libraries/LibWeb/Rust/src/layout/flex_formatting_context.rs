@@ -1404,10 +1404,15 @@ impl<'pass> FlexFormattingContext<'pass> {
     /// gave it. An item with an aspect ratio and an automatic main size takes a definite block size from flexing, but
     /// its contribution doesn't depend on it.
     fn contribution_ignores_flexed_block_main_size(&self, index: usize) -> bool {
-        self.cross_axis_is_horizontal()
-            && !self.main_axis_is_parallel_to_inline_axis_of_item(index)
-            && self.flex_item_details[index].inputs.preferred_aspect_ratio.is_some()
-            && !self.flex_item_details[index].inputs.is_replaced_box
+        if !self.cross_axis_is_horizontal() || self.flex_item_details[index].inputs.is_replaced_box {
+            return false;
+        }
+        if self.main_axis_is_parallel_to_inline_axis_of_item(index) {
+            return !self.is_row_layout()
+                && self.available_space_for_items.unwrap().main == AvailableSize::Indefinite
+                && self.should_treat_main_size_as_auto(index);
+        }
+        self.flex_item_details[index].inputs.preferred_aspect_ratio.is_some()
             && self.should_treat_main_size_as_auto(index)
     }
 
