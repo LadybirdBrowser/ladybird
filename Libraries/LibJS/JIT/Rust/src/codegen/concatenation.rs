@@ -302,17 +302,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.shl64(other, other, amount);
         self.masm.or64(word, word, other);
 
-        // Its slot in the cache, at the MurmurHash3 64-bit finalizer of it.
-        self.masm.move64(other, word);
-        for multiplier in [0xff51_afd7_ed55_8ccd_u64, 0xc4ce_b9fe_1a85_ec53] {
-            self.masm.shr64_imm(amount, other, 33);
-            self.masm.xor64(other, other, amount);
-            self.masm.move_imm64(amount, multiplier);
-            self.masm.mul64(other, other, amount);
-        }
-        self.masm.shr64_imm(amount, other, 33);
-        self.masm.xor64(other, other, amount);
-        self.masm.and32_imm(other, other, layout.fly_string_cache_mask);
+        // See PrimitiveString::fly_string_cache_slot().
+        self.masm.move_imm64(other, layout.fly_string_hash_multiplier);
+        self.masm.mul64(other, word, other);
+        self.masm.shr64_imm(other, other, layout.fly_string_hash_shift);
         self.masm.move_imm64(amount, layout.fly_string_cache);
         self.masm
             .load64(other, &Address::indexed(amount, other, Scale::Eight, 0));

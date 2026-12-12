@@ -1357,7 +1357,8 @@ fn fake_object_layout() -> RuntimeLayout {
         empty_string: 0,
         typeof_strings: crate::snapshot::TypeofStrings::default(),
         fly_string_cache: 0,
-        fly_string_cache_mask: 0,
+        fly_string_hash_multiplier: 0,
+        fly_string_hash_shift: 0,
         key_concatenation_cache: 0,
         key_concatenation_cache_mask: 0,
         key_concatenation_cache_entry_size: 0,
@@ -4081,26 +4082,18 @@ fn strict_equality_of_strings_by_length_and_short_storage() {
     assert_eq!(equals(fake_string_of_length(3, 0), short(b"abc")), MARKER);
 }
 
-/// `u64_hash()` of the runtime: the MurmurHash3 64-bit finalizer.
-fn murmur3_finalizer(mut key: u64) -> u64 {
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    key ^= key >> 33;
-    key
-}
-
 #[test]
 fn short_string_concatenations_through_the_fly_string_cache() {
+    const MULTIPLIER: u64 = 0x9e37_79b1_85eb_ca87;
+    let index = |word: u64| (word.wrapping_mul(MULTIPLIER) >> 54) as usize;
     let cache: &'static mut [u64; 1024] = Box::leak(Box::new([0; 1024]));
     let cache_address = cache.as_ptr() as u64;
     let ab = short_string_word(b"ab");
     let cached = fake_string_of_length(2, ab);
-    cache[(murmur3_finalizer(ab) & 1023) as usize] = cached & ((1 << 48) - 1);
+    cache[index(ab)] = cached & ((1 << 48) - 1);
     let a7 = short_string_word(b"a7");
     let cached_a7 = fake_string_of_length(2, a7);
-    cache[(murmur3_finalizer(a7) & 1023) as usize] = cached_a7 & ((1 << 48) - 1);
+    cache[index(a7)] = cached_a7 & ((1 << 48) - 1);
     // The VM's strings of the integers below 10: only 7 has one.
     let numbers: &'static mut [u64; 10] = Box::leak(Box::new([0; 10]));
     numbers[7] = fake_string_of_length(1, short_string_word(b"7")) & ((1 << 48) - 1);
@@ -4109,7 +4102,7 @@ fn short_string_concatenations_through_the_fly_string_cache() {
     // integer and its string: only 1000 has one, in the entry of 1004 too.
     let a1000 = short_string_word(b"a1000");
     let cached_a1000 = fake_string_of_length(5, a1000);
-    cache[(murmur3_finalizer(a1000) & 1023) as usize] = cached_a1000 & ((1 << 48) - 1);
+    cache[index(a1000)] = cached_a1000 & ((1 << 48) - 1);
     let large_numbers: &'static mut [[u64; 2]; 4] = Box::leak(Box::new([[0; 2]; 4]));
     large_numbers[0] = [
         1000,
@@ -4145,7 +4138,8 @@ fn short_string_concatenations_through_the_fly_string_cache() {
                     slow_path: 0,
                 };
                 snapshot.runtime.layout.fly_string_cache = cache_address;
-                snapshot.runtime.layout.fly_string_cache_mask = 1023;
+                snapshot.runtime.layout.fly_string_hash_multiplier = MULTIPLIER;
+                snapshot.runtime.layout.fly_string_hash_shift = 54;
                 snapshot.runtime.layout.numeric_string_cache = numbers_address;
                 snapshot.runtime.layout.numeric_string_cache_size = 10;
                 snapshot.runtime.layout.large_numeric_string_cache = large_numbers_address;

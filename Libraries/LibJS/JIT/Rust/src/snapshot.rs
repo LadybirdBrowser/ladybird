@@ -2308,10 +2308,11 @@ pub struct RuntimeLayout {
     pub typeof_strings: TypeofStrings,
     /// The address of the VM's cache of strings with fly string storage
     /// (cell pointers, or null), or 0 for code without one. The string with
-    /// the storage word `w` is at index `u64_hash(w) & fly_string_cache_mask`
-    /// if it is there, where `u64_hash` is the MurmurHash3 64-bit finalizer.
+    /// the storage word `w` is at index
+    /// `w.wrapping_mul(fly_string_hash_multiplier) >> fly_string_hash_shift` if present.
     pub fly_string_cache: u64,
-    pub fly_string_cache_mask: u32,
+    pub fly_string_hash_multiplier: u64,
+    pub fly_string_hash_shift: u8,
     /// The address of the VM's cache of the concatenations that became
     /// property keys, or 0 for code without one. Its entries are
     /// `key_concatenation_cache_entry_size` bytes, and have the two strings
