@@ -55,7 +55,7 @@ void send_key(QWidget& widget, int key)
 // open() runs the menu's own event loop until the menu closes, so the interaction is queued before the call and runs
 // from inside that loop.
 template<typename Interaction>
-void open_and_interact(Ladybird::SelectDropdown& dropdown, Vector<Web::HTML::SelectItem> const& items, Interaction interaction)
+void open_and_interact(Ladybird::SelectDropdown& dropdown, Vector<Web::HTML::SelectItem> const& items, QRect anchor, Interaction interaction, float font_size = 13)
 {
     bool interacted = false;
     QTimer::singleShot(0, &dropdown, [&] {
@@ -63,11 +63,108 @@ void open_and_interact(Ladybird::SelectDropdown& dropdown, Vector<Web::HTML::Sel
         EXPECT(dropdown.isVisible());
         interaction();
     });
-    dropdown.open(1, QPoint { 10, 10 }, 100, 13, items);
+    dropdown.open(1, anchor, font_size, items);
     EXPECT(interacted);
     EXPECT(!dropdown.isVisible());
 }
 
+template<typename Interaction>
+void open_and_interact(Ladybird::SelectDropdown& dropdown, Vector<Web::HTML::SelectItem> const& items, Interaction interaction)
+{
+    open_and_interact(dropdown, items, QRect { 10, 10, 100, 20 }, interaction);
+}
+
+}
+
+TEST_CASE(dropdown_opens_against_the_select_inside_the_window)
+{
+    QWidget window;
+    window.setGeometry(100, 100, 500, 400);
+    window.show();
+    Ladybird::SelectDropdown dropdown(&window);
+    auto bounds = window.geometry();
+    QRect anchor(bounds.left() + 30, bounds.top() + 10, 150, 32);
+    open_and_interact(dropdown, three_options(), anchor, [&] {
+        EXPECT_EQ(dropdown.y(), anchor.bottom() + 1);
+        EXPECT_EQ(dropdown.x(), anchor.left());
+        dropdown.close();
+    });
+
+    anchor.moveBottomRight(bounds.bottomRight() - QPoint(10, 10));
+    open_and_interact(dropdown, three_options(), anchor, [&] {
+        EXPECT_EQ(dropdown.geometry().bottom(), anchor.top() - 1);
+        EXPECT(bounds.contains(dropdown.geometry()));
+        dropdown.close();
+    });
+
+    anchor.moveCenter(bounds.center());
+    for (auto count : { 20u, 250u }) {
+        Vector<Web::HTML::SelectItem> options;
+        for (u32 id = 1; id <= count; ++id)
+            options.append(Web::HTML::SelectItemOption { .id = id, .label = Utf16String::formatted("Country {}", id) });
+        open_and_interact(dropdown, options, anchor, [&] {
+            EXPECT(bounds.contains(dropdown.geometry()));
+            EXPECT(!dropdown.geometry().intersects(anchor));
+            EXPECT(dropdown.findChild<QListWidget*>());
+            dropdown.open(1, anchor, 13, three_options());
+            EXPECT_EQ(dropdown.y(), anchor.bottom() + 1);
+            dropdown.close();
+        });
+    }
+}
+
+TEST_CASE(dropdown_stays_clear_of_the_select_when_only_part_of_a_row_fits)
+{
+    QWidget window;
+    window.setGeometry(100, 100, 500, 120);
+    window.show();
+    Ladybird::SelectDropdown dropdown(&window);
+    auto bounds = window.geometry();
+    for (auto offset : { 10, 40 }) {
+        QRect anchor(bounds.left() + 10, bounds.top() + offset, 200, 70);
+        auto check_partial_row = [&] {
+            EXPECT(bounds.contains(dropdown.geometry()));
+            EXPECT(!dropdown.geometry().intersects(anchor));
+            auto* list = dropdown.findChild<QListWidget*>();
+            EXPECT(list);
+            if (list) {
+                EXPECT(list->height() > 0);
+                EXPECT(list->height() < list->sizeHintForRow(0));
+                list->verticalScrollBar()->setValue(1);
+                EXPECT_EQ(list->visualItemRect(list->item(0)).top(), -1);
+            }
+            dropdown.close();
+        };
+        open_and_interact(dropdown, three_options(), anchor, check_partial_row, 64);
+    }
+}
+
+TEST_CASE(narrow_dropdown_exposes_the_full_option_labels_as_tooltips)
+{
+    QWidget window;
+    window.setGeometry(100, 100, 260, 400);
+    window.show();
+    Ladybird::SelectDropdown dropdown(&window);
+    Vector<Web::HTML::SelectItem> items;
+    items.append(Web::HTML::SelectItemOption { .id = 1, .selected = true, .label = "Passenger service across the mountain pass & valley, platform A"_utf16 });
+    items.append(Web::HTML::SelectItemOption { .id = 2, .label = "Passenger service across the mountain pass & valley, platform B"_utf16 });
+    items.append(Web::HTML::SelectItemOption { .id = 3, .label = "<b>Platform A</b>"_utf16 });
+    items.append(Web::HTML::SelectItemOption { .id = 4, .label = "<i>Bus &amp; rail</i>  & ferry"_utf16 });
+
+    open_and_interact(dropdown, items, QRect(window.geometry().topLeft() + QPoint(10, 10), QSize(100, 20)), [&] {
+        EXPECT(window.geometry().contains(dropdown.geometry()));
+        auto* list = dropdown.findChild<QListWidget*>();
+        if (!list) {
+            FAIL("Expected a scrollable option list");
+            dropdown.close();
+            return;
+        }
+        EXPECT_EQ(list->item(0)->toolTip(), "Passenger service across the mountain pass & valley, platform A");
+        EXPECT_EQ(list->item(1)->toolTip(), "Passenger service across the mountain pass & valley, platform B");
+        EXPECT_EQ(list->item(2)->toolTip(), "<b>Platform A</b>");
+        EXPECT_EQ(list->item(3)->toolTip(), "<i>Bus &amp; rail</i>  & ferry");
+        dropdown.close();
+    });
 }
 
 TEST_CASE(escape_with_an_item_highlighted_reports_no_choice)
@@ -231,7 +328,7 @@ TEST_CASE(an_open_that_follows_a_close_waits_for_the_closed_menu_to_return)
 
     open_and_interact(dropdown, three_options(), [&] {
         dropdown.close_without_reporting();
-        dropdown.open(2, QPoint { 10, 10 }, 100, 13, three_options());
+        dropdown.open(2, QRect { 10, 10, 100, 20 }, 13, three_options());
         EXPECT_EQ(report.calls, 0);
     });
     EXPECT(reopened);
@@ -257,7 +354,7 @@ TEST_CASE(deleting_the_dropdown_while_it_is_open_reports_nothing)
         dropdown->setActiveAction(dropdown->actions()[1]);
         dropdown->deleteLater();
     });
-    dropdown->open(1, QPoint { 10, 10 }, 100, 13, three_options());
+    dropdown->open(1, QRect { 10, 10, 100, 20 }, 13, three_options());
 
     EXPECT(guard.isNull());
     EXPECT_EQ(report.calls, 0);
@@ -510,7 +607,7 @@ TEST_CASE(opening_the_showing_menu_again_shows_the_new_items_in_place)
 
     open_and_interact(dropdown, three_options(), [&] {
         dropdown.setActiveAction(dropdown.actions()[1]);
-        dropdown.open(1, QPoint { 10, 10 }, 100, 13, four_options);
+        dropdown.open(1, QRect { 10, 10, 100, 20 }, 13, four_options);
         EXPECT(dropdown.isVisible());
         EXPECT_EQ(dropdown.actions().size(), 4);
         EXPECT(dropdown.activeAction());
@@ -555,7 +652,7 @@ TEST_CASE(long_dropdown_keeps_its_highlight_only_while_its_options_change)
             return;
         }
         list->setCurrentRow(4);
-        dropdown.open(1, QPoint { 10, 10 }, 100, 13, options(41));
+        dropdown.open(1, QRect { 10, 10, 100, 20 }, 13, options(41));
         EXPECT(dropdown.isVisible());
         list = dropdown.findChild<QListWidget*>();
         EXPECT(list && list->count() == 41);
@@ -582,7 +679,7 @@ TEST_CASE(actions_replaced_while_the_menu_shows_live_until_it_closes)
     QPointer<QAction> replaced;
     open_and_interact(dropdown, three_options(), [&] {
         replaced = dropdown.actions().first();
-        dropdown.open(1, QPoint { 10, 10 }, 100, 13, three_options());
+        dropdown.open(1, QRect { 10, 10, 100, 20 }, 13, three_options());
         EXPECT(replaced);
         EXPECT(!dropdown.actions().contains(replaced.data()));
         dropdown.close();
@@ -616,7 +713,7 @@ TEST_CASE(a_search_in_a_scrollable_list_continues_across_a_refresh)
 
     open_and_interact(dropdown, options(30), [&] {
         type(Qt::Key_N, "n");
-        dropdown.open(1, QPoint { 10, 10 }, 100, 13, options(31));
+        dropdown.open(1, QRect { 10, 10, 100, 20 }, 13, options(31));
         type(Qt::Key_E, "e");
         type(Qt::Key_Return, "\r");
         if (dropdown.isVisible())
@@ -643,7 +740,7 @@ TEST_CASE(options_take_the_font_size_of_the_select)
             height = dropdown.height();
             send_key(dropdown, Qt::Key_Escape);
         });
-        dropdown.open(1, QPoint { 10, 10 }, 100, item_font_size, three_options());
+        dropdown.open(1, QRect { 10, 10, 100, 20 }, item_font_size, three_options());
         return height;
     };
     auto const height_at_13px = height_at_font_size(13, 13);
@@ -674,7 +771,7 @@ TEST_CASE(option_rows_fit_a_large_font_in_the_application_style)
         text_height = QFontMetrics(dropdown.font()).height();
         send_key(dropdown, Qt::Key_Escape);
     });
-    dropdown.open(1, QPoint { 10, 10 }, 100, 48, three_options());
+    dropdown.open(1, QRect { 10, 10, 100, 20 }, 48, three_options());
     EXPECT(row_height >= text_height);
     EXPECT(text_height > 22);
 

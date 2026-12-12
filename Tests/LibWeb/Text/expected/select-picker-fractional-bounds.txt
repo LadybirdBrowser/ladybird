@@ -1,0 +1,5 @@
+20.75 + 20.5: Top: 20, bottom: 41
+20.25 + 20.5: Top: 20, bottom: 40
+20.5 + 20.5: Top: 20, bottom: 41
+-0.75 + 20.5: Top: 0, bottom: 19
+20 + 20: Top: 20, bottom: 40

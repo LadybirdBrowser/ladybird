@@ -8,6 +8,7 @@
 
 #include <AK/AllOf.h>
 #include <AK/AnyOf.h>
+#include <AK/Array.h>
 #include <AK/InsertionSort.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
@@ -3021,36 +3022,32 @@ void LocalNavigable::set_parent_compositor_context(Optional<Web::CompositorConte
 
 CSSPixelRect LocalNavigable::to_page_rect(CSSPixelRect const& a_rect)
 {
-    auto rect = a_rect;
-    auto position = to_local_root_viewport_position(a_rect.location());
-    if (!position.has_value()) {
-        rect.set_location({});
-        return rect;
-    }
-    rect.set_location(*position);
+    auto rect = to_local_root_viewport_rect(a_rect);
+    if (!rect.has_value())
+        return { {}, a_rect.size() };
     if (auto document = local_root()->active_document())
-        return document->visual_viewport()->map_from_layout_viewport(rect);
-    return rect;
+        return document->visual_viewport()->map_from_layout_viewport(*rect);
+    return *rect;
 }
 
 CSSPixelPoint LocalNavigable::to_page_position(CSSPixelPoint a_position)
 {
-    auto position = to_local_root_viewport_position(a_position);
-    if (!position.has_value())
+    auto rect = to_local_root_viewport_rect({ a_position, { 0, 0 } });
+    if (!rect.has_value())
         return {};
     if (auto document = local_root()->active_document())
-        return document->visual_viewport()->map_from_layout_viewport(*position);
-    return *position;
+        return document->visual_viewport()->map_from_layout_viewport(rect->location());
+    return rect->location();
 }
 
-// Maps a position in this navigable's layout viewport to one in the layout viewport of its local root. The page sees
-// that through the local root's visual viewport, which the user may have pinch-zoomed.
-Optional<CSSPixelPoint> LocalNavigable::to_local_root_viewport_position(CSSPixelPoint a_position)
+Optional<CSSPixelRect> LocalNavigable::to_local_root_viewport_rect(CSSPixelRect rect)
 {
-    auto position = a_position;
-    for (GC::Ptr<LocalNavigable> ancestor = this; ancestor;) {
-        if (ancestor->is_local_root())
-            break;
+    if (is_local_root())
+        return rect;
+
+    Array corners { rect.top_left(), rect.top_right(), rect.bottom_left(), rect.bottom_right() };
+    auto points = corners.span().slice(0, rect.size() == CSSPixelSize {} ? 1 : corners.size());
+    for (GC::Ptr<LocalNavigable> ancestor = this; ancestor && !ancestor->is_local_root();) {
         if (!ancestor->container())
             return {};
         // Each container's box is the caller's own read of its document's render state.
@@ -3059,14 +3056,21 @@ Optional<CSSPixelPoint> LocalNavigable::to_local_root_viewport_position(CSSPixel
         if (!layout_node || !Painting::has_committed_box(*layout_node))
             return {};
 
-        auto point = Painting::absolute_position(*layout_node);
-        point.translate_by(position);
-        position = Painting::rect_to_viewport(*layout_node, { point, { 0, 0 } }, Layout::RustFFI::ViewportSpace::VisualViewport).location();
+        auto offset = Painting::absolute_position(*layout_node);
+        for (auto& point : points)
+            point = Painting::rect_to_viewport(*layout_node, { point.translated(offset), {} }, Layout::RustFFI::ViewportSpace::LayoutViewport).location();
 
         auto parent = ancestor->parent();
         ancestor = parent ? &as<LocalNavigable>(*parent) : nullptr;
     }
-    return position;
+
+    auto top_left = points.first();
+    auto bottom_right = points.first();
+    for (auto point : points.slice(1)) {
+        top_left = { min(top_left.x(), point.x()), min(top_left.y(), point.y()) };
+        bottom_right = { max(bottom_right.x(), point.x()), max(bottom_right.y(), point.y()) };
+    }
+    return CSSPixelRect { top_left, { bottom_right.x() - top_left.x(), bottom_right.y() - top_left.y() } };
 }
 
 void LocalNavigable::set_viewport_size_after_rendering_update_in_flight(CSSPixelSize size)

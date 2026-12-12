@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<iframe id="frame" style="position: absolute; left: 10px; top: 10px; width: 120px; height: 50px; border: 0; transform-origin: 0 0"
+    srcdoc="<select style='position: absolute; left: 10px; top: 6px; width: 80px; height: 20px'><option>One<option>Two</select>"></iframe>
+<script>
+    asyncTest(async done => {
+        if (!frame.contentDocument?.querySelector("select"))
+            await new Promise(resolve => frame.onload = resolve);
+
+        function atBothScales(check) {
+            check();
+            internals.pinch(10, 10, 1);
+            check();
+            internals.resetZoom();
+        }
+
+        function checkAnchor(select, description) {
+            internals.sendKey(select, "Space");
+            const anchor = internals.lastSelectPickerAnchor();
+            println(`${visualViewport.scale}x ${description}: ${anchor.left},${anchor.top} to ${anchor.right},${anchor.bottom}`);
+            internals.chooseSelectPickerItem("One");
+        }
+
+        const select = frame.contentDocument.querySelector("select");
+        atBothScales(() => {
+            for (const transform of ["none", "scale(2)", "scale(1.5, 0.5)", "translateX(100px) rotate(90deg)", "translateX(120px) scaleX(-1)"]) {
+                frame.style.transform = transform;
+                frame.getBoundingClientRect();
+                checkAnchor(select, transform);
+            }
+        });
+
+        frame.style.cssText = "position: absolute; left: 10px; top: 10px; width: 200px; height: 200px; border: 0";
+        const inner = frame.contentDocument.createElement("iframe");
+        inner.style.cssText = "position: absolute; inset: 0; width: 200px; height: 200px; border: 0";
+        inner.srcdoc = "<select style='position: absolute; left: 60px; top: 90px; width: 80px; height: 20px'><option>One<option>Two</select>";
+        const loaded = new Promise(resolve => inner.onload = resolve);
+        frame.contentDocument.body.replaceChildren(inner);
+        await loaded;
+        const nestedSelect = inner.contentDocument.querySelector("select");
+        atBothScales(() => {
+            for (const rotate of [false, true]) {
+                frame.style.transform = rotate ? "rotate(45deg)" : "none";
+                inner.style.transform = rotate ? "rotate(-45deg)" : "none";
+                frame.getBoundingClientRect();
+                inner.getBoundingClientRect();
+                checkAnchor(nestedSelect, rotate ? "nested opposite rotations" : "nested untransformed");
+            }
+        });
+        done();
+    });
+</script>

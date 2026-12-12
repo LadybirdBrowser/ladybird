@@ -93,20 +93,20 @@ void SelectDropdown::keyPressEvent(QKeyEvent* event)
     event->accept();
 }
 
-void SelectDropdown::open(u64 request_id, QPoint const& global_position, int minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> const& items)
+void SelectDropdown::open(u64 request_id, QRect const& anchor, float item_font_size, Vector<Web::HTML::SelectItem> const& items)
 {
     // A request while the menu shows comes from script changing the select's options, so the menu shows them in
     // place, and the event loop of the open() that showed it goes on.
     if (isVisible()) {
         m_request_id = request_id;
-        populate(global_position, minimum_width, item_font_size, items);
+        move(prepare_menu(anchor, item_font_size, items));
         return;
     }
 
     // NB: A menu that close_without_reporting() took down leaves the event loop of the open() that showed it only after
     //     the events queued with the close have run, so an open request among them waits for that open() to return.
     if (m_in_event_loop) {
-        m_pending_open = PendingOpen { request_id, global_position, minimum_width, item_font_size, items };
+        m_pending_open = PendingOpen { request_id, anchor, item_font_size, items };
         return;
     }
 
@@ -114,12 +114,12 @@ void SelectDropdown::open(u64 request_id, QPoint const& global_position, int min
     m_suppress_close_report = false;
     m_type_ahead = {};
     m_chosen_item_id = {};
-    populate(global_position, minimum_width, item_font_size, items);
+    auto position = prepare_menu(anchor, item_font_size, items);
 
     // NB: The menu's event loop can delete the dropdown, along with the view it reports to.
     QPointer self { this };
     m_in_event_loop = true;
-    auto* action = exec(global_position);
+    auto* action = exec(position);
     if (!self)
         return;
     m_in_event_loop = false;
@@ -137,7 +137,7 @@ void SelectDropdown::open(u64 request_id, QPoint const& global_position, int min
             return;
     }
     if (pending_open.has_value())
-        open(pending_open->request_id, pending_open->global_position, pending_open->minimum_width, pending_open->item_font_size, pending_open->items);
+        open(pending_open->request_id, pending_open->anchor, pending_open->item_font_size, pending_open->items);
 }
 
 // A closing menu flashes the action the user chose, and runs the event loop while it holds that action, so a refresh
@@ -150,7 +150,31 @@ void SelectDropdown::retire_actions()
     }
 }
 
-void SelectDropdown::populate(QPoint const& global_position, int minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> const& items)
+QPoint SelectDropdown::prepare_menu(QRect const& anchor, float item_font_size, Vector<Web::HTML::SelectItem> const& items)
+{
+    auto* screen = QGuiApplication::screenAt(anchor.center());
+    auto available = (screen ? screen : this->screen())->availableGeometry();
+    if (auto* parent = parentWidget(); parent && parent->isVisible()) {
+        auto bounds = available.intersected(parent->window()->geometry());
+        if (bounds.intersects(anchor))
+            available = bounds;
+    }
+
+    auto space_above = anchor.top() - available.top();
+    auto space_below = available.bottom() - anchor.bottom();
+    auto maximum_height = qMax(space_above, space_below);
+    populate(qMin(anchor.width(), available.width()), { available.width(), maximum_height }, item_font_size, items);
+
+    auto size = sizeHint();
+    auto x = anchor.left();
+    auto y = size.height() <= space_below ? anchor.bottom() + 1 : anchor.top() - size.height();
+    return {
+        qMax(available.left(), qMin(x, available.right() + 1 - size.width())),
+        qMax(available.top(), qMin(y, available.bottom() + 1 - size.height())),
+    };
+}
+
+void SelectDropdown::populate(int minimum_width, QSize maximum_size, float item_font_size, Vector<Web::HTML::SelectItem> const& items)
 {
     // The options take the select's font size in pixels, as a point size grows with the screen's DPI on some platforms.
     auto menu_font = font();
@@ -210,22 +234,26 @@ void SelectDropdown::populate(QPoint const& global_position, int minimum_width, 
 
     constexpr int maximum_visible_rows = 20;
     auto const menu_actions = builder.actions();
-    if (refreshing && menu_actions.size() <= maximum_visible_rows) {
+    auto menu_size = builder.sizeHint();
+    auto scrollable = !menu_actions.isEmpty() && (menu_actions.size() > maximum_visible_rows || menu_size.height() > maximum_size.height() || menu_size.width() > maximum_size.width());
+    if (refreshing && !scrollable) {
         retire_actions();
         for (auto* action : menu_actions) {
             action->setParent(this);
             addAction(action);
         }
     }
-    if (menu_actions.size() > maximum_visible_rows) {
+    if (scrollable) {
         auto* list = new SelectOptionList(m_type_ahead);
         list->setFont(font());
         list->setFrameShape(QFrame::NoFrame);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         list->setSelectionMode(QAbstractItemView::SingleSelection);
-        int row_height = 0;
+        int row_height = 1;
         for (auto* action : menu_actions) {
-            auto* item = new QListWidgetItem(unescape_ampersands(action->text()), list);
+            auto label = unescape_ampersands(action->text());
+            auto* item = new QListWidgetItem(label, list);
+            item->setToolTip(label);
             item->setData(Qt::UserRole, action->data());
             auto size = builder.actionGeometry(action).size();
             item->setSizeHint(size);
@@ -248,13 +276,17 @@ void SelectDropdown::populate(QPoint const& global_position, int minimum_width, 
         builder.clear();
         if (refreshing)
             retire_actions();
-        auto* screen = QGuiApplication::screenAt(global_position);
-        if (!screen)
-            screen = this->screen();
-        auto available = screen->availableGeometry();
         int const width = qMax(minimum_width, list->sizeHintForColumn(0) + list->verticalScrollBar()->sizeHint().width());
         auto panel_width = style()->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, this);
-        list->setFixedSize(QSize(width, maximum_visible_rows * row_height).boundedTo(available.size() - QSize(2 * panel_width, 2 * panel_width)));
+        auto horizontal_margin = panel_width + style()->pixelMetric(QStyle::PM_MenuHMargin, nullptr, this);
+        auto vertical_margin = panel_width + style()->pixelMetric(QStyle::PM_MenuVMargin, nullptr, this);
+        auto available = maximum_size - QSize(2 * horizontal_margin, 2 * vertical_margin);
+        auto height = qMax(1, available.height());
+        if (height < row_height)
+            list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        else
+            height = qMin(height / row_height, qMin(maximum_visible_rows, list->count())) * row_height;
+        list->setFixedSize(qMax(1, qMin(width, available.width())), height);
         auto* list_action = new QWidgetAction(this);
         list_action->setDefaultWidget(list);
         addAction(list_action);

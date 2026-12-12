@@ -133,6 +133,7 @@ interface Internals {
     undefined sendKey(HTMLElement target, DOMString keyName, optional unsigned short modifiers = 0, optional unsigned long repeatCount = 1);
     // The labels of the items the open select picker shows, joined by " | ", with a "*" before the selected ones.
     DOMString selectPickerItems();
+    DOMRect lastSelectPickerAnchor();
     // Closes the open select picker by choosing its item with the given label, as the user would.
     undefined chooseSelectPickerItem(DOMString label);
     // The ID the open select picker gives its item with the given label, or 0 if it shows no such item.
