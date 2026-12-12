@@ -84,6 +84,7 @@ add_dependencies(TestLibWebView Compositor ImageDecoder RequestServer SystemProb
 set(TEST_SOURCES
     TestAccessibilityTreeManager.cpp
     TestAudioServerActivity.cpp
+    TestAuthenticationStore.cpp
     TestAutocompleteMuxer.cpp
     TestAutocompleteRanker.cpp
     TestBackgroundNetworking.cpp
@@ -196,6 +197,7 @@ if (NOT WIN32)
         TestFreshTabNavigatesRemoteFrame.cpp
         TestFullPageScreenshot.cpp
         TestGamepadExposure.cpp
+        TestHTTPAuthentication.cpp
         TestImageDecoderIsolation.cpp
         TestInputMethodState.cpp
         TestInspectDOMTree.cpp

@@ -33,6 +33,7 @@
 #include <UI/Qt/ScreenshotSelectionOverlay.h>
 
 #include <LibWebCommon/Page/QueuedInputEvent.h>
+#include <QColor>
 #include <QCursor>
 #include <QImage>
 #include <QPixmap>
@@ -156,8 +157,8 @@ public:
     void set_vertical_tab_overlay_insets(int left, int right);
     void set_bookmarks_bar_overlay_height(int);
     // How much the page is dimmed under a page dialog, from 0 to 1, where the page is presented above anything Qt paints
-    // over it.
-    void set_page_dim(qreal);
+    // over it. With a cover color, the page is covered in that color in place of being dimmed.
+    void set_page_dim(qreal, Optional<QColor> cover_color = {});
     // A card that floats over the page, such as the find bar. Qt paints it above the page, so whatever presents the
     // page above Qt's painting steps aside while it shows.
     enum class FloatingSurfaceStay : u8 {

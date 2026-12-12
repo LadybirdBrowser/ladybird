@@ -619,6 +619,22 @@ public:
     void before_unload_closed(bool accepted);
     void confirm_closed(bool accepted);
     void prompt_closed(Optional<Utf16String> const& response);
+
+    // Asks the user for the credentials that the server at the URL challenges a navigation in the view for. The UI
+    // shows one request at a time. Returns nothing if there is no UI to ask with, and the steps do not run then.
+    enum class NavigatesTopLevelTraversable : u8 {
+        No,
+        Yes,
+    };
+    // The user gave credentials for a request that this one waited behind, which may be those that this one needs.
+    struct CredentialsOfAnotherRequest { };
+    // Nothing if the user gave no credentials.
+    using AuthenticationResult = Variant<Empty, AuthenticationStore::Credentials, CredentialsOfAnotherRequest>;
+    using AuthenticationRequestId = u64;
+    Optional<AuthenticationRequestId> request_authentication(URL::URL const&, NavigatesTopLevelTraversable, Function<void(AuthenticationResult)> on_complete);
+    // The steps of a cancelled request do not run.
+    void cancel_authentication_request(AuthenticationRequestId);
+    void authentication_closed(AuthenticationRequestId, Optional<AuthenticationStore::Credentials>);
     void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
     void date_picker_closed(Optional<Utf16String> picked_value);
     void file_picker_closed(Vector<Web::HTML::SelectedFile> selected_files);
@@ -768,6 +784,8 @@ public:
     Function<void(Utf16String const& message)> on_request_confirm;
     Function<void(Utf16String const& message, Utf16String const& default_)> on_request_prompt;
     Function<void(Utf16String const& message)> on_request_set_prompt_text;
+    Function<void(AuthenticationRequestId, URL::URL const&, NavigatesTopLevelTraversable)> on_request_authentication;
+    Function<void(AuthenticationRequestId)> on_cancel_authentication_request;
     Function<void()> on_before_browser_initiated_navigation;
     Function<void(URL::URL const&, URL::Origin const&, ExternalURLHandler const&, Function<void(bool)>)> on_request_external_url_confirmation;
     Function<void()> on_request_accept_dialog;
@@ -1284,6 +1302,19 @@ protected:
     Optional<CertificateWarning> m_certificate_warning;
     Optional<Web::HTML::CrossProcessId> m_error_document_to_retry_after_certificate_settings_change;
     Optional<BrowsingSession::CertificateException> m_declined_certificate;
+
+    struct AuthenticationRequest {
+        AuthenticationRequestId id { 0 };
+        URL::URL url;
+        NavigatesTopLevelTraversable navigates_top_level_traversable { NavigatesTopLevelTraversable::No };
+        Function<void(AuthenticationResult)> on_complete;
+    };
+    void show_the_next_authentication_request();
+
+    // The requests in the order they were made. The UI shows the first one.
+    Vector<AuthenticationRequest> m_authentication_requests;
+    Optional<AuthenticationRequestId> m_shown_authentication_request;
+    AuthenticationRequestId m_next_authentication_request_id { 1 };
 
     // A view that shows the source of a page offers no source of its own to view: Each view of the source of a source
     // page would wrap the one before in another layer of markup, without end. The source is the document of one

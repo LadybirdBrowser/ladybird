@@ -23,6 +23,7 @@
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
+#include <LibWebView/AuthenticationStore.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/FetchController.h>
 #include <LibWebView/Forward.h>
@@ -101,6 +102,11 @@ private:
     void report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const&);
     void report_transport_activity(Web::Fetch::Engine::Event::TransportActivity const&);
     void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&, Web::Fetch::Engine::LocalBodyPresentation);
+    bool prompt_for_credentials();
+    void cancel_the_prompt_for_credentials();
+    Utf16String top_level_site_of_authentication_entries() const;
+    void fetch_with_credentials(ByteString const& realm, AuthenticationStore::Credentials);
+    void fetch_again_for_credentials();
     NonnullRefPtr<Web::HTML::PolicyContainer> create_a_policy_container_from_a_fetch_response(Web::Fetch::Infrastructure::Response const&, bool environment_is_a_non_secure_context) const;
     void finish();
 
@@ -134,6 +140,10 @@ private:
     // The ids DevTools knows the navigation's RequestServer requests by.
     HashMap<Web::Fetch::Engine::TransportId, u64> m_devtools_request_ids;
     bool m_cancelled { false };
+    // Whether the response is one of a service worker that has no URL of the origin of the request.
+    bool m_service_worker_response_has_no_url { false };
+    bool m_is_prompting_for_credentials { false };
+    Optional<u64> m_authentication_request;
 };
 
 }

@@ -567,7 +567,7 @@ void WebContentView::update_iosurface_layer_frame()
 
 // The dim is a layer of its own right above the page, under the native views of the dialog and the other floating
 // surfaces.
-void WebContentView::set_page_dim(qreal dim)
+void WebContentView::set_page_dim(qreal dim, Optional<QColor> cover_color)
 {
     if (!m_page_dim_layer && dim <= 0)
         return;
@@ -582,13 +582,16 @@ void WebContentView::set_page_dim(qreal dim)
             @"position" : NSNull.null,
             @"opacity" : NSNull.null,
             @"hidden" : NSNull.null,
+            @"backgroundColor" : NSNull.null,
         };
-        auto* black = CGColorCreateSRGB(0, 0, 0, 0.22);
-        layer.backgroundColor = black;
-        CGColorRelease(black);
         m_page_dim_layer = layer;
     }
     auto* layer = as_layer(m_page_dim_layer);
+    auto* color = cover_color.has_value()
+        ? CGColorCreateSRGB(cover_color->redF(), cover_color->greenF(), cover_color->blueF(), 1)
+        : CGColorCreateSRGB(0, 0, 0, 0.22);
+    layer.backgroundColor = color;
+    CGColorRelease(color);
     if (layer.superlayer != page_layer.superlayer || [page_layer.superlayer.sublayers indexOfObject:layer] != [page_layer.superlayer.sublayers indexOfObject:page_layer] + 1) {
         [layer removeFromSuperlayer];
         [page_layer.superlayer insertSublayer:layer above:page_layer];

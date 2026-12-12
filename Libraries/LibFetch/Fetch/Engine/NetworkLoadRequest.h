@@ -73,6 +73,9 @@ public:
     Optional<HTTP::NetworkIsolationKey> const& network_isolation_key() const { return m_network_isolation_key; }
     void set_network_isolation_key(Optional<HTTP::NetworkIsolationKey> network_isolation_key) { m_network_isolation_key = move(network_isolation_key); }
 
+    Optional<ByteString> const& authentication_realm() const { return m_authentication_realm; }
+    void set_authentication_realm(Optional<ByteString> realm) { m_authentication_realm = move(realm); }
+
     Optional<URL::URL> const& source_url() const { return m_source_url; }
     void set_source_url(URL::URL source_url) { m_source_url = move(source_url); }
 
@@ -127,6 +130,7 @@ private:
     Optional<URL::URL> m_top_level_creation_url;
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;
+    Optional<ByteString> m_authentication_realm;
     Optional<HTML::CrossProcessId> m_client_document_id;
 };
 

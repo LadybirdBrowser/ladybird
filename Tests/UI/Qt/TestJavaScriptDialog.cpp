@@ -18,9 +18,9 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/JavaScriptDialog.h>
 
 namespace {
@@ -29,6 +29,7 @@ struct Completion {
     Optional<Ladybird::JavaScriptDialog::Type> type;
     bool accepted { false };
     QString prompt_text;
+    QString password;
 };
 
 class MouseRecordingWidget final : public QWidget {
@@ -63,23 +64,12 @@ private:
 
 void record_completions(Ladybird::JavaScriptDialog& dialog, Completion& completion)
 {
-    dialog.on_complete = [&completion](auto type, bool accepted, auto const& prompt_text) {
+    dialog.on_complete = [&completion](auto type, bool accepted, auto const& prompt_text, auto const& password) {
         completion.type = type;
         completion.accepted = accepted;
         completion.prompt_text = prompt_text;
+        completion.password = password;
     };
-}
-
-void trigger_shortcut(Ladybird::JavaScriptDialog& dialog, int key)
-{
-    for (auto* shortcut : dialog.findChildren<QShortcut*>()) {
-        if (shortcut->key() != QKeySequence(key))
-            continue;
-        VERIFY(QMetaObject::invokeMethod(shortcut, "activated"));
-        QApplication::processEvents();
-        return;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 void send_key(QWidget& widget, int key)
@@ -89,6 +79,24 @@ void send_key(QWidget& widget, int key)
     QKeyEvent release { QEvent::KeyRelease, key, Qt::NoModifier };
     QApplication::sendEvent(&widget, &release);
     QApplication::processEvents();
+}
+
+// Qt first lets the widget keep the key from the shortcuts of the window.
+void press_escape(QWidget& widget)
+{
+    QKeyEvent shortcut_override { QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier };
+    shortcut_override.ignore();
+    QApplication::sendEvent(&widget, &shortcut_override);
+    EXPECT(shortcut_override.isAccepted());
+    send_key(widget, Qt::Key_Escape);
+}
+
+void press_escape(Ladybird::JavaScriptDialog& dialog)
+{
+    auto* button_box = dialog.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(button_box);
+    VERIFY(!button_box->buttons().isEmpty());
+    press_escape(*button_box->buttons().first());
 }
 
 }
@@ -205,9 +213,80 @@ TEST_CASE(prompt_supports_defaults_updates_and_keyboard_completion)
 
     completion = {};
     dialog.show_prompt("https://example.com", "Prompt message", "ignored");
-    trigger_shortcut(dialog, Qt::Key_Escape);
+    press_escape(dialog);
     EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::Prompt);
     EXPECT(!completion.accepted);
+}
+
+TEST_CASE(authentication_asks_for_a_username_and_a_password)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::JavaScriptDialog dialog(&web_view);
+    Completion completion;
+    record_completions(dialog, completion);
+
+    dialog.show_authentication("https://example.com", "This site is asking you to sign in.", Ladybird::JavaScriptDialog::CoversPage::Yes);
+    auto* username = dialog.findChild<QLineEdit*>("LadybirdJavaScriptDialogPrompt");
+    auto* password = dialog.findChild<QLineEdit*>("LadybirdJavaScriptDialogPassword");
+    auto* button_box = dialog.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(username);
+    VERIFY(password);
+    VERIFY(button_box);
+    EXPECT(username->isVisible());
+    EXPECT(password->isVisible());
+    EXPECT(password->echoMode() == QLineEdit::Password);
+    EXPECT(button_box->button(QDialogButtonBox::Ok)->text() == "Sign In");
+    EXPECT(dialog.property("coversPage").toBool());
+
+    username->setText("user");
+    password->setText("secret");
+    send_key(*password, Qt::Key_Return);
+    EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::Authentication);
+    EXPECT(completion.accepted);
+    EXPECT(completion.prompt_text == "user");
+    EXPECT(completion.password == "secret");
+
+    completion = {};
+    dialog.show_authentication("https://example.com", "This site is asking you to sign in.", Ladybird::JavaScriptDialog::CoversPage::No);
+    EXPECT(password->text().isEmpty());
+    EXPECT(!dialog.property("coversPage").toBool());
+    press_escape(*password);
+    EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::Authentication);
+    EXPECT(!completion.accepted);
+
+    dialog.show_prompt("https://example.com", "Prompt message", "default text");
+    EXPECT(!password->isVisible());
+    EXPECT(username->placeholderText().isEmpty());
+    EXPECT(!dialog.property("coversPage").toBool());
+    dialog.dismiss();
+}
+
+TEST_CASE(a_title_that_is_too_long_keeps_its_end)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::JavaScriptDialog dialog(&web_view);
+    auto* title = dialog.findChild<QLabel*>("LadybirdJavaScriptDialogTitle");
+    auto* panel = dialog.findChild<QFrame*>("LadybirdJavaScriptDialogPanel");
+    VERIFY(title);
+    VERIFY(panel);
+
+    auto origin = QString("https://accounts.bank.example.%1.%1.evil.test:8443").arg(QString(60, 'a'));
+    dialog.show_authentication(origin, "This site is asking you to sign in.", Ladybird::JavaScriptDialog::CoversPage::Yes);
+    QApplication::processEvents();
+    EXPECT(title->fontMetrics().horizontalAdvance(origin) > title->width());
+    EXPECT(title->width() < panel->width());
+    EXPECT(title->toolTip() == origin);
+
+    auto shown_title = static_cast<Ladybird::ElidedLabel*>(title)->elided_text();
+    EXPECT(shown_title.endsWith(".evil.test:8443"));
+    EXPECT(!shown_title.startsWith("https://"));
+    dialog.dismiss();
 }
 
 TEST_CASE(beforeunload_uses_fixed_copy_and_navigation_button_roles)
@@ -252,7 +331,7 @@ TEST_CASE(beforeunload_uses_fixed_copy_and_navigation_button_roles)
     completion = {};
     dialog.show_before_unload("https://example.com");
     EXPECT(dialog.type() == Ladybird::JavaScriptDialog::Type::BeforeUnload);
-    trigger_shortcut(dialog, Qt::Key_Escape);
+    press_escape(dialog);
     EXPECT(completion.type == Ladybird::JavaScriptDialog::Type::BeforeUnload);
     EXPECT(!completion.accepted);
 

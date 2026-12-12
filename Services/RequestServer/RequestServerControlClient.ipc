@@ -17,8 +17,14 @@ endpoint RequestServerControlClient
     client_disconnected(int client_id) =|
 
     // The partition context comes from the request's network isolation key, and is nothing for a request without one.
-    retrieve_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context) =|
+    // wants_authorization: whether the request also sends stored HTTP authentication credentials, which are those for
+    // the authentication realm if there is one, and those that cover the URL otherwise.
+    retrieve_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<ByteString> authentication_realm) =|
     look_up_known_hsts_host(int client_id, u64 lookup_id, String host) =|
+    look_up_authentication_entry(int client_id, u64 lookup_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
+    prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
+    close_prompt_for_credentials(int client_id, u64 prompt_id) =|
+    store_url_credentials(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
     // A request that the webRequest listeners of extensions may see is about to start, and waits for decided_web_request().
     // web_request_chain_id: the random ID that the client gave the request, which it keeps across its redirects, or 0.
     web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id) =|
@@ -31,7 +37,9 @@ endpoint RequestServerControlClient
     // A request that the webRequest listeners of extensions may see finished, with the error that it failed with, if it
     // did. status_code: that of the response, or 0 if there was none. extension_request_id: as for the other events.
     web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, Optional<Requests::NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id) =|
-    store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy) =|
+    // rejected_authentication_entry_id: the authentication entry whose credentials the request sent, if the response
+    // still has a challenge that takes credentials. rejected_authentication_realm: the realm of that challenge.
+    store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy, Optional<u64> rejected_authentication_entry_id, Optional<ByteString> rejected_authentication_realm) =|
 
     // Details describe unnamed errors.
     rejected_certificate(ByteString host, u16 port, ByteString fingerprint, Requests::CertificateError errors, ByteString details) =|

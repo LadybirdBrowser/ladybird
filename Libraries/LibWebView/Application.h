@@ -845,6 +845,15 @@ private:
     // The RequestServer clients of the UI process itself, which may use the cookies of any site.
     HashTable<int> m_unrestricted_request_server_clients;
 
+    struct PromptForCredentials {
+        WeakPtr<ViewImplementation> view;
+        Optional<u64> authentication_request;
+    };
+    void prompt_for_credentials(int client_id, u64 prompt_id, ViewImplementation&, NonnullRefPtr<BrowsingSession>, Utf16String top_level_site, URL::URL, ByteString realm, Function<void(Optional<u64> entry_id)> on_complete);
+    void close_prompt_for_credentials(int client_id, u64 prompt_id);
+    // The prompts of each RequestServer client, by the ID the client gave them.
+    HashMap<int, HashMap<u64, PromptForCredentials>> m_prompts_for_credentials;
+
     // Whether a RequestServer client may use cookies in the given context for a request for url.
     bool request_server_client_may_use_cookies_in(int client_id, Optional<HTTP::Cookie::PartitionContext> const&) const;
 

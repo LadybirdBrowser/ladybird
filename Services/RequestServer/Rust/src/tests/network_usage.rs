@@ -29,6 +29,8 @@ async fn handle_control_message(service: &mut TestService, network_usage: &mut V
                 request_type: retrieve.request_type,
                 cookie_request_id: retrieve.cookie_request_id,
                 cookie: "".into(),
+                authorization: None,
+                authentication_entry_id: None,
             });
         }
         request_server_control_client::Message::NetworkUsage(message) => network_usage.extend(message.usage),

@@ -56,8 +56,12 @@ endpoint RequestServerControl
     // the UI process names the request with, which it gets back with the headers of the response.
     decided_web_request(u64 web_request_id, bool cancel, Optional<URL::URL> redirect_url, bool replaces_headers, Vector<HTTP::Header> headers, u64 extension_request_id) =|
 
-    retrieved_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, String cookie) =|
+    // authorization: the `Authorization` value of the stored credentials that the request sends, if any.
+    // authentication_entry_id: the ID of the authentication entry that has those credentials.
+    retrieved_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, String cookie, Optional<ByteString> authorization, Optional<u64> authentication_entry_id) =|
     looked_up_known_hsts_host(int client_id, u64 lookup_id, bool is_known) =|
+    looked_up_authentication_entry(int client_id, u64 lookup_id, Optional<u64> entry_id) =|
+    prompted_for_credentials(int client_id, u64 prompt_id, Optional<u64> entry_id) =|
     stored_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id) =|
     // The addresses that the system resolver found for a name, or nothing if the lookup failed.
     resolved_host_with_system_resolver(u64 resolution_id, Optional<Vector<ByteString>> addresses) =|

@@ -434,6 +434,11 @@ endpoint HubClient
     view_request_confirm(u64 view_id, Utf16String message) =|
     view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value) =|
     view_request_set_prompt_text(u64 view_id, Utf16String message) =|
+    // The server at the URL challenges a navigation in the view for a username and a password.
+    // navigates_top_level_traversable: whether the navigation replaces the page that the view shows.
+    // request_id: what view_authentication_closed() names the request with. A view has one request open at a time.
+    view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable) =|
+    view_cancel_authentication_request(u64 view_id, u64 request_id) =|
     view_before_browser_initiated_navigation(u64 view_id) =|
     view_request_accept_dialog(u64 view_id) =|
     view_request_dismiss_dialog(u64 view_id) =|

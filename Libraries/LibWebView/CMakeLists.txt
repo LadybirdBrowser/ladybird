@@ -4,6 +4,7 @@ set(SOURCES
     ApplyHistoryStep.cpp
     AudioServerActivity.cpp
     AudioServerControlClient.cpp
+    AuthenticationStore.cpp
     Authenticator.cpp
     AuthenticatorManager.cpp
     BluetoothAdvertScanner.cpp

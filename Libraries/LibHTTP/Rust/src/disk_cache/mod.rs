@@ -449,6 +449,15 @@ impl DiskCache {
             return Ok(None);
         };
 
+        // Older versions stored responses that ask for credentials.
+        if matches!(cache_entry.status_code(), 401 | 407) {
+            drop(cache_entry);
+            self.with_state(|state| state.index.remove_entry(&cache_key, &vary_key));
+            remove_entry_files(&self.shared.cache_directory, &cache_key, &vary_key);
+
+            return Ok(None);
+        }
+
         let current_time_offset_for_testing =
             compute_current_time_offset_for_testing(self.shared.mode == Mode::Testing, request_headers);
 

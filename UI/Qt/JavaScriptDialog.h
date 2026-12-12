@@ -34,6 +34,12 @@ public:
         BeforeUnload,
         Confirm,
         Prompt,
+        Authentication,
+    };
+
+    enum class CoversPage : bool {
+        No,
+        Yes,
     };
 
     // From a page's second dialog on, the dialog offers to stop the page from showing more.
@@ -51,6 +57,7 @@ public:
     void show_before_unload(QString const& title);
     void show_confirm(QString const& title, QString const& message, OfferToBlockFurtherDialogs = OfferToBlockFurtherDialogs::No);
     void show_prompt(QString const& title, QString const& message, QString const& default_text, OfferToBlockFurtherDialogs = OfferToBlockFurtherDialogs::No);
+    void show_authentication(QString const& title, QString const& message, CoversPage);
     void set_prompt_text(QString const& text);
     // The icon of the site the dialogs come from, shown before the title.
     void set_title_icon(QIcon const&);
@@ -60,9 +67,10 @@ public:
     void dismiss();
     void reset();
 
-    Function<void(Type, bool accepted, QString const& prompt_text)> on_complete;
+    // The prompt text of a dialog that asks for authentication is the username.
+    Function<void(Type, bool accepted, QString const& prompt_text, QString const& password)> on_complete;
     // Dims the page under the dialog, from 0 for not at all to 1 for fully.
-    Function<void(qreal)> on_page_dim_change;
+    Function<void(qreal, CoversPage)> on_page_dim_change;
 
 protected:
     virtual bool event(QEvent*) override;
@@ -75,7 +83,7 @@ protected:
 private:
     bool is_dialog_widget(QWidget const&) const;
     bool is_blocked_content_widget(QWidget const&) const;
-    void open(Type, QString const& title, QString const& message, QString const& default_text = {}, OfferToBlockFurtherDialogs = OfferToBlockFurtherDialogs::No);
+    void open(Type, QString const& title, QString const& message, QString const& default_text = {}, OfferToBlockFurtherDialogs = OfferToBlockFurtherDialogs::No, CoversPage = CoversPage::No);
     void complete(bool accepted);
     void focus_dialog();
     void restore_focus_after_close();
@@ -95,6 +103,7 @@ private:
     QLabel* m_message_label { nullptr };
     QScrollArea* m_message_scroll_area { nullptr };
     QLineEdit* m_prompt_text { nullptr };
+    QLineEdit* m_password_text { nullptr };
     QCheckBox* m_block_further_dialogs { nullptr };
     QDialogButtonBox* m_button_box { nullptr };
     QPointer<QWidget> m_previous_focus_widget;

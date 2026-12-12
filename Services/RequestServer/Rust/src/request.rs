@@ -12,9 +12,10 @@ use std::net::IpAddr;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
+use libhttp_rust::authentication::find_a_challenge_for_credentials;
 use libhttp_rust::cache::{
     CacheMode, RevalidationAttributes, TEST_CACHE_REVALIDATION_STATUS_HEADER, TEST_CACHE_STATUS_HEADER,
-    can_freshen_stored_response, compute_current_time_offset_for_testing,
+    can_freshen_stored_response, compute_current_time_offset_for_testing, vary_field_names,
 };
 use libhttp_rust::cookie::{ParsedCookie, parse_cookie};
 use libhttp_rust::disk_cache::{
@@ -155,6 +156,20 @@ enum ResponseStorageContinuation {
 struct PendingResponseStorage {
     cookies: Vec<HTTP_Cookie_ParsedCookie>,
     hsts_policy: Option<HTTP_HSTS_ParsedHSTSPolicy>,
+    rejected_authentication_entry: Option<RejectedAuthenticationEntry>,
+}
+
+/// The stored HTTP authentication credentials that the Hub process gave for a request.
+struct StoredAuthorization {
+    value: Vec<u8>,
+    entry_id: u64,
+}
+
+/// An authentication entry whose credentials a request sent, and the server rejected.
+#[derive(Clone)]
+struct RejectedAuthenticationEntry {
+    entry_id: u64,
+    realm: Vec<u8>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -412,6 +427,13 @@ pub struct Request {
     /// The Set-Cookie and Strict-Transport-Security headers of a 304 that freshened the stored response, which the
     /// stored response that the client sees carries, as the cache keeps no such headers.
     not_modified_storage_headers: Vec<Header>,
+    /// The realm of the challenge whose stored credentials the request sends, in place of those that cover its URL.
+    authentication_realm: Option<Vec<u8>>,
+    /// The stored credentials that the request sends. They are no header of the request, so the disk cache does not
+    /// keep them, and webRequest listeners do not see them.
+    stored_authorization: Option<StoredAuthorization>,
+    /// Whether the request went out with the stored credentials.
+    sent_stored_authorization: bool,
 
     response_storage_state: ResponseStorageState,
     response_storage_request_id: Option<u64>,
@@ -529,6 +551,7 @@ pub struct FetchParameters {
     pub originating_page_id: Option<u64>,
     /// What the webRequest listeners of extensions see of the request, if they may see it.
     pub web_request: Option<WebRequestHints>,
+    pub authentication_realm: Option<Vec<u8>>,
 }
 
 /// What the UI process decided for a request that waits for the webRequest listeners of extensions.
@@ -973,6 +996,9 @@ impl Request {
                 appended_cookie_header: false,
                 not_modified_storage_headers: Vec::new(),
                 cache_validator_headers: Vec::new(),
+                authentication_realm: parameters.authentication_realm,
+                stored_authorization: None,
+                sent_stored_authorization: false,
                 response_storage_state: ResponseStorageState::NotStarted,
                 response_storage_request_id: None,
                 response_storage_continuation: None,
@@ -1087,6 +1113,7 @@ impl Request {
             notify_on_cache_miss: false,
             originating_page_id: None,
             web_request: None,
+            authentication_realm: None,
         };
         let request = Self::new(server, client, RequestType::Imported, parameters);
         {
@@ -1097,6 +1124,7 @@ impl Request {
                 .reason_phrase
                 .and_then(|reason_phrase| reason_phrase.into_string().ok());
             request.response_headers = from_wire_headers(exported.response_headers);
+            request.sent_stored_authorization = exported.sent_stored_authorization;
             request.import = Some(Import {
                 body_reader: None,
                 status_reader: None,
@@ -1165,6 +1193,7 @@ impl Request {
             may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
             is_changed_by_extension: self.web_request_sent_headers.is_some()
                 || self.web_request_client_headers.is_some(),
+            sent_stored_authorization: self.sent_stored_authorization,
             body,
         };
 
@@ -1426,6 +1455,7 @@ impl Request {
             notify_on_cache_miss: false,
             originating_page_id: None,
             web_request: None,
+            authentication_realm: None,
         };
         let request = Self::new(server, client, RequestType::Connect, parameters);
         {
@@ -1658,9 +1688,21 @@ impl Request {
         matches!(self.kind, RequestType::Fetch | RequestType::Imported)
     }
 
-    /// Takes the cookie string that the UI process retrieved for the request. Returns false if the request was not
-    /// waiting for one.
-    pub fn notify_retrieved_http_cookie(&mut self, cookie_request_id: u64, cookie: &[u8]) -> bool {
+    /// Whether the request sends the HTTP authentication credentials that the Hub process stores. A request with
+    /// credentials of its own, in a header or in its URL, sends them only for the realm of a challenge.
+    fn sends_stored_credentials(&self) -> bool {
+        !self.request_headers.contains(b"Authorization")
+            && (self.authentication_realm.is_some() || !self.url.includes_credentials())
+    }
+
+    /// Takes the cookie string and the stored credentials that the Hub process retrieved for the request. Returns false
+    /// if the request was not waiting for them.
+    pub fn notify_retrieved_http_cookie(
+        &mut self,
+        cookie_request_id: u64,
+        cookie: &[u8],
+        authorization: Option<(&[u8], u64)>,
+    ) -> bool {
         if self.cookie_request_id != Some(cookie_request_id) {
             return true;
         }
@@ -1675,6 +1717,14 @@ impl Request {
         if !cookie.is_empty() {
             self.request_headers.append(Header::new(b"Cookie", cookie));
             self.appended_cookie_header = true;
+        }
+        if let Some((value, entry_id)) = authorization
+            && self.sends_stored_credentials()
+        {
+            self.stored_authorization = Some(StoredAuthorization {
+                value: value.to_vec(),
+                entry_id,
+            });
         }
 
         self.transition_to_state(State::Fetch);
@@ -1753,7 +1803,11 @@ impl Request {
                 });
         }
 
-        if cookies.is_empty() && hsts_policy.is_none() {
+        // The Hub process removes an authentication entry that the server rejected before the client learns about the
+        // response.
+        let rejected_authentication_entry = self.rejected_authentication_entry();
+
+        if cookies.is_empty() && hsts_policy.is_none() && rejected_authentication_entry.is_none() {
             return false;
         }
         if !self.server.has_control_connection() {
@@ -1762,7 +1816,11 @@ impl Request {
 
         self.response_storage_state = ResponseStorageState::Pending;
         self.response_storage_continuation = Some(continuation);
-        self.pending_response_storage = Some(PendingResponseStorage { cookies, hsts_policy });
+        self.pending_response_storage = Some(PendingResponseStorage {
+            cookies,
+            hsts_policy,
+            rejected_authentication_entry,
+        });
         self.request_response_storage();
         true
     }
@@ -1786,8 +1844,31 @@ impl Request {
                 same_site_context: self.same_site_context,
                 cookies: storage.cookies.clone(),
                 hsts_policy: storage.hsts_policy,
+                rejected_authentication_entry_id: storage
+                    .rejected_authentication_entry
+                    .as_ref()
+                    .map(|entry| entry.entry_id),
+                rejected_authentication_realm: storage
+                    .rejected_authentication_entry
+                    .as_ref()
+                    .map(|entry| ByteString(entry.realm.clone())),
             },
         );
+    }
+
+    fn rejected_authentication_entry(&self) -> Option<RejectedAuthenticationEntry> {
+        // The status code of a response from the network is not set until its headers go to the client.
+        let status_code = self.status_code.unwrap_or_else(|| self.acquire_status_code());
+        if !self.sent_stored_authorization || status_code != 401 {
+            return None;
+        }
+        let entry_id = self.stored_authorization.as_ref()?.entry_id;
+        let challenge =
+            find_a_challenge_for_credentials(self.client_response_headers().values_of(b"WWW-Authenticate"))?;
+        Some(RejectedAuthenticationEntry {
+            entry_id,
+            realm: challenge.realm().unwrap_or_default().to_vec(),
+        })
     }
 
     /// Continues with a response now that the UI process has stored its cookies and HSTS policy. Returns false if the
@@ -2239,6 +2320,8 @@ impl Request {
                 is_appended_cookie_header
             });
         }
+        self.stored_authorization = None;
+        self.sent_stored_authorization = false;
     }
 
     fn transition_to_state(&mut self, state: State) {
@@ -2407,6 +2490,7 @@ impl Request {
                 notify_on_cache_miss: false,
                 originating_page_id: None,
                 web_request: None,
+                authentication_realm: self.authentication_realm.clone(),
             },
         );
     }
@@ -3206,6 +3290,8 @@ impl Request {
                 url: self.wire_url.clone(),
                 partition_context: self.cookie_partition_context(),
                 same_site_context: self.same_site_context,
+                wants_authorization: self.sends_stored_credentials(),
+                authentication_realm: self.authentication_realm.clone().map(ByteString),
             });
         if !is_sent {
             self.network_error = Some(Requests_NetworkError::RequestServerDied);
@@ -3492,6 +3578,15 @@ impl Request {
                 header.extend_from_slice(&value);
             }
             curl_headers.append(header);
+        }
+
+        let sends_stored_authorization = !request_headers.contains(b"Authorization");
+        self.sent_stored_authorization = false;
+        if sends_stored_authorization && let Some(stored_authorization) = &self.stored_authorization {
+            let mut header = b"Authorization: ".to_vec();
+            header.extend_from_slice(&stored_authorization.value);
+            curl_headers.append(header);
+            self.sent_stored_authorization = true;
         }
 
         self.set_string_list_option(CURLOPT_HTTPHEADER, curl_headers);
@@ -3942,6 +4037,17 @@ impl Request {
         // Cached responses could outlive a certificate exception and be served without the server presenting a
         // certificate.
         if self.cache_entry_writer.is_some() && self.may_rely_on_certificate_exception() {
+            self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+            self.cache_status = CacheStatus::NotCached;
+        }
+
+        // The stored credentials that the request sent are not in the Vary key of the response, so a response that
+        // varies on `Authorization` would match a request that sends other stored credentials.
+        if self.cache_entry_writer.is_some()
+            && self.sent_stored_authorization
+            && vary_field_names(&self.response_headers)
+                .is_some_and(|field_names| field_names.iter().any(|field_name| field_name == b"authorization"))
+        {
             self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
             self.cache_status = CacheStatus::NotCached;
         }

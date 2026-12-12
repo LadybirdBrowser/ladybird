@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	XMLHttpRequest: send() - "Basic" authenticated requests with user name and password passed to open() in first request, without in second

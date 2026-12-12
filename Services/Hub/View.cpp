@@ -518,6 +518,20 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
+    on_request_authentication = [this](auto request_id, auto const& url, auto navigates_top_level_traversable) {
+        if (auto* ui = ConnectionFromUI::the()) {
+            push_state_to_ui();
+            ui->async_view_request_authentication(view_id(), request_id, url, navigates_top_level_traversable == NavigatesTopLevelTraversable::Yes);
+        } else {
+            authentication_closed(request_id, {});
+        }
+    };
+
+    on_cancel_authentication_request = [this](auto request_id) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_view_cancel_authentication_request(view_id(), request_id);
+    };
+
     on_request_set_prompt_text = [this](auto const&... arguments) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();

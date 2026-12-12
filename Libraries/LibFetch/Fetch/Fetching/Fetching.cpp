@@ -9,7 +9,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Base64.h>
 #include <AK/Debug.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
@@ -48,6 +47,7 @@
 #include <LibFetch/SRI/IntegrityPolicy.h>
 #include <LibFetch/SRI/SRI.h>
 #include <LibFetch/UpgradeInsecureRequests/AbstractOperations.h>
+#include <LibHTTP/Authentication.h>
 #include <LibHTTP/Cache/MemoryCache.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/Method.h>
@@ -270,6 +270,13 @@ static RefPtr<HTTP::MemoryCache> store_response_in_cache(Utf16String const& http
         return nullptr;
     if (bypasses_http_memory_cache(request.current_url()))
         return nullptr;
+
+    // RequestServer adds stored credentials after the cache lookup, so a request without an `Authorization` header
+    // cannot be matched against a response that varies on it.
+    if (!request.header_list()->contains("Authorization"sv)) {
+        if (auto field_names = HTTP::vary_field_names(response.header_list()); field_names.has_value() && field_names->contains_slow("authorization"sv))
+            return nullptr;
+    }
 
     return HTTPCache::the().create_entry(http_cache, request, response);
 }
@@ -1729,112 +1736,10 @@ NonnullRefPtr<PendingResponse> http_redirect_fetch(Infrastructure::FetchParams c
     return recursive_main_fetch(fetch_params, engine_violation_reporter(engine_record, request), engine_record.known_hsts_host_provider());
 }
 
-enum class AuthenticationHandled {
-    No,
-    Yes,
-};
-
 // https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch
-static void process_http_network_or_cache_response(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Infrastructure::Request> http_request, NonnullRefPtr<Infrastructure::Response> response, NonnullRefPtr<PendingResponse> returned_pending_response, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch, HTTP::Cookie::IncludeCredentials include_credentials, AuthenticationHandled authentication_handled = AuthenticationHandled::No)
+static void continue_http_network_or_cache_fetch_after_authentication(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<PendingResponse> inner_pending_response, NonnullRefPtr<PendingResponse> returned_pending_response, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch)
 {
     auto request = fetch_params.request();
-    // 13. If httpRequest’s header list contains `Range`, then set response’s range-requested flag.
-    if (http_request->header_list()->contains("Range"sv))
-        response->set_range_requested(true);
-
-    // 14. Set response’s request-includes-credentials to includeCredentials.
-    response->set_request_includes_credentials(include_credentials == HTTP::Cookie::IncludeCredentials::Yes);
-
-    auto inner_pending_response = PendingResponse::create(fetch_params, *response);
-
-    // 15. If response’s status is 401, httpRequest’s response tainting is not "cors", includeCredentials is true,
-    //     and request’s traversable for user prompts is a traversable navigable:
-    // AD-HOC: Only enter the 401 handling path if the server is requesting an authentication
-    //         scheme we can handle with a username/password prompt (Basic or Digest).
-    //         Other schemes like PrivateToken (RFC 9577) are not user-prompt-based and should
-    //         not trigger credential prompting or request retries.
-    auto www_authenticate_has_credential_based_scheme = [&] {
-        auto www_authenticate = response->header_list()->get("WWW-Authenticate"sv);
-        if (!www_authenticate.has_value())
-            return false;
-        // The value is a comma-separated list of challenges. Each challenge starts with a scheme name.
-        // We check if any of the schemes are ones we can handle with a username/password prompt.
-        auto value = *www_authenticate;
-        for (auto challenge : value.view().split_view(',')) {
-            auto trimmed = challenge.trim_whitespace();
-            auto space_index = trimmed.find(' ');
-            auto scheme = space_index.has_value() ? trimmed.substring_view(0, *space_index) : trimmed;
-            if (scheme.equals_ignoring_ascii_case("Basic"sv) || scheme.equals_ignoring_ascii_case("Digest"sv))
-                return true;
-        }
-        return false;
-    };
-
-    if (response->status() == 401
-        && http_request->response_tainting() != Infrastructure::Request::ResponseTainting::CORS
-        && include_credentials == HTTP::Cookie::IncludeCredentials::Yes
-        && request->traversable_for_user_prompts().has<HTML::CrossProcessId>()
-        && www_authenticate_has_credential_based_scheme()) {
-        // 1. Needs testing: multiple `WWW-Authenticate` headers, missing, parsing issues.
-        // (Red box in the spec, no-op)
-
-        // 2. If request’s body is non-null, then:
-        if (!request->body().has<Empty>()) {
-            // 1. If request’s body’s source is null, then return a network error.
-            auto source = request->body().get<Infrastructure::FetchBody>().source();
-            if (!source.has_value()) {
-                fetch_params.discard_response_body(*response);
-                returned_pending_response->resolve(Infrastructure::Response::network_error("Request has body but no body source"_string));
-                return;
-            }
-
-            // 2. Set request’s body to the body of the result of safely extracting request’s body’s source.
-            request->set_body(Infrastructure::FetchBody::from_bytes(*source));
-        }
-
-        // 3. If request’s use-URL-credentials flag is unset or isAuthenticationFetch is true, then:
-        if (!request->use_url_credentials() || is_authentication_fetch == IsAuthenticationFetch::Yes) {
-            // 1. If fetchParams is canceled, then return the appropriate network error for fetchParams.
-            if (fetch_params.is_canceled()) {
-                fetch_params.discard_response_body(*response);
-                returned_pending_response->resolve(Infrastructure::Response::appropriate_network_error(fetch_params));
-                return;
-            }
-
-            // AD-HOC: Fetch has no step that runs the WebDriver BiDi auth required steps, which run here, before the
-            //         end user is prompted.
-            if (authentication_handled == AuthenticationHandled::No) {
-                if (can_wait_at_network_phase(fetch_params, Engine::NetworkPhase::AuthRequired)) {
-                    wait_at_network_phase(fetch_params, Engine::NetworkPhase::AuthRequired, response, nullptr, [fetch_params = NonnullRefPtr { fetch_params }, http_request, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, include_credentials](Engine::NetworkDecision const& decision, RefPtr<Infrastructure::Response> continued_response) {
-                        if (decision.has<Engine::Authenticate>()) {
-                            fetch_params->discard_response_body(*continued_response);
-                            auto pending_response = http_network_or_cache_fetch(*fetch_params, IsAuthenticationFetch::Yes);
-                            pending_response->when_loaded([returned_pending_response](NonnullRefPtr<Infrastructure::Response> response) { returned_pending_response->resolve(response); });
-                        } else if (decision.has<Engine::CancelAuthentication>() || decision.has<Engine::FailFetch>() || decision.has<Engine::ProvideResponse>()) {
-                            returned_pending_response->resolve(*continued_response);
-                        } else {
-                            process_http_network_or_cache_response(*fetch_params, http_request, *continued_response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, include_credentials, AuthenticationHandled::Yes);
-                        }
-                    });
-                    return;
-                }
-                report_network_phase(fetch_params, Engine::NetworkPhase::AuthRequired, response.ptr());
-            }
-
-            // FIXME: 2. Let username and password be the result of prompting the end user for a username and password,
-            //           respectively, in request’s window.
-            // FIXME: 3. Set the username given request’s current URL and username.
-            // FIXME: 4. Set the password given request’s current URL and password.
-            fetch_params.discard_response_body(*response);
-            dbgln("Fetch: Username/password prompt is not implemented. Aborting the request.");
-            returned_pending_response->resolve(Infrastructure::Response::aborted_network_error());
-            return;
-        }
-
-        // 4. Set response to the result of running HTTP-network-or-cache fetch given fetchParams and true.
-        fetch_params.discard_response_body(*response);
-        inner_pending_response = http_network_or_cache_fetch(fetch_params, IsAuthenticationFetch::Yes);
-    }
 
     inner_pending_response->when_loaded([fetch_params = NonnullRefPtr { fetch_params }, request, returned_pending_response, is_authentication_fetch, is_new_connection_fetch](NonnullRefPtr<Infrastructure::Response> response) {
         dbgln_if(WEB_FETCH_DEBUG, "Fetch: Running 'HTTP network-or-cache fetch' inner_pending_response load callback");
@@ -1886,16 +1791,265 @@ static void process_http_network_or_cache_response(Infrastructure::FetchParams c
             inner_pending_response = http_network_or_cache_fetch(*fetch_params, is_authentication_fetch, IsNewConnectionFetch::Yes);
         }
 
-        inner_pending_response->when_loaded([returned_pending_response, is_authentication_fetch](NonnullRefPtr<Infrastructure::Response> response) {
+        inner_pending_response->when_loaded([fetch_params, returned_pending_response, is_authentication_fetch](NonnullRefPtr<Infrastructure::Response> response) {
             // 18. If isAuthenticationFetch is true, then create an authentication entry for request and the given
             //     realm.
-            if (is_authentication_fetch == IsAuthenticationFetch::Yes) {
-                // FIXME: "create an authentication entry for request and the given realm"
+            // AD-HOC: The Hub process creates the entry, and only for credentials that the server accepted. An entry
+            //         whose credentials the request sent exists already.
+            if (is_authentication_fetch == IsAuthenticationFetch::Yes && !response->is_network_error() && response->status() != 401) {
+                auto request = fetch_params->request();
+                if (auto const* url_credentials = request->authentication().get_pointer<Infrastructure::Request::URLCredentials>())
+                    fetch_params->engine_record()->authentication_entries().store_url_credentials(*fetch_params, request->current_url(), url_credentials->realm);
             }
 
             returned_pending_response->resolve(response);
         });
     });
+}
+
+static bool prepare_the_request_body_for_an_authentication_fetch(Infrastructure::FetchParams const& fetch_params, Infrastructure::Response const& response, PendingResponse& returned_pending_response)
+{
+    auto request = fetch_params.request();
+
+    if (!request->body().has<Empty>()) {
+        // 1. If request’s body’s source is null, then return a network error.
+        auto source = request->body().get<Infrastructure::FetchBody>().source();
+        if (!source.has_value()) {
+            fetch_params.discard_response_body(response);
+            returned_pending_response.resolve(Infrastructure::Response::network_error("Request has body but no body source"_string));
+            return false;
+        }
+
+        // 2. Set request’s body to the body of the result of safely extracting request’s body’s source.
+        request->set_body(Infrastructure::FetchBody::from_bytes(*source));
+    }
+    return true;
+}
+
+static bool prompts_the_end_user_for_credentials(Infrastructure::Request const& request)
+{
+    if (!request.traversable_for_user_prompts().has<HTML::CrossProcessId>())
+        return false;
+
+    if (request.mode() == Infrastructure::Request::Mode::Navigate)
+        return false;
+
+    if (!request.prompts_for_credentials())
+        return false;
+
+    // AD-HOC: A request that may outlive the document that made it does not prompt, as the prompt would show over
+    //         whatever the tab shows by then.
+    if (request.keepalive())
+        return false;
+
+    // AD-HOC: An image of another origin than that of the top-level document does not prompt. A page that lets its
+    //         users name the images it shows would let them ask its visitors to sign in.
+    if (request.destination() == Infrastructure::Request::Destination::Image) {
+        auto const& client = request.client_snapshot();
+        if (!client)
+            return false;
+        auto const& environment = client->environment;
+        auto top_level_origin = environment.top_level_origin.has_value() ? *environment.top_level_origin : environment.top_level_creation_url->origin();
+        if (!request.current_url().origin().is_same_origin(top_level_origin))
+            return false;
+    }
+
+    return true;
+}
+
+static NonnullRefPtr<Infrastructure::Response> response_of_a_stopped_fetch(Infrastructure::FetchParams const& fetch_params, String message)
+{
+    if (fetch_params.is_canceled())
+        return Infrastructure::Response::appropriate_network_error(fetch_params);
+    return Infrastructure::Response::network_error(move(message));
+}
+
+namespace {
+
+struct PromptForCredentials : RefCounted<PromptForCredentials> {
+    bool is_closed { false };
+};
+
+}
+
+static void prompt_the_end_user_for_credentials(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Infrastructure::Response> response, NonnullRefPtr<PendingResponse> returned_pending_response, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch, ByteString realm, Vector<u64> sent_entry_ids)
+{
+    NonnullRefPtr engine_record = *fetch_params.engine_record();
+    if (engine_record->is_stopped()) {
+        fetch_params.discard_response_body(*response);
+        returned_pending_response->resolve(response_of_a_stopped_fetch(fetch_params, "The fetch was stopped before it prompted for credentials"_string));
+        return;
+    }
+
+    auto prompt = make_ref_counted<PromptForCredentials>();
+    auto close_the_prompt = engine_record->authentication_entries().prompt(fetch_params, fetch_params.request()->current_url(), realm, [fetch_params = NonnullRefPtr { fetch_params }, engine_record, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, realm, sent_entry_ids = move(sent_entry_ids), prompt](Optional<u64> entry_id) mutable {
+        if (exchange(prompt->is_closed, true))
+            return;
+        engine_record->did_stop_waiting_for_credentials();
+
+        engine_record->defer([fetch_params = move(fetch_params), engine_record, response = move(response), returned_pending_response = move(returned_pending_response), is_authentication_fetch, is_new_connection_fetch, realm = move(realm), sent_entry_ids = move(sent_entry_ids), entry_id]() mutable {
+            if (engine_record->is_stopped()) {
+                fetch_params->discard_response_body(*response);
+                returned_pending_response->resolve(response_of_a_stopped_fetch(*fetch_params, "The fetch was stopped while it waited for credentials"_string));
+                return;
+            }
+            if (!entry_id.has_value()) {
+                continue_http_network_or_cache_fetch_after_authentication(*fetch_params, PendingResponse::create(*fetch_params, response), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+                return;
+            }
+            fetch_params->request()->set_authentication(Infrastructure::Request::AuthenticationEntry { realm, *entry_id, move(sent_entry_ids) });
+
+            fetch_params->discard_response_body(*response);
+            continue_http_network_or_cache_fetch_after_authentication(*fetch_params, http_network_or_cache_fetch(*fetch_params, IsAuthenticationFetch::Yes), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+        });
+    });
+
+    // NB: The steps may have run already.
+    if (prompt->is_closed)
+        return;
+    engine_record->wait_for_credentials([fetch_params = NonnullRefPtr { fetch_params }, response, returned_pending_response, prompt, close_the_prompt = move(close_the_prompt)] {
+        prompt->is_closed = true;
+        close_the_prompt();
+        fetch_params->discard_response_body(*response);
+        returned_pending_response->resolve(response_of_a_stopped_fetch(*fetch_params, "The fetch was stopped while it waited for credentials"_string));
+    });
+}
+
+static void continue_http_network_or_cache_fetch_without_credentials(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Infrastructure::Response> response, NonnullRefPtr<PendingResponse> returned_pending_response, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch, Optional<ByteString> realm_to_prompt_for = {}, Vector<u64> sent_entry_ids = {})
+{
+    if (realm_to_prompt_for.has_value() && !prompts_the_end_user_for_credentials(fetch_params.request()))
+        realm_to_prompt_for.clear();
+
+    // AD-HOC: Fetch has no step that runs the WebDriver BiDi auth required steps, which run here, before the end user
+    //         is prompted.
+    if (fetch_params.request()->traversable_for_user_prompts().has<HTML::CrossProcessId>()) {
+        if (can_wait_at_network_phase(fetch_params, Engine::NetworkPhase::AuthRequired)) {
+            wait_at_network_phase(fetch_params, Engine::NetworkPhase::AuthRequired, response, nullptr, [fetch_params = NonnullRefPtr { fetch_params }, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, realm_to_prompt_for = move(realm_to_prompt_for), sent_entry_ids = move(sent_entry_ids)](Engine::NetworkDecision const& decision, RefPtr<Infrastructure::Response> continued_response) mutable {
+                if (decision.has<Engine::Authenticate>()) {
+                    fetch_params->request()->set_authentication({});
+                    fetch_params->discard_response_body(*continued_response);
+                    auto pending_response = http_network_or_cache_fetch(*fetch_params, IsAuthenticationFetch::Yes);
+                    pending_response->when_loaded([returned_pending_response](NonnullRefPtr<Infrastructure::Response> response) { returned_pending_response->resolve(response); });
+                } else if (decision.has<Engine::CancelAuthentication>() || decision.has<Engine::FailFetch>() || decision.has<Engine::ProvideResponse>()) {
+                    fetch_params->request()->set_authentication(Infrastructure::Request::ChallengeHandled {});
+                    returned_pending_response->resolve(*continued_response);
+                } else if (auto challenge = continued_response->status() == 401 ? HTTP::find_a_challenge_for_credentials(continued_response->header_list()) : OptionalNone {}; realm_to_prompt_for.has_value() && challenge.has_value()) {
+                    // NB: The client may have changed the response, and so its challenge.
+                    prompt_the_end_user_for_credentials(*fetch_params, *continued_response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, challenge->realm.value_or({}), move(sent_entry_ids));
+                } else {
+                    continue_http_network_or_cache_fetch_after_authentication(*fetch_params, PendingResponse::create(*fetch_params, *continued_response), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+                }
+            });
+            return;
+        }
+        report_network_phase(fetch_params, Engine::NetworkPhase::AuthRequired, response.ptr());
+    }
+
+    if (realm_to_prompt_for.has_value()) {
+        prompt_the_end_user_for_credentials(fetch_params, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, realm_to_prompt_for.release_value(), move(sent_entry_ids));
+        return;
+    }
+    continue_http_network_or_cache_fetch_after_authentication(fetch_params, PendingResponse::create(fetch_params, response), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+}
+
+// https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch
+static void process_http_network_or_cache_response(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Infrastructure::Request> http_request, NonnullRefPtr<Infrastructure::Response> response, NonnullRefPtr<PendingResponse> returned_pending_response, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch, HTTP::Cookie::IncludeCredentials include_credentials)
+{
+    auto request = fetch_params.request();
+    // 13. If httpRequest’s header list contains `Range`, then set response’s range-requested flag.
+    if (http_request->header_list()->contains("Range"sv))
+        response->set_range_requested(true);
+
+    // 14. Set response’s request-includes-credentials to includeCredentials.
+    response->set_request_includes_credentials(include_credentials == HTTP::Cookie::IncludeCredentials::Yes);
+
+    // 15. If response’s status is 401, httpRequest’s response tainting is not "cors", includeCredentials is true,
+    //     and request’s traversable for user prompts is a traversable navigable:
+    // AD-HOC: Only prompting needs a traversable, and a request whose response tainting is "cors" authenticates too. A
+    //         request sends the credentials of its URL for a challenge, whatever its use-URL-credentials flag is, then
+    //         those of the authentication entry for the realm, and then prompts the end user. Navigating prompts for a
+    //         navigation request.
+    if (response->status() == 401
+        && HTTP::has_a_challenge_for_credentials(response->header_list())
+        && include_credentials == HTTP::Cookie::IncludeCredentials::Yes) {
+        // 1. Needs testing: multiple `WWW-Authenticate` headers, missing, parsing issues.
+        // (Red box in the spec, no-op)
+
+        // 2. If request’s body is non-null, then:
+        if (!prepare_the_request_body_for_an_authentication_fetch(fetch_params, *response, *returned_pending_response))
+            return;
+
+        auto authentication = request->authentication();
+
+        // AD-HOC: A request with an `Authorization` header of its own sends no other credentials, as an authentication
+        //         entry would not replace the header. Neither does a request that is challenged with no scheme that
+        //         credentials are sent for.
+        auto challenge = HTTP::find_a_challenge_for_credentials(response->header_list());
+        if (!challenge.has_value() || (authentication.has<Empty>() && http_request->header_list()->contains("Authorization"sv))) {
+            request->set_authentication(Infrastructure::Request::ChallengeHandled {});
+            continue_http_network_or_cache_fetch_without_credentials(fetch_params, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+            return;
+        }
+        auto realm = challenge->realm.value_or({});
+
+        // 3. If request’s use-URL-credentials flag is unset or isAuthenticationFetch is true, then:
+        if (!authentication.has<Empty>() || !request->current_url().includes_credentials()) {
+            // 1. If fetchParams is canceled, then return the appropriate network error for fetchParams.
+            if (fetch_params.is_canceled()) {
+                fetch_params.discard_response_body(*response);
+                returned_pending_response->resolve(Infrastructure::Response::appropriate_network_error(fetch_params));
+                return;
+            }
+
+            // 2. Let username and password be the result of prompting the end user for a username and password,
+            //    respectively, in request’s traversable for user prompts.
+            // 3. Set the username given request’s current URL and username.
+            // 4. Set the password given request’s current URL and password.
+            // AD-HOC: The Hub process holds the credentials that the end user gives, as an authentication entry. The
+            //         request names the entry it sends, in place of having the credentials in its current URL.
+
+            Vector<u64> sent_entry_ids;
+            if (auto const* entry = authentication.get_pointer<Infrastructure::Request::AuthenticationEntry>()) {
+                sent_entry_ids = entry->previously_sent_ids;
+                sent_entry_ids.append(entry->id);
+            }
+
+            NonnullRefPtr engine_record = *fetch_params.engine_record();
+            engine_record->authentication_entries().look_up(fetch_params, request->current_url(), realm, [fetch_params = NonnullRefPtr { fetch_params }, engine_record, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, realm, sent_entry_ids = move(sent_entry_ids)](Optional<u64> entry_id) mutable {
+                engine_record->defer([fetch_params = move(fetch_params), engine_record, response = move(response), returned_pending_response = move(returned_pending_response), is_authentication_fetch, is_new_connection_fetch, realm = move(realm), sent_entry_ids = move(sent_entry_ids), entry_id]() mutable {
+                    if (engine_record->is_stopped()) {
+                        fetch_params->discard_response_body(*response);
+                        returned_pending_response->resolve(response_of_a_stopped_fetch(*fetch_params, "The fetch was stopped while it looked up an authentication entry"_string));
+                        return;
+                    }
+                    if (!entry_id.has_value()) {
+                        continue_http_network_or_cache_fetch_without_credentials(*fetch_params, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch, move(realm), move(sent_entry_ids));
+                        return;
+                    }
+                    // NB: A server whose challenges alternate between realms gets the credentials of each entry once.
+                    if (sent_entry_ids.contains_slow(*entry_id)) {
+                        continue_http_network_or_cache_fetch_without_credentials(*fetch_params, response, returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+                        return;
+                    }
+                    fetch_params->request()->set_authentication(Infrastructure::Request::AuthenticationEntry { realm, *entry_id, move(sent_entry_ids) });
+
+                    // 4. Set response to the result of running HTTP-network-or-cache fetch given fetchParams and true.
+                    fetch_params->discard_response_body(*response);
+                    continue_http_network_or_cache_fetch_after_authentication(*fetch_params, http_network_or_cache_fetch(*fetch_params, IsAuthenticationFetch::Yes), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+                });
+            });
+            return;
+        }
+
+        request->set_authentication(Infrastructure::Request::URLCredentials { move(realm) });
+
+        // 4. Set response to the result of running HTTP-network-or-cache fetch given fetchParams and true.
+        fetch_params.discard_response_body(*response);
+        continue_http_network_or_cache_fetch_after_authentication(fetch_params, http_network_or_cache_fetch(fetch_params, IsAuthenticationFetch::Yes), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
+        return;
+    }
+
+    continue_http_network_or_cache_fetch_after_authentication(fetch_params, PendingResponse::create(fetch_params, *response), returned_pending_response, is_authentication_fetch, is_new_connection_fetch);
 }
 
 static NonnullRefPtr<PendingResponse> continue_http_network_or_cache_fetch(Infrastructure::FetchParams const&, NonnullRefPtr<Infrastructure::FetchParams const> http_fetch_params, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> stored_response, Optional<Utf16String> http_cache, IsAuthenticationFetch, IsNewConnectionFetch, HTTP::Cookie::IncludeCredentials);
@@ -1913,6 +2067,10 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
     //     request that go out have it too.
     while (request->redirect_chain_id() == 0)
         request->set_redirect_chain_id(get_random<u64>());
+
+    // AD-HOC: The credentials that a request sent for a challenge were for the URL it had then.
+    if (is_authentication_fetch == IsAuthenticationFetch::No)
+        request->set_authentication({});
 
     // AD-HOC: Fetch has no step that runs the WebDriver BiDi cache behavior steps, so they run here. Their "bypass",
     //         which network.setCacheBehavior leaves to the implementation, sets the request's cache mode to "no-store".
@@ -1942,9 +2100,12 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
     {
         // 1. If request’s traversable for user prompts is "no-traversable" and request’s redirect mode is "error",
         //    then set httpFetchParams to fetchParams and httpRequest to request.
+        // AD-HOC: A request without a traversable is fetched again for a challenge too, if it has credentials to
+        //         send. That fetch needs the headers that request had before this one added its own.
         if (request->traversable_for_user_prompts().has<Infrastructure::Request::TraversableForUserPrompts>()
             && request->traversable_for_user_prompts().get<Infrastructure::Request::TraversableForUserPrompts>() == Infrastructure::Request::TraversableForUserPrompts::NoTraversable
-            && request->redirect_mode() == Infrastructure::Request::RedirectMode::Error) {
+            && request->redirect_mode() == Infrastructure::Request::RedirectMode::Error
+            && request->credentials_mode() == Infrastructure::Request::CredentialsMode::Omit) {
             http_fetch_params = fetch_params;
             http_request = request;
         }
@@ -2132,30 +2293,29 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
             // 2. If httpRequest’s header list does not contain `Authorization`, then:
             if (!http_request->header_list()->contains("Authorization"sv)) {
                 // 1. Let authorizationValue be null.
-                auto authorization_value = Optional<String> {};
+                auto authorization_value = Optional<ByteString> {};
 
                 // 2. If there’s an authentication entry for httpRequest and either httpRequest’s use-URL-credentials
                 //    flag is unset or httpRequest’s current URL does not include credentials, then set
                 //    authorizationValue to authentication entry.
-                if (false // FIXME: "If there’s an authentication entry for httpRequest"
-                    && (!http_request->use_url_credentials() || !http_request->current_url().includes_credentials())) {
-                    // FIXME: "set authorizationValue to authentication entry."
-                }
+                // NB: RequestServer appends the `Authorization` value of an authentication entry, as it does the
+                //     cookies of the request.
+                // AD-HOC: An entry only replaces the credentials of the URL once the server has rejected them.
+
                 // 3. Otherwise, if httpRequest’s current URL does include credentials and isAuthenticationFetch is
                 //    true, set authorizationValue to httpRequest’s current URL, converted to an `Authorization` value.
-                else if (http_request->current_url().includes_credentials() && is_authentication_fetch == IsAuthenticationFetch::Yes) {
+                if (http_request->current_url().includes_credentials() && http_request->authentication().has<Infrastructure::Request::URLCredentials>()) {
                     auto const& url = http_request->current_url();
-                    auto payload = ByteString::formatted("{}:{}", URL::percent_decode(url.username()), URL::percent_decode(url.password()));
+                    auto username = URL::percent_decode(url.username());
+                    auto password = URL::percent_decode(url.password());
                     // NB: The spec leaves this conversion undefined. Use the `Basic` scheme, as per RFC 7617.
-                    authorization_value = MUST(String::formatted("Basic {}", MUST(encode_base64(payload.bytes()))));
+                    authorization_value = HTTP::basic_authorization(username.bytes(), password.bytes());
                 }
 
                 // 4. If authorizationValue is non-null, then append (`Authorization`, authorizationValue) to
                 //    httpRequest’s header list.
-                if (authorization_value.has_value()) {
-                    auto header = HTTP::Header::isomorphic_encode("Authorization"sv, *authorization_value);
-                    http_request->header_list()->append(move(header));
-                }
+                if (authorization_value.has_value())
+                    http_request->header_list()->append({ "Authorization"sv, authorization_value.release_value() });
             }
         }
 
@@ -2448,6 +2608,8 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     if (auto const& client = request->client_snapshot())
         load_request.set_web_request_document_url(client->content_blocker_source_url);
     load_request.set_network_isolation_key(Infrastructure::determine_the_network_partition_key(*request));
+    if (auto const* entry = request->authentication().get_pointer<Infrastructure::Request::AuthenticationEntry>())
+        load_request.set_authentication_realm(entry->realm);
 
     if (auto const& reserved_client = request->reserved_client_snapshot())
         load_request.set_top_level_creation_url(reserved_client->environment.top_level_creation_url);

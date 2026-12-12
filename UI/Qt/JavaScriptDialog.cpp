@@ -5,6 +5,7 @@
  */
 
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/Motion.h>
@@ -37,8 +38,8 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
-#include <QShortcut>
 #include <QShowEvent>
+#include <QStyle>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 
@@ -104,7 +105,8 @@ JavaScriptDialog::JavaScriptDialog(QWidget* parent)
     m_title_icon = new QLabel(m_panel);
     m_title_icon->setFixedSize(16, 16);
     title_layout->addWidget(m_title_icon);
-    m_title_label = new QLabel(m_panel);
+    // The end of the title says whose dialog it is, so a title too long for the panel keeps its end.
+    m_title_label = new ElidedLabel({}, Qt::ElideLeft, m_panel);
     m_title_label->setObjectName("LadybirdJavaScriptDialogTitle");
     title_layout->addWidget(m_title_label, 1);
     panel_layout->addLayout(title_layout);
@@ -131,6 +133,12 @@ JavaScriptDialog::JavaScriptDialog(QWidget* parent)
     m_prompt_text->setObjectName("LadybirdJavaScriptDialogPrompt");
     panel_layout->addWidget(m_prompt_text);
 
+    m_password_text = new NativeTextEditingLineEdit(m_panel);
+    m_password_text->setObjectName("LadybirdJavaScriptDialogPassword");
+    m_password_text->setEchoMode(QLineEdit::Password);
+    m_password_text->setPlaceholderText("Password");
+    panel_layout->addWidget(m_password_text);
+
     m_block_further_dialogs = new PopoverCheckBox("Don't let this site show more dialogs", m_panel);
     m_block_further_dialogs->setObjectName("LadybirdJavaScriptDialogBlockFurtherDialogs");
     panel_layout->addWidget(m_block_further_dialogs);
@@ -151,8 +159,9 @@ JavaScriptDialog::JavaScriptDialog(QWidget* parent)
     QObject::connect(m_prompt_text, &QLineEdit::returnPressed, this, [this] {
         accept();
     });
-
-    new QShortcut(QKeySequence(Qt::Key_Escape), this, [this] { dismiss(); }, Qt::WidgetWithChildrenShortcut);
+    QObject::connect(m_password_text, &QLineEdit::returnPressed, this, [this] {
+        accept();
+    });
 
     update_chrome_style();
     hide();
@@ -178,6 +187,11 @@ void JavaScriptDialog::show_prompt(QString const& title, QString const& message,
     open(Type::Prompt, title, message, default_text, offer_to_block_further_dialogs);
 }
 
+void JavaScriptDialog::show_authentication(QString const& title, QString const& message, CoversPage covers_page)
+{
+    open(Type::Authentication, title, message, {}, OfferToBlockFurtherDialogs::No, covers_page);
+}
+
 void JavaScriptDialog::set_title_icon(QIcon const& icon)
 {
     // Like the tab strip, a site without an icon gets the globe.
@@ -190,7 +204,7 @@ bool JavaScriptDialog::blocks_further_dialogs() const
     return !m_block_further_dialogs->isHidden() && m_block_further_dialogs->isChecked();
 }
 
-void JavaScriptDialog::open(Type type, QString const& title, QString const& message, QString const& default_text, OfferToBlockFurtherDialogs offer_to_block_further_dialogs)
+void JavaScriptDialog::open(Type type, QString const& title, QString const& message, QString const& default_text, OfferToBlockFurtherDialogs offer_to_block_further_dialogs, CoversPage covers_page)
 {
     if (m_type.has_value())
         return;
@@ -202,9 +216,17 @@ void JavaScriptDialog::open(Type type, QString const& title, QString const& mess
     m_type = type;
     QApplication::instance()->installEventFilter(this);
     m_title_label->setText(title);
+    m_title_label->setToolTip(title);
     m_message_label->setText(message);
-    m_prompt_text->setVisible(type == Type::Prompt);
+    auto asks_for_text = type == Type::Prompt || type == Type::Authentication;
+    m_prompt_text->setVisible(asks_for_text);
     m_prompt_text->setText(default_text);
+    m_prompt_text->setPlaceholderText(type == Type::Authentication ? "Username" : "");
+    m_password_text->setVisible(type == Type::Authentication);
+    m_password_text->clear();
+    setProperty("coversPage", covers_page == CoversPage::Yes);
+    style()->unpolish(this);
+    style()->polish(this);
     m_block_further_dialogs->setChecked(false);
     m_block_further_dialogs->setVisible(offer_to_block_further_dialogs == OfferToBlockFurtherDialogs::Yes);
 
@@ -216,7 +238,7 @@ void JavaScriptDialog::open(Type type, QString const& title, QString const& mess
     for (auto* button : m_button_box->buttons()) {
         button->installEventFilter(this);
         if (auto* push_button = qobject_cast<QPushButton*>(button))
-            push_button->setAutoDefault(type != Type::Prompt);
+            push_button->setAutoDefault(!asks_for_text);
     }
     auto* ok_button = m_button_box->button(QDialogButtonBox::Ok);
     auto* cancel_button = m_button_box->button(QDialogButtonBox::Cancel);
@@ -226,11 +248,17 @@ void JavaScriptDialog::open(Type type, QString const& title, QString const& mess
         ok_button->setText("Leave");
         cancel_button->setText("Stay");
     }
+    if (type == Type::Authentication) {
+        VERIFY(ok_button);
+        ok_button->setText("Sign In");
+    }
     if (ok_button)
-        ok_button->setDefault(type != Type::Prompt);
+        ok_button->setDefault(!asks_for_text);
 
-    if (type == Type::Prompt && ok_button)
-        QWidget::setTabOrder(m_prompt_text, ok_button);
+    if (type == Type::Authentication)
+        QWidget::setTabOrder(m_prompt_text, m_password_text);
+    if (asks_for_text && ok_button)
+        QWidget::setTabOrder(type == Type::Authentication ? m_password_text : m_prompt_text, ok_button);
     if (ok_button && cancel_button)
         QWidget::setTabOrder(ok_button, cancel_button);
 
@@ -243,7 +271,7 @@ void JavaScriptDialog::open(Type type, QString const& title, QString const& mess
     raise();
     focus_dialog();
 
-    if (type == Type::Prompt && ok_button)
+    if (asks_for_text && ok_button)
         ok_button->setDefault(false);
 }
 
@@ -274,6 +302,7 @@ void JavaScriptDialog::reset()
         return;
 
     m_type.clear();
+    m_password_text->clear();
     QApplication::instance()->removeEventFilter(this);
     restore_focus_after_close();
 }
@@ -283,10 +312,12 @@ void JavaScriptDialog::complete(bool accepted)
     auto type = m_type.release_value();
     QApplication::instance()->removeEventFilter(this);
     auto prompt_text = m_prompt_text->text();
+    auto password = m_password_text->text();
+    m_password_text->clear();
     restore_focus_after_close();
 
     if (on_complete)
-        on_complete(type, accepted, prompt_text);
+        on_complete(type, accepted, prompt_text, password);
 }
 
 void JavaScriptDialog::restore_focus_after_close()
@@ -356,6 +387,19 @@ bool JavaScriptDialog::eventFilter(QObject* object, QEvent* event)
                 focusNextPrevChild(reason == Qt::TabFocusReason);
             else
                 focus_dialog();
+            return true;
+        }
+    }
+
+    // Escape is also the shortcut of the action that stops a load, and Qt runs neither of two shortcuts that a key
+    // matches. So the dialog takes Escape as a key press.
+    if (m_type.has_value() && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto& key_event = static_cast<QKeyEvent&>(*event);
+        auto* widget = qobject_cast<QWidget*>(object);
+        if (key_event.key() == Qt::Key_Escape && key_event.modifiers() == Qt::NoModifier && widget && is_dialog_widget(*widget)) {
+            if (event->type() == QEvent::KeyPress)
+                dismiss();
+            event->accept();
             return true;
         }
     }
@@ -460,7 +504,7 @@ void JavaScriptDialog::hideEvent(QHideEvent* event)
     if (m_opening_animation)
         m_opening_animation->stop();
     if (on_page_dim_change)
-        on_page_dim_change(0);
+        on_page_dim_change(0, CoversPage::No);
 }
 
 void JavaScriptDialog::set_opening_progress(qreal progress)
@@ -474,7 +518,7 @@ void JavaScriptDialog::set_opening_progress(qreal progress)
     set_appkit_view_opacity(*m_panel, progress);
     set_floating_window_opacity(*m_panel_floating_shadow, progress);
     if (on_page_dim_change)
-        on_page_dim_change(progress);
+        on_page_dim_change(progress, property("coversPage").toBool() ? CoversPage::Yes : CoversPage::No);
 #elif defined(USE_DIRECTX)
     set_floating_window_opacity(*this, progress);
     set_floating_window_opacity(*m_panel, progress);
@@ -497,7 +541,7 @@ void JavaScriptDialog::focus_dialog()
     if (!m_type.has_value())
         return;
 
-    if (m_type == Type::Prompt) {
+    if (m_type == Type::Prompt || m_type == Type::Authentication) {
         m_prompt_text->setFocus(Qt::OtherFocusReason);
         m_prompt_text->selectAll();
         return;

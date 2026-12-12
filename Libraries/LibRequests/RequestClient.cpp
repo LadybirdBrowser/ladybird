@@ -41,6 +41,13 @@ void RequestClient::die()
     for (auto& [id, on_resolved] : host_lookups)
         on_resolved({});
 
+    auto authentication_entry_lookups = move(m_authentication_entry_lookups);
+    for (auto& [id, on_answer] : authentication_entry_lookups)
+        on_answer({});
+    auto prompts_for_credentials = move(m_prompts_for_credentials);
+    for (auto& [id, on_complete] : prompts_for_credentials)
+        on_complete({});
+
     for (auto& [id, websocket] : websockets) {
         auto ready_state = websocket->ready_state();
         websocket->detach_from_client({});
@@ -65,9 +72,16 @@ void RequestClient::die()
                 on_answer(true);
         });
     }
+
+    if (!m_authentication_entry_lookups.is_empty()) {
+        Core::deferred_invoke([authentication_entry_lookups = move(m_authentication_entry_lookups)]() mutable {
+            for (auto& [id, on_answer] : authentication_entry_lookups)
+                on_answer({});
+        });
+    }
 }
 
-RefPtr<Request> RequestClient::start_request(ByteString const& method, URL::URL const& url, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::HeaderList const&> request_headers, ReadonlyBytes request_body, HTTP::CacheMode cache_mode, HTTP::Cookie::IncludeCredentials include_credentials, TransferLease transfer_lease, Optional<u32> address_selection_hint, CacheMissNotification cache_miss_notification, u64 originating_page_id, Optional<HTTP::NetworkIsolationKey> network_isolation_key, StringView web_request_type, Optional<URL::URL> web_request_document_url, Optional<u64> web_request_document_namespace_id, Optional<u64> web_request_document_local_id, u64 web_request_chain_id)
+RefPtr<Request> RequestClient::start_request(ByteString const& method, URL::URL const& url, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::HeaderList const&> request_headers, ReadonlyBytes request_body, HTTP::CacheMode cache_mode, HTTP::Cookie::IncludeCredentials include_credentials, TransferLease transfer_lease, Optional<u32> address_selection_hint, CacheMissNotification cache_miss_notification, u64 originating_page_id, Optional<HTTP::NetworkIsolationKey> network_isolation_key, StringView web_request_type, Optional<URL::URL> web_request_document_url, Optional<u64> web_request_document_namespace_id, Optional<u64> web_request_document_local_id, u64 web_request_chain_id, Optional<ByteString> authentication_realm)
 {
     auto request_id = m_next_request_id++;
     auto headers = request_headers.map([](auto const& headers) { return headers.headers().span(); }).value_or({});
@@ -75,7 +89,7 @@ RefPtr<Request> RequestClient::start_request(ByteString const& method, URL::URL 
     auto transfer_lease_key = transfer_lease == TransferLease::Yes
         ? Optional<RequestTransferLeaseKey> { { m_request_server_client_id, request_id } }
         : Optional<RequestTransferLeaseKey> {};
-    IPCProxy::async_start_request(request_id, method, url, headers, request_body, cache_mode, move(network_isolation_key), include_credentials, transfer_lease_key.has_value(), address_selection_hint, cache_miss_notification == CacheMissNotification::Yes, originating_page_id, same_site_context, web_request_type, move(web_request_document_url), web_request_document_namespace_id, web_request_document_local_id, web_request_chain_id);
+    IPCProxy::async_start_request(request_id, method, url, headers, request_body, cache_mode, move(network_isolation_key), include_credentials, transfer_lease_key.has_value(), address_selection_hint, cache_miss_notification == CacheMissNotification::Yes, originating_page_id, same_site_context, web_request_type, move(web_request_document_url), web_request_document_namespace_id, web_request_document_local_id, web_request_chain_id, move(authentication_realm));
     auto request = Request::create_from_id({}, *this, request_id, move(transfer_lease_key));
     m_requests.set(request_id, request);
     return request;
@@ -177,6 +191,55 @@ void RequestClient::looked_up_known_hsts_host(u64 lookup_id, bool is_known)
 {
     if (auto on_answer = m_known_hsts_host_lookups.take(lookup_id); on_answer.has_value())
         (*on_answer)(is_known);
+}
+
+void RequestClient::look_up_authentication_entry(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer)
+{
+    if (!is_open()) {
+        Core::deferred_invoke([on_answer = move(on_answer)] { on_answer({}); });
+        return;
+    }
+
+    auto lookup_id = m_next_authentication_entry_lookup_id++;
+    m_authentication_entry_lookups.set(lookup_id, move(on_answer));
+    async_look_up_authentication_entry(lookup_id, url, network_isolation_key, realm);
+}
+
+void RequestClient::looked_up_authentication_entry(u64 lookup_id, Optional<u64> entry_id)
+{
+    if (auto on_answer = m_authentication_entry_lookups.take(lookup_id); on_answer.has_value())
+        (*on_answer)(entry_id);
+}
+
+Function<void()> RequestClient::prompt_for_credentials(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm, u64 page_id, Function<void(Optional<u64> entry_id)> on_complete)
+{
+    auto prompt_id = m_next_prompt_for_credentials_id++;
+    m_prompts_for_credentials.set(prompt_id, move(on_complete));
+    if (is_open()) {
+        async_prompt_for_credentials(prompt_id, page_id, url, network_isolation_key, realm);
+    } else {
+        Core::deferred_invoke([self = NonnullRefPtr { *this }, prompt_id] {
+            self->prompted_for_credentials(prompt_id, {});
+        });
+    }
+
+    return [weak_this = make_weak_ptr<RequestClient>(), prompt_id] {
+        auto self = weak_this.strong_ref();
+        if (self && self->m_prompts_for_credentials.remove(prompt_id) && self->is_open())
+            self->async_close_prompt_for_credentials(prompt_id);
+    };
+}
+
+void RequestClient::prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id)
+{
+    if (auto on_complete = m_prompts_for_credentials.take(prompt_id); on_complete.has_value())
+        (*on_complete)(entry_id);
+}
+
+void RequestClient::store_url_credentials(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm)
+{
+    if (is_open())
+        async_store_url_credentials(url, network_isolation_key, realm);
 }
 
 void RequestClient::request_requires_network(u64 request_id)

@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ScopeGuard.h>
 #include <AK/kmalloc.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
@@ -14,6 +15,7 @@
 #include <LibURL/URL.h>
 #include <LibWakeLock/DisplaySleepInhibitor.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
+#include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/PageTranslation.h>
@@ -224,7 +226,9 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_view->set_window_position({ m_window->x(), m_window->y() });
     m_view->set_window_size({ m_window->width(), m_window->height() });
     m_javascript_dialog = new JavaScriptDialog(m_view);
-    m_javascript_dialog->on_page_dim_change = [this](qreal dim) { m_view->set_page_dim(dim); };
+    m_javascript_dialog->on_page_dim_change = [this](qreal dim, JavaScriptDialog::CoversPage covers_page) {
+        m_view->set_page_dim(dim, covers_page == JavaScriptDialog::CoversPage::Yes ? Optional<QColor> { Theme::panel().surface } : OptionalNone {});
+    };
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     // The dialog dims the page by painting over it, which only shows over a page that Qt paints.
     m_view->add_floating_surface(*m_javascript_dialog, WebContentView::FloatingSurfaceStay::UntilDismissed);
@@ -430,8 +434,13 @@ void Tab::initialize(Optional<u64> hub_view_id)
         return m_javascript_dialogs_shown_by_document++ > 0 ? JavaScriptDialog::OfferToBlockFurtherDialogs::Yes : JavaScriptDialog::OfferToBlockFurtherDialogs::No;
     };
 
-    view().on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {
-        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+    // A page that asks while the tab asks the user to sign in is told that its dialog closed.
+    auto is_asking_to_sign_in = [this] {
+        return m_javascript_dialog->type() == JavaScriptDialog::Type::Authentication;
+    };
+
+    view().on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs, is_asking_to_sign_in](auto const& message) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || is_asking_to_sign_in()) {
             view().alert_closed();
             return;
         }
@@ -440,7 +449,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_javascript_dialog->show_alert(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
-    view().on_request_before_unload = [this](auto const& source, auto on_complete) {
+    view().on_request_before_unload = [this, is_asking_to_sign_in](auto const& source, auto on_complete) {
+        // The user decides whether to leave the page before signing in to another one.
+        if (is_asking_to_sign_in())
+            m_javascript_dialog->dismiss();
         hide_hover_label();
         m_before_unload_completion = AK::move(on_complete);
         m_window->raise_for_close_prompt();
@@ -448,8 +460,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_javascript_dialog->show_before_unload(qstring_from_ak_string(source));
     };
 
-    view().on_request_confirm = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {
-        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+    view().on_request_confirm = [this, javascript_dialog_title, offer_to_block_further_dialogs, is_asking_to_sign_in](auto const& message) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || is_asking_to_sign_in()) {
             view().confirm_closed(false);
             return;
         }
@@ -458,8 +470,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_javascript_dialog->show_confirm(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
-    view().on_request_prompt = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message, auto const& default_) {
-        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+    view().on_request_prompt = [this, javascript_dialog_title, offer_to_block_further_dialogs, is_asking_to_sign_in](auto const& message, auto const& default_) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || is_asking_to_sign_in()) {
             view().prompt_closed({});
             return;
         }
@@ -472,7 +484,23 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_javascript_dialog->set_prompt_text(qstring_from_utf16_string(message));
     };
 
-    m_javascript_dialog->on_complete = [this](auto type, bool accepted, auto const& prompt_text) {
+    view().on_request_authentication = [this](u64 request_id, auto const& url, bool navigates_top_level_traversable) {
+        // The request waits for the dialog of a page to close.
+        m_waiting_authentication_request = AuthenticationRequest { request_id, url, navigates_top_level_traversable };
+        show_the_waiting_authentication_request();
+    };
+
+    view().on_cancel_authentication_request = [this](u64 request_id) {
+        if (m_waiting_authentication_request.has_value() && m_waiting_authentication_request->id == request_id)
+            m_waiting_authentication_request.clear();
+        if (m_shown_authentication_request != request_id)
+            return;
+        m_shown_authentication_request.clear();
+        m_javascript_dialog->reset();
+    };
+
+    m_javascript_dialog->on_complete = [this](auto type, bool accepted, auto const& prompt_text, auto const& password) {
+        ScopeGuard show_the_waiting_request = [this] { show_the_waiting_authentication_request(); };
         if (m_javascript_dialog->blocks_further_dialogs())
             m_javascript_dialogs_blocked_for_document = true;
         switch (type) {
@@ -499,6 +527,14 @@ void Tab::initialize(Optional<u64> hub_view_id)
             else
                 view().prompt_closed({});
             break;
+        case JavaScriptDialog::Type::Authentication: {
+            auto request_id = m_shown_authentication_request.release_value();
+            if (accepted)
+                view().authentication_closed(request_id, utf16_string_from_qstring(prompt_text), utf16_string_from_qstring(password));
+            else
+                view().authentication_closed(request_id, {}, {});
+            break;
+        }
         }
     };
 
@@ -509,7 +545,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
     view().on_web_content_crashed = [this](auto) {
         m_suppress_javascript_dialogs_until_navigation = false;
-        m_javascript_dialog->reset();
+        // The dialog that asks the user to sign in is not the page's to end.
+        if (m_javascript_dialog->type() != JavaScriptDialog::Type::Authentication)
+            m_javascript_dialog->reset();
+        show_the_waiting_authentication_request();
 
         // Close pickers owned by the crashed renderer with their completion signals disconnected; they
         // must not reply to its replacement.
@@ -687,7 +726,11 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_location_edit->set_camera_in_use(view().tab_indicator_visible(WebView::TabIndicator::UsingCamera));
 
     view().on_request_accept_dialog = [this]() {
-        m_javascript_dialog->accept();
+        // Accepting the dialog that asks the user to sign in would send the credentials in it, which are none.
+        if (m_javascript_dialog->type() == JavaScriptDialog::Type::Authentication)
+            m_javascript_dialog->dismiss();
+        else
+            m_javascript_dialog->accept();
     };
 
     view().on_request_dismiss_dialog = [this]() {
@@ -1512,6 +1555,26 @@ void Tab::update_hover_label()
     m_hover_label->move(m_view->mapToGlobal(position));
     m_hover_label->raise();
     m_hover_label->show();
+}
+
+void Tab::show_the_waiting_authentication_request()
+{
+    if (!m_waiting_authentication_request.has_value() || m_javascript_dialog->is_open())
+        return;
+    auto request = m_waiting_authentication_request.release_value();
+    m_shown_authentication_request = request.id;
+
+    hide_hover_label();
+    auto is_the_site_of_the_tab = request.navigates_top_level_traversable || request.url.origin().is_same_site(view().url().origin());
+    auto message = is_the_site_of_the_tab
+        ? QString("This site is asking you to sign in.")
+        : QString("Another site than the one in this tab is asking you to sign in.");
+    if (Web::SecureContexts::is_url_potentially_trustworthy(request.url) != Web::SecureContexts::Trustworthiness::PotentiallyTrustworthy)
+        message += " Your connection to it is not private.";
+    m_javascript_dialog->set_title_icon({});
+    // The page that the tab still shows is not the one that a navigation of the tab asks for.
+    auto covers_page = request.navigates_top_level_traversable ? JavaScriptDialog::CoversPage::Yes : JavaScriptDialog::CoversPage::No;
+    m_javascript_dialog->show_authentication(qstring_from_ak_string(request.url.origin().serialize()), message, covers_page);
 }
 
 void Tab::hide_hover_label()

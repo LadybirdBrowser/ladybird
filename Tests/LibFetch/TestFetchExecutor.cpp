@@ -62,11 +62,19 @@ public:
     virtual void look_up(Web::Fetch::Infrastructure::FetchParams const&, String const&, Function<void(bool)>) override { VERIFY_NOT_REACHED(); }
 };
 
+class UnusedAuthenticationEntries final : public AuthenticationEntries {
+public:
+    virtual void look_up(Web::Fetch::Infrastructure::FetchParams const&, URL::URL const&, ByteString const&, Function<void(Optional<u64>)>) override { VERIFY_NOT_REACHED(); }
+    virtual Function<void()> prompt(Web::Fetch::Infrastructure::FetchParams const&, URL::URL const&, ByteString const&, Function<void(Optional<u64>)>) override { VERIFY_NOT_REACHED(); }
+    virtual void store_url_credentials(Web::Fetch::Infrastructure::FetchParams const&, URL::URL const&, ByteString const&) override { VERIFY_NOT_REACHED(); }
+};
+
 FetchExecutorServices services_for_current_thread()
 {
     return {
         .event_loop = Core::EventLoop::current_weak(),
         .known_hsts_host_provider = make_ref_counted<UnusedKnownHSTSHostProvider>(),
+        .authentication_entries = make_ref_counted<UnusedAuthenticationEntries>(),
         .preflight_cache = make_ref_counted<Web::Fetch::Infrastructure::PreflightCache>(),
     };
 }

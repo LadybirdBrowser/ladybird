@@ -1575,6 +1575,18 @@ void ConnectionFromUI::view_prompt_closed(u64 view_id, Optional<Utf16String> res
     }
 }
 
+void ConnectionFromUI::view_authentication_closed(u64 view_id, u64 request_id, Optional<Utf16String> username, Utf16String password)
+{
+    auto* view = find_view(view_id);
+    if (!view)
+        return;
+    if (username.has_value())
+        view->authentication_closed(request_id, WebView::AuthenticationStore::Credentials { username->to_byte_string(), password.to_byte_string() });
+    else
+        view->authentication_closed(request_id, {});
+    view->push_state_to_ui();
+}
+
 void ConnectionFromUI::view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
     if (auto* view = find_view(view_id)) {

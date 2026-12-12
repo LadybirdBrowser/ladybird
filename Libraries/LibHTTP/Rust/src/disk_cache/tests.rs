@@ -661,6 +661,30 @@ mod cache_index {
     }
 
     #[test]
+    fn the_credentials_of_a_request_are_not_persisted() {
+        let mut state = create_cache_index("the_credentials_of_a_request_are_not_persisted");
+
+        let request_headers = headers(&[("Accept", "*/*"), ("Authorization", "Basic dXNlcjpwYXNzd29yZA==")]);
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+
+        let mut reloaded_index = state.reloaded_index();
+        for index in [&mut state.index, &mut reloaded_index] {
+            let entry = index.find_entry(&key(1), &request_headers).unwrap();
+            assert!(entry.request_headers.contains(b"Accept"));
+            assert!(!entry.request_headers.contains(b"Authorization"));
+        }
+    }
+
+    #[test]
     fn malformed_rows_are_dropped_when_the_index_is_opened() {
         let mut state = create_cache_index("malformed_rows_are_dropped_when_the_index_is_opened");
 
