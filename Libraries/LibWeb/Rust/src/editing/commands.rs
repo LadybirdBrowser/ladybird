@@ -926,7 +926,7 @@ pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut Mai
 }
 
 /// Collapses the selection of `document` after `node`, at its parent and one plus its index.
-fn collapse_selection_after(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
+pub(crate) fn collapse_selection_after(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
     if let Some(parent) = node.parent() {
         let index = index_of(main_thread, node);
         selection_core::collapse_selection(main_thread, document, (parent, index + 1));

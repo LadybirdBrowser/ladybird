@@ -41,8 +41,6 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::replace_all_data;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::pre_insert::PreInsertValidity;
-use crate::dom::pre_insert::pre_insert;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::remove::remove_all_children;
@@ -57,6 +55,7 @@ use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
 use crate::html::input_state;
 use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::select_rendering::append;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::relevant_value_was_changed;
@@ -376,12 +375,6 @@ fn split_dropping_empty<'a>(units: &'a [u16], separator: &[u16]) -> Vec<&'a [u16
         parts.push(&units[start..]);
     }
     parts
-}
-
-/// Appends `child`, a node no tree holds, to `parent`, a node of the shadow tree of an input.
-fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: NodeRef) {
-    let validity = pre_insert(main_thread, child, parent, None, &[child]);
-    debug_assert!(validity == PreInsertValidity::Valid, "the shadow tree takes the node");
 }
 
 /// A part of the row of fields: a field, or a separator.

@@ -122,7 +122,12 @@ fn attribute_units<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: 
 }
 
 /// Sets the attribute of `element` whose local name is `name` to `value`.
-fn set_attribute_value(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str, value: ak::Utf16String) {
+pub(crate) fn set_attribute_value(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &str,
+    value: ak::Utf16String,
+) {
     let local_name = ak::Utf16FlyString::from_utf8(name);
     set_an_attribute_value(main_thread, element, local_name.raw_identity(), value, 0, 0);
 }
