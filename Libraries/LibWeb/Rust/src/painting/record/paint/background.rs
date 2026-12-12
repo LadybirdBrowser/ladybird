@@ -589,7 +589,6 @@ pub(crate) fn paint_image_content<O: Observer>(
     force_dark_role: ForceDarkRole,
 ) {
     use crate::painting::image_content::ImageContent;
-    let accumulated_scale = recorder.accumulated_2d_scale_at(recorder.recorder.accumulated_visual_context().spatial);
     match content {
         ImageContent::Raster(Some(frame)) => {
             let natural_size = frame.natural_size();
@@ -604,14 +603,7 @@ pub(crate) fn paint_image_content<O: Observer>(
         ImageContent::Vector {
             content_identity,
             has_active_view_box,
-        } => recorder.paint_vector_image(
-            source,
-            *content_identity,
-            *has_active_view_box,
-            dest_rect,
-            accumulated_scale,
-            blend,
-        ),
+        } => recorder.paint_vector_image(source, *content_identity, *has_active_view_box, dest_rect, blend),
         ImageContent::None | ImageContent::Raster(None) => {}
     }
 }

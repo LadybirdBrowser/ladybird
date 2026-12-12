@@ -272,11 +272,11 @@ pub(crate) struct SvgPaintContext {
     pub path_bounding_box: FloatRect,
     pub object_bounding_box: FloatRect,
     pub paint_transform: AffineTransform,
-    pub content_scale: libgfx_rust::FloatSize,
 }
 
 fn pattern_paint_style<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
+    paintable: NodeSlotId,
     pattern: &PublishedSvgPattern,
     paint_context: &SvgPaintContext,
 ) -> Option<PaintStyle> {
@@ -312,7 +312,9 @@ fn pattern_paint_style<O: Observer>(
     if tile_rect.is_empty() {
         return None;
     }
-    let mut content_scale = paint_context.content_scale;
+    // Only a pattern needs the scale to size its tile. Reading it for every path would make even
+    // solid fills and gradients depend on the scales of their ancestors.
+    let mut content_scale = recorder.own_accumulated_2d_scale(paintable);
     if !(content_scale.width > 0.0 && content_scale.height > 0.0) {
         content_scale = libgfx_rust::FloatSize {
             width: 1.0,
@@ -387,7 +389,7 @@ fn paint_server_style<O: Observer>(
     let published = recorder.source.published_svg_paint_server(paintable, kind)?;
     match &*published {
         PublishedSvgPaintServer::Gradient(gradient) => gradient_paint_style(gradient, paint_context),
-        PublishedSvgPaintServer::Pattern(pattern) => pattern_paint_style(recorder, pattern, paint_context),
+        PublishedSvgPaintServer::Pattern(pattern) => pattern_paint_style(recorder, paintable, pattern, paint_context),
         PublishedSvgPaintServer::None => None,
     }
 }
@@ -650,7 +652,6 @@ fn paint_path_parts<O: Observer>(
             path_bounding_box: *path_bounding_box,
             object_bounding_box,
             paint_transform: affine(paint_transform),
-            content_scale: recorder.own_accumulated_2d_scale(paintable),
         };
         for index in 0..facts.paint_order_count as usize {
             match facts.paint_order[index] {
