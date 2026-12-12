@@ -55,7 +55,6 @@ unsafe extern "C" {
 }
 
 /// The direction of a deletion.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeletionDirection {
     Forward,

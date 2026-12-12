@@ -385,7 +385,6 @@ pub enum WindowOfDocument {
 
 /// The event target whose event handler an event handler IDL attribute gets and sets, given the object it is on, as
 /// the Rust bindings name them.
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EventHandlerOwner {
     /// The object itself.

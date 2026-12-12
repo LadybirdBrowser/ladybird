@@ -34,7 +34,6 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// What an argument of the methods that take nodes and strings is.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeOrStringKind {
     /// The value is a pointer to a live node.
@@ -65,7 +64,6 @@ impl NodeOrString {
 }
 
 /// The method of the ParentNode or ChildNode mixin that insert_nodes_or_strings() runs.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodesOrStringsMethod {
     Prepend,

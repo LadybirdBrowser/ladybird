@@ -46,7 +46,6 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The IDL attributes of HTMLElement of type boolean that are implemented here.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HTMLElementBooleanMember {
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-translate

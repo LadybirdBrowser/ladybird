@@ -22,7 +22,6 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The nodes among the parent's children that the checks leave out, as the spec's childrenToExclude list names them.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildrenToExclude {
     /// « », as pre-insert passes it.

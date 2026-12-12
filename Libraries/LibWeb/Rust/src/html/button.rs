@@ -163,7 +163,6 @@ pub(crate) fn type_for_bindings(main_thread: &MainThread<'_>, button: NodeRef) -
 }
 
 /// A member of HTMLButtonElement that reads or writes a content attribute of the element.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonMember {
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-button-type

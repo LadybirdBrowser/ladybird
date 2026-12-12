@@ -1588,7 +1588,6 @@ pub(crate) fn text_preserves_spaces(main_thread: &mut MainThread<'_>, text: Node
 }
 
 /// How the whitespace around a boundary point is canonicalized.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanonicalizeWhitespaceMode {
     /// As the specification has it, where fix collapsed space is true.
@@ -2115,7 +2114,6 @@ pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MainThread<'_>
 }
 
 /// The alignment of a block, as the justify commands have it.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JustifyAlignment {
     Center,
@@ -2295,7 +2293,6 @@ pub(crate) fn is_effectively_contained_in_range(
 }
 
 /// The kind of node effectively contained in a range that C++ asks for.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectivelyContainedFilter {
     Any,
