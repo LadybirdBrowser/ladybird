@@ -373,6 +373,13 @@ impl AnimationEffectRecord {
         self.describe_anew();
     }
 
+    /// Forgets the element the effect targets, as that element is finalized, and how the host ran or throttled the
+    /// effect for it. What the host published of the effect to the compositor stays, for the next update to withdraw.
+    pub(crate) fn forget_finalized_target(&mut self) {
+        self.set_target_element(None);
+        self.forget_how_the_host_ran_it();
+    }
+
     #[must_use]
     pub(crate) fn pseudo_element(&self) -> Option<EffectPseudoElement<'_>> {
         (self.pseudo_element_serialization.raw() != 0).then_some(EffectPseudoElement {
@@ -469,6 +476,11 @@ impl AnimationEffectRecord {
         if let Some(state) = &mut self.compositor_animation_state {
             state.reset();
         }
+        self.forget_how_the_host_ran_it();
+    }
+
+    /// Forgets how the host ran or throttled the effect, and whether a frame can skip its style update.
+    fn forget_how_the_host_ran_it(&mut self) {
         for flag in [
             EffectFlag::CompositorDriven,
             EffectFlag::CompositorReplaced,
