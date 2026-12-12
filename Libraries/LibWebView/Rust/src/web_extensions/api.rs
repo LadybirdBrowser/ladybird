@@ -80,6 +80,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "webRequest": web_request,
         "alarms": has_permission(extension, "alarms"),
         "webNavigation": has_permission(extension, "webNavigation"),
+        "publicSuffix": has_permission(extension, "publicSuffix"),
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
     })
     .to_string()

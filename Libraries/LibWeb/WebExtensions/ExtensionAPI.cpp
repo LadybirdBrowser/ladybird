@@ -10,6 +10,8 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
 #include <LibURL/ExtensionScheme.h>
+#include <LibURL/Parser.h>
+#include <LibURL/PublicSuffixData.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
@@ -180,6 +182,7 @@ void web_extensions_run_surface_script(HTML::ClassicScript&, ExtensionContext&, 
 double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json);
 void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error);
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
+u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
 }
 
 double web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json)
@@ -205,6 +208,82 @@ void web_extensions_reply(ExtensionContext& context, double token, bool has_list
 void web_extensions_set_handler(ExtensionContext& context, WebIDL::CallbackType& handler)
 {
     context.set_handler(handler);
+}
+
+// The publicSuffix API, which tells of the Public Suffix List without the Hub: isKnownSuffix(), getKnownSuffix() and
+// getDomain(), with the options of getDomain() as bits. A known suffix is one that the list names, without its default
+// rule that any top-level domain is a suffix.
+// NB: The query, the options and the answer are as Bindings/Rust/src/web_extensions/extension_api.rs gives them.
+enum class PublicSuffixQuery : u8 {
+    IsKnownSuffix,
+    GetKnownSuffix,
+    GetDomain,
+};
+
+enum class PublicSuffixAnswer : u8 {
+    InvalidHostname,
+    Null,
+    False,
+    True,
+    Text,
+};
+
+static constexpr u8 public_suffix_allow_ip_address = 1 << 0;
+static constexpr u8 public_suffix_allow_plain_suffix = 1 << 1;
+static constexpr u8 public_suffix_allow_unknown_suffix = 1 << 2;
+
+u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, FlatPtr* result)
+{
+    using enum PublicSuffixAnswer;
+    auto answer = [](PublicSuffixAnswer answer) { return to_underlying(answer); };
+    auto answer_string = [&](String const& string) {
+        *result = Utf16String::from_utf8(string).into_raw();
+        return answer(Text);
+    };
+    auto query = static_cast<PublicSuffixQuery>(raw_query);
+    auto hostname = Utf16String::adopt_raw(raw_hostname).to_utf8();
+    if (hostname.is_empty())
+        return answer(InvalidHostname);
+    auto host = URL::Parser::parse_host(hostname);
+    if (!host.has_value())
+        return answer(InvalidHostname);
+    if (host->has<IPv4Address>() || host->has<IPv6Address>()) {
+        if (query == PublicSuffixQuery::IsKnownSuffix)
+            return answer(False);
+        if (query == PublicSuffixQuery::GetDomain && (options & public_suffix_allow_ip_address))
+            return answer_string(hostname);
+        return answer(Null);
+    }
+    if (!host->is_domain())
+        return answer(InvalidHostname);
+    // NB: A wildcard is no host, though the host parser takes it, also percent-encoded. A domain is at most 253 bytes
+    //     long, as DNS has it, which also bounds the work of the lookups below.
+    if (auto domain = host->serialize(); domain.bytes().size() > 253 || domain.contains('*'))
+        return answer(InvalidHostname);
+
+    using URL::PublicSuffixData;
+    using enum PublicSuffixData::IncludeStarRule;
+    switch (query) {
+    case PublicSuffixQuery::IsKnownSuffix:
+        return answer(PublicSuffixData::is_matching_public_suffix(*host, No) ? True : False);
+    case PublicSuffixQuery::GetKnownSuffix:
+        if (auto suffix = PublicSuffixData::find_matching_public_suffix(*host, No); suffix.has_value())
+            return answer_string(*suffix);
+        return answer(Null);
+    case PublicSuffixQuery::GetDomain:
+        // FIXME: Give the domain in Unicode for the "display" encoding, once there is a way to turn punycode back.
+        if (auto domain = PublicSuffixData::find_matching_registrable_domain(*host, No); domain.has_value())
+            return answer_string(*domain);
+        if (PublicSuffixData::is_matching_public_suffix(*host, No))
+            return (options & public_suffix_allow_plain_suffix) ? answer_string(host->serialize()) : answer(Null);
+        if (!(options & public_suffix_allow_unknown_suffix))
+            return answer(Null);
+        // NB: The suffix of a host without a known one is its last label, as by the default rule of the list.
+        if (auto domain = PublicSuffixData::find_matching_registrable_domain(*host, Yes); domain.has_value())
+            return answer_string(*domain);
+        return (options & public_suffix_allow_plain_suffix) ? answer_string(host->serialize()) : answer(Null);
+    }
+    return answer(InvalidHostname);
 }
 
 void set_hosted_extension(String uuid, String bootstrap_json)

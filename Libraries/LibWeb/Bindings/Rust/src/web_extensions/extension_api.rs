@@ -46,7 +46,18 @@ unsafe extern "C" {
 
     /// Makes the callback the handler of the context.
     fn web_extensions_set_handler(context: *mut c_void, handler: *mut c_void);
+
+    /// Answers a query of the publicSuffix API about the hostname, which the caller gives up, with the options of
+    /// getDomain() as bits. Gives a string, which the callee gives up, through `result` for an answer that has one.
+    fn web_extensions_public_suffix(query: u8, hostname: usize, options: u8, result: *mut usize) -> u8;
 }
+
+/// The answers of web_extensions_public_suffix(), see LibWeb/WebExtensions/ExtensionAPI.cpp. Any other is that the
+/// hostname is not one.
+const PUBLIC_SUFFIX_NULL: u8 = 1;
+const PUBLIC_SUFFIX_FALSE: u8 = 2;
+const PUBLIC_SUFFIX_TRUE: u8 = 3;
+const PUBLIC_SUFFIX_STRING: u8 = 4;
 
 fn send(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     let namespace_name = vm.argument(0).to_utf16_string(vm)?;
@@ -124,6 +135,39 @@ fn set_handler(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     Ok(Value::UNDEFINED)
 }
 
+// publicSuffix(query, hostname, options): the query is 0 for isKnownSuffix(), 1 for getKnownSuffix() and 2 for
+// getDomain(), whose options are bits. Gives undefined for a hostname that is not one, which the script throws for.
+fn public_suffix(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
+    let query = vm.argument(0).to_double(vm)?;
+    let options = vm.argument(2).to_double(vm)?;
+    let hostname = vm.argument(1).to_utf16_string(vm)?;
+    if !(0.0..=2.0).contains(&query)
+        || query.fract() != 0.0
+        || !(0.0..=7.0).contains(&options)
+        || options.fract() != 0.0
+    {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("The query is not one of the publicSuffix API"),
+        );
+    }
+    let mut result: usize = 0;
+    // SAFETY: The hostname is given up, and the result is a string that the callee gives up, or none.
+    let answer =
+        unsafe { web_extensions_public_suffix(query as u8, hostname.into_raw(), options as u8, &raw mut result) };
+    match answer {
+        PUBLIC_SUFFIX_NULL => Ok(Value::NULL),
+        PUBLIC_SUFFIX_FALSE => Ok(Value::from_bool(false)),
+        PUBLIC_SUFFIX_TRUE => Ok(Value::from_bool(true)),
+        PUBLIC_SUFFIX_STRING => {
+            // SAFETY: The callee gave up the string.
+            let string = unsafe { Utf16String::from_raw_owned(result) };
+            Ok(Value::from_string(PrimitiveString::create(vm, string)))
+        }
+        _ => Ok(Value::UNDEFINED),
+    }
+}
+
 /// Runs the surface script, an HTML::ClassicScript of the realm of the running execution context, or of the realm of a
 /// wrapper world for content scripts, and calls the function that it evaluates to with the native functions of the
 /// context, the bootstrap data, which the caller gives up, the global object of that realm, and whether it builds the
@@ -178,7 +222,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_object(reply.upcast::<Object>()));
         let set_handler = NativeFunction::create(
             vm,
-            context,
+            context.clone(),
             set_handler,
             1,
             &PropertyKey::from_utf8("setHandler"),
@@ -190,6 +234,17 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_string(PrimitiveString::create(vm, bootstrap_json)));
         arguments.push(Value::from_object(realm.global_object()));
         arguments.push(Value::from_bool(is_content_script));
+        let public_suffix = NativeFunction::create(
+            vm,
+            context,
+            public_suffix,
+            3,
+            &PropertyKey::from_utf8("publicSuffix"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(public_suffix.upcast::<Object>()));
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {

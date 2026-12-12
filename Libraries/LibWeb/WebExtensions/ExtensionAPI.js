@@ -12,7 +12,7 @@
 // For content scripts, it runs in the realm of the extension's wrapper world instead, and builds only the API of
 // content scripts.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
-(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript) {
+(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix) {
     "use strict";
 
     const ArrayIsArray = Array.isArray;
@@ -1297,8 +1297,36 @@
                 webRequest[webRequestEventNames[i]] = webRequestEvents[webRequestEventNames[i]];
             api.webRequest = webRequest;
         }
+        // NB: Only an extension with the publicSuffix permission has the publicSuffix API.
+        if (bootstrap.publicSuffix === true) api.publicSuffix = publicSuffixAPI;
         return api;
     }
+
+    // The publicSuffix API, whose functions answer at once, as the page has the Public Suffix List itself.
+    function publicSuffixQuery(query, hostname, options) {
+        if (typeof hostname !== "string") throw new TypeErrorConstructor("The hostname is not a string");
+        const result = publicSuffix(query, hostname, options);
+        if (result === undefined) throw new ErrorConstructor(`Invalid hostname: ${hostname}`);
+        return result;
+    }
+
+    const publicSuffixAPI = {
+        isKnownSuffix: hostname => publicSuffixQuery(0, hostname, 0),
+        getKnownSuffix: hostname => publicSuffixQuery(1, hostname, 0),
+        getDomain(hostname, options) {
+            let bits = 0;
+            if (options !== undefined && options !== null) {
+                if (typeof options !== "object") throw new TypeErrorConstructor("The options are not an object");
+                const encoding = options.encoding;
+                if (encoding !== undefined && encoding !== "punycode" && encoding !== "display")
+                    throw new TypeErrorConstructor(`${encoding} is not an encoding`);
+                if (options.allowIPAddress === true) bits |= 1;
+                if (options.allowPlainSuffix === true) bits |= 2;
+                if (options.allowUnknownSuffix === true) bits |= 4;
+            }
+            return publicSuffixQuery(2, hostname, bits);
+        },
+    };
 
     const namespaces = [
         ["browser", false],
