@@ -1,0 +1,16 @@
+Ladybird sizes a page key’s scroll step from the scrollport of the box
+the key scrolls: the larger of 7/8 of its height and its height less
+40px. Chromium computes it the same way in cc::ScrollUtils::
+CalculatePageStep(), with kMinFractionToStepWhenPaging of 0.875 and a
+kMaxOverlapBetweenPages of 40 on macOS (with no cap elsewhere, so the
+step is 7/8 of the height there). WebKit’s Scrollbar::pageStep() takes
+the larger of minFractionToStepWhenPaging (0.8) of the height and the
+height less the theme’s maxOverlapBetweenPages. Gecko’s ScrollContainer-
+Frame::GetPageScrollAmount() takes off the smaller of a percentage and
+a number of lines, and leaves out fixed and sticky headers and footers.
+Every engine steps by the box being scrolled, in CSS pixels, so zoom
+doesn’t change how much of a page a step covers. Measured with PageDown
+on macOS in Chrome 158, WebKit 26.5, and Firefox 151: viewports 400,
+600, 900, and 1200px tall stepped 360, 560, 860, and 1160px in Chrome
+and WebKit, and 368, 568, 868, and 1168px in Firefox; a 300px scroll
+container stepped 262, 260, and 270px.
