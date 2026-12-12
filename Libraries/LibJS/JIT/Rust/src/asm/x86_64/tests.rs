@@ -516,8 +516,8 @@ mod macro_assembler {
             "cmp rdi, rsi; mov rax, rcx; cmovl rax, rdx" => |m| m.select64(Condition::LessThan, RDI, RSI, RAX, RDX, RCX);
             "cmp rdi, rsi; cmovge rdx, rcx" => |m| m.select64(Condition::LessThan, RDI, RSI, RDX, RDX, RCX);
             "call qword ptr [8]" => |m| m.call_absolute(0x1234_5678_9abc);
-            "mov r11, qword ptr [0x10]; jmp r11" => |m| m.jump_absolute(0x1234_5678_9abc);
-            "mov r11, qword ptr [0x10]; cmp qword ptr [rdi+8], r11; je short 0" => |m| {
+            "mov r11, 0x123456789abc; jmp r11" => |m| m.jump_absolute(0x1234_5678_9abc);
+            "mov r11, 0x10000000000; cmp qword ptr [rdi+8], r11; je short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);
                 m.branch64_memory_imm(Condition::Equal, &base(RDI, 8), 1 << 40, label);

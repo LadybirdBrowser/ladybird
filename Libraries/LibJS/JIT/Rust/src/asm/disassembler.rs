@@ -492,7 +492,7 @@ mod tests {
         assert_eq!(listing.last().unwrap().text, ".quad 0x123456789abcdef0");
 
         let mut masm = super::super::x86_64::MacroAssembler::new(&mut code, &work);
-        masm.move_imm64(Gpr(0), 0x1234_5678_9abc_def0);
+        masm.add64_imm(Gpr(0), Gpr(0), 0x1234_5678_9abc_def0);
         let data_offset = masm.finish().unwrap();
         let listing = listing_with_data(Architecture::X86_64, &code, data_offset);
         assert_eq!(listing[0].constant, Some(0x1234_5678_9abc_def0), "{listing:?}");

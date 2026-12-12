@@ -263,16 +263,6 @@ impl<'a> MacroAssembler<'a> {
         }
     }
 
-    /// `dst = imm`, like `move_imm64()`, for a mask of bits to test, which is never a cell.
-    fn move_mask(&mut self, dst: Gpr, imm: u64) {
-        if u32::try_from(imm).is_ok() || i32::try_from(imm as i64).is_ok() {
-            self.assembler.mov_ri(dst, imm);
-        } else {
-            let label = self.constant(imm);
-            self.assembler.mov_r_label(dst, label);
-        }
-    }
-
     /// The label of `cell` in the constant pool.
     fn cell_constant(&mut self, cell: CellConstant) -> Label {
         *self
@@ -333,7 +323,7 @@ impl<'a> MacroAssembler<'a> {
         } else if let Ok(imm) = i32::try_from(mask as i64) {
             self.assembler.test_ri(W64, value, imm);
         } else {
-            self.move_mask(SCRATCH, mask);
+            self.assembler.mov_ri(SCRATCH, mask);
             self.assembler.test_rr(W64, value, SCRATCH);
         }
     }
@@ -524,7 +514,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn move_imm64(&mut self, dst: Gpr, imm: u64) {
         self.check_plain_bits(imm);
-        self.move_mask(dst, imm);
+        self.assembler.mov_ri(dst, imm);
     }
 
     fn move_cell(&mut self, dst: Gpr, cell: CellConstant) {
@@ -999,7 +989,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn branch_test64(&mut self, condition: Condition, value: Gpr, mask: u64, target: Label) {
         if mask != u64::MAX && i32::try_from(mask as i64).is_err() {
-            self.move_mask(SCRATCH, mask);
+            self.assembler.mov_ri(SCRATCH, mask);
             self.branch_group(|m| {
                 m.assembler.test_rr(W64, value, SCRATCH);
                 m.assembler.jcc(condition_code(condition), target);
