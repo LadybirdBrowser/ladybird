@@ -18,7 +18,7 @@ use super::api;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
-use super::manifest::RunAt;
+use super::manifest::{ContentScriptWorld, RunAt};
 use super::permission_text;
 use super::popup;
 use super::registry::{
@@ -1750,7 +1750,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
 }
 
 /// Calls `on_file` with each file of the content scripts of the extension that goes into the document with the URL, with
-/// when it goes in, its path, and its contents, see
+/// when it goes in, whether it runs in the world of the page, its path, and its contents, see
 /// content_scripts::ContentScripts::for_each_file_of_document(). An empty `principal_url` is none.
 ///
 /// # Safety
@@ -1766,6 +1766,7 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
     on_file: unsafe extern "C" fn(
         ctx: *mut c_void,
         injection: ContentScriptInjection,
+        is_in_main_world: bool,
         path: FfiBytes,
         contents: FfiBytes,
     ),
@@ -1779,13 +1780,13 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
             &url,
             principal_url,
             is_top_level,
-            |injection, file| {
+            |injection, world, file| {
                 let (path, contents) = (
                     FfiBytes::from_slice(file.path.as_bytes()),
                     FfiBytes::from_slice(file.contents.as_bytes()),
                 );
                 // SAFETY: The caller passes a callback for `ctx`.
-                unsafe { on_file(ctx, injection, path, contents) };
+                unsafe { on_file(ctx, injection, world == ContentScriptWorld::Main, path, contents) };
             },
         );
     });

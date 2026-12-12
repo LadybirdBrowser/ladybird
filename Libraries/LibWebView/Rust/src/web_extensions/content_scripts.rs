@@ -11,7 +11,7 @@
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
 use libwebcommon_rust::web_extensions::content_script::{ContentScriptMatcher, ContentScriptMatcherInit, DocumentInfo};
 
-use super::manifest::RunAt;
+use super::manifest::{ContentScriptWorld, RunAt};
 use super::registry::{ContentScript, ContentScriptFile};
 
 /// When a file of a content script goes into a document.
@@ -55,8 +55,8 @@ impl ContentScripts {
         Self { matchers }
     }
 
-    /// Calls `on_file` for each file of the content scripts that goes into the document with the URL, in the order of
-    /// the manifest. `principal_url` is the URL of the document that an about:blank or about:srcdoc document inherits
+    /// Calls `on_file` for each file of the content scripts that goes into the document with the URL, with the world that
+    /// a script runs in, in the order of the manifest. `principal_url` is the URL of the document that an about:blank or about:srcdoc document inherits
     /// its origin from, if that origin is not opaque.
     pub fn for_each_file_of_document<'a>(
         &self,
@@ -64,7 +64,7 @@ impl ContentScripts {
         url: &str,
         principal_url: Option<&str>,
         is_top_level: bool,
-        mut on_file: impl FnMut(ContentScriptInjection, &'a ContentScriptFile),
+        mut on_file: impl FnMut(ContentScriptInjection, ContentScriptWorld, &'a ContentScriptFile),
     ) {
         let matching = self.matching_entries(url, principal_url, is_top_level);
         for (script, matches) in content_scripts.iter().zip(matching) {
@@ -72,7 +72,7 @@ impl ContentScripts {
                 continue;
             }
             for file in &script.css {
-                on_file(ContentScriptInjection::StyleSheet, file);
+                on_file(ContentScriptInjection::StyleSheet, script.entry.world, file);
             }
             let injection = match script.entry.run_at {
                 RunAt::DocumentStart => ContentScriptInjection::DocumentStart,
@@ -80,7 +80,7 @@ impl ContentScripts {
                 RunAt::DocumentIdle => ContentScriptInjection::DocumentIdle,
             };
             for file in &script.js {
-                on_file(injection, file);
+                on_file(injection, script.entry.world, file);
             }
         }
     }
@@ -130,7 +130,10 @@ mod tests {
             url,
             principal_url,
             is_top_level,
-            |kind, file| files.push(format!("{kind:?} {}", file.path)),
+            |kind, world, file| match world {
+                ContentScriptWorld::Isolated => files.push(format!("{kind:?} {}", file.path)),
+                ContentScriptWorld::Main => files.push(format!("{kind:?} {} in the main world", file.path)),
+            },
         );
         files
     }
@@ -151,6 +154,7 @@ mod tests {
                 entry: ContentScriptEntry {
                     matches: vec!["<all_urls>".to_owned()],
                     run_at: RunAt::DocumentStart,
+                    world: ContentScriptWorld::Main,
                     all_frames: true,
                     match_about_blank: true,
                     ..Default::default()
@@ -169,12 +173,12 @@ mod tests {
                 "StyleSheet a.css",
                 "DocumentEnd a1.js",
                 "DocumentEnd a2.js",
-                "DocumentStart all.js"
+                "DocumentStart all.js in the main world"
             ]
         );
         assert_eq!(
             files_of(&scripts(), "https://a.example/skip", None, true),
-            ["DocumentStart all.js"]
+            ["DocumentStart all.js in the main world"]
         );
     }
 
@@ -182,7 +186,7 @@ mod tests {
     fn only_entries_with_all_frames_go_into_frames() {
         assert_eq!(
             files_of(&scripts(), "https://a.example/page", None, false),
-            ["DocumentStart all.js"]
+            ["DocumentStart all.js in the main world"]
         );
     }
 
@@ -211,7 +215,7 @@ mod tests {
     fn about_blank_goes_by_the_document_it_inherits_its_origin_from() {
         assert_eq!(
             files_of(&scripts(), "about:blank", Some("https://a.example/page"), false),
-            ["DocumentStart all.js"]
+            ["DocumentStart all.js in the main world"]
         );
         assert!(files_of(&scripts(), "about:blank", Some("moz-extension://uuid/page.html"), false).is_empty());
     }

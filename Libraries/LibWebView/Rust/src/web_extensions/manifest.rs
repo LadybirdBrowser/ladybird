@@ -116,6 +116,17 @@ pub enum RunAt {
     DocumentIdle,
 }
 
+/// The world that the scripts of an entry of content_scripts run in: one of the extension's own, with the API of content
+/// scripts, or the page's own, with what the page has, and that the page can see and change.
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts#world
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ContentScriptWorld {
+    #[default]
+    Isolated,
+    Main,
+}
+
 /// An entry of content_scripts, with the paths of its files as the manifest names them.
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -127,6 +138,7 @@ pub struct ContentScriptEntry {
     pub js: Vec<String>,
     pub css: Vec<String>,
     pub run_at: RunAt,
+    pub world: ContentScriptWorld,
     pub all_frames: bool,
     pub match_about_blank: bool,
 }
@@ -975,22 +987,16 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
                     ));
                 }
             };
-            match entry.string("world")?.as_deref() {
-                None | Some("ISOLATED") => {}
-                // FIXME: Run the scripts of an entry that asks for the page's own world there, rather than leave it out.
-                Some("MAIN") => {
-                    warnings.push(format!(
-                        "{path}: Runs in the world of the page, which is not supported, so it is not used"
-                    ));
-                    continue;
-                }
+            let world = match entry.string("world")?.as_deref() {
+                None | Some("ISOLATED") => ContentScriptWorld::Isolated,
+                Some("MAIN") => ContentScriptWorld::Main,
                 Some(_) => {
                     return Err(ManifestError::new(
                         entry.key_path("world"),
                         "Expected \"ISOLATED\" or \"MAIN\"",
                     ));
                 }
-            }
+            };
             let content_script = ContentScriptEntry {
                 matches,
                 exclude_matches: entry.string_list("exclude_matches")?.unwrap_or_default(),
@@ -999,6 +1005,7 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
                 js: entry.string_list("js")?.unwrap_or_default(),
                 css: entry.string_list("css")?.unwrap_or_default(),
                 run_at,
+                world,
                 all_frames: entry.boolean("all_frames")?.unwrap_or(false),
                 match_about_blank: entry.boolean("match_about_blank")?.unwrap_or(false),
             };
@@ -1729,7 +1736,7 @@ mod tests {
     }
 
     #[test]
-    fn content_scripts_for_the_world_of_the_page_are_left_out() {
+    fn content_scripts_name_their_world() {
         let manifest = manifest_v3(
             r#""content_scripts": [
                 { "matches": ["<all_urls>"], "js": ["isolated.js"], "world": "ISOLATED" },
@@ -1737,9 +1744,10 @@ mod tests {
             ]"#,
         )
         .unwrap();
-        assert_eq!(manifest.content_scripts.len(), 1);
-        assert_eq!(manifest.content_scripts[0].js, ["isolated.js"]);
-        assert_eq!(manifest.warnings.len(), 1);
+        assert_eq!(manifest.content_scripts.len(), 2);
+        assert_eq!(manifest.content_scripts[0].world, ContentScriptWorld::Isolated);
+        assert_eq!(manifest.content_scripts[1].world, ContentScriptWorld::Main);
+        assert!(manifest.warnings.is_empty());
         assert_eq!(
             manifest_v3(r#""content_scripts": [{ "matches": ["<all_urls>"], "js": ["a.js"], "world": "OTHER" }]"#)
                 .unwrap_err()

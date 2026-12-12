@@ -1,0 +1,3 @@
+order: isolated-start main-start page main-end
+main world saw: browser undefined, chrome undefined, isolated global undefined
+page saw: set by the main world
