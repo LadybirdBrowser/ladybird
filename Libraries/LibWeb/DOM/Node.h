@@ -504,7 +504,8 @@ public:
     Optional<String> webdriver_node_id() const;
     void set_webdriver_node_id(String) const;
 
-    WebIDL::ExceptionOr<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
+    // NB: Empty if the steps threw.
+    Optional<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
 
     void replace_all(GC::Ptr<Node>);
     void replace_all(GC::RootVector<GC::Ref<Node>>);

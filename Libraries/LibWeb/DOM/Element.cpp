@@ -1945,9 +1945,9 @@ bool Element::set_inner_html(Utf16String const& html)
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
-WebIDL::ExceptionOr<Utf16String> Element::inner_html() const
+Optional<Utf16String> Element::inner_html() const
 {
-    return TRY(serialize_fragment(HTML::RequireWellFormed::Yes));
+    return serialize_fragment(HTML::RequireWellFormed::Yes);
 }
 
 bool Element::is_focused() const
@@ -3048,9 +3048,9 @@ bool Element::is_disabled_form_control() const
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
-WebIDL::ExceptionOr<Utf16String> Element::outer_html() const
+Optional<Utf16String> Element::outer_html() const
 {
-    return TRY(serialize_fragment(HTML::RequireWellFormed::Yes, FragmentSerializationMode::Outer));
+    return serialize_fragment(HTML::RequireWellFormed::Yes, FragmentSerializationMode::Outer);
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml

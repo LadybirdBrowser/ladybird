@@ -2607,7 +2607,7 @@ void ConnectionFromClient::get_dom_node_inner_html(Web::PageId page_id, Web::Uni
 
     if (dom_node->is_element()) {
         auto const& element = static_cast<Web::DOM::Element const&>(*dom_node);
-        html = element.inner_html().release_value_but_fixme_should_propagate_errors();
+        html = element.inner_html().release_value();
     } else if (dom_node->is_text() || dom_node->is_comment()) {
         auto const& character_data = static_cast<Web::DOM::CharacterData const&>(*dom_node);
         html = character_data.data();
@@ -2628,7 +2628,7 @@ void ConnectionFromClient::get_dom_node_outer_html(Web::PageId page_id, Web::Uni
 
     if (dom_node->is_element()) {
         auto const& element = static_cast<Web::DOM::Element const&>(*dom_node);
-        html = element.outer_html().release_value_but_fixme_should_propagate_errors();
+        html = element.outer_html().release_value();
     } else if (dom_node->is_text() || dom_node->is_comment()) {
         auto const& character_data = static_cast<Web::DOM::CharacterData const&>(*dom_node);
         html = character_data.data();

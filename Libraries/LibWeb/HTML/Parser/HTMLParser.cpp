@@ -1031,16 +1031,6 @@ GC::Ref<HTMLParser> HTMLParser::create_for_decoded_string(DOM::Document& documen
     return parser;
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
-// NB: libweb_rust runs the algorithm, see Rust/src/dom/html_serialization.rs.
-Utf16String HTMLParser::serialize_html_fragment(DOM::Node const& node, SerializableShadowRoots serializable_shadow_roots, ReadonlySpan<GC::Ref<DOM::ShadowRoot>> shadow_roots, DOM::FragmentSerializationMode fragment_serialization_mode)
-{
-    static_assert(sizeof(GC::Ref<DOM::ShadowRoot>) == sizeof(DOM::Node*));
-    auto markup = DOM::RustFFI::rust_dom_html_fragment_serialization(&node, serializable_shadow_roots == SerializableShadowRoots::Yes,
-        const_cast<DOM::Node const**>(reinterpret_cast<DOM::Node const* const*>(shadow_roots.data())), shadow_roots.size(), fragment_serialization_mode == DOM::FragmentSerializationMode::Outer);
-    return Utf16String::adopt_raw(markup);
-}
-
 template<typename Callback>
 static decltype(auto) with_view_code_units(Utf16View string, Callback callback)
 {

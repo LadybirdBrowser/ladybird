@@ -205,8 +205,6 @@ ffi_entry!(crate::dom::slots::MainThreadFfiEntry);
 ffi_entry!(crate::dom::id_map::MainThreadFfiEntry);
 ffi_entry!(crate::dom::top_layer::MainThreadFfiEntry);
 ffi_entry!(crate::dom::fullscreen::MainThreadFfiEntry);
-ffi_entry!(crate::dom::xml_serialization::MainThreadFfiEntry);
-ffi_entry!(crate::dom::html_serialization::MainThreadFfiEntry);
 ffi_entry!(crate::dom::xpath::MainThreadFfiEntry);
 ffi_entry!(crate::mathml::MainThreadFfiEntry);
 ffi_entry!(crate::html::button::MainThreadFfiEntry);

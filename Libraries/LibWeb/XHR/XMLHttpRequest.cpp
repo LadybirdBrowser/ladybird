@@ -108,7 +108,7 @@ bool web_xhr_document_is_html_document(DOM::Document const& document)
 Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& stream, DOM::Document& document)
 {
     // If body is a Document, then set this’s request body to body, serialized, converted, and UTF-8 encoded.
-    auto string_serialized_document = MUST(document.serialize_fragment(HTML::RequireWellFormed::No));
+    auto string_serialized_document = document.serialize_fragment(HTML::RequireWellFormed::No).release_value();
     auto string_serialized_document_utf8 = string_serialized_document.to_well_formed_utf8();
     return Fetch::Infrastructure::byte_sequence_as_body(stream, string_serialized_document_utf8.bytes()).ptr();
 }

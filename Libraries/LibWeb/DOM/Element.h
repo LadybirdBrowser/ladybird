@@ -532,7 +532,8 @@ public:
 
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
-    WebIDL::ExceptionOr<Utf16String> inner_html() const;
+    // NB: Empty if the steps threw.
+    Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
     bool set_inner_html(Utf16String const& html);
 
@@ -552,7 +553,8 @@ public:
 
     bool is_picture_in_picture_element() const;
 
-    WebIDL::ExceptionOr<Utf16String> outer_html() const;
+    // NB: Empty if the steps threw.
+    Optional<Utf16String> outer_html() const;
     // NB: False if the steps threw.
     bool set_outer_html(Utf16String const& html);
 

@@ -111,12 +111,6 @@ public:
     // "the end". Returns false without changing anything when the markup is not in that subset.
     static bool try_parse_document_fast(DOM::Document&, Utf16View);
 
-    enum class SerializableShadowRoots {
-        No,
-        Yes,
-    };
-    static Utf16String serialize_html_fragment(DOM::Node const&, SerializableShadowRoots, ReadonlySpan<GC::Ref<DOM::ShadowRoot>>, DOM::FragmentSerializationMode = DOM::FragmentSerializationMode::Inner);
-
     // https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
     bool is_insertion_point_defined() const;
     void update_insertion_point();
