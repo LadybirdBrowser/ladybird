@@ -2806,6 +2806,16 @@ impl<'context> RunItemResolver<'_, 'context> {
                     .map(|paragraph| bidi::direction_of_level(paragraph.level_at(position.offset)) == direction::RTL)
             })
             .unwrap_or(false);
+        if self.context().facts(node).list_marker_is_inside()
+            && generated_content::marker_shows_list_style_image(*self.context().style(node))
+        {
+            let spacing = CssPixels::from_integer(generated_content::IMAGE_MARKER_END_SPACING);
+            if self.context().facts(node).inline_axis_is_reverse() {
+                item.margin_start += spacing;
+            } else {
+                item.margin_end += spacing;
+            }
+        }
         let physical_left = item.margin_start + item.border_start + item.padding_start;
         if is_rtl {
             item.bidi_end_edges_on_left = physical_left;
