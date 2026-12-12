@@ -1044,10 +1044,10 @@ impl ExtensionRegistry {
         if self.loaded_ids.contains(id) {
             return Err(format!("The extension with the ID {id} is loaded"));
         }
-        let forgotten = forget_with(&mut self.uuids, self.storage_root.as_ref(), id, None)?;
-        // NB: The extension that loads with the ID next starts in the toolbar, as any new one does.
-        self.toolbar_pins.set_pinned(id, true).ok();
-        Ok(forgotten)
+        // NB: The extension that loads with the ID next starts in the toolbar, as any new one does. That is changed first,
+        //     so that a failure leaves the ID to be forgotten again.
+        self.toolbar_pins.set_pinned(id, true)?;
+        forget_with(&mut self.uuids, self.storage_root.as_ref(), id, None)
     }
 
     /// The warnings about the list of installed extensions, which are given once.
@@ -1426,17 +1426,21 @@ impl ExtensionRegistry {
             .map(|path| canonical_path_of_file(&path));
         let uuids = &mut self.uuids;
         let storage_root = self.storage_root.as_ref();
+        let toolbar_pins = &mut self.toolbar_pins;
         let is_loaded = self.loaded_ids.contains(id);
         // NB: A path that cannot be told fails the removal, which is tried again at the next start, rather than keep
-        //     the UUID and the storage for the next install of the ID.
-        self.installed.remove(id, marked_uuid, || match package {
-            Some(package) if !is_loaded => forget_with(uuids, storage_root, id, Some(&package?)).map(|_| ()),
-            _ => Ok(()),
-        })?;
-        if !is_loaded {
-            self.toolbar_pins.set_pinned(id, true).ok();
-        }
-        Ok(())
+        //     the UUID and the storage for the next install of the ID. So does a toolbar file that cannot be written,
+        //     as the next install of the ID is to start in the toolbar.
+        self.installed.remove(id, marked_uuid, || {
+            if is_loaded {
+                return Ok(());
+            }
+            toolbar_pins.set_pinned(id, true)?;
+            match package {
+                Some(package) => forget_with(uuids, storage_root, id, Some(&package?)).map(|_| ()),
+                None => Ok(()),
+            }
+        })
     }
 }
 
