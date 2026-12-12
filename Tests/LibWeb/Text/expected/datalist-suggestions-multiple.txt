@@ -1,0 +1,5 @@
+a@b,bo: *bob@example.test
+a@b,bo: closed
+submitted: a@b,bo
+bo: *bob@example.test
+bo: bob@example.test

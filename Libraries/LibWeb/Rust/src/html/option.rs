@@ -529,6 +529,7 @@ pub(crate) fn set_member(
 
 /// Has the rendering of the select elements of `option` show its new label, where they render it.
 pub(crate) fn update_selection_label(main_thread: &mut MainThread<'_>, option: NodeRef) {
+    data_list::notify_data_list_ancestor(main_thread, option);
     // NB: The rendering holds the row of the option in the list box or the label sizer of its select element, and the
     //     button of the select element that is its first select ancestor where the option is selected. All of those
     //     are in the shadow trees of the select elements.
@@ -658,11 +659,6 @@ pub(crate) fn children_changed_steps(
     _: Option<NodeRef>,
 ) {
     update_selection_label(main_thread, option);
-
-    // NB: Without a value attribute, the text of the option is its value.
-    if !has_attribute(as_element(main_thread, option), "value") {
-        data_list::notify_data_list_ancestor(main_thread, option);
-    }
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#update-an-option's-nearest-ancestor-select

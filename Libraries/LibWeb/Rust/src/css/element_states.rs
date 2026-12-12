@@ -33,7 +33,7 @@ use crate::html::gauges::{MeterValueState, meter_values};
 use crate::html::input::{InputRangeState, range_state};
 use crate::html::input_state::{
     INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_PLACEHOLDER_APPLIES, INPUT_FACT_READONLY_APPLIES,
-    INPUT_FACT_REQUIRED_APPLIES, INPUT_FACT_SUPPORTS_A_PICKER, facts, type_state,
+    INPUT_FACT_REQUIRED_APPLIES, facts, supports_a_picker, type_state,
 };
 use crate::html::option::selectedness;
 use crate::html::presentational_hints::has_attribute;
@@ -171,8 +171,7 @@ fn matches_open(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     }
     // - input elements that support a picker and whose pickers are open
     if is(element, NodeClassId::HTMLInputElement) {
-        return facts(type_state(element)) & INPUT_FACT_SUPPORTS_A_PICKER != 0
-            && text_control_core(&element).has(INPUT_PICKER_IS_OPEN);
+        return text_control_core(&element).has(INPUT_PICKER_IS_OPEN) && supports_a_picker(main_thread, element);
     }
     false
 }

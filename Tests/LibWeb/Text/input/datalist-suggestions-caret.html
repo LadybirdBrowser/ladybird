@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<input id="field" list="choices" style="width: 60px; font: 16px monospace">
+<datalist id="choices">
+    <option>abcdefghijklmnopqrstuvwxyz</option>
+</datalist>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        field.focus();
+        const editor = internals.getShadowRoot(field).querySelector("div > div");
+        field.value = field.list.options[0].value;
+        await new Promise(requestAnimationFrame);
+        println("scroll after script assignment: " + editor.scrollLeft);
+
+        field.value = "";
+        internals.sendText(field, "a");
+        internals.sendKey(field, "Down");
+        internals.sendKey(field, "Return");
+        await new Promise(requestAnimationFrame);
+        println("accepted: " + field.value);
+        println("selection: " + field.selectionStart + "," + field.selectionEnd);
+        const maxScroll = editor.scrollWidth - editor.clientWidth;
+        println("scrolled to end: " + (editor.scrollLeft > 0 && editor.scrollLeft >= maxScroll - 1));
+        println("suggestions: " + (internals.dataListSuggestions() || "closed"));
+    });
+</script>

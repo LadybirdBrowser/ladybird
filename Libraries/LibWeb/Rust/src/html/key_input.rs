@@ -34,7 +34,7 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
 };
 use crate::dom::fullscreen::fullscreen_element;
-use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, SelectStep};
+use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, InputStep, SelectStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
@@ -2495,6 +2495,25 @@ impl KeyInput<'_, '_> {
                     types_a_character,
                     code_point,
                 )
+            {
+                return EventResult::Handled;
+            }
+        }
+
+        if let Some(element) = is_input(focused_area)
+            && Some(element) == focused_area_before_keydown
+        {
+            let step = match modifiers & !MOD_KEYPAD {
+                MOD_ALT if is_key(key, KeyCode::Key_Down) => Some(InputStep::ShowDataListSuggestions),
+                0 if is_key(key, KeyCode::Key_Down) || is_key(key, KeyCode::Key_Up) => {
+                    Some(InputStep::MoveDataListHighlight)
+                }
+                0 if is_key(key, KeyCode::Key_Return) => Some(InputStep::AcceptDataListSuggestion),
+                0 if is_key(key, KeyCode::Key_Escape) => Some(InputStep::CloseDataListSuggestions),
+                _ => None,
+            };
+            if let Some(step) = step
+                && hooks::input_step(self.main_thread, element, step, is_key(key, KeyCode::Key_Down))
             {
                 return EventResult::Handled;
             }

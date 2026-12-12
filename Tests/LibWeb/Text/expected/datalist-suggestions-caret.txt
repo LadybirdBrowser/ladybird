@@ -1,0 +1,5 @@
+scroll after script assignment: 0
+accepted: abcdefghijklmnopqrstuvwxyz
+selection: 26,26
+scrolled to end: true
+suggestions: closed

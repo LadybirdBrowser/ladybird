@@ -438,6 +438,18 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     };
 
     on_request_select_dropdown = [this](u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) {
+        if (!items.is_empty() && items.first().has<Web::HTML::DataListSuggestion>()) {
+            if (!m_data_list_popup) {
+                m_data_list_popup = new DataListPopup(this);
+                m_data_list_popup->on_closed = [this](u64 id, Optional<u32> const& choice) {
+                    select_dropdown_closed(id, choice);
+                };
+            }
+            auto position = mapToGlobal(QPointF(select_rect.x(), select_rect.y()) / device_pixel_ratio());
+            auto size = QSizeF(select_rect.width(), select_rect.height()) / device_pixel_ratio();
+            m_data_list_popup->open(request_id, QRectF(position, size).toAlignedRect(), items);
+            return;
+        }
         // NB: Showing the dropdown runs a nested event loop, which may destroy this view along with this callback. So it
         //     runs with nothing of the request on the stack.
         QTimer::singleShot(0, m_select_dropdown, [this, request_id, select_rect, item_font_size, items = AK::move(items), crash_count = m_select_dropdown_crash_count, refreshes_showing_menu = m_select_dropdown->isVisible() && m_select_dropdown_closes_queued == 0] {
@@ -464,6 +476,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     // NB: The close comes after any request still queued above, so it closes the menu that request shows. And a request
     //     that comes after it is for a menu of its own, not new options for the menu it closes.
     on_close_select_dropdown = [this] {
+        if (m_data_list_popup)
+            m_data_list_popup->close_without_reporting();
         ++m_select_dropdown_closes_queued;
         QTimer::singleShot(0, m_select_dropdown, [this] {
             --m_select_dropdown_closes_queued;
@@ -1324,6 +1338,8 @@ static bool wants_input_panel(WebView::ViewImplementation::InputMethodState cons
 
 void WebContentView::focusOutEvent(QFocusEvent*)
 {
+    if (m_data_list_popup)
+        m_data_list_popup->dismiss();
     // NB: The page hears of the focus only once the events of a change of focus have all arrived, and not at all if the
     //     view has the focus again by then. So it is told to exit pointer lock, as the view lets go of the pointer.
     if (pointer_is_locked())
@@ -1739,6 +1755,8 @@ private:
 
 void WebContentView::close_select_dropdown_after_crash()
 {
+    if (m_data_list_popup)
+        m_data_list_popup->close_without_reporting();
     ++m_select_dropdown_crash_count;
     m_select_dropdown->close_without_reporting();
 }
@@ -2344,6 +2362,8 @@ AccessibilityInterface* WebContentView::take_accessibility_interface(i64 node_id
 
 void WebContentView::hideEvent(QHideEvent* event)
 {
+    if (m_data_list_popup)
+        m_data_list_popup->dismiss();
     WebContentViewBase::hideEvent(event);
     set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
 

@@ -951,8 +951,34 @@ static void for_each_select_picker_option(Vector<HTML::SelectItem> const& items,
                 for (auto const& option : group.items)
                     callback(option);
             },
+            [](HTML::DataListSuggestion const&) { },
             [](HTML::SelectItemSeparator const&) { });
     }
+}
+
+String Internals::data_list_suggestions()
+{
+    StringBuilder builder;
+    for (auto const& item : page().select_dropdown_items()) {
+        if (!item.has<HTML::DataListSuggestion>())
+            continue;
+        auto const& suggestion = item.get<HTML::DataListSuggestion>();
+        if (!builder.is_empty())
+            builder.append(", "sv);
+        if (suggestion.highlighted)
+            builder.append('*');
+        builder.append(suggestion.value);
+        if (!suggestion.label.is_empty())
+            builder.appendff(" ({})", suggestion.label);
+    }
+    return builder.to_string_without_validation();
+}
+
+void Internals::choose_data_list_suggestion(WebIDL::UnsignedLong index)
+{
+    auto const& items = page().select_dropdown_items();
+    if (index < items.size() && items[index].has<HTML::DataListSuggestion>())
+        page().select_dropdown_closed(page().select_dropdown_request_id(), items[index].get<HTML::DataListSuggestion>().id);
 }
 
 String Internals::select_picker_items()

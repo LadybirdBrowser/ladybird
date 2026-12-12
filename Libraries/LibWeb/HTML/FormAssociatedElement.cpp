@@ -296,6 +296,8 @@ void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node*
     auto& html_element = as<HTMLElement>(*node);
     Editing::did_user_edit_text_control(html_element);
     html_element.fast_as<FormAssociatedTextControlElement>()->reveal_cursor_after_edit();
+    if (auto* input = as_if<HTMLInputElement>(html_element))
+        input->show_data_list_suggestions();
 }
 
 // https://w3c.github.io/selection-api/#dom-selection-stringifier
@@ -386,6 +388,8 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
     auto& element = text_control_to_html_element();
     if (auto* input_element = as_if<HTMLInputElement>(element)) {
         schedule_a_selectionchange_event(*input_element, element.document());
+        if (source == SelectionSource::UI && input_element->is_open() && input_element->accepts_multiple_email_addresses())
+            input_element->show_data_list_suggestions();
     } else if (auto* text_area_element = as_if<HTMLTextAreaElement>(element)) {
         schedule_a_selectionchange_event(*text_area_element, element.document());
     } else {

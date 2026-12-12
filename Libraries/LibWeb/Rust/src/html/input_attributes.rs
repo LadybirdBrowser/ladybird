@@ -187,6 +187,9 @@ pub(crate) fn attribute_change_steps(
                 input_shadow_tree::update_shadow_tree(main_thread, input);
             }
         }
+        b"disabled" | b"readonly" | b"hidden" => {
+            hooks::input_step(main_thread, input, InputStep::CloseDataListSuggestions, false);
+        }
         b"list" => {
             input_shadow_tree::suggestions_source_element_did_change(main_thread, input);
         }
@@ -222,14 +225,17 @@ pub(crate) fn attribute_change_steps(
         }
         b"multiple" => {
             may_change_validity = true;
-            if type_state(input) == INPUT_TYPE_STATE_EMAIL
-                && old_value.is_some() != input_has_attribute(main_thread, input, "multiple")
-            {
+            let email_mode_changed = type_state(input) == INPUT_TYPE_STATE_EMAIL
+                && old_value.is_some() != input_has_attribute(main_thread, input, "multiple");
+            if email_mode_changed {
                 let value = core.replace_value(ak::Utf16String::default());
                 let value = sanitize_value(main_thread, input, value);
                 core.replace_value(value);
             }
             input_shadow_tree::update_shadow_tree(main_thread, input);
+            if email_mode_changed {
+                input_shadow_tree::suggestions_source_element_did_change(main_thread, input);
+            }
         }
         b"min" | b"max" | b"step" => {
             may_change_validity = true;

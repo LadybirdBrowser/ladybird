@@ -29,11 +29,24 @@ struct SelectItemOptionGroup {
 
 struct SelectItemSeparator { };
 
-using SelectItem = Variant<SelectItemOption, SelectItemOptionGroup, SelectItemSeparator>;
+struct DataListSuggestion {
+    u32 id;
+    Utf16String value;
+    Utf16String label;
+    bool highlighted { false };
+};
+
+using SelectItem = Variant<SelectItemOption, SelectItemOptionGroup, SelectItemSeparator, DataListSuggestion>;
 
 }
 
 namespace IPC {
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::DataListSuggestion const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::DataListSuggestion> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SelectItemOption const&);

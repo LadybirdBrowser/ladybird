@@ -1,0 +1,20 @@
+label match: bob@example.test
+middle label match: x@y,bob@example.test,carol@example.test
+before comma: a@bc,c@d
+partial label: bob@example.test
+partial domain: alice@example.test,bob@example.test
+after a comma: alice@example.test,bob@example.test
+empty address: alice@example.test,bob@example.test
+first address: bob@example.test,carol@example.test
+middle address: alice@example.test,bob@example.test,carol@example.test
+caret: alice@example.test,bob@example.testx,carol@example.test
+typed: alice@example.test,carol@example.test
+typed space before middle address: a@b,c@dd,e@f
+middle caret: a@b,c@ddx,e@f
+spaces around both addresses: a@b,c@dd,e@f
+caret after trimmed prefix: a@b,c@ddx,e@f
+single address: bob@example.test
+"b@x": b@x,c@d
+after typing: b@xz,c@d
+" b@x ": b@x,c@d
+after typing: b@xz,c@d

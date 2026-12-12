@@ -132,6 +132,8 @@ interface Internals {
     [CreatesPromise] Promise<undefined> wheelThroughUIProcess(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {}, optional unsigned short modifiers = 0);
     undefined sendKey(HTMLElement target, DOMString keyName, optional unsigned short modifiers = 0, optional unsigned long repeatCount = 1);
     // The labels of the items the open select picker shows, joined by " | ", with a "*" before the selected ones.
+    DOMString dataListSuggestions();
+    undefined chooseDataListSuggestion(unsigned long index);
     DOMString selectPickerItems();
     DOMRect lastSelectPickerAnchor();
     // Closes the open select picker by choosing its item with the given label, as the user would.

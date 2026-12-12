@@ -9,9 +9,12 @@
 #include <UI/Qt/StringUtils.h>
 
 #include <QAction>
+#include <QApplication>
 #include <QGuiApplication>
+#include <QHeaderView>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QScreen>
 #include <QScrollBar>
@@ -319,6 +322,101 @@ void SelectDropdown::close_without_reporting()
         return;
     m_suppress_close_report = true;
     close();
+}
+
+DataListPopup::DataListPopup(QWidget* parent)
+    : QTreeWidget(parent)
+{
+    setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setFocusPolicy(Qt::NoFocus);
+    setRootIsDecorated(false);
+    setUniformRowHeights(true);
+    setColumnCount(2);
+    setHeaderHidden(true);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    header()->setMinimumSectionSize(0);
+    connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
+        dismiss(item->data(0, Qt::UserRole).toUInt());
+    });
+}
+
+void DataListPopup::open(u64 request_id, QRect const& input, Vector<Web::HTML::SelectItem> const& items)
+{
+    if (m_request_id == request_id && !isVisible())
+        return;
+    m_request_id = request_id;
+    auto* view = parentWidget();
+    auto* screen = QGuiApplication::screenAt(input.center());
+    auto available = (screen ? screen : this->screen())->availableGeometry();
+    auto space_above = input.top() - available.top();
+    auto space_below = available.bottom() - input.bottom();
+    auto maximum_height = min(available.height(), max(space_above, space_below));
+    if (maximum_height <= 0 || !view->isVisible() || !view->window()->isActiveWindow() || !view->hasFocus()) {
+        close_without_reporting();
+        if (on_closed)
+            on_closed(request_id, {});
+        return;
+    }
+
+    clear();
+    QTreeWidgetItem* highlighted = nullptr;
+    int value_width = 0;
+    int label_width = 0;
+    auto metrics = fontMetrics();
+    for (auto const& item : items) {
+        if (!item.has<Web::HTML::DataListSuggestion>())
+            continue;
+        auto const& suggestion = item.get<Web::HTML::DataListSuggestion>();
+        auto value = qstring_from_utf16_string(suggestion.value);
+        auto label = qstring_from_utf16_string(suggestion.label);
+        auto* row = new QTreeWidgetItem(this, { value, label });
+        row->setData(0, Qt::UserRole, suggestion.id);
+        row->setForeground(1, palette().brush(QPalette::PlaceholderText));
+        row->setSizeHint(0, { 0, metrics.height() + 8 });
+        if (suggestion.highlighted)
+            highlighted = row;
+        value_width = max(value_width, metrics.horizontalAdvance(value) + 16);
+        if (!label.isEmpty())
+            label_width = max(label_width, metrics.horizontalAdvance(label) + 16);
+    }
+
+    auto width = min(available.width(), max(input.width(), value_width + label_width + verticalScrollBar()->sizeHint().width() + 2 * frameWidth()));
+    auto height = min(maximum_height, min(8, topLevelItemCount()) * (metrics.height() + 8) + 2 * frameWidth());
+    auto x = clamp(input.left(), available.left(), available.right() + 1 - width);
+    auto y = height <= space_below ? input.bottom() + 1 : input.top() - height;
+    setGeometry(x, clamp(y, available.top(), available.bottom() + 1 - height), width, height);
+    setColumnWidth(0, label_width ? min(value_width, width * 2 / 3) : width);
+    if (!isVisible()) {
+        qApp->installEventFilter(this);
+        show();
+    }
+    if (highlighted) {
+        highlighted->setSelected(true);
+        scrollToItem(highlighted);
+    }
+}
+
+void DataListPopup::close_without_reporting()
+{
+    qApp->removeEventFilter(this);
+    hide();
+}
+
+void DataListPopup::dismiss(Optional<u32> choice)
+{
+    if (!isVisible())
+        return;
+    close_without_reporting();
+    if (on_closed)
+        on_closed(*m_request_id, choice);
+}
+
+bool DataListPopup::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonPress && !geometry().contains(static_cast<QMouseEvent*>(event)->globalPosition().toPoint()))
+        dismiss();
+    return QTreeWidget::eventFilter(watched, event);
 }
 
 }

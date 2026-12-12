@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<form><input id="field" list="names"></form>
+<datalist id="names">
+    <option>Alina</option>
+    <option>Alice</option>
+    <option value="Z" label="Alicia"></option>
+    <option value="strasse" label="Street"></option>
+</datalist>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        let submits = 0;
+        field.form.onsubmit = event => {
+            event.preventDefault();
+            ++submits;
+        };
+        const key = name => internals.sendKey(field, name);
+        const choose = () => {
+            key("Down");
+            key("Return");
+        };
+        const report = async name => {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            println(name + ": " + field.value + ", submits=" + submits);
+        };
+
+        internals.sendText(field, "ali");
+        choose();
+        await report("prefix");
+
+        field.value = "";
+        internals.sendText(field, "ali");
+        key("Up");
+        key("Return");
+        await report("last match by label");
+
+        field.value = "";
+        internals.sendText(field, "ali");
+        key("Down");
+        internals.sendText(field, "c");
+        key("Return");
+        await report("edit clears highlight");
+
+        field.value = "";
+        internals.sendText(field, "ali");
+        key("Down");
+        key("Escape");
+        key("Return");
+        await report("Escape");
+
+        field.value = "";
+        internals.sendText(field, "ali");
+        field.addEventListener("keydown", event => event.preventDefault(), { once: true });
+        choose();
+        await report("canceled Down");
+
+        field.value = "";
+        internals.sendText(field, "ali");
+        key("Down");
+        field.list.options[0].remove();
+        key("Return");
+        await report("removed highlighted option");
+
+        field.value = "";
+        internals.sendText(field, "stra" + String.fromCodePoint(223));
+        choose();
+        await report("case folding");
+
+        field.value = "";
+        internals.sendText(field, "ali");
+        key("Down");
+        field.value = "str";
+        println("script edit: " + internals.dataListSuggestions());
+        choose();
+        await report("accept after script edit");
+
+        field.value = "";
+        internals.setMarkedTextFromInputMethod("ali");
+        key("Down");
+        println("composing: " + internals.dataListSuggestions());
+        key("Return");
+        await report("Return during composition");
+        internals.commitTextFromInputMethod("alic");
+        choose();
+        await report("Return after composition");
+    });
+</script>

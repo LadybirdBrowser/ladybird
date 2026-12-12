@@ -1,0 +1,42 @@
+click: Chocolate, Coconut, Mint, Strawberry, Vanilla
+Escape: closed
+Alt+Down: Chocolate, Coconut, Mint, Strawberry, Vanilla
+blur: closed
+co: Coconut, Chocolate
+submitted
+AN: Vanilla
+ANx: closed
+x: closed
+Down: Coconut, Chocolate
+highlight: *Coconut, Chocolate
+before Enter: co
+Enter: input=Coconut, change=Coconut caret=7,7
+after Enter: closed
+events after blur: 2
+showPicker: L (Large)
+choose: input=L, change=L focused=true
+after choice: closed
+relabel: L (Larger)
+text label: L (Largest)
+append: L (Largest), Claret
+disable option: Claret
+remove last match: closed
+search: Mint
+url: Mint
+tel: Mint
+email: Mint
+text: Mint
+password: closed
+password typing: closed
+password showPicker: closed
+input readonly: closed
+input disabled: closed
+input hidden: closed
+datalist hidden: Mint
+removed hidden: *Mint
+datalist disabled: Mint
+removed disabled: *Mint
+display none: closed
+remove list: closed
+remove datalist: closed
+remove input: closed

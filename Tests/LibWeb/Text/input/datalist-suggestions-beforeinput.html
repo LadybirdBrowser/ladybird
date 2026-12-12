@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<input id="field" list="choices">
+<datalist id="choices"><option value="bob@example.test"></option></datalist>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const key = name => internals.sendKey(field, name);
+        const events = [];
+        for (const name of ["beforeinput", "input", "change"]) {
+            field.addEventListener(name, event => {
+                if (name === "change")
+                    events.push(name);
+                else
+                    events.push([name, event.inputType, event.cancelable, event.data, field.value].join(" "));
+            });
+        }
+
+        async function choose(name, listener, keyboard = false) {
+            if (listener)
+                field.addEventListener("beforeinput", listener, { once: true });
+            key("Down");
+            if (keyboard) {
+                key("Down");
+                key("Return");
+            } else {
+                internals.chooseDataListSuggestion(0);
+            }
+            field.blur();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            println(name + ": " + events.splice(0).join(", ") + " => " + field.value);
+        }
+
+        field.value = "bo";
+        await choose("cancel", event => event.preventDefault(), true);
+        await choose("read-only", () => {
+            field.readOnly = true;
+        });
+        field.readOnly = false;
+        await choose("remove option", () => field.list.replaceChildren());
+        field.list.append(new Option("bob@example.test"));
+        await choose("accept");
+
+        field.type = "email";
+        field.multiple = true;
+        field.value = "a@b,bo";
+        await choose("cancel email", event => event.preventDefault());
+        await choose("script edit", () => {
+            field.value = "c@d,bo";
+        });
+        await choose("single address", () => {
+            field.multiple = false;
+        });
+        field.multiple = true;
+        await choose("accept email", null, true);
+    });
+</script>

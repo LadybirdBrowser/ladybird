@@ -1286,6 +1286,10 @@ pub enum InputStep {
     HandleSrcAttribute,
     /// Has layout take the default preferred size of the target again, which an attribute changed.
     DefaultPreferredSizeAttributeChanged,
+    ShowDataListSuggestions,
+    MoveDataListHighlight,
+    AcceptDataListSuggestion,
+    CloseDataListSuggestions,
     /// Notes that the picker of the target, which the user closed, is no longer open.
     ClosePicker,
 }

@@ -57,3 +57,23 @@ ErrorOr<Web::HTML::SelectItemSeparator> IPC::decode(Decoder&)
 {
     return Web::HTML::SelectItemSeparator {};
 }
+
+template<>
+ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::DataListSuggestion const& item)
+{
+    TRY(encoder.encode(item.id));
+    TRY(encoder.encode(item.value));
+    TRY(encoder.encode(item.label));
+    TRY(encoder.encode(item.highlighted));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::DataListSuggestion> IPC::decode(Decoder& decoder)
+{
+    auto id = TRY(decoder.decode<u32>());
+    auto value = TRY(decoder.decode<Utf16String>());
+    auto label = TRY(decoder.decode<Utf16String>());
+    auto highlighted = TRY(decoder.decode<bool>());
+    return Web::HTML::DataListSuggestion { id, move(value), move(label), highlighted };
+}

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<form><input id="field" list="choices"></form>
+<datalist id="choices">
+    <option>Chocolate</option>
+    <option disabled>Cookie</option>
+    <option value="" label="Empty"></option>
+    <option>Coconut</option>
+    <option>Mint</option>
+    <option>Strawberry</option>
+    <option>Vanilla</option>
+</datalist>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const field = document.getElementById("field");
+        const choices = field.list;
+        const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+        const rows = name => println(name + ": " + (internals.dataListSuggestions() || "closed"));
+        const key = (key, modifiers = 0) => internals.sendKey(field, key, modifiers);
+        field.form.onsubmit = event => {
+            event.preventDefault();
+            println("submitted");
+        };
+
+        field.focus();
+        const rect = field.getBoundingClientRect();
+        internals.click(rect.x + 5, rect.y + 5);
+        rows("click");
+        key("Escape");
+        rows("Escape");
+        key("Down", internals.MOD_ALT);
+        rows("Alt+Down");
+        field.blur();
+        rows("blur");
+
+        internals.sendText(field, "co");
+        rows("co");
+        key("Return");
+        await tick();
+        field.value = "";
+        internals.sendText(field, "AN");
+        rows("AN");
+        internals.sendText(field, "x");
+        rows("ANx");
+        field.value = "";
+        internals.sendText(field, "x");
+        rows("x");
+
+        field.value = "co";
+        key("Down");
+        rows("Down");
+        key("Down");
+        key("Down");
+        key("Up");
+        rows("highlight");
+        println("before Enter: " + field.value);
+        const events = [];
+        for (const name of ["input", "change"])
+            field.addEventListener(name, () => events.push(name + "=" + field.value));
+        key("Return");
+        await tick();
+        println("Enter: " + events.join(", ") + " caret=" + field.selectionStart + "," + field.selectionEnd);
+        rows("after Enter");
+        field.blur();
+        println("events after blur: " + events.splice(0).length);
+
+        const size = new Option("", "L");
+        size.label = "Large";
+        choices.append(size);
+        field.value = "lar";
+        internals.grantTransientActivation();
+        field.showPicker();
+        rows("showPicker");
+        internals.chooseDataListSuggestion(0);
+        await tick();
+        println("choose: " + events.join(", ") + " focused=" + (document.activeElement === field));
+        rows("after choice");
+
+        field.value = "lar";
+        key("Down");
+        size.label = "Larger";
+        await tick();
+        rows("relabel");
+        size.removeAttribute("label");
+        size.text = "Largest";
+        await tick();
+        rows("text label");
+        choices.append(new Option("Claret"));
+        await tick();
+        rows("append");
+        size.disabled = true;
+        await tick();
+        rows("disable option");
+        choices.lastChild.remove();
+        await tick();
+        rows("remove last match");
+
+        field.value = "mint";
+        for (const type of ["search", "url", "tel", "email", "text", "password"]) {
+            field.type = type;
+            key("Down");
+            rows(type);
+            key("Escape");
+        }
+        field.value = "";
+        internals.sendText(field, "mi");
+        rows("password typing");
+        internals.grantTransientActivation();
+        field.showPicker();
+        rows("password showPicker");
+        field.type = "text";
+        field.value = "mint";
+        for (const attribute of ["readonly", "disabled", "hidden"]) {
+            key("Down");
+            field.setAttribute(attribute, "");
+            await tick();
+            rows("input " + attribute);
+            field.removeAttribute(attribute);
+        }
+        for (const attribute of ["hidden", "disabled"]) {
+            choices.setAttribute(attribute, "");
+            key("Down");
+            rows("datalist " + attribute);
+            key("Down");
+            choices.removeAttribute(attribute);
+            await tick();
+            rows("removed " + attribute);
+            key("Escape");
+        }
+        key("Down");
+        field.style.display = "none";
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        rows("display none");
+        field.style.display = "";
+        key("Down");
+        field.removeAttribute("list");
+        rows("remove list");
+        field.setAttribute("list", "choices");
+        key("Down");
+        choices.remove();
+        await tick();
+        rows("remove datalist");
+        document.body.append(choices);
+        key("Down");
+        field.remove();
+        rows("remove input");
+    });
+</script>
