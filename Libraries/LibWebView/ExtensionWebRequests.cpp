@@ -35,8 +35,10 @@ static constexpr auto blocking_listener_time_limit = AK::Duration::from_seconds(
 struct AwaitedDocument {
     RefPtr<WebContentPage> page;
     NonnullRefPtr<Extension> extension;
-    // How many deliveries of the event the document did not answer yet.
-    u32 unanswered_deliveries { 0 };
+    // The tokens of the deliveries of the event that the document did not answer yet.
+    // NB: A document gets the event once for each group of its listeners that see the same details, and answers each.
+    //     Each delivery has a token of its own, as a document keeps each token that it did not answer once.
+    Vector<u64> unanswered_tokens;
 };
 
 // An event of a request that waits for the blocking listeners of extensions, by the token of the event.
@@ -84,6 +86,23 @@ static HashMap<u64, NonnullOwnPtr<PendingEvent>>& pending_events()
 {
     static NeverDestroyed<HashMap<u64, NonnullOwnPtr<PendingEvent>>> events;
     return *events;
+}
+
+// The token of the pending event of each delivery that was not answered yet, by the token of the delivery.
+static HashMap<u64, u64>& event_tokens_of_deliveries()
+{
+    static NeverDestroyed<HashMap<u64, u64>> tokens;
+    return *tokens;
+}
+
+// The document waits for no answer to the deliveries any more. Its page forgets them unless it went away.
+static void retire_deliveries(Web::HTML::CrossProcessId document_id, AwaitedDocument const& awaited)
+{
+    for (auto token : awaited.unanswered_tokens) {
+        event_tokens_of_deliveries().remove(token);
+        if (awaited.page->is_open())
+            awaited.page->async_retire_extension_event(document_id, {}, token);
+    }
 }
 
 // The longest answer of a blocking listener that the Hub reads.
@@ -245,10 +264,8 @@ static void decide(u64 token)
     auto& pending = **pending_event;
     pending.timer->stop();
     // NB: The documents that did not answer wait for nothing any more.
-    for (auto const& [document_id, awaited] : pending.awaited_documents) {
-        if (awaited.page->is_open())
-            awaited.page->async_retire_extension_event(document_id, {}, token);
-    }
+    for (auto const& [document_id, awaited] : pending.awaited_documents)
+        retire_deliveries(document_id, awaited);
     // NB: A cancel overrides the rest.
     if (pending.decision.cancel)
         pending.decision = Decision { .cancel = true, .redirect_url = {}, .headers = {}, .extension_request_id = 0 };
@@ -276,11 +293,14 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
             if (!page.has_value())
                 return;
             // NB: A listener that only sees the request has nothing to answer.
+            u64 delivery_token = 0;
             if (blocking) {
-                auto& awaited = pending->awaited_documents.ensure(document_id, [&] { return AwaitedDocument { *page, extension, 0 }; });
-                ++awaited.unanswered_deliveries;
+                delivery_token = Extension::allocate_event_token();
+                auto& awaited = pending->awaited_documents.ensure(document_id, [&] { return AwaitedDocument { *page, extension, {} }; });
+                awaited.unanswered_tokens.append(delivery_token);
+                event_tokens_of_deliveries().set(delivery_token, token);
             }
-            (*page)->async_deliver_extension_event(document_id, {}, blocking ? token : 0, event_type, move(arguments_json));
+            (*page)->async_deliver_extension_event(document_id, {}, delivery_token, event_type, move(arguments_json));
         });
     }
     // NB: Finding the recipients forgot the listeners of the documents that went away.
@@ -539,7 +559,12 @@ void page_did_close(WebContentPage& page)
 
     Vector<u64> decided_tokens;
     for (auto& [token, pending] : pending_events()) {
-        pending->awaited_documents.remove_all_matching([&](auto const&, auto const& awaited) { return awaited.page == &page; });
+        pending->awaited_documents.remove_all_matching([&](auto document_id, auto const& awaited) {
+            if (awaited.page != &page)
+                return false;
+            retire_deliveries(document_id, awaited);
+            return true;
+        });
         if (pending->awaited_documents.is_empty())
             decided_tokens.append(token);
     }
@@ -554,8 +579,7 @@ void extension_did_unload(Extension const& extension)
         pending->awaited_documents.remove_all_matching([&](auto document_id, auto const& awaited) {
             if (awaited.extension.ptr() != &extension)
                 return false;
-            if (awaited.page->is_open())
-                awaited.page->async_retire_extension_event(document_id, {}, token);
+            retire_deliveries(document_id, awaited);
             return true;
         });
         if (pending->answers.remove_all_matching([&](auto const& answer) { return answer.extension.ptr() == &extension; }))
@@ -568,8 +592,13 @@ void extension_did_unload(Extension const& extension)
 }
 
 // NB: A document answers each event that it got once, from the page that the event went to.
-bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 token, bool has_response, Optional<String> const& response_json)
+bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 delivery_token, bool has_response, Optional<String> const& response_json)
 {
+    // NB: The token is copied, as the delivery is forgotten below.
+    auto event_token = event_tokens_of_deliveries().get(delivery_token);
+    if (!event_token.has_value())
+        return false;
+    u64 token = *event_token;
     auto it = pending_events().find(token);
     if (it == pending_events().end())
         return false;
@@ -577,9 +606,12 @@ bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document
     auto awaited = pending.awaited_documents.find(document_id);
     if (awaited == pending.awaited_documents.end() || awaited->value.page != &page)
         return true;
+    auto& unanswered_tokens = awaited->value.unanswered_tokens;
+    if (!unanswered_tokens.remove_first_matching([&](auto unanswered_token) { return unanswered_token == delivery_token; }))
+        return true;
+    event_tokens_of_deliveries().remove(delivery_token);
     auto extension = awaited->value.extension;
-    // NB: A document gets the event once for each group of its listeners that see the same details, and answers each.
-    if (--awaited->value.unanswered_deliveries == 0)
+    if (unanswered_tokens.is_empty())
         pending.awaited_documents.remove(awaited);
 
     if (has_response && response_json.has_value() && response_json->bytes().size() <= max_blocking_response_length) {
