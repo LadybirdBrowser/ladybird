@@ -59,26 +59,6 @@ void* web_dom_node_object(Node*, NodeObject);
 GC::Cell* web_dom_node_collection(Node*, NodeCollection, bool has_first, FlatPtr first, FlatPtr second);
 bool web_dom_parent_node_move_before(RustFFI::HookException*, Node*, Node* node, Node* child);
 bool web_dom_parent_node_query_selector(RustFFI::HookException*, Node*, FlatPtr selectors, bool all, GC::Cell** result);
-Element* web_dom_node_element_from_point(Node*, double x, double y);
-void web_dom_node_elements_from_point(Node*, double x, double y, void* context, void (*append)(void*, Element*));
-
-Element* web_dom_node_element_from_point(Node* node, double x, double y)
-{
-    if (auto* document = as_if<Document>(*node))
-        return const_cast<Element*>(document->element_from_point(x, y));
-    return const_cast<Element*>(as<ShadowRoot>(*node).element_from_point(x, y));
-}
-
-void web_dom_node_elements_from_point(Node* node, double x, double y, void* context, void (*append)(void*, Element*))
-{
-    auto elements = [&] {
-        if (auto* document = as_if<Document>(*node))
-            return document->elements_from_point(x, y);
-        return as<ShadowRoot>(*node).elements_from_point(x, y);
-    }();
-    for (auto& element : elements)
-        append(context, element.ptr());
-}
 
 Element* web_dom_node_element(Node* node, NodeElement which)
 {

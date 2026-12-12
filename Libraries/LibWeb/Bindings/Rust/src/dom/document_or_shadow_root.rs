@@ -64,14 +64,6 @@ unsafe extern "C" {
         first: usize,
         second: usize,
     ) -> *mut c_void;
-    fn web_dom_node_element_from_point(node: *mut c_void, x: f64, y: f64) -> *mut c_void;
-    fn web_dom_node_elements_from_point(
-        node: *mut c_void,
-        x: f64,
-        y: f64,
-        context: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
     fn web_dom_parent_node_move_before(
         exception: *mut HookException,
         parent: *mut c_void,
@@ -305,20 +297,15 @@ pub(crate) fn get_elements_by_class_name(
 /// https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
 pub(crate) fn element_from_point(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     x: f64,
     y: f64,
 ) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document or shadow root, and LibWeb returns null or a live element.
-    Ok(unsafe { DomNode::from_ptr(web_dom_node_element_from_point(this.as_ptr(), x, y)) })
-}
-
-unsafe extern "C" fn append_element(context: *mut c_void, element: *mut c_void) {
-    // SAFETY: The context is the MarkedVec of elements_from_point(), and the element is live.
-    unsafe {
-        let elements = &*context.cast::<MarkedVec<'_, DomNode>>();
-        elements.push(DomNode::from_ptr(element).expect("LibWeb appends an element"));
-    }
+    // SAFETY: The node is a live document or shadow root, and the element is wrapped before anything calls into C++.
+    Ok(unsafe {
+        libweb_rust::html::mouse_selection::element_from_point(cx, this.cell(), x, y)
+            .map(|element| DomNode::from_cell(element))
+    })
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-elementsfrompoint
@@ -329,16 +316,10 @@ pub(crate) fn elements_from_point<'vm>(
     y: f64,
 ) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
     let elements = MarkedVec::new(cx.vm());
-    // SAFETY: The node is a live document or shadow root, and the callback appends to the MarkedVec while the call runs.
-    unsafe {
-        web_dom_node_elements_from_point(
-            this.as_ptr(),
-            x,
-            y,
-            (&raw const elements).cast_mut().cast(),
-            append_element,
-        );
-    }
+    libweb_rust::html::mouse_selection::elements_from_point(cx, this.cell(), x, y, |element| {
+        // SAFETY: The element is live, and the MarkedVec roots it before anything calls into C++.
+        elements.push(unsafe { DomNode::from_cell(element) });
+    });
     Ok(elements)
 }
 
