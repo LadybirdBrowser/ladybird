@@ -237,20 +237,6 @@ fn word_segment_kind(segment: Utf16StringUnits<'_>) -> WordSegmentKind {
     }
 }
 
-fn code_unit_at(units: &Utf16StringUnits<'_>, index: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[index]),
-        Utf16StringUnits::Utf16(units) => units[index],
-    }
-}
-
-fn units_len(units: &Utf16StringUnits<'_>) -> usize {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    }
-}
-
 /// A segmenter that a text node keeps of its data, see hooks::cached_text_segmenter(), which nothing can change while
 /// the main thread token is borrowed.
 pub(crate) struct CachedSegmenter<'a> {
@@ -329,15 +315,15 @@ fn grapheme_boundary_without_segmenter(
     offset: usize,
     forward: bool,
 ) -> Result<Option<usize>, ()> {
-    let length = units_len(units);
+    let length = units.len();
     // OPTIMIZATION: A code point below U+0300 joins no grapheme cluster, but for CR LF, so text of such code points is
     //               segmented without asking ICU, and so is the boundary next to such a code point in any text.
     if forward {
         if offset >= length {
             return Ok(None);
         }
-        let at = code_unit_at(units, offset);
-        let next = (offset + 1 < length).then(|| code_unit_at(units, offset + 1));
+        let at = units.code_unit_at(offset);
+        let next = (offset + 1 < length).then(|| units.code_unit_at(offset + 1));
         if at == 0x0d && next == Some(0x0a) {
             return Ok(Some(offset + 2));
         }
@@ -348,8 +334,8 @@ fn grapheme_boundary_without_segmenter(
         if offset == 0 || offset > length {
             return Ok(None);
         }
-        let before = code_unit_at(units, offset - 1);
-        let before_that = (offset >= 2).then(|| code_unit_at(units, offset - 2));
+        let before = units.code_unit_at(offset - 1);
+        let before_that = (offset >= 2).then(|| units.code_unit_at(offset - 2));
         if before == 0x0a && before_that == Some(0x0d) {
             return Ok(Some(offset - 2));
         }
@@ -393,7 +379,7 @@ impl<'m> Navigator<'_, 'm> {
 
     fn text_is_ascii_whitespace(&self, text: NodeRef) -> bool {
         let units = text.read(self.main_thread()).data().units();
-        (0..units_len(&units)).all(|index| is_ascii_space(code_unit_at(&units, index)))
+        (0..units.len()).all(|index| is_ascii_space(units.code_unit_at(index)))
     }
 
     /// Brings the layout up to date for `node`, as DOM::Document::update_layout_if_needed_for_node() does.
@@ -1461,14 +1447,14 @@ impl<'m> Navigator<'_, 'm> {
             let preserves_newlines = self.preserves_newlines(text);
             let (offset, length) = {
                 let units = text.read(self.main_thread()).data().units();
-                let length = units_len(&units);
+                let length = units.len();
                 let mut offset = current.offset.min(length);
                 if forward {
-                    while offset < length && (!preserves_newlines || code_unit_at(&units, offset) != u16::from(b'\n')) {
+                    while offset < length && (!preserves_newlines || units.code_unit_at(offset) != u16::from(b'\n')) {
                         offset += 1;
                     }
                 } else {
-                    while offset > 0 && (!preserves_newlines || code_unit_at(&units, offset - 1) != u16::from(b'\n')) {
+                    while offset > 0 && (!preserves_newlines || units.code_unit_at(offset - 1) != u16::from(b'\n')) {
                         offset -= 1;
                     }
                 }
