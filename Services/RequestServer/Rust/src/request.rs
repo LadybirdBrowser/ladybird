@@ -1863,8 +1863,9 @@ impl Request {
 
     fn handle_fetch_complete(&mut self, result_code: c_int) {
         // NB: A response to a revalidation that is not a 304 replaces the stored one, so it is one like any other from
-        //     here on, which the webRequest listeners of extensions see before its cookies are stored.
-        if result_code == CURLE_OK
+        //     here on, which the webRequest listeners of extensions see before its cookies are stored. That includes a
+        //     response whose content coding failed before any of its body arrived.
+        if (result_code == CURLE_OK || result_code == CURLE_BAD_CONTENT_ENCODING)
             && self.kind == RequestType::Fetch
             && self.is_revalidation_request()
             && self.acquire_status_code() != 304
