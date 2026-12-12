@@ -74,7 +74,7 @@
         </header>
         <div class="card">
             <div id="extensions"></div>
-            <div id="empty" class="hidden">Add an extension with Install from file.</div>
+            <div id="empty" class="hidden">No extensions installed.</div>
         </div>
         <p class="description">
             Extensions do not run in private windows. Only install extensions from files that you trust: an extension
@@ -105,11 +105,10 @@
             // What the user changed that only takes effect once the browser starts again. A browser that owns the profile
             // applies changes at once, so this is for one that does not, or for a change that such a browser made.
             function describeState(extension) {
-                if (extension.removalPending) return "Removed once Ladybird starts again.";
-                if (extension.removed) return "Could not be removed completely. Remove it again to retry.";
-                if (!extension.enabled && extension.loaded) return "Disabled once Ladybird starts again.";
-                if (extension.loaded && extension.updatePending)
-                    return "The new version runs once Ladybird starts again.";
+                if (extension.removalPending) return "Removed when Ladybird restarts.";
+                if (extension.removed) return "Couldn’t be removed. Try again.";
+                if (!extension.enabled && extension.loaded) return "Disabled when Ladybird restarts.";
+                if (extension.loaded && extension.updatePending) return "Updates when Ladybird restarts.";
                 if (extension.enabled && !extension.loaded) return "Not running.";
                 return "";
             }
@@ -185,8 +184,7 @@
                     const row = template.content.cloneNode(true).querySelector(".extension");
                     row.dataset.id = extension.id;
                     row.querySelector(".extension-name").textContent = extension.name;
-                    row.querySelector(".extension-detail").textContent =
-                        `Version ${extension.version} · ${extension.id}`;
+                    row.querySelector(".extension-detail").textContent = `Version ${extension.version}`;
                     row.querySelector(".extension-state").textContent = describeState(extension);
                     renderPermissions(row, extension);
 
@@ -201,7 +199,7 @@
                     // NB: A removal that is not pending is one that failed, which the user may try again.
                     remove.disabled = extension.removalPending;
                     remove.addEventListener("click", () => {
-                        const question = `Remove ${extension.name}? This deletes the extension and all the data it keeps.`;
+                        const question = `Remove “${extension.name}” and its data?`;
                         if (confirm(question)) ladybird.sendMessage("remove", { id: extension.id });
                     });
 

@@ -1006,7 +1006,7 @@ void Application::begin_extension_install(StringView path)
 {
     auto prompt = m_extension_registry->begin_install(path);
     if (prompt.is_error()) {
-        show_extension_error(*this, "The extension could not be installed"_string, prompt.error());
+        show_extension_error(*this, "Couldn’t install extension"_string, prompt.error());
         return;
     }
     show_extension_install_prompt(prompt.value());
@@ -1027,7 +1027,7 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     auto answer = m_extension_registry->answer_install(request_id, accepted);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     if (answer.is_error()) {
-        show_extension_error(*this, "The extension could not be installed"_string, answer.error());
+        show_extension_error(*this, "Couldn’t install extension"_string, answer.error());
         return;
     }
     switch (answer.value().change) {
@@ -1037,19 +1037,19 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     case InstalledExtensionChange::UnloadNow:
         // NB: The extension that the install replaces stops first, and then the install goes on.
         if (auto result = unload_extension(answer.value().id); result.is_error()) {
-            show_extension_error(*this, "The extension could not be installed"_string, { "Could not stop the copy loaded from a folder."_string, result.release_error() });
+            show_extension_error(*this, "Couldn’t install extension"_string, { "The existing copy couldn’t be replaced."_string, result.release_error() });
             return;
         }
         answer_extension_install(request_id, accepted);
         return;
     case InstalledExtensionChange::AtNextStart:
-        show_extension_notice("The extension was updated"_string, "The new version runs once Ladybird starts again."_string);
+        show_extension_notice("Extension updated"_string, "The new version starts when Ladybird restarts."_string);
         return;
     case InstalledExtensionChange::ReloadNow:
         (void)unload_extension(answer.value().id);
         [[fallthrough]];
     case InstalledExtensionChange::LoadNow:
-        load_installed_extension(answer.value().id, "The extension was installed, but could not load"_string);
+        load_installed_extension(answer.value().id, "Extension installed, but it couldn’t start"_string);
         return;
     }
 }
@@ -1067,11 +1067,11 @@ void Application::set_installed_extension_enabled(StringView id, bool enabled)
     auto change = m_extension_registry->set_installed_enabled(id, enabled);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     if (change.is_error()) {
-        show_extension_error(*this, "The extension could not be changed"_string, { "Could not save the change."_string, change.release_error() });
+        show_extension_error(*this, "Couldn’t save changes"_string, { "Try again."_string, change.release_error() });
         return;
     }
     if (change.value() == InstalledExtensionChange::LoadNow)
-        load_installed_extension(id, "The extension could not load"_string);
+        load_installed_extension(id, "Couldn’t start extension"_string);
     else if (change.value() == InstalledExtensionChange::UnloadNow)
         (void)unload_extension(id);
 }
@@ -1086,7 +1086,7 @@ void Application::remove_installed_extension(StringView id)
         change = m_extension_registry->remove_installed(id);
     }
     if (change.is_error())
-        show_extension_error(*this, "The extension could not be removed"_string, { "Could not delete its files."_string, change.release_error() });
+        show_extension_error(*this, "Couldn’t remove extension"_string, { "Some files couldn’t be deleted."_string, change.release_error() });
 }
 
 ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> profile_name, [[maybe_unused]] Optional<StringView> profile_path, [[maybe_unused]] bool temporary_profile)
