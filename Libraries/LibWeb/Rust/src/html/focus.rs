@@ -829,7 +829,10 @@ pub(crate) fn radio_button_group_neighbor(
 
 /// Calls `callback` with each shadow-including inclusive descendant of `node`, in shadow-including tree order, until it
 /// answers true, and answers whether it did.
-fn shadow_including_inclusive_descendants_until(node: NodeRef, callback: &mut impl FnMut(NodeRef) -> bool) -> bool {
+pub(crate) fn shadow_including_inclusive_descendants_until(
+    node: NodeRef,
+    callback: &mut impl FnMut(NodeRef) -> bool,
+) -> bool {
     if callback(node) {
         return true;
     }
