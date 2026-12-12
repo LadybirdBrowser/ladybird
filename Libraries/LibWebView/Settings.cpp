@@ -1118,6 +1118,19 @@ void Settings::set_new_tab_page_url(URL::URL new_tab_page_url)
         observer.new_tab_page_url_changed();
 }
 
+bool Settings::is_builtin_new_tab_page(URL::URL const& url) const
+{
+    if (url.scheme() != "about"sv)
+        return false;
+    if (url == URL::about_newtab())
+        return true;
+    // Web content can write into about:blank and about:srcdoc, so a page there may not be empty, even when one of them
+    // is chosen as the new tab page.
+    if (url.serialize_path().is_one_of("blank"sv, "srcdoc"sv))
+        return false;
+    return url == m_new_tab_page_url;
+}
+
 void Settings::set_restore_previous_session(bool restore_previous_session)
 {
     m_restore_previous_session = restore_previous_session;

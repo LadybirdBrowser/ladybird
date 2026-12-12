@@ -290,14 +290,6 @@ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTa
     }
 }
 
-void Application::activate_or_open_tab_with_url(URL::URL const& url) const
-{
-    if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_activate_or_open_tab_with_url(url);
-    else
-        WebView::Application::activate_or_open_tab_with_url(url);
-}
-
 void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
 {
     auto* ui = ConnectionFromUI::the();

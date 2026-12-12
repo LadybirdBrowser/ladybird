@@ -1469,14 +1469,6 @@ void Application::read_clipboard_item(Function<void(Web::Clipboard::SystemClipbo
     on_read(clipboard_item());
 }
 
-void Application::activate_or_open_tab_with_url(URL::URL const& url) const
-{
-    if (auto view = activate_tab_with_url(url, URL::ExcludeFragment::Yes); view.has_value())
-        view->load_from_browser_ui(url);
-    else
-        open_url_in_new_tab(url, Web::HTML::ActivateTab::Yes);
-}
-
 void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, ViewImplementation const* source_view) const
 {
     if (auto view = open_blank_new_tab(activate_tab, source_view); view.has_value())

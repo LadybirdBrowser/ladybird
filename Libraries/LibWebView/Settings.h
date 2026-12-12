@@ -311,6 +311,7 @@ public:
     static URL::URL const& default_new_tab_page_url();
     URL::URL const& new_tab_page_url() const { return m_new_tab_page_url; }
     void set_new_tab_page_url(URL::URL);
+    bool is_builtin_new_tab_page(URL::URL const&) const;
 
     // Read only at launch, so a change applies at the next launch.
     bool restore_previous_session() const { return m_restore_previous_session; }

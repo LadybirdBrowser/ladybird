@@ -2289,10 +2289,18 @@ Tab* Application::activate_tab_with_url(URL::URL const& url, URL::ExcludeFragmen
 
 void Application::activate_or_open_tab_with_url(URL::URL const& url)
 {
-    if (auto* tab = activate_tab_with_url(url, URL::ExcludeFragment::Yes))
+    if (auto* tab = activate_tab_with_url(url, URL::ExcludeFragment::Yes)) {
         tab->view().load(url);
-    else
-        open_url_in_new_tab(url, Web::HTML::ActivateTab::Yes, {}, m_active_window ? m_active_window->is_private() : WebView::IsPrivate::No);
+        return;
+    }
+
+    if (auto* tab = active_tab(); tab && settings().is_builtin_new_tab_page(tab->url())) {
+        tab->navigate(url);
+        tab->view().setFocus();
+        return;
+    }
+
+    open_url_in_new_tab(url, Web::HTML::ActivateTab::Yes, {}, m_active_window ? m_active_window->is_private() : WebView::IsPrivate::No);
 }
 
 BrowserWindow* Application::window_of_view(u64 view_id) const
