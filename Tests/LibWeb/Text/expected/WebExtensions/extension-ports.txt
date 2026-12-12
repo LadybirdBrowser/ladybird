@@ -1,7 +1,7 @@
 API: connect function, onConnect object, connectNative undefined
 name: true, sender: undefined, error: null
-echo: {"echo":{"a":[1]},"sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"undefined"}
-echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"undefined"}
+echo: {"echo":{"a":[1]},"sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}
+echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}
 closed by the other end: error null
 postMessage after close: Attempt to postMessage on disconnected port
 from the receiver: hello from the receiver
