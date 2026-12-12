@@ -16,6 +16,19 @@ use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 use crate::fetch::infrastructure::http::response_view::mime_type_if_not_null;
 
+/// A yes-or-no state of a request that Rust asks C++ for, see web_fetch_request_flag().
+/// NB: Laid out as RequestFlag in Fetch/Request.cpp.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+enum RequestFlag {
+    HasBody,
+    MethodIsGetOrHead,
+    MethodIsCorsSafelisted,
+    Keepalive,
+    ReloadNavigation,
+    HistoryNavigation,
+}
+
 unsafe extern "C" {
     fn web_fetch_request_create() -> *mut c_void;
     fn web_fetch_request_create_with_parsed_url(
@@ -37,7 +50,7 @@ unsafe extern "C" {
     ) -> bool;
     fn web_fetch_request_header_list(request: *mut c_void) -> *mut c_void;
     fn web_fetch_request_extract_mime_type(request: *mut c_void) -> usize;
-    fn web_fetch_request_has_body(request: *mut c_void) -> bool;
+    fn web_fetch_request_flag(request: *mut c_void, flag: RequestFlag) -> bool;
     fn web_fetch_request_set_body(request: *mut c_void, body: *mut c_void);
     fn web_fetch_request_method(
         request: *mut c_void,
@@ -45,8 +58,6 @@ unsafe extern "C" {
         on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     );
     fn web_fetch_request_set_method(request: *mut c_void, method: ak::Span<'_, u8>);
-    fn web_fetch_request_method_is_get_or_head(request: *mut c_void) -> bool;
-    fn web_fetch_request_method_is_cors_safelisted(request: *mut c_void) -> bool;
     fn web_fetch_request_url(request: *mut c_void) -> usize;
     fn web_fetch_request_destination(request: *mut c_void) -> u8;
     fn web_fetch_request_referrer(request: *mut c_void) -> usize;
@@ -62,10 +73,7 @@ unsafe extern "C" {
     fn web_fetch_request_set_redirect_mode(request: *mut c_void, redirect_mode: u8);
     fn web_fetch_request_integrity_metadata(request: *mut c_void) -> usize;
     fn web_fetch_request_set_integrity_metadata(request: *mut c_void, integrity_metadata: usize);
-    fn web_fetch_request_keepalive(request: *mut c_void) -> bool;
     fn web_fetch_request_set_keepalive(request: *mut c_void, keepalive: bool);
-    fn web_fetch_request_reload_navigation(request: *mut c_void) -> bool;
-    fn web_fetch_request_history_navigation(request: *mut c_void) -> bool;
     fn web_fetch_request_set_priority(request: *mut c_void, priority: u8);
     fn web_fetch_request_set_use_cors_preflight(request: *mut c_void);
     fn web_fetch_request_clone(request: *mut c_void) -> *mut c_void;
@@ -156,7 +164,7 @@ impl CppRequest {
     /// https://fetch.spec.whatwg.org/#concept-request-body
     pub(crate) fn has_body(&self) -> bool {
         // SAFETY: The request is live.
-        unsafe { web_fetch_request_has_body(self.as_ptr()) }
+        unsafe { web_fetch_request_flag(self.as_ptr(), RequestFlag::HasBody) }
     }
 
     /// Sets the body of the request to the body that the source and the length of the body make.
@@ -180,13 +188,13 @@ impl CppRequest {
 
     pub(crate) fn method_is_get_or_head(&self) -> bool {
         // SAFETY: The request is live.
-        unsafe { web_fetch_request_method_is_get_or_head(self.as_ptr()) }
+        unsafe { web_fetch_request_flag(self.as_ptr(), RequestFlag::MethodIsGetOrHead) }
     }
 
     /// https://fetch.spec.whatwg.org/#cors-safelisted-method
     pub(crate) fn method_is_cors_safelisted(&self) -> bool {
         // SAFETY: The request is live.
-        unsafe { web_fetch_request_method_is_cors_safelisted(self.as_ptr()) }
+        unsafe { web_fetch_request_flag(self.as_ptr(), RequestFlag::MethodIsCorsSafelisted) }
     }
 
     /// The URL of the request, serialized.
@@ -268,7 +276,7 @@ impl CppRequest {
 
     pub(crate) fn keepalive(&self) -> bool {
         // SAFETY: The request is live.
-        unsafe { web_fetch_request_keepalive(self.as_ptr()) }
+        unsafe { web_fetch_request_flag(self.as_ptr(), RequestFlag::Keepalive) }
     }
 
     pub(crate) fn set_keepalive(&self, keepalive: bool) {
@@ -278,12 +286,12 @@ impl CppRequest {
 
     pub(crate) fn reload_navigation(&self) -> bool {
         // SAFETY: The request is live.
-        unsafe { web_fetch_request_reload_navigation(self.as_ptr()) }
+        unsafe { web_fetch_request_flag(self.as_ptr(), RequestFlag::ReloadNavigation) }
     }
 
     pub(crate) fn history_navigation(&self) -> bool {
         // SAFETY: The request is live.
-        unsafe { web_fetch_request_history_navigation(self.as_ptr()) }
+        unsafe { web_fetch_request_flag(self.as_ptr(), RequestFlag::HistoryNavigation) }
     }
 
     pub(crate) fn set_priority(&self, priority: u8) {

@@ -39,12 +39,19 @@ void web_fetch_request_reset_for_non_empty_init(InfrastructureRequest*);
 bool web_fetch_request_set_referrer_from_init(InfrastructureRequest*, HTML::EnvironmentSettingsObject*, FlatPtr referrer);
 HTTP::HeaderList* web_fetch_request_header_list(InfrastructureRequest const*);
 FlatPtr web_fetch_request_extract_mime_type(InfrastructureRequest const*);
-bool web_fetch_request_has_body(InfrastructureRequest const*);
+// NB: Matches RequestFlag in Bindings/Rust/src/fetch/infrastructure/http/requests.rs.
+enum class RequestFlag : u8 {
+    HasBody,
+    MethodIsGetOrHead,
+    MethodIsCorsSafelisted,
+    Keepalive,
+    ReloadNavigation,
+    HistoryNavigation,
+};
+bool web_fetch_request_flag(InfrastructureRequest const*, RequestFlag);
 void web_fetch_request_set_body(InfrastructureRequest*, Infrastructure::Body*);
 void web_fetch_request_method(InfrastructureRequest const*, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
 void web_fetch_request_set_method(InfrastructureRequest*, ReadonlyBytes);
-bool web_fetch_request_method_is_get_or_head(InfrastructureRequest const*);
-bool web_fetch_request_method_is_cors_safelisted(InfrastructureRequest const*);
 FlatPtr web_fetch_request_url(InfrastructureRequest const*);
 u8 web_fetch_request_destination(InfrastructureRequest const*);
 FlatPtr web_fetch_request_referrer(InfrastructureRequest const*);
@@ -60,10 +67,7 @@ u8 web_fetch_request_redirect_mode(InfrastructureRequest const*);
 void web_fetch_request_set_redirect_mode(InfrastructureRequest*, u8);
 FlatPtr web_fetch_request_integrity_metadata(InfrastructureRequest const*);
 void web_fetch_request_set_integrity_metadata(InfrastructureRequest*, FlatPtr);
-bool web_fetch_request_keepalive(InfrastructureRequest const*);
 void web_fetch_request_set_keepalive(InfrastructureRequest*, bool);
-bool web_fetch_request_reload_navigation(InfrastructureRequest const*);
-bool web_fetch_request_history_navigation(InfrastructureRequest const*);
 void web_fetch_request_set_priority(InfrastructureRequest*, u8);
 void web_fetch_request_set_use_cors_preflight(InfrastructureRequest*);
 InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const*);
@@ -304,9 +308,23 @@ FlatPtr web_fetch_request_extract_mime_type(InfrastructureRequest const* request
     return Utf16String::from_utf8(mime_type->serialized()).into_raw();
 }
 
-bool web_fetch_request_has_body(InfrastructureRequest const* request)
+bool web_fetch_request_flag(InfrastructureRequest const* request, RequestFlag flag)
 {
-    return !request->body().has<Empty>();
+    switch (flag) {
+    case RequestFlag::HasBody:
+        return !request->body().has<Empty>();
+    case RequestFlag::MethodIsGetOrHead:
+        return request->method().is_one_of("GET"sv, "HEAD"sv);
+    case RequestFlag::MethodIsCorsSafelisted:
+        return HTTP::is_cors_safelisted_method(request->method());
+    case RequestFlag::Keepalive:
+        return request->keepalive();
+    case RequestFlag::ReloadNavigation:
+        return request->reload_navigation();
+    case RequestFlag::HistoryNavigation:
+        return request->history_navigation();
+    }
+    VERIFY_NOT_REACHED();
 }
 
 void web_fetch_request_set_body(InfrastructureRequest* request, Infrastructure::Body* body)
@@ -322,16 +340,6 @@ void web_fetch_request_method(InfrastructureRequest const* request, void* bytes,
 void web_fetch_request_set_method(InfrastructureRequest* request, ReadonlyBytes method)
 {
     request->set_method(ByteString { method });
-}
-
-bool web_fetch_request_method_is_get_or_head(InfrastructureRequest const* request)
-{
-    return request->method().is_one_of("GET"sv, "HEAD"sv);
-}
-
-bool web_fetch_request_method_is_cors_safelisted(InfrastructureRequest const* request)
-{
-    return HTTP::is_cors_safelisted_method(request->method());
 }
 
 FlatPtr web_fetch_request_url(InfrastructureRequest const* request)
@@ -495,24 +503,9 @@ void web_fetch_request_set_integrity_metadata(InfrastructureRequest* request, Fl
     request->set_integrity_metadata(Utf16String::from_raw(integrity_metadata));
 }
 
-bool web_fetch_request_keepalive(InfrastructureRequest const* request)
-{
-    return request->keepalive();
-}
-
 void web_fetch_request_set_keepalive(InfrastructureRequest* request, bool keepalive)
 {
     request->set_keepalive(keepalive);
-}
-
-bool web_fetch_request_reload_navigation(InfrastructureRequest const* request)
-{
-    return request->reload_navigation();
-}
-
-bool web_fetch_request_history_navigation(InfrastructureRequest const* request)
-{
-    return request->history_navigation();
 }
 
 void web_fetch_request_set_priority(InfrastructureRequest* request, u8 priority)
