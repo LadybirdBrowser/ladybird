@@ -3896,67 +3896,84 @@ impl<'pass> SvgFormattingContext<'pass> {
         }
     }
 
-    /// Places a shape with the fragment it last committed, where laying it out again would produce that fragment: the
-    /// shape is a geometry box with no boxes below it, or a text element whose only children are text and whose
-    /// positions and length resolve from nothing but its own font and the viewport; nothing marked it for layout since
-    /// that commit; and it resolves against the viewport it was committed in. Then neither this pass nor the commit
-    /// redoes a shape that a change to a sibling did not touch. Returns the geometry of the shape, if it placed the
-    /// shape.
+    /// Reuse a geometry box or a whole text element when it still resolves against the same
+    /// viewport. A tspan shares its cursor and text anchoring with the other runs of the text
+    /// element, so it can never be reused independently.
     fn place_unchanged_committed_shape(&self, shape: Node) -> Option<SvgGeometry> {
         if !self.viewport_is_committed_viewport {
             return None;
         }
         let kind = self.node_kind(shape);
         match kind {
-            NodeKind::SVGGeometryBox => {
-                if !self.first_child(shape).is_invalid() {
-                    return None;
-                }
-            }
-            NodeKind::SVGTextBox => {
-                let attributes = self.svg_attributes(shape);
-                if !attributes.is_text_element
-                    || !Self::is_local_svg_length(attributes.text_length)
-                    || self.text_on_path_glyphs.borrow().contains_key(&shape)
-                {
-                    return None;
-                }
-                if !self
-                    .run
-                    .pass
-                    .children(shape)
-                    .all(|child| node_facts::kind_is_text(self.node_kind(child)))
-                {
-                    return None;
-                }
-                if let Some(positions) = self.run.pass.arena().svg_text_positions(shape)
-                    && !positions.iter().all(|position| {
-                        Self::is_local_svg_length(position.x)
-                            && Self::is_local_svg_length(position.y)
-                            && Self::is_local_svg_length(position.dx)
-                            && Self::is_local_svg_length(position.dy)
-                    })
-                {
-                    return None;
-                }
-            }
+            NodeKind::SVGGeometryBox if self.first_child(shape).is_invalid() => {}
+            NodeKind::SVGTextBox if self.svg_attributes(shape).is_text_element => {}
             _ => return None,
         }
-        self.run.fragments.as_ref()?;
+        let fragments = self.run.fragments.as_ref()?;
+        let (geometry, link) = self.unchanged_shape_link(shape)?;
+        if kind == NodeKind::SVGTextBox {
+            // SVG text boxes are placed in their viewport, so their links are siblings in
+            // the fragment tree. Validate them all before attaching any, in layout order.
+            let mut descendants = Vec::new();
+            self.collect_unchanged_text_links(shape, link.placement().containing_block, &mut descendants)?;
+            for descendant in descendants {
+                fragments.attach_link_of_reused_box(&self.run.pass, descendant);
+            }
+        }
+        fragments.attach_link_of_reused_box(&self.run.pass, link);
+        Some(geometry)
+    }
+
+    fn collect_unchanged_text_links(
+        &self,
+        node: Node,
+        containing_block: Node,
+        descendants: &mut Vec<fragment_tree::PendingLink>,
+    ) -> Option<()> {
+        if !Self::is_local_svg_length(self.svg_attributes(node).text_length)
+            || self.text_on_path_glyphs.borrow().contains_key(&node)
+        {
+            return None;
+        }
+        if let Some(positions) = self.run.pass.arena().svg_text_positions(node)
+            && !positions.iter().all(|position| {
+                Self::is_local_svg_length(position.x)
+                    && Self::is_local_svg_length(position.y)
+                    && Self::is_local_svg_length(position.dx)
+                    && Self::is_local_svg_length(position.dy)
+            })
+        {
+            return None;
+        }
+        for child in self.run.pass.children(node) {
+            let kind = self.node_kind(child);
+            if node_facts::kind_is_text(kind) {
+                continue;
+            }
+            if kind != NodeKind::SVGTextBox {
+                return None;
+            }
+            let (_, link) = self.unchanged_shape_link(child)?;
+            if link.placement().containing_block != containing_block {
+                return None;
+            }
+            self.collect_unchanged_text_links(child, containing_block, descendants)?;
+            descendants.push(link);
+        }
+        Some(())
+    }
+
+    fn unchanged_shape_link(&self, shape: Node) -> Option<(SvgGeometry, fragment_tree::PendingLink)> {
+        let fragments = self.run.fragments.as_ref()?;
+        let pass = &self.run.pass;
         // A committed fragment stops being current when something marks its box for layout.
-        let link = self
-            .run
-            .pass
+        let link = pass
             .arena()
             .with_current_committed_fragment_link(shape, |link| link.clone())?;
-        let fragment = link.fragment.clone();
-        fragment.svg()?.path.as_ref()?;
-        let committed_offset = link.offset_in_frame(
-            self.run.pass.frame,
-            fragment_tree::committed_content_size_of(&self.run.pass, link.placement.containing_block),
-        );
+        let svg = link.fragment.svg()?;
+        svg.path.as_ref()?;
         // The transform and the viewport are what the shape's geometry takes from outside its own boxes.
-        let committed_geometry = fragment.svg()?.geometry;
+        let committed_geometry = svg.geometry;
         let geometry = self.geometry_of(
             shape,
             committed_geometry.object_bounding_box,
@@ -3965,17 +3982,29 @@ impl<'pass> SvgFormattingContext<'pass> {
         if geometry != committed_geometry {
             return None;
         }
-        let mut cells = used_values::RootInputCells::default();
-        cells.take_box_metrics_of_committed_link(&link, self.run.pass.frame);
-        cells.has_definite_block_size = true;
-        self.place_laid_out_child(
-            shape,
-            formatting_context::PlacedChild::laid_out_here(cells, None, &self.run),
-            committed_offset.x,
-            committed_offset.y,
-            Some(fragment_tree::RunRootFragment::propagating_nothing(fragment)),
-        );
-        Some(geometry)
+        // Reattach the link without rebuilding sizing cells unless placement also has to
+        // register an anchor or an abspos container.
+        let facts = NodeFacts::new(pass, shape);
+        if facts.is_anchor_candidate()
+            || node_facts::has_flag(facts.data(), NodeFlag::EstablishesAbsolutePositionContainingBlock)
+            || node_facts::has_flag(facts.data(), NodeFlag::EstablishesFixedPositionContainingBlock)
+            || fragments.any_pending_abspos_contained_by(shape)
+            || pass.in_flow_containing_block(shape) != link.placement.containing_block
+        {
+            return None;
+        }
+        let offset = if pass.frame.is_physical() {
+            link.offset
+        } else {
+            link.offset_in_frame(
+                pass.frame,
+                fragment_tree::committed_content_size_of(pass, link.placement.containing_block),
+            )
+        };
+        Some((
+            geometry,
+            fragment_tree::PendingLink::new(link.fragment, offset, pass.frame, link.placement),
+        ))
     }
 
     fn layout_path_like_element(
