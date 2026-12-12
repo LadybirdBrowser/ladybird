@@ -73,14 +73,6 @@ GC::Ref<Event> Event::create(Utf16FlyString const& event_name, HighResolutionTim
     return event;
 }
 
-GC::Ref<Event> Event::create_bubbling_composed(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    auto event = create(event_name, time_stamp);
-    event->set_bubbles(true);
-    event->set_composed(true);
-    return event;
-}
-
 // https://dom.spec.whatwg.org/#concept-event-create
 GC::Ref<Event> Event::create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {

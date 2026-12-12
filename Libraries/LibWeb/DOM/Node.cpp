@@ -356,11 +356,6 @@ Element const* Node::enclosing_link_element() const
     return nullptr;
 }
 
-HTML::HTMLElement const* Node::enclosing_html_element() const
-{
-    return first_ancestor_of_type<HTML::HTMLElement>();
-}
-
 Optional<Utf16String> Node::alternative_text() const
 {
     return {};
@@ -2444,20 +2439,6 @@ void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
     }
 }
 
-// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_te
-static void for_each_ascii_whitespace_separated_token(Utf16View input, Function<IterationDecision(Utf16View)> const& callback)
-{
-    size_t start = 0;
-    for (size_t i = 0; i <= input.length_in_code_units(); ++i) {
-        if (i != input.length_in_code_units() && !Infra::is_ascii_whitespace(input.code_unit_at(i)))
-            continue;
-
-        if (i > start && callback(input.substring_view(start, i - start)) == IterationDecision::Break)
-            return;
-        start = i + 1;
-    }
-}
-
 // The elements that the given element's aria-labelledby or aria-describedby refers to: its attr-associated elements if
 // it has the attribute, and otherwise those given by its default ARIA state and property semantics.
 static Optional<GC::RootVector<GC::Ref<Element>>> elements_referenced_for_name_or_description(Element const& element, Utf16FlyString const& attribute, Optional<Vector<GC::Weak<Element>> const&> explicitly_set_elements)
@@ -2491,21 +2472,6 @@ ErrorOr<Utf16String> Node::accessible_description(Document const& document, bool
     Layout::ForcedReadScope read { document };
     AccessibleNameContext context { read, document };
     return Utf16String::adopt_raw(RustFFI::rust_html_accessible_description(this, &context, name_used_title));
-}
-
-Optional<Utf16View> Node::first_valid_id(Utf16View value, Document const& document)
-{
-    Optional<Utf16View> first_id;
-    for_each_ascii_whitespace_separated_token(value, [&](auto id) {
-        if (document.get_element_by_id(id)) {
-            first_id = id;
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-    if (first_id.has_value())
-        return first_id;
-    return {};
 }
 
 bool Node::has_inclusive_ancestor_with_display_none_ignoring_animations() const
