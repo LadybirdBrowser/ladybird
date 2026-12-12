@@ -142,6 +142,9 @@ enum Web::UIEvents::KeyCode : u8 {
     Key_Apps = 0xA9,
     Key_PlayPause = 0xAA,
     Key_Menu = 0xAB,
+    Key_Copy = 0xB3,
+    Key_Cut = 0xB4,
+    Key_Paste = 0xB5,
 }
 
 // NB: Mod_PlatformCtrl and Mod_PlatformWordJump each name one of these, which one depends on the platform.

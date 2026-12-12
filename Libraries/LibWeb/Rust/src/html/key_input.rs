@@ -2133,14 +2133,17 @@ impl KeyInput<'_, '_> {
                 return EventResult::Handled;
             }
         }
-        // AD-HOC: Nor are the clipboard shortcuts of the Insert and Delete keys. Shift+Delete cuts only what is selected,
-        //         and deletes forward otherwise.
+        // AD-HOC: Nor are the clipboard shortcuts of the Insert and Delete keys, or the keyboard's own Copy, Cut, and Paste
+        //         keys. Shift+Delete cuts only what is selected, and deletes forward otherwise.
         let held = modifiers & (MOD_ALT | MOD_CTRL | MOD_SHIFT | MOD_SUPER);
-        if is_key(key, KeyCode::Key_Insert) && held == MOD_SHIFT {
+        if (is_key(key, KeyCode::Key_Insert) && held == MOD_SHIFT) || (is_key(key, KeyCode::Key_Paste) && held == 0) {
             return event_handler_step(self.main_thread, self.handler, EventHandlerStep::Paste, None, 0);
         }
-        let copies = is_key(key, KeyCode::Key_Insert) && held == MOD_CTRL;
-        if copies || (is_key(key, KeyCode::Key_Delete) && held == MOD_SHIFT && self.has_selected_content(document)) {
+        let copies =
+            (is_key(key, KeyCode::Key_Insert) && held == MOD_CTRL) || (is_key(key, KeyCode::Key_Copy) && held == 0);
+        let cuts = (is_key(key, KeyCode::Key_Delete) && held == MOD_SHIFT && self.has_selected_content(document))
+            || (is_key(key, KeyCode::Key_Cut) && held == 0);
+        if copies || cuts {
             if self.state.active_document().is_none() || !self.state.fully_active {
                 return EventResult::Dropped;
             }

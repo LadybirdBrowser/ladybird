@@ -183,6 +183,11 @@ fn determine_key_code(platform_key: KeyCode, physical_key: KeyCode, unmodified_k
         return key_code;
     }
 
+    // NB: No operating system has a virtual key code for the clipboard keys.
+    if matches!(platform_key, KeyCode::Key_Copy | KeyCode::Key_Cut | KeyCode::Key_Paste) {
+        return 0;
+    }
+
     // Return the virtual key code from the operating system.
     u32::from(platform_key as u8)
 }
@@ -234,8 +239,11 @@ fn get_event_named_key(platform_key: KeyCode) -> Option<&'static str> {
 
         // 3.5. Editing Keys, https://www.w3.org/TR/uievents-key/#keys-editing
         KeyCode::Key_Backspace => "Backspace",
+        KeyCode::Key_Copy => "Copy",
+        KeyCode::Key_Cut => "Cut",
         KeyCode::Key_Delete => "Delete",
         KeyCode::Key_Insert => "Insert",
+        KeyCode::Key_Paste => "Paste",
 
         // 3.6. UI Keys, https://www.w3.org/TR/uievents-key/#keys-ui
         KeyCode::Key_Menu => "ContextMenu",
@@ -497,6 +505,9 @@ fn get_event_code(platform_key: KeyCode, modifiers: u32) -> &'static str {
         KeyCode::Key_RightGUI | KeyCode::Key_Apps => "LaunchApp1",
 
         // 3.7. Legacy, Non-Standard and Special Keys, https://www.w3.org/TR/uievents-code/#key-legacy
+        KeyCode::Key_Copy => "Copy",
+        KeyCode::Key_Cut => "Cut",
+        KeyCode::Key_Paste => "Paste",
         KeyCode::Key_Invalid => "Unidentified",
     }
 }
