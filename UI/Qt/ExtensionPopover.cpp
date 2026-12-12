@@ -10,6 +10,7 @@
 #include <LibWebView/ExtensionPopup.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ExtensionPopover.h>
+#include <UI/Qt/Icon.h>
 #include <UI/Qt/RemoteView.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Theme.h>
@@ -65,28 +66,8 @@ QIcon icon_of_extension_action(Hub::ExtensionAction const& action)
     if (!action.icon.has_value() || !action.icon->is_valid())
         return {};
     auto const& bitmap = *action.icon->bitmap();
-    auto is_premultiplied = bitmap.alpha_type() == Gfx::AlphaType::Premultiplied;
-    // NB: The bytes of BGRA8888 pixels are those of ARGB32 on a little-endian machine, while the decoder of some formats
-    //     gives RGBA8888 pixels.
-    QImage::Format format;
-    switch (bitmap.format()) {
-    case Gfx::BitmapFormat::BGRx8888:
-        format = QImage::Format_RGB32;
-        break;
-    case Gfx::BitmapFormat::BGRA8888:
-        format = is_premultiplied ? QImage::Format_ARGB32_Premultiplied : QImage::Format_ARGB32;
-        break;
-    case Gfx::BitmapFormat::RGBx8888:
-        format = QImage::Format_RGBX8888;
-        break;
-    case Gfx::BitmapFormat::RGBA8888:
-        format = is_premultiplied ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBA8888;
-        break;
-    default:
-        return {};
-    }
     // NB: The image only borrows the pixels of the bitmap, so the pixmap copies them.
-    QImage image(bitmap.scanline_u8(0), bitmap.width(), bitmap.height(), static_cast<qsizetype>(bitmap.pitch()), format);
+    auto image = image_borrowing_bitmap(bitmap);
     if (image.isNull())
         return {};
     return QIcon(QPixmap::fromImage(image));

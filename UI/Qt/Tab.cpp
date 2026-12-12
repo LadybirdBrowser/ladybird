@@ -407,8 +407,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             return;
         }
 
-        auto format = bitmap->alpha_type() == Gfx::AlphaType::Premultiplied ? QImage::Format_ARGB32_Premultiplied : QImage::Format_ARGB32;
-        auto qimage = QImage(bitmap->scanline_u8(0), bitmap->width(), bitmap->height(), static_cast<qsizetype>(bitmap->pitch()), format);
+        auto qimage = image_borrowing_bitmap(*bitmap);
         if (qimage.isNull())
             return;
         auto qpixmap = QPixmap::fromImage(qimage);

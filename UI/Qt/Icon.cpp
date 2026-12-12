@@ -9,6 +9,7 @@
 #include <AK/QuickSort.h>
 #include <AK/Vector.h>
 #include <LibCore/Resource.h>
+#include <LibGfx/Bitmap.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Motion.h>
@@ -35,6 +36,31 @@ QIcon load_icon_from_uri(StringView uri)
     auto path = qstring_from_ak_string(resource->filesystem_path());
 
     return QIcon { path };
+}
+
+QImage image_borrowing_bitmap(Gfx::Bitmap const& bitmap)
+{
+    auto is_premultiplied = bitmap.alpha_type() == Gfx::AlphaType::Premultiplied;
+    // NB: The bytes of BGRA8888 pixels are those of ARGB32 on a little-endian machine, while the decoders of some
+    //     formats give RGBA8888 pixels.
+    QImage::Format format;
+    switch (bitmap.format()) {
+    case Gfx::BitmapFormat::BGRx8888:
+        format = QImage::Format_RGB32;
+        break;
+    case Gfx::BitmapFormat::BGRA8888:
+        format = is_premultiplied ? QImage::Format_ARGB32_Premultiplied : QImage::Format_ARGB32;
+        break;
+    case Gfx::BitmapFormat::RGBx8888:
+        format = QImage::Format_RGBX8888;
+        break;
+    case Gfx::BitmapFormat::RGBA8888:
+        format = is_premultiplied ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_RGBA8888;
+        break;
+    default:
+        return {};
+    }
+    return QImage(bitmap.scanline_u8(0), bitmap.width(), bitmap.height(), static_cast<qsizetype>(bitmap.pitch()), format);
 }
 
 // Favicons get slightly rounded corners, so that square ones sit well in the round shapes of the chrome around them.
