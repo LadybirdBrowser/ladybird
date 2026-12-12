@@ -1674,21 +1674,6 @@ fn units_key_hash(units: Utf16StringUnits<'_>) -> u64 {
     }
 }
 
-/// Makes room in `element`'s attribute list for `capacity` attributes, for the C++ that creates elements with as many.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_reserve_attributes(element: &NodeCell, capacity: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    let list = element.element_core().expect("only an element has attributes").data();
-    list.reserve(capacity.saturating_sub(list.as_slice().len()));
-}
-
 /// Makes `declarations`, a block whose ownership passes to the call, or null, the declarations of `element`'s style
 /// attribute, which its data keeps, and drops those it had. `are_shareable` says whether every element of the
 /// element's node document whose style attribute has the value the element's has gets the same block from it.

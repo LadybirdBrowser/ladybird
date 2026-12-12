@@ -819,7 +819,6 @@ public:
         bool self_only { false };
     };
     WebIDL::ExceptionOr<GC::Ref<Node>> import_node(GC::Ref<Node> node, ImportNodeOptions const&);
-    void adopt_node_steps(Node&);
     void adopt_node_from_other_document(Node&, Document& old_document);
 
     DocumentType const* doctype() const;

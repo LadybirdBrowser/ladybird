@@ -364,11 +364,6 @@ void Element::add_to_subtree_name_filter(u64 bits)
         element->m_element_core.subtree_name_filter |= bits;
 }
 
-void Element::ensure_attribute_capacity(size_t capacity)
-{
-    RustFFI::rust_dom_reserve_attributes(this, capacity);
-}
-
 void Element::synchronize_all_attributes() const
 {
     synchronize_style_attribute();

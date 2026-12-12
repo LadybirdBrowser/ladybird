@@ -8,14 +8,11 @@
 //! https://dom.spec.whatwg.org/#concept-node-adopt
 
 use super::hooks;
-use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::remove::remove;
 use super::traversal::move_node_iterators;
 use super::tree_version::tree_joined_another_document;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://dom.spec.whatwg.org/#concept-node-adopt
 pub(crate) fn adopt(main_thread: &mut MainThread<'_>, node: NodeRef, document: NodeRef) {
@@ -49,19 +46,4 @@ pub(crate) fn adopt(main_thread: &mut MainThread<'_>, node: NodeRef, document: N
         // NB: A tree whose root is an element follows the version counters of its node document, see tree_version.rs.
         tree_joined_another_document(main_thread, node);
     }
-}
-
-/// Adopts `node` into `document`, for DOM::Document.
-///
-/// # Safety
-///
-/// The nodes must be live, `document` must be a document, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_adopt(node: &NodeCell, document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
-    let (node, document) = (reference(node), reference(document));
-    adopt(&mut main_thread, node, document);
 }

@@ -494,9 +494,6 @@ public:
     template<typename T>
     T const* fast_as() const = delete;
 
-    using ChildrenToExclude = RustFFI::ChildrenToExclude;
-    WebIDL::ExceptionOr<void> ensure_pre_insertion_validity(GC::Ref<Node> node, GC::Ptr<Node> child, ChildrenToExclude = ChildrenToExclude::Nothing) const;
-
     // https://dom.spec.whatwg.org/#concept-tree-host-including-inclusive-ancestor
     // NB: libweb_rust runs the algorithm, see Rust/src/dom/tree.rs.
 
