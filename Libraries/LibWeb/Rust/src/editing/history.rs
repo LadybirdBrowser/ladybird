@@ -1834,17 +1834,6 @@ pub(crate) fn selection_changed(main_thread: &mut MainThread<'_>, document: Node
     }
 }
 
-/// Runs `steps` with the main thread token and the node `node` is.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, NodeRef) -> R) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    steps(&mut main_thread, node)
-}
-
 /// Starts recording a user editing action at `editing_host` onto the editing history of `document`, the document whose
 /// execCommand() runs, which the editing host need not be in.
 pub(crate) fn begin_recording(
@@ -1872,17 +1861,14 @@ pub(crate) fn end_recording(main_thread: &mut MainThread<'_>, document: NodeRef)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_history_proxy_mutation_scope(document: &NodeCell, enter: bool) {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |_, document| {
-            if let Some(history) = history_of(&document) {
-                let mut state = history.state.borrow_mut();
-                if enter {
-                    state.proxy_mutation_depth += 1;
-                } else {
-                    state.proxy_mutation_depth -= 1;
-                }
-            }
-        });
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    if let Some(history) = history_of(&document) {
+        let mut state = history.state.borrow_mut();
+        if enter {
+            state.proxy_mutation_depth += 1;
+        } else {
+            state.proxy_mutation_depth -= 1;
+        }
     }
 }
 
@@ -1894,7 +1880,8 @@ pub unsafe extern "C" fn rust_editing_history_proxy_mutation_scope(document: &No
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_history_selection_changed(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(document, selection_changed) }
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    selection_changed(&mut main_thread, document);
 }
 
 /// Tells the editing history of `document` that the DOM changed, see EditingHistory::notify_dom_mutation().
@@ -1905,7 +1892,8 @@ pub unsafe extern "C" fn rust_editing_history_selection_changed(document: &NodeC
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_history_notify_dom_mutation(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(document, |_, document| notify_dom_mutation(document)) }
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    notify_dom_mutation(document);
 }
 
 /// Whether the editing history of `document` has a step to undo, or to redo.
@@ -1938,11 +1926,8 @@ pub(crate) fn apply_history_action(main_thread: &mut MainThread<'_>, document: N
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_perform_history_action(document: &NodeCell, action: HistoryAction) {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(document, |main_thread, document| {
-            perform_history_action(main_thread, document, action);
-        });
-    }
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    perform_history_action(&mut main_thread, document, action);
 }
 
 /// Undoes or redoes the next step of the editing history of `document`, as the user does, firing the beforeinput event
@@ -1968,12 +1953,9 @@ pub(crate) fn perform_history_action(main_thread: &mut MainThread<'_>, document:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_history_forget_steps_for(editing_host: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_node(editing_host, |main_thread, editing_host| {
-            if let Some(history) = history_of(&editing_host.document()) {
-                history.forget_steps_for(main_thread, editing_host);
-            }
-        });
+    let (mut main_thread, editing_host) = unsafe { main_thread_and_node(editing_host) };
+    if let Some(history) = history_of(&editing_host.document()) {
+        history.forget_steps_for(&mut main_thread, editing_host);
     }
 }
 
