@@ -1,0 +1,18 @@
+typeof chrome: object
+writable true, enumerable true, configurable false
+prototype is Object.prototype: true
+keys: loadTimes, csi, app
+app keys: isInstalled, getDetails, getIsInstalled, installState, runningState, InstallState, RunningState
+loadTimes keys: requestTime, startLoadTime, commitLoadTime, finishDocumentLoadTime, finishLoadTime, firstPaintTime, firstPaintAfterLoadTime, navigationType, wasFetchedViaSpdy, wasNpnNegotiated, npnNegotiatedProtocol, wasAlternateProtocolAvailable, connectionInfo
+csi keys: startE, onloadT, pageT, tran
+requestTime is seconds since the epoch: true
+navigationType: Other
+csi tran: 15
+getDetails(): null
+getIsInstalled(): false
+runningState(): cannot_run
+InstallState: {"DISABLED":"disabled","INSTALLED":"installed","NOT_INSTALLED":"not_installed"}
+RunningState: {"CANNOT_RUN":"cannot_run","READY_TO_RUN":"ready_to_run","RUNNING":"running"}
+installState() returns: undefined
+order: sync, microtask, callback: not_installed, throwing callback
+error events: 0

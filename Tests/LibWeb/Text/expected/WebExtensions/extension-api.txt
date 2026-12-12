@@ -1,4 +1,4 @@
-this page: undefined undefined
+this page: undefined []
 typeof browser: object, typeof chrome: object, same: false
 runtime.id: basic@extensions.tests.ladybird.org
 runtime.getURL(): moz-extension://c0ffee00-0000-4000-8000-000000000001/war/page.html
@@ -25,7 +25,7 @@ chrome.runtime.getBrowserInfo: undefined
 chrome callback: string, lastError: undefined
 chrome callback of a failed call: lastError: Too many arguments
 about:blank frame: string
-web page: undefined undefined
+web page: undefined []
 webRequest addListener({}, undefined): TypeError
 webRequest addListener({"urls":"<all_urls>"}, undefined): TypeError
 webRequest addListener({"urls":["<all_urls>"]}, blocking): TypeError

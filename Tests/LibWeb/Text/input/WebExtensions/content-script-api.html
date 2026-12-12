@@ -41,7 +41,7 @@
         const topUrl = await page(
             "top",
             "top.contentscript.localhost",
-            `<script>opener.postMessage({ url: location.href, script: "page", lines: [\`page: browser \${typeof browser}, chrome \${typeof chrome}\`] }, "*")<\/script><iframe src="${frameUrl}"></iframe>`
+            `<script>opener.postMessage({ url: location.href, script: "page", lines: [\`page: browser \${typeof browser}, chrome extension keys [\${Object.keys(globalThis.chrome ?? {}).filter(key => !["loadTimes", "csi", "app"].includes(key)).join()}]\`] }, "*")<\/script><iframe src="${frameUrl}"></iframe>`
         );
         const fromScript = (url, script) => waitFor(message => message?.url === url && message.script === script);
 

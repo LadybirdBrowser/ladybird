@@ -159,6 +159,11 @@ void set_hosted_extension(String uuid, String bootstrap_json)
     hosted_extension() = HostedExtension { move(uuid), move(bootstrap_json) };
 }
 
+bool process_hosts_extension_pages()
+{
+    return hosted_extension().has_value();
+}
+
 void document_was_created(DOM::Document& document)
 {
     auto const& extension = hosted_extension();
