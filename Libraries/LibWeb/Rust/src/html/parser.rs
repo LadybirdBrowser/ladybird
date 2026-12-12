@@ -2443,10 +2443,36 @@ pub extern "C" fn rust_html_parser_abort(parser: &HtmlParser, update_readiness: 
     parser.abort(update_readiness);
 }
 
-/// https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
+/// A state of a parser that C++ asks whether it holds, see [`rust_html_parser_flag`].
+/// NB: Laid out as HtmlParserFlag in HTML/Parser/HTMLParser.cpp.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum HtmlParserFlag {
+    /// https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
+    InsertionPointIsDefined,
+    InputStreamIsClosed,
+    Aborted,
+    Stopped,
+    Paused,
+    ScriptCreated,
+    StreamingBodyIsExhausted,
+}
+
+/// Whether the parser holds `flag`.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_is_insertion_point_defined(parser: &HtmlParser) -> bool {
-    parser.with_tokenizer(|tokenizer| tokenizer.is_insertion_point_defined())
+pub extern "C" fn rust_html_parser_flag(parser: &HtmlParser, flag: HtmlParserFlag) -> bool {
+    match flag {
+        HtmlParserFlag::InsertionPointIsDefined => {
+            parser.with_tokenizer(|tokenizer| tokenizer.is_insertion_point_defined())
+        }
+        HtmlParserFlag::InputStreamIsClosed => parser.is_input_stream_closed(),
+        HtmlParserFlag::Aborted => parser.aborted.get(),
+        HtmlParserFlag::Stopped => parser.stop_parsing.get(),
+        HtmlParserFlag::Paused => parser.parser_pause_flag.get(),
+        HtmlParserFlag::ScriptCreated => parser.script_created,
+        HtmlParserFlag::StreamingBodyIsExhausted => parser.streaming_body_is_exhausted.get(),
+    }
 }
 
 /// Lets the insertion point of the parser be just before the next input character.
@@ -2468,11 +2494,6 @@ pub unsafe extern "C" fn rust_html_parser_insert_input_at_insertion_point(
     // SAFETY: Guaranteed by the caller.
     let input = unsafe { utf16_view_from_ffi(input) };
     parser.with_tokenizer(|tokenizer| tokenizer.insert_input_at_insertion_point(input));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_is_input_stream_closed(parser: &HtmlParser) -> bool {
-    parser.is_input_stream_closed()
 }
 
 /// Inserts an explicit "EOF" character at the end of the input stream of the parser.
@@ -2499,31 +2520,6 @@ pub extern "C" fn rust_html_parser_set_allow_declarative_shadow_roots(parser: &H
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_aborted(parser: &HtmlParser) -> bool {
-    parser.aborted.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_stopped(parser: &HtmlParser) -> bool {
-    parser.stop_parsing.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_is_paused(parser: &HtmlParser) -> bool {
-    parser.parser_pause_flag.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_is_script_created(parser: &HtmlParser) -> bool {
-    parser.script_created
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_script_nesting_level(parser: &HtmlParser) -> usize {
     parser.script_nesting_level.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_streaming_body_is_exhausted(parser: &HtmlParser) -> bool {
-    parser.streaming_body_is_exhausted.get()
 }
