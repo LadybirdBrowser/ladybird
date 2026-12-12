@@ -334,14 +334,11 @@ impl PlanTree {
     }
 
     /// The rendered legend of `fieldset`, a fieldset's box, if it has one.
-    // https://html.spec.whatwg.org/multipage/rendering.html#rendered-legend
-    // The rendered legend is the first legend child whose used 'float' is 'none' and whose used
-    // 'position' is neither 'absolute' nor 'fixed'.
     pub(crate) fn rendered_legend(&self, fieldset: NodeSlotId) -> NodeSlotId {
         let mut child = self.node(fieldset).first_child();
         while !child.is_invalid() {
             let child_box = self.node(child);
-            if child_box.kind() == NodeKind::LegendBox && !child_box.is_out_of_flow() {
+            if child_box.has_fact(box_fact::RENDERED_LEGEND) {
                 return child;
             }
             child = child_box.next_sibling();

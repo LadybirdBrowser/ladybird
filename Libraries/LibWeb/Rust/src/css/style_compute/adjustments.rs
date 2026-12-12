@@ -376,22 +376,7 @@ pub(super) fn transform_box_type(input: &FfiBoxTypeTransformationInput) -> FfiBo
             if display.is_block_outside() {
                 return unchanged(set_float_none);
             }
-            // If a layout-internal box is blockified, its inner display type converts to flow so that it becomes a block container.
-            if display.is_internal() {
-                new_display = FfiDisplay::block();
-            } else {
-                assert!(display.is_outside_and_inside());
-
-                // For legacy reasons, if an inline block box (inline flow-root) is blockified, it becomes a block box (losing its flow-root nature).
-                // For consistency, a run-in flow-root box also blockifies to a block box.
-                if display.is_inline_block() {
-                    new_display =
-                        FfiDisplay::outside_and_inside(display_outside::BLOCK, display_inside::FLOW, display.list_item);
-                } else {
-                    new_display =
-                        FfiDisplay::outside_and_inside(display_outside::BLOCK, display.inside, display.list_item);
-                }
-            }
+            new_display = display.blockified();
         }
     }
 

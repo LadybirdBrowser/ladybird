@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<style>
+    fieldset { border: 4px solid; margin: 0; padding: 0; }
+    legend { padding: 0; }
+    .table { display: table; width: 100px; }
+    .caption { display: table-caption; height: 20px; }
+    .cell { display: table-cell; height: 10px; }
+</style>
+<legend class="table"><div class="caption">c</div></legend>
+<legend class="table"><legend class="caption">c</legend></legend>
+<fieldset>
+    <legend class="table"><div class="caption">c</div><div class="cell"></div></legend>
+    <legend style="display: inline-table"><div class="cell"></div></legend>
+</fieldset>

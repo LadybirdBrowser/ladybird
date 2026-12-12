@@ -1,0 +1,6 @@
+inline-table: top 0, size 100x12, spacing 50
+table-row-group: top 12, size 60x12, spacing 30
+table-row-group: top 0, size 100x12, spacing 30
+flex: top 0, size 100x12, spacing 30
+grid: top 0, size 100x12, spacing 30
+list-item: top 0, size 100x24, spacing 0

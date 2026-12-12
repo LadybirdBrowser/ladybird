@@ -522,6 +522,7 @@ impl TableFixupTree for PlanTableFixup<'_> {
             return display;
         }
         match self.tree.style_of(node) {
+            Some(style) if planned.has_fact(box_fact::RENDERED_LEGEND) => style.display().blockified(),
             Some(style) => {
                 crate::layout::tree_builder::used_display_of_box(planned.kind(), planned.flags(), style.display())
             }

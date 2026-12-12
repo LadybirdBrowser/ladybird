@@ -47,6 +47,8 @@ pub(crate) mod box_fact {
     pub(crate) const INLINE_OUTSIDE_BEFORE_BLOCKIFICATION: u32 = 1 << 8;
     /// The display is table-internal or a caption.
     pub(crate) const TABLE_NON_ROOT: u32 = 1 << 9;
+    pub(crate) const RENDERED_LEGEND: u32 = 1 << 10;
+    pub(crate) const HAS_RENDERED_LEGEND: u32 = 1 << 11;
     /// The box has a style of its own, which a text node lacks.
     pub(crate) const HAS_STYLE: u32 = 1 << 12;
     pub(crate) const LIST_STYLE_POSITION_INSIDE: u32 = 1 << 13;
