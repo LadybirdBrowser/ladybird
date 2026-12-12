@@ -586,51 +586,46 @@ fn paint_path_parts<O: Observer>(
     let device_scale = recorder.inputs.device_pixels_per_css_pixel as f32;
     let paint_transform = [device_scale, 0.0, 0.0, device_scale, 0.0, 0.0];
     let segments = crate::painting::paintable_geometry::committed_svg_text_segments(recorder.source, paintable);
-    // Each part of the path to paint, with its bounding box in user units, and the glyphs of color fonts that paint
-    // along with it.
-    type Part<'a> = (
-        libgfx_rust::path::Path,
-        FloatRect,
-        &'a [crate::layout::fragment_tree::SvgColorGlyphRun],
-    );
-    let parts: Vec<Part<'_>> = match &segments {
-        Some(segments) => {
-            let range = match path_parts {
-                PathParts::BeforeChildren => {
-                    0..segments
-                        .iter()
-                        .take_while(|segment| segment.after_child.is_invalid())
-                        .count()
-                }
-                PathParts::Range(range) => range,
-            };
-            segments[range]
+    let text_parts = segments.as_ref().map_or(&[][..], |segments| {
+        let range = match path_parts {
+            PathParts::BeforeChildren => {
+                0..segments
+                    .iter()
+                    .take_while(|segment| segment.after_child.is_invalid())
+                    .count()
+            }
+            PathParts::Range(range) => range,
+        };
+        &segments[range]
+    });
+    // At unit scale the committed path already has device coordinates. Borrow it instead of
+    // copying every contour through an identity transform.
+    let whole_path = segments.is_none().then_some((&computed_path.path, &[][..]));
+    let parts = whole_path
+        .into_iter()
+        .chain(
+            text_parts
                 .iter()
-                .map(|segment| {
-                    (
-                        segment.path.copy_transformed(paint_transform),
-                        FloatRect::from_array(segment.path.bounding_box()),
-                        segment.color_glyph_runs.as_slice(),
-                    )
-                })
-                .collect()
-        }
-        None => vec![(
-            computed_path.copy_transformed(paint_transform),
-            FloatRect::from_array(computed_path.bounding_box()),
-            &[][..],
-        )],
-    };
+                .map(|segment| (&segment.path, segment.color_glyph_runs.as_slice())),
+        )
+        .map(|(path, runs)| {
+            let device_path = if device_scale == 1.0 {
+                std::borrow::Cow::Borrowed(path)
+            } else {
+                std::borrow::Cow::Owned(path.copy_transformed(paint_transform))
+            };
+            (device_path, path, runs)
+        });
     let anti_alias = should_anti_alias(facts.should_anti_alias);
 
     if recorder.draws_clip_path_geometry() {
         // https://drafts.fxtf.org/css-masking/#ClipPathElement: the raw geometry of each child
         // element, exclusive of rendering properties, defines a 1-bit mask.
         // AD-HOC: The glyphs of a color font have no outlines, so they're left out of the clipping path.
-        for (path, _, _) in &parts {
+        for (path, _, _) in parts {
             recorder.recorder.fill_path(FillPathParams {
                 force_dark_role: ForceDarkRole::Svg,
-                path,
+                path: &path,
                 opacity: 1.0,
                 paint_style_or_color: PaintStyleOrColor::Color(Color::from_rgb(0, 0, 0)),
                 winding_rule: WindingRule::from_raw(facts.clip_rule_winding),
@@ -644,12 +639,13 @@ fn paint_path_parts<O: Observer>(
     let geometry =
         crate::painting::paintable_geometry::committed_svg_geometry(recorder.source, paintable).unwrap_or_default();
     let object_bounding_box = paint_server_object_bounding_box(recorder.source, paintable, &geometry);
-    for (path, path_bounding_box, color_glyph_runs) in &parts {
+    for (device_path, user_path, color_glyph_runs) in parts {
+        let path = device_path.as_ref();
         // NB: A paint server is placed from the bounding box of the path it paints, so each part is painted with its
         //     own.
         let paint_context = SvgPaintContext {
             viewport: geometry.viewport_user_rect,
-            path_bounding_box: *path_bounding_box,
+            path_bounding_box: FloatRect::from_array(user_path.bounding_box()),
             object_bounding_box,
             paint_transform: affine(paint_transform),
         };
