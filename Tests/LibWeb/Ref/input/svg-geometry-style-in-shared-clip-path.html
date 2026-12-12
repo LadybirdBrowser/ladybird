@@ -1,0 +1,29 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-geometry-style-in-shared-clip-path-ref.html">
+<style>
+    stop { stop-color: red; }
+    .updated stop { stop-color: green; }
+</style>
+<svg width="120" height="80">
+    <defs>
+        <linearGradient id="paint">
+            <stop offset="0"/>
+            <stop offset="1"/>
+        </linearGradient>
+        <clipPath id="clip"><rect id="shape" width="30" height="80"/></clipPath>
+    </defs>
+    <rect width="120" height="40" clip-path="url(#clip)" fill="url(#paint)"/>
+    <rect id="bottom" y="40" width="120" height="40" fill="url(#paint)"/>
+</svg>
+<script>
+    requestAnimationFrame(() => {
+        document.getElementById("bottom").setAttribute("clip-path", "url(#clip)");
+        requestAnimationFrame(() => {
+            document.getElementById("shape").setAttribute("x", "60");
+            document.body.classList.add("updated");
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>
