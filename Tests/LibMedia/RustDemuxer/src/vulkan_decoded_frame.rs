@@ -6,7 +6,6 @@
 
 // A frame that the Rust Vulkan decoder decodes, for the test of the Compositor that draws it.
 
-use crate::{ErrorSink, WriteError};
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use core::ffi::c_void;
 use libmedia_rust::color::color_metadata::FfiColorMetadata;
@@ -21,6 +20,34 @@ use libmediadecoders_rust::ffmpeg::ffmpeg_vulkan_video_decoder::FFmpegVulkanVide
 use std::mem::offset_of;
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
+
+type WriteError = unsafe extern "C" fn(context: *mut c_void, category: u8, description: *const u8, size: usize);
+
+struct ErrorSink {
+    context: *mut c_void,
+    write: WriteError,
+}
+
+impl ErrorSink {
+    fn result<T>(&self, result: DecoderErrorOr<T>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                let description = error.description().as_bytes();
+                // SAFETY: C++ copies the description during the call.
+                unsafe {
+                    (self.write)(
+                        self.context,
+                        error.category() as u8,
+                        description.as_ptr(),
+                        description.len(),
+                    );
+                }
+                None
+            }
+        }
+    }
+}
 
 // LadybirdMediaVideoFrameView and what it holds, as Compositor/RustVideoFrame.h declares them on Linux.
 #[repr(C)]
