@@ -380,6 +380,12 @@ public:
         });
     }
 
+    // The tab closes once the call answered, as it is the tab of the page that asked.
+    void close_after_answer(WeakPtr<ViewImplementation> view)
+    {
+        m_approved.append(move(view));
+    }
+
     void did_answer(WeakPtr<ViewImplementation> view, bool may_close)
     {
         if (may_close)
@@ -506,25 +512,39 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         //     one. The call answers once each did, and then the tabs that may close do, as one of them may be the page
         //     that asked. A tab that goes away before its page answers counts as closed. The tabs whose pages have no
         //     such handler close without waiting for any page, so that a page that does not answer keeps only its own
-        //     tab open.
+        //     tab open. Each document of a tab is asked, in whichever process hosts it.
         Vector<ViewImplementation*> asked;
         Vector<WeakPtr<ViewImplementation>> closing;
+        Optional<WeakPtr<ViewImplementation>> sender_tab;
         for (auto tab_id : action.tab_ids) {
             auto* view = view_of_tab(tab_id);
             if (view->needs_beforeunload_check())
                 asked.append(view);
+            else if (tab_id == sender_tab_id)
+                sender_tab = view->make_weak_ptr();
             else
                 closing.append(view->make_weak_ptr());
         }
         if (asked.is_empty()) {
+            if (sender_tab.has_value())
+                closing.append(sender_tab.release_value());
             TabRemoval::finish(page, document_id, request_id, false, closing);
             return;
         }
         auto removal = adopt_ref(*new TabRemoval(page, document_id, request_id, asked.size()));
+        if (sender_tab.has_value())
+            removal->close_after_answer(sender_tab.release_value());
         for (auto* view : asked) {
-            view->request_close_preflight([removal, view = view->make_weak_ptr()](bool may_close) {
-                removal->did_answer(move(view), may_close);
+            auto& traversable = view->traversable();
+            Vector<Web::HTML::CrossProcessId> navigables;
+            traversable.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+                navigables.append(navigable.id());
+                return IterationDecision::Continue;
             });
+            (void)traversable.check_if_unloading_is_canceled(move(navigables), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
+                [removal, view = view->make_weak_ptr()](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) mutable {
+                    removal->did_answer(move(view), result == Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
+                });
         }
         for (auto const& view : closing) {
             if (view)
