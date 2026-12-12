@@ -12,6 +12,9 @@ extern "C" bool ak_colorize_output(void);
 extern "C" __attribute__((noreturn, noinline)) void ak_trap(void);
 
 extern "C" __attribute__((noreturn, noinline)) void ak_verification_failed(char const*);
+// Reports the error that a MUST() got, such as "<error> at <file>:<line>", and traps. The crash report gets
+// report_message, which leaves out the text of any error that might hold what the user typed or named.
+extern "C" __attribute__((noreturn, noinline)) void ak_unexpected_error(char const* report_message, char const* message);
 #define __stringify_helper(x) #x
 #define __stringify(x) __stringify_helper(x)
 #define VERIFY(...)                                                                          \

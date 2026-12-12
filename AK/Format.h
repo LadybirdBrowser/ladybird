@@ -796,20 +796,33 @@ struct Formatter<Optional<T>> : Formatter<FormatString> {
 
 } // namespace AK
 
-#undef AK_HANDLE_UNEXPECTED_ERROR
-#define AK_HANDLE_UNEXPECTED_ERROR(result)                                    \
-    if (result.is_error()) [[unlikely]] {                                     \
-        if (ak_colorize_output()) {                                           \
-            ::AK::warn("\033[31;1mUNEXPECTED ERROR\033[0m");                  \
-        } else {                                                              \
-            ::AK::warn("UNEXPECTED ERROR");                                   \
-        }                                                                     \
-        if constexpr (::AK::HasFormatter<decltype(result.release_error())>) { \
-            ::AK::warn(": {}", result.release_error());                       \
-        }                                                                     \
-        ::AK::warnln(" at {}:{}", __FILE__, __LINE__);                        \
-        ak_trap();                                                            \
+namespace AK::Detail {
+
+[[noreturn]] void vunexpected_error(char const* location, StringView fmtstr, TypeErasedFormatParams&, bool report_error_text);
+
+template<typename ErrorType>
+[[noreturn, gnu::cold, gnu::noinline]] void unexpected_error(ErrorType const& error, char const* location)
+{
+    if constexpr (HasFormatter<ErrorType>) {
+        VariadicFormatParams<AllowDebugOnlyFormatters::Yes, ErrorType> parameters { error };
+        // Only an error made from an errno code is known to hold nothing the user typed or named. Any other error can
+        // hold text from the page or from a file being read.
+        bool report_error_text = false;
+        if constexpr (IsSame<ErrorType, Error>)
+            report_error_text = error.kind() != Error::Kind::StringLiteral;
+        vunexpected_error(location, "{}"sv, parameters, report_error_text);
+    } else {
+        VariadicFormatParams<AllowDebugOnlyFormatters::Yes> parameters {};
+        vunexpected_error(location, {}, parameters, false);
     }
+}
+
+}
+
+#undef AK_HANDLE_UNEXPECTED_ERROR
+#define AK_HANDLE_UNEXPECTED_ERROR(result) \
+    if (result.is_error()) [[unlikely]]    \
+        ::AK::Detail::unexpected_error(result.release_error(), __FILE__ ":" __stringify(__LINE__));
 
 #if USING_AK_GLOBALLY
 using AK::out;

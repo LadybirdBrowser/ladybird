@@ -16,6 +16,7 @@ enum class AssertionFailureKind : u8 {
     Assertion,
     RustPanic,
     MainReturnedError,
+    UnexpectedError,
 };
 
 using AssertionFailureCallback = void (*)(AssertionFailureKind, char const*);

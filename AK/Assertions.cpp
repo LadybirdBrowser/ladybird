@@ -346,6 +346,18 @@ void ak_verification_failed(char const* message)
     ak_trap();
 }
 
+void ak_unexpected_error(char const* report_message, char const* message)
+{
+    if (auto callback = __atomic_load_n(&s_assertion_failure_callback, __ATOMIC_ACQUIRE))
+        callback(AK::AssertionFailureKind::UnexpectedError, report_message);
+    if (ak_colorize_output())
+        ERRORLN("\033[31;1mUNEXPECTED ERROR\033[0m: {}", message);
+    else
+        ERRORLN("UNEXPECTED ERROR: {}", message);
+
+    ak_trap();
+}
+
 void ak_assertion_failed(char const* message)
 {
     if (auto assertion_handler = get_custom_assertion_handler()) {

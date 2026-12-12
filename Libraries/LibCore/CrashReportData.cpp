@@ -86,6 +86,9 @@ Assertion sanitize_assertion(AK::AssertionFailureKind kind, char const* message)
     case AK::AssertionFailureKind::MainReturnedError:
         assertion.kind = 5;
         break;
+    case AK::AssertionFailureKind::UnexpectedError:
+        assertion.kind = 6;
+        break;
     }
     auto append = [&](StringView text, bool is_location = false) {
         for (auto ch : text) {

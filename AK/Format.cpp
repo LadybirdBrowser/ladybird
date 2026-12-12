@@ -936,6 +936,28 @@ ErrorOr<void> Formatter<float>::format(FormatBuilder& builder, float value)
     return format_floating_point(builder, *this, value);
 }
 
+void Detail::vunexpected_error(char const* location, StringView fmtstr, TypeErasedFormatParams& params, bool report_error_text)
+{
+    // A short message fits in the builder's inline buffer, so even a failed allocation's error is reported.
+    auto format_message = [&](StringBuilder& builder, bool with_error_text) -> ErrorOr<void> {
+        if (with_error_text && !fmtstr.is_empty())
+            TRY(vformat(builder, fmtstr, params));
+        else
+            TRY(builder.try_append("(error not shown)"sv));
+        TRY(builder.try_append(" at "sv));
+        TRY(builder.try_append({ location, strlen(location) }));
+        TRY(builder.try_append('\0'));
+        return {};
+    };
+    StringBuilder message;
+    auto const* message_text = format_message(message, true).is_error() ? nullptr : message.string_view().characters_without_null_termination();
+    if (message_text && report_error_text)
+        ak_unexpected_error(message_text, message_text);
+    StringBuilder report_message;
+    auto const* report_text = format_message(report_message, false).is_error() ? "(message unavailable)" : report_message.string_view().characters_without_null_termination();
+    ak_unexpected_error(report_text, message_text ? message_text : report_text);
+}
+
 void vout(FILE* file, StringView fmtstr, TypeErasedFormatParams& params, bool newline)
 {
     StringBuilder builder;

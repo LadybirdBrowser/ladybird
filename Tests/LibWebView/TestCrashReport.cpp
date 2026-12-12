@@ -426,6 +426,37 @@ TEST_CASE(error_returned_from_main)
     EXPECT(text.contains("Main returned error: landlock_restrict_self: Operation not permitted at startup (errno=1)\n"sv));
 }
 
+TEST_CASE(error_a_must_got)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto status = crash_child_running(*report, [] {
+        MUST(ErrorOr<void> { Error::from_syscall("pthread_create"sv, EAGAIN) });
+    });
+    EXPECT(WIFSIGNALED(status));
+    auto text = saved_report_text(*report, status).release_value();
+    auto expected = ByteString::formatted("Unexpected error: pthread_create: {} (errno={}) at Tests/LibWebView/TestCrashReport.cpp:", strerror(EAGAIN), EAGAIN);
+    EXPECT(text.contains(expected));
+}
+
+TEST_CASE(error_a_must_got_leaves_out_text_that_can_hold_user_data)
+{
+    auto check = [](auto crash) {
+        auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+        auto status = crash_child_running(*report, move(crash));
+        EXPECT(WIFSIGNALED(status));
+        auto text = saved_report_text(*report, status).release_value();
+        EXPECT(text.contains("Unexpected error: (error not shown) at Tests/LibWebView/TestCrashReport.cpp:"sv));
+        EXPECT(!text.contains("typed this"sv));
+    };
+    check([] {
+        static ByteString const path { "/Users/someone/typed this"sv };
+        MUST(ErrorOr<void> { Error::from_string_view(path.view()) });
+    });
+    check([] {
+        MUST((ErrorOr<void, ByteString> { ByteString { "/Users/someone/typed this"sv } }));
+    });
+}
+
 static void report_sandbox_violation(int, siginfo_t* info, void* context)
 {
     Core::CrashHandler::handle_sandbox_violation(info, context, "disallowed syscall fcntl (72), args [0x5, 0x406]");
