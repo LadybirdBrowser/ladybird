@@ -203,6 +203,7 @@ if (NOT WIN32)
         TestNavigationFetch.cpp
         TestNavigationRequestServerClients.cpp
         TestNavigationStop.cpp
+        TestPasteShortcuts.cpp
         TestPictureInPictureUserActivation.cpp
         TestPictureInPictureWindowControls.cpp
         TestPictureInPictureWindowLifetime.cpp

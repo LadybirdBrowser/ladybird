@@ -1375,6 +1375,17 @@ impl KeyInput<'_, '_> {
         }
     }
 
+    /// Whether the focused text control, or else the document, has a selection that isn't collapsed.
+    fn has_selected_content(&mut self, document: NodeRef) -> bool {
+        match self.state.focused_area().filter(is_text_control) {
+            Some(control) => {
+                let core = text_control_core(&control);
+                core.selection_start() != core.selection_end()
+            }
+            None => get_selection(document).is_some_and(|selection| !selection.is_collapsed_steps(self.main_thread)),
+        }
+    }
+
     fn handle_text_editing_command(&mut self, command: TextEditingCommand) -> EventResult {
         let Some(document) = self.state.active_document() else {
             return EventResult::Dropped;
@@ -1430,14 +1441,7 @@ impl KeyInput<'_, '_> {
         let Some(range) = target.deletion_target_range(self.main_thread, input_type) else {
             return EventResult::Handled;
         };
-        let selected = match self.state.focused_area().filter(is_text_control) {
-            Some(control) => {
-                let core = text_control_core(&control);
-                core.selection_start() != core.selection_end()
-            }
-            None => get_selection(document).is_some_and(|selection| !selection.is_collapsed_steps(self.main_thread)),
-        };
-        if selected {
+        if self.has_selected_content(document) {
             input_type = if matches!(command.command_type, Type::DeleteBackward | Type::DeleteWordBackward) {
                 InputType::DeleteContentBackward
             } else {
@@ -2128,6 +2132,24 @@ impl KeyInput<'_, '_> {
                 perform_history_action(self.main_thread, document, HistoryAction::Redo);
                 return EventResult::Handled;
             }
+        }
+        // AD-HOC: Nor are the clipboard shortcuts of the Insert and Delete keys. Shift+Delete cuts only what is selected,
+        //         and deletes forward otherwise.
+        let held = modifiers & (MOD_ALT | MOD_CTRL | MOD_SHIFT | MOD_SUPER);
+        if is_key(key, KeyCode::Key_Insert) && held == MOD_SHIFT {
+            return event_handler_step(self.main_thread, self.handler, EventHandlerStep::Paste, None, 0);
+        }
+        let copies = is_key(key, KeyCode::Key_Insert) && held == MOD_CTRL;
+        if copies || (is_key(key, KeyCode::Key_Delete) && held == MOD_SHIFT && self.has_selected_content(document)) {
+            if self.state.active_document().is_none() || !self.state.fully_active {
+                return EventResult::Dropped;
+            }
+            if copies {
+                self.perform_copy_action(ClipboardActionTrigger::User);
+            } else {
+                self.perform_cut_action(ClipboardActionTrigger::User);
+            }
+            return EventResult::Handled;
         }
         if modifiers & MOD_PLATFORM_CTRL != 0 && modifiers & MOD_SHIFT != 0 && is_key(key, KeyCode::Key_V) {
             // INTEROP: On macOS the system-wide Paste and Match Style shortcut also holds Option. Gecko accepts it with and
