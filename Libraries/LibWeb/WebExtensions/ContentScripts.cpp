@@ -145,16 +145,16 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
     case ContentInjectionKind::Script: {
         auto script = create_script(document, injection.extension_uuid, injection.extension_load_serial, injection.api_bootstrap_json, { injection.url, injection.source });
         if (!script) {
-            callback(false, {});
+            callback(ContentInjectionOutcome::Done, {});
             return;
         }
         // NB: The result goes to the extension as JSON. A result that has none, such as undefined, is null.
         FlatPtr result = 0;
         if (!web_html_run_a_classic_script_for_json_result(*script, &result)) {
-            callback(true, {});
+            callback(ContentInjectionOutcome::Threw, {});
             return;
         }
-        callback(false, Utf16String::adopt_raw(result).to_utf8());
+        callback(ContentInjectionOutcome::Done, Utf16String::adopt_raw(result).to_utf8());
         return;
     }
     case ContentInjectionKind::InsertStyleSheet: {
@@ -165,7 +165,7 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
         sheets.remove_all_matching([](auto const&, auto const& entry) { return !entry.document; });
         sheets.ensure(document.id(), [&] { return DocumentStyleSheets { document, {} }; })
             .sheets.append({ injection.extension_uuid, move(text), origin, handle });
-        callback(false, {});
+        callback(ContentInjectionOutcome::Done, {});
         return;
     }
     case ContentInjectionKind::RemoveStyleSheet: {
@@ -181,7 +181,7 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
             if (entry->value.sheets.is_empty())
                 inserted_style_sheets().remove(entry);
         }
-        callback(false, {});
+        callback(ContentInjectionOutcome::Done, {});
         return;
     }
     }
@@ -212,10 +212,10 @@ void inject_content(DOM::Document& document, ContentInjection injection, Content
         return true;
     });
     for (auto const& pending : abandoned)
-        pending.callback(false, {});
+        pending.callback(ContentInjectionOutcome::DocumentWentAway, {});
 
     if (!document.is_fully_active()) {
-        callback(false, {});
+        callback(ContentInjectionOutcome::DocumentWentAway, {});
         return;
     }
     load_reached_document(document, injection.extension_uuid, injection.extension_load_serial);
@@ -252,7 +252,7 @@ void document_stopped_being_active(DOM::Document& document)
     auto injections = move(entry->value.injections);
     pending_injections().remove(entry);
     for (auto const& pending : injections)
-        pending.callback(false, {});
+        pending.callback(ContentInjectionOutcome::DocumentWentAway, {});
 }
 
 static void run_injections_whose_time_came(DOM::Document& document)

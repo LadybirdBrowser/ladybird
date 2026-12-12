@@ -20,4 +20,4 @@ no tab: error: Invalid tab ID: 1125899906842624
 document.open: [1]
 reload: [null]
 waiting when the document went away: []
-insertCSS waiting when the document went away: undefined
+insertCSS waiting when the document went away: error: The tab has no document

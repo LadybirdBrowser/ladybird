@@ -2401,9 +2401,9 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
     pending_extension_messages().remove(it);
 }
 
-void WebContentPage::did_inject_extension_content(Web::HTML::CrossProcessId document_id, u64 token, bool threw, Optional<String> result_json)
+void WebContentPage::did_inject_extension_content(Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result_json)
 {
-    ExtensionContentScripts::did_inject(*this, document_id, token, threw, move(result_json));
+    ExtensionContentScripts::did_inject(*this, document_id, token, outcome, move(result_json));
 }
 
 // NB: For a file input, Element Send Keys selects the files listed in its text. The page running the command may read

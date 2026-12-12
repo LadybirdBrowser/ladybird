@@ -54,6 +54,15 @@ enum class ContentInjectionTime : u8 {
     DocumentIdle,
 };
 
+// What an injection did in a document.
+enum class ContentInjectionOutcome : u8 {
+    Done,
+    // The script threw.
+    Threw,
+    // The document went away or stopped being active before the injection.
+    DocumentWentAway,
+};
+
 // A script or a style sheet that an extension puts into a document, or a style sheet that it takes out of it.
 struct ContentInjection {
     ContentInjectionKind kind { ContentInjectionKind::Script };
