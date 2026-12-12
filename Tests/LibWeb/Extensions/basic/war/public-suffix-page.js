@@ -33,9 +33,13 @@ for (const [hostname, options] of [
     report(`getDomain(${hostname}, ${JSON.stringify(options)}): ${describe(() => getDomain(hostname, options))}`);
 for (const hostname of ["", "*.com", "%2A.com", "a b.com", "::1"])
     report(`getDomain(${JSON.stringify(hostname)}): ${describe(() => getDomain(hostname))}`);
-// NB: A domain is at most 253 bytes long.
-for (const length of [253, 254]) {
-    const hostname = `${"a.".repeat(125)}com`.padStart(length, "b");
+// NB: A domain is at most 253 bytes long, less the dot of the root that it may end with.
+for (const [length, rootDot] of [
+    [253, ""],
+    [254, ""],
+    [253, "."],
+]) {
+    const hostname = `${"a.".repeat(125)}com`.padStart(length, "b") + rootDot;
     let result;
     try {
         result = getDomain(hostname);

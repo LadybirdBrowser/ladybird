@@ -266,8 +266,9 @@ u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, 
     if (!host->is_domain())
         return answer(InvalidHostname);
     // NB: A wildcard is no host, though the host parser takes it, also percent-encoded. A domain is at most 253 bytes
-    //     long, as DNS has it, which also bounds the work of the lookups below.
-    if (auto domain = host->serialize(); domain.bytes().size() > 253 || domain.contains('*'))
+    //     long, as DNS has it, less the dot of the root that it may end with, which also bounds the work of the lookups
+    //     below.
+    if (auto domain = host->serialize(); domain.bytes().size() - (domain.ends_with('.') ? 1 : 0) > 253 || domain.contains('*'))
         return answer(InvalidHostname);
 
     using URL::PublicSuffixData;

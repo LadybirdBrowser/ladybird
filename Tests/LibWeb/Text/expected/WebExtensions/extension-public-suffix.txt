@@ -35,3 +35,4 @@ getDomain("a b.com"): error: Invalid hostname: a b.com
 getDomain("::1"): error: Invalid hostname: ::1
 getDomain() of 253 bytes: a.com
 getDomain() of 254 bytes: invalid
+getDomain() of 254 bytes: a.com.
