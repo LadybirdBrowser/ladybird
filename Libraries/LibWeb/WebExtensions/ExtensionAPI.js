@@ -299,6 +299,12 @@
         };
     }
 
+    // NB: The browser and chrome namespaces share the events, as they do those of webRequest, so that a listener is
+    //     added once whichever namespace adds it.
+    const webNavigationEvents = {};
+    for (let i = 0; i < webNavigationEventNames.length; ++i)
+        webNavigationEvents[webNavigationEventNames[i]] = makeWebNavigationEvent(webNavigationEventNames[i]);
+
     // Calls each listener with the ID, of those that see the event, with its details.
     function dispatchWebNavigationEvent(ids, details) {
         for (let i = 0; i < ids.length; ++i) {
@@ -1271,7 +1277,7 @@
                 getAllFrames: asyncFunction("webNavigation", "getAllFrames", takesCallbacks, args => [args[0]]),
             };
             for (let i = 0; i < webNavigationEventNames.length; ++i)
-                webNavigation[webNavigationEventNames[i]] = makeWebNavigationEvent(webNavigationEventNames[i]);
+                webNavigation[webNavigationEventNames[i]] = webNavigationEvents[webNavigationEventNames[i]];
             api.webNavigation = webNavigation;
         }
         // NB: Only an extension with the webRequest permission has the webRequest API.
