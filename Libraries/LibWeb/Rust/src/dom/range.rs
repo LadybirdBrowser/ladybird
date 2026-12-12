@@ -161,6 +161,10 @@ impl RangeCell {
 pub struct RangeMember(crate::dom::trace::WrappableMember);
 
 impl RangeMember {
+    pub(crate) const fn null() -> Self {
+        Self(crate::dom::trace::WrappableMember::null())
+    }
+
     pub(crate) fn get(&self) -> Option<NonNull<RangeCell>> {
         self.0.get().map(NonNull::cast)
     }

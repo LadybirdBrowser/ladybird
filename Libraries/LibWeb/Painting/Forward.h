@@ -13,7 +13,6 @@ namespace Web::Painting {
 
 class HitTestQuery;
 enum class HitTestItemsAdoption : u8;
-struct CaretPosition;
 struct DisplayListRecording;
 struct HitTestResult;
 

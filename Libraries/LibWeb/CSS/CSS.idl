@@ -90,7 +90,7 @@ partial interface Window {
 partial interface Document {
     [ImplementedIn=Rust] Element? elementFromPoint(double x, double y);
     [ImplementedIn=Rust] sequence<Element> elementsFromPoint(double x, double y);
-    CaretPosition? caretPositionFromPoint(double x, double y, optional CaretPositionFromPointOptions options = {});
+    [ImplementedIn=Rust] CaretPosition? caretPositionFromPoint(double x, double y, optional CaretPositionFromPointOptions options = {});
     [ImplementedIn=Rust] readonly attribute Element? scrollingElement;
 };
 

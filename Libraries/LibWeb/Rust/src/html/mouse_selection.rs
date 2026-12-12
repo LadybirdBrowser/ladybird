@@ -12,13 +12,17 @@ use core::cell::Cell;
 use core::ptr::NonNull;
 
 use crate::css::css_enums::{positioning, user_select};
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelRect};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::cssom_view::{document_element, forced_read, range_get_client_rects};
+use crate::dom::box_description::{describe_box, describe_node};
+use crate::dom::cssom_view::{
+    ClientRect, document_element, forced_read, range_get_bounding_client_rect, range_get_client_rects,
+};
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::hooks::{self, FocusAction, FocusStep, GeometryRead, GeometryReadFacts, ImageStep, box_kind};
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
 use crate::dom::node_ref::{NodeRef, NullableNodeRef};
@@ -106,7 +110,6 @@ impl MouseSelection {
 /// What C++ asks of the mouse selection, see rust_html_mouse_selection_step().
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum MouseSelectionStep {
     /// The default actions of a press of the primary button: focuses what it lands on and starts a selection there,
     /// by the characters, words or paragraphs of its click count. Answers whether a selection started.
@@ -132,6 +135,9 @@ pub enum MouseSelectionStep {
     /// Focuses what a click of the middle button lands on, and places the caret there, if it pastes the primary
     /// selection. Answers whether it does.
     PasteForMiddleClick,
+    /// Hit tests the caret position under the pointer for the caret hit test debug overlay, and logs it. Answers
+    /// whether a caret would have been painted there, at `debug_rect`.
+    CaretHitTestOverlay,
 }
 
 /// What C++ hands a step of the mouse selection.
@@ -165,6 +171,8 @@ pub struct MouseSelectionOutcome {
     misspelling: NullableNodeRef,
     misspelling_start: u32,
     misspelling_end: u32,
+    /// For [`MouseSelectionStep::CaretHitTestOverlay`], the rect of the caret.
+    debug_rect: FfiCssPixelRect,
 }
 
 const MODIFIER_ALT: u32 = 1 << 0;
@@ -177,6 +185,8 @@ struct Caret {
     boundary: FfiBoundaryIdentity,
     affinity_is_upstream: bool,
     secondary_boundary: Option<FfiBoundaryIdentity>,
+    /// The rect of the caret, where one would have been painted.
+    debug_rect: Option<FfiCssPixelRect>,
 }
 
 /// The topmost hit at a point.
@@ -195,7 +205,30 @@ struct MouseSelector<'a, 'm> {
     outcome: MouseSelectionOutcome,
 }
 
-impl MouseSelector<'_, '_> {
+impl<'a, 'm> MouseSelector<'a, 'm> {
+    /// A selector of the document, whose facts it reads first. The steps that bring layout up to date themselves read
+    /// the facts of the document again as they do.
+    fn new(main_thread: &'a mut MainThread<'m>, state: &'a MouseSelection, document: NodeRef) -> Self {
+        let mut selector = Self {
+            main_thread,
+            state,
+            document,
+            facts: GeometryReadFacts::default(),
+            outcome: MouseSelectionOutcome {
+                answer: false,
+                stopped: false,
+                preserved: false,
+                caret_paintable: NodeSlotId::INVALID,
+                misspelling: None.into(),
+                misspelling_start: 0,
+                misspelling_end: 0,
+                debug_rect: FfiCssPixelRect::default(),
+            },
+        };
+        selector.prepare(GeometryRead::DocumentState);
+        selector
+    }
+
     /// Brings layout up to date where `read` asks for it, and answers whether the document has its viewport's box.
     fn prepare(&mut self, read: GeometryRead) -> bool {
         self.facts = hooks::prepare_geometry_read(self.main_thread, self.document, read);
@@ -299,6 +332,7 @@ impl MouseSelector<'_, '_> {
             boundary: position.boundary,
             affinity_is_upstream: position.affinity_is_upstream,
             secondary_boundary: position.has_secondary_boundary.then_some(position.secondary_boundary),
+            debug_rect: position.has_debug_rect.then_some(position.debug_rect),
         })
     }
 
@@ -573,6 +607,7 @@ impl MouseSelector<'_, '_> {
             },
             affinity_is_upstream: false,
             secondary_boundary: None,
+            debug_rect: None,
         })
     }
 
@@ -1512,6 +1547,113 @@ impl MouseSelector<'_, '_> {
         self.stop_updating_selection();
     }
 
+    fn caret_hit_test_overlay(&mut self, input: &MouseSelectionInput) -> bool {
+        if !self.update_layout() {
+            return false;
+        }
+        let point = CssPixelPoint::from(input.point);
+        let Some(caret) = self.caret_position_from_point(point, None) else {
+            ak::dbgln!(
+                "Caret hit test: point=({}, {}) no caret position",
+                point.x.to_double(),
+                point.y.to_double()
+            );
+            return false;
+        };
+        let document = self.document;
+        let is_populated = self.is_populated(caret.paintable);
+        let layout_node = match document.document_core().style_engine_host() {
+            Some(host) if is_populated => {
+                let read = host.begun_read_of_script_call(forced_read());
+                describe_box(self.main_thread, document, host, read, caret.paintable)
+            }
+            _ => "(gone)".into(),
+        };
+        let boundary = self
+            .resolve(caret.boundary.node)
+            .map_or_else(|| "(gone)".into(), |node| describe_node(self.main_thread, node));
+        ak::dbgln!(
+            "Caret hit test: point=({}, {}) boundary=({}, {}) layout_node={} debug_rect={:?}",
+            point.x.to_double(),
+            point.y.to_double(),
+            boundary,
+            caret.boundary.offset,
+            layout_node,
+            caret.debug_rect
+        );
+        self.outcome.debug_rect = caret.debug_rect.unwrap_or_default();
+        caret.debug_rect.is_some()
+    }
+
+    /// https://drafts.csswg.org/cssom-view/#dom-document-caretpositionfrompoint
+    fn caret_position_for_script(
+        &mut self,
+        x: f64,
+        y: f64,
+        shadow_roots: &[&NodeCell],
+    ) -> Option<(NodeRef, u32, Option<ClientRect>)> {
+        // 1. If there is no viewport associated with the document, return null.
+        // 2. If either argument is negative, x is greater than the viewport width excluding the size of a rendered scroll
+        //    bar (if any), or y is greater than the viewport height excluding the size of a rendered scroll bar (if any),
+        //    return null.
+        let position = CssPixelPoint {
+            x: CssPixels::nearest_value_for(x),
+            y: CssPixels::nearest_value_for(y),
+        };
+        // FIXME: This should account for the size of the scroll bar.
+        if x < 0.0
+            || y < 0.0
+            || position.x > CssPixels::from_raw(self.facts.viewport_width)
+            || position.y > CssPixels::from_raw(self.facts.viewport_height)
+        {
+            return None;
+        }
+
+        // Ensure the layout tree exists prior to hit testing.
+        self.prepare(GeometryRead::CaretPositionFromPoint);
+
+        // 3. If at the coordinates x,y in the viewport no text insertion point indicator would have been inserted when
+        //    applying the transforms that apply to the descendants of the viewport, return null.
+        let caret = self.caret_position_from_point(position, None)?;
+
+        // FIXME: 4. If at the coordinates x,y in the viewport a text insertion point indicator would have been inserted
+        //           in a text entry widget which is also a replaced element, when applying the transforms that apply to
+        //           the descendants of the viewport, return a caret position for the text entry widget.
+
+        // 5. Otherwise, retarget shadow tree positions whose roots are not allowed by options.shadowRoots.
+        let (mut start_node, mut start_offset) = self.resolve_boundary(caret.boundary)?;
+        let is_allowed = |shadow_root: NodeRef| {
+            shadow_roots.iter().any(|&allowed| {
+                // SAFETY: The caller keeps the allowed shadow roots alive.
+                let allowed = unsafe { NodeRef::from_cell(allowed, self.main_thread) };
+                is_shadow_including_inclusive_descendant_of(allowed, shadow_root)
+            })
+        };
+        let mut shadow_root = Some(start_node.root()).filter(|root| root.is_shadow_root());
+        while let Some(root) = shadow_root
+            && !is_allowed(root)
+        {
+            let host = root.host().expect("a shadow root has a host");
+            let host_parent = host.parent()?;
+            start_offset = host.read(self.main_thread).index() as u32;
+            start_node = host_parent;
+            shadow_root = Some(start_node.root()).filter(|root| root.is_shadow_root());
+        }
+
+        // https://drafts.csswg.org/cssom-view/#dom-caretposition-getclientrect
+        // NB: The client rect is that of a collapsed range at the caret position, which is worked out here as layout is
+        //     up to date. It is only given where a caret would have been painted.
+        let client_rect = caret.debug_rect.map(|_| {
+            let range = self.create_range((start_node, start_offset), (start_node, start_offset));
+            // SAFETY: The range lives on the stack, where the conservative scan finds it, and the selector runs on the
+            //         main thread.
+            range_get_bounding_client_rect(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, unsafe {
+                range.as_ref()
+            })
+        });
+        Some((start_node, start_offset, client_rect))
+    }
+
     fn paste_for_middle_click(&mut self, input: &MouseSelectionInput) -> bool {
         let point = CssPixelPoint::from(input.point);
         let Some(caret) = self.caret_position_from_point(point, None) else {
@@ -1592,23 +1734,7 @@ pub unsafe extern "C" fn rust_html_mouse_selection_step(
 ) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    let mut selector = MouseSelector {
-        main_thread: &mut main_thread,
-        state,
-        document,
-        facts: GeometryReadFacts::default(),
-        outcome: MouseSelectionOutcome {
-            answer: false,
-            stopped: false,
-            preserved: false,
-            caret_paintable: NodeSlotId::INVALID,
-            misspelling: None.into(),
-            misspelling_start: 0,
-            misspelling_end: 0,
-        },
-    };
-    // NB: The steps that bring layout up to date themselves read the facts of the document again as they do.
-    selector.prepare(GeometryRead::DocumentState);
+    let mut selector = MouseSelector::new(&mut main_thread, state, document);
     let answer = match step {
         MouseSelectionStep::Press => selector.press(input),
         MouseSelectionStep::ContextMenuPress => selector.context_menu_press(input),
@@ -1628,7 +1754,36 @@ pub unsafe extern "C" fn rust_html_mouse_selection_step(
             false
         }
         MouseSelectionStep::PasteForMiddleClick => selector.paste_for_middle_click(input),
+        MouseSelectionStep::CaretHitTestOverlay => selector.caret_hit_test_overlay(input),
     };
     selector.outcome.answer = answer;
     *outcome = selector.outcome;
+}
+
+/// What caretPositionFromPoint() answers for `document`: the offset node, the offset, and the client rect of the caret
+/// position, if a caret would have been painted there.
+/// https://drafts.csswg.org/cssom-view/#dom-document-caretpositionfrompoint
+///
+/// # Safety
+///
+/// The document and the shadow roots must be live. The offset node is only guaranteed to stay alive until the caller
+/// next calls into C++, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn document_caret_position_from_point<'a>(
+    cx: impl crate::dom::bindings::OnMainThread,
+    document: &'a NodeCell,
+    x: f64,
+    y: f64,
+    shadow_roots: &[&NodeCell],
+) -> Option<(&'a NodeCell, u32, Option<ClientRect>)> {
+    let (mut main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let state = MouseSelection {
+        mode: Cell::new(MOUSE_SELECTION_MODE_NONE),
+        target_kind: Cell::new(InputEventsTargetKind::EditingHost),
+        target: NodeMember::null(),
+        origin: RangeMember::null(),
+    };
+    let mut selector = MouseSelector::new(&mut main_thread, &state, document_ref);
+    let (node, offset, client_rect) = selector.caret_position_for_script(x, y, shadow_roots)?;
+    // SAFETY: The node is in the document, which keeps it alive until the caller next calls into C++.
+    Some((unsafe { &*core::ptr::from_ref(node.cell()) }, offset, client_rect))
 }

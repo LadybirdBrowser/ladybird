@@ -577,35 +577,10 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
         if (!document->is_fully_active())
             return;
 
-        document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseMove);
-        if (!has_committed_root_box())
-            return;
-
-        auto caret_position = document->caret_position_from_point(read, visual_viewport_position);
-        if (caret_position.has_value()) {
-            document->set_caret_hit_test_debug_rect(caret_position->debug_rect);
-            auto layout_node_description = "(gone)"_string;
-            if (auto const* layout_node = caret_position->layout_node(read)) {
-                StringBuilder builder;
-                DOM::RustFFI::rust_layout_row_describe(&layout_node->document(), layout_node->document_host(), read, Layout::Node::slot_id(layout_node), &builder, [](void* sink, u8 const* bytes, size_t length) {
-                    static_cast<StringBuilder*>(sink)->append(StringView { bytes, length });
-                });
-                layout_node_description = MUST(builder.to_string());
-            }
-            auto boundary_description = "(gone)"_utf16;
-            if (auto boundary_node = caret_position->boundary_node())
-                boundary_description = boundary_node->debug_description();
-            dbgln("Caret hit test: point=({}, {}) boundary=({}, {}) layout_node={} debug_rect={}",
-                visual_viewport_position.x(),
-                visual_viewport_position.y(),
-                boundary_description,
-                caret_position->boundary.offset,
-                layout_node_description,
-                caret_position->debug_rect);
-        } else {
-            document->set_caret_hit_test_debug_rect({});
-            dbgln("Caret hit test: point=({}, {}) no caret position", visual_viewport_position.x(), visual_viewport_position.y());
-        }
+        DOM::RustFFI::MouseSelectionInput input {};
+        input.point = visual_viewport_position;
+        auto outcome = run_mouse_selection_step(*document, DOM::RustFFI::MouseSelectionStep::CaretHitTestOverlay, input);
+        document->set_caret_hit_test_debug_rect(outcome.answer ? Optional<CSSPixelRect> { outcome.debug_rect } : OptionalNone {});
     };
 
     if (m_mousedown_target_is_drag_candidate) {

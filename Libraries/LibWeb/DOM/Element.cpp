@@ -2931,6 +2931,9 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::MouseSelection:
         document.update_layout(UpdateLayoutReason::EventHandlerHandleMouseDown);
         break;
+    case RustFFI::GeometryRead::CaretPositionFromPoint:
+        document.update_layout(UpdateLayoutReason::DocumentCaretPositionFromPoint);
+        break;
     case RustFFI::GeometryRead::ClientRects: {
         if (!document.navigable())
             break;

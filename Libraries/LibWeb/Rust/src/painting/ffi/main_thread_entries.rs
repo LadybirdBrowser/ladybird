@@ -1669,36 +1669,6 @@ pub unsafe extern "C" fn layout_hit_test_all_hits(
     }
 }
 
-/// The caret position at `point`, or where `constraint_scope` is a box, the one that box gives it, with its boundary
-/// named by the identity of its node. `element_style_nodes` is the node of each element StyleNodeID of the document,
-/// as its StyleComputer keeps them. Runs no script.
-///
-/// # Safety
-///
-/// `host` must be the live document host of the live document `document`, on its document's thread, and each node of
-/// `element_style_nodes` that is not null a live node.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_hit_test_caret_position_from_point(
-    document: &crate::dom::node::NodeCell,
-    element_style_nodes: ak::Span<'_, crate::dom::node_ref::NullableNodeRef>,
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    query: crate::painting::host::FfiHitTestQuery,
-    point: FfiCssPixelPoint,
-    constraint_scope: NodeSlotId,
-    out: &mut crate::painting::host::FfiHitCaretPosition,
-) {
-    let caret_at = caret_at_point(host, read, &query, point, constraint_scope);
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
-    let element_of_style_node =
-        |style_node: u32| Option::from(*element_style_nodes.as_slice().get(style_node as usize)?);
-    *out = hit_caret_position(&main_thread, document, caret_at, element_of_style_node)
-        .unwrap_or_else(crate::painting::host::FfiHitCaretPosition::none);
-}
-
 /// The identity of `node`, as DOM::NodeIdentity::of() gives it: the document, or the StyleNodeID of a shadow root, an
 /// element or a text node.
 fn node_identity_of(

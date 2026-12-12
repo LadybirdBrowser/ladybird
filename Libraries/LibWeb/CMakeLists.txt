@@ -145,7 +145,6 @@ set(SOURCES
     DOM/Attr.cpp
     DOM/ElementData.cpp
     DOM/CDATASection.cpp
-    DOM/CaretPosition.cpp
     DOM/CharacterData.cpp
     DOM/ClassNames.cpp
     DOM/Comment.cpp
