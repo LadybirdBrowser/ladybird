@@ -12,7 +12,7 @@ redirect: 200
     target: onResponseStarted 200 false
     target: onCompleted 200 text/plain
     one requestId for both: true
-auth: AbortError
+auth: 401
     onSendHeaders headers
     onAuthRequired basic events false true
     onResponseStarted 401 false

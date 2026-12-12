@@ -1,3 +1,3 @@
-GET challenge: AbortError
-POST challenge: AbortError
+GET challenge: status 401
+POST challenge: status 401
 POST control: 200, ordinary response

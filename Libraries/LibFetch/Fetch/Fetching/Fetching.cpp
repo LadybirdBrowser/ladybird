@@ -1875,8 +1875,15 @@ static void process_http_network_or_cache_response(Infrastructure::FetchParams c
             //           respectively, in request’s window.
             // FIXME: 3. Set the username given request’s current URL and username.
             // FIXME: 4. Set the password given request’s current URL and password.
+            // INTEROP: With no prompt, a request that is not a navigation gets the 401 response, as it does in other
+            //          browsers when the end user cancels the prompt. A navigation still fails, so that no document
+            //          loads from the response that the end user was never asked about.
+            if (!request->is_navigation_request()) {
+                returned_pending_response->resolve(*response);
+                return;
+            }
             fetch_params.discard_response_body(*response);
-            dbgln("Fetch: Username/password prompt is not implemented. Aborting the request.");
+            dbgln("Fetch: Username/password prompt is not implemented. Aborting the navigation.");
             returned_pending_response->resolve(Infrastructure::Response::aborted_network_error());
             return;
         }

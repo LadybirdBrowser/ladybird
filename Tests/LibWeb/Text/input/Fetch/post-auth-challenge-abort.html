@@ -20,7 +20,7 @@
 
         // The GET control has no request body to cancel.
         await challenge("GET");
-        // The POST challenge aborts while its JS Request still owns a readable body stream.
+        // The POST challenge ends with no prompt while its JS Request still owns a readable body stream.
         await challenge("POST");
 
         const url = await server.createEcho("POST", "/post-auth-challenge-abort-control", {
