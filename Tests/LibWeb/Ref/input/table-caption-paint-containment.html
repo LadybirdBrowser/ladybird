@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/table-caption-paint-containment-ref.html">
+<link rel="stylesheet" href="../data/fonts/ahem.css">
+<style>
+    #table {
+        display: table;
+        font: 50px/1 Ahem;
+        table-layout: fixed;
+        width: 4em;
+        contain: paint;
+    }
+    .caption {
+        display: table-caption;
+        color: green;
+        width: 4em;
+    }
+    span {
+        color: red;
+    }
+</style>
+<div id="table">
+    <div class="caption">PASS<span>FAIL</span></div>
+</div>
