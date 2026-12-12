@@ -829,17 +829,6 @@ pub(crate) fn css_styling_flag(document: NodeRef) -> bool {
         .has_editing_flag(DOCUMENT_EDITING_CSS_STYLING_FLAG)
 }
 
-/// Runs `steps` with the main thread token and the node `node` is.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-unsafe fn with_node<R>(node: &NodeCell, steps: impl FnOnce(&mut MainThread<'_>, NodeRef) -> R) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    steps(&mut main_thread, node)
-}
-
 /// How to restore the overrides that a command preserved, as "restore states and values" does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RestoreOverrides {
@@ -891,7 +880,8 @@ pub(crate) fn restore_recorded_overrides(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_reset_command_overrides(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { with_node(document, |_, document| history::reset_overrides(document)) }
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    history::reset_overrides(document);
 }
 
 /// INTEROP: Chromium canonicalizes caret positions for editing into the nearest equivalent text position. An
