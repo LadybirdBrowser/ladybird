@@ -12,6 +12,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/DefaultBrowser.h>
+#include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/NotificationBackend.h>
 #include <LibWebView/PictureInPictureWindow.h>
 
@@ -155,6 +156,8 @@ private:
     HashMap<u64, NonnullOwnPtr<View>> m_views;
     Optional<u64> m_active_view_id;
     bool m_ui_did_start { false };
+    // NB: The Hub lives as long as the process does, and so does what its icons call back.
+    WebView::ExtensionToolbarIcons m_extension_toolbar_icons { [this] { send_extension_actions_to_ui(); } };
     Vector<String> m_webdriver_windows_awaiting_ui;
     // The system probe reports while the UI may still be opening its windows.
     Optional<PlatformFeatures::OpenSSLFacts> m_openssl_mismatch_awaiting_ui;

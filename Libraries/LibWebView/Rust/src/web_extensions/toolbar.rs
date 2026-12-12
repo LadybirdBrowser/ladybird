@@ -1,0 +1,120 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the toolbar button of an extension shows: its title and its icon.
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/action
+
+use super::manifest::{Icon, Manifest};
+use super::ui_text;
+
+/// The size in pixels of the icon that the toolbar shows, at twice the size of a toolbar icon, for screens with two
+/// device pixels to a CSS pixel.
+pub const TOOLBAR_ICON_SIZE: u32 = 32;
+
+/// The title of the toolbar button, which the button shows as its tooltip: the action's default_title, or else the
+/// name of the extension.
+pub fn action_title(manifest: &Manifest, display_name: &str) -> String {
+    let title = manifest
+        .browser_action
+        .as_ref()
+        .and_then(|action| action.default_title.as_deref())
+        .map(|title| ui_text::sanitize_ui_text(title, ui_text::MAX_TITLE_LENGTH))
+        .unwrap_or_default();
+    if title.is_empty() {
+        display_name.to_owned()
+    } else {
+        title
+    }
+}
+
+// The icon of the sizes that is the smallest one at least as large as the size, or else the largest one.
+fn icon_of_sizes(sizes: &[(u32, String)], size: u32) -> Option<&str> {
+    sizes
+        .iter()
+        .filter(|(icon_size, _)| *icon_size >= size)
+        .min_by_key(|(icon_size, _)| *icon_size)
+        .or_else(|| sizes.iter().max_by_key(|(icon_size, _)| *icon_size))
+        .map(|(_, path)| path.as_str())
+}
+
+/// The path in the extension, as the manifest has it, of the icon that the toolbar button shows at the size: the
+/// action's default_icon, or else the icon of the extension.
+pub fn action_icon_path(manifest: &Manifest, size: u32) -> Option<&str> {
+    let action_icon = manifest
+        .browser_action
+        .as_ref()
+        .and_then(|action| action.default_icon.as_ref());
+    let path = match action_icon {
+        Some(Icon::Any(path)) => Some(path.as_str()),
+        Some(Icon::Sizes(sizes)) => icon_of_sizes(sizes, size),
+        None => None,
+    };
+    path.filter(|path| !path.is_empty())
+        .or_else(|| icon_of_sizes(&manifest.icons, size))
+        .filter(|path| !path.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn manifest(value: Value) -> Manifest {
+        let Value::Object(mut object) = value else {
+            panic!("Expected an object");
+        };
+        object.insert("manifest_version".to_owned(), json!(2));
+        object.insert("name".to_owned(), json!("Toolbar"));
+        object.insert("version".to_owned(), json!("1.0"));
+        Manifest::from_json(&object).unwrap()
+    }
+
+    #[test]
+    fn title_is_the_default_title_or_the_name() {
+        let with_title = manifest(json!({ "browser_action": { "default_title": "  Block\nads  " } }));
+        assert_eq!(action_title(&with_title, "Name"), "Block ads");
+        let without_title = manifest(json!({ "browser_action": {} }));
+        assert_eq!(action_title(&without_title, "Name"), "Name");
+        let blank_title = manifest(json!({ "browser_action": { "default_title": "\u{200B} " } }));
+        assert_eq!(action_title(&blank_title, "Name"), "Name");
+        let long_title = manifest(json!({ "browser_action": { "default_title": "a".repeat(1000) } }));
+        assert_eq!(
+            action_title(&long_title, "Name").chars().count(),
+            ui_text::MAX_TITLE_LENGTH
+        );
+    }
+
+    #[test]
+    fn icon_is_the_smallest_that_is_large_enough() {
+        let sizes = manifest(json!({
+            "browser_action": { "default_icon": { "16": "16.png", "38": "38.png", "64": "64.png" } }
+        }));
+        assert_eq!(action_icon_path(&sizes, 32), Some("38.png"));
+        assert_eq!(action_icon_path(&sizes, 16), Some("16.png"));
+        assert_eq!(action_icon_path(&sizes, 128), Some("64.png"));
+        let any = manifest(json!({ "browser_action": { "default_icon": "icon.svg" } }));
+        assert_eq!(action_icon_path(&any, 32), Some("icon.svg"));
+    }
+
+    #[test]
+    fn icon_falls_back_to_the_icon_of_the_extension() {
+        let fallback = manifest(json!({
+            "browser_action": {},
+            "icons": { "48": "48.png", "96": "96.png" }
+        }));
+        assert_eq!(action_icon_path(&fallback, 32), Some("48.png"));
+        let none = manifest(json!({ "browser_action": {} }));
+        assert_eq!(action_icon_path(&none, 32), None);
+        let empty = manifest(json!({ "browser_action": { "default_icon": "" } }));
+        assert_eq!(action_icon_path(&empty, 32), None);
+        let empty_with_icons = manifest(json!({
+            "browser_action": { "default_icon": "" },
+            "icons": { "48": "48.png" }
+        }));
+        assert_eq!(action_icon_path(&empty_with_icons, 32), Some("48.png"));
+    }
+}

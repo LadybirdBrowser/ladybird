@@ -192,15 +192,20 @@ void Application::send_extension_actions_to_ui()
     if (!ui || !m_ui_did_start)
         return;
     Vector<ExtensionAction> actions;
+    Vector<u64> load_serials;
     for (auto const& extension : extension_registry().extensions()) {
         if (!extension->is_loaded() || !extension->has_browser_action())
             continue;
+        load_serials.append(extension->load_serial());
         actions.append({
             .extension_id = extension->id(),
             .display_name = extension->name(),
+            .title = extension->action_title(),
+            .icon = m_extension_toolbar_icons.icon_of(*extension),
             .has_popup = !extension->popup_url().is_error(),
         });
     }
+    m_extension_toolbar_icons.keep_only(load_serials);
     ui->async_extension_actions_changed(move(actions));
 }
 

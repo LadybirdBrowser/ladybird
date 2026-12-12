@@ -233,6 +233,10 @@ public:
 
     // Whether the extension has a button in the toolbar, as browser_action in its manifest asks for.
     bool has_browser_action() const { return m_has_browser_action; }
+    // The tooltip of the extension's toolbar button.
+    String const& action_title() const { return m_action_title; }
+    // The path of the extension URL of the icon of the extension's toolbar button, if it has one.
+    Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup, if the manifest names a file of the
     // extension for it, or why it has none.
     ErrorOr<URL::URL, String> popup_url() const;
@@ -334,6 +338,8 @@ private:
     u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
+    String m_action_title;
+    Optional<String> m_action_icon_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
     String m_api_bootstrap_json;
     RefPtr<Core::Timer> m_alarm_timer;

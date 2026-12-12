@@ -20,11 +20,12 @@ use super::installed::InstallPrompt;
 use super::manifest::RunAt;
 use super::popup;
 use super::registry::{
-    Extension, ExtensionRegistry, InstalledChange, ProfileOwnership, ResourceAccess, ResourceSource, UndeclaredId,
-    new_undeclared_id,
+    self, Extension, ExtensionRegistry, InstalledChange, ProfileOwnership, ResourceAccess, ResourceSource,
+    UndeclaredId, new_undeclared_id,
 };
 use super::storage::ExtensionStorage;
 use super::tabs::{self, TabAccess};
+use super::toolbar;
 use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
 use super::web_accessible_resources::Requester;
 use super::web_navigation::{self, Frame, NavigationInfo, WebNavigationListeners};
@@ -37,6 +38,9 @@ pub struct FfiExtension {
     extension: Extension,
     base_url: String,
     background_page_url_path: Option<String>,
+    /// The title and the path of the extension URL of the icon of the extension's toolbar button, see toolbar.rs.
+    action_title: String,
+    action_icon_url_path: Option<String>,
     /// The storage of the extension, if it may use storage.
     storage: Option<ExtensionStorage>,
     /// The webRequest listeners of the extension's pages, if it may use webRequest.
@@ -191,6 +195,9 @@ pub unsafe extern "C" fn web_extensions_registry_did_unload(registry: &mut Exten
 fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut FfiExtension {
     let background_page_url_path = extension.background_page_url_path();
     let base_url = extension.base_url();
+    let action_title = toolbar::action_title(&extension.manifest, extension.display_name());
+    let action_icon_url_path =
+        toolbar::action_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE).and_then(registry::url_path_of);
     let storage = api::has_permission(&extension, "storage").then(|| {
         ExtensionStorage::new(
             registry.storage_directory(&extension.uuid),
@@ -206,6 +213,8 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         extension,
         base_url,
         background_page_url_path,
+        action_title,
+        action_icon_url_path,
         storage,
         web_requests,
         alarms,
@@ -540,6 +549,10 @@ pub struct FfiExtensionInfo {
     pub background_page_url_path: FfiBytes,
     pub background_is_persistent: bool,
     pub has_browser_action: bool,
+    /// The title of the extension's toolbar button, see toolbar.rs.
+    pub action_title: FfiBytes,
+    /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
+    pub action_icon_url_path: FfiBytes,
     pub uses_web_requests: bool,
     pub uses_web_navigation: bool,
     pub is_new_to_profile: bool,
@@ -571,6 +584,8 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
                 .as_ref()
                 .is_some_and(|background| background.is_persistent()),
             has_browser_action: inner.manifest.browser_action.is_some(),
+            action_title: bytes(&extension.action_title),
+            action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
             uses_web_requests: extension.web_requests.is_some(),
             uses_web_navigation: extension.web_navigation.is_some(),
             is_new_to_profile: inner.is_new_to_profile,
