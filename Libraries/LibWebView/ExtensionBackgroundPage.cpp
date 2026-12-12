@@ -99,10 +99,11 @@ void ExtensionBackgroundPage::start()
         return;
     }
     m_view = view.release_value();
-    m_view->on_web_content_crashed = [weak_this = make_weak_ptr()](auto) {
-        // NB: The view is not destroyed while it reports the crash.
-        Core::deferred_invoke([weak_this] {
-            if (weak_this)
+    m_view->on_web_content_crashed = [weak_this = make_weak_ptr(), view_id = m_view->view_id()](auto) {
+        // NB: The view is not destroyed while it reports the crash. It may report more than once, and only the view that
+        //     still runs the page may restart it, not one that replaced it meanwhile.
+        Core::deferred_invoke([weak_this, view_id] {
+            if (weak_this && weak_this->m_view && weak_this->m_view->view_id() == view_id)
                 weak_this->did_crash();
         });
     };
