@@ -345,6 +345,25 @@ impl CacheIndex {
             },
         );
 
+        // Older versions stored the `Authorization` header of a request, and the credentials of its URL.
+        let remove_entries_with_request_credentials = prepare_statement(
+            r"
+            DELETE FROM CacheIndex
+            WHERE instr(lower(CAST(x'0A' || request_headers AS TEXT)), char(10) || 'authorization:') > 0
+                OR instr(substr(url, instr(url, '://') + 3), '@')
+                    BETWEEN 1 AND instr(substr(url, instr(url, '://') + 3) || '/', '/')
+            RETURNING cache_key, vary_key;
+            ",
+        )?;
+
+        let _ = remove_entries_with_request_credentials.execute(&[], |row| {
+            let (Some(cache_key), Some(vary_key)) = removed_keys(row) else {
+                return;
+            };
+
+            remove_cache_entry_files(cache_directory, &cache_key, &vary_key);
+        });
+
         // NB: SQLite's signed sum can overflow; treat failure as a full cache to trigger eviction.
         let mut total_estimated_size = 0;
         if select_total_estimated_size
@@ -377,7 +396,9 @@ impl CacheIndex {
     ) -> Result<(), Error> {
         let now = UnixDateTime::now();
 
-        let request_headers = without_headers_exempted_from_storage(request_headers);
+        let mut request_headers = without_headers_exempted_from_storage(request_headers);
+        // The credentials that a request sent are not kept on disk.
+        request_headers.delete_all_matching(|header| header.name.eq_ignore_ascii_case(b"Authorization"));
         let response_headers = without_headers_exempted_from_storage(response_headers);
 
         let serialized_request_headers = serialize_headers(&request_headers);
@@ -685,10 +706,16 @@ impl CacheIndex {
                     return;
                 };
 
+                // An entry of an older version that could not be removed is not used.
+                let deserialized_request_headers = deserialize_headers(&request_headers);
+                if deserialized_request_headers.contains(b"Authorization") {
+                    return;
+                }
+
                 entries.push(Entry {
                     vary_key,
                     url,
-                    request_headers: deserialize_headers(&request_headers),
+                    request_headers: deserialized_request_headers,
                     response_headers: deserialize_headers(&response_headers),
                     data_size,
                     serialized_request_headers_size: request_headers.len() as u64,

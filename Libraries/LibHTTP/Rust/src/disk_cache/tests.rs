@@ -661,6 +661,127 @@ mod cache_index {
     }
 
     #[test]
+    fn the_credentials_of_a_request_are_not_persisted() {
+        let mut state = create_cache_index("the_credentials_of_a_request_are_not_persisted");
+
+        let request_headers = headers(&[("Accept", "*/*"), ("Authorization", "Basic dXNlcjpwYXNzd29yZA==")]);
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+
+        let mut reloaded_index = state.reloaded_index();
+        for index in [&mut state.index, &mut reloaded_index] {
+            let entry = index.find_entry(&key(1), &request_headers).unwrap();
+            assert!(entry.request_headers.contains(b"Accept"));
+            assert!(!entry.request_headers.contains(b"Authorization"));
+        }
+    }
+
+    #[test]
+    fn entries_with_the_credentials_of_a_request_are_dropped_when_the_index_is_opened() {
+        let mut state =
+            create_cache_index("entries_with_the_credentials_of_a_request_are_dropped_when_the_index_is_opened");
+
+        let request_headers = headers(&[("Accept", "*/*")]);
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+        let path_of_entry =
+            |cache_key| path_for_cache_entry(&state.cache_directory.path, &key(cache_key), &NO_VARY_KEY);
+
+        let stored_entries = [
+            (
+                1,
+                "https://example.com/",
+                "'Authorization:Basic dXNlcjpwYXNzd29yZA=='",
+                false,
+            ),
+            (
+                2,
+                "https://example.com/",
+                "'Accept:*/*' || char(10) || 'authorization:Bearer token'",
+                false,
+            ),
+            (3, "https://user:password@example.com/", "'Accept:*/*'", false),
+            (4, "https://user@example.com/path@name", "'Accept:*/*'", false),
+            (5, "https://example.com/", "'X-Note:not an authorization: header'", true),
+            (
+                6,
+                "https://example.com/@user?mail=user@example.com",
+                "'Accept:*/*'",
+                true,
+            ),
+            (7, "https://example.com/", "'Accept:*/*'", true),
+        ];
+        for (cache_key, url, stored_request_headers, _) in stored_entries {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                url,
+                &request_headers,
+                &response_headers,
+                10,
+            )
+            .unwrap();
+            state
+                .database
+                .execute_raw(&format!(
+                    "UPDATE CacheIndex SET request_headers = CAST({stored_request_headers} || char(10) AS BLOB) WHERE cache_key = {};",
+                    key_literal(cache_key)
+                ))
+                .unwrap();
+            File::create(path_of_entry(cache_key)).unwrap();
+        }
+
+        let mut reloaded_index = state.reloaded_index();
+        for (cache_key, _, _, is_kept) in stored_entries {
+            assert_eq!(
+                reloaded_index.find_entry(&key(cache_key), &request_headers).is_some(),
+                is_kept
+            );
+            assert_eq!(path_of_entry(cache_key).exists(), is_kept);
+        }
+    }
+
+    #[test]
+    fn an_entry_with_the_credentials_of_a_request_that_was_not_dropped_is_not_used() {
+        let mut state =
+            create_cache_index("an_entry_with_the_credentials_of_a_request_that_was_not_dropped_is_not_used");
+
+        let request_headers = headers(&[("Accept", "*/*")]);
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+        for cache_key in [1, 2] {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                "https://example.com/",
+                &request_headers,
+                &response_headers,
+                10,
+            )
+            .unwrap();
+        }
+
+        // The index reads the entries of a cache key when it first looks one of them up.
+        let mut reloaded_index = state.reloaded_index();
+        state
+            .database
+            .execute_raw(&format!(
+                "UPDATE CacheIndex SET request_headers = CAST('authorization:Bearer token' || char(10) AS BLOB) WHERE cache_key = {};",
+                key_literal(1)
+            ))
+            .unwrap();
+
+        assert!(reloaded_index.find_entry(&key(1), &request_headers).is_none());
+        assert!(reloaded_index.find_entry(&key(2), &request_headers).is_some());
+    }
+
+    #[test]
     fn malformed_rows_are_dropped_when_the_index_is_opened() {
         let mut state = create_cache_index("malformed_rows_are_dropped_when_the_index_is_opened");
 

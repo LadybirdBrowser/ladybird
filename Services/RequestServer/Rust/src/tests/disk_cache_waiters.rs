@@ -489,6 +489,22 @@ fn trailer_fields_are_not_stored() {
 }
 
 #[test]
+fn credentials_of_a_url_are_not_stored() {
+    run_cache_test(with_timeouts(UNHURRIED), async |_service, mut client| {
+        let http_server =
+            ScriptedHttpServer::start(|_| Some(ServerResponse::at_once(http_response("max-age=60", "hello"))));
+
+        let url = http_server.url("/resource");
+        start(&client, 1, &url.replacen("://", "://user:secret@", 1));
+        expect_finished_without_error(&mut client, 1, "written-to-cache").await;
+
+        start(&client, 2, &url);
+        expect_finished_without_error(&mut client, 2, "read-from-cache").await;
+        assert_eq!(http_server.connection_count(), 1);
+    });
+}
+
+#[test]
 fn unsafe_request_invalidates_stored_responses() {
     run_cache_test(with_timeouts(UNHURRIED), async |_service, mut client| {
         let http_server = ScriptedHttpServer::start(|connection_index| {
