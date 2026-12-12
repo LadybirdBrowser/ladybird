@@ -30,7 +30,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
-fn is_in_a_document_tree(node: NodeRef) -> bool {
+pub(crate) fn is_in_a_document_tree(node: NodeRef) -> bool {
     node.root().node_type() == NodeType::DOCUMENT_NODE
 }
 

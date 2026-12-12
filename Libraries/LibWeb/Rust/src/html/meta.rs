@@ -15,12 +15,12 @@ use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::base::is_in_a_document_tree;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
@@ -74,10 +74,6 @@ impl HttpEquivAttributeState {
         .find(|(keyword, _)| equals_ignoring_case(value, keyword))
         .map(|(_, state)| state)
     }
-}
-
-fn is_in_a_document_tree(element: NodeRef) -> bool {
-    element.root().node_type() == NodeType::DOCUMENT_NODE
 }
 
 /// The metadata name of `element`, the value of its name attribute, where it is one the element acts on.

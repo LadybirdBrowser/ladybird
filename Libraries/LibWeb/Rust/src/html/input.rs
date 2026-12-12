@@ -43,6 +43,7 @@ use crate::html::dates::MS_PER_HOUR;
 use crate::html::dates::MS_PER_MINUTE;
 use crate::html::dates::MS_PER_SECOND;
 use crate::html::input_state;
+use crate::html::input_state::type_state;
 use crate::html::microsyntaxes::CodeUnits;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
@@ -57,14 +58,6 @@ use ak::float_format::format_f64;
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// The type attribute state of `input`, an input element.
-fn type_state(input: NodeRef) -> u8 {
-    input
-        .element_core()
-        .expect("an input element is an element")
-        .class_state()
-}
 
 /// The value of the attribute of `input` whose name is `name`, as code units, if it has one.
 fn attribute_units(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> Option<CodeUnits> {
