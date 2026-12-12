@@ -1,0 +1,12 @@
+With force dark on, Ladybird inverts a narrow background image drawn or
+repeated past icon size (a separator-shaped strip acting as a fill) only
+when the image is mostly light, the way it treats a background color.
+
+Chrome 158 doesn’t: Its dark-mode image classifier
+(DarkModeImageClassifier, gated in paint_auto_dark_mode.cc) lets such a
+strip be classified at any size and inverts it if it has few colors, so
+a dark gradient comes out near-white. Running Steam’s link-filter page
+with --enable-features=WebContentsForceDark showed most of the page
+white. Gecko and WebKit have no force dark mode. So this departs from
+Chrome, by choice: Pages can’t observe force dark, and a dark fill a
+page drew on purpose stays dark.
