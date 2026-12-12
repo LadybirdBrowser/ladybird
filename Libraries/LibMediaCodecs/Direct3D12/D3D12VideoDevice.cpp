@@ -5,10 +5,8 @@
  */
 
 #include <AK/ByteString.h>
-#include <AK/GenericShorthands.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/Random.h>
 #include <AK/StdLibExtras.h>
 #include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
 #include <LibMediaCodecs/GpuDeviceFailure.h>
@@ -74,54 +72,6 @@ ProfileAndFormat profile_and_format_of(DecodeProfile decode_profile)
     VERIFY_NOT_REACHED();
 }
 
-Optional<DecodeProfile> decode_profile_for(ParsedCodec const& codec)
-{
-    switch (codec.codec_id()) {
-    case CodecID::VP9: {
-        auto parameters = codec.vp9_parameters();
-        if (!parameters.has_value() || parameters.value().profile == 0)
-            return DecodeProfile::VP9;
-        if (parameters.value().profile == 2 && parameters.value().bit_depth == 10)
-            return DecodeProfile::VP9Profile2TenBit;
-        return {};
-    }
-    case CodecID::AV1: {
-        auto parameters = codec.av1_parameters();
-        if (!parameters.has_value())
-            return DecodeProfile::AV1;
-        if (parameters.value().profile != 0 || parameters.value().bit_depth > 10)
-            return {};
-        if (parameters.value().bit_depth > 8)
-            return DecodeProfile::AV1TenBit;
-        return DecodeProfile::AV1;
-    }
-    case CodecID::H264: {
-        auto parameters = codec.h264_parameters();
-        if (!parameters.has_value())
-            return DecodeProfile::H264;
-        auto profile = parameters.value().profile();
-        using Profile = Codecs::H264::Profile;
-        if (!profile.has_value() || !first_is_one_of(profile.value(), Profile::Baseline, Profile::Main, Profile::High))
-            return {};
-        return DecodeProfile::H264;
-    }
-    case CodecID::H265: {
-        auto parameters = codec.h265_parameters();
-        if (!parameters.has_value())
-            return DecodeProfile::HEVCMain;
-        auto profile = parameters.value().profile();
-        using Profile = Codecs::H265::Profile;
-        if (profile == Profile::Main)
-            return DecodeProfile::HEVCMain;
-        if (profile == Profile::Main10)
-            return DecodeProfile::HEVCMain10;
-        return {};
-    }
-    default:
-        return {};
-    }
-}
-
 bool driver_decodes(ID3D12VideoDevice& video_device, DecodeProfile decode_profile)
 {
     auto [profile, format] = profile_and_format_of(decode_profile);
@@ -176,14 +126,6 @@ D3D12VideoDevice::D3D12VideoDevice(NonnullRefPtr<Gfx::Direct3DContext> context, 
 {
 }
 
-bool D3D12VideoDevice::decodes(ParsedCodec const& codec) const
-{
-    auto decode_profile = decode_profile_for(codec);
-    if (!decode_profile.has_value())
-        return false;
-    return (m_decodable_profiles & (1u << to_underlying(decode_profile.value()))) != 0;
-}
-
 void D3D12VideoDevice::end_process_if_removed() const
 {
     auto reason = device()->GetDeviceRemovedReason();
@@ -205,20 +147,6 @@ ErrorOr<u8> D3D12VideoDevice::bit_depth_of_video_texture(ID3D12Resource& texture
     if (description.Format == DXGI_FORMAT_P010)
         return 10;
     return Error::from_string_literal("A video texture must be NV12 or P010");
-}
-
-ErrorOr<NonnullRefPtr<VideoSurface>> D3D12VideoDevice::share_texture(ID3D12Resource& texture) const
-{
-    auto bit_depth = TRY(bit_depth_of_video_texture(texture));
-
-    HANDLE shared_handle = nullptr;
-    auto result = device()->CreateSharedHandle(&texture, nullptr, GENERIC_ALL, nullptr, &shared_handle);
-    if (FAILED(result))
-        return Error::from_windows_error(result);
-
-    auto description = texture.GetDesc();
-    Gfx::IntSize size { static_cast<int>(description.Width), static_cast<int>(description.Height) };
-    return VideoSurface::create_from_shared_texture(get_random<u64>(), Core::Handle::adopt(shared_handle), size, bit_depth);
 }
 
 }
