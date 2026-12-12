@@ -1089,7 +1089,7 @@ pub struct ComputedFilter {
     pub operations: RetainedComputedFilterOperationList,
 }
 
-/// Layout-compatible with CSS::ShadowData.
+/// One computed shadow layer, whose color may be `currentcolor`.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct ComputedShadow {

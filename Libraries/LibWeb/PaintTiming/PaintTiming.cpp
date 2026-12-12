@@ -179,7 +179,7 @@ void mark_paint_timing(DOM::Document& document)
         auto const* layout_node = record.element->layout_node(read);
         image_rows.append(layout_node ? Optional<size_t> { rows.size() } : OptionalNone {});
         if (layout_node)
-            rows.append({ .row = Layout::Node::slot_id(layout_node), .state = {}, .client_rect = {} });
+            rows.append({ .row = Layout::Node::slot_id(layout_node), .state = {}, .element_style_node = 0, .client_rect = {} });
     }
 
     // NB: The text layout nodes the layout node arena noted since the last frame join the ones that were not paintable
@@ -218,7 +218,7 @@ void mark_paint_timing(DOM::Document& document)
         if (!element || element->is_in_set_of_elements_with_rendered_text())
             return true;
         text_box_elements.append(*element);
-        rows.append({ .row = slot, .state = {}, .client_rect = {} });
+        rows.append({ .row = slot, .state = {}, .element_style_node = element->style_node_id().value(), .client_rect = {} });
         return false;
     });
 

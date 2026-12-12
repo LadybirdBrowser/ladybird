@@ -51,13 +51,47 @@ pub enum FfiPaintTimingRowState {
     NotPaintableEmptyText,
 }
 
-/// A box paint timing asks about, and what it answers, with the client rect of a paintable box.
+/// A box paint timing asks about, and what it answers. For a text box, C++ names the style node of the element that
+/// owns its text node, which is cleared where that element's text paints nothing that largest contentful paint counts,
+/// and a paintable text box whose style node is kept gets its client rect.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiPaintTimingRow {
     pub row: NodeSlotId,
     pub state: FfiPaintTimingRowState,
+    pub element_style_node: u32,
     pub client_rect: FfiCssPixelRect,
+}
+
+/// https://w3c.github.io/largest-contentful-paint/#sec-report-largest-contentful-paint
+/// NB: This answers step 5.2 of computing a new largest contentful paint candidate for the element with the style node
+///     `element_style_node`, which it skips where this is true.
+fn text_is_invisible(
+    rows: &PaintSource<'_>,
+    snapshot: &super::row_reads::RowSnapshot,
+    element_style_node: u32,
+) -> bool {
+    let Some(style_node) = crate::css::style::tree::StyleNodeID::from_raw(element_style_node) else {
+        return false;
+    };
+    let Some(style) = snapshot
+        .bound_row(style_node)
+        .filter(|&row| snapshot.shell_facts(row).is_some())
+        .and_then(|row| rows.node_style_if_live(row))
+    else {
+        return true;
+    };
+    // 2. If textNode has alpha channel value <=0 or opacity value <=0:
+    let text = style.inherited_text();
+    if text.color >> 24 == 0 || style.effects().opacity <= 0.0 {
+        // 1. If textNode's text-shadow value is none, textNode's stroke-color value is transparent and textNode's
+        //    stroke-image value is none, continue.
+        // NB: The stroke of text is -webkit-text-stroke, which has no image, and paints nothing without a width.
+        let stroke_is_transparent =
+            text.webkit_text_stroke_width <= 0.0 || text.webkit_text_stroke_color.resolve(text.color) >> 24 == 0;
+        return text.text_shadow.length == 0 && stroke_is_transparent;
+    }
+    false
 }
 
 /// https://w3c.github.io/paint-timing/#non-empty
@@ -471,6 +505,9 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
                     .is_some_and(|kind| is_visible(asked.row, kind) && ancestors_have_opacity(rows, asked.row))
                 {
                     asked.state = FfiPaintTimingRowState::Paintable;
+                    if text_is_invisible(rows, &snapshot, asked.element_style_node) {
+                        asked.element_style_node = 0;
+                    }
                 }
             }
             Some((scrolling_area, candidates))
@@ -491,7 +528,8 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
             .filter(|asked| asked.state == FfiPaintTimingRowState::Paintable)
         {
             match check.client_rect_if_in_scrolling_area(asked.row) {
-                Some(client_rect) => asked.client_rect = client_rect.into(),
+                Some(client_rect) if asked.element_style_node != 0 => asked.client_rect = client_rect.into(),
+                Some(_) => {}
                 None => asked.state = FfiPaintTimingRowState::NotPaintable,
             }
         }

@@ -127,17 +127,6 @@ public:
     bool operator==(BorderData const&) const = default;
 };
 
-// One computed shadow layer, whose color may be `currentcolor`.
-struct ShadowData {
-    CSSPixels offset_x { 0 };
-    CSSPixels offset_y { 0 };
-    CSSPixels blur_radius { 0 };
-    CSSPixels spread_distance { 0 };
-    ComputedValuesFFI::StyleColor color {};
-    ColorSyntax color_syntax { ColorSyntax::Legacy };
-    ShadowPlacement placement { ShadowPlacement::Outer };
-};
-
 // FIXME: Find a better place for this helper.
 inline Gfx::ScalingMode to_gfx_scaling_mode(ImageRendering css_value, Gfx::IntSize source, Gfx::IntSize target)
 {
@@ -521,11 +510,6 @@ public:
 
         CSSPixels letter_spacing_value() const { return letter_spacing; }
         Color color_value() const { return Color::from_bgra(color); }
-        ReadonlySpan<ShadowData> text_shadow_span() const
-        {
-            static_assert(sizeof(ShadowData) == sizeof(ComputedValuesFFI::ComputedShadow));
-            return { reinterpret_cast<ShadowData const*>(text_shadow.pointer), text_shadow.length };
-        }
     };
 
     // Rust owns the canonical font values and the derived layout-facing facts.
