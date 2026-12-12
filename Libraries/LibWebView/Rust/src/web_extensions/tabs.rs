@@ -30,6 +30,17 @@ const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
 const MAX_TAB_IDS: usize = 1024;
 const MAX_QUERY_URL_PATTERNS: usize = 1024;
 
+/// The most characters of the title of a tab that extensions see, and of a pattern that a query matches titles with.
+pub const MAX_TITLE_LENGTH: usize = 4096;
+
+/// The title of a page, as extensions see it.
+pub fn bounded_title(title: &str) -> &str {
+    match title.char_indices().nth(MAX_TITLE_LENGTH) {
+        Some((end, _)) => &title[..end],
+        None => title,
+    }
+}
+
 /// A tab, as the Hub describes it.
 #[derive(Clone, Debug, Default)]
 pub struct Tab<'a> {
@@ -544,6 +555,9 @@ impl TabAccess {
         let audible = optional_bool(query_info, "audible")?;
         let discarded = optional_bool(query_info, "discarded")?;
         let title = optional_string(query_info, "title")?;
+        if title.is_some_and(|title| title.chars().nth(MAX_TITLE_LENGTH).is_some()) {
+            return Err("title is too long".to_owned());
+        }
         let window_id = match query_info.get("windowId") {
             None | Some(Value::Null) => None,
             Some(value) => Some(value.as_i64().ok_or("windowId is not an integer")?),
@@ -748,6 +762,16 @@ mod tests {
         assert!(!title_matches("a*c", "abcd"));
         assert!(!title_matches("abc", "ab"));
         assert!(title_matches("*a", "*ba"));
+    }
+
+    #[test]
+    fn titles_and_title_patterns_are_bounded() {
+        let long = "a".repeat(MAX_TITLE_LENGTH + 1);
+        assert_eq!(bounded_title(&long).len(), MAX_TITLE_LENGTH);
+        assert_eq!(bounded_title("äb"), "äb");
+        let error = query(&access(&["tabs"]), json!({ "title": long })).unwrap_err();
+        assert_eq!(error, "title is too long");
+        assert!(query(&access(&["tabs"]), json!({ "title": "a".repeat(MAX_TITLE_LENGTH) })).is_ok());
     }
 
     #[test]
