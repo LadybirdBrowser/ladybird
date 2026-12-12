@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .row { display: flex; height: 100px; align-items: center; }
+    .row > div { width: 20px; height: 200px; }
+</style>
+<div class="row" id="horizontal">
+    <div style="margin: auto"></div>
+    <div style="margin-block: auto"></div>
+    <div style="margin-top: auto"></div>
+    <div style="margin-bottom: auto; align-self: flex-end"></div>
+    <div style="margin: auto; height: 50px"></div>
+    <div style="margin-top: 10px; margin-bottom: auto"></div>
+    <div style="margin-top: auto; align-self: last baseline"></div>
+    <div></div>
+</div>
+<div class="row" style="flex-direction: column; direction: rtl; width: 100px">
+    <div style="width: 200px; margin-inline: auto"></div>
+</div>
+<div class="row" style="writing-mode: vertical-rl; width: 100px">
+    <div style="width: 200px; margin-block: auto"></div>
+</div>
+<script>
+    test(() => {
+        for (const row of document.querySelectorAll(".row")) {
+            const edge = row.id === "horizontal" ? "top" : "right";
+            for (const item of row.children)
+                println(item.getBoundingClientRect()[edge] - row.getBoundingClientRect()[edge]);
+        }
+    });
+</script>
