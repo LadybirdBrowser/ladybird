@@ -1,8 +1,8 @@
-<!DOCTYPE html>
+<!doctype html>
 <script src="../include.js"></script>
 <script>
     // The popup of an extension's toolbar button shows a page of the extension in the extension's process, talks to the
-    // background page, takes the size of its content within the limits of a popup, and closes when its script asks.
+    // background page, and closes when its script asks. The size of a popup is tested in extension-popup-size.html.
     const extensionId = "basic@extensions.tests.ladybird.org";
 
     // The state of the popup once the predicate holds for it, which only a change that the browser makes can bring.
@@ -22,7 +22,9 @@
         let token = null;
         async function nextMessage(type) {
             for (;;) {
-                const index = messages.findIndex(message => message.type === type && (type === "relay ready" || message.token === token));
+                const index = messages.findIndex(
+                    message => message.type === type && (type === "relay ready" || message.token === token)
+                );
                 if (index !== -1) return messages.splice(index, 1)[0];
                 await new Promise(resolve => (waiter = resolve));
             }
@@ -34,7 +36,9 @@
         const send = command => iframe.contentWindow.postMessage({ ...command, token }, "*");
 
         println(`Refused for an unknown extension: ${await internals.openExtensionPopup("nobody@example.org")}`);
-        println(`Refused for a popup outside of its extension: ${await internals.openExtensionPopup("outside-popup@extensions.tests.ladybird.org")}`);
+        println(
+            `Refused for a popup outside of its extension: ${await internals.openExtensionPopup("outside-popup@extensions.tests.ladybird.org")}`
+        );
         println(`Nothing open: ${internals.extensionPopupState()}`);
 
         println(`Opened: "${await internals.openExtensionPopup(extensionId)}"`);
@@ -54,29 +58,6 @@
         println(`Not in this page's process: ${report.processId !== internals.webContentProcessId()}`);
         println(`The background page answered the popup: ${report.ping}`);
         println(`The popup answered the background page: ${report.fromBackground}`);
-
-        send({ type: "resize", width: 300, height: 120 });
-        const fitted = await popupState(state => state.width !== opened.width);
-        println(`Fits its content: ${fitted.width}x${fitted.height}`);
-
-        send({ type: "resize", width: 2000, height: 1000 });
-        const clamped = await popupState(state => state.width !== fitted.width);
-        println(`At most the largest size of a popup: ${clamped.width}x${clamped.height}`);
-
-        // A popup whose width nothing fixes but its content is as wide as its content, and grows and shrinks with it.
-        const sizeOf = state => `${state.width}x${state.height}`;
-        send({ type: "build" });
-        println(`Built by its script: ${sizeOf(await popupState(state => sizeOf(state) === "240x50"))}`);
-        send({ type: "add pane" });
-        println(`With a pane: ${sizeOf(await popupState(state => sizeOf(state) === "440x310"))}`);
-        send({ type: "remove pane" });
-        println(`Without the pane: ${sizeOf(await popupState(state => sizeOf(state) === "240x50"))}`);
-        send({ type: "position" });
-        println(`Absolutely positioned: ${sizeOf(await popupState(state => sizeOf(state) === "300x120"))}`);
-        send({ type: "clip" });
-        println(`Clipped: ${sizeOf(await popupState(state => sizeOf(state) === "200x100"))}`);
-        send({ type: "margin" });
-        println(`Below a margin: ${sizeOf(await popupState(state => sizeOf(state) === "100x80"))}`);
 
         // The popup shows pages of its extension only, and stays where it was when it tries to go elsewhere.
         const httpServer = httpTestServer();

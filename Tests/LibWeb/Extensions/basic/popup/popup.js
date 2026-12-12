@@ -93,6 +93,38 @@ channel.onmessage = async event => {
             document.body.replaceChildren(content);
             return;
         }
+        case "offset": {
+            // NB: Content that is only absolutely positioned, right of a margin at the left of the root.
+            document.documentElement.style.margin = "0 0 0 30px";
+            document.body.style.position = "static";
+            const positioned = document.createElement("div");
+            positioned.style.position = "absolute";
+            positioned.style.width = "300px";
+            positioned.style.height = "40px";
+            document.body.replaceChildren(positioned);
+            return;
+        }
+        case "clip outside": {
+            // NB: A box that clips its overflow, which is not in the chain of containing blocks of the absolutely
+            //     positioned boxes in it, so it clips none of them.
+            document.documentElement.style.margin = "0";
+            const outer = document.createElement("div");
+            outer.style.cssText = "position: relative; width: 50px; height: 20px";
+            const clipping = document.createElement("div");
+            clipping.style.cssText = "overflow: hidden; width: 50px; height: 20px";
+            const first = document.createElement("div");
+            first.style.cssText = "position: absolute; top: 0; left: 0; width: 100px; height: 10px";
+            const second = document.createElement("div");
+            second.style.cssText = "position: absolute; top: 0; left: 0; width: 150px; height: 200px";
+            first.append(second);
+            clipping.append(first);
+            outer.append(clipping);
+            document.body.replaceChildren(outer);
+            return;
+        }
+        case "svg":
+            location.href = `size.svg#${token}`;
+            return;
         case "leave":
             location.href = command.url;
             // NB: The answer of the background page comes after the browser heard of the navigation.
@@ -109,3 +141,5 @@ channel.onmessage = async event => {
 };
 history.replaceState(null, "", `#${token}`);
 if (location.search === "?navigated") post({ type: "navigated", historyLength: history.length });
+// NB: A new document of the popup takes commands from here on.
+post({ type: "ready", path: location.pathname });

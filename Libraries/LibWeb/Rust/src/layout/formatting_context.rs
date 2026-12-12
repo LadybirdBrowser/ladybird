@@ -4213,6 +4213,17 @@ fn compute_root_layout(
                     &mut root_cells,
                 );
             }
+            // NB: The svg element of an SVG document is as wide as its width, or as the viewport if that is not a
+            //     length, which is the width that its content asks for.
+            let svg_root_inline_size = (root_for_layout != root).then(|| {
+                root_cells.content_inline_size
+                    + root_cells.padding_left
+                    + root_cells.padding_right
+                    + root_cells.border_left
+                    + root_cells.border_right
+                    + root_cells.margin_left
+                    + root_cells.margin_right
+            });
             let input = LayoutInput::new(
                 AvailableSpace {
                     inline_size: AvailableSize::definite(viewport_inline_size),
@@ -4243,10 +4254,13 @@ fn compute_root_layout(
                 root_layout.into_fragment_arrival(&entry_run),
             );
             // NB: The content's max-content inline size does not depend on the viewport's, so a page that is as big as
-            //     its content is measured in whatever viewport it has now.
-            let max_content_inline_size = (measures_max_content_inline_size && root_for_layout == root).then(|| {
-                sizing_context::SizingContext::new(entry_run_state, pass)
-                    .calculate_max_content_inline_size(sizing_context::SizedBox::unheld(root), root_constraints)
+            //     its content is measured in whatever viewport it has now. An SVG document is as wide as its svg
+            //     element.
+            let max_content_inline_size = measures_max_content_inline_size.then(|| {
+                svg_root_inline_size.unwrap_or_else(|| {
+                    sizing_context::SizingContext::new(entry_run_state, pass)
+                        .calculate_max_content_inline_size(sizing_context::SizedBox::unheld(root), root_constraints)
+                })
             });
             let mut output = finish_entry_pass(
                 entry_run_state,

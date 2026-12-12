@@ -1,0 +1,80 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The popup of an extension's toolbar button takes the size of its content, within the limits of a popup.
+    const extensionId = "basic@extensions.tests.ladybird.org";
+
+    // The state of the popup once the predicate holds for it, which only a change that the browser makes can bring.
+    async function popupState(predicate) {
+        let state = internals.extensionPopupState();
+        while (!predicate(JSON.parse(state))) state = await internals.extensionPopupStateChange(state);
+        return JSON.parse(state);
+    }
+
+    promiseTest(async () => {
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        let token = null;
+        async function nextMessage(type) {
+            for (;;) {
+                const index = messages.findIndex(
+                    message => message.type === type && (type === "relay ready" || message.token === token)
+                );
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        }
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/popup-relay.html";
+        document.body.appendChild(iframe);
+        await nextMessage("relay ready");
+        const send = command => iframe.contentWindow.postMessage({ ...command, token }, "*");
+
+        println(`Opened: "${await internals.openExtensionPopup(extensionId)}"`);
+        // NB: The popup puts a fragment of its own in its URL as it runs, which is before its page has loaded.
+        const opened = JSON.parse(internals.extensionPopupState());
+        token = new URL(opened.url).hash.substring(1);
+        println(`Size: ${opened.width}x${opened.height}`);
+
+        send({ type: "resize", width: 300, height: 120 });
+        const fitted = await popupState(state => state.width !== opened.width);
+        println(`Fits its content: ${fitted.width}x${fitted.height}`);
+
+        send({ type: "resize", width: 2000, height: 1000 });
+        const clamped = await popupState(state => state.width !== fitted.width);
+        println(`At most the largest size of a popup: ${clamped.width}x${clamped.height}`);
+
+        // A popup whose width nothing fixes but its content is as wide as its content, and grows and shrinks with it.
+        const sizeOf = state => `${state.width}x${state.height}`;
+        send({ type: "build" });
+        println(`Built by its script: ${sizeOf(await popupState(state => sizeOf(state) === "240x50"))}`);
+        send({ type: "add pane" });
+        println(`With a pane: ${sizeOf(await popupState(state => sizeOf(state) === "440x310"))}`);
+        send({ type: "remove pane" });
+        println(`Without the pane: ${sizeOf(await popupState(state => sizeOf(state) === "240x50"))}`);
+        send({ type: "position" });
+        println(`Absolutely positioned: ${sizeOf(await popupState(state => sizeOf(state) === "300x120"))}`);
+        send({ type: "clip" });
+        println(`Clipped: ${sizeOf(await popupState(state => sizeOf(state) === "200x100"))}`);
+        send({ type: "margin" });
+        println(`Below a margin: ${sizeOf(await popupState(state => sizeOf(state) === "100x80"))}`);
+        send({ type: "offset" });
+        println(`Right of a margin: ${sizeOf(await popupState(state => sizeOf(state) === "330x40"))}`);
+        send({ type: "clip outside" });
+        println(
+            `Not clipped by a box outside its containing blocks: ${sizeOf(await popupState(state => sizeOf(state) === "150x200"))}`
+        );
+
+        // A popup that shows an SVG document is as big as its svg element.
+        send({ type: "svg" });
+        println(`An SVG document: ${sizeOf(await popupState(state => sizeOf(state) === "150x70"))}`);
+        // NB: The popup may have its size before the script of the SVG document runs, which the popup must have to close.
+        while ((await nextMessage("ready")).path !== "/popup/size.svg");
+        send({ type: "close" });
+        println(`Closed by its script: ${JSON.stringify(await popupState(state => state === null))}`);
+    });
+</script>
