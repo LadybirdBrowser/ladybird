@@ -421,18 +421,6 @@ static OverlayLabelFonts overlay_label_fonts(float css_size, double device_pixel
 
 }
 
-void take_recording_trace_if_pending(Layout::BegunRead const& read, DOM::Document& document)
-{
-    struct TraceContext {
-        StringBuilder trace;
-    } context;
-    bool has_pending_trace = Layout::RustFFI::render_state_take_recording_trace(
-        &document, document_host(document), &read, &context,
-        [](void* context_pointer, u8 const* bytes, size_t byte_count) { static_cast<TraceContext*>(context_pointer)->trace.append(StringView { bytes, byte_count }); });
-    if (has_pending_trace)
-        document.paint_state().append_recording_trace(MUST(context.trace.to_string()));
-}
-
 // The time of the document's timeline its rendering update sampled the animations at: the frames sampled after the
 // update's never show them before it.
 static double rendering_update_timestamp(DOM::Document& document)
@@ -464,7 +452,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     auto device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
     auto navigable_of_document = document.navigable();
     auto device_viewport_rect = navigable_of_document ? navigable_of_document->present_viewport_rect() : Gfx::IntRect {};
-    auto wheel_event_region_state = document.paint_state().collect_root_blocking_wheel_event_regions(document);
+    auto has_root_blocking_wheel_event_listener = Painting::has_root_blocking_wheel_event_listener(document);
     auto& inputs = storage.inputs;
     inputs.find_in_page_dim_opacity = document.page().find_in_page_dim_opacity(document);
     // The page counts as dimmed until the fade timer has ended the fade, because that is when the matches of an ended
@@ -543,7 +531,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     inputs.records_in_finest_runs = config.records_in_finest_runs;
     inputs.records_whole_document = config.records_whole_document;
     inputs.notes_record_origins = config.notes_record_origins;
-    inputs.has_blocking_wheel_event_region_covering_viewport = wheel_event_region_state.has_blocking_wheel_event_region_covering_viewport;
+    inputs.has_blocking_wheel_event_region_covering_viewport = has_root_blocking_wheel_event_listener;
     inputs.wheel_event_listener_state_generation = document.page().wheel_event_listener_state_generation();
     inputs.chrome_metrics = document.page().chrome_metrics();
     inputs.paint_viewport_scrollbars = should_paint_viewport_scrollbars();
@@ -618,8 +606,8 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             .document_id = document.unique_id().value(),
             .viewport_rect = device_viewport_rect,
             .wheel_event_listener_state_generation = navigable->page().wheel_event_listener_state_generation(),
-            .has_blocking_wheel_event_listeners = wheel_event_region_state.has_blocking_wheel_event_listeners,
-            .has_blocking_wheel_event_region_covering_viewport = wheel_event_region_state.has_blocking_wheel_event_region_covering_viewport,
+            .has_blocking_wheel_event_listeners = has_root_blocking_wheel_event_listener,
+            .has_blocking_wheel_event_region_covering_viewport = has_root_blocking_wheel_event_listener,
             .viewport_keeps_horizontal_scrolls = viewport_keeps_horizontal_scrolls,
             .viewport_keeps_vertical_scrolls = viewport_keeps_vertical_scrolls,
             .device_pixels_per_css_pixel = device_pixels_per_css_pixel,
@@ -700,7 +688,7 @@ void publish_rust_display_list_recording(Layout::BegunRead const& read, DOM::Doc
     RecordingPublishContext publish_context { document_host(document), read };
     auto rust_timer = Core::ElapsedTimer::start_new(Core::TimerType::Precise);
     Layout::RustFFI::render_state_publish_recording(publish_context.host, recording_publish_callbacks(publish_context));
-    take_recording_trace_if_pending(read, document);
+    Layout::RustFFI::render_state_take_recording_trace(&document, document_host(document), &read);
     if (rust_painting_timing_enabled())
         dbgln("PAINT_RECORD rust={} µs", rust_timer.elapsed_time().to_microseconds());
 }

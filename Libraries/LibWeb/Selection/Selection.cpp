@@ -16,6 +16,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/Selection/Selection.h>
 
 namespace Web::Selection {

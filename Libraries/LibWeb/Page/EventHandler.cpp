@@ -70,7 +70,6 @@
 #include <LibWeb/Page/MiddleButtonScrollHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
@@ -1260,7 +1259,7 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
         if (!compositor_structural_epoch.has_value() || !root_document || !root_document->has_paint_state())
             return false;
         Layout::ForcedReadScope root_read { *root_document };
-        return *compositor_structural_epoch != root_document->paint_state().visual_context_tree_structural_epoch(root_read);
+        return *compositor_structural_epoch != Layout::RustFFI::render_state_visual_context_tree_structural_epoch(root_document->layout_node_arena().host(), root_read);
     };
 
     // An event that no compositor has seen, such as one a test makes, goes there first, as the UI's events do. The

@@ -91,7 +91,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
@@ -5613,12 +5612,11 @@ void LocalNavigable::arm_clock_lane(TickNow tick_now)
 Compositor::SealedPresentation LocalNavigable::seal_presentation(Layout::BegunRead const& read, DOM::Document& document, PaintConfig const& paint_config, bool records_display_list)
 {
     VERIFY(document.has_committed_viewport_box());
-    auto& paint_state = document.paint_state();
-    bool const sends_visual_context_tree = paint_state.take_visual_context_tree_compositor_update(read);
+    bool const sends_visual_context_tree = Layout::RustFFI::render_state_take_visual_context_tree_compositor_update(document.layout_node_arena().host(), &read);
     // A frame that records nothing takes the render state's tree as it is sampled.
     Optional<u64> visual_context_tree_structural_epoch;
     if (records_display_list)
-        visual_context_tree_structural_epoch = paint_state.visual_context_tree_structural_epoch(read);
+        visual_context_tree_structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(document.layout_node_arena().host(), &read);
     // A keyboard scroll reads the layout, which one the host knows is stale leaves to the next frame that lays it out.
     Optional<Compositing::KeyboardScrollState> keyboard_scroll_state;
     if (is_top_level_traversable() && !document.layout_is_known_stale())
@@ -5673,7 +5671,7 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
     // it back: the next tree comes with a paint state of its own.
     if (landing == Layout::RustFFI::FfiRecordingLanding::NothingRecorded) {
         if (in_flight.sends_visual_context_tree && document->has_paint_state())
-            document->paint_state().did_update_visual_context_values();
+            Layout::RustFFI::document_host_note_visual_context_tree_needs_compositor_update(document->layout_node_arena().host());
         give_back_unsent_scroll_requests(move(in_flight.scroll_requests));
         if (!has_been_destroyed() && active_document().ptr() == document.ptr())
             event_handler().note_frame_landed(Web::EventHandler::FramePlacement::Unchanged);
@@ -5689,7 +5687,7 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
         // What the recording made stands as the compositor's frame. One that landed after the host wrote the document's
         // rows leaves no hit-test items standing, as the boxes it shows may be gone.
         auto const hit_test_items_stand = landing == Layout::RustFFI::FfiRecordingLanding::LandedBehindRows ? Painting::HitTestItemsStand::No : Painting::HitTestItemsStand::Yes;
-        Painting::take_recording_trace_if_pending(read, *document);
+        Layout::RustFFI::render_state_take_recording_trace(document.ptr(), document->layout_node_arena().host(), read);
         hit_test_items_adoption = document->adopt_published_recording(hit_test_items_stand, *in_flight.recording);
         document->decode_images_at_sizes_drawn();
     }

@@ -49,7 +49,6 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/PaintTiming/PaintTiming.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -1317,7 +1316,11 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
         // 3. For each element element with 'auto' used value of 'content-visibility':
         auto* document_element = document.document_element();
         if (document_element) {
-            for (auto box_slot : document.paint_state().boxes_with_auto_content_visibility()) {
+            Vector<Compositing::RustFFI::NodeSlotId> boxes_with_auto_content_visibility;
+            Layout::RustFFI::render_state_boxes_with_auto_content_visibility(document.layout_node_arena().host(), &boxes_with_auto_content_visibility, [](void* boxes, Compositing::RustFFI::NodeSlotId slot) {
+                static_cast<Vector<Compositing::RustFFI::NodeSlotId>*>(boxes)->append(slot);
+            });
+            for (auto box_slot : boxes_with_auto_content_visibility) {
                 auto* layout_node = Painting::layout_node_for_committed_slot(read, document.layout_node_arena(), box_slot);
                 if (!layout_node)
                     continue;

@@ -570,7 +570,7 @@ pub unsafe extern "C" fn render_state_publish_compositor_animations(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     publish_pending: bool,
-) -> crate::painting::host::FfiCompositorAnimationPublishOutcome {
+) {
     // SAFETY: Guaranteed by the caller.
     unsafe { prepare_paint_properties(host, read) };
     let mut animations = host.take_compositor_animations();
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn render_state_publish_compositor_animations(
         animations.clear();
     }
     if animations.is_empty() && !host.has_published_compositor_animations() {
-        return crate::painting::host::FfiCompositorAnimationPublishOutcome::default();
+        return;
     }
     let has_animations = !animations.is_empty();
     let outcome = run_paint_pass(read, host, PassEffect::KeepsPaintPreparation, |arena| {
@@ -588,12 +588,18 @@ pub unsafe extern "C" fn render_state_publish_compositor_animations(
         )
     });
     host.set_has_published_compositor_animations(has_animations);
-    if outcome.published {
-        host.paint_preparation()
-            .visual_context_tree_needs_compositor_update
-            .set(true);
+    if !outcome.published {
+        return;
     }
-    outcome
+    host.paint_preparation()
+        .visual_context_tree_needs_compositor_update
+        .set(true);
+    if outcome.parameters_changed {
+        crate::animations::rendering_trace::note_rendering_trace_event("compositor animations updated");
+    }
+    if outcome.timing_anchors_changed {
+        crate::animations::rendering_trace::note_rendering_trace_event("compositor animation timing anchor updated");
+    }
 }
 
 /// The visual context tree of `host`'s document, prepared up to date.
@@ -808,27 +814,23 @@ pub unsafe extern "C" fn render_state_publish_recording(
     }
 }
 
+/// Adds the trace of the recording that landed last, if it left one, to the recording traces of `host`.
+///
 /// # Safety
 ///
-/// `host` must be the live document host of the live document `document`, on its document's thread, and `append_text`
-/// is called synchronously with `context`.
+/// `host` must be the live document host of the live document `document`, on its document's thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_take_recording_trace(
     document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    context: *mut c_void,
-    append_text: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-) -> bool {
+) {
     let Some(pending) = host.recording().take_pending_recording_trace() else {
-        return false;
+        return;
     };
     let recording = read_arena(host, read, (), |arena, ()| arena.paint_state().last_recording.clone());
-    let Some(recording) = recording else {
-        return false;
-    };
-    let Some(log) = recording.capture_log.as_ref() else {
-        return false;
+    let Some(log) = recording.as_ref().and_then(|recording| recording.capture_log.as_ref()) else {
+        return;
     };
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
@@ -845,9 +847,23 @@ pub unsafe extern "C" fn render_state_take_recording_trace(
         pending.should_paint_overlay,
         log.format(&mut name)
     );
-    // SAFETY: the host copies the text synchronously.
-    unsafe { append_text(context, text.as_ptr(), text.len()) };
-    true
+    host.host_tables().recording_traces.borrow_mut().push_str(&text);
+}
+
+/// Hands `append_text` the recording traces of `host` and forgets them.
+///
+/// # Safety
+///
+/// `append_text` is called synchronously with `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_take_recording_traces(
+    host: &crate::render_state::DocumentHost,
+    context: *mut c_void,
+    append_text: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+) {
+    let traces = std::mem::take(&mut *host.host_tables().recording_traces.borrow_mut());
+    // SAFETY: Guaranteed by the caller.
+    unsafe { append_text(context, traces.as_ptr(), traces.len()) };
 }
 
 /// The recorder state of `host`'s document, for a recording to take, once the last recording was published.

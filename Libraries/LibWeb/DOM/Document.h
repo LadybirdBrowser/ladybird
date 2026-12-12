@@ -702,9 +702,7 @@ public:
     Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
     bool has_committed_viewport_box() const;
 
-    bool has_paint_state() const { return !!m_paint_state; }
-    Painting::DocumentPaintState& paint_state();
-    Painting::DocumentPaintState const& paint_state() const;
+    bool has_paint_state() const { return m_has_paint_state; }
     // Whether the last layout committed a box whose `content-visibility` is `auto`.
     bool has_boxes_with_auto_content_visibility() const;
 
@@ -1951,7 +1949,6 @@ private:
     void process_pending_top_layer_layout_changes(Layout::BegunRead const& read);
 
     void update_active_element();
-    void collect_boxes_with_auto_content_visibility(Layout::BegunRead const& read);
     bool needs_style_update_after_layout(Layout::BegunRead const& read);
     Layout::RustFFI::FfiLayoutUpdateHostCallbacks layout_update_host_callbacks();
     Layout::RustFFI::FfiPaintPreparationHostCallbacks paint_preparation_host_callbacks();
@@ -2040,7 +2037,8 @@ private:
 
     RefPtr<Layout::NodeArena> m_layout_node_arena;
     NonnullOwnPtr<CommitMessages> m_commit_messages;
-    OwnPtr<Painting::DocumentPaintState> m_paint_state;
+    // Whether the document has built a layout tree since it last tore one down.
+    bool m_has_paint_state { false };
     mutable OwnPtr<RenderingStats> m_rendering_stats;
 
     GC::Ptr<Node> m_hovered_node;

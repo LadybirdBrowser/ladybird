@@ -20,7 +20,6 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/SVG/SVGFilterElement.h>
 
@@ -330,18 +329,25 @@ CSSPixelRect transform_reference_box(Layout::Node const& node)
     return rect;
 }
 
-Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document)
+static Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document, Optional<MonotonicTime> sample_time)
 {
     if (!document.has_committed_viewport_box())
         return {};
-    return document.paint_state().viewport_mapping(document, {}, document.page().client().device_pixels_per_css_pixel());
+    Layout::ForcedReadScope read { document };
+    Layout::RustFFI::FfiViewportMapping mapping {};
+    auto device_pixels_per_css_pixel = static_cast<float>(document.page().client().device_pixels_per_css_pixel());
+    Layout::RustFFI::render_state_viewport_mapping(const_cast<DOM::Document&>(document).layout_node_arena().host(), read, sample_time.has_value(), sample_time.has_value() ? sample_time->nanoseconds() : 0, device_pixels_per_css_pixel, &mapping);
+    return mapping;
+}
+
+Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document)
+{
+    return viewport_mapping(document, {});
 }
 
 Layout::RustFFI::FfiViewportMapping viewport_mapping_with_visual_animations_sampled_at(DOM::Document const& document, MonotonicTime sample_time)
 {
-    if (!document.has_committed_viewport_box())
-        return {};
-    return document.paint_state().viewport_mapping(document, sample_time, document.page().client().device_pixels_per_css_pixel());
+    return viewport_mapping(document, sample_time);
 }
 
 // NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and move a
@@ -389,7 +395,8 @@ CSSPixelPoint presented_scroll_offset(Layout::Node const& node, CSSPixelPoint sc
     auto const& document = node.document();
     if (!has_committed_box(node) || !document.has_committed_viewport_box())
         return scroll_offset;
-    if (!document.paint_state().translations_snap_to_device_pixels(document, committed_row_slot(node)))
+    Layout::ForcedReadScope read { document };
+    if (!Layout::RustFFI::render_state_translations_snap_to_device_pixels(node.document_host(), read, committed_row_slot(node)))
         return scroll_offset;
     auto pixel_ratio = document.page().client().device_pixels_per_css_pixel();
     auto snap = [&](CSSPixels value) { return CSSPixels::nearest_value_for(round(value.to_double() * pixel_ratio) / pixel_ratio); };

@@ -1103,6 +1103,9 @@ impl LayoutRoundAnswer {
                     .host_work
                     .pay(main_thread);
             }
+            if replaced_tree {
+                crate::painting::ffi::reset_paint_state(document_host);
+            }
             host.finish_layout_tree_build(main_thread, replaced_tree);
         }
         if self.commits.is_empty() {

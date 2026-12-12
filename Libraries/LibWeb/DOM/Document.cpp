@@ -1033,13 +1033,6 @@ Layout::NodeArena& Document::layout_node_arena()
                 return;
             }
         });
-        Layout::RustFFI::document_host_set_chrome_state_callback(
-            m_layout_node_arena->host(), this,
-            [](void* context, Compositing::RustFFI::NodeSlotId, Layout::RustFFI::PaintableRowResetKind kind) {
-                auto& document = *static_cast<Document*>(context);
-                if (kind == Layout::RustFFI::PaintableRowResetKind::ViewportRecommitted)
-                    document.paint_state().viewport_row_was_reset();
-            });
     }
     return *m_layout_node_arena;
 }
@@ -1210,8 +1203,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_query_selector_result_cache);
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
-    if (m_paint_state)
-        m_paint_state->visit_edges(visitor);
     if (m_document_translator)
         m_document_translator->visit_edges(visitor);
 
@@ -1428,7 +1419,7 @@ void Document::recompute_custom_highlight_paint_states(Layout::BegunRead const& 
         Layout::RustFFI::render_state_clear_custom_highlights(layout_node_arena().host());
         return;
     }
-    paint_state().recompute_custom_highlight_states(read, *this, *m_highlight_registry);
+    Painting::recompute_custom_highlight_states(read, *this, *m_highlight_registry);
 }
 
 void Document::set_find_in_page_highlighted_matches(GC::RootVector<GC::Ref<Range>> matches)
@@ -2023,7 +2014,7 @@ void Document::tear_down_layout_tree()
     m_hit_test_items_on_screen = {};
     if (layout_root)
         Layout::RustFFI::render_state_drop_subtree(layout_node_arena().host(), read, Layout::Node::slot_id(layout_root));
-    m_paint_state = nullptr;
+    m_has_paint_state = false;
     set_needs_full_layout_tree_update();
 }
 
@@ -2524,7 +2515,7 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
         // they're visible or not. If necessary, re-collect the content-visibility:auto set.
         inform_all_viewport_clients_about_the_current_viewport_rect();
         if (collects_boxes_with_auto_content_visibility)
-            collect_boxes_with_auto_content_visibility(read);
+            Layout::RustFFI::render_state_collect_boxes_with_auto_content_visibility(layout_node_arena().host(), &read, Layout::Node::slot_id(unsafe_layout_node(read)));
     }
 
     schedule_scroll_container_resnap();
@@ -3095,18 +3086,6 @@ bool Document::needs_style_update_after_layout(Layout::BegunRead const& read)
     return has_size_containers_needing_evaluation_after_layout(read)
         || m_needs_animated_style_update
         || style_computer().style_engine().has_pending_transaction(read);
-}
-
-// Collect elements with content-visibility: auto. This is used in the HTML event loop to avoid traversing the whole tree every time.
-void Document::collect_boxes_with_auto_content_visibility(Layout::BegunRead const& read)
-{
-    Vector<Compositing::RustFFI::NodeSlotId> boxes_with_auto_content_visibility;
-    Layout::RustFFI::render_state_collect_boxes_with_auto_content_visibility(
-        layout_node_arena().host(), &read, Layout::Node::slot_id(unsafe_layout_node(read)), &boxes_with_auto_content_visibility,
-        [](void* context, Compositing::RustFFI::NodeSlotId slot) {
-            static_cast<Vector<Compositing::RustFFI::NodeSlotId>*>(context)->append(slot);
-        });
-    paint_state().set_boxes_with_auto_content_visibility(move(boxes_with_auto_content_visibility));
 }
 
 void Document::clear_devtools_layout_inspection_data()
@@ -8021,21 +8000,9 @@ void Document::cancel_active_refresh()
     m_active_refresh_timer = nullptr;
 }
 
-Painting::DocumentPaintState& Document::paint_state()
-{
-    VERIFY(m_paint_state);
-    return *m_paint_state;
-}
-
 bool Document::has_boxes_with_auto_content_visibility() const
 {
-    return m_paint_state && !m_paint_state->boxes_with_auto_content_visibility().is_empty();
-}
-
-Painting::DocumentPaintState const& Document::paint_state() const
-{
-    VERIFY(m_paint_state);
-    return *m_paint_state;
+    return m_has_paint_state && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(m_layout_node_arena->host());
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-the-history-object-state
@@ -8980,7 +8947,7 @@ void Document::service_compositor_animation_wakeup(double timestamp)
     if (outcome.reached_wakeup) {
         if (outcome.reached_compositor_active_start) {
             Layout::ForcedReadScope read { *this };
-            paint_state().republish_visual_animations(read);
+            Layout::RustFFI::render_state_republish_visual_animations(layout_node_arena().host(), read);
         }
         HTML::note_rendering_trace_event("animation frame pump request"sv);
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
@@ -9005,7 +8972,7 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
 {
     CompositorAnimationUpdatePass pass { *this, read };
     pass.viewport_mapping = Painting::viewport_mapping(*this);
-    paint_state().begin_compositor_animation_update();
+    Layout::RustFFI::render_state_begin_compositor_animation_update(layout_node_arena().host());
 
     auto index_shadow_including_element_ancestors = [](Node& node, GC::RootHashTable<GC::Ref<Element>>& index) {
         for (auto* ancestor = &node; ancestor; ancestor = ancestor->parent_or_shadow_host()) {
@@ -9069,12 +9036,12 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
     // A descriptor must target the tree it is published with. The selection pass above can force
     // or release animation-only visual context nodes, so redo it after applying those updates.
     if (Layout::RustFFI::document_host_visual_contexts_need_update(layout_node_arena().host())) {
-        paint_state().publish_compositor_animations(read, Painting::DocumentPaintState::PublishPendingCompositorAnimations::No);
+        Layout::RustFFI::render_state_publish_compositor_animations(layout_node_arena().host(), &read, false);
         update_compositor_animations(read);
         return;
     }
 
-    paint_state().publish_compositor_animations(read, Painting::DocumentPaintState::PublishPendingCompositorAnimations::Yes);
+    Layout::RustFFI::render_state_publish_compositor_animations(layout_node_arena().host(), &read, true);
 
     if (outcome.has_wakeup_delay)
         schedule_compositor_animation_wakeup(outcome.wakeup_delay);
@@ -10670,10 +10637,9 @@ Optional<Painting::DisplayListRecording> Document::start_recording(Layout::Begun
     if (line_box_border_overlays_replace_cacheable_content)
         cache_mode = Painting::PaintCommandCacheMode::ReadOnly;
 
-    auto& document_paint_state = paint_state();
     // NB: Reading the epoch brings the visual context tree up to date, which the recording freezes. It does so before
     //     the inputs are gathered, as bringing the tree up to date can clamp scroll offsets.
-    auto visual_context_tree_structural_epoch = document_paint_state.visual_context_tree_structural_epoch(read);
+    auto visual_context_tree_structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), &read);
 
     Optional<Gfx::Color> surface_clear_color;
 
@@ -10772,7 +10738,7 @@ bool Document::hit_test_items_on_screen_are_current(Layout::BegunRead const& rea
         return false;
     DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
     // Reading the epoch prepares the paint properties, which can change what the rows say can be hit.
-    auto structural_epoch = paint_state().visual_context_tree_structural_epoch(read);
+    auto structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), &read);
     return hit_test_items_on_screen_are_as_adopted() && m_hit_test_items_on_screen->visual_context_tree_structural_epoch == structural_epoch;
 }
 
@@ -11185,7 +11151,7 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
     if (!has_committed_viewport_box())
         return "No paintable"_utf16;
 
-    if (paint_state().has_visual_context_tree(read))
+    if (Layout::RustFFI::render_state_has_visual_context_tree(layout_node_arena().host(), read))
         schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
 
     HTML::PaintConfig config { .records_whole_document = true, .notes_record_origins = options.owners || options.text || options.jsonl };
@@ -11210,7 +11176,7 @@ Optional<Painting::ElementRaster> Document::rasterize_element(Element& element, 
     update_highlight_states_if_needed(read);
     DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), read);
     // Reading the epoch brings the visual context tree up to date, which the recording freezes.
-    (void)paint_state().visual_context_tree_structural_epoch(read);
+    (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), read);
 
     element.for_each_shadow_including_inclusive_descendant([](Node& node) {
         if (auto* canvas = as_if<HTML::HTMLCanvasElement>(node); canvas && canvas->canvas_rendering_context_2d())

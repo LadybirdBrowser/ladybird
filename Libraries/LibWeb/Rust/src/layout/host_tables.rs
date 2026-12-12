@@ -18,7 +18,6 @@ use super::trace::DescribeNode;
 use super::update_layout::FfiLayoutUpdateHostCallbacks;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use crate::painting::host::{FfiGeometryHostCallbacks, FfiPaintPreparationHostCallbacks};
-use crate::painting::paintable_rows::ChromeStateCallback;
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -38,7 +37,6 @@ pub(crate) struct HostTables {
     /// Makes the shell of an anonymous row the first time something asks for it.
     pub(super) shell_factory: Cell<Option<ShellFactory>>,
     pub(super) style_record_host: Cell<Option<FfiStyleRecordHostCallbacks>>,
-    pub(crate) chrome_state_callback: Cell<Option<ChromeStateCallback>>,
     /// What the overflow pass tells the document once it has settled a box's scroll offset.
     pub(crate) geometry_host: Cell<Option<FfiGeometryHostCallbacks>>,
     /// What preparing the paint and hit testing properties asks of the document, and tells it.
@@ -71,6 +69,10 @@ pub(crate) struct HostTables {
     /// The boxes that were scroll snap containers when they were built or their style changed, in the order they first
     /// were, which a re-snap snaps where they still are.
     pub(crate) scroll_snap_containers: RefCell<Vec<NodeSlotId>>,
+    /// The boxes with an 'auto' used value of 'content-visibility', as the last layout tree change collected them.
+    pub(crate) boxes_with_auto_content_visibility: RefCell<Vec<NodeSlotId>>,
+    /// The traces of the recordings that landed since tracing began.
+    pub(crate) recording_traces: RefCell<String>,
     /// The resize the resizer of a box captured the pointer for.
     pub(crate) resize_action: RefCell<Option<crate::dom::cssom_view::ResizeAction>>,
 }
@@ -94,7 +96,6 @@ impl HostTables {
         self.layout_update_host.set(None);
         self.shell_factory.set(None);
         self.style_record_host.set(None);
-        self.chrome_state_callback.set(None);
         self.geometry_host.set(None);
         self.paint_preparation_host.set(None);
     }

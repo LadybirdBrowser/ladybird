@@ -897,7 +897,6 @@ class PerformancePaintTiming;
 namespace Web::Painting {
 
 class BoxViewRepaintAccess;
-class DocumentPaintState;
 
 }
 

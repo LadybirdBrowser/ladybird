@@ -16,7 +16,6 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListDumpOptions.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
-#include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/DragImageOverlay.h>
 #include <LibWeb/Painting/FlexboxInspectorOverlay.h>
 #include <LibWeb/Painting/GridInspectorOverlay.h>
@@ -81,8 +80,6 @@ WEB_API void commit_unrecorded_frame(Layout::BegunRead const&, DOM::Document&, C
 WEB_API void render_vector_images(Layout::BegunRead const&, DOM::Document&);
 // Publishes the recording, which has landed and stands.
 WEB_API void publish_rust_display_list_recording(Layout::BegunRead const&, DOM::Document&);
-// Hands the document the trace the recording it took in last left, if it left one.
-WEB_API void take_recording_trace_if_pending(Layout::BegunRead const&, DOM::Document&);
 // Dumps the display list the document recorded last.
 WEB_API Utf16String serialize_painting_dump(Layout::BegunRead const&, DOM::Document const&, DisplayListDumpOptions const&);
 WEB_API Utf16String display_list_dump_changes(Optional<StringView> previous_jsonl, StringView jsonl);

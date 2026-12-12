@@ -11,7 +11,6 @@
 
 namespace Web::Painting {
 
-class DocumentPaintState;
 class HitTestQuery;
 enum class HitTestItemsAdoption : u8;
 struct CaretPosition;

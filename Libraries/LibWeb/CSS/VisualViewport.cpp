@@ -13,7 +13,7 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/DocumentPaintState.h>
+#include <LibWeb/Painting/PaintingRustBridge.h>
 
 namespace Web::CSS {
 
@@ -111,8 +111,8 @@ void web_css_visual_viewport_did_change_offset_or_scale(void* document)
 static void update_accumulated_visual_context(DOM::Document& document)
 {
     Layout::ForcedReadScope read { document };
-    if (document.has_committed_viewport_box() && document.paint_state().has_visual_context_tree(read)) {
-        document.paint_state().update_visual_viewport_accumulated_visual_context(read, document);
+    if (document.has_committed_viewport_box() && Layout::RustFFI::render_state_has_visual_context_tree(document.layout_node_arena().host(), read)) {
+        Painting::rust_update_visual_viewport_transform(read, document);
         return;
     }
 

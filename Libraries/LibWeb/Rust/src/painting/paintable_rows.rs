@@ -21,7 +21,6 @@ use crate::painting::visual_context::{
 };
 use smallvec::{SmallVec, smallvec};
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -142,12 +141,6 @@ mod tests {
     }
 }
 
-/// How the document's chrome state hears that a row was reset.
-pub(crate) type ChromeStateCallback = (
-    *mut c_void,
-    unsafe extern "C" fn(*mut c_void, NodeSlotId, PaintableRowResetKind),
-);
-
 #[derive(Clone, Copy)]
 pub(crate) struct PaintableRowReset {
     slot: NodeSlotId,
@@ -155,14 +148,13 @@ pub(crate) struct PaintableRowReset {
 }
 
 impl PaintableRowReset {
-    /// Tells the document's chrome state, if it listens, that the row was reset.
+    /// Starts the document's paint state over where the row was the viewport's.
     pub(crate) fn tell(self, main_thread: &crate::stage::MainThread) {
-        let callback = main_thread
-            .host_tables()
-            .and_then(|host_tables| host_tables.chrome_state_callback.get());
-        if let Some((context, callback)) = callback {
-            // SAFETY: Registration and unregistration keep the callback context live.
-            unsafe { callback(context, self.slot, self.kind) };
+        if self.kind == PaintableRowResetKind::ViewportRecommitted
+            && let Some(host) = main_thread.host()
+            && host.host_tables().has_layout_arena()
+        {
+            crate::painting::ffi::viewport_row_was_reset(host);
         }
     }
 }
