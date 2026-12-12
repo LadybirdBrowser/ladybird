@@ -64,7 +64,7 @@
         for (const line of await next("report")) println(line);
 
         // NB: A listener removes the Set-Cookie header of the answer to the first handshake, so the second one sends no
-        //     cookie, which the server answers with first. The page that connects is that of a tab, so that its
+        //     cookie either, which the server answers each handshake with first. The page that connects is that of a tab, so that its
         //     cookies are not those of a frame of another site.
         const cookieURL = `ws://strip-cookie.webrequest.localhost:${port}/websocket-set-cookie`;
         const cookiePage = new URL(
@@ -80,7 +80,9 @@
                         };
                         socket.onerror = () => resolve("error");
                     });
-                    connect().then(connect).then(cookie => (document.title = "cookie: " + JSON.stringify(cookie)));
+                    connect().then(first => connect().then(second => {
+                        document.title = "cookie: " + JSON.stringify([first, second]);
+                    }));
                 <\/script>`,
             })
         );
