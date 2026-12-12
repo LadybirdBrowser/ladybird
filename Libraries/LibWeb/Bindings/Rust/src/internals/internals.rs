@@ -912,3 +912,7 @@ pub(crate) fn panic_render_state_for_testing(_this: &CppInterface, cx: &BrandedC
     render_state_testing::panic_render_state(cx, associated_document(cx));
     Ok(())
 }
+
+pub(crate) fn discard_decoded_image_frames(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    Ok(libweb_rust::html::bitmap_image::discard_all_discardable_frames(cx) as u64)
+}
