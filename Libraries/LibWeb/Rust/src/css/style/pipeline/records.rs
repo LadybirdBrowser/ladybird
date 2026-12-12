@@ -1228,7 +1228,7 @@ impl RetainedState {
             .map(|live| live.initial.clone())
             .expect("a style the host made inherits from one a pass styled");
         let record = Record::of_initial(&initial, payloads, counter_style_environment_identity);
-        self.install_new_record(Arc::new(record), 0)
+        self.install_new_record(Arc::new(record), derived_record_key_salt(payloads))
     }
 
     /// Install the record of a style derived from that of the record `source` is or composes
@@ -1259,7 +1259,7 @@ impl RetainedState {
                 rare.counter_style_environment_identity = identity;
             }
         }));
-        self.install_new_record(record, 0)
+        self.install_new_record(record, derived_record_key_salt(payloads))
     }
 
     /// Install the record of a sample composed over `source`, holding `payloads`, found by `overlay_hash`, the hash of
@@ -1279,6 +1279,20 @@ impl RetainedState {
             computed::record_dependency_flags(&record.facts(), &record.payloads)
         })
     }
+}
+
+/// The salt of the key a derived record holding `payloads` is found under: a hash of the color, font size and display
+/// its groups hold. The key reads those from the longhands, which a derived record takes from its source, so records
+/// derived from one source, or from the initial style, that inherit different values would otherwise all be found past
+/// one key.
+fn derived_record_key_salt(payloads: &crate::css::computed_values::StyleGroups) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let view = crate::css::computed_value_views::ComputedValuesView::of(payloads);
+    let mut hasher = crate::fast_hash::fast_hasher();
+    view.current_color().hash(&mut hasher);
+    view.font_size().raw_value().hash(&mut hasher);
+    pack_display(view.display()).hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Record {

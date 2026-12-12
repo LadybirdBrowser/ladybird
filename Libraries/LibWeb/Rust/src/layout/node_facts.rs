@@ -1409,6 +1409,10 @@ impl<'pass> NodeFacts<'pass> {
         has_flag(self.data(), NodeFlag::Anonymous)
     }
 
+    pub(crate) fn is_anonymous_box(&self) -> bool {
+        self.is_anonymous() && !self.is_generated_for_pseudo_element()
+    }
+
     pub(crate) fn is_anchor_candidate(&self) -> bool {
         self.pass.arena().node_is_anchor_candidate(self.node)
     }

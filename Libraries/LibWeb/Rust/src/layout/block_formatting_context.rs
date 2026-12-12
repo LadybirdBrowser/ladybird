@@ -4092,7 +4092,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 }
             }
         } else {
-            let space_available_for_contents = if facts.is_anonymous() {
+            let space_available_for_contents = if facts.is_anonymous_box() {
                 input.available_space
             } else {
                 cells.available_inner_space_or_constraints_from(input.available_space)
@@ -5405,7 +5405,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             }
         } else {
             // This box participates in the current block container's flow.
-            let space_available_for_children = if facts.is_anonymous() {
+            let space_available_for_children = if facts.is_anonymous_box() {
                 available_space
             } else {
                 self.cells_laid_out_here(sized_child)

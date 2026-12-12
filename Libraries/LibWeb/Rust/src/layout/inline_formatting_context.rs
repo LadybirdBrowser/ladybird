@@ -2631,7 +2631,7 @@ impl<'context> InlineFormattingContext<'context> {
 
     fn text_overflow_applies(&self) -> bool {
         let facts = self.facts(self.containing_block);
-        if facts.is_anonymous() {
+        if facts.is_anonymous_box() {
             return facts.inherits_text_overflow_ellipsis();
         }
         node_facts::node_applies_text_overflow_ellipsis(facts.computed_values_view_if_styled())
