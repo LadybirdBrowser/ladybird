@@ -3989,7 +3989,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             || node_facts::has_flag(facts.data(), NodeFlag::EstablishesAbsolutePositionContainingBlock)
             || node_facts::has_flag(facts.data(), NodeFlag::EstablishesFixedPositionContainingBlock)
             || fragments.any_pending_abspos_contained_by(shape)
-            || pass.in_flow_containing_block(shape) != link.placement.containing_block
+            || self.run.in_flow_containing_block(shape) != link.placement.containing_block
         {
             return None;
         }
