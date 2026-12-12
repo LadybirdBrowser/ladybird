@@ -38,6 +38,10 @@ using ContentInjectionCallback = Function<void(bool threw, Optional<String> resu
 // came, and calls the callback.
 WEB_API void inject_content(DOM::Document&, ContentInjection, ContentInjectionCallback);
 
+// The load of the extension with the UUID went away. Its injections whose time did not come do nothing, and the Hub,
+// which settled them already, hears nothing more of them.
+WEB_API void cancel_injections(String const& extension_uuid, u64 extension_load_serial);
+
 // The document went away or stopped being active. Its content scripts and injections whose time did not come do nothing,
 // and the Hub hears of those injections.
 WEB_API void document_stopped_being_active(DOM::Document&);

@@ -73,6 +73,8 @@ void document_has_content_scripts(DOM::Document& document, Vector<ContentScripts
 {
     if (scripts.is_empty())
         return;
+    for (auto const& extension_scripts : scripts)
+        load_reached_document(document, extension_scripts.extension_uuid, extension_scripts.extension_load_serial);
     documents().remove_all_matching([](auto const&, auto const& entry) { return !entry.document; });
     documents().set(document.id(), { document, move(scripts), Ran::Nothing });
 }
@@ -178,12 +180,23 @@ void inject_content(DOM::Document& document, ContentInjection injection, Content
         callback(false, {});
         return;
     }
+    load_reached_document(document, injection.extension_uuid, injection.extension_load_serial);
     if (time_came(document, injection.run_at)) {
         inject_now(document, injection, callback);
         return;
     }
     auto& entry = pending_injections().ensure(document.id(), [&] { return DocumentInjections { document, {} }; });
     entry.injections.append({ move(injection), move(callback) });
+}
+
+void cancel_injections(String const& extension_uuid, u64 extension_load_serial)
+{
+    pending_injections().remove_all_matching([&](auto const&, auto& entry) {
+        entry.injections.remove_all_matching([&](auto const& pending) {
+            return pending.injection.extension_uuid == extension_uuid && pending.injection.extension_load_serial == extension_load_serial;
+        });
+        return entry.injections.is_empty();
+    });
 }
 
 void document_stopped_being_active(DOM::Document& document)

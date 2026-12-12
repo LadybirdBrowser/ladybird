@@ -152,6 +152,14 @@ static HashMap<HTML::CrossProcessId, Vector<GC::Weak<ExtensionContext>>>& contex
     return *contexts;
 }
 
+// The latest load of each extension whose content scripts or injections reached each document. Those of an earlier
+// load get no API there any more.
+static HashMap<HTML::CrossProcessId, HashMap<String, u64>>& latest_load_serials()
+{
+    static NeverDestroyed<HashMap<HTML::CrossProcessId, HashMap<String, u64>>> serials;
+    return *serials;
+}
+
 static GC::Ptr<ExtensionContext> find_context(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid)
 {
     auto document_contexts = contexts().get(document_id);
@@ -241,18 +249,27 @@ void document_was_created(DOM::Document& document)
     web_extensions_run_surface_script(script, context, Utf16String::from_utf8(extension->bootstrap_json).into_raw(), false);
 }
 
+void load_reached_document(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial)
+{
+    auto& latest = latest_load_serials().ensure(document.id()).ensure(extension_uuid, [&] { return extension_load_serial; });
+    latest = max(latest, extension_load_serial);
+    auto existing = find_context(document.id(), extension_uuid);
+    if (!existing || existing->extension_load_serial() >= latest)
+        return;
+    // NB: The extension loaded again, so the API of its scripts of the load before stops working at once, even if the
+    //     scripts of the new load wait for their time to run. Until then, what the new load sends to the document's
+    //     content scripts of the extension finds no API there, rather than that of the load before.
+    contexts().get(document.id())->remove_all_matching([&](auto const& context) { return context.ptr() == existing; });
+    existing->tear_down(PendingRequests::Reject);
+}
+
 bool create_content_script_context(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& bootstrap_json, GC::Cell& world_realm)
 {
-    if (auto existing = find_context(document.id(), extension_uuid)) {
-        if (existing->extension_load_serial() == extension_load_serial)
-            return true;
-        if (existing->extension_load_serial() > extension_load_serial)
-            return false;
-        // NB: The extension loaded again, so the API of its scripts of the load before stops working, and the Hub
-        //     answers the requests of the document's content scripts of the extension only to the new load's scripts.
-        contexts().get(document.id())->remove_all_matching([&](auto const& context) { return context.ptr() == existing; });
-        existing->tear_down(PendingRequests::Reject);
-    }
+    load_reached_document(document, extension_uuid, extension_load_serial);
+    if (extension_load_serial < latest_load_serials().get(document.id())->get(extension_uuid).value())
+        return false;
+    if (auto existing = find_context(document.id(), extension_uuid))
+        return true;
     auto context = document.heap().allocate<ExtensionContext>(document, extension_uuid, extension_load_serial);
     document.web_extension_contexts().append(context);
     contexts().ensure(document.id()).append(context);
@@ -266,8 +283,9 @@ bool create_content_script_context(DOM::Document& document, String const& extens
 
 void document_is_going_away(DOM::Document& document)
 {
-    if (contexts().is_empty())
+    if (contexts().is_empty() && latest_load_serials().is_empty())
         return;
+    latest_load_serials().remove(document.id());
     auto document_contexts = contexts().take(document.id());
     if (!document_contexts.has_value())
         return;

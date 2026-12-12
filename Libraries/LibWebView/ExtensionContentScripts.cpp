@@ -68,8 +68,11 @@ static HashMap<Web::HTML::CrossProcessId, HashTable<u64>>& injected_documents()
     return *documents;
 }
 
+static void cancel_injections_of(Extension const&);
+
 void extension_did_unload(Extension const& extension)
 {
+    cancel_injections_of(extension);
     injected_documents().remove_all_matching([&](auto const&, auto& load_serials) {
         load_serials.remove(extension.load_serial());
         return load_serials.is_empty();
@@ -130,6 +133,8 @@ struct PendingInjection {
     RefPtr<WebContentPage> requester_page;
     Web::HTML::CrossProcessId requester_document_id;
     u64 request_id { 0 };
+    // The load of the extension that asked.
+    u64 extension_load_serial { 0 };
     bool is_script { false };
     // The documents that did not do the injection yet, with the page of each and their position in the results.
     struct AwaitedDocument {
@@ -248,7 +253,7 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
     }
 
     auto token = Extension::allocate_event_token();
-    PendingInjection pending { requester_page, requester_document_id, request_id, is_script, {}, {}, false };
+    PendingInjection pending { requester_page, requester_document_id, request_id, extension.load_serial(), is_script, {}, {}, false };
     pending.results.resize(targets.size());
     for (size_t index = 0; index < targets.size(); ++index) {
         auto const& target = targets[index];
@@ -295,6 +300,27 @@ static void stop_awaiting_documents(Function<bool(Web::HTML::CrossProcessId, Pen
     }
     for (auto token : answered_tokens)
         answer(pending_injections().take(token).release_value());
+}
+
+// NB: The injections of a load of an extension that went away do nothing, even in the documents whose time for them did
+//     not come yet, and the extension's page that asked hears that they failed, if it is still there.
+static void cancel_injections_of(Extension const& extension)
+{
+    Vector<u64> cancelled_tokens;
+    for (auto const& [token, injection] : pending_injections()) {
+        if (injection.extension_load_serial == extension.load_serial())
+            cancelled_tokens.append(token);
+    }
+    HashTable<WebContentPage*> cancelled_pages;
+    for (auto token : cancelled_tokens) {
+        auto injection = pending_injections().take(token).release_value();
+        for (auto const& [document_id, awaited] : injection.awaited_documents) {
+            if (cancelled_pages.set(awaited.page.ptr()) == HashSetResult::InsertedNewEntry && awaited.page->is_open())
+                awaited.page->async_cancel_extension_content_injections(extension.uuid(), extension.load_serial());
+        }
+        if (injection.requester_page->is_open())
+            injection.requester_page->async_deliver_extension_api_response(injection.requester_document_id, {}, injection.request_id, "The extension unloaded"_string, {});
+    }
 }
 
 void page_did_close(WebContentPage& page)
