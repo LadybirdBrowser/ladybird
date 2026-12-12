@@ -232,9 +232,38 @@ void view_did_change(ViewImplementation const& view)
     });
 }
 
+// The calls of tabs.create() and tabs.update() that wait for their tab to become the current tab of its window, by the
+// ID of the tab.
+static HashMap<u64, Vector<Function<void(ViewImplementation const&)>>>& awaited_activations()
+{
+    static NeverDestroyed<HashMap<u64, Vector<Function<void(ViewImplementation const&)>>>> activations;
+    return *activations;
+}
+
+static void settle_awaited_activations(ViewImplementation const& view)
+{
+    if (auto callbacks = awaited_activations().take(view.view_id()); callbacks.has_value()) {
+        for (auto const& callback : *callbacks)
+            callback(view);
+    }
+}
+
+// NB: The UI makes a tab the current tab of its window after the Hub asks it to, so a call that asks for that answers
+//     once it happened, or once the tab goes away. A view that the UI cannot make current, as in a headless browser, is
+//     as current as it gets already.
+static void when_active(ViewImplementation& view, Function<void(ViewImplementation const&)> callback)
+{
+    if (view.is_current_tab_of_window() || !view.on_activate_tab) {
+        callback(view);
+        return;
+    }
+    awaited_activations().ensure(view.view_id()).append(move(callback));
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onActivated
 void view_did_become_active(ViewImplementation const& view)
 {
+    settle_awaited_activations(view);
     if (!s_an_extension_is_loaded || !tab_states().contains(view.view_id()))
         return;
     auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"windowId\":{}}}]", view.view_id(), window_id));
@@ -246,6 +275,7 @@ void view_did_become_active(ViewImplementation const& view)
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onRemoved
 void view_will_close(ViewImplementation const& view)
 {
+    settle_awaited_activations(view);
     if (!s_an_extension_is_loaded || !tab_states().remove(view.view_id()))
         return;
     // NB: The view is on its way out, and the browser may be too, so the event goes out once the event loop runs.
@@ -378,7 +408,14 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             return;
         }
         view->load_from_browser_ui(action.url.value_or(Application::settings().new_tab_page_url()));
-        resolve(extension.tab_json(tab_of(*view)));
+        if (action.active != true) {
+            resolve(extension.tab_json(tab_of(*view)));
+            return;
+        }
+        when_active(*view, [page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, document_id, request_id](ViewImplementation const& view) {
+            if (page->is_open())
+                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, extension->tab_json(tab_of(view)));
+        });
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/update
@@ -386,9 +423,16 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         auto* view = view_of_tab(action.tab_id);
         if (action.url.has_value())
             view->load_from_browser_ui(*action.url);
-        if (action.active == true && view->on_activate_tab)
+        if (action.active != true) {
+            resolve(extension.tab_json(tab_of(*view)));
+            return;
+        }
+        if (!view->is_current_tab_of_window() && view->on_activate_tab)
             view->on_activate_tab();
-        resolve(extension.tab_json(tab_of(*view)));
+        when_active(*view, [page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, document_id, request_id](ViewImplementation const& view) {
+            if (page->is_open())
+                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, extension->tab_json(tab_of(view)));
+        });
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
