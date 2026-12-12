@@ -63,7 +63,8 @@ static QLabel* plain_label(QString const& text, QWidget* parent)
     auto* label = new QLabel(parent);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    // NB: The text cannot be selected, so that the zero-width spaces are never copied with it.
+    label->setTextInteractionFlags(Qt::NoTextInteraction);
     label->setText(with_breaks_in_long_words(text));
     return label;
 }
