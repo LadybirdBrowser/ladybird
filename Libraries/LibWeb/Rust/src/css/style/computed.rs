@@ -1764,8 +1764,7 @@ impl ComputedGroupSets {
 
     /// The raw custom-property environment identity behind a node's record.
     pub fn custom_property_environment_identity(&self, node: StyleNodeID) -> Option<u64> {
-        let installed = self.installed_column.get(node.element_index()? as usize)?.as_ref()?.id;
-        Some(self.installed.get(installed)?.custom_property_environment())
+        Some(self.held_record(node)?.custom_property_environment())
     }
 
     /// Each element holding an installed record, with the custom-property environment that names.
