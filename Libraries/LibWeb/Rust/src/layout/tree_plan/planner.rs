@@ -2131,6 +2131,11 @@ impl<'a> Planner<'a> {
         let Some((row, entry_top)) = self.keepable_row(element) else {
             return false;
         };
+        if self.tree.node(self.current_parent()).kind() == NodeKind::FieldSetBox
+            && self.engine.element_box_kind(element) == ElementBoxKind::Legend
+        {
+            return false;
+        }
         let backdrop = if is_top_layer_member {
             match self.keepable_backdrop_row(element, entry_top) {
                 Some(backdrop) => backdrop,
@@ -2405,12 +2410,12 @@ impl<'a> Planner<'a> {
             ElementLayoutKind::ContentReplacement | ElementLayoutKind::Normal => {}
         }
         let Some(PreparedBox {
-            kind,
+            mut kind,
             construction_facts,
             publishes_no_pseudo_element_records,
             has_style_containment,
             flags,
-            box_facts,
+            mut box_facts,
             payloads,
             style_facts,
             is_unbound,
@@ -2438,6 +2443,25 @@ impl<'a> Planner<'a> {
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
             return;
         }
+        let parent = self.current_parent();
+        // https://html.spec.whatwg.org/multipage/rendering.html#rendered-legend
+        // If the element's box has a child box that matches the conditions in the list below, then the first such
+        // child box is the 'fieldset' element's rendered legend:
+        // The child is a legend element.
+        // The child's used value of 'float' is 'none'.
+        // The child's used value of 'position' is not 'absolute' or 'fixed'.
+        if box_kind == ElementBoxKind::Legend
+            && layout_kind == ElementLayoutKind::Normal
+            && box_facts & (box_fact::FLOATING | box_fact::ABSOLUTELY_POSITIONED) == 0
+            && self.tree.node(parent).kind() == NodeKind::FieldSetBox
+            && !self.tree.node(parent).has_fact(box_fact::HAS_RENDERED_LEGEND)
+        {
+            *self.tree.facts_mut(parent) |= box_fact::HAS_RENDERED_LEGEND;
+            // The 'display' property is expected to behave as if its computed value was blockified.
+            let display = display.blockified();
+            kind = crate::layout::tree_builder::node_kind_for_legend(display).expect("a rendered legend has a box");
+            box_facts = (box_facts & !box_fact::OF_DISPLAY) | box_facts_of_display(display) | box_fact::RENDERED_LEGEND;
+        }
         self.places_boxes_of_unbound_nodes |= is_unbound;
         let node = self.tree.push(PlanNode {
             style: Some(payloads),
@@ -2451,7 +2475,6 @@ impl<'a> Planner<'a> {
             self.tree.math_layout_kinds.insert(node, math_layout_kind);
         }
 
-        let parent = self.current_parent();
         let is_inline_outside = box_facts & box_fact::INLINE_OUTSIDE != 0;
         if type_facts
             & (element_adjustment_fact::IS_SVG_MASK_ELEMENT

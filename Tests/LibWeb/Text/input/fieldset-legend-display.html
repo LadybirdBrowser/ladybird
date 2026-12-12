@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    fieldset { margin: 0; padding: 0; border: 4px solid; width: 200px; }
+    legend { padding: 0; width: 100px; grid-template-columns: 30px 70px; }
+    .row { display: table-row; }
+    .row div { display: table-cell; }
+    .item { width: 30px; height: 12px; }
+</style>
+<fieldset>
+    <legend id="first" style="display: inline-table"><div class="row"><div class="item"></div><div class="item"></div></div></legend>
+    <legend id="second" style="display: table-row-group"><div class="row"><div class="item"></div><div class="item"></div></div></legend>
+</fieldset>
+<script>
+    test(() => {
+        const fieldset = document.querySelector("fieldset");
+        function measure(legend) {
+            const rect = legend.getBoundingClientRect();
+            const top = rect.top - fieldset.getBoundingClientRect().top;
+            const [a, b] = legend.querySelectorAll(".item");
+            const dx = b.getBoundingClientRect().left - a.getBoundingClientRect().left;
+            println(`${getComputedStyle(legend).display}: top ${top}, size ${rect.width}x${rect.height}, spacing ${dx}`);
+        }
+
+        measure(first);
+        measure(second);
+        first.style.display = "none";
+        measure(second);
+        const row = second.firstElementChild;
+        row.replaceWith(...row.children);
+        for (const display of ["flex", "grid", "list-item"]) {
+            second.style.display = display;
+            measure(second);
+        }
+    });
+</script>

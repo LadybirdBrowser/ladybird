@@ -19,7 +19,7 @@ use crate::css::style::layout_style::{AnonymousStyleKind, AnonymousStyleOverride
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::layout_node_arena::{LayoutNodeArena, OwedImageResources, StaleWalkFacts};
 use crate::layout::node_data::{
-    GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, GENERATED_FOR_FIRST_LETTER,
+    ElementFact, GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, GENERATED_FOR_FIRST_LETTER,
     GENERATED_FOR_MARKER, NodeData, NodeFlag, NodeKind, NodeSlotId, pseudo_kind_of,
 };
 use crate::layout::quote_depth::QuoteDepthCursor;
@@ -99,6 +99,13 @@ pub enum ElementLayoutKind {
     SvgPattern,
     SvgMarker,
     Normal,
+}
+
+pub(crate) fn used_display_of_node(data: &NodeData, display: FfiDisplay) -> FfiDisplay {
+    if data.is_rendered_legend() {
+        return display.blockified();
+    }
+    used_display_of_box(data.kind.get(), data.flags.get(), display)
 }
 
 /// The display the box of `kind`, with construction flags `flags`, uses for `display`, the computed display of its
@@ -208,6 +215,13 @@ pub(crate) fn node_kind_for_display(display: FfiDisplay) -> Option<NodeKind> {
     Some(NodeKind::InlineNode)
 }
 
+pub(crate) fn node_kind_for_legend(display: FfiDisplay) -> Option<NodeKind> {
+    match node_kind_for_display(display)? {
+        NodeKind::BlockContainer if display.is_block_outside() => Some(NodeKind::LegendBox),
+        kind => Some(kind),
+    }
+}
+
 /// The kind of principal box an element asks for. The element's own type and state decided its
 /// box kind at style time; its computed display decides the box for the kinds that leave the
 /// choice to it, and `appearance: none` suppresses an input's native widget.
@@ -226,7 +240,7 @@ pub(crate) fn node_kind_for_element_box_kind(
         ElementBoxKind::Break => NodeKind::BreakNode,
         ElementBoxKind::WordBreakOpportunity => NodeKind::WordBreakOpportunityNode,
         ElementBoxKind::FieldSet => NodeKind::FieldSetBox,
-        ElementBoxKind::Legend => NodeKind::LegendBox,
+        ElementBoxKind::Legend => return node_kind_for_legend(display),
         ElementBoxKind::Audio => NodeKind::AudioBox,
         ElementBoxKind::Video => NodeKind::VideoBox,
         ElementBoxKind::Canvas => NodeKind::CanvasBox,
@@ -1221,7 +1235,7 @@ impl<'a> TreeBuilderHost<'a> {
             return;
         };
         let data = self.data(node);
-        let used_display = used_display_of_box(data.kind.get(), data.flags.get(), display);
+        let used_display = used_display_of_node(data, display);
         if used_display != display {
             let host_calls = self.host_calls();
             self.arena_mut().update_layout_style(host_calls, node, |style, _| {
@@ -1230,10 +1244,26 @@ impl<'a> TreeBuilderHost<'a> {
         }
     }
 
+    fn mark_rendered_legend(&mut self, slot: NodeSlotId) {
+        let facts = self.data(slot).element_facts.get();
+        self.arena_mut()
+            .write_shape(slot)
+            .set_element_facts(facts | ElementFact::RendersFieldsetLegend as u8);
+    }
+
     /// The row an element's principal box of `kind` is built in, stamped with `record`, the style
     /// record the element published, and the display its box uses.
-    fn create_element_box(&mut self, element: StyleNodeID, kind: NodeKind, record: u64) -> NodeSlotId {
+    fn create_element_box(
+        &mut self,
+        element: StyleNodeID,
+        kind: NodeKind,
+        record: u64,
+        is_rendered_legend: bool,
+    ) -> NodeSlotId {
         let slot = self.stamp_dom_box(kind, Some(element));
+        if is_rendered_legend {
+            self.mark_rendered_legend(slot);
+        }
         self.arena_mut().stamp_published_style(slot, record);
         if kind == NodeKind::ImageBox {
             self.arena_mut()

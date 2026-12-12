@@ -200,6 +200,23 @@ impl FfiDisplay {
         self.tag == DISPLAY_TAG_BOX && self.box_value == DISPLAY_BOX_CONTENTS
     }
 
+    pub(crate) fn blockified(self) -> Self {
+        // https://drafts.csswg.org/css-display-3/#transformations
+        // If a layout-internal box is blockified, its inner display type converts to flow so that it becomes a block container.
+        if self.is_internal() {
+            return Self::block();
+        }
+        assert!(self.is_outside_and_inside());
+        // For legacy reasons, if an inline block box (inline flow-root) is blockified, it becomes a block box
+        // (losing its flow-root nature).
+        let inside = if self.is_inline_block() {
+            DISPLAY_INSIDE_FLOW
+        } else {
+            self.inside
+        };
+        Self::outside_and_inside(DISPLAY_OUTSIDE_BLOCK, inside, self.list_item)
+    }
+
     pub fn is_block_outside(&self) -> bool {
         self.is_outside_and_inside() && self.outside == DISPLAY_OUTSIDE_BLOCK
     }

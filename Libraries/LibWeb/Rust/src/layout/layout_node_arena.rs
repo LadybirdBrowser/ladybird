@@ -4326,7 +4326,7 @@ impl LayoutNodeArena {
             return;
         };
         let data = self.data(node);
-        let used_display = super::tree_builder::used_display_of_box(data.kind.get(), data.flags.get(), display);
+        let used_display = super::tree_builder::used_display_of_node(data, display);
         if used_display != display {
             self.update_layout_style(host_calls, node, |style, _| style.set_display(used_display));
         }
@@ -6972,6 +6972,10 @@ impl super::node_facts::NodeShape for LiveRow<'_> {
 }
 
 impl<'a> crate::painting::paint_read::PaintRow<'a> for LiveRow<'a> {
+    fn is_rendered_legend(self) -> bool {
+        self.data.is_rendered_legend()
+    }
+
     fn generated_for(self) -> u8 {
         self.data.generated_for.get()
     }

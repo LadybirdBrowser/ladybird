@@ -314,7 +314,8 @@ fn commit_row_one_by_one(
             let kind = host.data(slot).kind.get();
             if row.facts & box_fact::STAMPED_BY_BUILDER != 0 {
                 let taken = host.arena_mut().allocate_preallocated_row(slot);
-                let stamped = host.create_element_box(element, kind, record);
+                let stamped =
+                    host.create_element_box(element, kind, record, row.facts & box_fact::RENDERED_LEGEND != 0);
                 assert_eq!(stamped, slot, "the builder stamps the row the plan made");
                 host.arena_mut().give_back_planned_row(slot, taken, !derived_on_commit);
                 if row.facts & box_fact::OWNS_CONTENT_REPLACEMENT_IMAGE != 0 {
@@ -440,6 +441,9 @@ fn commit_row_one_by_one(
                 .into_slot();
             assert_eq!(wrapper, slot, "the builder stamps the row the plan made");
             host.arena_mut().give_back_planned_row(slot, taken, !derived_on_commit);
+            if row.facts & box_fact::RENDERED_LEGEND != 0 {
+                host.mark_rendered_legend(slot);
+            }
             // NB: The wrapper took over the table's outer properties, which the table's box no longer has.
             let host_calls = host.host_calls();
             host.arena_mut()

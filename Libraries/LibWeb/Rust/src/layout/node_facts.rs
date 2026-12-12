@@ -617,8 +617,7 @@ pub(crate) fn node_forms_containing_block_for_children(
 /// An inline-level box laid out as a single opaque box on the line rather than as a fragmented inline. Inline flow
 /// boxes are otherwise walked into by inline layout, which would lay the boxes inside out against the containing block
 /// of the enclosing inline formatting context: a box that is its own children's containing block has to be laid out as
-/// one box instead. Elements whose box type does not follow from their display reach that case, since <legend> and
-/// <fieldset> get a block container box whatever their computed display says.
+/// one box instead.
 pub(crate) fn node_is_atomic_inline(data: &impl NodeShape, style: Option<ComputedValuesView<'_>>) -> bool {
     has_flag(data, NodeFlag::IsReplacedElement)
         || data.kind() == NodeKind::ListItemMarkerBox
@@ -1612,15 +1611,9 @@ impl<'pass> NodeFacts<'pass> {
         if data.kind.get() != NodeKind::FieldSetBox {
             return Node::INVALID;
         }
-        let mut child = data.first_child.get();
-        while !child.is_invalid() {
-            let child_data = self.pass.node_data(child);
-            if child_data.kind.get() == NodeKind::LegendBox
-                && !node_is_out_of_flow(child_data, self.pass.computed_values_view_if_styled(child))
-            {
-                return child;
-            }
-            child = child_data.next_sibling.get();
+        let child = data.first_child.get();
+        if !child.is_invalid() && self.pass.node_data(child).is_rendered_legend() {
+            return child;
         }
         Node::INVALID
     }

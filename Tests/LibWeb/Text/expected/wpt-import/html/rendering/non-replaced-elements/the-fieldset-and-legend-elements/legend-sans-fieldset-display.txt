@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	.table
+Pass	.caption
+Pass	.col
+Pass	.tbody
+Pass	.tr
+Pass	.td
+Pass	.li
+Pass	.inline
+Pass	.inline-block
