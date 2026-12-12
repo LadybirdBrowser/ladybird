@@ -22,7 +22,7 @@ enum class CorsMode {
 using StyleResourceURL = Variant<::URL::URL, CSS::URL>;
 
 // FIXME: This awkward API represents a CSS rule or a css declaration block. This could be a variant of
-//        those two classes, but ImageStyleValue does not have ready access to those types but still
+//        those two classes, but an image of a style does not have ready access to those types but still
 //        wants to go through CSS fetch. There is surely a less jank way of representing this.
 struct RuleOrDeclaration {
     struct StyleDeclaration {

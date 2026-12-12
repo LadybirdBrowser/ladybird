@@ -17,8 +17,6 @@
 #include <LibGC/Weak.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/DOM/NodeIdentity.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -291,19 +289,7 @@ public:
     CSS::PointerEvents pointer_events() const { return CSS::pointer_events_from_inherited_bits(inherited_set_values().bits); }
     Optional<Utf16FlyString> view_transition_name() const { return style_group<CSS::ComputedValues::MiscInteractionValues>().view_transition_name_value(); }
     Color background_color() const { return style_group<CSS::ComputedValues::BackgroundValues>().background_color_value(color()); }
-    // One image per background layer, null where the layer has no image.
-    ReadonlySpan<RefPtr<CSS::AbstractImageStyleValue const>> background_images() const
-    {
-        if (!m_background_images.has_value())
-            m_background_images = style_group<CSS::ComputedValues::BackgroundValues>().background_images_value();
-        return *m_background_images;
-    }
-    CSS::AbstractImageStyleValue const* list_style_image() const
-    {
-        if (!m_list_style_image.has_value())
-            m_list_style_image = style_group<CSS::ComputedValues::InheritedListTableValues>().list_style_image_value();
-        return m_list_style_image->ptr();
-    }
+    bool has_background_image() const { return style_group<CSS::ComputedValues::BackgroundValues>().has_background_image(); }
     CSS::ComputedFilterView backdrop_filter() const { return style_group<CSS::ComputedValues::EffectsValues>().backdrop_filter_value(); }
     CSS::ComputedFilterView filter() const { return style_group<CSS::ComputedValues::EffectsValues>().filter_value(); }
     CSS::MixBlendMode mix_blend_mode() const { return style_group<CSS::ComputedValues::EffectsValues>().mix_blend_mode_value(); }
@@ -356,9 +342,7 @@ private:
     // or has the arena adopt one it derived, and a job that derives one tells the layout node.
     bool m_has_layout_derived_style { false };
     CSS::StyleRecordID m_style_record_identity;
-    mutable Optional<Vector<RefPtr<CSS::AbstractImageStyleValue const>>> m_background_images;
     mutable Optional<Vector<RefPtr<CSS::CursorStyleValue const>>> m_cursor_style_values;
-    mutable Optional<RefPtr<CSS::AbstractImageStyleValue const>> m_list_style_image;
 };
 
 template<>

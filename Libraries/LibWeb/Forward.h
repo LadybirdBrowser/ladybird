@@ -231,7 +231,6 @@ namespace Web::CSS {
 
 enum class ElementBoxKind : u8;
 
-class AbstractImageStyleValue;
 class Angle;
 class AnglePercentage;
 class AngleStyleValue;
@@ -287,8 +286,6 @@ class FrequencyStyleValue;
 class FunctionStyleValue;
 class HighlightRegistry;
 class HueRotateFilterStyleValue;
-class ImageSetStyleValue;
-class ImageStyleValue;
 class IntegerStyleValue;
 class KeywordStyleValue;
 class Length;

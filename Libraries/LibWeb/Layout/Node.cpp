@@ -7,7 +7,6 @@
  */
 
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -156,9 +155,7 @@ ReadonlySpan<RefPtr<CSS::CursorStyleValue const>> NodeWithStyle::cursor_style_va
 
 void NodeWithStyle::clear_style_value_caches()
 {
-    m_background_images.clear();
     m_cursor_style_values.clear();
-    m_list_style_image.clear();
 }
 
 }

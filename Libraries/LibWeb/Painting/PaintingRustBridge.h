@@ -8,7 +8,6 @@
 
 #include <AK/Types.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -19,6 +18,7 @@
 #include <LibWeb/Painting/DragImageOverlay.h>
 #include <LibWeb/Painting/FlexboxInspectorOverlay.h>
 #include <LibWeb/Painting/GridInspectorOverlay.h>
+#include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 
 namespace Web::Compositor {

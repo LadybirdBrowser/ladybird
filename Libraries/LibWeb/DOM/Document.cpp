@@ -73,7 +73,6 @@
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
 #include <LibWeb/CSS/StyleValues/FilterStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/OpacityValueStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
@@ -1861,7 +1860,7 @@ bool Document::body_background_propagates_to_canvas(Layout::BegunRead const& rea
     // [...] if the computed value of 'background-image' on the root element is none and its 'background-color' is
     // transparent, user agents must instead propagate the computed values of the background properties from that
     // element's first HTML BODY or XHTML body child element.
-    if (html_layout_node && (html_layout_node->background_color().alpha() || any_of(html_layout_node->background_images(), [](auto const& image) { return image; })))
+    if (html_layout_node && (html_layout_node->background_color().alpha() || html_layout_node->has_background_image()))
         return false;
     auto* body_element = body();
     auto* body_layout_node = body_element ? body_element->unsafe_layout_node(read) : nullptr;

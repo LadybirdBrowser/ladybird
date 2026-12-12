@@ -5316,12 +5316,9 @@ static Optional<Color> visible_page_background(DOM::Document const& document, La
         auto const* dom_node = node.dom_node();
         return dom_node && (dom_node == html_element || (body_background_propagates && dom_node == document.body()));
     };
-    auto has_background_image = [](Layout::NodeWithStyle const& box) {
-        return any_of(box.background_images(), [](auto const& image) { return image; });
-    };
     auto paints_an_image_over_the_canvas = [&](DOM::Element const* element) {
         auto const* box = element ? element->layout_node(read) : nullptr;
-        return box && is_in_the_canvas_color(*box) && has_background_image(*box);
+        return box && is_in_the_canvas_color(*box) && box->has_background_image();
     };
     if (paints_an_image_over_the_canvas(html_element) || paints_an_image_over_the_canvas(document.body()))
         background = {};
@@ -5432,10 +5429,10 @@ static Optional<Color> visible_page_background(DOM::Document const& document, La
                 || Layout::RustFFI::layout_row_alters_what_it_paints(box.document_host(), Layout::Node::slot_id(&box)))
                 continue;
             auto color = box.background_color();
-            if (box.is_box() && (color.alpha() == 255 || has_background_image(box)) && box.visibility() == CSS::Visibility::Visible
+            if (box.is_box() && (color.alpha() == 255 || box.has_background_image()) && box.visibility() == CSS::Visibility::Visible
                 && !is_in_the_canvas_color(box) && covers_the_document(box)) {
                 if (paints_after_covering_box(box)) {
-                    background = has_background_image(box) ? Optional<Color> {} : color;
+                    background = box.has_background_image() ? Optional<Color> {} : color;
                     covering_box = &box;
                 }
             }

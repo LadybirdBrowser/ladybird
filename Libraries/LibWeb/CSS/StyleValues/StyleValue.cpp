@@ -15,7 +15,6 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/BackgroundSizeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
@@ -34,8 +33,6 @@
 #include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FrequencyStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FunctionStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageSetStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/IntegerStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
@@ -126,7 +123,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::ColorScheme:
         return adopt_ref(*new (nothrow) ColorSchemeStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::ConicGradient:
-        return adopt_ref(*new (nothrow) AbstractImageStyleValue(Type::ConicGradient, data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::ConicGradient, data));
     case StyleValueFFI::StyleValueData::Tag::CustomIdent:
         return adopt_ref(*new (nothrow) CustomIdentStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Display:
@@ -161,13 +158,13 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Integer:
         return adopt_ref(*new (nothrow) IntegerStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Image:
-        return ImageStyleValue::adopt_rust_style_value_data(data);
+        return adopt_ref(*new (nothrow) StyleValue(Type::Image, data));
     case StyleValueFFI::StyleValueData::Tag::ImageSet:
-        return adopt_ref(*new (nothrow) ImageSetStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::ImageSet, data));
     case StyleValueFFI::StyleValueData::Tag::LightDark:
         return adopt_ref(*new (nothrow) ColorStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::LinearGradient:
-        return adopt_ref(*new (nothrow) AbstractImageStyleValue(Type::LinearGradient, data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::LinearGradient, data));
     case StyleValueFFI::StyleValueData::Tag::Angle:
         return adopt_ref(*new (nothrow) AngleStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Flex:
@@ -233,7 +230,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::RadialSize:
         return adopt_ref(*new (nothrow) StyleValue(Type::RadialSize, data));
     case StyleValueFFI::StyleValueData::Tag::RadialGradient:
-        return adopt_ref(*new (nothrow) AbstractImageStyleValue(Type::RadialGradient, data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::RadialGradient, data));
     case StyleValueFFI::StyleValueData::Tag::ScrollbarColor:
         return adopt_ref(*new (nothrow) StyleValue(Type::ScrollbarColor, data));
     case StyleValueFFI::StyleValueData::Tag::ScrollbarGutter:
@@ -364,12 +361,6 @@ Utf16String StyleValue::to_utf16_string(SerializationMode mode) const
 void StyleValue::serialize(Utf16StringBuilder& builder, SerializationMode mode) const
 {
     builder.append(to_utf16_string(mode));
-}
-
-AbstractImageStyleValue const& StyleValue::as_abstract_image() const
-{
-    VERIFY(is_abstract_image());
-    return static_cast<AbstractImageStyleValue const&>(*this);
 }
 
 #define __ENUMERATE_CSS_STYLE_VALUE_TYPE(title_case, snake_case, style_value_class_name) \

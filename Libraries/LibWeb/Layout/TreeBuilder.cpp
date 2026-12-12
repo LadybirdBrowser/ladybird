@@ -29,23 +29,23 @@ namespace Web::Layout {
 
 // Gives an image box the image of generated content it shows, which the box owns, and answers whether the image is
 // already there.
-static bool attach_owned_image_provider(NodeWithStyle& image_box, CSS::AbstractImageStyleValue const& image)
+static bool attach_owned_image_provider(NodeWithStyle& image_box, CSS::StyleValueFFI::StyleValueData const* image)
 {
     auto& document = image_box.document();
-    bool image_was_available = RustFFI::layout_attach_generated_image(image_box.document_host(), Node::slot_id(&image_box), &document, &document.css_image_resources(), image.rust_style_value_data(), document.page().client().device_pixels_per_css_pixel());
+    bool image_was_available = RustFFI::layout_attach_generated_image(image_box.document_host(), Node::slot_id(&image_box), &document, &document.css_image_resources(), image, document.page().client().device_pixels_per_css_pixel());
     if (image_was_available)
         RustFFI::render_state_set_needs_layout_update(image_box.document_host(), Node::slot_id(&image_box));
     return image_was_available;
 }
 
-static RefPtr<CSS::AbstractImageStyleValue const> content_replacement_image(CSS::StyleValue const& content)
+static RefPtr<CSS::StyleValue const> content_replacement_image(CSS::StyleValue const& content)
 {
     if (!content.is_content())
         return nullptr;
     auto const& items = content.as_content().content().values();
     if (items.size() != 1 || !items.first()->is_abstract_image())
         return nullptr;
-    return &items.first()->as_abstract_image();
+    return items.first();
 }
 
 // The image box the build stamped for an element or pseudo-element whose content is a single image owns the provider
@@ -54,7 +54,7 @@ static bool attach_content_replacement_image(NodeWithStyle& image_box)
 {
     auto replacement_image = content_replacement_image(image_box.style_group<CSS::ComputedValues::ContentValues>().computed_content_value());
     VERIFY(replacement_image);
-    return attach_owned_image_provider(image_box, *replacement_image);
+    return attach_owned_image_provider(image_box, replacement_image->rust_style_value_data());
 }
 
 static void attach_owed_style_images(NodeWithStyle& node, RustFFI::FfiStyleImageFacts images)
@@ -89,18 +89,19 @@ bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& d
         return false;
     auto& arena = document.layout_node_arena();
     auto& image_box = as<NodeWithStyle>(*static_cast<Node*>(RustFFI::render_state_node_shell_if_live(arena.host(), &read, slot)));
-    auto image = [&] -> NonnullRefPtr<CSS::AbstractImageStyleValue const> {
+    auto image = [&] -> CSS::StyleValueFFI::StyleValueData const* {
         if (generated_image.kind == RustFFI::FfiGeneratedImageKind::ListStyleImage) {
             auto& marker = as<NodeWithStyle>(*static_cast<Node*>(RustFFI::render_state_node_shell_if_live(arena.host(), &read, generated_image.marker)));
-            return *marker.list_style_image();
+            return static_cast<CSS::StyleValueFFI::StyleValueData const*>(marker.style_group<CSS::ComputedValues::InheritedListTableValues>().list_style_image.pointer);
         }
         // NB: A row's generated_for numbers a pseudo-element as its CSS::PseudoElement plus one.
         auto const* groups = DOM::AbstractElement { *element, static_cast<CSS::PseudoElement>(generated_for - 1) }.style_record_groups();
         VERIFY(groups);
         auto content = CSS::style_record_group<CSS::ComputedValues::ContentValues>(groups).computed_content_value();
-        return content->as_content().content().values()[generated_image.content_index]->as_abstract_image();
+        // NB: The value lives in the style record of the pseudo-element, which outlives the call.
+        return content->as_content().content().values()[generated_image.content_index]->rust_style_value_data();
     }();
-    bool image_was_available = attach_owned_image_provider(image_box, *image);
+    bool image_was_available = attach_owned_image_provider(image_box, image);
     attach_owed_style_images(image_box, images);
     return image_was_available;
 }

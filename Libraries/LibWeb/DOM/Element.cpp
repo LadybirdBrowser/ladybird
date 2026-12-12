@@ -52,7 +52,7 @@
 #include <LibWeb/CSS/StylePropertyMap.h>
 #include <LibWeb/CSS/StylePropertyMapReadOnly.h>
 #include <LibWeb/CSS/StyleSheetInvalidation.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
+#include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ContentStyleValue.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
@@ -4425,7 +4425,7 @@ static bool subtree_renders_list_item_counters(Element const& ancestor, bool ite
             && display.is_list_item()
             && (!marker_groups || CSS::style_record_group<CSS::ComputedValues::ContentValues>(marker_groups).content_is_normal())) {
             auto const& list_table = CSS::style_record_group<CSS::ComputedValues::InheritedListTableValues>(groups);
-            if (!list_table.list_style_image_value()
+            if (!list_table.has_list_style_image()
                 && element.style_scope().list_style_type_depends_on_counter_value(static_cast<CSS::StyleValueFFI::StyleValueData const*>(list_table.list_style_type.pointer)))
                 return IterationDecision::Break;
         }

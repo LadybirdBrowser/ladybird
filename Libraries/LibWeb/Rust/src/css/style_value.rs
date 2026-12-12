@@ -981,14 +981,6 @@ pub struct RetainedRequestUrlModifier {
     string_value: CssString,
 }
 
-/// Host input records carry leaked AK string references, never Rust string handles.
-#[repr(C)]
-pub struct FfiRequestUrlModifier {
-    modifier_type: u8,
-    enum_value: u8,
-    string_value: usize,
-}
-
 impl RetainedRequestUrlModifier {
     pub(crate) fn from_enum(modifier_type: u8, enum_value: u8) -> Self {
         Self {
@@ -1024,23 +1016,6 @@ impl RetainedRequestUrlModifier {
 pub struct RetainedRequestUrlModifierList {
     pointer: *mut RetainedRequestUrlModifier,
     length: usize,
-}
-
-impl RetainedRequestUrlModifierList {
-    /// Copies and releases each modifier's leaked host string reference.
-    unsafe fn from_raw(elements: *const FfiRequestUrlModifier, length: usize) -> Self {
-        let modifiers: Vec<RetainedRequestUrlModifier> = (0..length)
-            .map(|i| {
-                let element = unsafe { &*elements.add(i) };
-                RetainedRequestUrlModifier {
-                    modifier_type: element.modifier_type,
-                    enum_value: element.enum_value,
-                    string_value: unsafe { CssString::from_leaked_raw(element.string_value) },
-                }
-            })
-            .collect();
-        Self::from_vec(modifiers)
-    }
 }
 
 retained_list!(RetainedRequestUrlModifierList, RetainedRequestUrlModifier);
@@ -4263,32 +4238,6 @@ pub unsafe extern "C" fn rust_style_value_create_color_function(
             has_name,
             name: unsafe { CssString::from_leaked_raw(name) },
             origin_color: RetainedStyleValueData::from_optional_arc(origin_color.into_option()),
-        },
-    ))))
-}
-
-/// Copies the borrowed native URL text and takes ownership of each modifier string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_create_image(
-    url: crate::css::ffi_support::FfiUtf16View,
-    url_type: u8,
-    url_modifiers: *const FfiRequestUrlModifier,
-    url_modifier_count: usize,
-    resource_base_url: crate::css::ffi_support::FfiUtf16View,
-    has_resource_base_url: bool,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Image(StyleValueBox::new(
-        ImagePayload {
-            url: RetainedString::from_units(url.units().expect("invalid URL text")),
-            url_type,
-            url_modifiers: unsafe { RetainedRequestUrlModifierList::from_raw(url_modifiers, url_modifier_count) },
-            resource_context: ImageResourceContext {
-                base_url: RetainedString::from_units(resource_base_url.units().expect("invalid base URL text")),
-                has_base_url: has_resource_base_url,
-                has_parent_style_sheet_origin_clean: false,
-                parent_style_sheet_origin_clean: false,
-                should_absolutize_url_for_computed_value: false,
-            },
         },
     ))))
 }

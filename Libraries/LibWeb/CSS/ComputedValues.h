@@ -30,10 +30,8 @@
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleRecordID.h>
 #include <LibWeb/CSS/StyleStructRef.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/CSS/StyleValues/ShadowStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
@@ -475,7 +473,7 @@ public:
     struct InheritedListTableValues : ComputedValuesFFI::InheritedListTableValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::InheritedListTableValues);
 
-        RefPtr<AbstractImageStyleValue const> list_style_image_value() const;
+        bool has_list_style_image() const;
     };
 
     struct InheritedUIValues : ComputedValuesFFI::InheritedUIValues {
@@ -609,7 +607,8 @@ public:
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::BackgroundValues);
 
         Color background_color_value(Color current_color) const { return resolve_style_color(background_color, current_color); }
-        Vector<RefPtr<AbstractImageStyleValue const>> background_images_value() const;
+        // Whether a background layer has an image.
+        bool has_background_image() const;
     };
 
     struct BorderValues : ComputedValuesFFI::BorderValues {
