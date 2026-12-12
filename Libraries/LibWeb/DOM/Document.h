@@ -348,8 +348,7 @@ using PolicyControlledFeature = PermissionsPolicy::PolicyControlledFeature;
 // NB: libweb_rust allocates, traces and destroys every document, and makes the prefix of each, over which C++
 //     constructs the rest, see Rust/src/dom/node_objects.rs.
 class WEB_API AK_COMPACT_EMPTY_BASES Document
-    : public ParentNode
-    , public HTML::GlobalEventHandlers {
+    : public ParentNode {
     WEB_WRAPPABLE(Document, ParentNode);
 
 public:

@@ -20,7 +20,6 @@ namespace Web::SVG {
 
 class WEB_API AK_COMPACT_EMPTY_BASES SVGElement
     : public DOM::Element
-    , public HTML::GlobalEventHandlers
     , public HTML::HTMLOrSVGOrMathMLElement<SVGElement> {
     WEB_WRAPPABLE(SVGElement, DOM::Element);
 

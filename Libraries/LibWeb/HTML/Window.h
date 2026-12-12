@@ -85,7 +85,6 @@ enum class NamedItemKind : u8 {
 
 class WEB_API AK_COMPACT_EMPTY_BASES Window final
     : public DOM::EventTarget
-    , public GlobalEventHandlers
     , public WindowOrWorkerGlobalScopeMixin {
     WEB_WRAPPABLE(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
