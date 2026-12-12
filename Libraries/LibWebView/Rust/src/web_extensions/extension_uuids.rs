@@ -298,6 +298,22 @@ impl ExtensionUuids {
         )
     }
 
+    /// Forgets the UUID of the extension with the ID as forget() does, but only if the file still binds the ID to the
+    /// UUID and the directory that binding() gave, so that what another browser of the profile bound since is kept.
+    pub fn forget_if_binding_is(
+        &mut self,
+        id: &str,
+        uuid: &str,
+        directory: Option<&[u8]>,
+        delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Option<String>, String> {
+        self.forget_if(
+            id,
+            |entry| entry.uuid == uuid && entry.directory.as_deref() == directory,
+            delete_what_was_kept,
+        )
+    }
+
     fn forget_if(
         &mut self,
         id: &str,
