@@ -3671,6 +3671,12 @@ void ConnectionFromClient::set_top_level_traversable_is_closable_by_script(Web::
         page->page().set_top_level_traversable_is_closable_by_script(closable);
 }
 
+void ConnectionFromClient::set_page_is_never_rendered(Web::PageId page_id, bool is_never_rendered)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().set_is_never_rendered(is_never_rendered);
+}
+
 void ConnectionFromClient::set_extension_view(Web::PageId page_id, Web::WebExtensions::ExtensionViewType type, Optional<u64> tab_id)
 {
     if (auto page = this->page(page_id); page.has_value())

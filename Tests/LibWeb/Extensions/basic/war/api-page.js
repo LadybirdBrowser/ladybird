@@ -88,6 +88,10 @@
     await browser.runtime.sendMessage({ kind: "ping" });
     report(`webRequest hasListener() after the Hub refuses: ${onBeforeRequest.hasListener(listener)}`);
 
+    report(
+        `background page sees a color scheme change: ${await browser.runtime.sendMessage({ kind: "colorSchemeChange" })}`
+    );
+
     // NB: The API does not use the built-ins of the page, which the page can change.
     delete Array.prototype[Symbol.iterator];
     delete Array.prototype.pop;
