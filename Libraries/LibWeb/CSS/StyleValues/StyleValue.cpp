@@ -20,7 +20,6 @@
 #include <LibWeb/CSS/StyleValues/ColorFunctionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
@@ -153,7 +152,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::FontSource:
         return adopt_ref(*new (nothrow) StyleValue(Type::FontSource, data));
     case StyleValueFFI::StyleValueData::Tag::FontStyle:
-        return adopt_ref(*new (nothrow) FontStyleStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::FontStyle, data));
     case StyleValueFFI::StyleValueData::Tag::Frequency:
         return adopt_ref(*new (nothrow) StyleValue(Type::Frequency, data));
     case StyleValueFFI::StyleValueData::Tag::Function:

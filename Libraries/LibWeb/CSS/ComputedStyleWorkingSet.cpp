@@ -12,10 +12,10 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontResolution.h>
+#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
@@ -517,13 +517,13 @@ Percentage ComputedStyleWorkingSet::font_width() const
 // "The lack of an <angle> represents 14deg."
 double ComputedStyleWorkingSet::font_oblique_angle() const
 {
-    auto const& font_style = property(PropertyID::FontStyle).as_font_style();
-    if (font_style.font_style() != FontStyleKeyword::Oblique)
+    auto const& font_style = property(PropertyID::FontStyle).rust_style_value_data()->font_style;
+    if (static_cast<FontStyleKeyword>(font_style.font_style) != FontStyleKeyword::Oblique)
         return 14;
-    auto angle = font_style.angle();
-    if (!angle || !angle->is_angle())
+    auto const* angle = static_cast<StyleValueFFI::StyleValueData const*>(font_style.angle_value.pointer);
+    if (!angle || angle->tag != StyleValueFFI::StyleValueData::Tag::Angle)
         return 14;
-    return angle->as_angle().angle().to_degrees();
+    return Angle(angle->angle.value, static_cast<AngleUnit>(angle->angle.unit)).to_degrees();
 }
 
 // Which synthesis the font-synthesis longhands forbid, in the encoding of the style engine's font resolution requests.
@@ -544,7 +544,7 @@ u8 ComputedStyleWorkingSet::font_synthesis() const
 
 int ComputedStyleWorkingSet::font_slope() const
 {
-    return property(PropertyID::FontStyle).as_font_style().to_font_slope();
+    return StyleComputer::font_slope(property(PropertyID::FontStyle));
 }
 
 FontOpticalSizing ComputedStyleWorkingSet::font_optical_sizing() const
