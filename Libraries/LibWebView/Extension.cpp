@@ -208,6 +208,22 @@ bool Extension::may_load_resource(StringView url_path, ExtensionResourceAccess a
     return locate_resource(m_extension, m_content_security_policy, url_path, access, requester).has_value();
 }
 
+// INTEROP: A load that a redirect led to, which a server or a webRequest listener of an extension can make, loads only a
+//          web-accessible file that web_accessible_resources gives the origin of the URL that redirected. Naming that URL
+//          can only narrow what a load gets: a load that may get every file of the extension, as its own pages may,
+//          gets the web-accessible files that the origin of the URL may load in place of them, and any other load still
+//          has to be allowed the file itself.
+bool Extension::narrow_access_after_redirect(StringView url_path, URL::URL const& url_that_redirected, ExtensionResourceAccess& access, ExtensionResourceRequester& requester) const
+{
+    ExtensionResourceRequester redirecting_requester { url_that_redirected.origin() };
+    if (access == ExtensionResourceAccess::All) {
+        access = ExtensionResourceAccess::WebAccessibleOnly;
+        requester = move(redirecting_requester);
+        return true;
+    }
+    return may_load_resource(url_path, access, redirecting_requester);
+}
+
 void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, ExtensionResourceRequester const& requester, Function<void(Optional<ExtensionResource>)> on_complete) const
 {
     auto located = locate_resource(m_extension, m_content_security_policy, url_path, access, requester);

@@ -12,6 +12,14 @@ addEventListener("message", async event => {
         );
         lines.push(`fetch from the extension ${name}: ${result}`);
     }
+    const worker = new Worker("redirect-fetch-worker.js");
+    const workerResults = await new Promise(resolve => {
+        worker.onmessage = event => resolve(event.data);
+        worker.postMessage(fetches);
+    });
+    worker.terminate();
+    for (const [name, result] of Object.entries(workerResults))
+        lines.push(`fetch from a worker of the extension ${name}: ${result}`);
     let loadedPages = [];
     let complete = null;
     // NB: Other copies of the test open tabs of the same extension at the same time, so only the pages whose query is

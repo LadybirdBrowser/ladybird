@@ -30,7 +30,7 @@ endpoint WebWorkerClient {
     did_request_all_cookies_cookiestore(Web::HTML::EnvironmentId environment_id, URL::URL url) => (Vector<HTTP::Cookie::Cookie> cookies)
     did_set_cookie(Web::HTML::EnvironmentId environment_id, URL::URL url, HTTP::Cookie::ParsedCookie cookie) => ()
     did_request_file(ByteString path, i32 request_id) =|
-    did_request_extension_resource(URL::URL url, i32 request_id) =|
+    did_request_extension_resource(URL::URL url, Optional<URL::URL> url_that_redirected, i32 request_id) =|
     did_request_permission_snapshot(URL::Origin top_level_origin) => (Web::Permissions::PermissionSnapshot snapshot)
     // Answered with media_server_connection_ready() once the Browser knows what the system lets a MediaServer use.
     request_media_server_connection() =|

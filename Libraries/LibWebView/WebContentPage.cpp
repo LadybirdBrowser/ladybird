@@ -1885,19 +1885,11 @@ void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::
         if (auto document = hosted_document_with_id(*client_document_id))
             requester.origin = document->origin();
     }
-    // INTEROP: A request that a redirect led here loads only a web-accessible file that the origin of the URL that
-    //          redirected may load. The process can only narrow what it loads by naming that URL: the extension's own
-    //          process may load every file of the extension anyway, and the documents of other processes still have to
-    //          be allowed the file themselves.
-    if (url_that_redirected.has_value()) {
-        ExtensionResourceRequester redirecting_requester { url_that_redirected->origin() };
-        if (access == ExtensionResourceAccess::All) {
-            access = ExtensionResourceAccess::WebAccessibleOnly;
-            requester = move(redirecting_requester);
-        } else if (!extension->may_load_resource(url.serialize_path(), access, redirecting_requester)) {
-            async_handle_extension_resource_return(request_id, {}, {});
-            return;
-        }
+    // NB: The process can only narrow what it loads by naming the URL that redirected: the extension's own process may
+    //     load every file of the extension anyway.
+    if (url_that_redirected.has_value() && !extension->narrow_access_after_redirect(url.serialize_path(), *url_that_redirected, access, requester)) {
+        async_handle_extension_resource_return(request_id, {}, {});
+        return;
     }
     extension->read_resource_in_background(url.serialize_path(), access, requester, [page = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
         if (!page->is_open())

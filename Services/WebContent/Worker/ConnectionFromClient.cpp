@@ -287,11 +287,11 @@ void ConnectionFromClient::request_file(Web::FileRequest request)
     async_did_request_file(path, request_id);
 }
 
-void ConnectionFromClient::request_extension_resource(URL::URL const& url, Web::PageClient::ExtensionResourceCallback on_complete)
+void ConnectionFromClient::request_extension_resource(URL::URL const& url, Optional<URL::URL> const& url_that_redirected, Web::PageClient::ExtensionResourceCallback on_complete)
 {
     auto request_id = ++last_id;
     m_requested_extension_resources.set(request_id, move(on_complete));
-    async_did_request_extension_resource(url, request_id);
+    async_did_request_extension_resource(url, url_that_redirected, request_id);
 }
 
 void ConnectionFromClient::handle_extension_resource_return(i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
