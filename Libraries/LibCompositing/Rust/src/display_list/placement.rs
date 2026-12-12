@@ -892,11 +892,37 @@ fn clip_bounding_spread_of_filters(
         .map_or(context.clip, |effect| tree.effect_output_clip(effect))
 }
 
-/// Bounds of the clip chains that one raster space actually uses. A missing entry has not been
-/// visited yet. A populated entry with no rect means that the chain imposes no finite bound.
+/// A raster space often uses only a few nodes of the tree. Reserve a small index per node
+/// on the first write and keep the values together in the order the space reads them.
+#[derive(Default)]
+pub(super) struct CachedNodeValues<T> {
+    index_by_node: Vec<u32>,
+    values: Vec<T>,
+}
+
+impl<T: Copy> CachedNodeValues<T> {
+    pub(super) fn get(&self, node: u32) -> Option<T> {
+        let index = *self.index_by_node.get(node as usize)?;
+        self.values.get(index as usize).copied()
+    }
+
+    pub(super) fn cache(&mut self, node: u32, value: T, node_count: usize) -> T {
+        if self.index_by_node.is_empty() {
+            self.index_by_node.resize(node_count, u32::MAX);
+        }
+        let index = &mut self.index_by_node[node as usize];
+        debug_assert_eq!(*index, u32::MAX);
+        *index = self.values.len() as u32;
+        self.values.push(value);
+        value
+    }
+}
+
+/// A missing entry has not been visited yet. A cached entry with no rect means that the
+/// clip chain imposes no finite bound.
 #[derive(Default)]
 pub(crate) struct ClipChainBounds {
-    by_clip: Vec<Option<Option<FloatRect>>>,
+    by_clip: CachedNodeValues<Option<FloatRect>>,
     pending: Vec<ClipNodeIndex>,
 }
 
@@ -912,12 +938,9 @@ impl ClipChainBounds {
         if clip.is_none() {
             return None;
         }
-        if self.by_clip.is_empty() {
-            self.by_clip.resize(tree.clip_nodes.len(), None);
-        }
         let mut bounds = None;
         for ancestor in tree.clip_chain_from(clip) {
-            if let Some(known) = self.by_clip[ancestor.0 as usize] {
+            if let Some(known) = self.by_clip.get(ancestor.0) {
                 bounds = known;
                 break;
             }
@@ -925,7 +948,7 @@ impl ClipChainBounds {
         }
         while let Some(ancestor) = self.pending.pop() {
             bounds = intersect_bounds(own_bounds(ancestor), bounds);
-            self.by_clip[ancestor.0 as usize] = Some(bounds);
+            self.by_clip.cache(ancestor.0, bounds, tree.clip_nodes.len());
         }
         bounds
     }

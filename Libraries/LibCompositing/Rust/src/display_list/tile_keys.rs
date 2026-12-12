@@ -25,7 +25,7 @@ use super::layers::planning::PlacedMedia;
 use super::layers::{LayerContent, LayerIndex, LayerStack};
 use super::nested_records::for_each_command_including_nested;
 use super::placement::{
-    ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, DepthSorting, FiltersAndClipsOfList, RasterSpaceGeometry,
+    ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, CachedNodeValues, DepthSorting, FiltersAndClipsOfList, RasterSpaceGeometry,
     enclosing_int_rect_within_extent_limit, is_finite_rect,
 };
 use super::reach::Reach;
@@ -35,6 +35,7 @@ use super::summary::{LiveContent, live_content_of};
 use super::tiles::{CellRange, TileCoord, entries_within, for_each_entry_within, with_tile_border};
 use super::window_server_placement::RoundedRect;
 use crate::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle};
+use crate::fast_hash::FastMap;
 use crate::visual_context::{
     ClipData, ClipNodeData, EffectNode, EffectNodeData, SpatialNodeTransforms, VisualContextTree,
     WorldTransformsWorkedOutAsRead, device_offset_for_index,
@@ -630,8 +631,8 @@ impl RoundedRect {
 
 struct ContentHashesNearArea {
     area: FloatRect,
-    content_hash_by_clip: HashMap<u32, ContentHash>,
-    content_hash_by_effect: HashMap<u32, ContentHash>,
+    content_hash_by_clip: FastMap<u32, ContentHash>,
+    content_hash_by_effect: FastMap<u32, ContentHash>,
 }
 
 impl ContentHashesNearArea {
@@ -641,8 +642,8 @@ impl ContentHashesNearArea {
             let margin = 2.0 * (ANTIALIASING_MARGIN_IN_DEVICE_PIXELS + backdrop_read_margin) as f32;
             Self {
                 area: coord.cell_rect().to_float().inflated(margin, margin),
-                content_hash_by_clip: HashMap::new(),
-                content_hash_by_effect: HashMap::new(),
+                content_hash_by_clip: FastMap::default(),
+                content_hash_by_effect: FastMap::default(),
             }
         })
     }
@@ -1043,58 +1044,25 @@ fn window_within_budget(ranges: &[CellRange], shown_cells: CellRange, middle: Ti
     CellRange::around(middle, distance_within_budget)
 }
 
-/// The indices of the nodes of a chain from `index` up to, but not with, the first node whose value `known_value` gives,
-/// and that value, or `value_above_root` where no node up to the root has a known value. `parent_index` gives the index
-/// of a node's parent, which is `u32::MAX` at the root. A caller then works out the values of the nodes down from there,
-/// each from its parent's, in a loop: a tree from another process can chain clips and effects deeper than a call stack
-/// holds.
-fn nodes_up_to_known_value<Value>(
-    index: u32,
+/// Collect the chain from the requested node up to the first known value. Return that value, or
+/// the value above the root. Popping the pending nodes visits parents first without recursion, even
+/// for a very deep clip or effect chain.
+fn collect_nodes_up_to_known_value<Value>(
+    pending: &mut Vec<u32>,
+    mut index: u32,
     parent_index: impl Fn(u32) -> u32,
     value_above_root: Value,
     mut known_value: impl FnMut(u32) -> Option<Value>,
-) -> (Vec<u32>, Value) {
-    let mut indices = Vec::new();
-    let mut index = index;
+) -> Value {
+    pending.clear();
     while index != u32::MAX {
         if let Some(value) = known_value(index) {
-            return (indices, value);
+            return value;
         }
-        indices.push(index);
+        pending.push(index);
         index = parent_index(index);
     }
-    (indices, value_above_root)
-}
-
-struct LazyContentHashesPerNode {
-    content_hash_by_node_index: RefCell<Vec<Option<ContentHash>>>,
-    node_count: usize,
-}
-
-impl LazyContentHashesPerNode {
-    fn new(node_count: usize) -> Self {
-        Self {
-            content_hash_by_node_index: RefCell::new(Vec::new()),
-            node_count,
-        }
-    }
-
-    fn get(&self, index: u32) -> Option<ContentHash> {
-        self.content_hash_by_node_index
-            .borrow()
-            .get(index as usize)
-            .copied()
-            .flatten()
-    }
-
-    fn cache(&self, index: u32, content_hash: ContentHash) -> ContentHash {
-        let mut content_hash_by_node_index = self.content_hash_by_node_index.borrow_mut();
-        if content_hash_by_node_index.is_empty() {
-            content_hash_by_node_index.resize(self.node_count, None);
-        }
-        content_hash_by_node_index[index as usize] = Some(content_hash);
-        content_hash
-    }
+    value_above_root
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1109,14 +1077,17 @@ enum EffectHashScope {
 pub struct TileKeyingOfRasterSpace<'a> {
     list: &'a TileKeyingOfList<'a>,
     geometry: &'a RasterSpaceGeometry<'a>,
-    spatial_content_hashes: LazyContentHashesPerNode,
-    clip_content_hashes: LazyContentHashesPerNode,
-    effect_content_hashes_by_scope: [LazyContentHashesPerNode; 3],
+    spatial_content_hashes: RefCell<CachedNodeValues<ContentHash>>,
+    clip_content_hashes: RefCell<CachedNodeValues<ContentHash>>,
+    effect_content_hashes_by_scope: [RefCell<CachedNodeValues<ContentHash>>; 3],
     /// Per effect, once worked out, how far past each pixel its filter and the filters around it read, in device
     /// pixels, or none where that is not known.
     read_reach_of_filters_at_and_around_by_effect_index: RefCell<Vec<Option<Option<i32>>>>,
     rastered_bounds_of_clips_by_first_and_end_clip: RefCell<HashMap<(ClipNodeIndex, ClipNodeIndex), Option<FloatRect>>>,
     clips_without_rastered_bounds: RefCell<Vec<ClipNodeIndex>>,
+    // Hashing an effect can visit its output clip while the effect chain is still pending.
+    pending_clips: RefCell<Vec<u32>>,
+    pending_effects: RefCell<Vec<u32>>,
     chunks_placed: Cell<u64>,
 }
 
@@ -1124,20 +1095,17 @@ const CONTENT_HASH_OF_EFFECT_LEFT_OUT_OF_TILES: ContentHash = 1;
 
 impl<'a> TileKeyingOfRasterSpace<'a> {
     pub fn new(list: &'a TileKeyingOfList<'a>, geometry: &'a RasterSpaceGeometry<'a>) -> Self {
-        let tree = list.tree;
         Self {
             list,
             geometry,
-            spatial_content_hashes: LazyContentHashesPerNode::new(tree.spatial_nodes.len()),
-            clip_content_hashes: LazyContentHashesPerNode::new(tree.clip_nodes.len()),
-            effect_content_hashes_by_scope: [
-                LazyContentHashesPerNode::new(tree.effect_nodes.len()),
-                LazyContentHashesPerNode::new(tree.effect_nodes.len()),
-                LazyContentHashesPerNode::new(tree.effect_nodes.len()),
-            ],
+            spatial_content_hashes: RefCell::default(),
+            clip_content_hashes: RefCell::default(),
+            effect_content_hashes_by_scope: Default::default(),
             read_reach_of_filters_at_and_around_by_effect_index: RefCell::new(Vec::new()),
             rastered_bounds_of_clips_by_first_and_end_clip: RefCell::new(HashMap::new()),
             clips_without_rastered_bounds: RefCell::new(Vec::new()),
+            pending_clips: RefCell::default(),
+            pending_effects: RefCell::default(),
             chunks_placed: Cell::new(0),
         }
     }
@@ -1192,13 +1160,15 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         if known_read_reach_by_effect_index.is_empty() {
             known_read_reach_by_effect_index.resize(tree.effect_nodes.len(), None);
         }
-        let (effects_to_work_out, mut read_reach) = nodes_up_to_known_value(
+        let mut pending = self.pending_effects.borrow_mut();
+        let mut read_reach = collect_nodes_up_to_known_value(
+            &mut pending,
             composited_effect.0,
             |effect| tree.effect_nodes[effect as usize].parent.0,
             Some(0i32),
             |effect| known_read_reach_by_effect_index[effect as usize],
         );
-        for &effect in effects_to_work_out.iter().rev() {
+        while let Some(effect) = pending.pop() {
             let node = &tree.effect_nodes[effect as usize];
             if let Some(filter) = spreading_filter_of(node) {
                 read_reach = read_reach.and_then(|sum| {
@@ -1277,31 +1247,36 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
     }
 
     fn spatial_content_hash(&self, spatial: SpatialNodeIndex) -> ContentHash {
-        if let Some(cached) = self.spatial_content_hashes.get(spatial.0) {
+        let mut hashes = self.spatial_content_hashes.borrow_mut();
+        if let Some(cached) = hashes.get(spatial.0) {
             return cached;
         }
         let mut hasher = ContentHasher::new();
         hasher.write_matrix(&self.geometry.world.draw_matrix(spatial));
         hasher.write_bool(self.geometry.world.is_backface_culled(spatial));
-        self.spatial_content_hashes.cache(spatial.0, hasher.finish())
+        hashes.cache(spatial.0, hasher.finish(), self.list.tree.spatial_nodes.len())
     }
 
     fn clip_content_hash(&self, clip: ClipNodeIndex) -> ContentHash {
         let tree = self.list.tree;
-        let (clips_to_hash, mut content_hash) = nodes_up_to_known_value(
+        let mut hashes = self.clip_content_hashes.borrow_mut();
+        let mut pending = self.pending_clips.borrow_mut();
+        let mut content_hash = collect_nodes_up_to_known_value(
+            &mut pending,
             clip.0,
             |clip| tree.clip_nodes[clip as usize].parent.0,
             0,
-            |clip| self.clip_content_hashes.get(clip),
+            |clip| hashes.get(clip),
         );
-        for clip in clips_to_hash.into_iter().rev().map(ClipNodeIndex) {
+        while let Some(index) = pending.pop() {
+            let clip = ClipNodeIndex(index);
             if !self.geometry.clip_is_left_to_composite(clip) {
                 let mut hasher = ContentHasher::new();
                 hasher.write_content_hash(content_hash);
                 self.write_clip_node(&mut hasher, clip);
                 content_hash = hasher.finish();
             }
-            self.clip_content_hashes.cache(clip.0, content_hash);
+            hashes.cache(clip.0, content_hash, tree.clip_nodes.len());
         }
         content_hash
     }
@@ -1329,13 +1304,16 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
 
     fn clip_content_hash_near_area(&self, clip: ClipNodeIndex, near_area: &mut ContentHashesNearArea) -> ContentHash {
         let tree = self.list.tree;
-        let (clips_to_hash, mut content_hash) = nodes_up_to_known_value(
+        let mut pending = self.pending_clips.borrow_mut();
+        let mut content_hash = collect_nodes_up_to_known_value(
+            &mut pending,
             clip.0,
             |clip| tree.clip_nodes[clip as usize].parent.0,
             0,
             |clip| near_area.content_hash_by_clip.get(&clip).copied(),
         );
-        for clip in clips_to_hash.into_iter().rev().map(ClipNodeIndex) {
+        while let Some(index) = pending.pop() {
+            let clip = ClipNodeIndex(index);
             content_hash = self.content_hash_of_clip_near_area(clip, content_hash, near_area);
             near_area.content_hash_by_clip.insert(clip.0, content_hash);
         }
@@ -1378,8 +1356,10 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
 
     fn effect_content_hash(&self, effect: EffectNodeIndex, scope: EffectHashScope) -> ContentHash {
         let tree = self.list.tree;
-        let cached_hashes = &self.effect_content_hashes_by_scope[scope as usize];
-        let (effects_to_hash, mut content_hash) = nodes_up_to_known_value(
+        let mut cached_hashes = self.effect_content_hashes_by_scope[scope as usize].borrow_mut();
+        let mut pending = self.pending_effects.borrow_mut();
+        let mut content_hash = collect_nodes_up_to_known_value(
+            &mut pending,
             effect.0,
             |effect| tree.effect_nodes[effect as usize].parent.0,
             0,
@@ -1392,14 +1372,15 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 cached_hashes.get(effect)
             },
         );
-        for effect in effects_to_hash.into_iter().rev().map(EffectNodeIndex) {
+        while let Some(index) = pending.pop() {
+            let effect = EffectNodeIndex(index);
             content_hash = self.content_hash_of_effect_node(
                 effect,
                 content_hash,
                 self.clip_content_hash(tree.effect_output_clip(effect)),
                 scope,
             );
-            cached_hashes.cache(effect.0, content_hash);
+            cached_hashes.cache(effect.0, content_hash, tree.effect_nodes.len());
         }
         content_hash
     }
@@ -1410,7 +1391,9 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         near_area: &mut ContentHashesNearArea,
     ) -> ContentHash {
         let tree = self.list.tree;
-        let (effects_to_hash, mut content_hash) = nodes_up_to_known_value(
+        let mut pending = self.pending_effects.borrow_mut();
+        let mut content_hash = collect_nodes_up_to_known_value(
+            &mut pending,
             effect.0,
             |effect| tree.effect_nodes[effect as usize].parent.0,
             0,
@@ -1421,7 +1404,8 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 near_area.content_hash_by_effect.get(&effect).copied()
             },
         );
-        for effect in effects_to_hash.into_iter().rev().map(EffectNodeIndex) {
+        while let Some(index) = pending.pop() {
+            let effect = EffectNodeIndex(index);
             let output_clip_hash = self.clip_content_hash_near_area(tree.effect_output_clip(effect), near_area);
             content_hash = self.content_hash_of_effect_node(
                 effect,
