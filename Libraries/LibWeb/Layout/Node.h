@@ -381,13 +381,6 @@ public:
     }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
     Gfx::FontCascadeList const& font_list() const { return style_group<CSS::ComputedValues::FontValues>().font_list_value(); }
-    bool has_transformations() const { return style_group<CSS::ComputedValues::TransformValues>().has_transformations(); }
-    template<typename Callback>
-    void for_each_resolved_transform(Callback callback) const
-    {
-        style_group<CSS::ComputedValues::TransformValues>().for_each_resolved_transform(callback);
-    }
-    Optional<CSSPixels> perspective() const { return style_group<CSS::ComputedValues::TransformValues>().perspective_value(); }
     Optional<CSS::URL> fill_url() const { return style_group<CSS::ComputedValues::InheritedSVGValues>().fill_url_value(); }
     Optional<CSS::URL> stroke_url() const { return style_group<CSS::ComputedValues::InheritedSVGValues>().stroke_url_value(); }
 

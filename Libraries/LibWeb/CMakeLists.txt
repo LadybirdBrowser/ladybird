@@ -94,7 +94,6 @@ set(SOURCES
     CSS/Parser/RuleContext.cpp
     CSS/Parser/SelectorParsing.cpp
     CSS/Resolution.cpp
-    CSS/ResolvedTransform.cpp
     CSS/Screen.cpp
     CSS/ScrollStateContainerQuery.cpp
     CSS/Selector.cpp

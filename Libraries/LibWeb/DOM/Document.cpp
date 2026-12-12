@@ -8641,23 +8641,6 @@ bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, 
     return true;
 }
 
-static bool transform_preserves_horizontal_axis(Layout::NodeWithStyle const& layout_node)
-{
-    if (layout_node.perspective().has_value())
-        return false;
-
-    auto matrix = Gfx::FloatMatrix4x4::identity();
-    auto reference_box = Painting::transform_reference_box(layout_node);
-    layout_node.for_each_resolved_transform([&](auto const& transform) {
-        matrix = matrix * transform.to_matrix(reference_box.width(), reference_box.height());
-    });
-
-    constexpr auto epsilon = AK::NumericLimits<float>::epsilon();
-    return abs(matrix[1, 0]) <= epsilon
-        && abs(matrix[2, 0]) <= epsilon
-        && abs(matrix[3, 0]) <= epsilon;
-}
-
 bool CompositorAnimationUpdatePass::transform_affects_intersection_observation(void* context, void* animated_target_pointer, Animations::RustFFI::FfiTransformObservationQuery const* query, bool* requires_main_thread_sampling)
 {
     auto& pass = of(context);
@@ -8665,20 +8648,6 @@ bool CompositorAnimationUpdatePass::transform_affects_intersection_observation(v
     if (!pass.elements_with_intersection_observation_descendants.contains(animated_target))
         return false;
 
-    auto ancestor_transform_can_map_horizontal_motion_to_vertical = [&](Node const& observation_root) {
-        auto const* layout_node = animated_target.unsafe_layout_node(pass.read);
-        if (!layout_node)
-            return true;
-        for (auto const* ancestor = layout_node->parent(); ancestor; ancestor = ancestor->parent()) {
-            if (Layout::RustFFI::layout_row_has_css_transform(ancestor->document_host(), Layout::Node::slot_id(ancestor)) && !transform_preserves_horizontal_axis(*ancestor))
-                return true;
-            if (!query->transform_animations_preserve_axes(query->context, Layout::Node::slot_id(ancestor)))
-                return true;
-            if (ancestor->dom_node() == &observation_root)
-                break;
-        }
-        return false;
-    };
     auto observation_has_another_transform_animation = [&](Element const& observation_target) {
         for (size_t index = 0; index < query->transform_target_count; ++index) {
             auto const& transform_target = query->transform_targets[index];
@@ -8706,7 +8675,7 @@ bool CompositorAnimationUpdatePass::transform_affects_intersection_observation(v
             auto target = pass.intersection_observation_targets[observer.first_target + target_index];
             if (!animated_target.is_shadow_including_inclusive_ancestor_of(*target) || subtree_is_clipped_outside_root)
                 continue;
-            if (query->only_translates_horizontally && ancestor_transform_can_map_horizontal_motion_to_vertical(*root)) {
+            if (query->only_translates_horizontally && query->ancestor_transform_can_map_horizontal_motion_to_vertical(query->context, &animated_target, root.ptr())) {
                 *requires_main_thread_sampling = true;
                 return true;
             }

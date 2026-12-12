@@ -28,7 +28,6 @@
 #include <LibWeb/CSS/PercentageOr.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
-#include <LibWeb/CSS/ResolvedTransform.h>
 #include <LibWeb/CSS/StyleRecordID.h>
 #include <LibWeb/CSS/StyleStructRef.h>
 #include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
@@ -138,15 +137,6 @@ public:
     CSSPixels width { 0 };
 
     bool operator==(BorderData const&) const = default;
-};
-
-struct TransformOrigin {
-    LengthPercentage x { Percentage(50) };
-    LengthPercentage y { Percentage(50) };
-    // FIXME: We can store this as a CSSPixels since we know it's always an absolute length
-    LengthPercentage z { Percentage(0) };
-
-    bool operator==(TransformOrigin const&) const = default;
 };
 
 // One computed shadow layer, whose color may be `currentcolor`.
@@ -675,65 +665,6 @@ public:
 
     struct TransformValues : public ComputedValuesFFI::TransformValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::TransformValues);
-
-        static RefPtr<StyleValue const> style_value(ComputedValuesFFI::ComputedStyleValueHandle const& handle)
-        {
-            if (!handle.pointer)
-                return nullptr;
-            return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(
-                static_cast<StyleValueFFI::StyleValueData const*>(handle.pointer)));
-        }
-
-        bool has_transformations() const { return transformations.pointer; }
-        template<typename Callback>
-        void for_each_resolved_transform(Callback callback) const
-        {
-            for (size_t index = 0; index < resolved_transforms.length; ++index) {
-                auto const& entry = resolved_transforms.pointer[index];
-                if (entry.is_translate) {
-                    callback(ResolvedTransform { ResolvedTransform::Translate {
-                        .x = { .px = entry.x_px, .percentage_value = style_value(entry.x_percentage) },
-                        .y = { .px = entry.y_px, .percentage_value = style_value(entry.y_percentage) },
-                        .z = entry.z_px,
-                    } });
-                    continue;
-                }
-                auto const& matrix = entry.matrix;
-                callback(ResolvedTransform { FloatMatrix4x4(
-                    matrix[0], matrix[1], matrix[2], matrix[3],
-                    matrix[4], matrix[5], matrix[6], matrix[7],
-                    matrix[8], matrix[9], matrix[10], matrix[11],
-                    matrix[12], matrix[13], matrix[14], matrix[15]) });
-            }
-        }
-
-        TransformOrigin transform_origin_value() const
-        {
-            return {
-                LengthPercentage::view(transform_origin_x),
-                LengthPercentage::view(transform_origin_y),
-                LengthPercentage::view(transform_origin_z),
-            };
-        }
-        TransformStyle transform_style_value() const { return static_cast<TransformStyle>(transform_style); }
-        RefPtr<TransformationStyleValue const> rotate_value() const { return transformation_value(rotate); }
-        RefPtr<TransformationStyleValue const> translate_value() const { return transformation_value(translate); }
-        RefPtr<TransformationStyleValue const> scale_value() const { return transformation_value(scale); }
-        Optional<CSSPixels> perspective_value() const
-        {
-            if (!has_perspective)
-                return {};
-            return CSSPixels::from_raw(perspective_px);
-        }
-
-    private:
-        static RefPtr<TransformationStyleValue const> transformation_value(ComputedValuesFFI::ComputedStyleValueHandle const& handle)
-        {
-            auto value = style_value(handle);
-            if (!value)
-                return nullptr;
-            return value->as_transformation();
-        }
     };
 
     struct BackgroundValues : ComputedValuesFFI::BackgroundValues {

@@ -739,7 +739,7 @@ static bool property_needs_layout_for_resolved_value(DOM::AbstractElement abstra
 
     case PropertyID::Transform: {
         auto const* transform = static_cast<ComputedValues::TransformValues const*>(style.style_group_payload(StyleGroupIndex::TransformValues));
-        return transform && transform->has_transformations();
+        return transform && transform->transformations.pointer;
     }
 
     case PropertyID::TransformOrigin:

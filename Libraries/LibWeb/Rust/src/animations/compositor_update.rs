@@ -17,11 +17,13 @@ use super::host_timing::{FfiAnimationKind, FfiAnimationTimingState, FfiComposito
 use super::keyframes::{KeyframeSet, KeyframeValue};
 use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
 use super::timing::{AnimationEffectPhase, AnimationPlayState, TimeValueType};
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{keyword, overflow, positioning, transform_box, vector_effect};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelSize};
 use crate::css::property_metadata::property_id;
 use crate::css::selector::{PseudoElementType, pseudo_element_from_ffi};
 use crate::css::style_value::StyleValueData;
+use crate::css::transform_functions::multiply_transform_functions;
 use crate::dom::attributes::{HTML_NAMESPACE, SVG_NAMESPACE};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::document_element;
@@ -37,6 +39,7 @@ use crate::layout::row_reads::RowSnapshot;
 use crate::painting::client_rects::bounding_client_rect;
 use crate::painting::css_filter;
 use crate::painting::ffi::background_color_can_be_compositor_animated;
+use crate::painting::ffi::committed_transform_reference_box;
 use crate::painting::host::{
     FfiCompositorAnimationBuildOutcome, FfiCompositorAnimationHost, FfiCompositorAnimationRequest,
     FfiCompositorAnimationTiming, FfiVisualAnimationTargetKind, TARGETED_TRANSFORM_PROPERTY_ROTATE,
@@ -51,6 +54,7 @@ use crate::painting::visual_animation_builder::{
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use libcompositing_rust::easing::Easing;
+use libgfx_rust::FloatMatrix4x4;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -110,10 +114,15 @@ pub struct FfiTransformObservationQuery {
     pub only_translates_horizontally: bool,
     pub transform_targets: *const FfiTransformAnimationTarget,
     pub transform_target_count: usize,
-    /// Whether the transform animations of the box `layout_node` keep its axes in place, with `context`.
+    /// Whether a transform or a transform animation of a box around the box of the host's `DOM::Element`
+    /// `animated_target`, up to the box of the host's `DOM::Node` `observation_root`, can turn horizontal motion into
+    /// vertical motion, with `context`.
     pub context: *const c_void,
-    pub transform_animations_preserve_axes:
-        unsafe extern "C" fn(context: *const c_void, layout_node: NodeSlotId) -> bool,
+    pub ancestor_transform_can_map_horizontal_motion_to_vertical: unsafe extern "C" fn(
+        context: *const c_void,
+        animated_target: NonNull<c_void>,
+        observation_root: NonNull<c_void>,
+    ) -> bool,
 }
 
 crate::stage::main_thread_ffi_entries!();
@@ -818,6 +827,59 @@ impl Pass<'_> {
         })
     }
 
+    /// Whether a transform or a transform animation of a box around the box of `animated_target`, up to the box of
+    /// `observation_root`, can turn horizontal motion into vertical motion.
+    fn ancestor_transform_can_map_horizontal_motion_to_vertical(
+        &self,
+        animated_target: NodeRef,
+        observation_root: NodeRef,
+    ) -> bool {
+        let target = FfiCompositorTarget {
+            element: NonNull::from(animated_target.cell()).cast(),
+            has_pseudo_element: false,
+            pseudo_element: 0,
+        };
+        let Some(layout_node) = self.layout_node(target) else {
+            return true;
+        };
+        // NB: Asking whether the transform animations of a box keep its axes in place can call into the host, so the
+        //     boxes up to the observation root are read first.
+        let ancestors = {
+            let mut main_thread = self.main_thread.borrow_mut();
+            let document = animated_target.document();
+            let snapshot = self.document_host.fresh_rows(self.read);
+            self.document_host.read_rows(self.read, false, |rows| {
+                let mut ancestors = Vec::new();
+                let mut ancestor = rows.node_parent_if_live(layout_node);
+                while let Some(slot) = ancestor {
+                    ancestor = rows.node_parent_if_live(slot);
+                    let transform_can_map_axes = rows.node_style_if_live(slot).is_some_and(|style| {
+                        style_queries::has_css_transform(rows, slot, style)
+                            && !transform_preserves_horizontal_axis(rows, slot, style)
+                    });
+                    ancestors.push((slot, transform_can_map_axes));
+                    if transform_can_map_axes
+                        || dom_node_of_row(&mut main_thread, document, &snapshot, slot) == Some(observation_root)
+                    {
+                        break;
+                    }
+                }
+                ancestors
+            })
+        };
+        ancestors.into_iter().any(|(slot, transform_can_map_axes)| {
+            transform_can_map_axes
+                || self
+                    .in_effect_transform_effects_by_layout_node
+                    .get(&slot)
+                    .is_some_and(|effects| {
+                        !effects
+                            .iter()
+                            .all(|(effect, _)| self.animated_transform_preserves_axes(effect, slot))
+                    })
+        })
+    }
+
     /// Whether the box `layout_node` of an ancestor of a target, whose element is `element`, has an animation that can
     /// move or expand its paint.
     fn ancestor_animation_moves_paint(&self, layout_node: NodeSlotId, element: Option<NodeRef>) -> bool {
@@ -1081,15 +1143,41 @@ fn next_in_subtree(rows: &impl PaintRead, slot: NodeSlotId, root: NodeSlotId) ->
     None
 }
 
-unsafe extern "C" fn transform_animations_preserve_axes(context: *const c_void, layout_node: NodeSlotId) -> bool {
+unsafe extern "C" fn ancestor_transform_can_map_horizontal_motion_to_vertical(
+    context: *const c_void,
+    animated_target: NonNull<c_void>,
+    observation_root: NonNull<c_void>,
+) -> bool {
     // SAFETY: The pass hands the host itself as the context, for the call it makes.
     let pass = unsafe { &*context.cast::<Pass>() };
-    let Some(effects) = pass.in_effect_transform_effects_by_layout_node.get(&layout_node) else {
-        return true;
+    let main_thread = pass.main_thread.borrow();
+    // SAFETY: The host hands a live element and a live node, for the call it makes.
+    let (animated_target, observation_root) = unsafe {
+        (
+            NodeRef::from_cell(animated_target.cast().as_ref(), &main_thread),
+            NodeRef::from_cell(observation_root.cast().as_ref(), &main_thread),
+        )
     };
-    effects
-        .iter()
-        .all(|(effect, _)| pass.animated_transform_preserves_axes(effect, layout_node))
+    drop(main_thread);
+    pass.ancestor_transform_can_map_horizontal_motion_to_vertical(animated_target, observation_root)
+}
+
+/// Whether the transform of the box in `slot`, whose style is `style`, keeps horizontal lines horizontal.
+fn transform_preserves_horizontal_axis(rows: &impl PaintRead, slot: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
+    let transform = style.transform();
+    if transform.has_perspective {
+        return false;
+    }
+    let reference_box = committed_transform_reference_box(rows, slot).unwrap_or_default();
+    let matrix = multiply_transform_functions(
+        FloatMatrix4x4::identity(),
+        transform.resolved_transforms.as_slice(),
+        reference_box,
+    );
+    let epsilon = f32::EPSILON;
+    matrix.elements[1][0].abs() <= epsilon
+        && matrix.elements[2][0].abs() <= epsilon
+        && matrix.elements[3][0].abs() <= epsilon
 }
 
 /// The easing a keyframe of the effect of `animation` that declares none runs: a CSS animation's, or linear.
@@ -1548,7 +1636,7 @@ fn update_candidate(
             transform_targets: transform_targets.as_ptr(),
             transform_target_count: transform_targets.len(),
             context: std::ptr::from_ref(pass).cast(),
-            transform_animations_preserve_axes,
+            ancestor_transform_can_map_horizontal_motion_to_vertical,
         };
         // SAFETY: The host answers synchronously.
         transform_affects_observation = unsafe {
