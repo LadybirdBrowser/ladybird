@@ -40,15 +40,16 @@ struct ContentScriptsOfExtension {
     u64 extension_load_serial;
     // What the API of the scripts needs from its start, as JSON.
     String api_bootstrap_json;
-    // The style sheets, which go in before any DOM is built.
+    // The style sheets of the author and of the user origin, which go in before any DOM is built.
     Vector<ContentScriptFile> style_sheets;
+    Vector<ContentScriptFile> user_style_sheets;
     // The scripts of each value of run_at.
     Vector<ContentScriptFile> document_start_scripts;
     Vector<ContentScriptFile> document_end_scripts;
     Vector<ContentScriptFile> document_idle_scripts;
 };
 
-// What tabs.executeScript(), tabs.insertCSS() and tabs.removeCSS() do in a document.
+// What tabs.executeScript(), scripting.executeScript() and the like do in a document.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
 enum class ContentInjectionKind : u8 {
     Script,

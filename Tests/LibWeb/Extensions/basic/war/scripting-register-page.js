@@ -1,0 +1,74 @@
+// Registers a content script for the URL that the page that embeds this one names, with the scripting API, opens the URL
+// in a tab, and reports what the content script saw there.
+addEventListener("message", async event => {
+    const { id, url } = event.data;
+    const lines = [];
+    const describe = async promise => {
+        try {
+            return JSON.stringify(await promise);
+        } catch (error) {
+            return `error: ${error.message}`;
+        }
+    };
+    const scriptId = `registered-${id}`;
+    const script = {
+        id: scriptId,
+        matches: [`*://registered.executescript.localhost/*scripting-registered-${id}*`],
+        js: ["war/scripting/registered.js"],
+        css: ["/war/scripting/registered.css"],
+        cssOrigin: "user",
+        persistAcrossSessions: false,
+    };
+    const before = browser.scripting.getRegisteredContentScripts({ ids: [scriptId] });
+
+    lines.push(`register: ${await describe(browser.scripting.registerContentScripts([script]))}`);
+    lines.push(`get before register: ${await describe(before)}`);
+    lines.push(`get by ID: ${await describe(browser.scripting.getRegisteredContentScripts({ ids: [scriptId] }))}`);
+    lines.push(`register again: ${await describe(browser.scripting.registerContentScripts([script]))}`);
+    lines.push(
+        `register twice: ${await describe(
+            browser.scripting.registerContentScripts([
+                { ...script, id: `${scriptId}-2` },
+                { ...script, id: `${scriptId}-2` },
+            ])
+        )}`
+    );
+    lines.push(`invalid ID: ${await describe(browser.scripting.registerContentScripts([{ ...script, id: "_x" }]))}`);
+    lines.push(
+        `no files: ${await describe(browser.scripting.registerContentScripts([{ id: `${scriptId}-3`, matches: script.matches }]))}`
+    );
+    lines.push(
+        `file of another: ${await describe(browser.scripting.registerContentScripts([{ ...script, id: `${scriptId}-4`, js: ["https://example.com/a.js"] }]))}`
+    );
+    lines.push(
+        `update: ${await describe(browser.scripting.updateContentScripts([{ id: scriptId, runAt: "document_end" }]))}`
+    );
+    lines.push(`update of none: ${await describe(browser.scripting.updateContentScripts([{ id: `${scriptId}-5` }]))}`);
+    const [updated] = await browser.scripting.getRegisteredContentScripts({ ids: [scriptId] });
+    lines.push(
+        `after update: runAt ${updated.runAt}, js ${JSON.stringify(updated.js)}, cssOrigin ${updated.cssOrigin}`
+    );
+
+    const seen = new Promise(resolve => {
+        browser.runtime.onMessage.addListener(message => {
+            if (message?.kind === "registered" && message.href.includes(id)) resolve(message);
+        });
+    });
+    const tab = await browser.tabs.create({ url, active: false });
+    const message = await seen;
+    lines.push(`content script: color ${message.color}, page global ${message.pageGlobal}`);
+    await browser.tabs.remove(tab.id);
+
+    lines.push(
+        `unregister of none: ${await describe(browser.scripting.unregisterContentScripts({ ids: [`${scriptId}-6`] }))}`
+    );
+    lines.push(`unregister: ${await describe(browser.scripting.unregisterContentScripts({ ids: [scriptId] }))}`);
+    lines.push(
+        `get after unregister: ${await describe(browser.scripting.getRegisteredContentScripts({ ids: [scriptId] }))}`
+    );
+    // NB: The output names the ID of this copy of the test as <id>, so that it is the same for each copy.
+    event.source.postMessage(
+        lines.map(line => line.replaceAll(id, "<id>")),
+        "*"
+    );
+});

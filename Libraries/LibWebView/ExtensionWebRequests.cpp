@@ -112,6 +112,9 @@ static constexpr size_t max_blocking_response_length = 4 * MiB;
 //     waits for the Hub for nothing.
 static ObservedEvents s_listened_events;
 
+// Whether any extension keeps something for its documents, which it forgets as they go away.
+static bool s_extensions_keep_state_of_documents = false;
+
 ObservedEvents observed_events(IsPrivate is_private)
 {
     // FIXME: Let extensions run in private sessions once the user can allow them to.
@@ -160,7 +163,9 @@ void listeners_may_have_changed()
     observed_urls_may_have_changed();
 
     ObservedEvents listened_events;
+    s_extensions_keep_state_of_documents = false;
     for (auto const& extension : Application::extension_registry().extensions()) {
+        s_extensions_keep_state_of_documents |= extension->keeps_state_of_documents();
         listened_events.before_request |= extension->has_web_request_listeners("onBeforeRequest"sv);
         listened_events.before_send_headers |= extension->has_web_request_listeners("onBeforeSendHeaders"sv);
         // NB: The events that listeners only see go out once RequestServer asks about the stage they come after.
@@ -576,8 +581,7 @@ void request_did_finish(RefPtr<BrowsingSession> const& session, ExtensionWebRequ
 //     that RequestServer asks about, and the URLs that no memory cache serves, are those of listeners that still exist.
 void documents_may_have_gone_away()
 {
-    // NB: With no listeners there is nothing to forget.
-    if (s_listened_events == ObservedEvents {})
+    if (!s_extensions_keep_state_of_documents)
         return;
     static bool s_is_scheduled = false;
     if (exchange(s_is_scheduled, true))
@@ -585,12 +589,12 @@ void documents_may_have_gone_away()
     Core::deferred_invoke([] {
         s_is_scheduled = false;
         for (auto const& extension : Application::extension_registry().extensions()) {
-            if (!extension->uses_web_requests())
+            if (!extension->keeps_state_of_documents())
                 continue;
             Vector<Web::HTML::CrossProcessId> documents;
             // NB: A document adds its listeners as its scripts run, which they may before the Hub commits it.
             WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId document_id) { documents.append(document_id); }, WebContentPage::IncludeDocumentsToCommit::Yes);
-            extension->retain_web_request_documents(documents);
+            extension->retain_documents(documents);
         }
         listeners_may_have_changed();
     });

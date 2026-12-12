@@ -988,6 +988,31 @@
         return results;
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts
+    // NB: The Hub forgets a script that a page registered when the page goes away.
+    function buildContentScripts(takesCallbacks) {
+        return {
+            register: promiseFunction(takesCallbacks, args => {
+                const id = request("contentScripts", "register", [args[0] ?? null]);
+                return call(PromisePrototypeThen, id, id => {
+                    let isUnregistered = false;
+                    return {
+                        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/RegisteredContentScript/unregister
+                        unregister: promiseFunction(takesCallbacks, () => {
+                            if (isUnregistered)
+                                return new PromiseConstructor((_, reject) =>
+                                    reject(new ErrorConstructor("Content script already unregistered"))
+                                );
+                            return call(PromisePrototypeThen, request("contentScripts", "unregister", [id]), () => {
+                                isUnregistered = true;
+                            });
+                        }),
+                    };
+                });
+            }),
+        };
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
     function buildScripting(takesCallbacks) {
         const detailsArgument = args => [args[0] ?? null];
@@ -1002,6 +1027,33 @@
             }),
             insertCSS: asyncFunction("scripting", "insertCSS", takesCallbacks, detailsArgument, nothing),
             removeCSS: asyncFunction("scripting", "removeCSS", takesCallbacks, detailsArgument, nothing),
+            registerContentScripts: asyncFunction(
+                "scripting",
+                "registerContentScripts",
+                takesCallbacks,
+                detailsArgument,
+                nothing
+            ),
+            getRegisteredContentScripts: asyncFunction(
+                "scripting",
+                "getRegisteredContentScripts",
+                takesCallbacks,
+                detailsArgument
+            ),
+            updateContentScripts: asyncFunction(
+                "scripting",
+                "updateContentScripts",
+                takesCallbacks,
+                detailsArgument,
+                nothing
+            ),
+            unregisterContentScripts: asyncFunction(
+                "scripting",
+                "unregisterContentScripts",
+                takesCallbacks,
+                detailsArgument,
+                nothing
+            ),
         };
     }
 
@@ -1550,6 +1602,7 @@
         if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
         // NB: Only an extension with the scripting permission has the scripting API.
         if (hasPermission("scripting")) api.scripting = buildScripting(takesCallbacks);
+        if (bootstrap.manifest.manifest_version === 2) api.contentScripts = buildContentScripts(takesCallbacks);
         addStubs(api, takesCallbacks);
         // NB: Only an extension with the webNavigation permission has the webNavigation API.
         if (bootstrap.webNavigation === true) {

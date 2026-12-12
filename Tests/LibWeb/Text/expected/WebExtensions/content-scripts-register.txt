@@ -1,0 +1,11 @@
+register: ["unregister"]
+color: rgb(7, 8, 9)
+unregister: undefined
+unregister again: error: Content script already unregistered
+color after unregister: rgb(0, 0, 0)
+color of a file: rgb(1, 2, 3)
+host without permission: error: Permission denied to register a content script for https://example.com/*
+file of another: error: https://example.com/a.js is not a file of the extension
+code and file: error: Each entry of js must have either file or code
+bad pattern: error: Match pattern has no scheme
+cookie store: error: Invalid cookieStoreId

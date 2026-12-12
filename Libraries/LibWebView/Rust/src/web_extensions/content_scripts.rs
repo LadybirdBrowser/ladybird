@@ -11,7 +11,7 @@
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
 use libwebcommon_rust::web_extensions::content_script::{ContentScriptMatcher, ContentScriptMatcherInit, DocumentInfo};
 
-use super::manifest::{ContentScriptWorld, RunAt};
+use super::manifest::{ContentScriptEntry, ContentScriptWorld, RunAt};
 use super::registry::{ContentScript, ContentScriptFile};
 
 /// When a file of a content script goes into a document.
@@ -20,9 +20,27 @@ use super::registry::{ContentScript, ContentScriptFile};
 pub enum ContentScriptInjection {
     /// A style sheet, which goes in before any DOM is built, whatever run_at says.
     StyleSheet,
+    /// A style sheet of the user origin, which goes in as StyleSheet does.
+    UserStyleSheet,
     DocumentStart,
     DocumentEnd,
     DocumentIdle,
+}
+
+/// The matcher of the documents that the entry goes into, or why its match patterns or globs are not valid.
+pub fn matcher_of(entry: &ContentScriptEntry) -> Result<ContentScriptMatcher, String> {
+    fn strings(list: &[String]) -> Vec<&str> {
+        list.iter().map(String::as_str).collect()
+    }
+    ContentScriptMatcher::new(&ContentScriptMatcherInit {
+        matches: strings(&entry.matches),
+        exclude_matches: strings(&entry.exclude_matches),
+        include_globs: entry.include_globs.as_deref().map(strings),
+        exclude_globs: entry.exclude_globs.as_deref().map(strings),
+        all_frames: entry.all_frames,
+        match_about_blank: entry.match_about_blank,
+    })
+    .map_err(|error| error.to_string())
 }
 
 /// The matchers of the entries of content_scripts.
@@ -32,26 +50,9 @@ pub struct ContentScripts {
 }
 
 impl ContentScripts {
-    pub fn new(content_scripts: &[ContentScript]) -> Self {
-        fn strings(list: &[String]) -> Vec<&str> {
-            list.iter().map(String::as_str).collect()
-        }
+    pub fn new<'a>(entries: impl IntoIterator<Item = &'a ContentScriptEntry>) -> Self {
         // NB: The manifest checked that every match pattern and glob is valid, so each entry has a matcher.
-        let matchers = content_scripts
-            .iter()
-            .map(|script| {
-                let entry = &script.entry;
-                ContentScriptMatcher::new(&ContentScriptMatcherInit {
-                    matches: strings(&entry.matches),
-                    exclude_matches: strings(&entry.exclude_matches),
-                    include_globs: entry.include_globs.as_deref().map(strings),
-                    exclude_globs: entry.exclude_globs.as_deref().map(strings),
-                    all_frames: entry.all_frames,
-                    match_about_blank: entry.match_about_blank,
-                })
-                .ok()
-            })
-            .collect();
+        let matchers = entries.into_iter().map(|entry| matcher_of(entry).ok()).collect();
         Self { matchers }
     }
 
@@ -93,7 +94,7 @@ impl ContentScripts {
     }
 
     /// Whether each entry goes into the document with the URL.
-    fn matching_entries(&self, url: &str, principal_url: Option<&str>, is_top_level: bool) -> Vec<bool> {
+    pub(super) fn matching_entries(&self, url: &str, principal_url: Option<&str>, is_top_level: bool) -> Vec<bool> {
         let parse = |text: &str| -> Option<Url> { basic_parse(text, BasicParseOptions::new()) };
         let Some(url) = parse(url) else {
             return vec![false; self.matchers.len()];
@@ -125,7 +126,7 @@ mod tests {
 
     fn files_of(scripts: &[ContentScript], url: &str, principal_url: Option<&str>, is_top_level: bool) -> Vec<String> {
         let mut files = Vec::new();
-        ContentScripts::new(scripts).for_each_file_of_document(
+        ContentScripts::new(scripts.iter().map(|script| &script.entry)).for_each_file_of_document(
             scripts,
             url,
             principal_url,
@@ -193,7 +194,7 @@ mod tests {
     #[test]
     fn content_scripts_run_in_the_documents_that_they_go_into() {
         let scripts = &scripts()[..1];
-        let content_scripts = ContentScripts::new(scripts);
+        let content_scripts = ContentScripts::new(scripts.iter().map(|script| &script.entry));
         assert!(content_scripts.run_in_document("https://a.example/page", None, true));
         assert!(!content_scripts.run_in_document("https://a.example/page", None, false));
         assert!(!content_scripts.run_in_document("https://b.example/page", None, true));

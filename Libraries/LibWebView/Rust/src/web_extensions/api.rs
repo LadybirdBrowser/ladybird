@@ -13,6 +13,7 @@ use super::action;
 use super::alarms::{self, ExtensionAlarms};
 use super::manifest::Permissions;
 use super::permissions;
+use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
 use super::registry::Extension;
 use super::storage::{self, AccessLevel, AreaName, ExtensionStorage, Outcome};
 use super::web_navigation::WebNavigationListeners;
@@ -135,6 +136,9 @@ pub struct Context<'a> {
     pub web_requests: Option<&'a mut WebRequestListeners>,
     pub alarms: Option<&'a mut ExtensionAlarms>,
     pub web_navigation: Option<&'a mut WebNavigationListeners>,
+    /// The content scripts that the extension registered, and its files, if it may register any.
+    pub registered_content_scripts: Option<(&'a mut RegisteredContentScripts, &'a dyn ExtensionFileSource)>,
+    pub manifest_version: u64,
     /// The permissions that the extension has, and those that its manifest names as optional.
     pub permissions: &'a Permissions,
     pub optional_permissions: &'a Permissions,
@@ -165,6 +169,38 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         };
         return match web_requests.handle(context.document, function, &arguments) {
             Ok(()) => Answer::Result("null".to_owned()),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    if namespace == "scripting" {
+        let Some((registered_content_scripts, files)) = context
+            .registered_content_scripts
+            .filter(|_| context.permissions.api.iter().any(|name| name == "scripting"))
+        else {
+            return Answer::Error("The extension does not have the scripting permission".to_owned());
+        };
+        return match registered_content_scripts.handle(function, &arguments, files) {
+            Ok(result) => Answer::Result(result),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts
+    if namespace == "contentScripts" {
+        let Some((registered_content_scripts, files)) = context
+            .registered_content_scripts
+            .filter(|_| context.manifest_version == 2)
+        else {
+            return Answer::Error("contentScripts is only available in Manifest V2".to_owned());
+        };
+        let permissions = context.permissions;
+        return match registered_content_scripts.handle_content_scripts(
+            context.document,
+            function,
+            &arguments,
+            files,
+            |pattern| permissions::grant_hosts_of(permissions, pattern),
+        ) {
+            Ok(result) => Answer::Result(result),
             Err(error) => Answer::Error(error),
         };
     }
@@ -240,6 +276,16 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("scripting", "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
+        ("contentScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),
+        ("contentScripts", "unregister") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: Registered content scripts may have many match patterns.
+        (
+            "scripting",
+            "registerContentScripts"
+            | "getRegisteredContentScripts"
+            | "updateContentScripts"
+            | "unregisterContentScripts",
+        ) => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("tabs", "get" | "getCurrent" | "reload" | "addListener" | "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
         ("action" | "browserAction" | "pageAction", "setIcon") => Some(MAX_SET_ICON_ARGUMENTS_LENGTH),
         (
@@ -469,6 +515,8 @@ mod tests {
             web_requests: None,
             alarms: None,
             web_navigation: None,
+            registered_content_scripts: None,
+            manifest_version: 2,
             permissions: &NO_PERMISSIONS,
             optional_permissions: &NO_PERMISSIONS,
         }

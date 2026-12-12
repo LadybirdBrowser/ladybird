@@ -435,7 +435,12 @@ Vector<String> Extension::web_request_url_patterns() const
     return patterns;
 }
 
-void Extension::retain_web_request_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents)
+bool Extension::keeps_state_of_documents() const
+{
+    return m_extension && FFI::web_extensions_extension_keeps_state_of_documents(m_extension);
+}
+
+void Extension::retain_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents)
 {
     if (!m_extension)
         return;
@@ -445,7 +450,7 @@ void Extension::retain_web_request_documents(ReadonlySpan<Web::HTML::CrossProces
         document_ids.unchecked_append(document.namespace_id);
         document_ids.unchecked_append(document.local_id);
     }
-    FFI::web_extensions_extension_retain_web_request_documents(m_extension, document_ids.data(), documents.size());
+    FFI::web_extensions_extension_retain_documents(m_extension, document_ids.data(), documents.size());
 }
 
 void Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
@@ -659,6 +664,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             action.run_at = Web::WebExtensions::ContentInjectionTime::DocumentEnd;
             break;
         case FFI::ContentScriptInjection::StyleSheet:
+        case FFI::ContentScriptInjection::UserStyleSheet:
         case FFI::ContentScriptInjection::DocumentIdle:
             action.run_at = Web::WebExtensions::ContentInjectionTime::DocumentIdle;
             break;
@@ -792,6 +798,7 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
             .extension_load_serial = m_load_serial,
             .api_bootstrap_json = m_api_bootstrap_json,
             .style_sheets = {},
+            .user_style_sheets = {},
             .document_start_scripts = {},
             .document_end_scripts = {},
             .document_idle_scripts = {},
@@ -810,6 +817,9 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
         case FFI::ContentScriptInjection::StyleSheet:
             context.scripts.style_sheets.append(move(file));
             break;
+        case FFI::ContentScriptInjection::UserStyleSheet:
+            context.scripts.user_style_sheets.append(move(file));
+            break;
         case FFI::ContentScriptInjection::DocumentStart:
             context.scripts.document_start_scripts.append(move(file));
             break;
@@ -822,7 +832,7 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
         }
     });
     auto const& scripts = context.scripts;
-    if (scripts.style_sheets.is_empty() && scripts.document_start_scripts.is_empty() && scripts.document_end_scripts.is_empty() && scripts.document_idle_scripts.is_empty())
+    if (scripts.style_sheets.is_empty() && scripts.user_style_sheets.is_empty() && scripts.document_start_scripts.is_empty() && scripts.document_end_scripts.is_empty() && scripts.document_idle_scripts.is_empty())
         return {};
     return move(context.scripts);
 }
