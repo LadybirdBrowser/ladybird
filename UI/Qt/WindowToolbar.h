@@ -120,6 +120,7 @@ private:
     void click_extension_action(String const& extension_id);
     void show_extension_button_menu(String const& extension_id);
     void show_extensions_menu();
+    void update_extensions_menu_rows(Optional<u64> tab_id);
     void open_extensions_page();
     QToolButton& extension_popup_anchor() const;
 
