@@ -48,14 +48,6 @@ fn is_editable_or_text_control(main_thread: &mut MainThread<'_>, node: NodeRef) 
     is_editable_or_editing_host(main_thread, node) || is_text_control(&node)
 }
 
-/// The parent of `node`, or the host of `node` if it is a shadow root.
-fn parent_or_shadow_host_node(node: NodeRef) -> Option<NodeRef> {
-    match node.is_shadow_root() {
-        true => node.host(),
-        false => node.parent(),
-    }
-}
-
 /// Whether a text fragment can be generated for the selection of `document` from `start` to `end`: the selection holds
 /// some text, and none of it is in or around editable content.
 pub(super) fn selection_is_eligible_for_text_fragment_generation(
@@ -80,7 +72,7 @@ pub(super) fn selection_is_eligible_for_text_fragment_generation(
             if is_editable_or_text_control(main_thread, current) {
                 return true;
             }
-            ancestor = parent_or_shadow_host_node(current);
+            ancestor = current.parent_or_shadow_host();
         }
         false
     };

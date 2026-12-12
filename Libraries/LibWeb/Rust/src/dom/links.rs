@@ -121,10 +121,7 @@ pub(crate) fn change_associated_animation_count(node: NodeRef, delta: i32) {
     while let Some(node) = current {
         let count = node.associated_animation_count_in_subtree();
         count.set(count.get().wrapping_add_signed(delta));
-        current = match node.is_shadow_root() {
-            true => node.host(),
-            false => node.parent(),
-        };
+        current = node.parent_or_shadow_host();
     }
 }
 
