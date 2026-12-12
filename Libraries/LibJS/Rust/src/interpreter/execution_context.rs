@@ -531,12 +531,16 @@ impl Drop for OwnedExecutionContext {
 /// Binds the this value of `frame` like OrdinaryCallBindThis(), if it runs a sloppy function that uses it and has an
 /// unbound one: callers pass the this value as it is, and the function starts with `EnterCoercingThis` (or
 /// `EnterWithOwnEnvironments`). Frames that the runtime made have a bound one already.
+#[inline]
 pub fn coerce_this(vm: &Vm, frame: &ExecutionContext) {
     let register = frame.register(libjs_abi::register::THIS_VALUE);
     let this_argument = register.get();
-    if this_argument.is_object() || this_argument.is_empty() {
-        return;
+    if !this_argument.is_object() && !this_argument.is_empty() {
+        coerce_primitive_this(vm, frame, this_argument);
     }
+}
+
+fn coerce_primitive_this(vm: &Vm, frame: &ExecutionContext, this_argument: Value) {
     let Some(function) = frame
         .function
         .get()
@@ -555,6 +559,6 @@ pub fn coerce_this(vm: &Vm, frame: &ExecutionContext) {
     } else {
         Value::from_object(this_argument.to_object(vm).must())
     };
-    register.set(this_value);
+    frame.register(libjs_abi::register::THIS_VALUE).set(this_value);
     frame.this_value.set(this_value);
 }

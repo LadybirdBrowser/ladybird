@@ -67,6 +67,7 @@ fn enter_from_native_code(vm: &Vm, frame: NonNull<ExecutionContext>, entry: JitE
 
 /// Runs the JIT code of the frame's executable. The frame is the running execution context, fully built, at pc 0
 /// with Enter not run yet.
+#[inline(always)]
 pub fn enter_jit_code(vm: &Vm, frame: NonNull<ExecutionContext>) -> JitResult {
     assert_eq!(vm.running_execution_context(), Some(frame));
     let frame_ref = frame_of(frame);
@@ -197,6 +198,7 @@ pub fn control_after_entry(vm: &Vm, result: JitResult) -> i64 {
 /// `asm_helper_enter_jit_code`: negative if the interpreter leaves, 1 if the code returned (the frame is still the
 /// running execution context, with the value it returned in its return value register, for the interpreter to return
 /// it to the caller), and otherwise 0, to continue interpreting the running execution context.
+#[inline(always)]
 pub fn helper_enter_jit_code(vm: &Vm) -> i64 {
     if vm.debugging_enabled() {
         return 0;
