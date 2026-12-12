@@ -121,6 +121,17 @@ WheelDelta wheel_delta_from_qt_event(QWheelEvent const& wheel_event)
 {
     auto wheel_delta = wheel_delta_along_qt_axes(wheel_event);
 #if !defined(AK_OS_MACOS)
+#    if defined(AK_OS_WINDOWS)
+    // FIXME: Qt makes a vertical wheel step horizontal while Alt is held, which a horizontal step of a tilting wheel
+    //        can't be told apart from without the native message.
+#    else
+    // Qt swaps the axes of a wheel step while Alt is held, so swap them back: A page sees the wheel as it turned, along
+    // with altKey.
+    if (wheel_event.modifiers().testFlag(Qt::AltModifier)) {
+        wheel_delta.delta = wheel_delta.delta.transposed();
+        wheel_delta.tick_120ths = wheel_delta.tick_120ths.transposed();
+    }
+#    endif
     // macOS turns a vertical wheel sideways while Shift is held, before Qt sees it. Other platforms leave that to us.
     if (wheel_event.modifiers().testFlag(Qt::ShiftModifier) && wheel_delta.delta.x() == 0) {
         wheel_delta.delta = wheel_delta.delta.transposed();
