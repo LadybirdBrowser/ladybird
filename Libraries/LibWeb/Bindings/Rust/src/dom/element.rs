@@ -250,7 +250,7 @@ pub(crate) fn get_attribute(
     qualified_name: Utf16String,
 ) -> WebIdlResult<Option<Utf16String>> {
     // SAFETY: The node is a live element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::get_attribute(this.cell(), &qualified_name) })
+    Ok(unsafe { attributes::element_get_attribute(this.cell(), &qualified_name) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributens

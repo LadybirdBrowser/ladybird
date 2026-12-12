@@ -26,6 +26,7 @@ use super::attr::named_node_map_item as attr_named_node_map_item;
 use super::attr::set_an_attribute_node;
 use super::attr::set_an_existing_attribute_value;
 use super::attributes::HTML_NAMESPACE;
+use super::attributes::attribute_value_at;
 use super::attributes::fly_string_of;
 use super::attributes::get_an_attribute_by_name;
 use super::attributes::get_an_attribute_by_namespace_and_local_name;
@@ -4118,33 +4119,6 @@ pub unsafe fn tag_name(this: &NodeCell) -> ak::Utf16FlyString {
 fn borrowed(string: &ak::Utf16String) -> BorrowedString {
     // SAFETY: The caller lends the string for the call.
     unsafe { BorrowedString::from_raw(string.raw_identity()) }
-}
-
-/// The value of the attribute at `index` in the element's attribute list.
-#[inline(always)]
-fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16String {
-    element
-        .element_core()
-        .expect("only an element has attributes")
-        .attributes()[index]
-        .value()
-        .to_utf16_string()
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-getattribute
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
-#[inline(always)]
-pub unsafe fn get_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
-    // 1. Let attr be the result of getting an attribute given qualifiedName and this.
-    // 2. If attr is null, return null.
-    let index = get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name))?;
-    // 3. Return attr’s value.
-    Some(attribute_value_at(element, index))
 }
 
 /// The index of the attribute that getting an attribute given `namespace` and `local_name` and the element finds, which
