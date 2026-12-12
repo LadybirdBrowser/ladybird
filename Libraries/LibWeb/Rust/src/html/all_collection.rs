@@ -207,9 +207,7 @@ pub(crate) fn length(root: NodeRef) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_all_collection_indexed_element(root: &NodeCell, index: u32) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The root is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    let (_, root) = unsafe { main_thread_and_node(root) };
     get_the_all_indexed_element(root, index).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }
 
@@ -230,9 +228,7 @@ pub unsafe extern "C" fn rust_html_all_collection_named(
     many: &mut bool,
 ) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The root is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    let (main_thread, root) = unsafe { main_thread_and_node(root) };
     // SAFETY: Guaranteed by the caller.
     let name = unsafe { units_of_view(latin1, utf16, length) };
     *many = false;
@@ -274,9 +270,7 @@ pub(crate) fn get_the_all_indexed_or_named_elements(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_all_collection_element_matches_name(element: &NodeCell, name: usize) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     if !element.is_element() {
         return false;
     }
@@ -298,9 +292,7 @@ pub unsafe extern "C" fn rust_html_all_collection_supported_property_names(
     append: unsafe extern "C" fn(names: *mut c_void, name: usize),
 ) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The root is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    let (main_thread, root) = unsafe { main_thread_and_node(root) };
     for name in supported_property_names(&main_thread, root) {
         // SAFETY: Guaranteed by the caller, and the string lives for the call.
         unsafe { append(names, name.raw_identity()) };

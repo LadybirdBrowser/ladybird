@@ -1556,9 +1556,7 @@ pub(crate) fn hide_popovers_until_topmost_popover_ancestor(main_thread: &mut Mai
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_popover_attribute_changed(element: &NodeCell, old_value: usize, value: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The strings are live for the call.
     let (old_value, value) = unsafe {
         (
@@ -1601,9 +1599,7 @@ pub unsafe extern "C" fn rust_html_popover_attribute_changed(element: &NodeCell,
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_popover_removing_steps(removed_node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let removed_node = unsafe { NodeRef::from_cell(removed_node, &main_thread) };
+    let (mut main_thread, removed_node) = unsafe { main_thread_and_node(removed_node) };
 
     // 5. If removedNode's popover attribute is not in the No Popover state, then run the hide popover algorithm given
     //    removedNode, false, false, false, true, and null.
@@ -1647,9 +1643,7 @@ pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, eleme
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_toggle_task_ran(element: &NodeCell, tracker: ToggleTaskTracker) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (_, element) = unsafe { main_thread_and_node(element) };
     match tracker {
         ToggleTaskTracker::Details => details::toggle_task_ran(element),
         ToggleTaskTracker::Dialog => dialog::toggle_task_ran(element),

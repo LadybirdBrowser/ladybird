@@ -1266,9 +1266,7 @@ pub unsafe extern "C" fn rust_html_select_list_box_mousedown(
     modifiers: ListBoxModifiers,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
     // SAFETY: The node is live.
     let target = target.map(|target| unsafe { NodeRef::from_cell(target, &main_thread) });
     handle_list_box_mousedown(&mut main_thread, select, target, button, modifiers);
@@ -1282,9 +1280,7 @@ pub unsafe extern "C" fn rust_html_select_list_box_mousedown(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_select_update_list_box(select: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
     select::set_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED, false);
     if element_of(&select_core(&select).list_box_element).is_some() {
         update_list_box(&mut main_thread, select);
@@ -1299,9 +1295,7 @@ pub unsafe extern "C" fn rust_html_select_update_list_box(select: &NodeCell) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_select_update_picker(select: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
     select::set_flag(select, SELECT_PICKER_UPDATE_QUEUED, false);
     if !select::has_flag(select, SELECT_IS_OPEN) || select::renders_as_list_box(&main_thread, select) {
         return;
@@ -1323,9 +1317,7 @@ pub unsafe extern "C" fn rust_html_select_update_picker(select: &NodeCell) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_select_did_select_item(select: &NodeCell, has_id: bool, id: u32) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
     did_select_item(&mut main_thread, select, has_id.then_some(id));
 }
 
@@ -1337,9 +1329,7 @@ pub unsafe extern "C" fn rust_html_select_did_select_item(select: &NodeCell, has
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_select_appearance_changed(select: &NodeCell, appearance_is_none: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
     appearance_changed(&mut main_thread, select, appearance_is_none);
 }
 
@@ -1351,9 +1341,7 @@ pub unsafe extern "C" fn rust_html_select_appearance_changed(select: &NodeCell, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_option_label_may_have_changed(option: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let option = unsafe { NodeRef::from_cell(option, &main_thread) };
+    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
     option::update_selection_label(&mut main_thread, option);
 }
 

@@ -741,8 +741,6 @@ fn publish_spans(main_thread: &MainThread<'_>, element: NodeRef) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_table_publish_spans(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     publish_spans(&main_thread, element);
 }

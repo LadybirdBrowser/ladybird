@@ -211,9 +211,7 @@ pub(crate) fn caret_text_position(main_thread: &mut MainThread<'_>, document: No
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_run_task(document: &NodeCell, task: u8, services: u8) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let main_thread = &mut main_thread;
     let tasks = match task {
         EDITING_TASK_SPELL_TYPING_CHECK => spelling::run_typing_check(main_thread, document),
@@ -250,9 +248,7 @@ pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef,
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_did_user_edit(node: &NodeCell, services: u8) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     did_user_edit(&mut main_thread, node.document(), node, services)
 }
 
@@ -265,9 +261,7 @@ pub unsafe extern "C" fn rust_editing_did_user_edit(node: &NodeCell, services: u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_did_focus(document: &NodeCell, node: Option<&NodeCell>, services: u8) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     // SAFETY: The nodes are live.
     let node = node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
     let main_thread = &mut main_thread;
@@ -288,9 +282,7 @@ pub unsafe extern "C" fn rust_editing_did_focus(document: &NodeCell, node: Optio
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_did_change_selection(document: &NodeCell) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (_, document) = unsafe { main_thread_and_node(document) };
     spelling::did_change_selection(document) | writing_suggestions::did_change_selection(document)
 }
 
@@ -303,9 +295,7 @@ pub unsafe extern "C" fn rust_editing_did_change_selection(document: &NodeCell) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_did_end_input_method_composition(document: &NodeCell, services: u8) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (_, document) = unsafe { main_thread_and_node(document) };
     let tasks = spelling::did_end_input_method_composition(document, services)
         | writing_suggestions::did_end_input_method_composition(document, services);
     update_follows_caret(document);

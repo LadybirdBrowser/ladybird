@@ -474,9 +474,7 @@ pub unsafe extern "C" fn rust_html_parse_fragment_fast(
     // SAFETY: The builder is live.
     let shared_lists = unsafe { web_html_fragment_fast_path_did_accept(builder, &mut registry) };
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     // SAFETY: Guaranteed by the caller.
     unsafe {
         build(

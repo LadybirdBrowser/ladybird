@@ -189,9 +189,7 @@ fn bump_character_data_version(main_thread: &mut MainThread<'_>, node: NodeRef) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_bump_dom_tree_version(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     bump_dom_tree_version(&mut main_thread, node);
 }
 
@@ -203,9 +201,7 @@ pub unsafe extern "C" fn rust_dom_bump_dom_tree_version(node: &NodeCell) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_bump_character_data_version(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     bump_character_data_version(&mut main_thread, node);
 }
 
@@ -218,9 +214,7 @@ pub unsafe extern "C" fn rust_dom_bump_character_data_version(node: &NodeCell) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_restart_tree_versions(shadow_root: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let shadow_root = unsafe { NodeRef::from_cell(shadow_root, &main_thread) };
+    let (mut main_thread, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
     let stamp = take_next_stamp(&mut main_thread);
     let versions = shadow_root
         .tree_versions()
@@ -238,9 +232,7 @@ pub unsafe extern "C" fn rust_dom_restart_tree_versions(shadow_root: &NodeCell) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_rooted_tree_versions(document: &NodeCell) -> &TreeVersions {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (_, document) = unsafe { main_thread_and_node(document) };
     let versions: *const TreeVersions = document.document_core().element_rooted_tree_versions();
     // SAFETY: The counters are part of the document, which the caller keeps alive while it reads them.
     unsafe { &*versions }
@@ -256,9 +248,7 @@ pub unsafe extern "C" fn rust_dom_element_rooted_tree_versions(document: &NodeCe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_start_tree_versions_of_document(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let stamp = take_next_stamp(&mut main_thread);
     let document_core = document.document_core();
     document_core.set_tree_versions(stamp, true);

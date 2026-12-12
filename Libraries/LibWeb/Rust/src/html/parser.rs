@@ -2248,9 +2248,7 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     configuration: *const c_void,
 ) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
 
     // 1. Assert: scriptingMode is either Inert or Fragment.
     assert!(matches!(

@@ -150,8 +150,6 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, node: NodeRef, _o
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_template_contents(template: &NodeCell) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let template = unsafe { NodeRef::from_cell(template, &main_thread) };
+    let (_, template) = unsafe { main_thread_and_node(template) };
     NonNull::from(template_contents(template).cell())
 }

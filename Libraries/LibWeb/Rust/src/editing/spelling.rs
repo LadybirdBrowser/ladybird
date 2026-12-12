@@ -1212,9 +1212,7 @@ pub unsafe extern "C" fn rust_editing_did_check_spelling(
     errors: ak::Span<'_, SpellingError>,
 ) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let tasks = did_check_spelling(&mut main_thread, document, request_id, errors.as_slice());
     crate::editing::document_editing::update_follows_caret(document);
     tasks
@@ -1228,9 +1226,7 @@ pub unsafe extern "C" fn rust_editing_did_check_spelling(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_did_change_checking_state(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     did_change_checking_state(&mut main_thread, element);
 }
 
@@ -1264,9 +1260,7 @@ pub unsafe extern "C" fn rust_editing_for_each_spelling_marked_text(
     ),
 ) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (main_thread, document) = unsafe { main_thread_and_node(document) };
     for_each_spelling_marked_text(&main_thread, document, |text, markers| {
         // SAFETY: The callback reads the markers during the call, and calls nothing that changes them.
         unsafe { callback(context, text, ak::Span::new(markers)) };
@@ -1318,9 +1312,7 @@ pub unsafe extern "C" fn rust_editing_spelling_marker_containing(
     marker: &mut SpellingMarker,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
+    let (_, text) = unsafe { main_thread_and_node(text) };
     if !text.has_spelling_markers() {
         return false;
     }
@@ -1352,9 +1344,7 @@ pub unsafe extern "C" fn rust_editing_spelling_marker_containing(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_remove_spelling_markers_for_word(document: &NodeCell, word: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     // SAFETY: Guaranteed by the caller.
     let word = unsafe { Utf16String::from_raw_borrowed(word) };
     let Some(spelling) = spelling_of(&document) else {
@@ -1398,9 +1388,7 @@ pub unsafe extern "C" fn rust_editing_remove_spelling_markers_for_word(document:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_add_spelling_marker_for_testing(text: &NodeCell, start: usize, end: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
+    let (mut main_thread, text) = unsafe { main_thread_and_node(text) };
     assert!(start < end && end <= text.read(&main_thread).length());
     let document = text.document();
     ensure_spelling(&document)
@@ -1418,9 +1406,7 @@ pub unsafe extern "C" fn rust_editing_add_spelling_marker_for_testing(text: &Nod
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_spelling_marker_ranges_for_testing(text: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
+    let (_, text) = unsafe { main_thread_and_node(text) };
     let mut ranges = String::new();
     let document = text.document();
     if text.has_spelling_markers()

@@ -268,9 +268,7 @@ pub unsafe fn exec_command<E>(
     compliant_value: impl FnOnce(bool) -> Result<Utf16String, E>,
 ) -> Result<bool, ExecCommandError<E>> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let main_thread = &mut main_thread;
     let command = command.as_units();
 
@@ -1012,9 +1010,7 @@ pub unsafe fn query_command(
     command: &Utf16String,
 ) -> Result<bool, NotAnHtmlDocument> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let main_thread = &mut main_thread;
     let command = command.as_units();
 
@@ -1057,9 +1053,7 @@ pub unsafe fn query_command_value(
     command: &Utf16String,
 ) -> Result<Utf16String, NotAnHtmlDocument> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
 
     // AD-HOC: This is not directly mentioned in the spec, but all major browsers limit editing API calls to HTML documents
     if !is_html_document(document) {

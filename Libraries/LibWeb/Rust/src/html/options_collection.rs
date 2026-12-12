@@ -355,8 +355,6 @@ pub unsafe extern "C" fn rust_html_options_set_value_of_indexed_property(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_select_item(select: &NodeCell, index: u32) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
     item(&mut main_thread, select, index).map_or(core::ptr::null(), |option| option.cell() as *const NodeCell)
 }

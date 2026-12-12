@@ -214,9 +214,7 @@ fn set_root_for_subtree(node: NodeRef, root: NodePointer) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_settle_subtree_roots(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     set_root_for_subtree(node, node.core().root());
 }
 
@@ -265,9 +263,7 @@ pub(crate) fn append_new_text_for_parser(main_thread: &mut MainThread<'_>, paren
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_change_associated_animation_count(node: &NodeCell, delta: i32) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     change_associated_animation_count(node, delta);
 }
 

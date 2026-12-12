@@ -106,9 +106,7 @@ pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_optional_value(element: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     element_steps::form_value(element.class_id())
         .and_then(|form_value| form_value(&mut main_thread, element))
         .map_or(0, ak::Utf16String::into_raw)
@@ -136,9 +134,7 @@ pub(crate) fn run_reset_algorithm_of_new_element(main_thread: &mut MainThread<'_
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_run_clear_algorithm(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     if let Some(clear_algorithm) = element_steps::clear_algorithm(element.class_id()) {
         clear_algorithm(&mut main_thread, element);
         return;
@@ -207,9 +203,7 @@ pub(crate) fn is_submit_button(main_thread: &MainThread<'_>, element: NodeRef) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_is_submit_button(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     is_submit_button(&main_thread, element)
 }
 
@@ -324,9 +318,7 @@ pub(crate) fn is_actually_disabled(main_thread: &MainThread<'_>, element: NodeRe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_is_actually_disabled(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     is_actually_disabled(&main_thread, element)
 }
 
@@ -379,9 +371,7 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_is_disabled_form_control(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     is_disabled_form_control(&main_thread, element)
 }
 
@@ -421,8 +411,6 @@ pub unsafe extern "C" fn rust_html_push_form_control_paint_facts(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_update_face_disabled_state(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     update_face_disabled_state(&mut main_thread, element);
 }

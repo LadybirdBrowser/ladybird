@@ -955,9 +955,7 @@ pub(crate) fn selected_text_for_stringifier(
 /// The element must be a live input or textarea element, and the call must be made on the main thread.
 unsafe fn text_control_entry(element: &NodeCell) -> (MainThread<'static>, NodeRef) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     (main_thread, element)
 }
 

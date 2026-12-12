@@ -150,9 +150,7 @@ pub unsafe extern "C" fn rust_html_document_supported_property_names(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_is_named_element_with_name(element: &NodeCell, name: usize) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: Guaranteed by the caller.
     let name = unsafe { BorrowedString::from_raw(name) };
     is_named_element_with_name(&main_thread, element, name.units())

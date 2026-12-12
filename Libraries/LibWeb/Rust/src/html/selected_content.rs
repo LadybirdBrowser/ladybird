@@ -317,8 +317,6 @@ pub(crate) fn maybe_clone_an_option_into_selectedcontent(main_thread: &mut MainT
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_option_maybe_clone_into_selectedcontent(option: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let option = unsafe { NodeRef::from_cell(option, &main_thread) };
+    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
     maybe_clone_an_option_into_selectedcontent(&mut main_thread, option);
 }

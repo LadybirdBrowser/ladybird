@@ -324,9 +324,7 @@ fn parent_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_directionality(element: &NodeCell) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     directionality(&mut main_thread, element)
 }
 
@@ -339,8 +337,6 @@ pub unsafe extern "C" fn rust_html_directionality(element: &NodeCell) -> u8 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_directionality_unless_from_parent(element: &NodeCell) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     directionality_unless_from_parent(&mut main_thread, element).unwrap_or(DIRECTIONALITY_NULL)
 }

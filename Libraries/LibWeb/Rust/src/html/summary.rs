@@ -71,9 +71,7 @@ pub(crate) fn is_summary_for_its_parent_details(summary: NodeRef) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_summary_is_summary_for_its_parent_details(summary: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let summary = unsafe { NodeRef::from_cell(summary, &main_thread) };
+    let (_, summary) = unsafe { main_thread_and_node(summary) };
     is_summary_for_its_parent_details(summary)
 }
 

@@ -555,8 +555,6 @@ pub(crate) fn popover_target_attribute_activation_behavior(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_is_button(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     is_button(node)
 }

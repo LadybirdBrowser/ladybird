@@ -132,9 +132,7 @@ fn free_slot(main_thread: &mut MainThread<'_>, node: NodeRef) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_node_unique_id(node: &NodeCell) -> i64 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     unique_id(&mut main_thread, node)
 }
 

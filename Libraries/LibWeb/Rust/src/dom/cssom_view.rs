@@ -899,9 +899,7 @@ pub unsafe fn element_scroll(
     promise: *mut core::ffi::c_void,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     match method {
         ElementScroll::Scroll => scroll(&mut main_thread, element, options, promise, None),
         ElementScroll::ScrollBy => scroll_by(&mut main_thread, element, options, promise),
@@ -918,9 +916,7 @@ pub unsafe fn element_scroll(
 pub unsafe fn element_set_scroll_position(element: &NodeCell, metric: LayoutMetric, value: f64) {
     assert!(matches!(metric, LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft));
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     set_scroll_position(&mut main_thread, element, metric, value);
 }
 
@@ -942,9 +938,7 @@ pub unsafe extern "C" fn rust_dom_element_set_scroll_position(element: &NodeCell
 /// The element must be live, and the call must be made on the main thread.
 pub unsafe fn element_layout_metric(element: &NodeCell, metric: LayoutMetric) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     match metric {
         LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft => scroll_position(&mut main_thread, element, metric),
         LayoutMetric::ScrollWidth | LayoutMetric::ScrollHeight => {
@@ -970,9 +964,7 @@ pub unsafe fn element_layout_metric(element: &NodeCell, metric: LayoutMetric) ->
 /// The element must be live, and the call must be made on the main thread.
 pub unsafe fn html_element_offset_parent(element: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
     offset_parent(&mut main_thread, element_ref)
         // SAFETY: The offset parent is a flat tree ancestor of the element, which keeps it alive.
         .map(|offset_parent| unsafe { &*core::ptr::from_ref(offset_parent.cell()) })
@@ -1074,9 +1066,7 @@ fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element: NodeRef) -
 /// The element must be live, and the call must be made on the main thread.
 pub unsafe fn element_client_rects(element: &NodeCell) -> Vec<CssPixelRect> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     client_rects_of(&mut main_thread, element)
 }
 
@@ -1088,9 +1078,7 @@ pub unsafe fn element_client_rects(element: &NodeCell) -> Vec<CssPixelRect> {
 /// The element must be live, and the call must be made on the main thread.
 pub unsafe fn element_bounding_client_rect(element: &NodeCell) -> CssPixelRect {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     bounding_client_rect_of(&mut main_thread, element)
 }
 

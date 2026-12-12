@@ -807,9 +807,7 @@ pub unsafe extern "C" fn rust_dom_attribute_mutation_reaches_an_observer(
     local_name: usize,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let target = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (_, target) = unsafe { main_thread_and_node(element) };
     if !record_may_reach_an_observer(target, MutationRecordType::Attributes) {
         return false;
     }
@@ -845,9 +843,7 @@ pub unsafe extern "C" fn rust_dom_attribute_mutation_reaches_an_observer(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_queue_an_attribute_mutation_record(element: &NodeCell, facts: &MutationRecordFacts) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let target = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, target) = unsafe { main_thread_and_node(element) };
     debug_assert!(facts.record_type == MutationRecordType::Attributes);
     queue_a_mutation_record(&mut main_thread, target, facts, &[], &[], None, None);
 }
@@ -874,9 +870,7 @@ pub enum RegisteredObserversToRemove {
 /// The node and the observer must be live, and the call must be made on the main thread.
 pub unsafe fn has_registered_observer_of(target: &NodeCell, observer: &MutationObserverCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    let (_, target) = unsafe { main_thread_and_node(target) };
     let observer = compress_observer(observer);
     registered_observer_list(target).is_some_and(|list| {
         list.entries()
@@ -902,9 +896,7 @@ pub unsafe fn set_registered_observer(
     attribute_filter: ak::Span<'_, usize>,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
     let observer = compress_observer(observer);
     let attribute_filter: Vec<ak::Utf16FlyString> = attribute_filter
         .as_slice()
@@ -974,9 +966,7 @@ pub unsafe fn remove_registered_observers_of(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_note_observed_types(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, node) = unsafe { main_thread_and_node(node) };
     let options = registered_observer_list(node).map_or(0, |list| {
         list.entries()
             .iter()

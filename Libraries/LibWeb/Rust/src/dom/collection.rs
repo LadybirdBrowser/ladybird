@@ -1145,9 +1145,7 @@ pub unsafe extern "C" fn rust_dom_kept_collection(
     filter: CollectionFilter,
 ) -> NonNull<CollectionCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
     cached_collection(&mut main_thread, root, filter)
 }
 

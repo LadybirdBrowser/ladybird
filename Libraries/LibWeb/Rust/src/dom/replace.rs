@@ -214,9 +214,7 @@ pub unsafe extern "C" fn rust_dom_replace(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_replace_all(parent: &NodeCell, node: RawNullableNodeRef, list: &RootedNodeListCore) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let parent = unsafe { NodeRef::from_cell(parent, &main_thread) };
+    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
     replace_all_collecting(&mut main_thread, node.into(), parent, &mut list);
@@ -237,9 +235,7 @@ pub unsafe extern "C" fn rust_dom_replace_all_with_nodes(
     list: &RootedNodeListCore,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let parent = unsafe { NodeRef::from_cell(parent, &main_thread) };
+    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
     push_children(parent, &mut list);

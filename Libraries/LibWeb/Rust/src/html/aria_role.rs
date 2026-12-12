@@ -684,9 +684,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_element_default_role(element: &NodeCell, role: &mut AriaRole) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     default_role(&mut main_thread, element)
         .inspect(|default_role| *role = *default_role)
         .is_some()
@@ -953,9 +951,7 @@ pub unsafe extern "C" fn rust_aria_role_from_role_value(
     source: RoleSource,
 ) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: C++ lends the string for the call.
     let role_string = unsafe { ak::Utf16String::from_raw_borrowed(role_string) };
     role_from_role_value(&mut main_thread, element, role_string.as_units(), source)

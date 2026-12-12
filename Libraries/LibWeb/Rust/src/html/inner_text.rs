@@ -244,9 +244,7 @@ pub unsafe extern "C" fn rust_html_set_the_inner_text_steps(
     length: usize,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The code units are live for the call.
     let value = unsafe { units_of_view(latin1, utf16, length) };
     set_the_inner_text_steps(&mut main_thread, element, value);
@@ -754,8 +752,6 @@ pub unsafe extern "C" fn rust_html_get_the_text_steps(
     element_is_inline: bool,
 ) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     get_the_text_steps(&mut main_thread, read, element, element_is_inline).into_raw()
 }

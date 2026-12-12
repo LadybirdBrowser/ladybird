@@ -479,9 +479,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, text_area: NodeRef, w
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_text_area_api_value(text_area: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
+    let (_, text_area) = unsafe { main_thread_and_node(text_area) };
     api_value(text_area).into_raw()
 }
 
@@ -494,9 +492,7 @@ pub unsafe extern "C" fn rust_html_text_area_api_value(text_area: &NodeCell) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_text_area_set_raw_value(text_area: &NodeCell, value: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
+    let (mut main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     set_raw_value(&mut main_thread, text_area, value, CarriageReturns::Possible);
@@ -510,8 +506,6 @@ pub unsafe extern "C" fn rust_html_text_area_set_raw_value(text_area: &NodeCell,
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_text_area_commit_user_edit(text_area: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
+    let (mut main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
     commit_user_edit(&mut main_thread, text_area);
 }

@@ -286,9 +286,7 @@ fn process_top_layer_removals(main_thread: &mut MainThread<'_>, document: NodeRe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_process_top_layer_removals(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     process_top_layer_removals(&mut main_thread, document);
 }
 
@@ -302,9 +300,7 @@ pub unsafe extern "C" fn rust_dom_process_top_layer_removals(document: &NodeCell
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_top_layer_elements(document: &NodeCell, count: &mut usize) -> *const NodeMember {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (_, document) = unsafe { main_thread_and_node(document) };
     match top_layer_lists(document) {
         Some(lists) => {
             *count = lists.top_layer.len();

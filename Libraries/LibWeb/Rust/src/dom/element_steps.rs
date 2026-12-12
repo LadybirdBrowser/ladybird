@@ -962,9 +962,7 @@ pub(super) fn activation_behavior_of(main_thread: &MainThread<'_>, element: Node
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_has_activation_behavior(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
     activation_behavior_of(&main_thread, element).is_some()
 }
 
@@ -1017,9 +1015,7 @@ pub(super) fn run_attribute_change_steps(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_run_class_insertion_steps(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     let insertion_steps = element_steps(node.class_id())
         .insertion_steps
         .expect("only the C++ class of a class with insertion steps in Rust forwards to them");
@@ -1091,9 +1087,7 @@ pub unsafe extern "C" fn rust_dom_run_class_moving_steps(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_run_class_post_connection_steps(node: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     let post_connection_steps = element_steps(node.class_id())
         .post_connection_steps
         .expect("only the C++ class of a class with post-connection steps in Rust forwards to them");
@@ -1114,9 +1108,7 @@ pub unsafe extern "C" fn rust_dom_run_class_children_changed_steps(
     removed_child: Option<&NodeCell>,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     // SAFETY: The child is live.
     let removed_child = removed_child.map(|child| unsafe { NodeRef::from_cell(child, &main_thread) });
     let children_changed_steps = element_steps(node.class_id())
@@ -1249,9 +1241,7 @@ fn presentational_hints_for_cxx(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: &NodeCell, name: usize) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The string is live for the call.
     let name = unsafe { BorrowedString::from_raw(name) };
     let class = element.class_id();
@@ -1274,9 +1264,7 @@ pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: &NodeC
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_has_presentational_hint_attribute(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     let class = element.class_id();
     if let Some(is_presentational_hint) = element_steps(class).is_presentational_hint {
         let element = element
@@ -1315,9 +1303,7 @@ pub unsafe extern "C" fn rust_dom_element_has_presentational_hint_attribute(elem
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: &NodeCell, hints: *mut c_void) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     let class = element.class_id();
     if let Some(presentational_hints) = element_steps(class).presentational_hints {
         let mut collected = PresentationalHints::default();
@@ -1348,9 +1334,7 @@ pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: &
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_box_kind(element: &NodeCell) -> u8 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     let class = element.class_id();
     // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing
     // NB: An element whose conditional processing attributes evaluate to false, and its children, are skipped and thus

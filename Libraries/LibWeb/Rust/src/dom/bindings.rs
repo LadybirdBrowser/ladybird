@@ -883,20 +883,6 @@ unsafe fn node(node: &NodeCell) -> NodeRef {
     unsafe { NodeRef::from_cell(node, &main_thread) }
 }
 
-/// The main thread and the node, as the steps of a member of an interface it implements hold it.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[inline(always)]
-unsafe fn main_thread_and_node(node: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    (main_thread, node)
-}
-
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
 ///
 /// # Safety
@@ -1376,9 +1362,7 @@ pub unsafe fn html_all_collection_indexed_or_named<'a>(
     allow_index: bool,
 ) -> AllIndexedOrNamed<'a> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The root is live.
-    let root_ref = unsafe { NodeRef::from_cell(root, &main_thread) };
+    let (main_thread, root_ref) = unsafe { main_thread_and_node(root) };
     match all_collection::get_the_all_indexed_or_named_elements(
         &main_thread,
         root_ref,

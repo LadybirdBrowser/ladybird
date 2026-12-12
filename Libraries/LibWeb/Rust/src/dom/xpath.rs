@@ -292,9 +292,7 @@ impl Expression {
     /// call must be made on the main thread.
     pub unsafe fn evaluate(&self, context: &NodeCell, result_type: u16) -> Result<Outcome, EvaluateError> {
         // SAFETY: Guaranteed by the caller.
-        let mut main_thread = unsafe { main_thread() };
-        // SAFETY: The node is live.
-        let context = unsafe { NodeRef::from_cell(context, &main_thread) };
+        let (mut main_thread, context) = unsafe { main_thread_and_node(context) };
         self.evaluate_with(&mut main_thread, context, result_type)
     }
 
@@ -378,9 +376,7 @@ impl Expression {
 /// The node must be live, and the call must be made on the main thread.
 pub unsafe fn version_of_tree(root: &NodeCell) -> u64 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    let (_, root) = unsafe { main_thread_and_node(root) };
     tree_version::later_version(root)
 }
 
@@ -412,9 +408,7 @@ pub unsafe extern "C" fn rust_dom_xpath_locate_nodes(
     result: &RootedNodeListCore,
 ) -> LocateNodesOutcome {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let context = unsafe { NodeRef::from_cell(context, &main_thread) };
+    let (mut main_thread, context) = unsafe { main_thread_and_node(context) };
     // SAFETY: The bytes live for the call.
     let selector = unsafe { ak::slice_from_raw_parts(selector, length) };
     // SAFETY: The list lives for the call, and nothing else uses it.

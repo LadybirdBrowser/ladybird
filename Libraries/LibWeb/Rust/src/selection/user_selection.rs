@@ -376,9 +376,7 @@ pub unsafe extern "C" fn rust_selection_line_bounds(
     end: &mut usize,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let text = unsafe { NodeRef::from_cell(text, &main_thread) };
+    let (main_thread, text) = unsafe { main_thread_and_node(text) };
     (*start, *end) = line_bounds_in_text(&main_thread, text, offset);
 }
 

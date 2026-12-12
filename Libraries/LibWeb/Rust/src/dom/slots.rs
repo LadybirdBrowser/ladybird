@@ -1062,9 +1062,7 @@ pub(super) fn run_name_attribute_change_steps(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_assign_slottables_if_needed(shadow_root: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The shadow root is live.
-    let shadow_root = unsafe { NodeRef::from_cell(shadow_root, &main_thread) };
+    let (mut main_thread, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
     assign_slottables_if_needed(&mut main_thread, shadow_root);
 }
 
@@ -1076,9 +1074,7 @@ pub unsafe extern "C" fn rust_dom_assign_slottables_if_needed(shadow_root: &Node
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_find_a_slot(slottable: &NodeCell, open: bool) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The slottable is live.
-    let slottable = unsafe { NodeRef::from_cell(slottable, &main_thread) };
+    let (_, slottable) = unsafe { main_thread_and_node(slottable) };
     find_a_slot(slottable, open).map_or(core::ptr::null(), |slot| slot.cell() as *const NodeCell)
 }
 
@@ -1090,9 +1086,7 @@ pub unsafe extern "C" fn rust_dom_find_a_slot(slottable: &NodeCell, open: bool) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_slot_finds_slottables(slot: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The slot is live.
-    let slot = unsafe { NodeRef::from_cell(slot, &main_thread) };
+    let (_, slot) = unsafe { main_thread_and_node(slot) };
     slot_finds_slottables(slot)
 }
 

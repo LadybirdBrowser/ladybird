@@ -1038,9 +1038,7 @@ pub unsafe extern "C" fn rust_dom_element_event_handler_attribute_changed(
     has_value: bool,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The caller holds a reference to the local name.
     let local_name = unsafe { BorrowedString::from_raw(local_name) };
     element_event_handler_attribute_changed(

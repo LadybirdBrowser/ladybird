@@ -1980,9 +1980,7 @@ pub(crate) fn run_unfocusing_steps(main_thread: &mut MainThread<'_>, old_focus_t
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_is_focusable_area(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     is_focusable_area(&mut main_thread, node)
 }
 
@@ -2026,9 +2024,7 @@ fn focus_candidate_inclusive_ancestor(main_thread: &mut MainThread<'_>, node: No
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_focus_candidate_inclusive_ancestor(node: &NodeCell) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     focus_candidate_inclusive_ancestor(&mut main_thread, node)
         .map_or(core::ptr::null(), |candidate| core::ptr::from_ref(candidate.cell()))
 }
@@ -2243,9 +2239,7 @@ pub unsafe extern "C" fn rust_html_run_focusing_steps(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_run_unfocusing_steps(old_focus_target: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let old_focus_target = unsafe { NodeRef::from_cell(old_focus_target, &main_thread) };
+    let (mut main_thread, old_focus_target) = unsafe { main_thread_and_node(old_focus_target) };
     run_unfocusing_steps(&mut main_thread, old_focus_target);
 }
 
@@ -2258,9 +2252,7 @@ pub unsafe extern "C" fn rust_html_run_unfocusing_steps(old_focus_target: &NodeC
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_dispatch_system_focus_events(document: &NodeCell, has_focus: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     dispatch_system_focus_events(&mut main_thread, document, has_focus);
 }
 
@@ -2307,9 +2299,7 @@ pub unsafe extern "C" fn rust_html_focus_fixup_rule_may_apply(focused_area: Opti
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_focus_fixup_rule_applies(document: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     focus_fixup_rule_applies(&mut main_thread, document)
 }
 
@@ -2323,9 +2313,7 @@ pub unsafe extern "C" fn rust_html_focus_fixup_rule_applies(document: &NodeCell)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_run_focus_fixup_rule(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     run_focus_fixup_rule(&mut main_thread, document);
 }
 
@@ -2345,9 +2333,7 @@ pub unsafe extern "C" fn rust_html_publish_is_in_focused_text_control(
     is_in_focused_text_control: bool,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
     let read = node.read(&main_thread);
     let (Some(style_node), Some(host)) = (read.core().style_node_id(), read.document_core().style_engine_host()) else {
         return;

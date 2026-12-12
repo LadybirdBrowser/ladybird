@@ -772,9 +772,7 @@ fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_option_set_selected(option: &NodeCell, selected: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let option = unsafe { NodeRef::from_cell(option, &main_thread) };
+    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
     set_selected(&mut main_thread, option, selected);
 }
 
@@ -801,9 +799,7 @@ pub enum OptionString {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_option_string(option: &NodeCell, string: OptionString) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let option = unsafe { NodeRef::from_cell(option, &main_thread) };
+    let (main_thread, option) = unsafe { main_thread_and_node(option) };
     let string = match string {
         OptionString::Text => text(&main_thread, option),
         OptionString::Label => display_label(&main_thread, option),
@@ -823,9 +819,7 @@ pub unsafe extern "C" fn rust_html_option_string(option: &NodeCell, string: Opti
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_option_set_text(option: &NodeCell, value: usize) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let option = unsafe { NodeRef::from_cell(option, &main_thread) };
+    let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
     // SAFETY: The string is live for the call.
     let value = unsafe { BorrowedString::from_raw(value) };
     // SAFETY: The list lives for the call.
@@ -841,8 +835,6 @@ pub unsafe extern "C" fn rust_html_option_set_text(option: &NodeCell, value: usi
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_option_is_disabled(option: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let option = unsafe { NodeRef::from_cell(option, &main_thread) };
+    let (main_thread, option) = unsafe { main_thread_and_node(option) };
     is_disabled(&main_thread, option)
 }

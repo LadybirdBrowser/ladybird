@@ -802,9 +802,7 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_value(input: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     value(&mut main_thread, input).into_raw()
 }
 
@@ -818,9 +816,7 @@ pub unsafe extern "C" fn rust_html_input_value(input: &NodeCell) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_set_value(input: &NodeCell, value: usize) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // SAFETY: The caller passes one reference to the string.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     set_value(&mut main_thread, input, value).is_ok()
@@ -835,9 +831,7 @@ pub unsafe extern "C" fn rust_html_input_set_value(input: &NodeCell, value: usiz
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_input_value_sanitization_algorithm(input: &NodeCell, value: usize) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // SAFETY: The caller passes one reference to the string.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     sanitize_value(&mut main_thread, input, value).into_raw()

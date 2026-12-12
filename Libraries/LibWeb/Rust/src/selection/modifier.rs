@@ -253,9 +253,7 @@ pub unsafe extern "C" fn rust_selection_modify(
     granularity: SelectionGranularity,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     modify(&mut main_thread, document, alteration, direction, granularity);
 }
 
@@ -267,9 +265,7 @@ pub unsafe extern "C" fn rust_selection_modify(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_selection_select_all(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     select_all(&mut main_thread, document);
 }
 

@@ -127,6 +127,23 @@ macro_rules! main_thread_ffi_entries {
             // SAFETY: Guaranteed by the caller.
             unsafe { $crate::stage::from_hostless_ffi_entry(&MainThreadFfiEntry { _private: () }) }
         }
+
+        /// The main thread token for one of this module's FFI entry points, and the node of `cell` as it holds it.
+        ///
+        /// # Safety
+        ///
+        /// As for [`crate::stage::from_ffi_entry`], and the node must be live.
+        #[allow(dead_code, reason = "not every module's entry points take a node")]
+        #[inline(always)]
+        unsafe fn main_thread_and_node(
+            cell: &$crate::dom::node::NodeCell,
+        ) -> ($crate::stage::MainThread<'static>, $crate::dom::node_ref::NodeRef) {
+            // SAFETY: Guaranteed by the caller.
+            let main_thread = unsafe { main_thread() };
+            // SAFETY: The node is live.
+            let node = unsafe { $crate::dom::node_ref::NodeRef::from_cell(cell, &main_thread) };
+            (main_thread, node)
+        }
     };
 }
 

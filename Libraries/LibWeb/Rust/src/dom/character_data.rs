@@ -241,9 +241,7 @@ pub unsafe extern "C" fn rust_dom_replace_data(
     data_string: usize,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     // SAFETY: The code units and the string are live for the call.
     let (data, data_string) = unsafe {
         (
@@ -264,9 +262,7 @@ pub unsafe extern "C" fn rust_dom_replace_data(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_substring_data(node: &NodeCell, offset: usize, count: usize) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
     substring_data(&main_thread, node, offset, count).map_or(0, ak::Utf16String::into_raw)
 }
 
@@ -325,9 +321,7 @@ pub(crate) fn substring_of_data(data: &StringField, offset: usize, count: usize)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_split_text(node: &NodeCell, offset: usize) -> Option<NonNull<NodeCell>> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     split_text_after_checking_offset(&mut main_thread, node, offset).map(|new_node| NonNull::from(new_node.cell()))
 }
 

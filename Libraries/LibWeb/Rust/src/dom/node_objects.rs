@@ -1108,9 +1108,7 @@ pub unsafe extern "C" fn rust_dom_create_processing_instruction(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_create_document_type(document: &NodeCell) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let node = create_document_type(
         &mut main_thread,
         document,
@@ -1159,9 +1157,7 @@ pub unsafe extern "C" fn rust_dom_create_attr(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_create_document_fragment(document: &NodeCell) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let node = create_document_fragment(&mut main_thread, document);
     NonNull::from(node.cell())
 }

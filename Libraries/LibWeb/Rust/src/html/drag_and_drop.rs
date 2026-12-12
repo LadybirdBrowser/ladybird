@@ -40,9 +40,7 @@ fn cell_of(_this: &NodeCell, node: NodeRef) -> &NodeCell {
 /// The node must be live, and the call must be made on the main thread.
 pub unsafe fn draggable_inclusive_ancestor(node: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let this = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, this) = unsafe { main_thread_and_node(node) };
     first_draggable_inclusive_ancestor(&main_thread, this).map(|element| cell_of(node, element))
 }
 
@@ -65,9 +63,7 @@ pub unsafe extern "C" fn rust_html_first_draggable_inclusive_ancestor(node: &Nod
 /// The node must be live, and the call must be made on the main thread.
 pub unsafe fn urls_of_dragged_node(node: &NodeCell) -> Vec<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
     let class_id = node.class_id();
     let url_attribute = if class_id.is_a(NodeClassId::HTMLAnchorElement) {
         // If the node is an a element with an href attribute
@@ -107,9 +103,7 @@ pub unsafe fn urls_of_dragged_node(node: &NodeCell) -> Vec<ak::Utf16String> {
 /// The node must be live, and the call must be made on the main thread.
 pub unsafe fn is_text_drop_target(node: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
     if editability::is_editable_or_editing_host(&main_thread, node) {
         return true;
     }
@@ -125,9 +119,7 @@ pub unsafe fn is_text_drop_target(node: &NodeCell) -> bool {
 /// The node must be live, and the call must be made on the main thread.
 pub unsafe fn inclusive_ancestor_element(node: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let this = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let (_, this) = unsafe { main_thread_and_node(node) };
     core::iter::successors(Some(this), |node| node.parent())
         .find(|node| node.is_element())
         .map(|element| cell_of(node, element))

@@ -606,9 +606,7 @@ pub unsafe extern "C" fn rust_editing_did_receive_writing_suggestion(
     text: usize,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     let suggestion = has_suggestion.then(|| Suggestion {
         replacement_start,
         replacement_length,
@@ -627,9 +625,7 @@ pub unsafe extern "C" fn rust_editing_did_receive_writing_suggestion(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_did_start_input_method_composition(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     dismiss(&mut main_thread, document);
     update_follows_caret(document);
 }
@@ -642,9 +638,7 @@ pub unsafe extern "C" fn rust_editing_did_start_input_method_composition(documen
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_dismiss_writing_suggestion(document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     dismiss_suggestion(&mut main_thread, document);
 }
 
@@ -679,9 +673,7 @@ pub unsafe extern "C" fn rust_editing_showing_writing_suggestion(
     remainder: Option<&mut usize>,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (_, document) = unsafe { main_thread_and_node(document) };
     let Some(showing) = suggestions_of(&document).and_then(showing_of) else {
         return false;
     };
