@@ -1223,9 +1223,8 @@ pub unsafe extern "C" fn rust_editing_did_change_checking_state(element: &NodeCe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_editing_spell_checking_is_settled(document: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The document is live.
-    is_settled(unsafe { NodeRef::from_cell(document, &main_thread) })
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    is_settled(document)
 }
 
 /// Calls `callback` with `context`, each live text node of `document` that holds spelling markers and its markers.
