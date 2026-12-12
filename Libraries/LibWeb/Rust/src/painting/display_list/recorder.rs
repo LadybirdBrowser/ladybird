@@ -34,6 +34,12 @@ impl CommandPayloadBuilder {
         self.data_span_from(payload_relative_offset)
     }
 
+    fn append_path(&mut self, path: &libgfx_rust::path::Path) -> DisplayListDataSpan {
+        let payload_relative_offset = self.pad_payload_to_alignment(std::mem::align_of::<u32>());
+        path.serialize_into(&mut self.inline_payload);
+        self.data_span_from(payload_relative_offset)
+    }
+
     pub fn append_objects<T: FfiBytes>(&mut self, objects: impl IntoIterator<Item = T>) -> DisplayListDataSpan {
         let payload_relative_offset = self.pad_payload_to_alignment(std::mem::align_of::<T>());
         let object_size = std::mem::size_of::<T>();
@@ -708,7 +714,7 @@ impl DisplayListRecorder {
         let resolved = self.resolve_paint_style_or_color(&params.paint_style_or_color, params.force_dark_role);
         let resolved_paint = resolved.as_ref().unwrap_or(&params.paint_style_or_color);
         let mut payload = CommandPayloadBuilder::new::<FillPath>(&self.builder);
-        let path_data = payload.append_data(&params.path.serialize_to_bytes(), std::mem::align_of::<u32>());
+        let path_data = payload.append_path(params.path);
         let (paint_kind, color, paint_style) = Self::resolve_paint(&mut payload, resolved_paint);
         let command = FillPath {
             path_bounding_rect,
@@ -743,7 +749,7 @@ impl DisplayListRecorder {
         let resolved = self.resolve_paint_style_or_color(&params.paint_style_or_color, params.force_dark_role);
         let resolved_paint = resolved.as_ref().unwrap_or(&params.paint_style_or_color);
         let mut payload = CommandPayloadBuilder::new::<StrokePath>(&self.builder);
-        let path_data = payload.append_data(&params.path.serialize_to_bytes(), std::mem::align_of::<u32>());
+        let path_data = payload.append_path(params.path);
         let dash_array = payload.append_f32s(&params.dash_array);
         let (paint_kind, color, paint_style) = Self::resolve_paint(&mut payload, resolved_paint);
         let command = StrokePath {
@@ -1289,9 +1295,9 @@ impl DisplayListRecorder {
     ) {
         let color = self.resolve_color(color, force_dark_role);
         let mut payload = CommandPayloadBuilder::new::<PaintPathBoxShadow>(&self.builder);
-        let shape_path_data = payload.append_data(&shape_path.serialize_to_bytes(), std::mem::align_of::<u32>());
+        let shape_path_data = payload.append_path(shape_path);
         let spread_shadow_shape_path_data = match spread_shadow_shape_path {
-            Some(path) => payload.append_data(&path.serialize_to_bytes(), std::mem::align_of::<u32>()),
+            Some(path) => payload.append_path(path),
             None => DisplayListDataSpan::default(),
         };
         let command = PaintPathBoxShadow {
