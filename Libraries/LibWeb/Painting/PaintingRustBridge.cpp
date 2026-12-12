@@ -15,7 +15,6 @@
 #include <LibGfx/Matrix4x4.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
 #include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
