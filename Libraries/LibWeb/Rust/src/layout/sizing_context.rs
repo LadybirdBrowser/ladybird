@@ -937,7 +937,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         self.calculate_inner_block_size(sized, available_space, computed_block_size, constraints)
     }
 
-    fn solve_replaced_size_constraint(
+    pub(super) fn solve_replaced_size_constraint(
         &self,
         sized: SizedBox<'_>,
         input_inline_size: CssPixels,
