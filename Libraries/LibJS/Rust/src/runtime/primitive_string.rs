@@ -9,6 +9,7 @@ use core::hash::BuildHasher;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libgc_api::Trace;
+use smallvec::SmallVec;
 
 use crate::gc::class::{Class, ExternalMemorySize, GcCell, define_cell};
 use crate::gc::visitor::Visitor;
@@ -902,44 +903,6 @@ impl RopeString {
         }
     }
 
-    fn concatenate_pieces(&self) -> Utf16String {
-        // OPTIMIZATION: Most ropes have a few pieces, which are gathered without allocating.
-        // OPTIMIZATION: The pieces are gathered from the last one to the first. Programs build strings like a + b + c,
-        //               whose ropes have ropes as their left halves, and these are then taken apart one at a time
-        //               rather than all waiting on the stack for their right halves to be gathered.
-        const INLINE_PIECES: usize = 8;
-        let mut pieces = [self.lhs(); INLINE_PIECES];
-        let mut piece_count = 0;
-        let mut stack = [self.lhs(); INLINE_PIECES];
-        stack[1] = self.rhs();
-        let mut stack_depth = 2;
-        while stack_depth > 0 {
-            stack_depth -= 1;
-            let current = stack[stack_depth];
-            if current.deferred_kind() == DeferredKind::Rope {
-                if stack_depth + 2 > INLINE_PIECES {
-                    return self.concatenate_many_pieces();
-                }
-                let current_rope_string = current.as_rope_string();
-                stack[stack_depth] = current_rope_string.lhs();
-                stack[stack_depth + 1] = current_rope_string.rhs();
-                stack_depth += 2;
-                continue;
-            }
-            if piece_count == INLINE_PIECES {
-                return self.concatenate_many_pieces();
-            }
-            piece_count += 1;
-            pieces[INLINE_PIECES - piece_count] = current;
-        }
-
-        let mut views = [Utf16View::Ascii(&[]); INLINE_PIECES];
-        for (view, piece) in views.iter_mut().zip(&pieces[INLINE_PIECES - piece_count..]) {
-            *view = piece.utf16_string_view();
-        }
-        concatenate(&views[..piece_count])
-    }
-
     #[cfg_attr(
         ladybird_gc_lints,
         expect(
@@ -947,28 +910,29 @@ impl RopeString {
             reason = "nothing here allocates a cell, and this rope keeps its pieces alive"
         )
     )]
-    fn concatenate_many_pieces(&self) -> Utf16String {
-        // This list will hold all the pieces of the rope that need to be assembled
-        // into the resolved string.
-        let mut pieces = Vec::new();
-
-        // NOTE: We traverse the rope tree without using recursion, since we'd run out of
-        //       stack space quickly when handling a long sequence of unresolved concatenations.
-        // NB: The pieces are gathered from the last one to the first, see concatenate_pieces().
-        let mut stack = vec![self.lhs(), self.rhs()];
-        while let Some(current) = stack.pop() {
-            if current.deferred_kind() == DeferredKind::Rope {
-                let current_rope_string = current.as_rope_string();
-                stack.push(current_rope_string.lhs());
-                stack.push(current_rope_string.rhs());
-                continue;
+    fn concatenate_pieces(&self) -> Utf16String {
+        // Visit the right side first so that a left-associated chain like a + b + c
+        // needs only one pending subtree. Keep short chains entirely on the stack.
+        let mut pending = SmallVec::<[Gc<PrimitiveString>; 8]>::new();
+        let mut pieces = SmallVec::<[Utf16StringUnits<'_>; 16]>::new();
+        pending.push(self.lhs());
+        let mut current = self.rhs();
+        loop {
+            while current.deferred_kind() == DeferredKind::Rope {
+                let rope = current.as_rope_string();
+                pending.push(rope.lhs());
+                current = rope.rhs();
             }
-
-            pieces.push(current);
+            // SAFETY: This rope keeps its pieces alive until we finish concatenating.
+            // Taking their views and copying the characters cannot trigger a collection.
+            let piece = unsafe { current.as_non_null().as_ref() };
+            pieces.push(piece.utf16_string_view().as_units());
+            let Some(next) = pending.pop() else {
+                break;
+            };
+            current = next;
         }
-
-        let views: Vec<Utf16View<'_>> = pieces.iter().rev().map(|piece| piece.utf16_string_view()).collect();
-        concatenate(&views)
+        Utf16String::from_units_concatenation(pieces.iter().rev().copied())
     }
 }
 

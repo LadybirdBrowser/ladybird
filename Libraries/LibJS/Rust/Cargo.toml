@@ -39,6 +39,7 @@ num-bigint = "0.5"
 num-integer = "0.1"
 num-traits = "0.2"
 rustc-demangle = "0.1"
+smallvec = "1"
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 iced-x86 = { version = "1.22", default-features = false, features = ["decoder", "intel", "std"] }

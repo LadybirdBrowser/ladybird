@@ -2119,6 +2119,7 @@ dependencies = [
  "num-integer",
  "num-traits",
  "rustc-demangle",
+ "smallvec",
 ]
 
 [[package]]
