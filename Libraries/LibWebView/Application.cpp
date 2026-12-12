@@ -966,6 +966,19 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     return {};
 }
 
+ErrorOr<void, String> Application::reload_extension(StringView id)
+{
+    TRY(unload_extension(id));
+    auto extension = m_extension_registry->load_again(id);
+    if (extension.is_error()) {
+        // NB: The extension stays unloaded, as a broken manifest would leave it after a restart.
+        warnln("Unable to load the extension {} again: {}", id, extension.error());
+        return extension.release_error();
+    }
+    did_load_extension(extension.value());
+    return {};
+}
+
 void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
 {
     ExtensionTabs::extension_did_load();

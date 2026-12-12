@@ -150,6 +150,31 @@ pub unsafe extern "C" fn web_extensions_registry_load_with_new_id_for_testing(
     })
 }
 
+/// Loads the extension with the ID, which was unloaded, again from where it last loaded. Returns null, after a call of
+/// `on_error` with why, if it could not load.
+///
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_load_again(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> *mut FfiExtension {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        match registry.load_again(&id) {
+            Ok(extension) => ffi_extension_of(registry, extension),
+            Err(error) => {
+                report(ctx, on_error, &terminal_text(&error));
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
 /// The extension with the ID was unloaded, so another one with the ID may load.
 ///
 /// # Safety

@@ -68,6 +68,11 @@ pub enum LoadError {
         installed_id: String,
         id: String,
     },
+    /// The extension that loads again declares another ID than the one it was loaded with.
+    IdChanged {
+        previous_id: String,
+        id: String,
+    },
     /// The ID belongs to the extension that was first loaded from another directory.
     IdOfAnotherDirectory {
         id: String,
@@ -101,6 +106,10 @@ impl fmt::Display for LoadError {
             Self::IdNotInstalled { installed_id, id } => write!(
                 formatter,
                 "The package of the extension {installed_id} is now one of {id}"
+            ),
+            Self::IdChanged { previous_id, id } => write!(
+                formatter,
+                "The extension with the ID {previous_id} now declares the ID {id}"
             ),
             Self::IdOfAnotherDirectory {
                 id,
@@ -181,6 +190,13 @@ pub struct Extension {
     /// Whether the profile had no UUID for the extension before it loaded, as for an extension that was just installed,
     /// or one whose UUID is pinned.
     pub is_new_to_profile: bool,
+}
+
+// Where an extension loaded from, and the ID that it was given, if any, so that it can load again from there.
+#[derive(Clone, Debug)]
+enum LoadSource {
+    Directory { path: PathBuf, given_id: Option<String> },
+    Installed,
 }
 
 /// Where the ID of an extension whose manifest declares none comes from.
@@ -352,7 +368,25 @@ impl Extension {
         ui_locale: &str,
         undeclared_id: UndeclaredId,
     ) -> Result<Self, LoadError> {
-        Self::load_attempt(directory, uuids, ui_locale, undeclared_id, LoadAttempt::First)
+        Self::load_attempt(directory, uuids, ui_locale, undeclared_id, None, LoadAttempt::First)
+    }
+
+    /// Loads the extension as load() does, but only if it has the ID given, as for an extension that loads again.
+    pub fn load_expecting_id(
+        directory: &Path,
+        uuids: &mut ExtensionUuids,
+        ui_locale: &str,
+        undeclared_id: UndeclaredId,
+        expected_id: &str,
+    ) -> Result<Self, LoadError> {
+        Self::load_attempt(
+            directory,
+            uuids,
+            ui_locale,
+            undeclared_id,
+            Some(expected_id),
+            LoadAttempt::First,
+        )
     }
 
     fn load_attempt(
@@ -360,6 +394,7 @@ impl Extension {
         uuids: &mut ExtensionUuids,
         ui_locale: &str,
         undeclared_id: UndeclaredId,
+        expected_id: Option<&str>,
         attempt: LoadAttempt,
     ) -> Result<Self, LoadError> {
         let not_found = || LoadError::NotFound(directory.display().to_string());
@@ -397,6 +432,14 @@ impl Extension {
         {
             return Err(LoadError::IdNotInstalled {
                 installed_id: installed_id.to_owned(),
+                id,
+            });
+        }
+        if let Some(expected_id) = expected_id
+            && id != expected_id
+        {
+            return Err(LoadError::IdChanged {
+                previous_id: expected_id.to_owned(),
                 id,
             });
         }
@@ -494,7 +537,14 @@ impl Extension {
             // NB: Another process of the profile loaded the extension from this directory meanwhile, and the UUID it
             //     bound is the one the messages have to name, so the extension loads once more with that one.
             Err(UuidError::BoundMeanwhile(_)) if attempt == LoadAttempt::First => {
-                return Self::load_attempt(directory, uuids, ui_locale, undeclared_id, LoadAttempt::Last);
+                return Self::load_attempt(
+                    directory,
+                    uuids,
+                    ui_locale,
+                    undeclared_id,
+                    expected_id,
+                    LoadAttempt::Last,
+                );
             }
             Err(error) => return Err(uuid_error(error)),
         }
@@ -643,6 +693,8 @@ pub struct ExtensionRegistry {
     /// The installed extensions that are loaded from their package in the profile, as opposed to an extension that is
     /// developed with the same ID, by ID, with the update time of the package that runs.
     loaded_installed: HashMap<String, u64>,
+    /// Where each extension that loaded was loaded from, by ID, so that it can load again from there.
+    load_sources: HashMap<String, LoadSource>,
     ui_locale: String,
     /// The directory with the storage of each extension, by UUID, next to the file of UUIDs.
     storage_root: Option<PathBuf>,
@@ -748,6 +800,7 @@ impl ExtensionRegistry {
             uuids: ExtensionUuids::load(uuids_path),
             loaded_ids: HashSet::new(),
             loaded_installed: HashMap::new(),
+            load_sources: HashMap::new(),
             ui_locale: ui_locale.to_owned(),
             storage_root: extensions_directory.map(|parent| parent.join("Storage")),
             installed,
@@ -775,11 +828,65 @@ impl ExtensionRegistry {
     /// Loads the extension in the directory, which gets the ID that undeclared_id says if its manifest declares none,
     /// unless one with the same ID is loaded.
     pub fn load_with(&mut self, directory: &Path, undeclared_id: UndeclaredId) -> Result<Extension, LoadError> {
+        self.load_from(directory, undeclared_id, None)
+    }
+
+    // Loads the extension as load_with() does, but only if it has the expected ID, if one is given.
+    fn load_from(
+        &mut self,
+        directory: &Path,
+        undeclared_id: UndeclaredId,
+        expected_id: Option<&str>,
+    ) -> Result<Extension, LoadError> {
         let uuids = self.uuids.as_mut().map_err(|error| LoadError::Uuid(error.clone()))?;
-        let extension = Extension::load(directory, uuids, &self.ui_locale, undeclared_id)?;
+        let extension = match expected_id {
+            Some(expected_id) => {
+                Extension::load_expecting_id(directory, uuids, &self.ui_locale, undeclared_id, expected_id)?
+            }
+            None => Extension::load(directory, uuids, &self.ui_locale, undeclared_id)?,
+        };
         if !self.loaded_ids.insert(extension.id.clone()) {
             return Err(LoadError::AlreadyLoaded(extension.id));
         }
+        let source = match undeclared_id {
+            UndeclaredId::Installed(_) => LoadSource::Installed,
+            UndeclaredId::FromPath => LoadSource::Directory {
+                path: directory.to_path_buf(),
+                given_id: None,
+            },
+            UndeclaredId::Given(id) => LoadSource::Directory {
+                path: directory.to_path_buf(),
+                given_id: Some(id.to_owned()),
+            },
+        };
+        self.load_sources.insert(extension.id.clone(), source);
+        Ok(extension)
+    }
+
+    /// Loads the extension with the ID, which was unloaded, again from where it last loaded, so that what changed in
+    /// its files, such as its manifest, applies.
+    pub fn load_again(&mut self, id: &str) -> Result<Extension, String> {
+        let source = self
+            .load_sources
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("The extension with the ID {id} never loaded"))?;
+        let (path, given_id) = match source {
+            LoadSource::Installed => return self.load_installed(id),
+            LoadSource::Directory { path, given_id } => (path, given_id),
+        };
+        let undeclared_id = match &given_id {
+            Some(given_id) => UndeclaredId::Given(given_id),
+            None => UndeclaredId::FromPath,
+        };
+        // NB: A manifest that declares another ID now is another extension, which is not loaded in place of this one, and
+        //     nothing is kept for it, so that it is new once it loads by itself.
+        let mut extension = self
+            .load_from(&path, undeclared_id, Some(id))
+            .map_err(|error| error.to_string())?;
+        // NB: The extension was loaded before, so it is not new to the profile, even if its UUID could not be kept or was
+        //     pinned.
+        extension.is_new_to_profile = false;
         Ok(extension)
     }
 
@@ -883,6 +990,9 @@ impl ExtensionRegistry {
             .load_with(&path, UndeclaredId::Installed(id))
             .map_err(|error| error.to_string())?;
         self.loaded_installed.insert(id.to_owned(), update_time);
+        // NB: Only the list tells an installed extension that it is new or updated, not a UUID that is bound as it
+        //     loads, so that one that loads again, as runtime.reload() asks, is not told again.
+        loaded.is_new_to_profile = false;
         // NB: The UUID of an installed extension is bound as the user accepts the install, before it first loads, so
         //     the list tells whether it is new to the profile. Only the browser that owns the profile installs, so only
         //     that one tells the extension, and only once the list says it did, so that it is not told again at the
@@ -1818,6 +1928,70 @@ mod tests {
         assert_eq!(updated.manifest.version, "2");
         assert_eq!(updated.uuid, extension.uuid);
         assert!(storage.join("local.json").exists());
+    }
+
+    #[test]
+    fn an_extension_loads_again_from_where_it_loaded_with_its_changes() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "Test", "version": "1",
+                "browser_specific_settings": { "gecko": { "id": "test@example.com" } } }"#,
+        );
+        let mut registry = registry();
+        let first = registry.load(&directory.path).unwrap();
+        directory.write(
+            "manifest.json",
+            r#"{ "manifest_version": 3, "name": "Test", "version": "2",
+                "browser_specific_settings": { "gecko": { "id": "test@example.com" } } }"#,
+        );
+        assert!(registry.load_again(&first.id).is_err());
+        registry.did_unload(&first.id);
+        let again = registry.load_again(&first.id).unwrap();
+        assert_eq!(again.manifest.version, "2");
+        assert_eq!(again.uuid, first.uuid);
+
+        // A manifest that declares another ID now names another extension, which does not stay loaded.
+        directory.write(
+            "manifest.json",
+            r#"{ "manifest_version": 2, "name": "Test", "version": "3",
+                "browser_specific_settings": { "gecko": { "id": "other@example.com" } } }"#,
+        );
+        registry.did_unload(&first.id);
+        assert!(registry.load_again(&first.id).is_err());
+        assert!(registry.loaded_ids.is_empty());
+        assert!(registry.load_again("never@example.com").is_err());
+        // NB: Nothing was kept for the other ID, so the directory is new as that extension.
+        assert!(!registry.load_sources.contains_key("other@example.com"));
+        assert!(registry.load(&directory.path).unwrap().is_new_to_profile);
+    }
+
+    #[test]
+    fn an_extension_that_loads_again_is_not_new_to_the_profile() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "Test", "version": "1",
+                "browser_specific_settings": { "gecko": { "id": "test@example.com" } } }"#,
+        );
+        let mut registry = registry();
+        // NB: A pinned UUID is never bound, as is one that could not be kept.
+        registry.pin_uuid("test@example.com", UUID).unwrap();
+        let first = registry.load(&directory.path).unwrap();
+        assert!(first.is_new_to_profile);
+        registry.did_unload(&first.id);
+        let again = registry.load_again(&first.id).unwrap();
+        assert!(!again.is_new_to_profile);
+
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        registry.prepare_installed_for_start(ProfileOwnership::Owner);
+        registry.pin_uuid("installed@example.com", UUID).unwrap();
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        assert!(registry.load_installed(&id).unwrap().is_new_to_profile);
+        registry.did_unload(&id);
+        let again = registry.load_again(&id).unwrap();
+        assert!(!again.is_new_to_profile);
     }
 
     #[test]

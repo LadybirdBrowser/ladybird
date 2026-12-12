@@ -1,0 +1,67 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension that reloads itself starts again with the same ID and UUID. The content scripts that its earlier
+    // load put into documents can no longer use its API, while those that it puts into new documents can.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id } = JSON.parse(await internals.loadTestExtension("unload"));
+
+        const reports = new Map();
+        const waiters = new Map();
+        const key = (source, step) => `${source}/${step}`;
+        addEventListener("message", event => {
+            if (event.data?.id !== id) return;
+            const name = key(event.source === first ? "first" : "second", event.data.step);
+            reports.set(name, event.data.value);
+            waiters.get(name)?.(event.data.value);
+        });
+        const report = (source, step) =>
+            new Promise(resolve => {
+                const name = key(source, step);
+                if (reports.has(name)) resolve(reports.get(name));
+                else waiters.set(name, resolve);
+            });
+
+        const server = httpTestServer();
+        const pageUrl = async name => {
+            const url = new URL(
+                await server.createEcho("GET", `/reload-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: "<!DOCTYPE html>",
+                })
+            );
+            url.hostname = "page.unload.localhost";
+            return url.href;
+        };
+
+        const first = window.open(await pageUrl("first"));
+        println(`first page, port message: ${await report("first", "port message")}`);
+        const baseURL = await report("first", "base URL");
+
+        // NB: The reload unloads the extension, which closes the port, and loads it again in the same step.
+        first.postMessage({ reload: id }, "*");
+        println(`first page, disconnected: ${await report("first", "disconnected")}`);
+        println(`first page, echo: ${await report("first", "echo")}`);
+        println(`background page loaded: "${await internals.extensionBackgroundPageLoaded(id)}"`);
+
+        // NB: A script that the new load puts into the document gives the content scripts of the load before no API.
+        println(`first page, injected: ${await report("first", "injected")}`);
+        first.postMessage({ retry: id }, "*");
+        println(`first page, echo after injection: ${await report("first", "echo after injection")}`);
+
+        const second = window.open(await pageUrl("second"));
+        println(`second page, port message: ${await report("second", "port message")}`);
+        println(`second page, same base URL: ${(await report("second", "base URL")) === baseURL}`);
+        // NB: A script that the extension puts into a document leaves the API to its content scripts there.
+        second.postMessage({ inject: id }, "*");
+        println(`second page, inject: ${await report("second", "inject")}`);
+        println(`second page, echo after own injection: ${await report("second", "echo after own injection")}`);
+
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+        println(`second page, disconnected: ${await report("second", "disconnected")}`);
+        first.close();
+        second.close();
+    });
+</script>

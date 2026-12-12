@@ -1056,6 +1056,16 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(WebContentPage::has_requested_before_unload_prompt_for_testing(argument) ? "true"_string : "false"_string);
             return;
         }
+        if (action == "wait"sv) {
+            auto extension = Application::extension_registry().find_by_id(argument);
+            auto* background_page = extension ? extension->background_page() : nullptr;
+            if (!background_page) {
+                answer("No loaded extension with the ID has a background page"_string);
+                return;
+            }
+            background_page->when_loaded_for_testing([answer = move(answer)] { answer(String {}); });
+            return;
+        }
         auto directory = action == "load"sv ? Application::the().test_extension_directory(argument) : Optional<ByteString> {};
         if (!directory.has_value()) {
             answer("No test extension has that name"_string);

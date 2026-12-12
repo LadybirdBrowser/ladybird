@@ -1,0 +1,12 @@
+first page, port message: ping
+first page, disconnected: true
+first page, echo: rejected: The content scripts of the document cannot use the API of the extension
+background page loaded: ""
+first page, injected: true
+first page, echo after injection: rejected: The API of these scripts stopped working
+second page, port message: ping
+second page, same base URL: true
+second page, inject: resolved "injected"
+second page, echo after own injection: resolved "echo"
+unload: ""
+second page, disconnected: true

@@ -121,19 +121,6 @@ void ExtensionBackgroundPage::fire_installed_once()
     host->async_deliver_extension_event(document.id(), {}, 0, "runtime.onInstalled"_string, R"([{"reason":"install","temporary":false}])"_string);
 }
 
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/reload
-// FIXME: Reload the whole extension, and close its other pages, rather than start its background page again.
-void ExtensionBackgroundPage::restart()
-{
-    // NB: The request to reload may come from the page itself, whose view stays while the request is handled.
-    Core::deferred_invoke([weak_this = make_weak_ptr()] {
-        if (!weak_this)
-            return;
-        weak_this->m_view = nullptr;
-        weak_this->start();
-    });
-}
-
 void ExtensionBackgroundPage::did_crash()
 {
     m_view = nullptr;

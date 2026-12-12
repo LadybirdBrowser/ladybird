@@ -29,8 +29,6 @@ public:
     ~ExtensionBackgroundPage();
 
     void start();
-    // Stops the page, and starts it again once its process let it go.
-    void restart();
     bool is_running() const { return m_view; }
     // Whether the page loaded and ran its scripts since it last started.
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }
