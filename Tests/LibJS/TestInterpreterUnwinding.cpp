@@ -47,8 +47,9 @@ public:
 
 static bool is_in_function_at(void (*entry)(), FlatPtr program_counter)
 {
-    // The unwind information for the entry of a function says where the function ends.
-    FrameCursor entry_frame { bit_cast<FlatPtr>(entry), 0 };
+    // Some unwinders treat the instruction pointer as a return address and look up the preceding byte.
+    // Probe one byte into the interpreter so either lookup lands in the same function.
+    FrameCursor entry_frame { bit_cast<FlatPtr>(entry) + 1, 0 };
     unw_proc_info_t function;
     if (unw_get_proc_info(&entry_frame.cursor, &function) != UNW_ESUCCESS)
         return false;
