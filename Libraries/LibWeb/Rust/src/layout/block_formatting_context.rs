@@ -2778,8 +2778,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         {
             // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
             // If the computed value of 'inline-size' is 'auto', then the used value is the fit-content inline size.
-            // AD-HOC: The spec gives a select or a date and time input no such rule, but pages expect a block-level one
-            //         to fit its content, rather than to stretch to the width of its container.
+            // AD-HOC: The spec gives a select, a date and time input, or a text control with "field-sizing: content" no
+            //         such rule, but pages expect a block-level one to fit its content, rather than to stretch to the
+            //         width of its container.
             Some(sizing.calculate_fit_content_size(
                 sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
                 SizingAxis::Inline,

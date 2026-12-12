@@ -1652,9 +1652,11 @@ impl<'pass> NodeFacts<'pass> {
         self.replaced_content().auto_content_size
     }
 
-    /// A date and time input, which lays out as the block container it is, sized by its fields.
+    /// A text control or a date and time input that lays out as the block container it is, sized by its content.
     pub(crate) fn is_form_control_sized_by_its_content(&self) -> bool {
-        node_may_have_replaced_content_facts(self.data()) && self.replaced_content().is_sized_by_its_fields
+        (node_may_have_replaced_content_facts(self.data()) && self.replaced_content().is_sized_by_its_fields)
+            || ((self.is_text_input() || self.data().kind.get() == NodeKind::TextAreaBox)
+                && node_style_view(self.data()).is_some_and(style_sizes_field_to_content))
     }
 
     pub(crate) fn has_default_size_under_containment(&self) -> bool {
