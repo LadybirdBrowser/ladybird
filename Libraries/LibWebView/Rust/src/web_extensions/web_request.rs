@@ -75,7 +75,6 @@ pub const RESOURCE_TYPES: [&str; 20] = [
     "stylesheet",
     "sub_frame",
     "web_manifest",
-    // FIXME: Tell extensions of the requests that open WebSocket connections, which no listener sees yet.
     "websocket",
     "xml_dtd",
     "xmlhttprequest",

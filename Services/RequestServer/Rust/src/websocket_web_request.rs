@@ -1,0 +1,203 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the webRequest listeners of extensions see of a WebSocket: the request of its opening handshake, which they
+//! may cancel before it starts, as it goes out, and as its response arrives.
+
+use libhttp_rust::header::Header;
+use libipc_rust::wire::ByteString;
+
+use crate::ipc_types::{HTTP_Header, Requests_NetworkError, URL_URL, request_server_control_client::messages};
+use crate::request::WebRequestHints;
+use crate::server::Server;
+
+/// The status of the response that accepts an opening handshake.
+pub const SWITCHING_PROTOCOLS: u32 = 101;
+
+/// The events of a WebSocket's request that the webRequest listeners of extensions may decide something in, in the
+/// order that they happen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WebSocketWebRequestStep {
+    BeforeRequest,
+    BeforeSendHeaders,
+    HeadersReceived,
+}
+
+pub struct WebSocketWebRequest {
+    hints: WebRequestHints,
+    url: URL_URL,
+    page_id: u64,
+    /// The name that the UI process gave the request when it first saw it, or 0.
+    extension_request_id: u64,
+    /// Whether the UI process was told of the request, and so must also learn that the client stopped it.
+    was_seen: bool,
+    is_finish_reported: bool,
+}
+
+pub fn to_wire_headers(headers: &[Header]) -> Vec<HTTP_Header> {
+    headers
+        .iter()
+        .map(|header| HTTP_Header {
+            name: ByteString(header.name.clone()),
+            value: ByteString(header.value.clone()),
+        })
+        .collect()
+}
+
+/// The headers of the response to an opening handshake, which start after its status line.
+pub fn response_headers_of(handshake_response: &[u8]) -> Vec<Header> {
+    handshake_response
+        .split(|&byte| byte == b'\n')
+        .skip(1)
+        .filter_map(|line| {
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            let colon = line.iter().position(|&byte| byte == b':')?;
+            let value = line[colon + 1..].trim_ascii();
+            Some(Header::new(&line[..colon], value))
+        })
+        .collect()
+}
+
+impl WebSocketWebRequest {
+    pub fn new(hints: WebRequestHints, url: URL_URL, page_id: u64) -> Self {
+        Self {
+            hints,
+            url,
+            page_id,
+            extension_request_id: 0,
+            was_seen: false,
+            is_finish_reported: false,
+        }
+    }
+
+    /// Takes the name that the UI process gave the request with a decision.
+    pub fn note_extension_request_id(&mut self, extension_request_id: u64) {
+        if self.extension_request_id == 0 {
+            self.extension_request_id = extension_request_id;
+        }
+    }
+
+    /// Asks the UI process what the listeners of an event make of the request, if it wants to be asked. Returns the
+    /// ID of the decision to wait for.
+    pub fn ask(
+        &mut self,
+        server: &Server,
+        client_id: i32,
+        step: WebSocketWebRequestStep,
+        headers: &[Header],
+    ) -> Option<u64> {
+        let interception = server.web_request_interception();
+        let is_intercepted = match step {
+            WebSocketWebRequestStep::BeforeRequest => interception.before_request,
+            WebSocketWebRequestStep::BeforeSendHeaders => interception.before_send_headers,
+            WebSocketWebRequestStep::HeadersReceived => interception.headers_received,
+        };
+        if !is_intercepted {
+            return None;
+        }
+        let web_request_id = server.allocate_web_request_id();
+        let page_id = Some(self.page_id);
+        let url = self.url.clone();
+        let method = ByteString(b"GET".to_vec());
+        let resource_type = ByteString(self.hints.resource_type.clone());
+        let document_url = self.hints.document_url.clone();
+        let document_namespace_id = self.hints.document_id.map(|(namespace_id, _)| namespace_id);
+        let document_local_id = self.hints.document_id.map(|(_, local_id)| local_id);
+        let is_sent = match step {
+            WebSocketWebRequestStep::BeforeRequest => server.post_to_control(messages::WebRequestWillStart {
+                client_id,
+                page_id,
+                web_request_id,
+                web_request_chain_id: 0,
+                url,
+                method,
+                resource_type,
+                document_url,
+                document_namespace_id,
+                document_local_id,
+            }),
+            WebSocketWebRequestStep::BeforeSendHeaders => server.post_to_control(messages::WebRequestWillSendHeaders {
+                client_id,
+                page_id,
+                web_request_id,
+                extension_request_id: self.extension_request_id,
+                url,
+                method,
+                resource_type,
+                document_url,
+                document_namespace_id,
+                document_local_id,
+                request_headers: to_wire_headers(headers),
+            }),
+            WebSocketWebRequestStep::HeadersReceived => server.post_to_control(messages::WebRequestHeadersReceived {
+                client_id,
+                page_id,
+                web_request_id,
+                extension_request_id: self.extension_request_id,
+                url,
+                method,
+                resource_type,
+                document_url,
+                document_namespace_id,
+                document_local_id,
+                status_code: SWITCHING_PROTOCOLS,
+                response_headers: to_wire_headers(headers),
+            }),
+        };
+        if !is_sent {
+            return None;
+        }
+        self.was_seen = true;
+        Some(web_request_id)
+    }
+
+    /// Notes that a listener canceled the request, which the UI process reports itself.
+    pub fn did_cancel(&mut self) {
+        self.is_finish_reported = true;
+    }
+
+    /// Tells the UI process, once, that the request finished: with a response, a network error, or because the client
+    /// stopped it, as given by `was_stopped`. A request that the UI process never saw has nothing to stop.
+    pub fn report_finish(
+        &mut self,
+        server: &Server,
+        client_id: i32,
+        response_headers: Vec<HTTP_Header>,
+        network_error: Option<Requests_NetworkError>,
+        was_stopped: bool,
+        awaited_web_request_id: u64,
+    ) {
+        // NB: Whether or not the UI process hears of it, the request finishes once, so that a connection that opened
+        //     reports no failure later on.
+        if std::mem::replace(&mut self.is_finish_reported, true)
+            || (was_stopped && !self.was_seen)
+            || !server.web_request_interception().finished
+        {
+            return;
+        }
+        let status_code = if network_error.is_none() && !was_stopped {
+            SWITCHING_PROTOCOLS
+        } else {
+            0
+        };
+        server.post_to_control(messages::WebRequestFinished {
+            client_id,
+            page_id: Some(self.page_id),
+            extension_request_id: self.extension_request_id,
+            url: self.url.clone(),
+            method: ByteString(b"GET".to_vec()),
+            resource_type: ByteString(self.hints.resource_type.clone()),
+            document_url: self.hints.document_url.clone(),
+            document_namespace_id: self.hints.document_id.map(|(namespace_id, _)| namespace_id),
+            document_local_id: self.hints.document_id.map(|(_, local_id)| local_id),
+            status_code,
+            response_headers,
+            network_error,
+            was_stopped,
+            awaited_web_request_id,
+        });
+    }
+}

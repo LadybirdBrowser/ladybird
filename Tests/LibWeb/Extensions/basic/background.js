@@ -322,6 +322,11 @@ browser.webRequest.onHeadersReceived.addListener(
                 redirectUrl: browser.runtime.getURL("war/exposed.txt"),
                 responseHeaders: [{ name: "X-Too-Long", value: "x".repeat(5 * 1024 * 1024) }],
             };
+        // NB: The cookie that the opening handshake of a WebSocket to this host sets is left out.
+        if (details.type === "websocket" && new URL(details.url).hostname === "strip-cookie.webrequest.localhost")
+            return {
+                responseHeaders: details.responseHeaders.filter(header => header.name.toLowerCase() !== "set-cookie"),
+            };
         // NB: The headers are not valid, so those of the next listener replace them.
         if (path.endsWith("/headers-first-valid")) return { responseHeaders: [{ name: "X Invalid", value: "1" }] };
         if (path.endsWith("/headers-to-private")) return { redirectUrl: browser.runtime.getURL("private.txt") };

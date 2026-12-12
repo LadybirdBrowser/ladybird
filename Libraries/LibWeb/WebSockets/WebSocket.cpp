@@ -280,7 +280,10 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
     auto& page = client.page();
     auto originating_page_id = page.has_top_level_traversable() ? page.client().id().value() : 0;
 
-    m_websocket = request_client->websocket_connect(connection_url, move(network_isolation_key), origin_string, protocol_byte_strings, {}, *request->header_list(), originating_page_id, { .status = request->same_site_status(), .is_safe_method = true });
+    // NB: The webRequest listeners of extensions see the connection as a request of the document that opens it.
+    auto client_context = Fetch::Fetching::snapshot_client_context(client);
+    auto document_id = client_context->document_id;
+    m_websocket = request_client->websocket_connect(connection_url, move(network_isolation_key), origin_string, protocol_byte_strings, {}, *request->header_list(), originating_page_id, { .status = request->same_site_status(), .is_safe_method = true }, HTTP::Cookie::IncludeCredentials::Yes, "websocket"sv, client_context->content_blocker_source_url, document_id.map([](auto id) { return id.namespace_id; }), document_id.map([](auto id) { return id.local_id; }));
 
     m_websocket->on_open = GC::weak_callback(*this, [](auto& self) {
         web_web_socket_on_open(self.m_web_socket.ptr());

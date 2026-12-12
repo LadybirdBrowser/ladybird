@@ -1,0 +1,21 @@
+ws: message echo
+wss: message echo
+blocked: error
+ws:
+    onBeforeRequest websocket GET document true tab true
+    onBeforeSendHeaders Origin true
+    onSendHeaders
+    onHeadersReceived 101 Upgrade websocket
+    onResponseStarted 101
+    onCompleted 101
+wss:
+    onBeforeRequest websocket GET document true tab true
+    onBeforeSendHeaders Origin true
+    onSendHeaders
+    onHeadersReceived 101 Upgrade websocket
+    onResponseStarted 101
+    onCompleted 101
+blocked:
+    onBeforeRequest websocket GET document true tab true
+    onErrorOccurred net::ERR_BLOCKED_BY_CLIENT
+stripped Set-Cookie: cookie: ""

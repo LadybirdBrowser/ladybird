@@ -70,7 +70,7 @@ public:
     void look_up_known_hsts_host(String const& host, Function<void(bool is_known)> on_answer);
     int request_server_client_id() const { return m_request_server_client_id; }
 
-    RefPtr<WebSocket> websocket_connect(URL::URL const&, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& origin, Vector<ByteString> const& protocols, Vector<ByteString> const& extensions, HTTP::HeaderList const& request_headers, u64 originating_page_id, HTTP::Cookie::SameSiteContext, HTTP::Cookie::IncludeCredentials = HTTP::Cookie::IncludeCredentials::Yes);
+    RefPtr<WebSocket> websocket_connect(URL::URL const&, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& origin, Vector<ByteString> const& protocols, Vector<ByteString> const& extensions, HTTP::HeaderList const& request_headers, u64 originating_page_id, HTTP::Cookie::SameSiteContext, HTTP::Cookie::IncludeCredentials = HTTP::Cookie::IncludeCredentials::Yes, StringView web_request_type = {}, Optional<URL::URL> web_request_document_url = {}, Optional<u64> web_request_document_namespace_id = {}, Optional<u64> web_request_document_local_id = {});
 
     // Stores the data in the HTTP cache, and returns it mapped read-only from the cache's file, or nothing when it wasn't stored.
 

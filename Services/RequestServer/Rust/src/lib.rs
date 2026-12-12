@@ -42,6 +42,7 @@ mod system_trust_windows;
 mod tls;
 
 mod websocket;
+mod websocket_web_request;
 mod wire_log;
 
 #[cfg(all(test, unix))]

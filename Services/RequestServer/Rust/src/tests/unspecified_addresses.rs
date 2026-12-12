@@ -136,6 +136,10 @@ fn websocket_to_a_name_that_resolves_to_unspecified_addresses_connects_nowhere()
                 is_safe_method: false,
             },
             include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            web_request_type: ByteString(Vec::new()),
+            web_request_document_url: None,
+            web_request_document_namespace_id: None,
+            web_request_document_local_id: None,
         });
         let connected = client
             .wait_for(|message| match message {

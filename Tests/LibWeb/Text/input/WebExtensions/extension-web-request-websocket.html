@@ -1,0 +1,91 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The webRequest listeners of an extension see the opening handshake of a WebSocket connection of a frame, of type
+    // "websocket", over ws: and wss:, as a request of the frame's document, and may cancel it.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = crypto.randomUUID();
+        const port = new URL(server.baseURL).port;
+        const url = (scheme, port, path) => `${scheme}://a.webrequest.localhost:${port}/${path}-${id}`;
+        const urls = {
+            ws: url("ws", port, "websocket"),
+            wss: url("wss", internals.getHttpsEchoServerPort(), "websocket"),
+            // NB: The background page of the extension cancels this connection.
+            blocked: url("ws", port, "blocked-websocket"),
+        };
+        // NB: The frame that opens each connection is of a host that the extension has the host permission for, so
+        //     that the extension sees its requests.
+        const frames = {};
+        for (const name of Object.keys(urls)) {
+            const frame = new URL(
+                await server.createEcho("GET", `/websocket-frame-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><script>
+                        const socket = new WebSocket("${urls[name]}");
+                        socket.onopen = () => socket.send("echo");
+                        socket.onmessage = event => {
+                            socket.close();
+                            parent.postMessage({ result: "message " + event.data }, "*");
+                        };
+                        socket.onerror = () => parent.postMessage({ result: "error" }, "*");
+                    <\/script>`,
+                })
+            );
+            frame.hostname = "a.webrequest.localhost";
+            frames[name] = frame.href;
+        }
+
+        // NB: The extension page may report before the frame of the last connection tells how it ended.
+        const queues = { ready: [], result: [], report: [] };
+        let waiter = null;
+        addEventListener("message", event => {
+            const kind = event.data === "ready" ? "ready" : Array.isArray(event.data) ? "report" : "result";
+            queues[kind].push(event.data);
+            waiter?.();
+        });
+        const next = async kind => {
+            while (queues[kind].length === 0) await new Promise(resolve => (waiter = resolve));
+            return queues[kind].shift();
+        };
+        const extensionPage = document.createElement("iframe");
+        const fragment = encodeURIComponent(JSON.stringify({ urls, frames }));
+        extensionPage.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/web-request-websocket-page.html#${fragment}`;
+        document.body.appendChild(extensionPage);
+        await next("ready");
+
+        for (const name of Object.keys(urls)) {
+            const frame = document.createElement("iframe");
+            frame.src = frames[name];
+            document.body.appendChild(frame);
+            println(`${name}: ${(await next("result")).result}`);
+        }
+        for (const line of await next("report")) println(line);
+
+        // NB: A listener removes the Set-Cookie header of the answer to the first handshake, so the second one sends no
+        //     cookie, which the server answers with first. The page that connects is that of a tab, so that its
+        //     cookies are not those of a frame of another site.
+        const cookieURL = `ws://strip-cookie.webrequest.localhost:${port}/websocket-set-cookie`;
+        const cookiePage = new URL(
+            await server.createEcho("GET", `/websocket-page-cookie-${id}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><script>
+                    const connect = () => new Promise(resolve => {
+                        const socket = new WebSocket("${cookieURL}");
+                        socket.onmessage = event => {
+                            socket.close();
+                            resolve(event.data);
+                        };
+                        socket.onerror = () => resolve("error");
+                    });
+                    connect().then(connect).then(cookie => (document.title = "cookie: " + JSON.stringify(cookie)));
+                <\/script>`,
+            })
+        );
+        cookiePage.hostname = "strip-cookie.webrequest.localhost";
+        extensionPage.contentWindow.postMessage({ cookiePage: cookiePage.href }, "*");
+        println(`stripped Set-Cookie: ${(await next("result")).result}`);
+    });
+</script>
