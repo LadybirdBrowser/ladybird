@@ -143,6 +143,8 @@ pub struct Changes {
     pub url: bool,
     pub title: bool,
     pub fav_icon_url: bool,
+    pub pinned: bool,
+    pub audible: bool,
 }
 
 /// What an extension may see of tabs and open in them.
@@ -288,6 +290,12 @@ impl TabAccess {
                 "status".to_owned(),
                 json!(if tab.loading { "loading" } else { "complete" }),
             );
+        }
+        if changes.pinned {
+            change_info.insert("pinned".to_owned(), json!(tab.pinned));
+        }
+        if changes.audible {
+            change_info.insert("audible".to_owned(), json!(tab.audible));
         }
         if self.sees_details_of(tab.url) {
             if changes.url {
@@ -1015,5 +1023,15 @@ mod tests {
         let arguments = access(&[]).updated_event_arguments(tab, status).unwrap();
         let arguments: Value = serde_json::from_str(&arguments).unwrap();
         assert_eq!(arguments[1], json!({"status": "complete"}));
+
+        // NB: Whether the tab is pinned or audible needs no permission.
+        let pinned = Changes {
+            pinned: true,
+            audible: true,
+            ..Changes::default()
+        };
+        let arguments = access(&[]).updated_event_arguments(tab, pinned).unwrap();
+        let arguments: Value = serde_json::from_str(&arguments).unwrap();
+        assert_eq!(arguments[1], json!({"pinned": false, "audible": false}));
     }
 }

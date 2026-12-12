@@ -1040,6 +1040,7 @@ void ViewImplementation::set_pinned(bool pinned)
         m_discard_requested = false;
         TabDiscarder::did_hide_a_tab();
     }
+    ExtensionTabs::view_did_change(*this);
 }
 
 URL::Origin ViewImplementation::permission_origin() const
@@ -3998,6 +3999,7 @@ void ViewImplementation::update_audibility()
     if (!audible && is_playing_audio())
         m_stopped_playing_audio_time = now;
     m_tab_indicators.set_active(TabIndicator::PlayingAudio, audible, now);
+    ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::update_microphone_capture()

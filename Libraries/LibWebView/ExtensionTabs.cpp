@@ -60,6 +60,8 @@ struct TabState {
     ByteString title;
     ByteString favicon_url;
     bool loading { false };
+    bool pinned { false };
+    bool audible { false };
 };
 
 static HashMap<u64, TabState>& tab_states()
@@ -89,6 +91,8 @@ static TabState state_of(ViewImplementation const& view)
         .title = view.title().to_utf8().to_byte_string(),
         .favicon_url = favicon_url.has_value() ? favicon_url->serialize().to_byte_string() : ByteString {},
         .loading = view.is_loading(),
+        .pinned = view.is_pinned(),
+        .audible = view.is_playing_audio(),
     };
 }
 
@@ -214,6 +218,8 @@ void view_did_change(ViewImplementation const& view)
         .url = state.url != previous->url,
         .title = state.title != previous->title,
         .favicon_url = state.favicon_url != previous->favicon_url,
+        .pinned = state.pinned != previous->pinned,
+        .audible = state.audible != previous->audible,
     };
     if (changes.is_empty())
         return;
