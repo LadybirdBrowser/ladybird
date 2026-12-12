@@ -213,6 +213,14 @@ impl ExtensionUuids {
         })
     }
 
+    /// Reads the file again, so that binding() and is_bound() tell what it holds now.
+    pub fn reread(&mut self) -> Result<(), String> {
+        if let Some(path) = &self.path {
+            self.entries = Self::read_entries(path)?;
+        }
+        Ok(())
+    }
+
     /// The UUID that the ID is bound to, with the directory it is bound to, if any, as the file held them when it was last
     /// read. A pinned UUID is never bound.
     pub fn binding(&self, id: &str) -> Option<(String, Option<Vec<u8>>)> {
