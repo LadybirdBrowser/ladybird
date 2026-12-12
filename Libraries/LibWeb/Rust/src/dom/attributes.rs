@@ -1850,6 +1850,7 @@ unsafe fn element_get_attribute_by_raw_name(element: &NodeCell, qualified_name: 
 }
 
 /// The value of the attribute at `index` in the element's attribute list.
+#[inline(always)]
 pub(crate) fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16String {
     element
         .element_core()
