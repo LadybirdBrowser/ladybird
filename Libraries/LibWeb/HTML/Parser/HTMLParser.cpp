@@ -138,20 +138,24 @@ void rust_html_parser_run_until_completion(HtmlParser const*, bool stop_at_inser
 void rust_html_parser_schedule_resume_check(HtmlParser const*);
 void rust_html_parser_run_resume_check(HtmlParser const*);
 void rust_html_parser_abort(HtmlParser const*, bool update_readiness);
-bool rust_html_parser_is_insertion_point_defined(HtmlParser const*);
+// NB: Matches HtmlParserFlag in Rust/src/html/parser.rs.
+enum class HtmlParserFlag : u8 {
+    InsertionPointIsDefined,
+    InputStreamIsClosed,
+    Aborted,
+    Stopped,
+    Paused,
+    ScriptCreated,
+    StreamingBodyIsExhausted,
+};
+bool rust_html_parser_flag(HtmlParser const*, HtmlParserFlag);
 void rust_html_parser_update_insertion_point(HtmlParser const*);
 void rust_html_parser_insert_input_at_insertion_point(HtmlParser const*, RustFfiHtmlUtf16View);
-bool rust_html_parser_is_input_stream_closed(HtmlParser const*);
 void rust_html_parser_insert_eof(HtmlParser const*);
 void rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(HtmlParser const*);
 void rust_html_parser_set_allow_declarative_shadow_roots(HtmlParser const*, bool);
 void rust_html_parser_run_the_end_when_parsing_stops(HtmlParser const*);
-bool rust_html_parser_aborted(HtmlParser const*);
-bool rust_html_parser_stopped(HtmlParser const*);
-bool rust_html_parser_is_paused(HtmlParser const*);
-bool rust_html_parser_is_script_created(HtmlParser const*);
 size_t rust_html_parser_script_nesting_level(HtmlParser const*);
-bool rust_html_parser_streaming_body_is_exhausted(HtmlParser const*);
 }
 
 }
@@ -200,7 +204,7 @@ void HTMLParser::run_until_completion(StopAtInsertionPoint stop_at_insertion_poi
 
 bool HTMLParser::is_insertion_point_defined() const
 {
-    return Parser::rust_html_parser_is_insertion_point_defined(m_rust_parser);
+    return Parser::rust_html_parser_flag(m_rust_parser, Parser::HtmlParserFlag::InsertionPointIsDefined);
 }
 
 void HTMLParser::update_insertion_point()
@@ -215,7 +219,7 @@ void HTMLParser::insert_input_at_insertion_point(Utf16View input)
 
 bool HTMLParser::is_input_stream_closed() const
 {
-    return Parser::rust_html_parser_is_input_stream_closed(m_rust_parser);
+    return Parser::rust_html_parser_flag(m_rust_parser, Parser::HtmlParserFlag::InputStreamIsClosed);
 }
 
 void HTMLParser::insert_eof()
@@ -230,7 +234,7 @@ void HTMLParser::switch_the_tokenizer_to_the_plaintext_state()
 
 bool HTMLParser::streaming_body_is_exhausted() const
 {
-    return Parser::rust_html_parser_streaming_body_is_exhausted(m_rust_parser);
+    return Parser::rust_html_parser_flag(m_rust_parser, Parser::HtmlParserFlag::StreamingBodyIsExhausted);
 }
 
 void HTMLParser::run_the_end_when_parsing_stops()
@@ -245,22 +249,22 @@ void HTMLParser::set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots 
 
 bool HTMLParser::aborted() const
 {
-    return Parser::rust_html_parser_aborted(m_rust_parser);
+    return Parser::rust_html_parser_flag(m_rust_parser, Parser::HtmlParserFlag::Aborted);
 }
 
 bool HTMLParser::stopped() const
 {
-    return Parser::rust_html_parser_stopped(m_rust_parser);
+    return Parser::rust_html_parser_flag(m_rust_parser, Parser::HtmlParserFlag::Stopped);
 }
 
 bool HTMLParser::is_paused() const
 {
-    return Parser::rust_html_parser_is_paused(m_rust_parser);
+    return Parser::rust_html_parser_flag(m_rust_parser, Parser::HtmlParserFlag::Paused);
 }
 
 bool HTMLParser::is_script_created() const
 {
-    return Parser::rust_html_parser_is_script_created(m_rust_parser);
+    return Parser::rust_html_parser_flag(m_rust_parser, Parser::HtmlParserFlag::ScriptCreated);
 }
 
 size_t HTMLParser::script_nesting_level() const
