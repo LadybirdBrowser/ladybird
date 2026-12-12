@@ -46,6 +46,7 @@ use crate::dom::element_steps::PresentationalHints;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
+use crate::editing::algorithms::is_one_of;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// The attributes of `element`, each as its qualified name and its value.
@@ -205,11 +206,6 @@ fn keyword_hints(
             hints.set(property, keyword_value(keyword));
         }
     }
-}
-
-/// Whether `name` is one of `names`.
-fn is_one_of(name: Utf16StringUnits<'_>, names: &[&str]) -> bool {
-    names.iter().any(|candidate| units_equal_ascii(name, candidate))
 }
 
 pub(crate) const BR: ElementSteps = ElementSteps {

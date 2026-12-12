@@ -335,7 +335,7 @@ fn is_window_event_handler(name: &BorrowedString) -> bool {
     )
 }
 
-fn is_one_of(string: &BorrowedString, strings: &[&str]) -> bool {
+pub(super) fn is_one_of(string: &BorrowedString, strings: &[&str]) -> bool {
     strings.iter().any(|ascii| units_equal_ascii(string.units(), ascii))
 }
 
