@@ -1457,7 +1457,7 @@ impl FfiTab {
         unsafe {
             TabStrings {
                 url: self.url.to_string_lossy(),
-                title: self.title.to_string_lossy(),
+                title: tabs::bounded_title(&self.title.to_string_lossy()).to_owned(),
                 fav_icon_url: self.fav_icon_url.to_string_lossy(),
             }
         }
