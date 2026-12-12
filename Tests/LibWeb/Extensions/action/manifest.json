@@ -8,5 +8,8 @@
     "action": {
         "default_title": "Action"
     },
+    "options_ui": {
+        "page": "war/options.html"
+    },
     "web_accessible_resources": [{ "resources": ["war/*"], "matches": ["<all_urls>"] }]
 }

@@ -212,7 +212,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
 /// The longest JSON of the arguments of the function of the namespace, or none if the Hub has no such function.
 fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
     match (namespace, function) {
-        ("runtime", "getPlatformInfo") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("runtime", "getPlatformInfo" | "openOptionsPage") => Some(SMALL_ARGUMENTS_LENGTH),
         ("runtime", "sendMessage" | "postPortMessage") => Some(MAX_ARGUMENTS_LENGTH),
         ("runtime" | "tabs", "connect") => Some(MAX_CONNECT_ARGUMENTS_LENGTH),
         ("runtime", "disconnectPort" | "reload" | "connectNative" | "sendNativeMessage") => {

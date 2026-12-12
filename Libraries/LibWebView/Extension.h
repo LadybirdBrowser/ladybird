@@ -278,6 +278,9 @@ public:
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
     // one of its own, if the extension or the manifest names a file of the extension for it, or why it has none.
     ErrorOr<URL::URL, String> popup_url(Optional<u64> tab_id = {}) const;
+    // The URL of the extension's options page, if it has one.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/options_ui
+    Optional<URL::URL> options_url() const;
 
     // Runs the function of the action API that a page of the extension called, with its arguments as a JSON array. The
     // tabs are those that the extension sees.
@@ -407,6 +410,7 @@ private:
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
     Optional<String> m_action_icon_url_path;
+    Optional<String> m_options_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
     String m_api_bootstrap_json;
     RefPtr<Core::Timer> m_alarm_timer;

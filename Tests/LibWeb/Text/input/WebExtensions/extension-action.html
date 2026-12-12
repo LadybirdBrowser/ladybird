@@ -66,6 +66,7 @@
             await run("no popup");
             await click();
             await run("other tab");
+            await run("options");
 
             pageAction = JSON.parse(await internals.loadTestExtension("page-action"));
             const pageActionFrame = document.createElement("iframe");

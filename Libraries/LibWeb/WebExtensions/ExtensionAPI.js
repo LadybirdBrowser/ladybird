@@ -1343,6 +1343,8 @@
         };
         if (!isContentScript) {
             runtime.getPlatformInfo = asyncFunction("runtime", "getPlatformInfo", takesCallbacks);
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/openOptionsPage
+            runtime.openOptionsPage = asyncFunction("runtime", "openOptionsPage", takesCallbacks, () => []);
             runtime.onInstalled = onInstalled.event;
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onUpdateAvailable
             // NB: The browser does not update extensions, so this never fires.

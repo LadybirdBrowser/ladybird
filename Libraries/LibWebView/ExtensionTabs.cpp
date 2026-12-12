@@ -298,6 +298,43 @@ Vector<u64> tab_ids()
     return ids;
 }
 
+ErrorOr<void, String> open_options_page(Extension const& extension, Optional<ViewImplementation&> opener, Function<void()> on_open)
+{
+    auto url = extension.options_url();
+    if (!url.has_value())
+        return "The extension has no options page"_string;
+    // NB: The call answers once the UI was asked to show the tab, as another tab may be shown before this one is.
+    auto show = [&](ViewImplementation& view) {
+        if (!view.is_current_tab_of_window() && view.on_activate_tab)
+            view.on_activate_tab();
+        if (on_open)
+            on_open();
+    };
+    // NB: The tab that was opened last for the options page of each extension, which may still load it.
+    static NeverDestroyed<HashMap<String, WeakPtr<ViewImplementation>>> opened_tabs;
+    // INTEROP: A tab that shows the options page already is shown, rather than another one opened.
+    for (auto* view : tab_views()) {
+        if (view->url().equals(*url, URL::ExcludeFragment::Yes)) {
+            show(*view);
+            return {};
+        }
+    }
+    // NB: The tab that was opened for the options page shows about:blank until it loads the page, and also once
+    //     something navigates it there. It loads the options page again, so that it never stays blank.
+    if (auto opened = opened_tabs->get(extension.id()).value_or(nullptr); opened && opened->url() == URL::about_blank() && tab_views().contains_slow(opened)) {
+        opened->load_from_browser_ui(*url);
+        show(*opened);
+        return {};
+    }
+    auto view = opener.has_value() ? opener->open_blank_new_tab_for_extension(Web::HTML::ActivateTab::Yes) : Optional<ViewImplementation&> {};
+    if (!view.has_value())
+        return "The tab could not be opened"_string;
+    opened_tabs->set(extension.id(), view->make_weak_ptr());
+    view->load_from_browser_ui(*url);
+    show(*view);
+    return {};
+}
+
 String tab_json(Extension const& extension, ViewImplementation const& tab)
 {
     return extension.tab_json(tab_of(tab));
