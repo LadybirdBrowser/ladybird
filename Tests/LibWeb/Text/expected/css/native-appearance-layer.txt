@@ -1,0 +1,40 @@
+menu auto: 2px 8px
+menu none: 0px
+menu revert: 2px 8px
+menu inherit: 0px
+menu initial: 0px
+menu unset: 0px
+menu var(--look): 0px
+menu var(--missing): 0px
+menu background-color: white: 0px
+menu border-block-start: 1px solid: 0px
+menu background: revert: 2px 8px
+menu appearance: menulist-button: 0px
+menu background: white; padding-left: 5px: 0px 0px 0px 5px
+menu revert-layer: 0px
+menu revert-layer without a lower layer: 2px 8px
+menu inherit auto: 2px 8px
+menu author: 13px 0px 0px
+list auto: 1px 0px
+list none: 0px
+list revert: 1px 0px
+list inherit: 0px
+list initial: 0px
+list unset: 0px
+list var(--look): 0px
+list var(--missing): 0px
+list background-color: white: 0px
+list border-block-start: 1px solid: 0px
+list background: revert: 1px 0px
+list appearance: menulist-button: 0px
+list background: white; padding-left: 5px: 0px 0px 0px 5px
+list revert-layer: 0px
+list revert-layer without a lower layer: 1px 0px
+list inherit auto: 1px 0px
+list author: 13px 0px 0px
+clear button has a box: false
+clear button has a box: true
+thumb: 50%
+thumb: 0px
+thumb: 3px
+thumb: 50%

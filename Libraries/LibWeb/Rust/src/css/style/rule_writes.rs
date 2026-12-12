@@ -344,12 +344,22 @@ pub(crate) fn add_sheet(host: &crate::render_state::DocumentHost, origin: FfiCas
     sheet
 }
 
-/// Publishes `rules`, compiled from the native user agent sheet `source_identity`, as the process's. Each rule's
+/// Publishes `rules`, compiled from the native user agent sheet `source`, as the process's. Each rule's
 /// conditions are its document's, which the document notes where they do not hold.
-pub(crate) fn publish_user_agent_sheet(source_identity: u64, rules: Vec<CompiledRule>) {
-    crate::render_state::process_style().publish_user_agent_sheet(source_identity, |engine, sheet| {
+pub(crate) fn publish_user_agent_sheet(source: &NativeStyleSheet, rules: Vec<CompiledRule>) {
+    crate::render_state::process_style().publish_user_agent_sheet(source.identity(), |engine, sheet| {
+        if rules.iter().any(|rule| rule.in_a_layer) {
+            assert!(
+                !engine.rules.layer_order_is_initialized(TreeScopeID::DOCUMENT),
+                "only one user agent sheet defines the layer order"
+            );
+            RuleWrite::LayerOrder {
+                tree_scope: TreeScopeID::DOCUMENT.0,
+                names: crate::css::style_sheet::cascade_layer_order([source]),
+            }
+            .apply(engine);
+        }
         for mut rule in rules {
-            assert!(!rule.in_a_layer, "no user agent rule cascades in a layer");
             rule.conditions_hold = true;
             rule.publish(engine, sheet.0 + 1, 0);
         }

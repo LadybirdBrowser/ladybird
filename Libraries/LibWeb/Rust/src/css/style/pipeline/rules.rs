@@ -104,6 +104,7 @@ pub(super) struct PlacementID(u32);
 ///     order to its placement, which every entry of the sheet and layer shares.
 #[derive(Clone, Copy)]
 pub(super) struct EntryPlacement {
+    pub(super) native_appearance_only: bool,
     pub(super) origin: CascadeOrigin,
     pub(super) group: ScopeGroupID,
     pub(super) layer_rank: u64,
@@ -2838,6 +2839,14 @@ impl RuleIndex {
         let layer_scope = self.layer_scope_of(group);
         let sheet = program.rule_sheet(rule);
         let placement = self.entries.place(sheet, group, version.layer, || EntryPlacement {
+            native_appearance_only: placement.origin == CascadeOrigin::UserAgent
+                && program.native_target(rule).is_some_and(|target| {
+                    target
+                        .layer_name()
+                        .iter()
+                        .copied()
+                        .eq("-internal-native-appearance".encode_utf16())
+                }),
             origin: placement.origin,
             group,
             layer_rank: program.layer_rank(layer_scope, version.layer),

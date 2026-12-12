@@ -1,0 +1,60 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    @layer -internal-native-appearance {
+        select.styled { background-color: white; }
+        select.author { padding-inline-start: 13px; }
+    }
+    .plain::-webkit-search-cancel-button { -webkit-appearance: none; }
+    .plain::-webkit-slider-thumb { appearance: none; width: 24px; height: 12px; }
+    .rounded::-webkit-slider-thumb { border-radius: 3px; }
+</style>
+<select id="menu"><option>Item</option></select>
+<select id="list" multiple><option>Item</option></select>
+<input id="search" type="search" value="sample">
+<input id="range" type="range" style="appearance: none">
+<script>
+    test(() => {
+        for (const control of [menu, list]) {
+            const style = getComputedStyle(control);
+            for (const appearance of ["auto", "none", "revert", "inherit", "initial", "unset", "var(--look)", "var(--missing)"]) {
+                control.style.cssText = `--look: none; appearance: ${appearance}`;
+                println(`${control.id} ${appearance}: ${style.padding}`);
+            }
+            for (const css of [
+                "background-color: white", "border-block-start: 1px solid", "background: revert",
+                "appearance: menulist-button", "background: white; padding-left: 5px",
+            ]) {
+                control.style.cssText = css;
+                println(`${control.id} ${css}: ${style.padding}`);
+            }
+            control.className = "styled";
+            control.style.cssText = "background-color: revert-layer";
+            println(`${control.id} revert-layer: ${style.padding}`);
+            control.className = "";
+            println(`${control.id} revert-layer without a lower layer: ${style.padding}`);
+            control.style.cssText = "appearance: inherit";
+            document.body.style.appearance = "auto";
+            println(`${control.id} inherit auto: ${style.padding}`);
+            document.body.style.appearance = "";
+            control.className = "author";
+            control.style.writingMode = "vertical-rl";
+            control.style.paddingRight = "revert";
+            println(`${control.id} author: ${style.padding}`);
+        }
+
+        search.focus();
+        const button = internals.getShadowRoot(search).querySelector("button");
+        for (const name of ["plain", ""]) {
+            search.className = name;
+            println(`clear button has a box: ${button.getClientRects().length > 0}`);
+        }
+
+        const track = internals.getShadowRoot(range).firstElementChild.firstElementChild;
+        const thumb = track.lastElementChild.firstElementChild;
+        for (const name of ["", "plain", "plain rounded", ""]) {
+            range.className = name;
+            println(`thumb: ${getComputedStyle(thumb).borderRadius}`);
+        }
+    });
+</script>

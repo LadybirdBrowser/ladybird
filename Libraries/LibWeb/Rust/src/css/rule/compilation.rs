@@ -339,7 +339,7 @@ pub(crate) fn user_agent_style_sheet_publish(sheet: &NativeStyleSheet, environme
         compilation,
         Some(&publisher),
     );
-    crate::css::style::rule_writes::publish_user_agent_sheet(sheet.identity(), publisher.into_rules());
+    crate::css::style::rule_writes::publish_user_agent_sheet(sheet, publisher.into_rules());
 }
 
 /// Update the selectors of a style rule and its native descendants without materializing CSSOM.

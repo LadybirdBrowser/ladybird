@@ -63,8 +63,32 @@ html|textarea {
     overflow-wrap: break-word;
 }
 
+@layer -internal-widget-defaults {
+    html|input::-webkit-search-cancel-button {
+        display: none;
+    }
+}
+
+@layer -internal-native-appearance {
+    html|input::-webkit-search-cancel-button {
+        display: block;
+    }
+
+    html|select {
+        padding: 2px 8px;
+    }
+
+    html|select:is([multiple], [size]:not([size="0"], [size="1"])) {
+        padding: 1px 0;
+    }
+
+    html|input[type=range]::slider-thumb {
+        border-radius: 50%;
+    }
+}
+
 html|input::-webkit-search-cancel-button {
-    appearance: none;
+    appearance: auto;
     flex: none;
     box-sizing: border-box;
     inline-size: 1em;
@@ -102,8 +126,11 @@ html|input::placeholder, html|textarea::placeholder {
     line-height: initial;
 }
 
-html|button, html|input[type=submit], html|input[type=button], html|input[type=reset], html|input[type=color], html|select, ::file-selector-button {
+html|button, html|input[type=submit], html|input[type=button], html|input[type=reset], html|input[type=color], html|input::file-selector-button {
     padding: 1px 7px;
+}
+
+html|button, html|input[type=submit], html|input[type=button], html|input[type=reset], html|input[type=color], html|select, ::file-selector-button {
     background-color: ButtonFace;
     border: 2px outset ButtonBorder;
     color: ButtonText;
@@ -127,7 +154,6 @@ html|button, html|input[type=submit], html|input[type=button], html|input[type=r
  * NB: A select that renders as a list box looks like a text field holding its options, which have their own padding.
  */
 html|select:is([multiple], [size]:not([size="0"], [size="1"])) {
-    padding: 1px 0;
     vertical-align: text-bottom;
     background-color: Field;
     color: FieldText;
@@ -157,8 +183,11 @@ html|input[type=file]:disabled::file-selector-button {
     color: GrayText;
 }
 
-html|input[type=color], html|select {
+html|input[type=color] {
     padding: 2px 8px;
+}
+
+html|input[type=color], html|select {
     border: 1px solid ButtonBorder;
 }
 
@@ -251,7 +280,7 @@ html|input[type=range] {
         grid-column: 2;
         width: 16px;
         height: 16px;
-        border-radius: 50%;
+        appearance: auto;
         background-color: AccentColor;
     }
 

@@ -507,7 +507,22 @@ impl RetainedState {
         let takes_no_drive = parent_view.is_some()
             && !pseudo_kind::is_highlight(target_pseudo_kind)
             && parent_longhands.is_some_and(|longhands| longhands.effective_zoom() == 1.0);
-        let mut plain_dependencies = takes_no_drive.then_some(0_u32);
+        let is_select = !is_pseudo_element
+            && self.element_construction_facts(node) & bridge::element_construction_fact::IS_HTML_SELECT_ELEMENT != 0;
+        let may_revert_native_appearance = !cascade.native_appearance_sources().is_empty()
+            && (is_select && winners.iter().any(|winner| cascade.disables_native_appearance(winner))
+                || !winners.iter().any(|winner| {
+                    winner.property == prop::APPEARANCE
+                        && matches!(
+                            self.declaration_of(&element_declarations, winner.source, winner.index)
+                                .1
+                                .data(),
+                            StyleValueData::Keyword {
+                                keyword: crate::css::style_compute::keyword::AUTO
+                            }
+                        )
+                }));
+        let mut plain_dependencies = (takes_no_drive && !may_revert_native_appearance).then_some(0_u32);
         let mut plain_block = None;
         for &Winner {
             property,
@@ -584,22 +599,23 @@ impl RetainedState {
         }
         let is_plain = plain_dependencies.is_some();
         // NB: A winner decides as it is classified, in the order of the winners, until one rolls back.
-        let rolls_back = !is_plain
-            && winners.iter().any(|&winner| {
-                let classified = self.classify_winner(
-                    &element_declarations,
-                    custom_properties,
-                    winner.property,
-                    winner.source,
-                    winner.index,
-                    quirks_color,
-                );
-                let rolls_back = classified.rolls_back();
-                if !rolls_back {
-                    decided.take(winner, classified, &defaulting);
-                }
-                rolls_back
-            });
+        let rolls_back = may_revert_native_appearance
+            || !is_plain
+                && winners.iter().any(|&winner| {
+                    let classified = self.classify_winner(
+                        &element_declarations,
+                        custom_properties,
+                        winner.property,
+                        winner.source,
+                        winner.index,
+                        quirks_color,
+                    );
+                    let rolls_back = classified.rolls_back();
+                    if !rolls_back {
+                        decided.take(winner, classified, &defaulting);
+                    }
+                    rolls_back
+                });
         if rolls_back {
             self.decide_rolling_back(
                 &mut decided,
@@ -608,6 +624,7 @@ impl RetainedState {
                 &element_declarations,
                 custom_properties,
                 &defaulting,
+                is_select,
                 quirks_color,
             );
         }
@@ -1004,22 +1021,14 @@ impl RetainedState {
                 unreachable!("the style engine answers every row");
             }
             // NB: None of these winners reverts, so each is the cascaded value of its property.
-            let author_disables_native_appearance = !appearance_is_none(&writer)
-                && winners.iter().any(|winner| {
-                    crate::css::style_compute::property_disables_native_appearance(winner.property)
-                        && matches!(
-                            cascade.priority_of(winner.source, winner.important).cascade_origin(),
-                            crate::css::cascaded_properties::CascadeOrigin::Author
-                                | crate::css::cascaded_properties::CascadeOrigin::AuthorPresentationalHint
-                        )
-                });
+            let author_disables_native_appearance =
+                !appearance_is_none(&writer) && winners.iter().any(|winner| cascade.disables_native_appearance(winner));
             (length, font, author_disables_native_appearance)
         };
         // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
         // A select's appearance in the devolved state, as well as its appearance when the computed value of its
         // 'appearance' property is 'menulist-button', is that of a drop-down box.
-        let is_menulist_button_select = !is_pseudo_element
-            && self.element_construction_facts(node) & bridge::element_construction_fact::IS_HTML_SELECT_ELEMENT != 0
+        let is_menulist_button_select = is_select
             && matches!(
                 writer.get(prop::APPEARANCE).map(RetainedStyleValueData::data),
                 Some(StyleValueData::Keyword { keyword })
@@ -1457,6 +1466,7 @@ impl RetainedState {
         )>; 3],
         custom_properties: super::custom_properties::CustomPropertyStores<'_>,
         defaulting: &WinnerDefaulting<'_>,
+        is_select: bool,
         quirks_color: Option<&RetainedStyleValueData>,
     ) {
         use crate::css::property_metadata::property_id as prop;
@@ -1496,16 +1506,24 @@ impl RetainedState {
         );
         let mut flow = inherited_flow;
         // Resolve the mapping before searching the lower cascade for either half of a logical pair.
-        let is_flow = |property| matches!(property, prop::WRITING_MODE | prop::DIRECTION);
-        let flow_winners = winners
+        let native_sources = cascade.native_appearance_sources();
+        let mut skip_native_layer = true;
+        let is_input = |property| matches!(property, prop::WRITING_MODE | prop::DIRECTION | prop::APPEARANCE);
+        let inputs = winners
             .iter()
             .enumerate()
-            .filter(|(_, winner)| is_flow(winner.property));
-        let other_winners = winners
+            .filter(|(_, winner)| is_input(winner.property));
+        let others = winners
             .iter()
             .enumerate()
-            .filter(|(_, winner)| !is_flow(winner.property));
-        for (position, &winner) in flow_winners.chain(other_winners) {
+            .filter(|(_, winner)| !is_input(winner.property));
+        let can_devolve = is_select && !native_sources.is_empty();
+        let affects_appearance = |winner: &Winner| {
+            can_devolve && crate::css::style_compute::property_disables_native_appearance(winner.property)
+        };
+        let appearance_inputs = others.clone().filter(|(_, winner)| affects_appearance(winner));
+        let remaining = others.filter(|(_, winner)| !affects_appearance(winner));
+        for (position, &winner) in inputs.chain(appearance_inputs).chain(remaining) {
             let target_property = winner.property;
             let counterpart = logical_counterpart(target_property, flow.0, flow.1);
             // https://drafts.csswg.org/css-cascade-5/#default
@@ -1536,10 +1554,14 @@ impl RetainedState {
                     .append(&mut classified.reads.custom_properties);
                 decided.reads.reads_unnamed_custom_properties |= classified.reads.unnamed_custom_properties;
                 decided.reads.substitution_reads |= classified.reads.substitution;
-                let Some(
+                let operator = if skip_native_layer && native_sources.contains(&source) {
+                    CascadeOperator::RevertLayer
+                } else if let Some(
                     operator @ (CascadeOperator::Revert | CascadeOperator::RevertLayer | CascadeOperator::RevertRule),
                 ) = classified.cascade_operator()
-                else {
+                {
+                    operator
+                } else {
                     break Some(classified);
                 };
                 reverted.push((
@@ -1597,9 +1619,9 @@ impl RetainedState {
                     }
                 }
             };
-            let flow_keyword = classified
+            let input_keyword = classified
                 .as_ref()
-                .filter(|_| is_flow(target_property))
+                .filter(|_| is_input(target_property))
                 .map(|classified| classified.value.value())
                 .and_then(RetainedStyleValueData::optional_data)
                 .and_then(|value| match value {
@@ -1607,21 +1629,47 @@ impl RetainedState {
                     _ => None,
                 });
             match target_property {
+                prop::APPEARANCE => {
+                    let appearance = match input_keyword {
+                        Some(keyword::INHERIT) => {
+                            defaulting
+                                .parent
+                                .value(prop::APPEARANCE)
+                                .and_then(|value| match value.data() {
+                                    StyleValueData::Keyword { keyword } => Some(*keyword),
+                                    _ => None,
+                                })
+                        }
+                        other => other,
+                    };
+                    skip_native_layer = match appearance {
+                        None | Some(keyword::NONE | keyword::INITIAL | keyword::UNSET) => true,
+                        Some(keyword::MENULIST_BUTTON) => is_select,
+                        _ => false,
+                    };
+                }
                 prop::WRITING_MODE => {
-                    flow.0 = match flow_keyword {
+                    flow.0 = match input_keyword {
                         Some(keyword::INITIAL) => initial_flow.0,
                         Some(keyword) => writing_mode_from_specified_keyword(keyword).unwrap_or(inherited_flow.0),
                         None => inherited_flow.0,
                     };
                 }
                 prop::DIRECTION => {
-                    flow.1 = match flow_keyword {
+                    flow.1 = match input_keyword {
                         Some(keyword::INITIAL) => initial_flow.1,
                         Some(keyword) => {
                             crate::css::style_compute::keyword_to_direction(keyword).unwrap_or(inherited_flow.1)
                         }
                         None => inherited_flow.1,
                     };
+                }
+                _ if can_devolve
+                    && classified.is_some()
+                    && cascade.disables_native_appearance(&winner)
+                    && !decided.reads.undeclared_by_revert.contains(&target_property) =>
+                {
+                    skip_native_layer = true;
                 }
                 _ => {}
             }
@@ -2816,6 +2864,17 @@ fn depends_on_element(dependencies: Option<crate::css::style_compute::ExternalVa
 /// What the engine's cascade of an element holds below its winners, for a winner whose substitution
 /// produces `revert` or `revert-layer`.
 pub(in crate::css::style) trait CascadeBelow {
+    fn native_appearance_sources(&self) -> &[WinnerSource];
+
+    fn disables_native_appearance(&self, winner: &Winner) -> bool {
+        use crate::css::cascaded_properties::CascadeOrigin;
+        crate::css::style_compute::property_disables_native_appearance(winner.property)
+            && matches!(
+                self.priority_of(winner.source, winner.important).cascade_origin(),
+                CascadeOrigin::Author | CascadeOrigin::AuthorPresentationalHint
+            )
+    }
+
     /// The priority of the block a winner of the cascade came from.
     fn priority_of(&self, source: WinnerSource, important: bool) -> CascadePriority;
 

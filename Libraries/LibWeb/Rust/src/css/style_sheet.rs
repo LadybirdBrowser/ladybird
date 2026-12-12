@@ -765,7 +765,7 @@ pub(crate) fn write_rule_conditions(host: &crate::render_state::DocumentHost, co
 
 // Keep first-seen sibling order and emit descendants before their parent, including the
 // implicit outer layer. Names remain UTF-16 and each distinct qualified name is copied once.
-fn cascade_layer_order<S: std::ops::Deref<Target = NativeStyleSheet>>(
+pub(super) fn cascade_layer_order<S: std::ops::Deref<Target = NativeStyleSheet>>(
     sheets: impl IntoIterator<Item = S>,
 ) -> Vec<Vec<u16>> {
     let mut names = HashMap::<Vec<u16>, usize>::new();
