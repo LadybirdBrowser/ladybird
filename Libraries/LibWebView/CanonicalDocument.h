@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/HashTable.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
@@ -143,7 +144,9 @@ public:
     // The serial of the last extension that had loaded as the document got its content scripts, or as it was created if
     // it got none from the browser, so that no extension that loaded later counts its scripts as its own.
     u64 extension_load_serial() const { return m_extension_load_serial; }
-    void did_get_content_scripts();
+    // The load serials of the extensions whose content scripts the document got from the browser, if it got any.
+    Optional<HashTable<u64>> const& extensions_with_content_scripts() const { return m_extensions_with_content_scripts; }
+    void did_get_content_scripts(HashTable<u64> extensions_with_content_scripts);
 
     void make_active();
 
@@ -171,6 +174,7 @@ private:
     Optional<String> m_web_ui_host;
     Optional<String> m_extension_uuid;
     u64 m_extension_load_serial { 0 };
+    Optional<HashTable<u64>> m_extensions_with_content_scripts;
     RefPtr<WebContentPage> m_host;
 };
 
