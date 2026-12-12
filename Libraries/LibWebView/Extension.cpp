@@ -68,6 +68,8 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_uses_web_requests = info.uses_web_requests;
     m_uses_web_navigation = info.uses_web_navigation;
     m_is_new_to_profile = info.is_new_to_profile;
+    if (info.was_updated)
+        m_previous_version = string_of(info.previous_version);
     // NB: The path is one that the manifest parser made, so it parses as it is.
     if (m_background_page_url_path.has_value())
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, *m_background_page_url_path));

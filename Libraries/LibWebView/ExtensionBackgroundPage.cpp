@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
 #include <LibGfx/SystemTheme.h>
@@ -108,17 +110,28 @@ void ExtensionBackgroundPage::start()
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onInstalled
 // NB: The page added its listeners as its scripts ran, which they did before its load finished.
-// FIXME: Fire it with the reason "update" when the version of the extension changed since it last loaded.
+// FIXME: Fire it with the reason "update" for an extension that is developed, whose version changed since it last loaded.
 void ExtensionBackgroundPage::fire_installed_once()
 {
-    if (m_has_fired_installed || !m_extension.is_new_to_profile() || !m_view->has_traversable())
+    auto const& previous_version = m_extension.previous_version();
+    if (m_has_fired_installed || (!m_extension.is_new_to_profile() && !previous_version.has_value()) || !m_view->has_traversable())
         return;
     auto const& document = m_view->traversable().active_document();
     auto host = document.host();
     if (!host || !host->is_open() || document.extension_uuid() != m_extension.uuid())
         return;
     m_has_fired_installed = true;
-    host->async_deliver_extension_event(document.id(), {}, 0, "runtime.onInstalled"_string, R"([{"reason":"install","temporary":false}])"_string);
+    JsonObject details;
+    if (m_extension.is_new_to_profile()) {
+        details.set("reason"sv, "install"sv);
+    } else {
+        details.set("reason"sv, "update"sv);
+        details.set("previousVersion"sv, *previous_version);
+    }
+    details.set("temporary"sv, false);
+    JsonArray arguments;
+    arguments.must_append(move(details));
+    host->async_deliver_extension_event(document.id(), {}, 0, "runtime.onInstalled"_string, arguments.serialized());
 }
 
 void ExtensionBackgroundPage::did_crash()

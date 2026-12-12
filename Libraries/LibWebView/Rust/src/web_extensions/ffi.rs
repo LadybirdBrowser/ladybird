@@ -25,7 +25,7 @@ use super::registry::{
 };
 use super::storage::ExtensionStorage;
 use super::tabs::{self, TabAccess};
-use super::ui_text::{MAX_TEXT_LENGTH, sanitize_ui_text};
+use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
 use super::web_accessible_resources::Requester;
 use super::web_navigation::{self, Frame, NavigationInfo, WebNavigationListeners};
 use super::web_request::{self, DocumentKey, RequestInfo, WebRequestListeners};
@@ -330,11 +330,11 @@ fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
         "requestId": request,
         "id": prompt.id,
         "name": prompt.name,
-        "version": prompt.version,
+        "version": sanitize_ui_text(&prompt.version, MAX_NAME_LENGTH),
         "apiPermissions": prompt.api_permissions,
         "hosts": prompt.hosts,
         "allWebsites": prompt.all_websites,
-        "installedVersion": prompt.installed_version,
+        "installedVersion": prompt.installed_version.as_deref().map(|version| sanitize_ui_text(version, MAX_NAME_LENGTH)),
     })
     .to_string()
 }
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
                 serde_json::json!({
                     "id": extension.id,
                     "name": extension.name,
-                    "version": extension.version,
+                    "version": sanitize_ui_text(&extension.version, MAX_NAME_LENGTH),
                     "enabled": extension.enabled,
                     "removed": extension.removed,
                     "loaded": state.is_loaded,
@@ -543,6 +543,9 @@ pub struct FfiExtensionInfo {
     pub uses_web_requests: bool,
     pub uses_web_navigation: bool,
     pub is_new_to_profile: bool,
+    pub was_updated: bool,
+    /// The version that ran before the update, if the extension was updated.
+    pub previous_version: FfiBytes,
 }
 
 /// # Safety
@@ -571,6 +574,8 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             uses_web_requests: extension.web_requests.is_some(),
             uses_web_navigation: extension.web_navigation.is_some(),
             is_new_to_profile: inner.is_new_to_profile,
+            was_updated: inner.previous_version.is_some(),
+            previous_version: bytes(inner.previous_version.as_deref().unwrap_or("")),
         }
     })
 }
