@@ -36,7 +36,7 @@ use crate::editing::algorithms::{
     is_modifiable_element, is_prohibited_paragraph_child, is_visible_node, length_of, local_name,
     move_node_preserving_ranges, next_in_pre_order, normalize_sublists_in_node, property_in_style_attribute,
     remove_extraneous_line_breaks_at_the_end_of_node, remove_extraneous_line_breaks_before_node,
-    remove_node_preserving_its_descendants, resolved_display, split_the_parent_of_nodes,
+    remove_node_preserving_its_descendants, resolved_display, split_the_parent_of_nodes, string,
 };
 use crate::editing::command_values::{
     Command, effective_command_value, is_indentation_element, is_simple_indentation_element,
@@ -73,10 +73,6 @@ const NAMED_FONT_SIZES: [&str; 7] = [
     "xx-large",
     "xxx-large",
 ];
-
-fn string(ascii: &str) -> ak::Utf16String {
-    ak::Utf16String::from_ascii(ascii.as_bytes())
-}
 
 fn value_is(value: Value<'_>, ascii: &str) -> bool {
     value.is_some_and(|value| units_equal_ascii(value.as_units(), ascii))

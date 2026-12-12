@@ -21,7 +21,7 @@ use crate::dom::range::{RangeCell, range_boundary_points};
 use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
     declared_value, for_each_formattable_node_effectively_contained, is_inline_node, property_in_style_attribute,
-    resolved_value, value_contains_keyword,
+    resolved_value, string, value_contains_keyword,
 };
 use crate::html::presentational_hints::{attribute, font_element_presentational_hint};
 use crate::stage::MainThread;
@@ -63,10 +63,6 @@ impl Command {
             | Self::Unlink => None,
         }
     }
-}
-
-fn string(ascii: &str) -> ak::Utf16String {
-    ak::Utf16String::from_ascii(ascii.as_bytes())
 }
 
 fn element_of<'a>(main_thread: &'a MainThread<'_>, node: NodeRef) -> Element<'a> {
