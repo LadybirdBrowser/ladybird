@@ -157,7 +157,7 @@ Layout::RustFFI::FfiLayoutUpdateInputs Document::first_layout_round_inputs() con
 {
     return {
         .reason_is_inspect_devtools_layout_data = false,
-        .is_template_contents_document = m_created_for_appropriate_template_contents,
+        .is_template_contents_document = created_for_appropriate_template_contents(),
     };
 }
 
@@ -274,7 +274,7 @@ void Document::update_style_and_layout_once(Layout::BegunRead const& read, Updat
     Layout::RustFFI::render_state_relayout_position_options_after_scroll(arena.host());
     Layout::RustFFI::FfiLayoutUpdateInputs inputs {
         .reason_is_inspect_devtools_layout_data = reason == UpdateLayoutReason::InspectDevToolsLayoutData,
-        .is_template_contents_document = m_created_for_appropriate_template_contents,
+        .is_template_contents_document = created_for_appropriate_template_contents(),
     };
     Layout::RustFFI::render_state_update_layout(arena.host(), &read, &inputs);
 

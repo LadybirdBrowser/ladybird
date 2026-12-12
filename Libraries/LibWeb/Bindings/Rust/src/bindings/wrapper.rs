@@ -44,6 +44,7 @@ use libjs_rust::api::{
     object_from_abi, wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -87,11 +88,6 @@ unsafe extern "C" {
     /// The cell of the object of an interface implemented in Rust that owns the wrappable, with the
     /// Web::Bindings::InterfaceName of the interface, or null if none owns it.
     fn web_bindings_wrappable_rust_interface_owner(wrappable: *mut c_void, interface_name: *mut u16) -> *mut c_void;
-
-    /// The custom element definition of the element, a HTML::CustomElementDefinition, if it is a custom element that has
-    /// one, or else null.
-    fn web_bindings_custom_element_definition_of_custom_element(element: NonNull<c_void>) -> *mut c_void;
-
 }
 
 #[allow(non_upper_case_globals, reason = "the tables are named as in C++")]
@@ -221,9 +217,12 @@ unsafe fn find_or_create_wrapper(
     {
         // Give the new wrapper of a custom element the prototype that the constructor of its definition gave it in the
         // realm of the wrapper, if there is one.
-        // SAFETY: The wrappable is a live element.
-        let definition = unsafe { web_bindings_custom_element_definition_of_custom_element(wrappable) };
-        if let Some(prototype) = NonNull::new(definition)
+        // SAFETY: The wrappable is a live element, and the bindings run on the main thread.
+        let definition = unsafe {
+            let cx = OnMainThreadByContract::new();
+            dom_bindings::custom_element_definition_of_element(cx, wrappable.cast().as_ref())
+        };
+        if let Some(prototype) = NonNull::new(definition.as_ptr())
             .and_then(|definition| custom_element_definition_prototype(definition, wrapper_realm))
         {
             let did_set_prototype = wrapper

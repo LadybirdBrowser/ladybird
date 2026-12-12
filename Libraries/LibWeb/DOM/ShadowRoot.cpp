@@ -5,7 +5,9 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibWeb/CSS/Invalidation/AdoptedStyleSheetInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
+#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/AdoptedStyleSheets.h>
@@ -160,7 +162,6 @@ void ShadowRoot::visit_edges(Visitor& visitor)
         for (auto const& element : elements)
             element.visit(visitor);
     }
-    visitor.visit(m_custom_element_registry);
 }
 
 GC::Ref<GC::ForeignCell> ShadowRoot::adopted_style_sheets() const
@@ -273,17 +274,28 @@ GC::Ptr<HTML::CustomElementRegistry> ShadowRoot::custom_element_registry() const
 
     // 2. Assert: this is a ShadowRoot node.
     // 3. Return this’s custom element registry.
-    return m_custom_element_registry;
+    return m_shadow_root_core.custom_element_registry;
 }
 
-HTML::CustomElementRegistry* RustFFI::web_dom_shadow_root_custom_element_registry(Node* shadow_root)
+// NB: What adopting a shadow root does with its adopted style sheets, see Rust/src/dom/adopt.rs.
+void RustFFI::web_dom_shadow_root_clear_adopted_style_sheets(Node* shadow_root)
 {
-    return as<ShadowRoot>(*shadow_root).custom_element_registry().ptr();
+    clear_adopted_style_sheets(AdoptedStyleSheetsAccess::adopted_style_sheets(as<ShadowRoot>(*shadow_root)));
 }
 
-void RustFFI::web_dom_shadow_root_set_custom_element_registry(Node* shadow_root, HTML::CustomElementRegistry* registry)
+void RustFFI::web_dom_shadow_root_detach_adopted_style_sheets(Node* shadow_root)
 {
-    as<ShadowRoot>(*shadow_root).set_custom_element_registry(registry);
+    for_each_adopted_style_sheet(AdoptedStyleSheetsAccess::adopted_style_sheets(as<ShadowRoot>(*shadow_root)), [&](CSS::StyleSheetState& sheet) {
+        CSS::record_stylesheet_detached(sheet, *shadow_root);
+    });
+}
+
+void RustFFI::web_dom_shadow_root_attach_adopted_style_sheets(Node* shadow_root)
+{
+    for_each_adopted_style_sheet(AdoptedStyleSheetsAccess::adopted_style_sheets(as<ShadowRoot>(*shadow_root)), [&](CSS::StyleSheetState& sheet) {
+        CSS::record_stylesheet_attached(sheet, *shadow_root, nullptr);
+        CSS::Invalidation::invalidate_style_after_adopting_style_sheet(*shadow_root, sheet);
+    });
 }
 
 }

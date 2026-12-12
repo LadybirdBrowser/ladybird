@@ -1071,44 +1071,17 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document) c
         : document;
 
     // 6. Set copy’s node document to document.
-    copy->set_document(document_to_use);
+    // NB: The copy was created with it.
+    VERIFY(&copy->document() == &document_to_use);
 
     // 7. Return copy.
     return GC::Ref { *copy };
 }
 
-void Node::set_document(Badge<Document, NamedNodeMap>, Document& document)
+// NB: What adopting a node asks of it, see Rust/src/dom/adopt.rs.
+void RustFFI::web_dom_node_adopted_from(Node* node, Node* old_document)
 {
-    // https://dom.spec.whatwg.org/#create-a-node
-    // NB: A node keeps the realm it was created in when it moves to a document of another realm.
-    if (&this->document().relevant_settings_object() != &document.relevant_settings_object())
-        Bindings::web_bindings_preserve_main_world_wrapper_of_node(this);
-
-    set_document(document);
-}
-
-void Node::set_document(Document& document)
-{
-    if (m_core.document.ptr() == &document)
-        return;
-
-    // A layout node belongs to its document's layout node arena, so the node let go of any before it moves.
-    VERIFY(!has_layout_box() && !is_rendered());
-
-    auto& old_document = *m_core.document;
-    m_core.document = &document;
-
-    if (auto* element = as_if<Element>(*this)) {
-        // NB: The note is settled against the style engine of the document the element is in, and it has left that one.
-        old_document.forget_assigned_slot_change_note(*element);
-        if (element->style_uses_if_css_function() || element->style_uses_custom_function() || element->style_depends_on_viewport_metrics())
-            document.add_element_with_viewport_dependent_style(*element);
-        element->on_document_changed(old_document, document);
-
-        // NB: The set of elements with rendered text is the old document's, and the element is not in the new
-        //     document's.
-        m_core.cpp_flags.is_in_set_of_elements_with_rendered_text = false;
-    }
+    node->adopted_from(as<Document>(*old_document));
 }
 
 bool Node::recompute_editable_subtree_flag()
@@ -2704,12 +2677,6 @@ public:
         node->removed_from(is_subtree_root, parent, *parent_root);
     }
 
-    // https://dom.spec.whatwg.org/#concept-node-adopt
-    static void adopt_from_other_document(Node* node, Node* old_document, Node* document)
-    {
-        as<Document>(*document).adopt_node_from_other_document(*node, as<Document>(*old_document));
-    }
-
     // https://dom.spec.whatwg.org/#move
     static void begin_move(MoveScope* scope, Node* node, Node* old_parent, Node* old_parent_root, Node* new_parent)
     {
@@ -3258,40 +3225,9 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static bool html_serialization_step(Node* node, RustFFI::HtmlSerializationStep step, size_t* string)
+    static bool scripting_is_disabled(Node* node)
     {
-        switch (step) {
-        case RustFFI::HtmlSerializationStep::IsValue: {
-            auto const& is_value = as<Element>(*node).is_value();
-            if (!is_value.has_value())
-                return false;
-            *string = is_value->raw_identity();
-            return true;
-        }
-        case RustFFI::HtmlSerializationStep::ScriptingIsDisabled:
-            return node->is_scripting_disabled();
-        case RustFFI::HtmlSerializationStep::ShouldAppendRegistryAttribute: {
-            auto& shadow = as<ShadowRoot>(*node);
-            // 1. Let documentRegistry be shadow's node document's custom element registry.
-            auto document_registry = shadow.document().custom_element_registry();
-
-            // 2. Let shadowRegistry be shadow's custom element registry.
-            auto shadow_registry = shadow.custom_element_registry();
-
-            // 3. If documentRegistry is null and shadowRegistry is null, then return false.
-            if (!document_registry && !shadow_registry)
-                return false;
-
-            // 4. If documentRegistry is a global custom element registry and shadowRegistry is a global custom
-            //    element registry, then return false.
-            if (HTML::is_a_global_custom_element_registry(document_registry) && HTML::is_a_global_custom_element_registry(shadow_registry))
-                return false;
-
-            // 5. Return true.
-            return true;
-        }
-        }
-        VERIFY_NOT_REACHED();
+        return node->is_scripting_disabled();
     }
 
     static void run_shared_declarative_refresh_steps(Node* meta_element, size_t raw_input)
@@ -4638,7 +4574,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .after_removal_unlink = RustDOMHooks::after_removal_unlink,
     .finish_removal = RustDOMHooks::finish_removal,
     .run_removing_steps = RustDOMHooks::run_removing_steps,
-    .adopt_from_other_document = RustDOMHooks::adopt_from_other_document,
+    .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
     .moving = {
         .begin_move = RustDOMHooks::begin_move,
         .after_link = RustDOMHooks::after_move_link,
@@ -4785,7 +4721,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
         .prepare_geometry_read = Element::rust_prepare_geometry_read,
         .scroll_step = Element::rust_scroll_step,
-        .html_serialization_step = RustDOMHooks::html_serialization_step,
+        .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
         .accessible_name_step = RustDOMHooks::accessible_name_step,
         .accessible_name_elements = RustDOMHooks::accessible_name_elements,
         .directionality_step = RustDOMHooks::directionality_step,

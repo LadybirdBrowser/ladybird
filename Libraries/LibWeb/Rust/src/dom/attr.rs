@@ -184,6 +184,16 @@ pub(super) fn detach_attribute_node(element: NodeRef, name: &QualifiedNameImpl, 
     }
 }
 
+/// Calls `callback` with each Attr node that was made for an attribute of `element`.
+pub(super) fn for_each_attribute_node(element: NodeRef, mut callback: impl FnMut(NodeRef)) {
+    let Some(map) = element.attribute_map_core() else {
+        return;
+    };
+    for index in 0..map.attribute_nodes.len() {
+        callback(map.attribute_nodes.get(index));
+    }
+}
+
 /// "Append an attribute", for the Attr node `attr`, which has no element, and `element`, which has a NamedNodeMap.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 fn append_attribute_node(main_thread: &mut MainThread<'_>, element: NodeRef, attr: NodeRef) {

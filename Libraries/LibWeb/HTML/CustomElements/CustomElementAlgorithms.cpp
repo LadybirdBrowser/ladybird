@@ -9,17 +9,6 @@
 #include <LibWeb/HTML/CustomElements/CustomElementAlgorithms.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 
-namespace Web::Bindings {
-
-GC::Ptr<HTML::CustomElementDefinition> custom_element_definition_of_custom_element(DOM::Element const& element)
-{
-    if (!element.is_custom())
-        return nullptr;
-    return element.custom_element_definition();
-}
-
-}
-
 // NB: What the steps of upgrading an element and of constructing an autonomous custom element ask of nodes, declared on
 //     the Rust side in Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
 namespace Web::HTML {

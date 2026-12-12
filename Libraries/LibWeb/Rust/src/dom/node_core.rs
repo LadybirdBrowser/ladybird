@@ -26,6 +26,7 @@ use super::weak_cells::WeakCoreListField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
+use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
@@ -96,6 +97,14 @@ impl DocumentMember {
     #[inline(always)]
     pub fn get(&self) -> Option<NodePointer> {
         NonZeroU32::new(self.0.get()).map(NodePointer)
+    }
+
+    /// Stores `document`, as GC::Member's assignment does, through the write barrier hook.
+    #[inline(always)]
+    fn set(&self, document: NodePointer) {
+        let compressed = document.compressed();
+        write_barrier(self.0.as_ptr(), compressed);
+        self.0.set(compressed);
     }
 }
 
@@ -456,8 +465,8 @@ pub const DOCUMENT_EDITING_RUNNING_COMMAND_ACTION: u8 = 1 << 7;
 
 // The other flags of a document's core, a bit each in its extra flags byte, which C++ keeps.
 
-/// Whether the document's custom element registry is a global custom element registry, which C++ keeps as it sets the
-/// registry. Whether a registry is scoped never changes, so this changes only with the registry.
+/// Whether the document's custom element registry is a global custom element registry, which is kept as the registry is
+/// set. Whether a registry is scoped never changes, so this changes only with the registry.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-a-global-custom-element-registry
 pub const DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL: u8 = 1 << 0;
 /// Whether the user has edited the document, which C++ sets as it records the first user edit, see
@@ -466,6 +475,10 @@ pub const DOCUMENT_EXTRA_HAD_USER_EDITS: u8 = 1 << 1;
 /// Whether the areas of the image maps of the document's images need to be published again before its next hit test,
 /// which Rust keeps.
 const DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION: u8 = 1 << 2;
+/// Whether the document was created by the algorithm for the appropriate template contents owner document of a document,
+/// which C++ sets as it creates it. It never changes.
+/// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
+pub const DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS: u8 = 1 << 3;
 
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
@@ -561,6 +574,9 @@ pub struct DocumentCore {
     /// changes after, see selection/core.rs.
     /// https://w3c.github.io/selection-api/#dfn-selection
     selection: SelectionMember,
+    /// The custom element registry of the document, in what was padding after the selection.
+    /// https://dom.spec.whatwg.org/#document-custom-element-registry
+    custom_element_registry: CustomElementRegistryMember,
     /// The tree positions of the document's elements, see element_tree_positions.rs.
     #[gc(untraced = "the positions hold no cells")]
     element_tree_positions: ElementTreePositionsField,
@@ -604,6 +620,7 @@ impl DocumentCore {
             heap: heap.expose_provenance(),
             editing: DocumentEditingField::null(),
             selection: SelectionMember(WrappableMember::null()),
+            custom_element_registry: CustomElementRegistryMember::null(),
             element_tree_positions: ElementTreePositionsField::empty(),
         }
     }
@@ -767,6 +784,30 @@ impl DocumentCore {
         self.extra_flags.get() & DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL != 0
     }
 
+    /// Keeps whether the document's custom element registry is a global custom element registry.
+    #[inline(always)]
+    pub(crate) fn set_custom_element_registry_is_global(&self, is_global: bool) {
+        let flags = self.extra_flags.get() & !DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL;
+        self.extra_flags.set(match is_global {
+            true => flags | DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL,
+            false => flags,
+        });
+    }
+
+    /// The field of the custom element registry of the document, which set_custom_element_registry_of_document() in
+    /// html/custom_element_registry.rs sets.
+    #[inline(always)]
+    pub(crate) fn custom_element_registry(&self) -> &CustomElementRegistryMember {
+        &self.custom_element_registry
+    }
+
+    /// Whether the document was created for appropriate template contents, see
+    /// DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS.
+    #[inline(always)]
+    pub(super) fn created_for_appropriate_template_contents(&self) -> bool {
+        self.extra_flags.get() & DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS != 0
+    }
+
     /// Whether the document has recorded a user edit, see DOCUMENT_EXTRA_HAD_USER_EDITS.
     #[inline(always)]
     pub(crate) fn had_user_edits(&self) -> bool {
@@ -916,6 +957,18 @@ impl CppNodeFlags {
     #[inline(always)]
     pub(crate) fn append_to_set_of_elements_with_rendered_text(&self) {
         self.0.set(self.0.get() | 0x80);
+    }
+
+    /// Takes the element out of the set, as it leaves the document.
+    #[inline(always)]
+    pub(super) fn remove_from_set_of_elements_with_rendered_text(&self) {
+        self.0.set(self.0.get() & !0x80);
+    }
+
+    /// Whether the node is rendered, as DOM::Node::is_rendered() reads it: the second bit of the flags.
+    #[inline(always)]
+    fn is_rendered(&self) -> bool {
+        self.0.get() & (1 << 1) != 0
     }
 }
 
@@ -1320,6 +1373,15 @@ impl DocumentCore {
 }
 
 impl NodeCore {
+    /// Sets the node document of the node, as adopting it does.
+    #[inline(always)]
+    pub(super) fn set_document(&self, document: NodePointer) {
+        // A layout node belongs to its document's layout node arena, so the node let go of any before it moves.
+        assert!(!self.cpp_flags.has_layout_box() && !self.cpp_flags.is_rendered());
+
+        self.document.set(document);
+    }
+
     /// Sets the node document of the node, an Attr node, for which that is all setting it does.
     #[inline(always)]
     pub(super) fn set_document_of_attr(&self, document: NodePointer) {

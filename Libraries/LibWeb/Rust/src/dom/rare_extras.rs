@@ -7,7 +7,8 @@
 //! The state of a node that Rust keeps in its node rare data: one allocation, which Rust makes as the node first keeps
 //! something in it, and which Node::RareData points at from its RareExtrasField. It holds the collections the node
 //! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), the custom
-//! element reaction queues of elements (see html/custom_element_reactions.rs), and behind one more pointer, the state
+//! element registry, definition and is value of elements (see html/custom_element_registry.rs) and their custom element
+//! reaction queues (see html/custom_element_reactions.rs), and behind one more pointer, the state
 //! that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs), the explicitly set
 //! attr-elements of elements (see html/attr_associated.rs), the state of popovers and the popover lists of documents
 //! (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers of documents (see
@@ -33,6 +34,7 @@ use super::top_layer::TopLayerField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::constraint_validation::ConstraintValidationState;
 use crate::html::custom_element_reactions::CustomElementReactionQueueField;
+use crate::html::custom_element_registry::CustomElementFields;
 use crate::html::date_time_fields::DateTimeFieldsField;
 use crate::html::dialog::DialogListsField;
 use crate::html::form_owner::FormAssociation;
@@ -67,8 +69,10 @@ pub(crate) struct RareExtras {
     pub(crate) form_association: FormAssociation,
     /// The lists of a form element, or of a document.
     pub(crate) form_lists: FormListsField,
+    /// The custom element registry, the custom element definition and the is value of an element.
+    pub(crate) custom_element: CustomElementFields,
     /// The custom element reaction queue of an element.
-    // NB: Pages can have many custom elements that keep nothing else in their extras, so it is not one of the rarer
+    // NB: Pages can have many custom elements that keep nothing else in their extras, so these are not among the rarer
     //     extras, whose allocation is much larger.
     pub(crate) custom_element_reaction_queue: CustomElementReactionQueueField,
     /// The state that even fewer nodes keep, from the first time the node keeps some.
@@ -131,6 +135,7 @@ unsafe impl Trace for RareExtrasField {
         if let Some(extras) = self.get() {
             extras.collections.trace(visitor);
             extras.form_lists.trace(visitor);
+            extras.custom_element.trace(visitor);
             extras.custom_element_reaction_queue.trace(visitor);
             if let Some(rarer) = extras.rarer() {
                 rarer.popover.trace(visitor);

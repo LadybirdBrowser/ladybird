@@ -80,7 +80,7 @@ pub(crate) fn begin_upgrading_an_element(
     }
 
     // 2. Set element's custom element definition to definition.
-    set_custom_element_definition(element, Some(definition));
+    set_custom_element_definition(main_thread, element, Some(definition));
 
     // 3. Set element's custom element state to "failed".
     set_custom_element_state(main_thread, element, CustomElementState::Failed);
@@ -118,9 +118,9 @@ pub(crate) fn precustomize_an_element(main_thread: &mut MainThread<'_>, element:
 
 /// The steps of upgrading an element where the steps that construct it threw an exception, but for rethrowing it.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
-pub(crate) fn fail_to_upgrade_an_element(element: NodeRef) {
+pub(crate) fn fail_to_upgrade_an_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. Set element's custom element definition to null.
-    set_custom_element_definition(element, None);
+    set_custom_element_definition(main_thread, element, None);
 
     // 2. Empty element's custom element reaction queue.
     empty_custom_element_reaction_queue(element);
@@ -209,10 +209,10 @@ pub(crate) fn finish_constructing_an_autonomous_custom_element(
     set_prefix(main_thread, result, prefix);
 
     // 10. Set result’s is value to null.
-    set_is_value(result, None);
+    set_is_value(main_thread, result, None);
 
     // 11. Set result’s custom element registry to registry.
-    set_custom_element_registry(result, registry);
+    set_custom_element_registry(main_thread, result, registry);
 
     Ok(())
 }
@@ -226,14 +226,14 @@ pub(crate) fn finish_html_element_constructor(
     is_value: Option<&ak::Utf16FlyString>,
 ) {
     // 6. Set element's custom element registry to registry.
-    set_custom_element_registry(element, registry);
+    set_custom_element_registry(main_thread, element, registry);
 
     // 7. Set element's custom element state to "custom".
     set_custom_element_state(main_thread, element, CustomElementState::Custom);
 
     // 8. Set element's custom element definition to definition.
-    set_custom_element_definition(element, Some(definition));
+    set_custom_element_definition(main_thread, element, Some(definition));
 
     // 9. Set element's is value to isValue.
-    set_is_value(element, is_value);
+    set_is_value(main_thread, element, is_value);
 }

@@ -56,6 +56,7 @@ use super::strings::BorrowedString;
 use super::strings::OptionalFlyStringField;
 use super::strings::raw_strings_equal;
 use super::strings::units_equal;
+use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -271,6 +272,8 @@ pub const SHADOW_ROOT_DECLARATIVE: u8 = 1 << 3;
 pub const SHADOW_ROOT_CLONABLE: u8 = 1 << 4;
 /// https://dom.spec.whatwg.org/#shadowroot-serializable
 pub const SHADOW_ROOT_SERIALIZABLE: u8 = 1 << 5;
+/// https://dom.spec.whatwg.org/#shadowroot-keep-custom-element-registry-null
+pub const SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL: u8 = 1 << 6;
 
 /// The values of a shadow root's slot assignment, as C++'s Bindings::SlotAssignmentMode has them.
 /// https://dom.spec.whatwg.org/#shadowroot-slot-assignment
@@ -293,6 +296,8 @@ pub struct ShadowRootCore {
     slot_assignment: Cell<u8>,
     /// The SHADOW_ROOT_* flags.
     flags: Cell<u8>,
+    /// https://dom.spec.whatwg.org/#shadowroot-custom-element-registry
+    custom_element_registry: CustomElementRegistryMember,
     /// The elements of the shadow tree by their IDs, while it is connected, see id_map.rs.
     #[gc(untraced = "the map holds its elements weakly")]
     ids: IdMapField,
@@ -308,6 +313,7 @@ impl ShadowRootCore {
             slots_needing_assignment: NodeListField::new(),
             slot_assignment: Cell::new(SLOT_ASSIGNMENT_NAMED),
             flags: Cell::new(0),
+            custom_element_registry: CustomElementRegistryMember::null(),
             ids: IdMapField::empty(),
         }
     }
@@ -328,6 +334,12 @@ impl ShadowRootCore {
         self.slots.free();
         self.slots_needing_assignment.free();
         self.ids.release(main_thread);
+    }
+
+    /// The field of the custom element registry of the shadow root.
+    #[inline(always)]
+    pub(crate) fn custom_element_registry(&self) -> &CustomElementRegistryMember {
+        &self.custom_element_registry
     }
 
     /// The SHADOW_ROOT_* flags.

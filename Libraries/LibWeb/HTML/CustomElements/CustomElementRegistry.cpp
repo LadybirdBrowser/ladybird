@@ -39,9 +39,9 @@ GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
 // NB: libweb_rust looks the definition up, see Rust/src/html/custom_element_registry.rs.
-GC::Ptr<CustomElementDefinition> look_up_a_custom_element_definition(DOM::Element const& element, Optional<Utf16FlyString> const& is)
+GC::Ptr<CustomElementDefinition> look_up_a_custom_element_definition(DOM::Element const& element)
 {
-    return DOM::RustFFI::rust_html_look_up_a_custom_element_definition(element.custom_element_registry().ptr(), element.qualified_name_identity(), is.has_value() ? is->raw_identity() : 0);
+    return DOM::RustFFI::rust_html_look_up_a_custom_element_definition_of_element(&element);
 }
 
 // https://dom.spec.whatwg.org/#is-a-global-custom-element-registry

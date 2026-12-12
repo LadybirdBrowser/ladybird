@@ -346,7 +346,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         );
         release_qualified_name(main_thread, held_name);
         if keep_registry_null {
-            set_keep_custom_element_registry_null(element, true);
+            set_keep_custom_element_registry_null(main_thread, element, true);
         }
 
         // NB: C++ sets up a media element, a script element and a link element.

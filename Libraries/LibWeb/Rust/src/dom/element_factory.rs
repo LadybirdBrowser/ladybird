@@ -55,7 +55,7 @@ pub(crate) enum ElementRegistry {
 impl ElementRegistry {
     /// `registry`, to create an element in `document` with.
     pub(crate) fn new(document: NodeRef, registry: Option<CustomElementRegistry>) -> Self {
-        // NB: This is the test of Element::set_custom_element_registry().
+        // NB: This is the test of set_custom_element_registry().
         if registry.is_some()
             && document.document_core().custom_element_registry_is_global()
             && registry == CustomElementRegistry::of_document(document)
@@ -149,10 +149,10 @@ fn create_an_element_internal(
     };
     let element = create_element_of_class(main_thread, document, interface, name, flags, state);
     if let ElementRegistry::Other(Some(registry)) = registry {
-        set_custom_element_registry(element, Some(registry));
+        set_custom_element_registry(main_thread, element, Some(registry));
     }
     if is.is_some() {
-        set_is_value(element, is);
+        set_is_value(main_thread, element, is);
     }
 
     // 2. Assert: element's attribute list is empty.

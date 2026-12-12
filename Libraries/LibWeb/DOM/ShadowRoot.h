@@ -71,10 +71,10 @@ public:
     PartElementMap const& part_element_map() const;
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
-    void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> registry) { m_custom_element_registry = registry; }
+    void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> registry) { m_shadow_root_core.custom_element_registry = registry; }
 
-    bool keep_custom_element_registry_null() const { return m_keep_custom_element_registry_null; }
-    void set_keep_custom_element_registry_null(bool value) { m_keep_custom_element_registry_null = value; }
+    bool keep_custom_element_registry_null() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL); }
+    void set_keep_custom_element_registry_null(bool value) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL, value); }
 
     // NB: The buffers of the core are freed when the cell is swept, not when it is finalized, as the C++ members that
     //     held them were, so that the finalizer of another dead cell can still read them.
@@ -119,8 +119,8 @@ private:
         RustFFI::ShadowRootCore m_shadow_root_core;
     };
 
-    // NB: The delegates focus, available to element internals, declarative, clonable and serializable of the shadow
-    //     root are SHADOW_ROOT_* flags of its core, see Rust/src/dom/shadow_root.rs.
+    // NB: The delegates focus, available to element internals, declarative, clonable, serializable and keep custom
+    //     element registry null of the shadow root are SHADOW_ROOT_* flags of its core, see Rust/src/dom/shadow_root.rs.
     bool has_shadow_root_flag(u8 flag) const { return m_shadow_root_core.flags & flag; }
     void set_shadow_root_flag(u8 flag, bool value)
     {
@@ -146,12 +146,6 @@ private:
 
     mutable PartElementMap m_part_element_map;
     mutable Optional<u64> m_dom_tree_version_when_calculated_part_element_map;
-
-    // https://dom.spec.whatwg.org/#shadowroot-custom-element-registry
-    GC::Member<HTML::CustomElementRegistry> m_custom_element_registry;
-
-    // https://dom.spec.whatwg.org/#shadowroot-keep-custom-element-registry-null
-    bool m_keep_custom_element_registry_null { false };
 
 public:
     using DocumentShadowRootList = IntrusiveList<&ShadowRoot::m_list_node>;

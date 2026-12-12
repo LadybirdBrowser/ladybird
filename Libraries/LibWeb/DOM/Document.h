@@ -795,7 +795,8 @@ public:
     // https://dom.spec.whatwg.org/#xml-document
     bool is_xml_document() const { return document_type() == Type::XML; }
 
-    void adopt_node_from_other_document(Node&, Document& old_document);
+    // Registers the live ranges of old_document whose start node is in this document with this document.
+    void take_over_live_ranges(Document& old_document);
 
     DocumentType const* doctype() const;
     Utf16FlyString compat_mode() const;
@@ -864,7 +865,7 @@ public:
     void scroll_to_the_fragment(bool allow_text_directive_scroll = false);
     void scroll_to_the_beginning_of_the_document();
 
-    bool created_for_appropriate_template_contents() const { return m_created_for_appropriate_template_contents; }
+    bool created_for_appropriate_template_contents() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS; }
 
     GC::Ref<Document> appropriate_template_contents_owner_document();
 
@@ -2121,7 +2122,6 @@ private:
     HashMap<CSS::StyleNodeID, u64> m_animated_custom_property_changes_in_stabilization_epoch;
     u64 m_animated_custom_property_moves_in_stabilization_epoch { 0 };
     HashMap<CSS::StyleNodeID, u64> m_size_container_moves_in_stabilization_epoch;
-    bool m_created_for_appropriate_template_contents { false };
     GC::Ptr<Document> m_associated_inert_template_document;
     GC::Ptr<Document> m_appropriate_template_contents_owner_document;
 
@@ -2609,9 +2609,6 @@ private:
 
     // https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     GC::Ptr<Element> m_picture_in_picture_element;
-
-    // https://dom.spec.whatwg.org/#document-custom-element-registry
-    GC::Ptr<HTML::CustomElementRegistry> m_custom_element_registry;
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
 

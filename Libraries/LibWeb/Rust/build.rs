@@ -3139,6 +3139,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("EventTargetMember", "GC::Member<Web::DOM::EventTarget>"),
         ("WindowMember", "GC::Member<Web::HTML::Window>"),
         ("SelectionMember", "GC::Member<Web::Selection::Selection>"),
+        (
+            "CustomElementRegistryMember",
+            "GC::Member<Web::HTML::CustomElementRegistry>",
+        ),
         ("EventCell", "Web::DOM::Event"),
         ("EventRef", "GC::Ref<Web::DOM::Event>"),
         ("EventTargetCell", "Web::DOM::EventTarget"),
