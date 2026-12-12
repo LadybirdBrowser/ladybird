@@ -4,10 +4,31 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The UTF-8 encoder, https://encoding.spec.whatwg.org/#utf-8-encoder, encoding a string in AK's representation one
-//! scalar value at a time.
+//! UTF-8 decoding and encoding, https://encoding.spec.whatwg.org/#utf-8
+
+use std::borrow::Cow;
 
 use ak::Utf16StringUnits;
+use encoding_rs::UTF_8;
+
+/// UTF-8 decode for a string returned to script. Check the length before allocating the UTF-16 string, which has
+/// a limit of its own. This can run while the bytes of an ArrayBuffer are borrowed, so it allocates no JS cells.
+#[cfg(not(test))]
+pub(crate) fn decode_for_js(bytes: &[u8]) -> crate::bindings::WebIdlResult<ak::Utf16String> {
+    let text = decode_with_length_limit(bytes, libjs_rust::api::max_js_string_length())
+        .ok_or_else(|| crate::bindings::Exception::range_error("Invalid string length"))?;
+    Ok(ak::Utf16String::from_utf8(&text))
+}
+
+fn decode_with_length_limit(bytes: &[u8], limit: usize) -> Option<Cow<'_, str>> {
+    let (text, _) = UTF_8.decode_with_bom_removal(bytes);
+    // OPTIMIZATION: Each UTF-16 code unit takes at least one UTF-8 byte. Only count code units if the bytes
+    //               alone do not tell us whether the text fits.
+    if text.len() > limit && (text.is_ascii() || text.encode_utf16().nth(limit).is_some()) {
+        return None;
+    }
+    Some(text)
+}
 
 /// The scalar values of a string with UTF-16 storage, each with the number of code units it takes. A lone surrogate
 /// reads as U+FFFD, which takes as many code units.
@@ -77,6 +98,19 @@ pub(crate) fn encode_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoded_length_counts_utf16_code_units_after_bom_removal_and_replacement() {
+        assert_eq!(decode_with_length_limit(b"abc", 2), None);
+        assert_eq!(decode_with_length_limit(b"abc", 3).as_deref(), Some("abc"));
+        assert_eq!(
+            decode_with_length_limit("\u{feff}é🦬".as_bytes(), 3).as_deref(),
+            Some("é🦬")
+        );
+        assert_eq!(decode_with_length_limit("é🦬".as_bytes(), 2), None);
+        assert_eq!(decode_with_length_limit(b"\xff", 1).as_deref(), Some("\u{fffd}"));
+        assert_eq!(decode_with_length_limit(b"\xff\xff", 1), None);
+    }
 
     fn utf16(string: &str) -> Vec<u16> {
         string.encode_utf16().collect()
