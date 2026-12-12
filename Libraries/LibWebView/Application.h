@@ -132,6 +132,8 @@ public:
     // extension that is not loaded. Its pages in frames of other pages stay, as do its content scripts in their
     // documents, but none of them can use its API any more. Its UUID and the storage it keeps stay.
     ErrorOr<void, String> unload_extension(StringView id);
+    // Unloads the extension with the ID and loads it again from where it loaded, as runtime.reload() asks.
+    ErrorOr<void, String> reload_extension(StringView id);
     // The directory of the extension with the name that tests load, if this browser runs tests.
     virtual Optional<ByteString> test_extension_directory(StringView) const { return {}; }
     // Loads the extension in the directory as a new one, see ExtensionRegistry::load_with_new_id_for_testing().

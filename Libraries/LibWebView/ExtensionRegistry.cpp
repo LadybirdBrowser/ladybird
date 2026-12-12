@@ -231,6 +231,18 @@ ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load_with_new_id_fo
     return extension;
 }
 
+ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load_again(StringView id)
+{
+    String error;
+    auto* ffi_extension = FFI::web_extensions_registry_load_again(m_registry, bytes_of(id), &error, set_error);
+    if (!ffi_extension)
+        return error;
+
+    auto extension = Extension::create({}, ffi_extension);
+    m_extensions.append(extension);
+    return extension;
+}
+
 void ExtensionRegistry::unload(Extension& extension)
 {
     auto index = m_extensions.find_first_index_if([&](auto const& candidate) { return candidate.ptr() == &extension; });

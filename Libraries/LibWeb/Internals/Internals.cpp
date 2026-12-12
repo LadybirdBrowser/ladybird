@@ -2922,6 +2922,13 @@ GC::Ref<WebIDL::Promise> Internals::unload_extension(Utf16String const& id)
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::extension_background_page_loaded(Utf16String const& id)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("wait"_string, id.to_utf8(), on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::before_unload_prompt_requested(Utf16String const& origin)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

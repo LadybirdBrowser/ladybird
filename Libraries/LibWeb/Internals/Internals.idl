@@ -426,6 +426,9 @@ interface Internals {
     // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
     // with why it was not.
     Promise<DOMString> unloadExtension(DOMString id);
+    // Resolves with the empty string once the background page of the loaded extension with the ID has loaded, or with
+    // why it will not.
+    Promise<DOMString> extensionBackgroundPageLoaded(DOMString id);
     // Resolves with "true" if a top-level page of the origin asked the browser for a prompt to unload, else "false".
     Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
 

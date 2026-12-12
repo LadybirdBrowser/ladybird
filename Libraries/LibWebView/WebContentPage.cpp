@@ -1910,6 +1910,31 @@ static Optional<ExtensionRequestSender> extension_request_sender(WebContentPage 
     return sender;
 }
 
+// NB: An extension that reloads itself each time it starts would reload for ever, so it may reload only so many times in
+//     a short while, after which a request to reload is ignored.
+static constexpr size_t max_fast_extension_reloads = 5;
+static constexpr AK::Duration fast_extension_reload_period = AK::Duration::from_seconds(10);
+
+static void reload_extension_soon(Extension const& extension)
+{
+    static NeverDestroyed<HashMap<String, Vector<MonotonicTime>>> recent_reloads;
+    auto now = MonotonicTime::now();
+    auto& reloads = recent_reloads->ensure(extension.id());
+    reloads.remove_all_matching([&](auto time) { return now - time >= fast_extension_reload_period; });
+    if (reloads.size() >= max_fast_extension_reloads) {
+        warnln("The extension {} reloaded too often in a short while, so it does not reload now", extension.id());
+        return;
+    }
+    reloads.append(now);
+    // NB: Reloading closes the pages of the extension, which may include the one that asked, so it happens once this
+    //     request is handled. The extension may have unloaded meanwhile, so it reloads only if it is still loaded.
+    Core::deferred_invoke([extension = NonnullRefPtr { extension }] {
+        if (!extension->is_loaded())
+            return;
+        (void)Application::the().reload_extension(extension->id());
+    });
+}
+
 // NB: Only the documents of the extension's own origin, in the process that hosts its pages, get its API. A request
 //     that claims to come from any other document, or from one that is no longer active or to become active next,
 //     gets an error, so that the promise of its call settles.
@@ -1997,8 +2022,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/reload
     case ExtensionAPIAnswer::Kind::Reload:
         async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
-        if (auto* background_page = extension->background_page())
-            background_page->restart();
+        reload_extension_soon(*extension);
         break;
     }
 }
