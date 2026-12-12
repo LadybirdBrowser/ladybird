@@ -48,7 +48,6 @@ void rust_html_the_end_visit_edges(EndState const&, GC::Cell::Visitor*);
 extern "C" {
 void web_html_parser_did_run(HTMLParser&);
 void web_html_parser_defer_resume_check(HTMLParser&);
-void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool increment);
 void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool parsing_fragment, bool has_disabled_attribute);
 void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, SanitizerConfiguration const*, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments);
@@ -144,7 +143,6 @@ public:
 private:
     friend void web_html_parser_did_run(HTMLParser&);
     friend void web_html_parser_defer_resume_check(HTMLParser&);
-    friend void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document&, bool);
     friend void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool, bool);
     friend void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
     friend HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View, SanitizerConfiguration const*, Parser::HtmlParser const*&, bool&);

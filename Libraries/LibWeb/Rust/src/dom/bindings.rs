@@ -78,6 +78,8 @@ use super::node::decompress;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::DocumentCore;
+use super::node_core::DocumentLoadingFlag;
+use super::node_core::DocumentReadyState;
 use super::node_core::NodeCore;
 use super::node_core::NodeType;
 use super::node_interface::node_value as node_interface_node_value;
@@ -2102,6 +2104,44 @@ pub fn document_discard_pending_scripts_for_open(cx: impl OnMainThread, this: &N
 #[inline(always)]
 pub fn document_ignore_destructive_writes_counter(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     script::ignore_destructive_writes_counter(node(cx, this))
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+#[inline(always)]
+pub fn document_throw_on_dynamic_markup_insertion_counter(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    node(cx, this)
+        .document_core()
+        .throw_on_dynamic_markup_insertion_counter()
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#active-parser-was-aborted
+#[inline(always)]
+pub fn document_active_parser_was_aborted(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this)
+        .document_core()
+        .has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
+#[inline(always)]
+pub fn document_is_initial_about_blank(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this)
+        .document_core()
+        .has_loading_flag(DocumentLoadingFlag::IsInitialAboutBlank)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
+#[inline(always)]
+pub fn document_set_is_initial_about_blank(cx: impl OnMainThread, this: &NodeCell, value: bool) {
+    node(cx, this)
+        .document_core()
+        .set_loading_flag(DocumentLoadingFlag::IsInitialAboutBlank, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-readystate
+#[inline(always)]
+pub fn document_ready_state(cx: impl OnMainThread, this: &NodeCell) -> DocumentReadyState {
+    node(cx, this).document_core().readiness()
 }
 
 /// https://dom.spec.whatwg.org/#concept-child-text-content

@@ -160,7 +160,6 @@ void web_html_incremental_document_parser_document_encoding(IncrementalDocumentP
 void web_html_incremental_document_parser_document_facts(IncrementalDocumentParser&, Parser::RustFfiEncodingSniffingInput*);
 void web_html_incremental_document_parser_set_document_encoding(IncrementalDocumentParser&, u8 const*, size_t);
 void web_html_incremental_document_parser_start_incremental_read(IncrementalDocumentParser&);
-bool web_html_incremental_document_parser_ready_to_run_scripts(IncrementalDocumentParser&);
 void web_html_incremental_document_parser_set_document_source(IncrementalDocumentParser&, RustFfiHtmlUtf16View);
 void web_html_incremental_document_parser_queue_task_to_feed_parser(IncrementalDocumentParser&);
 void web_html_incremental_document_parser_register_deferred_start(IncrementalDocumentParser&);
@@ -191,11 +190,6 @@ void web_html_incremental_document_parser_set_document_encoding(IncrementalDocum
 void web_html_incremental_document_parser_start_incremental_read(IncrementalDocumentParser& parser)
 {
     parser.start_incremental_read();
-}
-
-bool web_html_incremental_document_parser_ready_to_run_scripts(IncrementalDocumentParser& parser)
-{
-    return parser.document().ready_to_run_scripts();
 }
 
 void web_html_incremental_document_parser_set_document_source(IncrementalDocumentParser& parser, RustFfiHtmlUtf16View source)

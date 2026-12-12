@@ -517,6 +517,32 @@ pub const DOCUMENT_STYLE_HAS_SPELLING_MARKERS: u8 = 1 << 6;
 /// selection change, which Rust keeps, see editing/document_editing.rs.
 pub const DOCUMENT_STYLE_EDITING_FOLLOWS_CARET: u8 = 1 << 7;
 
+/// The flags of a document's core that concern its loading, a bit each in its loading flags byte.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum DocumentLoadingFlag {
+    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#page-showing
+    PageShowing = 1 << 0,
+    /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
+    PrintWhenLoaded = 1 << 1,
+    /// https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
+    IsInitialAboutBlank = 1 << 2,
+    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#active-parser-was-aborted
+    ActiveParserWasAborted = 1 << 3,
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#scripts-may-run-for-the-newly-created-document
+    ReadyToRunScripts = 1 << 4,
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
+/// NB: Laid out as C++'s HTML::DocumentReadyState.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DocumentReadyState {
+    Loading,
+    Interactive,
+    Complete,
+}
+
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
 /// https://dom.spec.whatwg.org/#interface-document
@@ -589,6 +615,13 @@ pub struct DocumentCore {
     /// The tree positions of the document's elements, see element_tree_positions.rs.
     #[gc(untraced = "the positions hold no cells")]
     element_tree_positions: ElementTreePositionsField,
+    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+    throw_on_dynamic_markup_insertion_counter: Cell<u32>,
+    /// https://html.spec.whatwg.org/multipage/dom.html#current-document-readiness
+    #[gc(untraced = "a readiness holds no cells")]
+    readiness: Cell<DocumentReadyState>,
+    /// The flags of DocumentLoadingFlag.
+    loading_flags: Cell<u8>,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -633,6 +666,15 @@ impl DocumentCore {
             focused_area: NodeMember::null(),
             sequential_focus_navigation_starting_point: NodeMember::null(),
             element_tree_positions: ElementTreePositionsField::empty(),
+            throw_on_dynamic_markup_insertion_counter: Cell::new(0),
+            // https://html.spec.whatwg.org/multipage/dom.html#current-document-readiness
+            // Each Document has a current document readiness, a string, initially "complete".
+            // Spec Note: For Document objects created via the create and initialize a Document object algorithm, this
+            //            will be immediately reset to "loading" before any script can observe the value of
+            //            document.readyState. This default applies to other cases such as initial about:blank Documents
+            //            or Documents without a browsing context.
+            readiness: Cell::new(DocumentReadyState::Complete),
+            loading_flags: Cell::new(0),
         }
     }
 
@@ -710,6 +752,51 @@ impl DocumentCore {
     pub(crate) fn set_editing_flag(&self, flag: u8, value: bool) {
         let flags = self.editing_flags.get();
         self.editing_flags.set(if value { flags | flag } else { flags & !flag });
+    }
+
+    /// Whether the document has a browsing context, see DOCUMENT_EDITING_HAS_BROWSING_CONTEXT.
+    #[inline(always)]
+    pub(crate) fn has_browsing_context(&self) -> bool {
+        self.has_editing_flag(DOCUMENT_EDITING_HAS_BROWSING_CONTEXT)
+    }
+
+    /// Whether `flag` is set.
+    #[inline(always)]
+    pub(crate) fn has_loading_flag(&self, flag: DocumentLoadingFlag) -> bool {
+        self.loading_flags.get() & flag as u8 != 0
+    }
+
+    /// Sets `flag` where `value` holds, and clears it otherwise.
+    #[inline(always)]
+    pub(crate) fn set_loading_flag(&self, flag: DocumentLoadingFlag, value: bool) {
+        let (flags, flag) = (self.loading_flags.get(), flag as u8);
+        self.loading_flags.set(if value { flags | flag } else { flags & !flag });
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#current-document-readiness
+    #[inline(always)]
+    pub(crate) fn readiness(&self) -> DocumentReadyState {
+        self.readiness.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+    #[inline(always)]
+    pub(crate) fn throw_on_dynamic_markup_insertion_counter(&self) -> u32 {
+        self.throw_on_dynamic_markup_insertion_counter.get()
+    }
+
+    /// Increments the throw-on-dynamic-markup-insertion counter of the document.
+    #[inline(always)]
+    pub(crate) fn increment_throw_on_dynamic_markup_insertion_counter(&self) {
+        let counter = &self.throw_on_dynamic_markup_insertion_counter;
+        counter.set(counter.get() + 1);
+    }
+
+    /// Decrements the throw-on-dynamic-markup-insertion counter of the document.
+    #[inline(always)]
+    pub(crate) fn decrement_throw_on_dynamic_markup_insertion_counter(&self) {
+        let counter = &self.throw_on_dynamic_markup_insertion_counter;
+        counter.set(counter.get().checked_sub(1).expect("the counter was incremented"));
     }
 
     /// Notes whether a state override or a value override of the document is set.

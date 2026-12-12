@@ -56,6 +56,7 @@ use crate::dom::insert::parser_insert;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_objects;
 use crate::dom::node_objects::create_document_fragment;
@@ -97,7 +98,6 @@ use crate::html::speculative_html_parser::document_base_url;
 use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
 use crate::html::the_end;
-use crate::html::the_end::DocumentReadyState;
 #[cfg(not(test))]
 use crate::incremental_document_parser::IncrementalDocumentParser;
 use crate::namespace;
@@ -180,8 +180,6 @@ unsafe extern "C" {
         element_local_name: usize,
         element_namespace: usize,
     ) -> bool;
-    /// Increments the throw-on-dynamic-markup-insertion counter of `document` if `increment`, and decrements it if not.
-    fn web_html_parser_change_throw_on_dynamic_markup_insertion_counter(document: &NodeCell, increment: bool);
     /// Sets up the C++ state of `element`, a link, style or media element that the parser just created in `document`.
     fn web_html_parser_did_create_element(
         element: &NodeCell,
@@ -419,14 +417,16 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // 15. If willExecuteScript is true:
     if will_execute_script {
         // 1. Increment document's throw-on-dynamic-markup-insertion counter.
-        // SAFETY: The documents are live.
-        unsafe { web_html_parser_change_throw_on_dynamic_markup_insertion_counter(document.cell(), true) };
+        document
+            .document_core()
+            .increment_throw_on_dynamic_markup_insertion_counter();
 
         // 2. If parserDocument is not document, then increment parserDocument's throw-on-dynamic-markup-insertion
         //    counter.
         if parser_document != document {
-            // SAFETY: As above.
-            unsafe { web_html_parser_change_throw_on_dynamic_markup_insertion_counter(parser_document.cell(), true) };
+            parser_document
+                .document_core()
+                .increment_throw_on_dynamic_markup_insertion_counter();
         }
 
         // 3. If the JavaScript execution context stack is empty, then perform a microtask checkpoint.
@@ -533,13 +533,15 @@ unsafe extern "C" fn create_an_element_for_the_token(
         // 3. If parserDocument is not document, then decrement parserDocument's throw-on-dynamic-markup-insertion
         //    counter.
         if parser_document != document {
-            // SAFETY: The documents are live.
-            unsafe { web_html_parser_change_throw_on_dynamic_markup_insertion_counter(parser_document.cell(), false) };
+            parser_document
+                .document_core()
+                .decrement_throw_on_dynamic_markup_insertion_counter();
         }
 
         // 4. Decrement document's throw-on-dynamic-markup-insertion counter.
-        // SAFETY: As above.
-        unsafe { web_html_parser_change_throw_on_dynamic_markup_insertion_counter(document.cell(), false) };
+        document
+            .document_core()
+            .decrement_throw_on_dynamic_markup_insertion_counter();
     }
 
     // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
@@ -1259,7 +1261,7 @@ impl HtmlParser {
     }
 
     /// The parser's Document.
-    fn document(&self) -> &NodeCell {
+    pub(crate) fn document(&self) -> &NodeCell {
         // SAFETY: The host is live, and keeps its document alive.
         unsafe { &*(ladybird_html_parser_document_node(self.host) as *const NodeCell) }
     }
