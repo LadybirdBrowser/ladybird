@@ -230,6 +230,8 @@ pub struct NavigationInfo<'a> {
     pub transition: Option<(&'a str, &'a [&'a str])>,
     /// Why the navigation failed, for onErrorOccurred.
     pub error: Option<&'a str>,
+    /// The tab and the frame that opened the tab, for onCreatedNavigationTarget.
+    pub source: Option<(u64, u64)>,
 }
 
 /// The webNavigation listeners of the pages of an extension.
@@ -296,8 +298,17 @@ impl WebNavigationListeners {
         let mut details = Map::new();
         details.insert("tabId".to_owned(), json!(navigation.tab_id));
         details.insert("url".to_owned(), json!(navigation.url));
-        details.insert("frameId".to_owned(), json!(navigation.frame_id));
-        details.insert("parentFrameId".to_owned(), json!(navigation.parent_frame_id));
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onCreatedNavigationTarget
+        // NB: The event tells of the tab that opened the tab, and not of a frame of the new tab.
+        if let Some((source_tab_id, source_frame_id)) = navigation.source {
+            details.insert("sourceTabId".to_owned(), json!(source_tab_id));
+            details.insert("sourceFrameId".to_owned(), json!(source_frame_id));
+            // NB: Extensions get no IDs of processes.
+            details.insert("sourceProcessId".to_owned(), json!(-1));
+        } else {
+            details.insert("frameId".to_owned(), json!(navigation.frame_id));
+            details.insert("parentFrameId".to_owned(), json!(navigation.parent_frame_id));
+        }
         let time_stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |duration| duration.as_secs_f64() * 1000.0);
@@ -395,6 +406,7 @@ mod tests {
             url,
             transition: None,
             error: None,
+            source: None,
         }
     }
 
@@ -504,6 +516,7 @@ mod tests {
             url: "https://example.com/",
             transition: Some(("link", &["forward_back"])),
             error: Some("net::ERR_ABORTED"),
+            source: None,
         };
         let recipients = listeners.recipients("onErrorOccurred", &navigation);
         assert_eq!(recipients.len(), 1);

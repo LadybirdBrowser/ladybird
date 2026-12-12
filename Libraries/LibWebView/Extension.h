@@ -92,6 +92,9 @@ struct ExtensionNavigation {
     bool is_forward_back { false };
     // Why the navigation failed, for onErrorOccurred.
     StringView error;
+    // The tab and the frame that opened the tab, for onCreatedNavigationTarget.
+    Optional<u64> source_tab_id;
+    u64 source_frame_id { 0 };
 };
 
 // A frame of a tab, as webNavigation describes it.

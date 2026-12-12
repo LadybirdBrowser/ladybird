@@ -7,6 +7,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/NeverDestroyed.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -27,6 +28,17 @@ void extension_did_load(Extension const& extension)
 {
     if (extension.uses_web_navigation())
         s_an_extension_uses_web_navigation = true;
+}
+
+// The tab and the frame that opened each tab, by the ID of that tab, until the tab starts its first navigation.
+struct NavigationTargetSource {
+    u64 tab_id { 0 };
+    u64 frame_id { 0 };
+};
+static HashMap<u64, NavigationTargetSource>& navigation_target_sources()
+{
+    static NeverDestroyed<HashMap<u64, NavigationTargetSource>> sources;
+    return *sources;
 }
 
 // The tab and the frames of the navigable, if it is in a tab.
@@ -88,11 +100,48 @@ static bool shows_error_document(CanonicalNavigable const& navigable)
     return navigable.active_document().creation_url() == URL::about_error();
 }
 
+void navigation_target_did_open(CanonicalNavigable const& source, CanonicalTraversable const& target)
+{
+    if (!s_an_extension_uses_web_navigation)
+        return;
+    auto source_navigation = navigation_of(source, source.active_document_url());
+    auto target_view = target.view();
+    if (!source_navigation.has_value() || !target_view.has_value() || !ExtensionTabs::is_tab(*target_view))
+        return;
+    navigation_target_sources().set(target_view->view_id(), { source_navigation->tab_id, source_navigation->frame_id });
+}
+
+void view_will_close(ViewImplementation const& view)
+{
+    navigation_target_sources().remove(view.view_id());
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onCreatedNavigationTarget
+// NB: A tab that a page opened tells which tab opened it as it starts its first navigation, whose URL is the one that
+//     the event tells of, or as its page asks to take its first URL without one, as about:blank does. The page asks
+//     for that as the Hub hears of the opening, before any navigation of the tab can start.
+void tell_of_navigation_target(CanonicalNavigable const& navigable, URL::URL const& url)
+{
+    if (!navigable.is_top_level_traversable())
+        return;
+    auto view = navigable.top_level_traversable().view();
+    if (!view.has_value())
+        return;
+    auto source = navigation_target_sources().take(view->view_id());
+    if (!source.has_value())
+        return;
+    fire("onCreatedNavigationTarget"sv, navigable, url, [&](ExtensionNavigation& navigation) {
+        navigation.source_tab_id = source->tab_id;
+        navigation.source_frame_id = source->frame_id;
+    });
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onBeforeNavigate
 void navigation_did_start(CanonicalNavigable const& navigable, URL::URL const& url)
 {
     if (is_javascript_url_evaluation(url))
         return;
+    tell_of_navigation_target(navigable, url);
     fire("onBeforeNavigate"sv, navigable, url);
 }
 

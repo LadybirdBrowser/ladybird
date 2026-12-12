@@ -35,6 +35,7 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/HistoryDebug.h>
 #include <LibWebView/PageTranslation.h>
@@ -156,6 +157,7 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
 ViewImplementation::~ViewImplementation()
 {
     ExtensionTabs::view_will_close(*this);
+    ExtensionWebNavigation::view_will_close(*this);
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());
     if (m_pending_screenshot_request_id.has_value())

@@ -3485,6 +3485,7 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
             async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
             return;
         }
+        ExtensionWebNavigation::tell_of_navigation_target(*navigable, same_document->target_entry.url);
     }
     // A page reloads a navigable whose active document it hosts.
     Optional<CanonicalTraversable::ReloadRequest> reload_request;
@@ -4984,6 +4985,8 @@ Messages::WebContentClient::DidRequestNewWebViewResponse WebContentPage::did_req
         return { {}, {}, {}, {}, {}, {}, {}, Web::HTML::VisibilityState::Hidden, move(window_handle) };
     }
     traversable.represent_group_everywhere();
+    if (auto source = hosted_navigable(current_navigable_id); source.has_value() && !picture_in_picture_navigable.has_value())
+        ExtensionWebNavigation::navigation_target_did_open(*source, traversable);
 
     auto environment_id = traversable.active_document().relevant_global_object().relevant_settings_object().id();
     Optional<u64> browsing_context_group_id = traversable.active_browsing_context().group()->id();

@@ -22,6 +22,13 @@ namespace WebView::ExtensionWebNavigation {
 // An extension loaded, which may listen to the events of navigations.
 void extension_did_load(Extension const&);
 
+// The navigable opened the traversable, as for window.open() or a link whose target is a new tab.
+void navigation_target_did_open(CanonicalNavigable const& source, CanonicalTraversable const& target);
+// A tab that a page opened navigates or takes its first URL without a navigation, as about:blank does.
+void tell_of_navigation_target(CanonicalNavigable const&, URL::URL const&);
+// The view goes away.
+void view_will_close(ViewImplementation const&);
+
 // The navigable starts a navigation to the URL.
 void navigation_did_start(CanonicalNavigable const&, URL::URL const&);
 // The navigation of the navigable to the URL ends before it commits.

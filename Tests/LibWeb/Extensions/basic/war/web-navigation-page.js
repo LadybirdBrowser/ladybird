@@ -32,6 +32,7 @@
         "onReferenceFragmentUpdated",
         "onHistoryStateUpdated",
         "onErrorOccurred",
+        "onCreatedNavigationTarget",
     ];
     for (const name of names) {
         browser.webNavigation[name].addListener(details => {
@@ -120,5 +121,24 @@
     const failed = failures()[0].details;
     const failedFrame = await browser.webNavigation.getFrame({ tabId: failed.tabId, frameId: failed.frameId });
     report(`failed frame: ${failedFrame.url === refusedURL}, error occurred ${failedFrame.errorOccurred}`);
+
+    // A tab that the page opens tells which tab opened it.
+    const opened = window.open(second);
+    await until(() => count("onCreatedNavigationTarget") === 1);
+    const created = events.find(event => event.name === "onCreatedNavigationTarget").details;
+    report(
+        `onCreatedNavigationTarget: ${path(created.url)}, source tab ${created.sourceTabId === first.tabId}, source frame ${
+            created.sourceFrameId === first.parentFrameId
+        }, new tab ${created.tabId !== first.tabId}`
+    );
+    opened.close();
+
+    // A tab that the page opens without a URL does not tell of its opener again as it navigates later.
+    const blank = window.open();
+    blank.location.href = second;
+    const isOtherTab = tabId => tabId !== first.tabId && tabId !== created.tabId;
+    await until(() => events.some(event => event.name === "onCommitted" && isOtherTab(event.details.tabId)));
+    report(`blank tab, navigation targets: ${count("onCreatedNavigationTarget")}`);
+    blank.close();
     parent.postMessage(lines, "*");
 })();
