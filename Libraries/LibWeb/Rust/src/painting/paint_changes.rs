@@ -9,12 +9,12 @@
 
 use super::ffi::ScrollDirection;
 use super::host::{
-    FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiImageContent, FfiLayerImagePaintFactsEntry, FfiNaturalSize,
-    FfiNavigableContainerPaintFacts, FfiReplacedImagePaintFacts, FfiVideoPaintFacts,
+    FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNaturalSize, FfiNavigableContainerPaintFacts,
+    FfiReplacedImagePaintFacts, FfiVideoPaintFacts,
 };
 use super::image_content::ImageContent;
 use super::image_map_areas::PublishedImageMapArea;
-use super::layer_image_paint_facts::{LayerImagePaintFacts, LayerImagePaintFactsEntry};
+use super::layer_image_paint_facts::LayerImagePaintFactsEntry;
 use super::paint_read::GeometryRead;
 use super::paintable_data::{
     FfiCustomHighlightReplacedEntry, FfiCustomHighlightTextEntry, FfiSearchTextRange, FfiSelectionEntry,
@@ -437,31 +437,12 @@ pub extern "C" fn render_state_set_scrollbar_hidden(
     queue(host, change);
 }
 
-/// # Safety
-///
-/// `host` must be a live document host, on the document's thread, and `entries` must point at `count` readable
-/// entries whose images are live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_set_layer_image_paint_facts(
+/// The images the background, mask and border image layers of the row `node` paint are `entries`.
+pub(crate) fn set_layer_image_paint_facts(
     host: &DocumentHost,
     node: NodeSlotId,
-    entries: *const FfiLayerImagePaintFactsEntry,
-    count: usize,
+    entries: Vec<LayerImagePaintFactsEntry>,
 ) {
-    let entries = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { ak::slice_from_raw_parts(entries, count) }
-            .iter()
-            .map(|entry| LayerImagePaintFactsEntry {
-                list: entry.list,
-                computed_index: entry.computed_index,
-                // SAFETY: Guaranteed by the caller.
-                facts: unsafe { LayerImagePaintFacts::from_ffi(&entry.facts) },
-            })
-            .collect()
-    };
     // A row the host gave no facts has none to clear, which spares the write that would leave the rows the host holds
     // stale.
     let mut rows_with_facts = host.host_tables().rows_with_layer_image_paint_facts.borrow_mut();
@@ -640,17 +621,6 @@ pub unsafe extern "C" fn rust_layout_box_shown_image(
     };
     // SAFETY: Guaranteed by the caller.
     unsafe { rust_html_element_shown_image(element, natural_size, shows_image) }
-}
-
-/// Writes what a box paints of the C++ HTML::DecodedImageData `image_data`, which may be null, to `content`.
-///
-/// # Safety
-///
-/// `image_data` must be null or live decoded image data, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_image_data_paint_content(image_data: *mut c_void, content: &mut FfiImageContent) {
-    // SAFETY: Guaranteed by the caller.
-    *content = unsafe { image_provider::content_of_image_data(NonNull::new(image_data)) };
 }
 
 /// Writes the natural size of the C++ HTML::DecodedImageData `image_data` to `natural_size`: that of the option of an

@@ -2005,16 +2005,8 @@ mod tests {
     #[test]
     fn clearing_paint_facts_the_rows_never_held_queues_nothing() {
         let (host, viewport) = host_with_fresh_layout();
-        // SAFETY: The host is live, on its document's thread.
-        unsafe {
-            crate::painting::paint_changes::render_state_set_layer_image_paint_facts(
-                &host,
-                viewport,
-                std::ptr::null(),
-                0,
-            );
-            crate::painting::paint_changes::render_state_clear_search_text(&host);
-        }
+        crate::painting::paint_changes::set_layer_image_paint_facts(&host, viewport, Vec::new());
+        crate::painting::paint_changes::render_state_clear_search_text(&host);
         assert!(host.changes.is_empty());
         assert_eq!(host.known_layout_up_to_date_unless_built(), Some(true));
     }

@@ -663,9 +663,17 @@ NonnullRefPtr<Fetch::Infrastructure::Request> HTMLImageElement::create_image_fet
 size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep step, void* cell, size_t string, double number, DOM::Node* document)
 {
     using enum DOM::RustFFI::ImageRequestStep;
+    auto url = [&] { return Utf16String::from_raw(string); };
+    // NB: The element of an image the style of a box asks for may be any element.
+    if (step == ProcessAnImageThatFinishedLoading) {
+        // https://w3c.github.io/paint-timing/#sec-modifications-dom
+        // When an Element element's associated image request has become completely available, run the algorithm to
+        // process an image that finished loading passing in element and its associated image request as inputs.
+        PaintTiming::process_an_image_that_finished_loading(as<DOM::Element>(*node), PaintTiming::image_request_info(url(), static_cast<DecodedImageData*>(cell)));
+        return 0;
+    }
     auto& image = as<HTMLImageElement>(*node);
     auto* shared_resource_request = static_cast<SharedResourceRequest*>(cell);
-    auto url = [&] { return Utf16String::from_raw(string); };
     switch (step) {
     case IsFullyActive:
         return image.document().is_fully_active();
@@ -742,11 +750,7 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         return shared_resource_request->can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == shared_resource_request;
     }
     case ProcessAnImageThatFinishedLoading:
-        // https://w3c.github.io/paint-timing/#sec-modifications-dom
-        // When an Element element's associated image request has become completely available, run the algorithm to
-        // process an image that finished loading passing in element and its associated image request as inputs.
-        PaintTiming::process_an_image_that_finished_loading(image, PaintTiming::image_request_info(url(), static_cast<DecodedImageData*>(cell)));
-        return 0;
+        break;
     }
     VERIFY_NOT_REACHED();
 }

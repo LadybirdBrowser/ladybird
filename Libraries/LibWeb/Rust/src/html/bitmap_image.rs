@@ -510,7 +510,7 @@ impl BitmapImage {
     }
 
     /// The color of the image's one pixel, as a Gfx::Color has it, if it has just the one.
-    fn color_if_single_pixel_bitmap(&self) -> Option<u32> {
+    pub(crate) fn color_if_single_pixel_bitmap(&self) -> Option<u32> {
         if self.natural_size != (1, 1) {
             return None;
         }
@@ -781,16 +781,6 @@ pub unsafe extern "C" fn rust_bitmap_image_current_frame(image: &BitmapImage) ->
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_bitmap_image_default_frame(image: &BitmapImage) -> *const c_void {
     image.default_frame()
-}
-
-/// Sets `color` to the color of the image's one pixel, as a Gfx::Color has it, and answers true, if it has just the one.
-///
-/// # Safety
-///
-/// The image must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_bitmap_image_color_if_single_pixel(image: &BitmapImage, color: &mut u32) -> bool {
-    image.color_if_single_pixel_bitmap().map(|argb| *color = argb).is_some()
 }
 
 /// Ends a decode that web_html_bitmap_image_decode_at_other_size() started at 1/`reduction_denominator` of the natural

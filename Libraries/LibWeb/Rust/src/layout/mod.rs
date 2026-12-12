@@ -66,6 +66,7 @@ pub(crate) mod run_state;
 pub(crate) mod script_entries;
 pub(crate) mod shell_reads;
 pub(crate) mod sizing_context;
+pub(crate) mod style_images;
 pub(crate) mod style_snapshot;
 pub(crate) mod style_values;
 pub mod svg_formatting_context;

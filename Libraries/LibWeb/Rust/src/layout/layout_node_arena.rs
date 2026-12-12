@@ -856,8 +856,7 @@ impl FreedSubtree {
                 // NB: The image drops its client set as it goes, which never re-enters the arena.
                 let image = host_tables.owned_image_providers.borrow_mut().remove(&slot);
                 drop(image);
-                let observers = host_tables.replace_image_observers(slot, std::ptr::null_mut());
-                crate::layout::tree_mutation::destroy_image_observers(main_thread, observers);
+                host_tables.drop_style_images(slot);
             }
         }
         for reset in self.paintable_row_resets {
@@ -7070,15 +7069,14 @@ pub(crate) fn prepare_row_for_detach(host_calls: HostCalls<'_>, arena: &mut Layo
     host_calls.row_detached(row, arena.data(row).kind.get());
 }
 
-/// The host half of a row leaving the layout tree: the image observers it holds are dropped, and
+/// The host half of a row leaving the layout tree: the style images it holds are dropped, and
 /// the image provider it owns is told.
 pub(crate) fn tell_host_of_row_detach(main_thread: &MainThread, row: NodeSlotId, kind: NodeKind) {
     let Some(host_tables) = main_thread.host_tables() else {
         return;
     };
     if super::tree_builder::node_kind_is_node_with_style(kind) {
-        let observers = host_tables.replace_image_observers(row, std::ptr::null_mut());
-        crate::layout::tree_mutation::destroy_image_observers(main_thread, observers);
+        host_tables.drop_style_images(row);
     }
     if kind == NodeKind::ImageBox {
         host_tables.tell_owned_image_provider_of_detach(row);

@@ -5,7 +5,7 @@
  */
 
 use crate::layout::replaced_sizing::SizeWithAspectRatio;
-use crate::painting::host::{FfiLayerImageList, FfiLayerImagePaintFacts};
+use crate::painting::host::FfiLayerImageList;
 use crate::painting::image_content::ImageContent;
 use libgfx_rust::Color;
 
@@ -16,26 +16,6 @@ pub(crate) struct LayerImagePaintFacts {
     pub image_set_selected_option_index: Option<u32>,
     pub content: ImageContent,
     pub single_pixel_color: Option<Color>,
-}
-
-impl LayerImagePaintFacts {
-    /// # Safety
-    ///
-    /// `facts.content.frame` must be null or point to a live `Gfx::DecodedImageFrame`.
-    pub(crate) unsafe fn from_ffi(facts: &FfiLayerImagePaintFacts) -> Self {
-        Self {
-            is_paintable: facts.is_paintable,
-            natural: SizeWithAspectRatio::from_ffi(&facts.natural),
-            image_set_selected_option_index: facts
-                .has_image_set_selected_option
-                .then_some(facts.image_set_selected_option_index),
-            content: unsafe { ImageContent::from_ffi(&facts.content) },
-            single_pixel_color: facts
-                .single_pixel_color
-                .has_value
-                .then_some(facts.single_pixel_color.value),
-        }
-    }
 }
 
 /// Each row's layer image paint facts. A publication shares the table, so a write copies it only

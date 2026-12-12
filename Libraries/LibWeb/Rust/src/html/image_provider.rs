@@ -176,6 +176,25 @@ pub(crate) unsafe fn natural_size_of_image_data_at(image_data: NonNull<c_void>, 
     natural_size
 }
 
+/// The color of the one pixel of the C++ HTML::DecodedImageData `image_data`, if it is a raster image of just the one.
+///
+/// # Safety
+///
+/// `image_data` must be live decoded image data, and the call must be made on the main thread.
+pub(crate) unsafe fn single_pixel_color_of_image_data(image_data: NonNull<c_void>) -> Option<libgfx_rust::Color> {
+    // SAFETY: Guaranteed by the caller.
+    let facts = unsafe { facts_of(image_data) };
+    // NB: The compositor moves through the frames of an animated image, so its first frame's color says nothing about
+    //     the others.
+    if facts.kind != DecodedImageKind::Bitmap {
+        return None;
+    }
+    // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
+    unsafe { &*facts.content.cast::<BitmapImage>() }
+        .color_if_single_pixel_bitmap()
+        .map(libgfx_rust::Color)
+}
+
 /// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none: the frame a raster
 /// image shows, which the image keeps alive, or what tells the renderings of an SVG image apart.
 ///

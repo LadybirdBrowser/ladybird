@@ -18,10 +18,12 @@ use libgc_api::WeakImpl;
 
 use super::layout_changes::render_state_set_needs_layout_update;
 use super::node_data::NodeSlotId;
+use super::style_images::{
+    drop_image_client_set, request_document_repaint, resolution_and_resource, weak_image_data, weak_node,
+};
 use crate::css::css_pixels::CssPixels;
-use crate::dom::hooks::{self, ImageStep};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
-use crate::dom::node_ref::NodeRef;
 use crate::html::image_provider::natural_size_of_image_data_at;
 use crate::painting::host::FfiNaturalSize;
 use crate::render_state::DocumentHost;
@@ -99,12 +101,9 @@ impl GeneratedImage {
     fn drop_client_set(&self) {
         *self.image_data.borrow_mut() = None;
         let client_set = self.client_set.replace(0);
-        if let Some(resources) = self.resources.as_ref().and_then(WeakImpl::cell) {
-            // SAFETY: The image is only used on the main thread.
-            let mut main_thread = unsafe { main_thread(self.host()) };
-            // SAFETY: The resources are live.
-            unsafe { hooks::drop_image_client_set(&mut main_thread, resources, client_set) };
-        }
+        // SAFETY: The image is only used on the main thread.
+        let mut main_thread = unsafe { main_thread(self.host()) };
+        drop_image_client_set(&mut main_thread, self.resources.as_ref(), client_set);
     }
 
     /// The box left the layout tree, and the image stops hearing of its image.
@@ -118,12 +117,6 @@ impl Drop for GeneratedImage {
     fn drop(&mut self) {
         self.drop_client_set();
     }
-}
-
-/// A weak reference to the decoded image data `image_data`, or none.
-fn weak_image_data(image_data: *mut c_void) -> Option<WeakImpl> {
-    // SAFETY: The client set hands live image data, on the main thread.
-    NonNull::new(image_data).map(|image_data| unsafe { WeakImpl::for_cell(image_data) })
 }
 
 /// Hears of a change of the image data of the one entry of the client set of `owner`, a GeneratedImage.
@@ -146,58 +139,65 @@ unsafe extern "C" fn image_did_update(
     crate::painting::paint_changes::queue_generated_image_paint_facts(host, image.slot, image);
     // SAFETY: The client set calls the handler on the main thread.
     let mut main_thread = unsafe { main_thread(host) };
-    if let Some(document) = image.document.cell() {
-        // SAFETY: The document is live.
-        let document = unsafe { NodeRef::from_cell(document.cast::<NodeCell>().as_ref(), &main_thread) };
-        hooks::image_step(&mut main_thread, document, ImageStep::RequestDocumentRepaint, 0, None);
-    }
+    request_document_repaint(&mut main_thread, &image.document);
     render_state_set_needs_layout_update(host, image.slot);
 }
 
-/// Gives the image box `slot` the image of generated content that it shows: the resource `resource_id` of the CSS image
-/// resources `resources` of the document `document`, or none where it is 0, which is the option of an image-set() at
-/// `resolution`, or not one where that is 0. Answers whether the image is already there.
+/// Gives the image box `slot` the image of generated content that it shows, the `<image>` `image`, a StyleValueData, as
+/// a device with `device_pixels_per_css_pixel` device pixels per CSS pixel shows it: the resource of the CSS image
+/// resources `resources` of the document `document` that it names, if any. Answers whether the image is already there.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, `document` its live document, and `resources` the
-/// live CSS image resources of the document.
+/// `host` must be a live document host, on its document's thread, `document` its live document, `resources` the live
+/// CSS image resources of the document, and `image` a live style value.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn layout_attach_generated_image(
     host: &DocumentHost,
     slot: NodeSlotId,
     document: &NodeCell,
     resources: NonNull<c_void>,
-    resource_id: u64,
-    resolution: f64,
+    image: *const c_void,
+    device_pixels_per_css_pixel: f64,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let document = unsafe { WeakImpl::for_cell(NonNull::from(document).cast()) };
-    let image = Box::new(GeneratedImage {
+    let (resolution, image) = resolution_and_resource(unsafe { &*image.cast() }, device_pixels_per_css_pixel);
+    let document = weak_node(document);
+    let generated = Box::new(GeneratedImage {
         host: NonNull::from(host),
         slot,
         document,
         is_attached: Cell::new(true),
         // SAFETY: Guaranteed by the caller.
-        resources: (resource_id != 0).then(|| unsafe { WeakImpl::for_cell(resources) }),
+        resources: (!image.is_null()).then(|| unsafe { WeakImpl::for_cell(resources) }),
         client_set: Cell::new(0),
         image_data: RefCell::new(None),
         resolution,
     });
-    if resource_id != 0 {
+    if !image.is_null() {
         // SAFETY: Guaranteed by the caller.
         let mut main_thread = unsafe { main_thread(host) };
-        let owner = NonNull::from(&*image).cast();
+        let owner = NonNull::from(&*generated).cast();
+        let mut image_data = [core::ptr::null_mut()];
         // SAFETY: Guaranteed by the caller. The image drops the client set before it goes, and its box keeps it where
         //         it is.
-        let (client_set, image_data) = unsafe {
-            hooks::create_image_client_set(&mut main_thread, resources, owner, image_did_update, resource_id)
+        let client_set = unsafe {
+            hooks::create_image_client_set(
+                &mut main_thread,
+                resources,
+                owner,
+                image_did_update,
+                0,
+                &[image],
+                0,
+                &mut image_data,
+            )
         };
-        image.client_set.set(client_set);
-        *image.image_data.borrow_mut() = weak_image_data(image_data);
+        generated.client_set.set(client_set);
+        *generated.image_data.borrow_mut() = weak_image_data(image_data[0]);
     }
-    let is_available = image.image_data().is_some();
-    image.publish_natural_size();
-    host.host_tables().set_owned_image_provider(slot, image);
+    let is_available = generated.image_data().is_some();
+    generated.publish_natural_size();
+    host.host_tables().set_owned_image_provider(slot, generated);
     is_available
 }

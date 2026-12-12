@@ -67,6 +67,7 @@ pub fn css_property_names() -> impl Iterator<Item = (&'static str, u16)> {
     css::property_metadata::PROPERTY_NAME_LOOKUP.iter().copied()
 }
 pub use css::canvas_values;
+pub use css::image_resource_key;
 pub use css::serialize::TextSink;
 pub use css::typed_om;
 pub use painting::svg_filter::build_canvas_filter;

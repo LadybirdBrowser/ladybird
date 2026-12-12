@@ -6,60 +6,21 @@
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/Utf16String.h>
-#include <AK/Vector.h>
 #include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
 
 namespace Web::CSS {
 
 class ImageSetStyleValue final : public AbstractImageStyleValue {
-    using Base = AbstractImageStyleValue;
-
 public:
-    struct Option {
-        NonnullRefPtr<AbstractImageStyleValue const> image;
-    };
-
     virtual ~ImageSetStyleValue() override = default;
 
-    virtual void load_any_resources(DOM::Document&) override;
-
-    virtual Optional<Painting::ImagePaint> image_paint(Painting::ImagePaintRequest const&) const override;
-    virtual bool is_paintable(GC::Ptr<HTML::DecodedImageData>) const override;
-    virtual SizeWithAspectRatio natural_size(HTML::DecodedImageData const&) const override;
-
-    AbstractImageStyleValue const* selected_image() const;
-    Optional<size_t> selected_option_index() const { return m_selected_option_index; }
-    double selected_resolution() const { return m_selected_resolution; }
-
 private:
-    explicit ImageSetStyleValue(StyleValueFFI::StyleValueData const*);
-
-    friend class StyleValue;
-
-    Vector<Option> const& options() const
+    explicit ImageSetStyleValue(StyleValueFFI::StyleValueData const* data)
+        : AbstractImageStyleValue(Type::ImageSet, data)
     {
-        if (m_options.has_value())
-            return *m_options;
-        auto const& list = m_value->image_set._0->options;
-        Vector<Option> options;
-        options.ensure_capacity(list.length);
-        for (size_t i = 0; i < list.length; ++i) {
-            auto const& option = list.pointer[i];
-            options.unchecked_append(Option {
-                .image = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(
-                                                                     static_cast<StyleValueFFI::StyleValueData const*>(option.image.pointer)))
-                    ->as_abstract_image(),
-            });
-        }
-        m_options = move(options);
-        return *m_options;
     }
 
-    mutable Optional<Vector<Option>> m_options;
-    mutable Optional<size_t> m_selected_option_index;
-    mutable double m_selected_resolution { 1 };
+    friend class StyleValue;
 };
 
 }

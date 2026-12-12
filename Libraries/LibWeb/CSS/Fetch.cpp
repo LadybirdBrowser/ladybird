@@ -6,6 +6,7 @@
 
 #include <LibWeb/CSS/Fetch.h>
 #include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -188,6 +189,27 @@ GC::Ptr<HTML::SharedResourceRequest> fetch_an_external_image_for_a_stylesheet(St
         shared_resource_request->fetch_resource(*request);
 
     return shared_resource_request;
+}
+
+// NB: The image's request keeps the modifiers and the referrer context of its style sheet, but takes the URL it resolved
+//     to, which the CSS image resources of the document key it by.
+extern "C" HTML::SharedResourceRequest* web_css_fetch_style_image(DOM::Document&, StyleValueFFI::StyleValueData const&, u8 const* url, size_t url_length);
+extern "C" HTML::SharedResourceRequest* web_css_fetch_style_image(DOM::Document& document, StyleValueFFI::StyleValueData const& image, u8 const* url, size_t url_length)
+{
+    auto const& data = *image.image._0;
+    auto original_url = url_from_rust_data(data.url, data.url_type, data.url_modifiers);
+    URL request_url { MUST(String::from_utf8({ url, url_length })), original_url.type(), original_url.request_url_modifiers() };
+    RuleOrDeclaration rule_or_declaration {
+        .environment_settings_object = document.relevant_settings_object(),
+        .value = RuleOrDeclaration::Rule {},
+        .style_resource_base_url = data.resource_context.has_base_url ? DOMURL::parse(url_text_from_rust_data(data.resource_context.base_url)) : OptionalNone {},
+        .parent_style_sheet_origin_clean = data.resource_context.has_parent_style_sheet_origin_clean ? Optional<bool> { data.resource_context.parent_style_sheet_origin_clean } : OptionalNone {},
+    };
+    // NB: This can only fail if the URL is invalid or ResourceLoader is not initialized, neither of which should be the
+    //     case here.
+    auto request = fetch_an_external_image_for_a_stylesheet(request_url, rule_or_declaration, document);
+    VERIFY(request);
+    return request.ptr();
 }
 
 // https://drafts.csswg.org/css-values-5/#apply-request-modifiers-from-url-value

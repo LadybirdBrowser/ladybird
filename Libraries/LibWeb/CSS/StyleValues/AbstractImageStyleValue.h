@@ -22,15 +22,6 @@ namespace Web::CSS {
 class WEB_API AbstractImageStyleValue : public StyleValue {
 public:
     using StyleValue::StyleValue;
-
-    virtual void load_any_resources(DOM::Document&) { }
-    virtual void load_any_resources(Layout::NodeWithStyle const&);
-
-    virtual bool is_paintable(GC::Ptr<HTML::DecodedImageData>) const { return true; }
-    virtual SizeWithAspectRatio natural_size(HTML::DecodedImageData const&) const;
-    virtual Optional<Painting::ImagePaint> image_paint(Painting::ImagePaintRequest const&) const;
-
-    ImageStyleValue const* selected_image_style_value() const;
 };
 
 }

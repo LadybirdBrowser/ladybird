@@ -51,9 +51,6 @@ public:
     // The intrinsic width, height and aspect ratio of the image.
     CSS::SizeWithAspectRatio natural_size() const;
 
-    // Only bitmap-backed data answers this, so asking never rasterizes an SVG image.
-    Optional<Gfx::Color> color_if_single_pixel_bitmap() const;
-
     bool has_clients() const { return facts().has_clients; }
     // The memory that the image data owns outside the heap.
     size_t external_memory_size() const;

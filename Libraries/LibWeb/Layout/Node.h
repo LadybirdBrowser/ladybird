@@ -257,53 +257,6 @@ public:
 
     virtual ~NodeWithStyle() override;
 
-    // The lists of the images a node's style asks for. The images are the entries of one client set of the document's
-    // CSS image resources, see Bindings/Rust/src/css/image_resources.rs, list by list in this order, with an entry for
-    // each item of a list whether or not it names an image resource.
-    enum class StyleImageList : u8 {
-        Background,
-        Mask,
-        Cursor,
-        BorderImageSource,
-        MaskBorderSource,
-        ListStyleImage,
-    };
-
-    // The image resources a node's style asks for, which the layout arena's host tables hold by the
-    // node's slot, and delete with its row if the node did not drop them before.
-    struct ImageObserverSlots {
-        AK_ALLOC_WITH_KMALLOC;
-
-        explicit ImageObserverSlots(NodeWithStyle&);
-        ~ImageObserverSlots();
-
-        // The image data of the image the list `list` has at `index`, or null where it has none.
-        GC::Ptr<HTML::DecodedImageData> image_data_of(StyleImageList list, size_t index = 0) const;
-
-        Vector<RefPtr<CSS::CursorStyleValue const>> cursor_style_values;
-        // NB: The images the node paints with, which a decode beside a frame in flight reads, as the frame may have
-        //     swept the style the node last read.
-        Vector<RefPtr<CSS::AbstractImageStyleValue const>> background_images;
-        Vector<RefPtr<CSS::AbstractImageStyleValue const>> mask_images;
-        RefPtr<CSS::AbstractImageStyleValue const> border_image_source_value;
-        RefPtr<CSS::AbstractImageStyleValue const> mask_border_source_value;
-        // NB: The image data of each entry of the client set, which the requests of the resources keep alive while the
-        //     set is registered.
-        Vector<GC::Weak<HTML::DecodedImageData>> image_data;
-
-        WeakPtr<NodeWithStyle> owner;
-        // https://w3c.github.io/paint-timing/#associated-background-image-requests
-        // NB: The element whose associated background image requests have the background images, which the images
-        //     may become available beside a frame in flight to report to, when the owner's box can't be read.
-        GC::Weak<DOM::Element> background_image_element;
-        GC::Weak<GC::ForeignCell> css_image_resources;
-        u64 client_set { 0 };
-    };
-
-    ImageObserverSlots const* image_observers() const;
-    // The image data of the image the list `list` of the node's style has at `index`, or null where it has none.
-    GC::Ptr<HTML::DecodedImageData> style_image_data(StyleImageList list, size_t index = 0) const;
-
     CSS::StyleRecordID style_record_identity() const { return m_style_record_identity; }
 
     template<typename StyleGroup>
@@ -333,6 +286,7 @@ public:
     ReadonlySpan<Utf16FlyString> color_schemes() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_schemes_span(); }
     bool color_scheme_only() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_scheme_only; }
     ReadonlySpan<CSS::ComputedValuesFFI::ComputedCursor> cursor() const { return style_group<CSS::ComputedValues::InheritedUIValues>().cursor_span(); }
+    // One value per cursor, null where the cursor is a keyword.
     ReadonlySpan<RefPtr<CSS::CursorStyleValue const>> cursor_style_values() const;
     CSS::PointerEvents pointer_events() const { return CSS::pointer_events_from_inherited_bits(inherited_set_values().bits); }
     Optional<Utf16FlyString> view_transition_name() const { return style_group<CSS::ComputedValues::MiscInteractionValues>().view_transition_name_value(); }
@@ -344,19 +298,6 @@ public:
             m_background_images = style_group<CSS::ComputedValues::BackgroundValues>().background_images_value();
         return *m_background_images;
     }
-    // One image per mask layer, null where the layer has no image.
-    ReadonlySpan<RefPtr<CSS::AbstractImageStyleValue const>> mask_images() const
-    {
-        if (!m_mask_images.has_value())
-            m_mask_images = style_group<CSS::ComputedValues::MaskValues>().mask_images_value();
-        return *m_mask_images;
-    }
-    CSS::AbstractImageStyleValue const* mask_border_source() const
-    {
-        if (!m_mask_border_source.has_value())
-            m_mask_border_source = style_group<CSS::ComputedValues::MaskValues>().mask_border_source_value();
-        return m_mask_border_source->ptr();
-    }
     CSS::AbstractImageStyleValue const* list_style_image() const
     {
         if (!m_list_style_image.has_value())
@@ -367,12 +308,6 @@ public:
     CSS::ComputedFilterView filter() const { return style_group<CSS::ComputedValues::EffectsValues>().filter_value(); }
     CSS::MixBlendMode mix_blend_mode() const { return style_group<CSS::ComputedValues::EffectsValues>().mix_blend_mode_value(); }
     float opacity() const { return style_group<CSS::ComputedValues::EffectsValues>().opacity; }
-    CSS::AbstractImageStyleValue const* border_image_source() const
-    {
-        if (!m_border_image_source.has_value())
-            m_border_image_source = style_group<CSS::ComputedValues::BorderValues>().border_image_source_value();
-        return m_border_image_source->ptr();
-    }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
     Gfx::FontCascadeList const& font_list() const { return style_group<CSS::ComputedValues::FontValues>().font_list_value(); }
 
@@ -381,7 +316,6 @@ public:
     bool is_fixed_position() const;
     bool is_sticky_position() const;
 
-    void clear_image_observers();
     void apply_style(CSS::StyleRecordID);
     void attach_style_resources();
     // Like attach_style_resources(), where the style engine answered whether `style_record` holds image values.
@@ -414,7 +348,7 @@ private:
     void adopt_style_record_installed_by_render_state(CSS::InstalledStyle const* = nullptr);
     void did_update_style_record();
 
-    void rebuild_image_observers(Vector<RefPtr<CSS::CursorStyleValue const>>);
+    void clear_style_value_caches();
     CSS::ComputedValuesFFI::StyleRecordGroups const* m_style_record { nullptr };
     // Whether the row holds a pin of its style record for C++'s readers, which only this layout node takes and drops.
     bool m_style_record_pinned_for_cxx_consumers { false };
@@ -423,9 +357,7 @@ private:
     bool m_has_layout_derived_style { false };
     CSS::StyleRecordID m_style_record_identity;
     mutable Optional<Vector<RefPtr<CSS::AbstractImageStyleValue const>>> m_background_images;
-    mutable Optional<Vector<RefPtr<CSS::AbstractImageStyleValue const>>> m_mask_images;
-    mutable Optional<RefPtr<CSS::AbstractImageStyleValue const>> m_border_image_source;
-    mutable Optional<RefPtr<CSS::AbstractImageStyleValue const>> m_mask_border_source;
+    mutable Optional<Vector<RefPtr<CSS::CursorStyleValue const>>> m_cursor_style_values;
     mutable Optional<RefPtr<CSS::AbstractImageStyleValue const>> m_list_style_image;
 };
 

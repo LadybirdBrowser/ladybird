@@ -40,6 +40,7 @@ pub(crate) mod font_matching;
 pub(crate) mod font_palette_values;
 pub(crate) mod function_signature;
 pub(crate) mod host_shared;
+pub mod image_resource_key;
 pub(crate) mod import_rule;
 pub mod inline_style_blocks;
 pub(crate) mod keyframes;

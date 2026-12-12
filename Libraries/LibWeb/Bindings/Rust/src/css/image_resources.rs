@@ -31,12 +31,21 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
+use crate::dom::document::CppDocument;
 use crate::html::decoded_image_data::{DecodedImageData, register_client, unregister_client};
 use crate::html::shared_resource_request::{RequestRef, add_callbacks, request_from_cell};
 
 unsafe extern "C" {
     /// Prunes the image resource caches of the document.
     fn web_html_shared_resource_request_prune_image_resource_caches(document: *mut c_void);
+    /// Fetches the url() image `image`, whose URL resolves to `url_length` UTF-8 bytes at `url`, as an external image
+    /// for a stylesheet of the document, and answers its HTML::SharedResourceRequest.
+    fn web_css_fetch_style_image(
+        document: *mut c_void,
+        image: NonNull<c_void>,
+        url: *const u8,
+        url_length: usize,
+    ) -> NonNull<c_void>;
 }
 
 /// Tells the owner of a client set that the image of its entry `entry` loaded or changed, where `flags` has
@@ -547,6 +556,49 @@ impl CssImageResources {
         resource.image_data_registration = Some(registration);
     }
 
+    /// The resource of the url() image `image`, which a new client may take: the one there is, or a new one whose image
+    /// is fetched now. None where the value names no resource.
+    fn resource_for_image(this: ResourcesRef, vm: &Vm, image: NonNull<c_void>) -> ResourceId {
+        // SAFETY: The resources hold their document, which is live.
+        let document = unsafe { CppDocument::from_raw(this.document.as_ptr()) };
+        // SAFETY: The caller lends a live style value.
+        let key = unsafe {
+            libweb_rust::image_resource_key::image_resource_key(image, || document.url(), || document.base_url())
+        };
+        let Some(key) = key else {
+            return ResourceId::NONE;
+        };
+        let borrowed = BorrowedKey {
+            url: key.url.as_bytes(),
+            cross_origin: key.cross_origin,
+            integrity: key.integrity.as_deref(),
+            referrer_policy: key.referrer_policy,
+        };
+        if let Some(id) = this.find(borrowed).map(|id| this.for_new_user(vm, id))
+            && id != ResourceId::NONE
+        {
+            return id;
+        }
+        // SAFETY: The document and the style value are live, and the URL is that many bytes.
+        let request =
+            unsafe { web_css_fetch_style_image(this.document.as_ptr(), image, key.url.as_ptr(), key.url.len()) };
+        // SAFETY: The fetch answers a live request.
+        let request = unsafe { request_from_cell(request) };
+        let id = this.add(vm, borrowed, request);
+        let on_finish = OnceSteps::new(
+            vm,
+            LoadCaptures {
+                resources: this,
+                id: id.0,
+            },
+            |vm, captures| {
+                CssImageResources::did_load(captures.resources, vm, ResourceId(captures.id));
+            },
+        );
+        add_callbacks(vm, request, Some(on_finish), None, None, true);
+        id
+    }
+
     /// Tells the clients of the resource that its image loaded, and registers the resource with its image data.
     fn did_load(this: ResourcesRef, vm: &Vm, id: ResourceId) {
         this.notify_clients(id);
@@ -559,31 +611,6 @@ fn lent(resources: &EmbedderCell<CssImageResources>) -> (&Vm, ResourcesRef) {
     // SAFETY: The reference is to a live cell, which lives in the heap of its VM.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(core::ptr::from_ref(resources).cast()) };
     (vm, Gc::from_ref(resources))
-}
-
-/// A key whose URL is `url_length` UTF-8 bytes at `url`, and whose integrity metadata, where `has_integrity` says it
-/// has some, is `integrity_length` UTF-16 code units at `integrity`.
-///
-/// # Safety
-///
-/// The pointers must point at that many code units, which stay alive for `'a`.
-unsafe fn borrowed_key<'a>(
-    url: *const u8,
-    url_length: usize,
-    cross_origin: u8,
-    has_integrity: bool,
-    integrity: *const u16,
-    integrity_length: usize,
-    referrer_policy: u8,
-) -> BorrowedKey<'a> {
-    BorrowedKey {
-        // SAFETY: Guaranteed by the caller.
-        url: unsafe { ak::slice_from_raw_parts(url, url_length) },
-        cross_origin,
-        // SAFETY: Guaranteed by the caller.
-        integrity: has_integrity.then(|| unsafe { ak::slice_from_raw_parts(integrity, integrity_length) }),
-        referrer_policy,
-    }
 }
 
 /// New CSS image resources for the document, which the document holds.
@@ -602,132 +629,31 @@ pub extern "C" fn web_rust_css_image_resources_create(document: &LentCppCell<cpp
     NonNull::new(resources.as_ptr().cast()).expect("a cell is not null")
 }
 
-/// The resource `id` names, which a style value took for a client before, and which a new client may take while it
-/// has clients, or 0 where there is none to take.
-/// NB: A resource whose clients all left names the URL that the value resolved to back then, which a change of the base
-///     URL since may have made another one, so the new client looks the resource up by the URL the value resolves to
-///     now.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_css_image_resources_resource_for_new_user(
-    resources: &EmbedderCell<CssImageResources>,
-    id: u64,
-) -> u64 {
-    let (vm, resources) = lent(resources);
-    let Some(index) = resources.live_index(ResourceId(id)) else {
-        return 0;
-    };
-    let has_clients = resources.slots.borrow()[index]
-        .resource
-        .as_ref()
-        .is_some_and(|resource| resource.client_count != 0);
-    if !has_clients {
-        return 0;
-    }
-    resources.for_new_user(vm, ResourceId(id)).0
-}
-
-/// The resource of the key, which a new client may take, or 0 where there is none to take. The URL of the key is
-/// `url_length` UTF-8 bytes at `url`, and its integrity metadata, where `has_integrity` says it has some,
-/// `integrity_length` UTF-16 code units at `integrity`.
-///
-/// # Safety
-///
-/// The pointers must point at that many code units, which stay alive for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_css_image_resources_resource_for_new_user_with_key(
-    resources: &EmbedderCell<CssImageResources>,
-    url: *const u8,
-    url_length: usize,
-    cross_origin: u8,
-    has_integrity: bool,
-    integrity: *const u16,
-    integrity_length: usize,
-    referrer_policy: u8,
-) -> u64 {
-    let (vm, resources) = lent(resources);
-    // SAFETY: Guaranteed by the caller.
-    let key = unsafe {
-        borrowed_key(
-            url,
-            url_length,
-            cross_origin,
-            has_integrity,
-            integrity,
-            integrity_length,
-            referrer_policy,
-        )
-    };
-    resources
-        .find(key)
-        .map_or(ResourceId::NONE, |id| resources.for_new_user(vm, id))
-        .0
-}
-
-/// Adds the resource of the key, which must not be there yet, for `request`, an HTML::SharedResourceRequest, and
-/// answers what names it. The key is as for web_rust_css_image_resources_resource_for_new_user_with_key().
-///
-/// # Safety
-///
-/// The pointers must be as for web_rust_css_image_resources_resource_for_new_user_with_key(), and `request` must be a
-/// live request.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_css_image_resources_add(
-    resources: &EmbedderCell<CssImageResources>,
-    url: *const u8,
-    url_length: usize,
-    cross_origin: u8,
-    has_integrity: bool,
-    integrity: *const u16,
-    integrity_length: usize,
-    referrer_policy: u8,
-    request: NonNull<c_void>,
-) -> u64 {
-    let (vm, resources) = lent(resources);
-    // SAFETY: Guaranteed by the caller.
-    let key = unsafe {
-        borrowed_key(
-            url,
-            url_length,
-            cross_origin,
-            has_integrity,
-            integrity,
-            integrity_length,
-            referrer_policy,
-        )
-    };
-    // SAFETY: Guaranteed by the caller.
-    let request = unsafe { request_from_cell(request) };
-    let id = resources.add(vm, key, request);
-    let on_finish = OnceSteps::new(vm, LoadCaptures { resources, id: id.0 }, |vm, captures| {
-        CssImageResources::did_load(captures.resources, vm, ResourceId(captures.id));
-    });
-    add_callbacks(vm, request, Some(on_finish), None, None, true);
-    id.0
-}
-
-/// A new client set of `owner`, whose handler is `handler`, with one entry for each of the `count` resources at `ids`,
-/// or for no resource where an id is 0, and answers what names it. Paint timing is told of the images of the first
+/// A new client set of `owner`, whose handler is `handler`, with one entry for each of the `count` url() images at
+/// `images`, a style value whose resource the entry takes, or for no resource where an image is null, and answers what
+/// names it. Paint timing is told of the images of the first
 /// `paint_timing_count` entries once they are available, but not of those whose resources an entry of the set
 /// `previous`, if it is live, already told it of. `image_data` is given the image data of each entry,
 /// an HTML::DecodedImageData, or null where it has none yet.
 ///
 /// # Safety
 ///
-/// `ids` and `image_data` must point at `count` values, and `owner` must stay live until the set is dropped.
+/// `images` and `image_data` must point at `count` values, the images null or live style values, and `owner` must stay
+/// live until the set is dropped.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_css_image_resources_create_client_set(
     resources: &EmbedderCell<CssImageResources>,
     owner: NonNull<c_void>,
     handler: ClientSetHandler,
     previous: u64,
-    ids: *const u64,
+    images: *const *const c_void,
     count: usize,
     paint_timing_count: usize,
     image_data: *mut *mut c_void,
 ) -> u64 {
     let (vm, resources) = lent(resources);
     // SAFETY: Guaranteed by the caller.
-    let ids = unsafe { ak::slice_from_raw_parts(ids, count) };
+    let images = unsafe { ak::slice_from_raw_parts(images, count) };
     // SAFETY: Guaranteed by the caller.
     let image_data = unsafe { ak::slice_from_raw_parts_mut(image_data, count) };
     let set_index = resources.free_client_sets.borrow_mut().pop().unwrap_or_else(|| {
@@ -740,8 +666,11 @@ pub unsafe extern "C" fn web_rust_css_image_resources_create_client_set(
     });
     let previous = resources.live_client_set(previous);
     let mut entries = Vec::with_capacity(count);
-    for (entry_index, &id) in ids.iter().enumerate() {
-        let id = resources.for_new_user(vm, ResourceId(id));
+    for (entry_index, &image) in images.iter().enumerate() {
+        let id = NonNull::new(image.cast_mut()).map_or(ResourceId::NONE, |image| {
+            let id = CssImageResources::resource_for_image(resources, vm, image);
+            resources.for_new_user(vm, id)
+        });
         let reports_to_paint_timing = entry_index < paint_timing_count;
         let reported_to_paint_timing = reports_to_paint_timing
             && id != ResourceId::NONE

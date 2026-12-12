@@ -579,8 +579,6 @@ public:
 
         // The mask layer the first mask-image names by URL, if it does.
         Optional<URL> mask_url_value() const;
-        Vector<RefPtr<AbstractImageStyleValue const>> mask_images_value() const;
-        RefPtr<AbstractImageStyleValue const> mask_border_source_value() const;
         // https://drafts.fxtf.org/css-masking/#the-clip-path
         // TODO: Support basic shapes and geometry boxes.
         Optional<URL> clip_path_value() const;
@@ -624,7 +622,6 @@ public:
         {
             return { resolve_style_color(side.color, current_color), static_cast<LineStyle>(side.line_style), bit_cast<CSSPixels>(side.width) };
         }
-        RefPtr<AbstractImageStyleValue const> border_image_source_value() const;
     };
 
     struct AlignmentValues : ComputedValuesFFI::AlignmentValues {

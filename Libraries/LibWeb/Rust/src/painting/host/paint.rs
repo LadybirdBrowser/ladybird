@@ -380,25 +380,6 @@ pub struct FfiImageContent {
     pub frame: *const c_void,
 }
 
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiLayerImagePaintFacts {
-    pub is_paintable: bool,
-    pub natural: FfiNaturalSize,
-    pub has_image_set_selected_option: bool,
-    pub image_set_selected_option_index: u32,
-    pub content: FfiImageContent,
-    pub single_pixel_color: OptionalColor,
-}
-
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiLayerImagePaintFactsEntry {
-    pub list: FfiLayerImageList,
-    pub computed_index: u32,
-    pub facts: FfiLayerImagePaintFacts,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 #[expect(dead_code, reason = "C++ constructs the variants")]
@@ -511,8 +492,8 @@ pub enum FfiLayerImageList {
 pub struct FfiVectorImageRenderRequest {
     pub owner: crate::layout::node_data::NodeSlotId,
     pub is_replaced_content: bool,
-    pub list: FfiLayerImageList,
-    pub computed_index: u32,
+    /// For an image of a background, mask or border image layer, the C++ HTML::DecodedImageData of the image, or null.
+    pub layer_image_data: *mut core::ffi::c_void,
     pub css_width: crate::css::css_pixels::CssPixels,
     pub css_height: crate::css::css_pixels::CssPixels,
     pub raster_scale: f32,

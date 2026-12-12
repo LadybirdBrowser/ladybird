@@ -4264,6 +4264,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/layout/formatting_context.rs"),
             manifest_dir.join("src/layout/layout_changes.rs"),
             manifest_dir.join("src/layout/generated_image.rs"),
+            manifest_dir.join("src/layout/style_images.rs"),
             manifest_dir.join("src/layout/paint_timing.rs"),
             manifest_dir.join("src/layout/viewport_propagation.rs"),
             manifest_dir.join("src/layout/update_layout.rs"),

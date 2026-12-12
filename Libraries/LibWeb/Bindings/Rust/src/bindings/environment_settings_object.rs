@@ -65,7 +65,7 @@ unsafe extern "C" {
     );
 }
 
-unsafe extern "C" fn on_url(parsed_url: *mut c_void, url: *const RustUrl) {
+pub(crate) unsafe extern "C" fn on_url(parsed_url: *mut c_void, url: *const RustUrl) {
     // SAFETY: parsed_url is the URL of the caller, and LibWeb lends the URL for the call.
     unsafe { *parsed_url.cast::<Option<Url>>() = Some((*url).to_url()) };
 }

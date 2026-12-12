@@ -161,22 +161,6 @@ static bool rust_painting_timing_enabled()
     return enabled;
 }
 
-static GC::Ptr<HTML::DecodedImageData> layer_image_data(Layout::NodeWithStyle const& layout_node, Layout::RustFFI::FfiLayerImageList list, u32 computed_index)
-{
-    using StyleImageList = Layout::NodeWithStyle::StyleImageList;
-    switch (list) {
-    case Layout::RustFFI::FfiLayerImageList::Background:
-        return layout_node.style_image_data(StyleImageList::Background, computed_index);
-    case Layout::RustFFI::FfiLayerImageList::Mask:
-        return layout_node.style_image_data(StyleImageList::Mask, computed_index);
-    case Layout::RustFFI::FfiLayerImageList::BorderImageSource:
-        return layout_node.style_image_data(StyleImageList::BorderImageSource);
-    case Layout::RustFFI::FfiLayerImageList::MaskBorderSource:
-        return layout_node.style_image_data(StyleImageList::MaskBorderSource);
-    }
-    VERIFY_NOT_REACHED();
-}
-
 }
 
 Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document& document)
@@ -377,20 +361,18 @@ static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks
         .context = &context,
         .render_vector_image = [](void* context_pointer, Layout::RustFFI::FfiVectorImageRenderRequest const* request) -> Layout::RustFFI::DocumentHost const* {
             auto& context = *static_cast<RecordingPublishContext*>(context_pointer);
-            auto const* layout_node = static_cast<Layout::NodeWithStyle const*>(Layout::RustFFI::render_state_node_shell_if_live(context.host, &context.read, request->owner));
-            if (!layout_node)
-                return nullptr;
-            GC::Ptr<HTML::DecodedImageData> decoded_image_data;
+            GC::Ptr<HTML::DecodedImageData> decoded_image_data = static_cast<HTML::DecodedImageData*>(request->layer_image_data);
             // A recording that lands after its boxes' elements were removed may draw a box whose element is gone.
             if (request->is_replaced_content) {
+                auto const* layout_node = static_cast<Layout::Node const*>(Layout::RustFFI::render_state_node_shell_if_live(context.host, &context.read, request->owner));
+                if (!layout_node)
+                    return nullptr;
                 if (layout_node->kind() == Layout::RustFFI::NodeKind::ImageBox) {
                     if (auto image = HTML::shown_image_of_box(*layout_node); image.has_value())
                         decoded_image_data = image->data;
                 } else if (auto const* image = as_if<SVG::SVGImageElement>(layout_node->dom_node())) {
                     decoded_image_data = HTML::shown_image_of(*image)->data;
                 }
-            } else {
-                decoded_image_data = layer_image_data(*layout_node, request->list, request->computed_index);
             }
             if (!decoded_image_data || !decoded_image_data->is_vector())
                 return nullptr;

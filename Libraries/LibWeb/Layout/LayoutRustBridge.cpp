@@ -217,8 +217,3 @@ extern "C" WEB_API void ladybird_layout_node_shell_destroy(void* shell)
 {
     Web::Layout::Node::delete_arena_owned_shell(*static_cast<Web::Layout::Node*>(shell));
 }
-
-extern "C" WEB_API void ladybird_layout_image_observers_destroy(void* image_observers)
-{
-    delete static_cast<Web::Layout::NodeWithStyle::ImageObserverSlots*>(image_observers);
-}
