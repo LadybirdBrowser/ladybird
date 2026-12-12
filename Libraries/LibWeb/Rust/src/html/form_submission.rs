@@ -21,20 +21,11 @@ use ak::Utf16String;
 
 use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
-use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
-use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
 use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
-use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
-use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
-use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
-use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
-use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
-use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
-use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_steps;
 use crate::dom::hooks;
 use crate::dom::hooks::FaceSubmissionValueKind;
@@ -51,6 +42,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::StringField;
 use crate::html::button::is_button;
+use crate::html::directionality::is_auto_directionality_form_associated_element;
 use crate::html::form::FORM_ENCTYPE_FORM_DATA;
 use crate::html::form::FORM_ENCTYPE_TEXT_PLAIN;
 use crate::html::form::FORM_ENCTYPE_URLENCODED;
@@ -236,31 +228,6 @@ fn non_empty_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &st
     attribute(as_element(main_thread, element), name)
         .filter(|value| !value.is_empty())
         .map(StringField::to_utf16_string)
-}
-
-/// Whether `element` is an auto-directionality form-associated element.
-/// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality-form-associated-elements
-fn is_auto_directionality_form_associated_element(element: NodeRef) -> bool {
-    // The auto-directionality form-associated elements are:
-    // - input elements whose type attribute is in the Hidden, Text, Search, Telephone, URL, Email, Password, Submit
-    //   Button, Reset Button, or Button state, and
-    // - textarea elements.
-    element.class_id() == NodeClassId::HTMLTextAreaElement
-        || matches!(
-            input_type_state(element),
-            Some(
-                INPUT_TYPE_STATE_HIDDEN
-                    | INPUT_TYPE_STATE_TEXT
-                    | INPUT_TYPE_STATE_SEARCH
-                    | INPUT_TYPE_STATE_TELEPHONE
-                    | INPUT_TYPE_STATE_URL
-                    | INPUT_TYPE_STATE_EMAIL
-                    | INPUT_TYPE_STATE_PASSWORD
-                    | INPUT_TYPE_STATE_SUBMIT_BUTTON
-                    | INPUT_TYPE_STATE_RESET_BUTTON
-                    | INPUT_TYPE_STATE_BUTTON
-            )
-        )
 }
 
 /// The value of `element`, a form control.
