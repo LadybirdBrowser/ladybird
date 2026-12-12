@@ -107,6 +107,8 @@ bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNav
         return false;
     if (auto const& extensions_with_content_scripts = document.extensions_with_content_scripts(); extensions_with_content_scripts.has_value())
         return extensions_with_content_scripts->contains(extension.load_serial());
+    // NB: Content scripts registered as the extension runs may have been registered after the document was created,
+    //     so only those of the manifest count here.
     return extension.content_scripts_run_in_document(document.creation_url(), principal_url_of(navigable, document.origin()), !navigable.parent());
 }
 

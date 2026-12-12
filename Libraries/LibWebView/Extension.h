@@ -338,8 +338,11 @@ public:
     // The match patterns of the URLs whose requests a webRequest listener of a page of the extension may see, or of
     // more URLs.
     Vector<String> web_request_url_patterns() const;
-    // Forgets the webRequest listeners of the documents of the extension that are not among the documents.
-    void retain_web_request_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents);
+    // Forgets the webRequest listeners, and the content scripts that contentScripts.register() registered, of the
+    // documents of the extension that are not among the documents.
+    void retain_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents);
+    // Whether the extension keeps state of its documents that retain_documents() may forget.
+    bool keeps_state_of_documents() const;
     // Calls the callback for each of the documents whose webRequest listeners the event of the request goes to, with
     // whether they block the request and the JSON of the event's arguments. The documents are those of the extension
     // that are active, and it forgets the listeners of any other.
@@ -376,7 +379,7 @@ public:
     u64 load_serial() const { return m_load_serial; }
     // The serial of the last extension that loaded.
     static u64 last_load_serial();
-    // Whether any content script of the extension goes into the document with the URL.
+    // Whether any content script of the manifest of the extension goes into the document with the URL.
     bool content_scripts_run_in_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
     // Whether the extension may put scripts and style sheets into the document with the URL, with the principal URL as
     // for content_scripts_of_document() if the injection matches about:blank.

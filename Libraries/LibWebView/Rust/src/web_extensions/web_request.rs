@@ -317,6 +317,11 @@ impl WebRequestListeners {
         self.listeners.retain(|document, _| documents.contains(document));
     }
 
+    /// Whether a page of the extension has a listener of any event.
+    pub fn has_any_listeners(&self) -> bool {
+        self.listeners.values().any(|listeners| !listeners.is_empty())
+    }
+
     /// Whether a page of the extension has a listener of the event.
     pub fn has_listeners(&self, event: &str) -> bool {
         self.listeners

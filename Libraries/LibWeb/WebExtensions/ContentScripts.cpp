@@ -385,6 +385,7 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
                 .extension_load_serial = scripts.extension_load_serial,
                 .api_bootstrap_json = scripts.api_bootstrap_json,
                 .style_sheets = take_if(ran == Ran::Nothing, scripts.style_sheets),
+                .user_style_sheets = take_if(ran == Ran::Nothing, scripts.user_style_sheets),
                 .document_start_scripts = take_if(ran == Ran::Nothing, scripts.document_start_scripts),
                 .document_end_scripts = take_if(ran == Ran::DocumentStart, scripts.document_end_scripts),
                 .document_idle_scripts = take_if(ran == Ran::DocumentEnd, scripts.document_idle_scripts),
@@ -400,6 +401,8 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
             // INTEROP: The style sheets of content scripts are author style sheets, as in other browsers.
             for (auto const& style_sheet : files.style_sheets)
                 document.style_scope().add_injected_style_sheet(Utf16String::from_utf8(style_sheet.source), CSS::CascadeOrigin::Author);
+            for (auto const& style_sheet : files.user_style_sheets)
+                document.style_scope().add_injected_style_sheet(Utf16String::from_utf8(style_sheet.source), CSS::CascadeOrigin::User);
             run_scripts(document, files, files.document_start_scripts);
             run_scripts(document, files, files.document_end_scripts);
             run_scripts(document, files, files.document_idle_scripts);

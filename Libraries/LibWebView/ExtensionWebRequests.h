@@ -37,9 +37,11 @@ WEBVIEW_API ObservedEvents observed_events(IsPrivate);
 // The match patterns of the URLs whose requests a webRequest listener of an extension may see, whose responses the
 // processes of a session take from no memory cache. None in a private session.
 WEBVIEW_API ReadonlySpan<String> urls_that_extensions_observe(IsPrivate);
-// A page of an extension may have added or removed a webRequest listener, or gone away.
+// A page of an extension may have added or removed a webRequest listener, or registered or unregistered content scripts
+// with contentScripts, or gone away.
 void listeners_may_have_changed();
-// A document of an extension may have gone away, whose webRequest listeners are forgotten once the current task ends.
+// A document of an extension may have gone away, whose webRequest listeners, and content scripts that it registered
+// with contentScripts.register(), are forgotten once the current task ends.
 void documents_may_have_gone_away();
 
 // The URL of the document that a request of the RequestServer client is for, as far as the Hub knows it.

@@ -1,0 +1,1085 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The content scripts that an extension registers as it runs, with scripting.registerContentScripts() or the
+//! contentScripts.register() of Manifest V2, which go into the documents that are created later as those of
+//! content_scripts do, in the documents that the extension has the host permission for. Those of the scripting API that
+//! persist across sessions are kept in a file in the extension's storage directory, and those of contentScripts go away
+//! with the page that registered them.
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/registerContentScripts
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/register
+
+use std::path::PathBuf;
+
+use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
+use serde_json::{Map, Value, json};
+
+use super::content_scripts::{ContentScriptInjection, ContentScripts, matcher_of};
+use super::manifest::{ContentScriptEntry, ContentScriptWorld, RunAt};
+use super::profile_files::{self, MissingDirectory};
+use super::registry::{ContentScript, ContentScriptFile};
+use super::resource_path::{self, ResourcePathError};
+use super::tabs::{optional_bool, optional_is_user_style_sheet, optional_run_at, optional_string, optional_strings};
+use super::web_request::DocumentKey;
+
+/// The most content scripts that an extension may register, and the most bytes of their files.
+pub const MAX_REGISTERED_CONTENT_SCRIPTS: usize = 1024;
+const MAX_FILES_LENGTH: u64 = 64 * 1024 * 1024;
+
+/// The most bytes of the IDs, match patterns, globs and names of files of the registered content scripts, which is far
+/// more than an extension needs.
+const MAX_REGISTRATIONS_LENGTH: u64 = 1024 * 1024;
+
+/// The most bytes of the file that keeps the content scripts that persist across sessions.
+const MAX_SAVED_LENGTH: u64 = 16 * 1024 * 1024;
+
+const FILE_NAME: &str = "registered-content-scripts.json";
+
+/// The files of the extension, as the content scripts that it registers name them.
+pub trait ExtensionFileSource {
+    /// The path of the extension URL of the file that the text names, relative to the extension's root, if it names one.
+    fn url_path_of(&self, text: &str) -> Option<String>;
+    /// The text of the file with the path of an extension URL, if it is at most `max_length` bytes long.
+    fn read(&self, url_path: &str, max_length: u64) -> Result<String, ResourcePathError>;
+}
+
+/// A content script as the extension registered it.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/RegisteredContentScript
+#[derive(Clone, Debug, PartialEq)]
+struct Registration {
+    id: String,
+    matches: Vec<String>,
+    exclude_matches: Vec<String>,
+    /// The files as the extension named them.
+    js: Vec<String>,
+    css: Vec<String>,
+    all_frames: bool,
+    match_origin_as_fallback: bool,
+    run_at: RunAt,
+    world: ContentScriptWorld,
+    persist_across_sessions: bool,
+    is_user_style_sheet: bool,
+}
+
+/// The strings of the array in the object, if it has one, as owned strings.
+fn optional_owned_strings(object: &Map<String, Value>, key: &str) -> Result<Option<Vec<String>>, String> {
+    Ok(optional_strings(object, key)?.map(|strings| strings.into_iter().map(str::to_owned).collect()))
+}
+
+fn optional_world(object: &Map<String, Value>) -> Result<Option<ContentScriptWorld>, String> {
+    match optional_string(object, "world")? {
+        None => Ok(None),
+        Some("ISOLATED") => Ok(Some(ContentScriptWorld::Isolated)),
+        Some("MAIN") => Ok(Some(ContentScriptWorld::Main)),
+        Some(world) => Err(format!("{world} is not a value of world")),
+    }
+}
+
+fn id_of(object: &Map<String, Value>) -> Result<&str, String> {
+    let id = optional_string(object, "id")?.ok_or("id is not a string")?;
+    ensure_valid_id(id)?;
+    Ok(id)
+}
+
+fn ensure_valid_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.starts_with('_') {
+        return Err("Invalid content script id.".to_owned());
+    }
+    Ok(())
+}
+
+impl Registration {
+    /// The registration that the object describes, with the values of the registration that it updates where it has
+    /// none.
+    fn parse(object: &Map<String, Value>, updated: Option<&Registration>) -> Result<Self, String> {
+        let id = id_of(object)?.to_owned();
+        let run_at = optional_run_at(object)?.unwrap_or(updated.map_or(RunAt::DocumentIdle, |updated| updated.run_at));
+        let world =
+            optional_world(object)?.unwrap_or(updated.map_or(ContentScriptWorld::Isolated, |updated| updated.world));
+        let is_user_style_sheet =
+            optional_is_user_style_sheet(object)?.unwrap_or(updated.is_some_and(|updated| updated.is_user_style_sheet));
+        let strings = |key: &str, of_updated: fn(&Registration) -> &Vec<String>| -> Result<Vec<String>, String> {
+            Ok(optional_owned_strings(object, key)?
+                .or_else(|| updated.map(|updated| of_updated(updated).clone()))
+                .unwrap_or_default())
+        };
+        let bool = |key: &str, of_updated: fn(&Registration) -> bool, default: bool| -> Result<bool, String> {
+            Ok(optional_bool(object, key)?.unwrap_or_else(|| updated.map_or(default, of_updated)))
+        };
+        Ok(Self {
+            id,
+            matches: strings("matches", |updated| &updated.matches)?,
+            exclude_matches: strings("excludeMatches", |updated| &updated.exclude_matches)?,
+            js: strings("js", |updated| &updated.js)?,
+            css: strings("css", |updated| &updated.css)?,
+            all_frames: bool("allFrames", |updated| updated.all_frames, false)?,
+            match_origin_as_fallback: bool(
+                "matchOriginAsFallback",
+                |updated| updated.match_origin_as_fallback,
+                false,
+            )?,
+            run_at,
+            world,
+            persist_across_sessions: bool("persistAcrossSessions", |updated| updated.persist_across_sessions, true)?,
+            is_user_style_sheet,
+        })
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/RegisteredContentScript
+    fn to_json(&self) -> Value {
+        let mut object = Map::new();
+        object.insert("id".to_owned(), json!(self.id));
+        object.insert("allFrames".to_owned(), json!(self.all_frames));
+        object.insert("matches".to_owned(), json!(self.matches));
+        object.insert("matchOriginAsFallback".to_owned(), json!(self.match_origin_as_fallback));
+        let run_at = match self.run_at {
+            RunAt::DocumentStart => "document_start",
+            RunAt::DocumentEnd => "document_end",
+            RunAt::DocumentIdle => "document_idle",
+        };
+        object.insert("runAt".to_owned(), json!(run_at));
+        let world = match self.world {
+            ContentScriptWorld::Isolated => "ISOLATED",
+            ContentScriptWorld::Main => "MAIN",
+        };
+        object.insert("world".to_owned(), json!(world));
+        object.insert("persistAcrossSessions".to_owned(), json!(self.persist_across_sessions));
+        let css_origin = if self.is_user_style_sheet { "user" } else { "author" };
+        object.insert("cssOrigin".to_owned(), json!(css_origin));
+        if !self.css.is_empty() {
+            object.insert("css".to_owned(), json!(self.css));
+        }
+        if !self.exclude_matches.is_empty() {
+            object.insert("excludeMatches".to_owned(), json!(self.exclude_matches));
+        }
+        if !self.js.is_empty() {
+            object.insert("js".to_owned(), json!(self.js));
+        }
+        Value::Object(object)
+    }
+
+    /// The content script of the registration, with its files read within the budget, after the checks that registering
+    /// it makes.
+    fn content_script(&self, files: &dyn ExtensionFileSource, budget: &mut u64) -> Result<ContentScript, String> {
+        if self.js.is_empty() && self.css.is_empty() {
+            return Err("At least one js or css must be specified.".to_owned());
+        }
+        if self.matches.is_empty() {
+            return Err("matches must be specified.".to_owned());
+        }
+        MatchPatternSet::parse_naming_invalid(self.matches.iter().map(String::as_str))?;
+        MatchPatternSet::parse_naming_invalid(self.exclude_matches.iter().map(String::as_str))?;
+        let mut read = |paths: &[String]| -> Result<Vec<ContentScriptFile>, String> {
+            paths.iter().map(|text| read_file(files, text, budget)).collect()
+        };
+        Ok(ContentScript {
+            entry: ContentScriptEntry {
+                matches: self.matches.clone(),
+                exclude_matches: self.exclude_matches.clone(),
+                include_globs: None,
+                exclude_globs: None,
+                js: self.js.clone(),
+                css: self.css.clone(),
+                run_at: self.run_at,
+                world: self.world,
+                all_frames: self.all_frames,
+                // NB: The browser has no frames of data: URLs and the like that inherit an origin, so what matches the
+                //     origin of a document as a fallback matches about:blank and about:srcdoc ones.
+                match_about_blank: self.match_origin_as_fallback,
+            },
+            js: read(&self.js)?,
+            css: read(&self.css)?,
+        })
+    }
+}
+
+const FILES_TOO_LONG: &str = "The files of the registered content scripts are too long";
+
+/// The file of the extension that the text names, with its path relative to the extension's root, if it fits in the
+/// budget, which it then takes from.
+fn read_file(files: &dyn ExtensionFileSource, text: &str, budget: &mut u64) -> Result<ContentScriptFile, String> {
+    let url_path = files
+        .url_path_of(text)
+        .ok_or_else(|| format!("{text} is not a file of the extension"))?;
+    let contents = files.read(&url_path, *budget).map_err(|error| match error {
+        ResourcePathError::TooLarge => FILES_TOO_LONG.to_owned(),
+        _ => format!("The file {text} could not be read"),
+    })?;
+    *budget = budget.saturating_sub(contents.len() as u64);
+    let path = url_path.strip_prefix('/').unwrap_or(&url_path).to_owned();
+    Ok(ContentScriptFile { path, contents })
+}
+
+/// The bytes of the ID of the registered content script, and of its match patterns, globs and names of files.
+fn registration_length(id: &str, entry: &ContentScriptEntry) -> u64 {
+    let strings = entry
+        .matches
+        .iter()
+        .chain(&entry.exclude_matches)
+        .chain(entry.include_globs.iter().flatten())
+        .chain(entry.exclude_globs.iter().flatten())
+        .chain(&entry.js)
+        .chain(&entry.css);
+    strings.fold(id.len() as u64, |length, string| {
+        length.saturating_add(string.len() as u64)
+    })
+}
+
+fn files_length(script: &ContentScript) -> u64 {
+    script
+        .js
+        .iter()
+        .chain(&script.css)
+        .map(|file| file.contents.len() as u64)
+        .sum()
+}
+
+fn registrations_of(entries: &[Entry]) -> impl Iterator<Item = &Registration> {
+    entries.iter().filter_map(|entry| entry.registration.as_ref())
+}
+
+/// The registrations of the scripting API that persist across sessions.
+fn persisting(entries: &[Entry]) -> impl Iterator<Item = &Registration> {
+    registrations_of(entries).filter(|registration| registration.persist_across_sessions)
+}
+
+/// A registered content script.
+#[derive(Clone)]
+struct Entry {
+    /// The ID that the scripting API names it with, or one that starts with "_" for a script of contentScripts.
+    id: String,
+    /// The page that registered it with contentScripts.register(), which it goes away with.
+    owner: Option<DocumentKey>,
+    /// The registration of the scripting API, if it is of that API.
+    registration: Option<Registration>,
+    is_user_style_sheet: bool,
+    content_script: ContentScript,
+}
+
+/// The content scripts that an extension registered.
+pub struct RegisteredContentScripts {
+    entries: Vec<Entry>,
+    matchers: ContentScripts,
+    /// The file that keeps those that persist across sessions, if they are kept.
+    file: Option<PathBuf>,
+    /// The number of the next script of contentScripts.
+    next_owned_id: u64,
+}
+
+impl RegisteredContentScripts {
+    /// The content scripts that the extension with the storage directory registered in an earlier session, and that
+    /// persist across sessions, if it may keep them. One whose files went away since is left out.
+    pub fn load(storage_directory: Option<PathBuf>, files: &dyn ExtensionFileSource) -> Self {
+        let file = storage_directory.map(|directory| directory.join(FILE_NAME));
+        let mut scripts = Self {
+            entries: Vec::new(),
+            matchers: ContentScripts::new([]),
+            file,
+            next_owned_id: 1,
+        };
+        let Some(file) = &scripts.file else {
+            return scripts;
+        };
+        let Ok(text) = resource_path::read_at_most(file, MAX_SAVED_LENGTH) else {
+            return scripts;
+        };
+        let Ok(Value::Array(saved)) = serde_json::from_slice::<Value>(&text) else {
+            return scripts;
+        };
+        let mut budget = MAX_FILES_LENGTH;
+        let mut registrations_length = 0u64;
+        for object in saved.iter().filter_map(Value::as_object) {
+            if scripts.entries.len() >= MAX_REGISTERED_CONTENT_SCRIPTS {
+                break;
+            }
+            let Ok(registration) = Registration::parse(object, None) else {
+                continue;
+            };
+            if scripts.position_of(&registration.id).is_some() {
+                continue;
+            }
+            let Ok(content_script) = registration.content_script(files, &mut budget) else {
+                continue;
+            };
+            registrations_length += registration_length(&registration.id, &content_script.entry);
+            if registrations_length > MAX_REGISTRATIONS_LENGTH {
+                break;
+            }
+            scripts.entries.push(Entry {
+                id: registration.id.clone(),
+                owner: None,
+                is_user_style_sheet: registration.is_user_style_sheet,
+                registration: Some(registration),
+                content_script,
+            });
+        }
+        scripts.matchers = ContentScripts::new(scripts.entries.iter().map(|entry| &entry.content_script.entry));
+        scripts
+    }
+
+    /// Runs the function of the scripting API that registers, gets, updates or unregisters content scripts, with its
+    /// arguments, and answers the JSON of its result.
+    pub fn handle(
+        &mut self,
+        function: &str,
+        arguments: &[Value],
+        files: &dyn ExtensionFileSource,
+    ) -> Result<String, String> {
+        let argument = arguments.first().unwrap_or(&Value::Null);
+        if arguments.len() > 1 {
+            return Err("Wrong number of arguments".to_owned());
+        }
+        match function {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/registerContentScripts
+            "registerContentScripts" => {
+                let mut entries = self.entries.clone();
+                let mut budget = self.files_budget();
+                let first_added = entries.len();
+                for object in Self::objects_of(argument)? {
+                    let registration = Registration::parse(object, None)?;
+                    if self.position_of(&registration.id).is_some() {
+                        return Err(format!(
+                            "Content script with id \"{}\" is already registered.",
+                            registration.id
+                        ));
+                    }
+                    if entries[first_added..].iter().any(|entry| entry.id == registration.id) {
+                        return Err(format!(
+                            "Script ID \"{}\" found more than once in 'scripts' array.",
+                            registration.id
+                        ));
+                    }
+                    let content_script = registration.content_script(files, &mut budget)?;
+                    entries.push(Entry {
+                        id: registration.id.clone(),
+                        owner: None,
+                        is_user_style_sheet: registration.is_user_style_sheet,
+                        registration: Some(registration),
+                        content_script,
+                    });
+                }
+                self.replace(entries)?;
+                Ok("null".to_owned())
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/getRegisteredContentScripts
+            "getRegisteredContentScripts" => {
+                let ids = Self::ids_of(argument)?;
+                let scripts: Vec<Value> = self
+                    .registrations()
+                    .filter(|registration| ids.as_ref().is_none_or(|ids| ids.contains(&registration.id)))
+                    .map(Registration::to_json)
+                    .collect();
+                Ok(Value::Array(scripts).to_string())
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/updateContentScripts
+            "updateContentScripts" => {
+                let mut entries = self.entries.clone();
+                let mut budget = self.files_budget();
+                let mut updated_ids = Vec::new();
+                for object in Self::objects_of(argument)? {
+                    let id = id_of(object)?;
+                    let (position, updated) = self
+                        .position_of(id)
+                        .and_then(|position| Some((position, self.entries[position].registration.as_ref()?)))
+                        .ok_or_else(|| format!("Content script with id \"{id}\" does not exist."))?;
+                    if updated_ids.contains(&id) {
+                        return Err(format!("Script ID \"{id}\" found more than once in 'scripts' array."));
+                    }
+                    updated_ids.push(id);
+                    let registration = Registration::parse(object, Some(updated))?;
+                    let entry = &mut entries[position];
+                    // NB: The files of the script that the update replaces no longer count.
+                    budget = budget.saturating_add(files_length(&entry.content_script));
+                    entry.content_script = registration.content_script(files, &mut budget)?;
+                    entry.is_user_style_sheet = registration.is_user_style_sheet;
+                    entry.registration = Some(registration);
+                }
+                self.replace(entries)?;
+                Ok("null".to_owned())
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/unregisterContentScripts
+            "unregisterContentScripts" => {
+                let ids = Self::ids_of(argument)?;
+                if let Some(ids) = &ids {
+                    for id in ids {
+                        ensure_valid_id(id)?;
+                        if self.position_of(id).is_none() {
+                            return Err(format!("Content script with id \"{id}\" does not exist."));
+                        }
+                    }
+                }
+                let mut entries = self.entries.clone();
+                entries.retain(|entry| {
+                    entry.registration.is_none() || ids.as_ref().is_some_and(|ids| !ids.contains(&entry.id))
+                });
+                self.replace(entries)?;
+                Ok("null".to_owned())
+            }
+            _ => Err(format!("scripting.{function}() is not supported")),
+        }
+    }
+
+    /// Runs the function of contentScripts that the page of the extension called, with its arguments, given whether the
+    /// host permissions of the extension grant the hosts of a match pattern, and answers the JSON of its result.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts
+    pub fn handle_content_scripts(
+        &mut self,
+        owner: DocumentKey,
+        function: &str,
+        arguments: &[Value],
+        files: &dyn ExtensionFileSource,
+        grants_hosts_of: impl Fn(&str) -> bool,
+    ) -> Result<String, String> {
+        match (function, arguments) {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/register
+            ("register", [Value::Object(options)]) => {
+                let mut budget = self.files_budget();
+                let (content_script, is_user_style_sheet) =
+                    Self::content_script_of_options(options, files, &mut budget)?;
+                for pattern in &content_script.entry.matches {
+                    if !grants_hosts_of(pattern) {
+                        return Err(format!("Permission denied to register a content script for {pattern}"));
+                    }
+                }
+                let id = format!("_contentScripts.{}", self.next_owned_id);
+                let mut entries = self.entries.clone();
+                entries.push(Entry {
+                    id: id.clone(),
+                    owner: Some(owner),
+                    registration: None,
+                    is_user_style_sheet,
+                    content_script,
+                });
+                self.replace(entries)?;
+                self.next_owned_id += 1;
+                Ok(json!(id).to_string())
+            }
+            ("register", [_]) => Err("The options are not an object".to_owned()),
+            // NB: A script that is gone, or of another page, is not there to be unregistered.
+            ("unregister", [Value::String(id)]) => {
+                if let Some(position) = self
+                    .entries
+                    .iter()
+                    .position(|entry| entry.id == *id && entry.owner == Some(owner))
+                {
+                    let mut entries = self.entries.clone();
+                    entries.remove(position);
+                    self.replace(entries)?;
+                }
+                Ok("null".to_owned())
+            }
+            ("register" | "unregister", _) => Err("Wrong number of arguments".to_owned()),
+            _ => Err(format!("contentScripts.{function}() is not supported")),
+        }
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/RegisteredContentScriptOptions
+    fn content_script_of_options(
+        options: &Map<String, Value>,
+        files: &dyn ExtensionFileSource,
+        budget: &mut u64,
+    ) -> Result<(ContentScript, bool), String> {
+        let matches = optional_owned_strings(options, "matches")?.ok_or("matches is not a list of strings")?;
+        let run_at = optional_run_at(options)?.unwrap_or(RunAt::DocumentIdle);
+        let world = optional_world(options)?.unwrap_or(ContentScriptWorld::Isolated);
+        let is_user_style_sheet = optional_is_user_style_sheet(options)?.unwrap_or(false);
+        // NB: The browser has no containers, so the only cookie store is the default one.
+        match options.get("cookieStoreId") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(id)) if id == "firefox-default" => {}
+            Some(Value::Array(ids)) if ids.iter().all(|id| id == "firefox-default") => {}
+            Some(_) => return Err("Invalid cookieStoreId".to_owned()),
+        }
+        // NB: Each script and style sheet is a file of the extension or code, whose URL is that of the extension.
+        let mut sources = |key: &str| -> Result<(Vec<String>, Vec<ContentScriptFile>), String> {
+            let Some(values) = options.get(key).filter(|value| !value.is_null()) else {
+                return Ok(Default::default());
+            };
+            let values = values.as_array().ok_or_else(|| format!("{key} is not a list"))?;
+            let mut names = Vec::new();
+            let mut read = Vec::new();
+            for value in values {
+                let object = value
+                    .as_object()
+                    .ok_or_else(|| format!("{key} is not a list of objects"))?;
+                match (optional_string(object, "file")?, optional_string(object, "code")?) {
+                    (Some(file), None) => {
+                        names.push(file.to_owned());
+                        read.push(read_file(files, file, budget)?);
+                    }
+                    (None, Some(code)) => {
+                        *budget = budget
+                            .checked_sub(code.len() as u64)
+                            .ok_or_else(|| FILES_TOO_LONG.to_owned())?;
+                        names.push(String::new());
+                        read.push(ContentScriptFile {
+                            path: String::new(),
+                            contents: code.to_owned(),
+                        });
+                    }
+                    _ => return Err(format!("Each entry of {key} must have either file or code")),
+                }
+            }
+            Ok((names, read))
+        };
+        let (js_names, js) = sources("js")?;
+        let (css_names, css) = sources("css")?;
+        let match_about_blank = optional_bool(options, "matchAboutBlank")?.unwrap_or(false)
+            || optional_bool(options, "matchOriginAsFallback")?.unwrap_or(false);
+        let entry = ContentScriptEntry {
+            matches,
+            exclude_matches: optional_owned_strings(options, "excludeMatches")?.unwrap_or_default(),
+            include_globs: optional_owned_strings(options, "includeGlobs")?,
+            exclude_globs: optional_owned_strings(options, "excludeGlobs")?,
+            js: js_names,
+            css: css_names,
+            run_at,
+            world,
+            all_frames: optional_bool(options, "allFrames")?.unwrap_or(false),
+            match_about_blank,
+        };
+        matcher_of(&entry)?;
+        Ok((ContentScript { entry, js, css }, is_user_style_sheet))
+    }
+
+    /// Forgets the scripts of contentScripts whose pages are not among the documents.
+    pub fn retain_owners(&mut self, documents: &[DocumentKey]) {
+        let is_live = |entry: &Entry| entry.owner.is_none_or(|owner| documents.contains(&owner));
+        if self.entries.iter().all(is_live) {
+            return;
+        }
+        self.entries.retain(is_live);
+        self.matchers = ContentScripts::new(self.entries.iter().map(|entry| &entry.content_script.entry));
+    }
+
+    /// Whether a page of the extension registered a script with contentScripts.register() that is still there.
+    pub fn has_scripts_of_pages(&self) -> bool {
+        self.entries.iter().any(|entry| entry.owner.is_some())
+    }
+
+    fn registrations(&self) -> impl Iterator<Item = &Registration> {
+        registrations_of(&self.entries)
+    }
+
+    fn position_of(&self, id: &str) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| entry.registration.is_some() && entry.id == id)
+    }
+
+    fn objects_of(argument: &Value) -> Result<Vec<&Map<String, Value>>, String> {
+        let Value::Array(scripts) = argument else {
+            return Err("The scripts are not a list".to_owned());
+        };
+        if scripts.len() > MAX_REGISTERED_CONTENT_SCRIPTS {
+            return Err("Too many content scripts are registered".to_owned());
+        }
+        scripts
+            .iter()
+            .map(|script| script.as_object().ok_or_else(|| "A script is not an object".to_owned()))
+            .collect()
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/ContentScriptFilter
+    fn ids_of(filter: &Value) -> Result<Option<Vec<String>>, String> {
+        match filter {
+            Value::Null => Ok(None),
+            Value::Object(filter) => optional_owned_strings(filter, "ids"),
+            _ => Err("The filter is not an object".to_owned()),
+        }
+    }
+
+    /// The bytes that the files of more content scripts may have.
+    fn files_budget(&self) -> u64 {
+        let length: u64 = self
+            .entries
+            .iter()
+            .map(|entry| files_length(&entry.content_script))
+            .sum();
+        MAX_FILES_LENGTH.saturating_sub(length)
+    }
+
+    /// Takes the content scripts over, if they are not too many and their files not too long, and keeps those that
+    /// persist across sessions.
+    fn replace(&mut self, entries: Vec<Entry>) -> Result<(), String> {
+        if entries.len() > MAX_REGISTERED_CONTENT_SCRIPTS {
+            return Err("Too many content scripts are registered".to_owned());
+        }
+        if entries
+            .iter()
+            .map(|entry| files_length(&entry.content_script))
+            .sum::<u64>()
+            > MAX_FILES_LENGTH
+        {
+            return Err(FILES_TOO_LONG.to_owned());
+        }
+        if entries
+            .iter()
+            .map(|entry| registration_length(&entry.id, &entry.content_script.entry))
+            .sum::<u64>()
+            > MAX_REGISTRATIONS_LENGTH
+        {
+            return Err("The registered content scripts are too long".to_owned());
+        }
+        // NB: Only a change of those that persist across sessions writes the file, so that no other change fails as the
+        //     file cannot be written.
+        if let Some(file) = &self.file
+            && !persisting(&entries).eq(persisting(&self.entries))
+        {
+            let saved = Value::Array(persisting(&entries).map(Registration::to_json).collect()).to_string();
+            // NB: What is kept must load again, which a file longer than load() reads would not.
+            if saved.len() as u64 > MAX_SAVED_LENGTH {
+                return Err("The registered content scripts are too long".to_owned());
+            }
+            let lock_path = file.with_extension("json.lock");
+            let _lock = profile_files::lock(&lock_path, MissingDirectory::Create)?;
+            profile_files::replace(file, saved.as_bytes(), MissingDirectory::Create)
+                .map_err(|error| format!("The content scripts could not be kept: {error}"))?;
+        }
+        self.matchers = ContentScripts::new(entries.iter().map(|entry| &entry.content_script.entry));
+        self.entries = entries;
+        Ok(())
+    }
+
+    /// Calls `on_file` for each file of the registered content scripts that goes into the document with the URL, see
+    /// ContentScripts::for_each_file_of_document(). Only the scripts whose `may_go_into` answers true for whether they
+    /// go into about:blank and about:srcdoc documents go in. A style sheet of the user origin goes in as such.
+    pub fn for_each_file_of_document<'a>(
+        &'a self,
+        url: &str,
+        principal_url: Option<&str>,
+        is_top_level: bool,
+        may_go_into: impl Fn(bool) -> bool,
+        mut on_file: impl FnMut(ContentScriptInjection, ContentScriptWorld, &'a ContentScriptFile),
+    ) {
+        let matching = self.matchers.matching_entries(url, principal_url, is_top_level);
+        for (entry, matches) in self.entries.iter().zip(matching) {
+            let script = &entry.content_script;
+            if !matches || !may_go_into(script.entry.match_about_blank) {
+                continue;
+            }
+            let style_sheet = if entry.is_user_style_sheet {
+                ContentScriptInjection::UserStyleSheet
+            } else {
+                ContentScriptInjection::StyleSheet
+            };
+            for file in &script.css {
+                on_file(style_sheet, script.entry.world, file);
+            }
+            let injection = match script.entry.run_at {
+                RunAt::DocumentStart => ContentScriptInjection::DocumentStart,
+                RunAt::DocumentEnd => ContentScriptInjection::DocumentEnd,
+                RunAt::DocumentIdle => ContentScriptInjection::DocumentIdle,
+            };
+            for file in &script.js {
+                on_file(injection, script.entry.world, file);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Files;
+
+    impl ExtensionFileSource for Files {
+        fn url_path_of(&self, text: &str) -> Option<String> {
+            if text.contains("://") {
+                return None;
+            }
+            Some(format!("/{}", text.trim_start_matches('/')))
+        }
+        fn read(&self, url_path: &str, max_length: u64) -> Result<String, ResourcePathError> {
+            if url_path == "/missing.js" {
+                return Err(ResourcePathError::NotFound);
+            }
+            // NB: The file /long.js is 4 MiB long.
+            let contents = if url_path == "/long.js" {
+                " ".repeat(4 * 1024 * 1024)
+            } else {
+                format!("// {url_path}")
+            };
+            if contents.len() as u64 > max_length {
+                return Err(ResourcePathError::TooLarge);
+            }
+            Ok(contents)
+        }
+    }
+
+    fn scripts() -> RegisteredContentScripts {
+        RegisteredContentScripts::load(None, &Files)
+    }
+
+    fn call(scripts: &mut RegisteredContentScripts, function: &str, argument: Value) -> Result<String, String> {
+        scripts.handle(function, &[argument], &Files)
+    }
+
+    fn files_of(scripts: &RegisteredContentScripts, url: &str) -> Vec<String> {
+        let mut files = Vec::new();
+        scripts.for_each_file_of_document(
+            url,
+            None,
+            true,
+            |_| true,
+            |injection, world, file| {
+                files.push(format!("{injection:?} {world:?} {}", file.path));
+            },
+        );
+        files
+    }
+
+    #[test]
+    fn registered_scripts_go_into_matching_documents() {
+        let mut scripts = scripts();
+        let registered = call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{"id": "a", "matches": ["https://a.example/*"], "excludeMatches": ["https://a.example/no/*"],
+                    "js": ["a.js", "/b.js"], "css": ["a.css"], "cssOrigin": "user", "runAt": "document_start",
+                    "world": "MAIN", "persistAcrossSessions": false}]),
+        );
+        assert_eq!(registered, Ok("null".to_owned()));
+        assert_eq!(
+            files_of(&scripts, "https://a.example/page"),
+            vec![
+                "UserStyleSheet Main a.css",
+                "DocumentStart Main a.js",
+                "DocumentStart Main b.js"
+            ]
+        );
+        assert!(files_of(&scripts, "https://a.example/no/page").is_empty());
+        assert!(files_of(&scripts, "https://b.example/").is_empty());
+        let got: Value =
+            serde_json::from_str(&call(&mut scripts, "getRegisteredContentScripts", Value::Null).unwrap()).unwrap();
+        assert_eq!(
+            got,
+            json!([{"id": "a", "allFrames": false, "matches": ["https://a.example/*"],
+                       "excludeMatches": ["https://a.example/no/*"], "matchOriginAsFallback": false,
+                       "runAt": "document_start", "world": "MAIN", "persistAcrossSessions": false,
+                       "cssOrigin": "user", "js": ["a.js", "/b.js"], "css": ["a.css"]}])
+        );
+    }
+
+    #[test]
+    fn registrations_are_bounded_in_length() {
+        let mut scripts = scripts();
+        let patterns = |count: usize| -> Vec<String> {
+            (0..count)
+                .map(|index| format!("https://a.example/{index}/{}", "a".repeat(4000)))
+                .collect()
+        };
+        let register = |scripts: &mut RegisteredContentScripts, id: &str, count: usize| {
+            call(
+                scripts,
+                "registerContentScripts",
+                json!([{"id": id, "matches": patterns(count), "js": ["a.js"]}]),
+            )
+        };
+        let too_long = Err("The registered content scripts are too long".to_owned());
+        assert_eq!(register(&mut scripts, "a", 300), too_long);
+        // NB: Each call fits, but together they do not.
+        assert_eq!(register(&mut scripts, "a", 150), Ok("null".to_owned()));
+        assert_eq!(register(&mut scripts, "b", 150), too_long);
+        assert_eq!(
+            call(&mut scripts, "getRegisteredContentScripts", json!({"ids": ["b"]})),
+            Ok("[]".to_owned())
+        );
+    }
+
+    #[test]
+    fn scripts_of_pages_go_away_with_their_pages() {
+        const PAGE: DocumentKey = (1, 1);
+        const OTHER_PAGE: DocumentKey = (1, 2);
+        let mut scripts = scripts();
+        let register = |scripts: &mut RegisteredContentScripts, page, options: Value| {
+            scripts.handle_content_scripts(page, "register", &[options], &Files, |pattern| {
+                pattern.starts_with("https://a.example/")
+            })
+        };
+        let id = register(
+            &mut scripts,
+            PAGE,
+            json!({"matches": ["https://a.example/*"], "js": [{"code": "1"}, {"file": "a.js"}]}),
+        )
+        .unwrap();
+        register(
+            &mut scripts,
+            OTHER_PAGE,
+            json!({"matches": ["https://a.example/*"], "css": [{"file": "a.css"}], "cssOrigin": "user"}),
+        )
+        .unwrap();
+        assert_eq!(
+            register(
+                &mut scripts,
+                PAGE,
+                json!({"matches": ["https://b.example/*"], "js": [{"code": "1"}]})
+            ),
+            Err("Permission denied to register a content script for https://b.example/*".to_owned())
+        );
+        assert_eq!(
+            files_of(&scripts, "https://a.example/"),
+            vec![
+                "DocumentIdle Isolated ",
+                "DocumentIdle Isolated a.js",
+                "UserStyleSheet Isolated a.css"
+            ]
+        );
+        // NB: The scripting API neither lists nor unregisters them.
+        assert_eq!(
+            call(&mut scripts, "getRegisteredContentScripts", Value::Null),
+            Ok("[]".to_owned())
+        );
+        call(&mut scripts, "unregisterContentScripts", Value::Null).unwrap();
+        assert!(scripts.has_scripts_of_pages());
+
+        // A page unregisters only its own scripts.
+        let id: Value = serde_json::from_str(&id).unwrap();
+        scripts
+            .handle_content_scripts(OTHER_PAGE, "unregister", &[id.clone()], &Files, |_| true)
+            .unwrap();
+        assert_eq!(files_of(&scripts, "https://a.example/").len(), 3);
+        scripts
+            .handle_content_scripts(PAGE, "unregister", &[id], &Files, |_| true)
+            .unwrap();
+        assert_eq!(
+            files_of(&scripts, "https://a.example/"),
+            vec!["UserStyleSheet Isolated a.css"]
+        );
+
+        scripts.retain_owners(&[PAGE]);
+        assert!(files_of(&scripts, "https://a.example/").is_empty());
+        assert!(!scripts.has_scripts_of_pages());
+    }
+
+    #[test]
+    fn updates_keep_what_they_do_not_name() {
+        let mut scripts = scripts();
+        call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{"id": "a", "matches": ["https://a.example/*"], "js": ["a.js"], "allFrames": true}]),
+        )
+        .unwrap();
+        call(
+            &mut scripts,
+            "updateContentScripts",
+            json!([{"id": "a", "matches": ["https://b.example/*"]}]),
+        )
+        .unwrap();
+        assert!(files_of(&scripts, "https://a.example/").is_empty());
+        assert_eq!(
+            files_of(&scripts, "https://b.example/"),
+            vec!["DocumentIdle Isolated a.js"]
+        );
+        let got: Value =
+            serde_json::from_str(&call(&mut scripts, "getRegisteredContentScripts", json!({"ids": ["a"]})).unwrap())
+                .unwrap();
+        assert_eq!(got[0]["allFrames"], json!(true));
+        assert_eq!(got[0]["persistAcrossSessions"], json!(true));
+    }
+
+    #[test]
+    fn unregistering_removes_the_named_scripts_or_all() {
+        let mut scripts = scripts();
+        call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{"id": "a", "matches": ["https://a.example/*"], "js": ["a.js"]},
+                   {"id": "b", "matches": ["https://a.example/*"], "js": ["b.js"]}]),
+        )
+        .unwrap();
+        assert_eq!(
+            call(&mut scripts, "unregisterContentScripts", json!({"ids": ["c"]})),
+            Err("Content script with id \"c\" does not exist.".to_owned())
+        );
+        call(&mut scripts, "unregisterContentScripts", json!({"ids": ["a"]})).unwrap();
+        assert_eq!(
+            files_of(&scripts, "https://a.example/"),
+            vec!["DocumentIdle Isolated b.js"]
+        );
+        call(&mut scripts, "unregisterContentScripts", Value::Null).unwrap();
+        assert!(files_of(&scripts, "https://a.example/").is_empty());
+    }
+
+    #[test]
+    fn wrong_registrations_change_nothing() {
+        let mut scripts = scripts();
+        let script = |id: &str| json!({"id": id, "matches": ["https://a.example/*"], "js": ["a.js"]});
+        call(&mut scripts, "registerContentScripts", json!([script("a")])).unwrap();
+        let mut refusal = |function: &str, argument: Value| call(&mut scripts, function, argument).unwrap_err();
+        assert_eq!(
+            refusal("registerContentScripts", json!([script("b"), script("a")])),
+            "Content script with id \"a\" is already registered."
+        );
+        assert_eq!(
+            refusal("registerContentScripts", json!([script("b"), script("b")])),
+            "Script ID \"b\" found more than once in 'scripts' array."
+        );
+        assert_eq!(
+            refusal("registerContentScripts", json!([script("_b")])),
+            "Invalid content script id."
+        );
+        assert_eq!(
+            refusal(
+                "registerContentScripts",
+                json!([{"id": "b", "matches": ["https://a.example/*"]}])
+            ),
+            "At least one js or css must be specified."
+        );
+        assert_eq!(
+            refusal("registerContentScripts", json!([{"id": "b", "js": ["a.js"]}])),
+            "matches must be specified."
+        );
+        assert_eq!(
+            refusal("updateContentScripts", json!([{"id": "b"}])),
+            "Content script with id \"b\" does not exist."
+        );
+        assert!(
+            !refusal(
+                "registerContentScripts",
+                json!([{"id": "b", "matches": ["nope"], "js": ["a.js"]}])
+            )
+            .is_empty()
+        );
+        assert!(
+            !refusal(
+                "registerContentScripts",
+                json!([{"id": "b", "matches": ["https://a.example/*"], "js": ["missing.js"]}])
+            )
+            .is_empty()
+        );
+        assert!(
+            !refusal(
+                "registerContentScripts",
+                json!([{"id": "b", "matches": ["https://a.example/*"], "js": ["https://a.example/a.js"]}])
+            )
+            .is_empty()
+        );
+        assert!(!refusal("updateContentScripts", json!([{"id": "a", "runAt": "later"}])).is_empty());
+        let ids: Vec<String> =
+            serde_json::from_str::<Value>(&call(&mut scripts, "getRegisteredContentScripts", Value::Null).unwrap())
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|script| script["id"].as_str().unwrap().to_owned())
+                .collect();
+        assert_eq!(ids, vec!["a"]);
+    }
+
+    #[test]
+    fn files_are_read_only_up_to_their_total_length() {
+        let mut scripts = scripts();
+        let too_long = Err(FILES_TOO_LONG.to_owned());
+        let long_files = |count: usize| vec!["long.js"; count];
+        assert_eq!(
+            call(
+                &mut scripts,
+                "registerContentScripts",
+                json!([{"id": "a", "matches": ["https://a.example/*"], "js": long_files(512)}]),
+            ),
+            too_long
+        );
+        call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{"id": "a", "matches": ["https://a.example/*"], "js": long_files(15)}]),
+        )
+        .unwrap();
+        assert_eq!(
+            call(
+                &mut scripts,
+                "registerContentScripts",
+                json!([{"id": "b", "matches": ["https://a.example/*"], "js": long_files(2)}]),
+            ),
+            too_long
+        );
+        // NB: The files of a script that an update replaces make room for those of the update.
+        call(
+            &mut scripts,
+            "updateContentScripts",
+            json!([{"id": "a", "js": long_files(16)}]),
+        )
+        .unwrap();
+        let register_page_script = |scripts: &mut RegisteredContentScripts, js: Value| {
+            scripts.handle_content_scripts(
+                (1, 1),
+                "register",
+                &[json!({"matches": ["https://a.example/*"], "js": js})],
+                &Files,
+                |_| true,
+            )
+        };
+        assert_eq!(
+            register_page_script(&mut scripts, json!([{"file": "long.js"}])),
+            too_long
+        );
+        assert_eq!(register_page_script(&mut scripts, json!([{"code": "1"}])), too_long);
+    }
+
+    #[test]
+    fn only_changes_of_persisting_scripts_write_the_file() {
+        // NB: The storage directory cannot be made, as a regular file is where its parent would be.
+        let file = std::env::temp_dir().join(format!(
+            "ladybird-registered-content-scripts-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::write(&file, "").unwrap();
+        let mut scripts = RegisteredContentScripts::load(Some(file.join("storage")), &Files);
+        assert!(
+            call(
+                &mut scripts,
+                "registerContentScripts",
+                json!([{"id": "kept", "matches": ["https://a.example/*"], "js": ["a.js"]}]),
+            )
+            .is_err()
+        );
+        call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{"id": "session", "matches": ["https://a.example/*"], "js": ["a.js"], "persistAcrossSessions": false}]),
+        )
+        .unwrap();
+        scripts
+            .handle_content_scripts(
+                (1, 1),
+                "register",
+                &[json!({"matches": ["https://a.example/*"], "js": [{"code": "1"}]})],
+                &Files,
+                |_| true,
+            )
+            .unwrap();
+        call(&mut scripts, "unregisterContentScripts", Value::Null).unwrap();
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn persisting_scripts_are_kept_across_sessions() {
+        let directory = std::env::temp_dir().join(format!(
+            "ladybird-registered-content-scripts-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        let mut scripts = RegisteredContentScripts::load(Some(directory.clone()), &Files);
+        call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{"id": "kept", "matches": ["https://a.example/*"], "js": ["a.js"]},
+                   {"id": "dropped", "matches": ["https://a.example/*"], "js": ["b.js"], "persistAcrossSessions": false}]),
+        )
+        .unwrap();
+        let loaded = RegisteredContentScripts::load(Some(directory.clone()), &Files);
+        assert_eq!(
+            files_of(&loaded, "https://a.example/"),
+            vec!["DocumentIdle Isolated a.js"]
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+}

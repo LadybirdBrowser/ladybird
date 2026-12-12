@@ -105,6 +105,11 @@ fn parsed_hosts(permissions: &Permissions) -> Vec<MatchPattern> {
         .collect()
 }
 
+/// Whether the host permissions grant the hosts of the match pattern, which grants nothing if it is not valid.
+pub fn grant_hosts_of(permissions: &Permissions, pattern: &str) -> bool {
+    MatchPattern::parse(pattern).is_ok_and(|pattern| grants_origin(&parsed_hosts(permissions), &pattern))
+}
+
 /// Whether the host permissions grant the hosts of the origin.
 fn grants_origin(hosts: &[MatchPattern], origin: &MatchPattern) -> bool {
     hosts.iter().any(|host| host.grants_hosts_of(origin))

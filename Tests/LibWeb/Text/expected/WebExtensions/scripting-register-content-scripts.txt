@@ -1,0 +1,15 @@
+register: undefined
+get before register: []
+get by ID: [{"id":"registered-<id>","allFrames":false,"matches":["*://registered.executescript.localhost/*scripting-registered-<id>*"],"matchOriginAsFallback":false,"runAt":"document_idle","world":"ISOLATED","persistAcrossSessions":false,"cssOrigin":"user","css":["/war/scripting/registered.css"],"js":["war/scripting/registered.js"]}]
+register again: error: Content script with id "registered-<id>" is already registered.
+register twice: error: Script ID "registered-<id>-2" found more than once in 'scripts' array.
+invalid ID: error: Invalid content script id.
+no files: error: At least one js or css must be specified.
+file of another: error: https://example.com/a.js is not a file of the extension
+update: undefined
+update of none: error: Content script with id "registered-<id>-5" does not exist.
+after update: runAt document_end, js ["war/scripting/registered.js"], cssOrigin user
+content script: color rgb(1, 2, 3), page global undefined
+unregister of none: error: Content script with id "registered-<id>-6" does not exist.
+unregister: undefined
+get after unregister: []

@@ -2008,6 +2008,15 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    // NB: Extensions keep nothing from private sessions, and the scripts that a page registers would outlive it or go
+    //     into the documents of sessions that are not private, so a page in a private session registers none.
+    if (client().is_private() == IsPrivate::Yes
+        && ((namespace_name == "scripting"sv && function_name.is_one_of("registerContentScripts"sv, "updateContentScripts"sv, "unregisterContentScripts"sv))
+            || namespace_name == "contentScripts"sv)) {
+        async_deliver_extension_api_response(document_id, {}, request_id, "Content scripts cannot be registered in private browsing"_string, {});
+        return;
+    }
+
     // NB: These events tell of tabs, and extensions see no tab of a private session, so the Hub sends none of them to a
     //     page in a private session.
     if (client().is_private() == IsPrivate::Yes && function_name == "addListener"sv && namespace_name.is_one_of("webNavigation"sv, "webRequest"sv, "tabs"sv)) {
@@ -2050,7 +2059,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ExtensionPage, namespace_name, function_name, arguments_json);
-    if (namespace_name == "webRequest"sv)
+    if (namespace_name.is_one_of("webRequest"sv, "contentScripts"sv))
         ExtensionWebRequests::listeners_may_have_changed();
     if (namespace_name == "alarms"sv)
         extension->schedule_alarms();
