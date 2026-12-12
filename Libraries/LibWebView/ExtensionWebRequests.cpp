@@ -425,12 +425,51 @@ static void dispatch_for_request_server(StringView event_name, u64 web_request_i
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRequest
-// The ID that the Hub gave each request that may still redirect, by the random ID that its client gave it, which the
-// requests that follow its redirects have too, oldest first.
+// The child ID of the process that a RequestServer client is for, which is 0 for the Hub's own clients.
+static Optional<u64> child_id_of_client(int client_id)
+{
+    if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id))
+        return 0;
+    Optional<u64> child_id;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.request_server_site_bindings().has_client(client_id))
+            return IterationDecision::Continue;
+        child_id = client.child_id();
+        return IterationDecision::Break;
+    });
+    if (child_id.has_value())
+        return child_id;
+    WorkerAgentManager::the().for_each_client([&](WebWorkerClient& client) {
+        if (!client.request_server_site_bindings().has_client(client_id))
+            return IterationDecision::Continue;
+        child_id = client.child_id();
+        return IterationDecision::Break;
+    });
+    return child_id;
+}
+
+// The ID that the Hub gave each request that may still redirect, by the process that made it and the random ID that it
+// gave the request, which the requests that follow its redirects have too, oldest first.
+struct RequestChain {
+    u64 child_id { 0 };
+    u64 chain_id { 0 };
+
+    bool operator==(RequestChain const&) const = default;
+};
+
+}
+
+template<>
+struct AK::Traits<WebView::ExtensionWebRequests::RequestChain> : public AK::DefaultTraits<WebView::ExtensionWebRequests::RequestChain> {
+    static unsigned hash(WebView::ExtensionWebRequests::RequestChain const& chain) { return pair_int_hash(u64_hash(chain.child_id), u64_hash(chain.chain_id)); }
+};
+
+namespace WebView::ExtensionWebRequests {
+
 static constexpr size_t max_request_chains = 4096;
 struct RequestChains {
-    HashMap<u64, u64> request_ids;
-    Queue<u64> chain_ids;
+    HashMap<RequestChain, u64> request_ids;
+    Queue<RequestChain> chains;
 };
 static RequestChains& request_chains()
 {
@@ -438,24 +477,27 @@ static RequestChains& request_chains()
     return *chains;
 }
 
-void will_start_request(RefPtr<BrowsingSession> const& session, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+void will_start_request(RefPtr<BrowsingSession> const& session, int client_id, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
 {
     if (!session || !observed_events(session->is_private()).before_request) {
         decide_request({});
         return;
     }
     // NB: A request that follows a redirect has the name of the request that redirected. The random ID comes from the
-    //     process that makes the request, so it only names its own requests to the Hub.
-    if (web_request_chain_id != 0) {
+    //     process that makes the request, so it only names the requests of that process. The Hub makes the requests of
+    //     navigations itself, also when a redirect moves the navigation to another process.
+    auto child_id = child_id_of_client(client_id);
+    if (web_request_chain_id != 0 && child_id.has_value()) {
+        RequestChain chain { .child_id = *child_id, .chain_id = web_request_chain_id };
         auto& chains = request_chains();
-        if (auto id = chains.request_ids.get(web_request_chain_id); id.has_value()) {
+        if (auto id = chains.request_ids.get(chain); id.has_value()) {
             request.id = *id;
         } else {
             request.id = Extension::allocate_event_token();
-            if (chains.chain_ids.size() >= max_request_chains)
-                chains.request_ids.remove(chains.chain_ids.dequeue());
-            chains.request_ids.set(web_request_chain_id, request.id);
-            chains.chain_ids.enqueue(web_request_chain_id);
+            if (chains.chains.size() >= max_request_chains)
+                chains.request_ids.remove(chains.chains.dequeue());
+            chains.request_ids.set(chain, request.id);
+            chains.chains.enqueue(chain);
         }
     }
     dispatch_for_request_server("onBeforeRequest"sv, web_request_id, move(request), move(decide_request));

@@ -46,7 +46,7 @@ void documents_may_have_gone_away();
 Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<URL::URL> document_url);
 
 // The request of a RequestServer client of the session is about to start, and waits for the decision.
-void will_start_request(RefPtr<BrowsingSession> const&, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+void will_start_request(RefPtr<BrowsingSession> const&, int client_id, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The request, with the ID that the Hub gave it if it saw it before, is about to go out with its headers, and waits for
 // the decision.
