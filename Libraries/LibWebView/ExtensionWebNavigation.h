@@ -50,6 +50,8 @@ void navigation_did_commit(CanonicalNavigable const&, URL::URL const& previous_u
 void active_document_did_dispatch_dom_content_loaded(CanonicalNavigable const&);
 // The navigable's active document finished loading.
 void active_document_did_complete(CanonicalNavigable const&);
+// The navigable's active document is its initial about:blank document, which finished loading without a navigation.
+void initial_about_blank_did_complete(CanonicalNavigable const&);
 
 // Runs webNavigation.getFrame() or webNavigation.getAllFrames() for the document of the extension, with the arguments
 // as a JSON array, and answers the page.

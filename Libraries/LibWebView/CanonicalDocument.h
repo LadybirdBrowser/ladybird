@@ -93,6 +93,9 @@ public:
     void set_completely_loaded() { m_completely_loaded = true; }
     bool has_dispatched_dom_content_loaded() const { return m_has_dispatched_dom_content_loaded; }
     void set_has_dispatched_dom_content_loaded() { m_has_dispatched_dom_content_loaded = true; }
+    // Whether extensions were told that the document completely loaded, which they are once, as it is active.
+    bool extensions_were_told_of_completion() const { return m_extensions_were_told_of_completion; }
+    void set_extensions_were_told_of_completion() { m_extensions_were_told_of_completion = true; }
 
     // https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
     // Whether the document has previously released a successful pointer lock with exitPointerLock(), and has not
@@ -168,6 +171,7 @@ private:
     Web::ReferrerPolicy::ReferrerPolicy m_iframe_referrer_policy { Web::ReferrerPolicy::ReferrerPolicy::EmptyString };
     bool m_completely_loaded { false };
     bool m_has_dispatched_dom_content_loaded { false };
+    bool m_extensions_were_told_of_completion { false };
     u32 m_unload_counter { 0 };
     bool m_is_local_file_content { false };
     bool m_is_the_browsers_own { false };

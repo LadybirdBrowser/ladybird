@@ -2483,8 +2483,13 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
     auto previous_url = target_navigable->active_document_url();
     target_navigable->set_active_session_history_entry(target_entry);
     target_navigable->send_replicated_state();
-    ExtensionWebNavigation::navigation_did_commit(*target_navigable, previous_url,
-        request.kind == Web::SameDocumentNavigationKind::Fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate);
+    // NB: window.open() updates the URL of the initial about:blank document of the window it makes, before extensions
+    //     are told of that document's load, which tells of it as a navigation.
+    auto const& document = target_navigable->active_document();
+    if (!document.is_initial_about_blank() || document.extensions_were_told_of_completion()) {
+        ExtensionWebNavigation::navigation_did_commit(*target_navigable, previous_url,
+            request.kind == Web::SameDocumentNavigationKind::Fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate);
+    }
 
     // 6. Apply the push/replace history step targetStep to traversable given historyHandling and userInvolvement.
     apply_the_push_or_replace_history_step(operation, *target_step, request.history_handling, request.user_involvement);

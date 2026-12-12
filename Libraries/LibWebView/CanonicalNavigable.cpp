@@ -1748,17 +1748,31 @@ bool CanonicalNavigable::is_script_closable() const
         || traversable.session_history().size() == 1;
 }
 
+// NB: A document that document.open() replaced the contents of loads again, which extensions do not see as a load. The
+//     initial about:blank document of a new browsing context is completely loaded as it is created, before extensions
+//     can be told, so what they were told of is kept apart from that. As no navigation committed it, extensions are
+//     told of all of its load at once.
+static void tell_extensions_of_completion(CanonicalNavigable const& navigable, CanonicalDocument& document)
+{
+    if (document.extensions_were_told_of_completion())
+        return;
+    document.set_extensions_were_told_of_completion();
+    if (document.is_initial_about_blank() && !document.has_dispatched_dom_content_loaded()) {
+        document.set_has_dispatched_dom_content_loaded();
+        ExtensionWebNavigation::initial_about_blank_did_complete(navigable);
+        return;
+    }
+    ExtensionWebNavigation::active_document_did_complete(navigable);
+}
+
 void CanonicalNavigable::document_completely_finished_loading(CanonicalDocument& document)
 {
-    // NB: A document that document.open() replaced the contents of loads again, which extensions do not see as a load.
-    auto was_completely_loaded = document.is_completely_loaded();
     document.set_completely_loaded();
     if (&document != &active_document())
         return;
     send_replicated_state();
     send_completely_finished_loading_to_container();
-    if (!was_completely_loaded)
-        ExtensionWebNavigation::active_document_did_complete(*this);
+    tell_extensions_of_completion(*this, document);
 }
 
 void CanonicalNavigable::document_did_dispatch_dom_content_loaded(CanonicalDocument& document)
@@ -1920,7 +1934,7 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     if (document != previous_document && document->has_dispatched_dom_content_loaded())
         ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
     if (document != previous_document && document->is_completely_loaded())
-        ExtensionWebNavigation::active_document_did_complete(*this);
+        tell_extensions_of_completion(*this, *document);
 
     // The displaced document is gone, and its child navigables with it. When another page hosts the activated
     // document, the page that hosted the displaced one holds the navigable remotely from now on.

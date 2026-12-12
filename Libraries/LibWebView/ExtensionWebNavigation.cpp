@@ -210,6 +210,16 @@ void active_document_did_complete(CanonicalNavigable const& navigable)
     fire("onCompleted"sv, navigable, navigable.active_document_url());
 }
 
+// NB: The initial about:blank document of a window that window.open() makes without a URL is told of as a navigation to
+//     about:blank that starts, commits and loads, so that no extension sees a load that never committed.
+void initial_about_blank_did_complete(CanonicalNavigable const& navigable)
+{
+    fire("onBeforeNavigate"sv, navigable, navigable.active_document_url());
+    navigation_did_commit(navigable, navigable.active_document_url(), Commit::NewDocument);
+    active_document_did_dispatch_dom_content_loaded(navigable);
+    active_document_did_complete(navigable);
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getFrame
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
 void handle_frames_request(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
