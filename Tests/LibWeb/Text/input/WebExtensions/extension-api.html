@@ -7,9 +7,9 @@
         const webPageUrl = await httpServer.createEcho("GET", "/extension-api-web-page", {
             status: 200,
             headers: { "Content-Type": "text/html" },
-            body: `<!DOCTYPE html><script>parent.postMessage("web page: " + typeof browser + " " + typeof chrome, "*")<\/script>`,
+            body: `<!DOCTYPE html><script>parent.postMessage("web page: " + typeof browser + " [" + Object.keys(globalThis.chrome ?? {}).filter(key => !["loadTimes", "csi", "app"].includes(key)).join() + "]", "*")<\/script>`,
         });
-        println(`this page: ${typeof browser} ${typeof chrome}`);
+        println(`this page: ${typeof browser} [${Object.keys(globalThis.chrome ?? {}).filter(key => !["loadTimes", "csi", "app"].includes(key)).join()}]`);
 
         const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
         const iframe = document.createElement("iframe");

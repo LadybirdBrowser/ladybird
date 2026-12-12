@@ -32,6 +32,9 @@ namespace Web::WebExtensions {
 // bootstrap data: the JSON of what the API needs from its start.
 WEB_API void set_hosted_extension(String uuid, String bootstrap_json);
 
+// Whether the process hosts the pages of an extension.
+WEB_API bool process_hosts_extension_pages();
+
 // The document has its Window and its ID, and no script of it ran yet.
 WEB_API void document_was_created(DOM::Document&);
 // The document is being destroyed, and its API stops working.

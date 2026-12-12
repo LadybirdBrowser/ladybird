@@ -77,6 +77,7 @@
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/Speech/SpeechSynthesis.h>
 #include <LibWeb/ViewTransition/ViewTransition.h>
+#include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
@@ -84,7 +85,7 @@
 namespace Web::Bindings {
 
 // Defined on the Rust side, see Bindings/Rust/src/html/environments.rs.
-extern "C" void web_html_initialize_window_web_interfaces(GC::Cell* realm_execution_context, Wrappable* internals);
+extern "C" void web_html_initialize_window_web_interfaces(GC::Cell* realm_execution_context, Wrappable* internals, bool process_hosts_extension_pages);
 
 // Sets up the web interfaces of the window in the realm of a realm execution context from
 // create_a_new_javascript_realm(), whose global object is a wrapper of the window.
@@ -93,7 +94,7 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
     GC::Ptr<Internals::Internals> internals;
     if (window.is_internals_object_exposed())
         internals = GC::Heap::the().allocate<Internals::Internals>(window);
-    web_html_initialize_window_web_interfaces(&realm_execution_context, internals.ptr());
+    web_html_initialize_window_web_interfaces(&realm_execution_context, internals.ptr(), WebExtensions::process_hosts_extension_pages());
     return {};
 }
 

@@ -53,5 +53,13 @@
         "user_agent": [
             "hide_Chromium"
         ]
+    },
+    {
+        "sites": [
+            "https://infosec.pub"
+        ],
+        "user_agent": [
+            "hide_Chromium"
+        ]
     }
 ]

@@ -68,6 +68,8 @@ pub(crate) mod canvas_text_drawing_styles;
 #[cfg(not(test))]
 pub(crate) mod canvas_transform;
 #[cfg(not(test))]
+pub(crate) mod chrome_object;
+#[cfg(not(test))]
 pub(crate) mod close_event;
 #[cfg(not(test))]
 pub(crate) mod close_watcher;
