@@ -27,3 +27,4 @@ onErrorOccurred: refused, net::ERR_FAILED
 failed frame: true, error occurred true
 onCreatedNavigationTarget: second, source tab true, source frame true, new tab true
 blank tab, navigation targets: 1
+rewritten document: DOMContentLoaded 2, completed 2

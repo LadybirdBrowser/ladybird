@@ -5,7 +5,7 @@
     const lines = [];
     const report = line => lines.push(line);
     const url = new URL(location.hash.substring(1));
-    const second = url.hash.substring(1);
+    const [second, rewritten] = url.hash.substring(1).split("|");
     url.hash = "";
     const path = text => {
         const parsed = new URL(text);
@@ -140,5 +140,20 @@
     await until(() => events.some(event => event.name === "onCommitted" && isOtherTab(event.details.tabId)));
     report(`blank tab, navigation targets: ${count("onCreatedNavigationTarget")}`);
     blank.close();
+
+    // A document whose contents are replaced once it loaded is reported to have loaded once.
+    const rewrittenFrame = document.createElement("iframe");
+    rewrittenFrame.src = rewritten;
+    document.body.appendChild(rewrittenFrame);
+    await until(() =>
+        events.some(
+            event => event.name === "onReferenceFragmentUpdated" && path(event.details.url) === "rewritten#done"
+        )
+    );
+    const loadsOfRewritten = name =>
+        events.filter(event => event.name === name && path(event.details.url) === "rewritten").length;
+    report(
+        `rewritten document: DOMContentLoaded ${loadsOfRewritten("onDOMContentLoaded")}, completed ${loadsOfRewritten("onCompleted")}`
+    );
     parent.postMessage(lines, "*");
 })();
