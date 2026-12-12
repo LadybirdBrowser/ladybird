@@ -2245,6 +2245,9 @@ private:
     // Used by evaluate_media_queries_and_report_changes().
     bool m_needs_media_query_list_evaluation { false };
     bool m_needs_media_rule_evaluation { false };
+
+    // Viewport axes whose readers have been marked since the last style update.
+    StyleEnvironmentChange m_invalidated_viewport_axes {};
     Vector<GC::Weak<CSS::MediaQueryList>> m_media_query_lists;
 
     bool m_has_completed_style_update { false };

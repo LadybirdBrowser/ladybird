@@ -3166,6 +3166,7 @@ void Document::update_style_computer_viewport_rect()
     if (style_computer().viewport_rect_for_style_environment() != viewport_rect())
         style_computer().bump_viewport_environment_version();
     style_computer().set_viewport_rect({}, viewport_rect());
+    m_invalidated_viewport_axes = {};
 }
 
 void Document::set_quirks_mode(QuirksMode mode)
@@ -3263,6 +3264,14 @@ void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewpo
         moved_axes |= StyleEnvironmentChange::ViewportWidth;
     if (viewport_size.height() != previous_viewport_size.height())
         moved_axes |= StyleEnvironmentChange::ViewportHeight;
+
+    // Several resizes can arrive before style is updated. Readers of an axis we already invalidated
+    // will resolve against the latest viewport when the style computer takes the new rect.
+    moved_axes &= ~m_invalidated_viewport_axes;
+    if (moved_axes == StyleEnvironmentChange {})
+        return;
+    m_invalidated_viewport_axes |= moved_axes;
+
     for (auto style_node : style_engine.viewport_dependent_style_nodes(read, to_underlying(moved_axes))) {
         auto element = style_computer().element_for_style_node(style_node.value());
         if (!element || !element->is_connected() || &element->document() != this)
