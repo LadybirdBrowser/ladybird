@@ -235,7 +235,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // The entry: the top bits of the Fibonacci hash of the shape and the name.
         let entry_size_log2 = layout.keyed_lookup_cache_entry_size.trailing_zeros();
         let bits = layout.keyed_lookup_cache_index_bits;
-        self.masm.xor32(scratch, shape, name);
+        // Fold in the last characters of inline strings, as KeyedPropertyLookupCache::entry_index_for does.
+        self.masm.shr64_imm(scratch, name, 32);
+        self.masm.xor32(scratch, scratch, name);
+        self.masm.xor32(scratch, scratch, shape);
         self.masm.mul32_imm(
             scratch,
             scratch,
