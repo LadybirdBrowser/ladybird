@@ -13,7 +13,23 @@
 #include <QLabel>
 #include <QPushButton>
 
+#if defined(AK_OS_LINUX)
+#    include <LibFileSystem/FileSystem.h>
+#endif
+
 namespace Ladybird {
+
+static bool can_launch_client()
+{
+#if defined(AK_OS_LINUX)
+    // A Flatpak sees none of the applications installed on the host, so it has no Firefox to open as the client. It
+    // could start one only through Flatpak's host commands, which escape the sandbox.
+    static bool const is_inside_flatpak = FileSystem::exists("/.flatpak-info"sv);
+    return !is_inside_flatpak;
+#else
+    return true;
+#endif
+}
 
 DevToolsBanner::DevToolsBanner(QWidget* parent)
     : QWidget(parent)
@@ -31,9 +47,11 @@ DevToolsBanner::DevToolsBanner(QWidget* parent)
     layout->addWidget(m_label);
     layout->addStretch();
 
-    auto* launch_client_button = new QPushButton("Open client", this);
-    connect(launch_client_button, &QPushButton::clicked, this, &DevToolsBanner::launch_client_requested);
-    layout->addWidget(launch_client_button);
+    if (can_launch_client()) {
+        auto* launch_client_button = new QPushButton("Open client", this);
+        connect(launch_client_button, &QPushButton::clicked, this, &DevToolsBanner::launch_client_requested);
+        layout->addWidget(launch_client_button);
+    }
 
     auto* disable_button = new QPushButton("Disable", this);
     connect(disable_button, &QPushButton::clicked, this, &DevToolsBanner::disable_requested);
