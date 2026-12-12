@@ -219,10 +219,7 @@ impl<'a> Node<'a> {
             NodeType::TEXT_NODE
             | NodeType::CDATA_SECTION_NODE
             | NodeType::PROCESSING_INSTRUCTION_NODE
-            | NodeType::COMMENT_NODE => match self.data().units() {
-                ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => units.len(),
-                ak::Utf16StringUnits::Utf16(units) => units.len(),
-            },
+            | NodeType::COMMENT_NODE => self.data().units().len(),
             // 3. Return the number of node’s children.
             _ => core::iter::successors(self.first_child(), |child| child.next_sibling()).count(),
         }

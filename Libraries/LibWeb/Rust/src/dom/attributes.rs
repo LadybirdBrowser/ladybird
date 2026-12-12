@@ -764,10 +764,7 @@ fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option
 
     // OPTIMIZATION: Markup often gives an element an empty class attribute value, which has no classes, and needs
     //               neither splitting nor a look at the classes of the last values.
-    let length = match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    };
+    let length = units.len();
     if length == 0 {
         return;
     }
