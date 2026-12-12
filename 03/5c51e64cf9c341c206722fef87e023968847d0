@@ -1,0 +1,23 @@
+With force dark on, Ladybird now leaves a page alone when its page
+background comes out darker than mid-gray, besides a page that declares
+a dark color-scheme. The page background is the canvas color, or that of
+the covering box that paints last, where an opaque, visible box with no
+transform, filter, blend mode, clip, or mask covers the whole page.
+
+Chrome 158 has no such check: Its filter decides per element, through
+ComputedStyle::ForceDark(), and only a dark color-scheme on an element
+opts it out, so a page that’s dark from just a prefers-color-scheme
+media query still has its light buttons inverted and its light-blue
+links dimmed (checked by running a probe page with --enable-
+features=WebContentsForceDark). But desktop Chrome’s preferred color
+scheme follows the browser theme rather than force dark
+(ChromeContentBrowserClient’s GetPreferredColorScheme()), so a site’s
+own dark theme rarely meets the filter there.
+
+Android WebView presents a dark preference under force dark, as Ladybird
+does (AwDarkMode::PopulateWebPreferences()), and relies on the same
+color-scheme opt-out alone. Gecko and WebKit have no force dark mode.
+
+Skipping an already-dark canvas departs from all of these, by choice:
+It’s what keeps a page’s own dark theme intact while Ladybird presents
+the dark preference.
