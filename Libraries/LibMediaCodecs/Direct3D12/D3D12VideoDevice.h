@@ -16,9 +16,7 @@
 #    include <AK/kmalloc.h>
 #    include <LibGfx/Direct3DContext.h>
 #    include <LibGfx/GpuDeviceIdentity.h>
-#    include <LibMediaCodecs/CodecParameters.h>
 #    include <LibMediaCodecs/Export.h>
-#    include <LibMediaCodecs/VideoSurface.h>
 
 struct ID3D12Device;
 struct ID3D12Resource;
@@ -45,14 +43,8 @@ public:
     // One bit for each profile that the driver decodes.
     u32 decodable_profiles() const { return m_decodable_profiles; }
 
-    // Whether the driver decodes the stream's profile at its bit depth, into NV12 or P010.
-    bool decodes(ParsedCodec const&) const;
-
     // No decoder can recover from the device being removed, so the process ends once it has been.
     void end_process_if_removed() const;
-
-    // Shares an NV12 or P010 texture that frames are decoded into, so that another process can sample it.
-    ErrorOr<NonnullRefPtr<VideoSurface>> share_texture(ID3D12Resource&) const;
 
     // Fails unless the texture is a single NV12 or P010 texture that can be sampled.
     static ErrorOr<u8> bit_depth_of_video_texture(ID3D12Resource&);
