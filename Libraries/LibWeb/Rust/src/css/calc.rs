@@ -2943,15 +2943,7 @@ fn with_ffi_evaluation<R>(
             value: context.basis_value,
             unit: context.basis_unit,
         }),
-        2 => Some(CalcNumericValue::Frequency {
-            value: context.basis_value,
-            unit: context.basis_unit,
-        }),
         3 => Some(CalcNumericValue::Length {
-            value: context.basis_value,
-            unit: context.basis_unit,
-        }),
-        4 => Some(CalcNumericValue::Time {
             value: context.basis_value,
             unit: context.basis_unit,
         }),

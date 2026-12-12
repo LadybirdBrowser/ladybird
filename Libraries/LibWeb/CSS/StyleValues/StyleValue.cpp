@@ -16,42 +16,31 @@
 #include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
-#include <LibWeb/CSS/StyleValues/BackgroundSizeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorFunctionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorSchemeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ContentStyleValue.h>
-#include <LibWeb/CSS/StyleValues/CounterDefinitionsStyleValue.h>
-#include <LibWeb/CSS/StyleValues/CounterStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CustomIdentStyleValue.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FilterStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FlexStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FontSourceStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FrequencyStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FunctionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/IntegerStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/OpacityValueStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PendingSubstitutionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ResolutionStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ShadowStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/CSS/StyleValues/TimeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/CSS/StyleValues/UnicodeRangeStyleValue.h>
-#include <LibWeb/CSS/StyleValues/UnresolvedStyleValue.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -103,7 +92,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::AnchorSize:
         return adopt_ref(*new (nothrow) StyleValue(Type::AnchorSize, data));
     case StyleValueFFI::StyleValueData::Tag::BackgroundSize:
-        return adopt_ref(*new (nothrow) BackgroundSizeStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::BackgroundSize, data));
     case StyleValueFFI::StyleValueData::Tag::BasicShape:
         return adopt_ref(*new (nothrow) StyleValue(Type::BasicShape, data));
     case StyleValueFFI::StyleValueData::Tag::BorderRadius:
@@ -131,17 +120,17 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Cursor:
         return adopt_ref(*new (nothrow) CursorStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::CounterStyle:
-        return adopt_ref(*new (nothrow) CounterStyleStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::CounterStyle, data));
     case StyleValueFFI::StyleValueData::Tag::CounterStyleSystem:
         return adopt_ref(*new (nothrow) StyleValue(Type::CounterStyleSystem, data));
     case StyleValueFFI::StyleValueData::Tag::CounterDefinitions:
-        return adopt_ref(*new (nothrow) CounterDefinitionsStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::CounterDefinitions, data));
     case StyleValueFFI::StyleValueData::Tag::Counter:
         return adopt_ref(*new (nothrow) StyleValue(Type::Counter, data));
     case StyleValueFFI::StyleValueData::Tag::ContrastColor:
         return adopt_ref(*new (nothrow) ColorStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Content:
-        return adopt_ref(*new (nothrow) ContentStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Content, data));
     case StyleValueFFI::StyleValueData::Tag::Edge:
         return adopt_ref(*new (nothrow) StyleValue(Type::Edge, data));
     case StyleValueFFI::StyleValueData::Tag::EmptyOptional:
@@ -168,25 +157,15 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Angle:
         return adopt_ref(*new (nothrow) AngleStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Flex:
-        return adopt_ref(*new (nothrow) FlexStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Flex, data));
     case StyleValueFFI::StyleValueData::Tag::Filter:
-        switch (static_cast<FilterStyleValue::Kind>(data->filter.kind)) {
-        case FilterStyleValue::Kind::Blur:
-            return adopt_ref(*new (nothrow) BlurFilterStyleValue(data));
-        case FilterStyleValue::Kind::DropShadow:
-            return adopt_ref(*new (nothrow) DropShadowFilterStyleValue(data));
-        case FilterStyleValue::Kind::HueRotate:
-            return adopt_ref(*new (nothrow) HueRotateFilterStyleValue(data));
-        case FilterStyleValue::Kind::Color:
-            return adopt_ref(*new (nothrow) ColorFilterStyleValue(data));
-        }
-        VERIFY_NOT_REACHED();
+        return adopt_ref(*new (nothrow) StyleValue(Type::Filter, data));
     case StyleValueFFI::StyleValueData::Tag::FontSource:
         return adopt_ref(*new (nothrow) FontSourceStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::FontStyle:
         return adopt_ref(*new (nothrow) FontStyleStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Frequency:
-        return adopt_ref(*new (nothrow) FrequencyStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Frequency, data));
     case StyleValueFFI::StyleValueData::Tag::Function:
         return adopt_ref(*new (nothrow) FunctionStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::GridAutoFlow:
@@ -206,9 +185,9 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Resolution:
         return adopt_ref(*new (nothrow) ResolutionStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Time:
-        return adopt_ref(*new (nothrow) TimeStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Time, data));
     case StyleValueFFI::StyleValueData::Tag::OpacityValue:
-        return adopt_ref(*new (nothrow) OpacityValueStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::OpacityValue, data));
     case StyleValueFFI::StyleValueData::Tag::PendingSubstitution:
         return adopt_ref(*new (nothrow) PendingSubstitutionStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::OpenTypeTagged:
@@ -236,7 +215,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::ScrollbarGutter:
         return adopt_ref(*new (nothrow) StyleValue(Type::ScrollbarGutter, data));
     case StyleValueFFI::StyleValueData::Tag::Shadow:
-        return adopt_ref(*new (nothrow) ShadowStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Shadow, data));
     case StyleValueFFI::StyleValueData::Tag::Shorthand:
         return adopt_ref(*new (nothrow) ShorthandStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::String:
@@ -258,7 +237,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::UnicodeRange:
         return adopt_ref(*new (nothrow) UnicodeRangeStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Unresolved:
-        return adopt_ref(*new (nothrow) UnresolvedStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Unresolved, data));
     case StyleValueFFI::StyleValueData::Tag::Url:
         return adopt_ref(*new (nothrow) URLStyleValue(data));
     default:

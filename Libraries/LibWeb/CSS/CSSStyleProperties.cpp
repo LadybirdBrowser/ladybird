@@ -21,11 +21,9 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/StyleValues/FilterStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PendingSubstitutionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
-#include <LibWeb/CSS/StyleValues/UnresolvedStyleValue.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -432,6 +430,13 @@ RefPtr<StyleValue const> CSSStyleProperties::get_property_style_value(PropertyID
     return get_property_style_value(PropertyNameAndID::from_id(property_id));
 }
 
+// A non-empty space-separated list of filter functions and url() references.
+static bool is_filter_value_list(StyleValueList const& list)
+{
+    return list.size() != 0 && list.separator() == StyleValueList::Separator::Space
+        && all_of(list.values(), [](auto const& value) { return value->is_filter() || value->is_url(); });
+}
+
 WebIDL::ExceptionOr<void> CSSStyleProperties::set_property_style_value(PropertyNameAndID const& property, NonnullRefPtr<StyleValue const> style_value)
 {
     if (is_computed()) {
@@ -466,7 +471,7 @@ WebIDL::ExceptionOr<void> CSSStyleProperties::set_property_style_value(PropertyN
 
     if (first_is_one_of(property.id(), PropertyID::BackdropFilter, PropertyID::Filter)
         && style_value->is_value_list()
-        && !is_filter_style_value_list(*style_value)) {
+        && !is_filter_value_list(style_value->as_value_list())) {
         return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Setting {} to '{}' is not allowed.", property.name(), style_value->to_string(SerializationMode::Normal)) };
     }
 

@@ -10,13 +10,11 @@
 #include <AK/StringBuilder.h>
 #include <AK/Variant.h>
 #include <LibWeb/CSS/Angle.h>
-#include <LibWeb/CSS/Frequency.h>
 #include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/Time.h>
 
 namespace Web::CSS {
 
