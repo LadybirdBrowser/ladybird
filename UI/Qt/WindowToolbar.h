@@ -118,7 +118,7 @@ public:
 
 private:
     void open_extension_popup(String const& extension_id);
-    void show_extension_button_menu(QToolButton&, String const& extension_id);
+    void show_extension_button_menu(String const& extension_id);
     void show_extensions_menu();
     void open_extensions_page();
     QToolButton& extension_popup_anchor() const;
