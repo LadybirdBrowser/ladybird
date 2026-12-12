@@ -44,7 +44,8 @@ use crate::editing::formatting::{
 };
 use crate::editing::history;
 use crate::selection::caret_navigation::{
-    SelectionDirection, code_point_has_mark_general_category, grapheme_boundary, move_caret_by_character_for_editing,
+    SelectionDirection, grapheme_boundary, move_caret_by_character_for_editing,
+    unicode_code_point_has_mark_general_category,
 };
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
@@ -1919,7 +1920,7 @@ pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: 
         // 2. While end offset is not node's length and the end offsetth code unit of node's data has general category M
         //    when interpreted as a Unicode code point, add one to end offset.
         while end_offset != length_of(main_thread, node)
-            && code_point_has_mark_general_category(code_point_at(main_thread, node, end_offset as usize))
+            && unicode_code_point_has_mark_general_category(code_point_at(main_thread, node, end_offset as usize))
         {
             end_offset = next_boundary(main_thread, end_offset);
         }

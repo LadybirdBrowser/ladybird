@@ -24,13 +24,8 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The used value of `user-select` on `node`, which the steps only read of an element.
-fn used_value(main_thread: &MainThread<'_>, node: NodeRef) -> u8 {
-    used_user_select_of_node(main_thread, node)
-}
-
 fn is_contain_element(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
-    node.is_element() && used_value(main_thread, node) == user_select::CONTAIN
+    node.is_element() && used_user_select_of_node(main_thread, node) == user_select::CONTAIN
 }
 
 fn length(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
@@ -142,7 +137,7 @@ pub(crate) fn set_user_selection(
             // A selection started outside of this element must not end in this element. If the user attempts to create
             // such a selection, the UA must instead end the selection range at the element boundary.
             while let Some(parent) = focus_node.parent()
-                && used_value(main_thread, parent) == user_select::NONE
+                && used_user_select_of_node(main_thread, parent) == user_select::NONE
             {
                 focus_node = parent;
             }
@@ -164,7 +159,7 @@ pub(crate) fn set_user_selection(
             // element is selected and the used value of 'user-select' on its parent is 'all', then the parent must be
             // included in the selection, recursively.
             while let Some(parent) = focus_node.parent()
-                && used_value(main_thread, parent) == user_select::ALL
+                && used_user_select_of_node(main_thread, parent) == user_select::ALL
             {
                 if anchor_node == focus_node {
                     anchor_node = parent;

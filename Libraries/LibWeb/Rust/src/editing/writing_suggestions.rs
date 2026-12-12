@@ -308,7 +308,7 @@ fn showing_of(suggestions: &WritingSuggestions) -> Option<(NodeRef, usize, Utf16
 }
 
 /// Whether a suggestion is showing, with the caret still where it shows.
-fn caret_is_at_showing_suggestion(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn caret_is_at_showing_suggestion(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     let Some(suggestions) = suggestions_of(&document) else {
         return false;
     };
@@ -651,11 +651,6 @@ pub unsafe extern "C" fn rust_editing_dismiss_writing_suggestion(document: &Node
 pub(crate) fn dismiss_suggestion(main_thread: &mut MainThread<'_>, document: NodeRef) {
     dismiss(main_thread, document);
     update_follows_caret(document);
-}
-
-/// Whether a writing suggestion shows in `document`, with the caret still where it shows.
-pub(crate) fn can_accept(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    caret_is_at_showing_suggestion(main_thread, document)
 }
 
 /// Drops the writing suggestion that shows in `document`, and gives what it would add where the caret is still where it

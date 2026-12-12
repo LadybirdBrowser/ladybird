@@ -1752,7 +1752,7 @@ impl KeyInput<'_, '_> {
         if is_key(key, KeyCode::Key_Tab)
             && modifiers & (MOD_ALT | MOD_CTRL | MOD_SHIFT | MOD_SUPER) == 0
             && editing_follows_caret(document)
-            && writing_suggestions::can_accept(self.main_thread, document)
+            && writing_suggestions::caret_is_at_showing_suggestion(self.main_thread, document)
         {
             let Some(target) = self.state.input_events_target(self.main_thread) else {
                 return EventResult::Handled;

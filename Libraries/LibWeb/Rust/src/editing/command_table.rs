@@ -198,10 +198,6 @@ fn ascii(string: &str) -> Utf16StringUnits<'_> {
     Utf16StringUnits::Ascii(string.as_bytes())
 }
 
-fn fly_string(name: &str) -> ak::Utf16FlyString {
-    ak::Utf16FlyString::from_utf8(name)
-}
-
 /// Whether `node` is an element whose local name is "dd" or "dt".
 fn is_dd_or_dt(node: NodeRef) -> bool {
     local_name(&node).is_some_and(|name| units_equal_ascii(name, "dd") || units_equal_ascii(name, "dt"))
@@ -586,7 +582,7 @@ pub(super) fn take_the_action(
         // https://w3c.github.io/editing/docs/execCommand/#the-insertorderedlist-command
         EditingCommand::InsertOrderedList => {
             // Toggle lists with tag name "ol", then return true.
-            toggle_lists(main_thread, document, &fly_string("ol"));
+            toggle_lists(main_thread, document, &ak::Utf16FlyString::from_utf8("ol"));
             true
         }
         EditingCommand::InsertParagraph => insert_paragraph_action(main_thread, document),
@@ -594,7 +590,7 @@ pub(super) fn take_the_action(
         // https://w3c.github.io/editing/docs/execCommand/#the-insertunorderedlist-command
         EditingCommand::InsertUnorderedList => {
             // Toggle lists with tag name "ul", then return true.
-            toggle_lists(main_thread, document, &fly_string("ul"));
+            toggle_lists(main_thread, document, &ak::Utf16FlyString::from_utf8("ul"));
             true
         }
         EditingCommand::Outdent => outdent_command_action(main_thread, document),

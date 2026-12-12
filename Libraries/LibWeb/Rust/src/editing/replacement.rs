@@ -81,11 +81,6 @@ fn unwrap_preserving_ranges(main_thread: &mut MainThread<'_>, node: NodeRef) {
     unwrap_node_preserving_ranges(main_thread, range, node);
 }
 
-/// The block node of `node`, if it has one, as the editing specification has it.
-fn block_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
-    block_node_of_node(main_thread, node)
-}
-
 // A live DOM range whose boundary points also participate in editing's preserving-ranges move operation. Script ranges
 // retain normal DOM mutation behavior; editing algorithms opt in only for internal positions which must follow content
 // as it is moved between containers. This corresponds to Gecko's RangeUpdater tracked points and the tracked Positions
@@ -1141,7 +1136,7 @@ fn transfer_paragraph_contents(
         ParagraphTransferStyle::PreserveMarkup => {}
     }
     if options.destination_style == ParagraphTransferStyle::PreserveVisualAppearance
-        && let Some(destination_paragraph) = block_of(main_thread, destination.0)
+        && let Some(destination_paragraph) = block_node_of_node(main_thread, destination.0)
     {
         materialize_single_run_legacy_font_style(main_thread, destination_paragraph);
     }
@@ -1224,8 +1219,8 @@ fn can_merge_paragraphs(
     let source_position = source.deep_equivalent();
     let destination_position = destination.deep_equivalent();
     let (Some(source_block), Some(destination_block)) = (
-        block_of(main_thread, source_position.0),
-        block_of(main_thread, destination_position.0),
+        block_node_of_node(main_thread, source_position.0),
+        block_node_of_node(main_thread, destination_position.0),
     ) else {
         return false;
     };
@@ -1287,7 +1282,7 @@ fn should_merge_start(
         return false;
     }
 
-    if let Some(source_block) = block_of(main_thread, start_node)
+    if let Some(source_block) = block_node_of_node(main_thread, start_node)
         && start_node == source_block
         && is_non_list_single_line_container(source_block)
         && !has_visible_children(main_thread, source_block)
@@ -1385,7 +1380,7 @@ fn adjacent_text_character(
         return Some(text.read(main_thread).data().units().code_unit_at(offset - 1));
     }
 
-    let block = block_of(main_thread, text);
+    let block = block_node_of_node(main_thread, text);
     let step = |node: NodeRef| {
         if forward {
             next_in_pre_order(node, block)
@@ -1467,13 +1462,13 @@ fn coalesce_normalized_whitespace_in_integrated_end_paragraph(
         return;
     }
     let end_node = inserted_content.end_boundary(main_thread).0;
-    let integrated_end_block = block_of(main_thread, end_node);
+    let integrated_end_block = block_node_of_node(main_thread, end_node);
 
     // INTEROP: Integrating the final pasted paragraph removes a redundant whitespace wrapper in Blink and WebKit.
     //          Coalesce only that newly exposed seam; unrelated clipboard whitespace remains split.
     for index in 0..normalized_whitespace.len() {
         let text = normalized_whitespace.get(index);
-        if text.parent().is_none() || integrated_end_block != block_of(main_thread, text) {
+        if text.parent().is_none() || integrated_end_block != block_node_of_node(main_thread, text) {
             continue;
         }
         // Chromium keeps normalized clipboard whitespace as a separate replacement endpoint after a noninitial text run
@@ -1926,11 +1921,11 @@ fn canonicalize_inserted_content_end(
 
     let visible_end = VisiblePosition::create(main_thread, boundary);
     let next = visible_end.next(main_thread);
-    let end_block = block_of(main_thread, visible_end.deep_equivalent().0);
+    let end_block = block_node_of_node(main_thread, visible_end.deep_equivalent().0);
     if let Some(end_block) = end_block
         && is_li(end_block)
         && let Some(next) = next
-        && let Some(next_block) = block_of(main_thread, next.deep_equivalent().0)
+        && let Some(next_block) = block_node_of_node(main_thread, next.deep_equivalent().0)
         && is_li(next_block)
         && next_block != end_block
         && next_block.parent() == end_block.parent()
@@ -1960,7 +1955,7 @@ fn canonicalize_inserted_content_end(
         return boundary;
     }
     if !is_empty_placeholder {
-        let Some(block) = block_of(main_thread, boundary.0) else {
+        let Some(block) = block_node_of_node(main_thread, boundary.0) else {
             return boundary;
         };
         if !is_at_end_of(main_thread, boundary, block) {
@@ -2278,7 +2273,8 @@ fn replace_selection_with_inline_fragment(
         }
 
         let (range_start, _) = boundary_points_of(main_thread, range);
-        let containing_block = block_of(main_thread, range_start.0).expect("an editable node has a block node");
+        let containing_block =
+            block_node_of_node(main_thread, range_start.0).expect("an editable node has a block node");
         let insertion = prepare_inline_insertion_boundary(main_thread, range_start, containing_block);
         set_range_boundary(main_thread, range, insertion.boundary, StartOrEnd::Start);
         // SAFETY: The selection keeps its range alive.
@@ -2380,7 +2376,7 @@ pub(crate) fn replace_selection_with_fragment(main_thread: &mut MainThread<'_>, 
                 let mut inserted_content = InsertedContent::new(children, text_nodes);
 
                 let (range_start, _) = boundary_points_of(main_thread, range);
-                let destination_block = block_of(main_thread, range_start.0);
+                let destination_block = block_node_of_node(main_thread, range_start.0);
                 if replacement_fragment.contains_block_content
                     && let Some(destination_block) = destination_block
                     && Some(destination_block) != editing_host(main_thread, range_start.0)
