@@ -415,6 +415,13 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
+    on_activate_tab_and_window = [this] {
+        if (auto* ui = ConnectionFromUI::the()) {
+            push_state_to_ui();
+            ui->async_view_activate_tab_and_window(view_id());
+        }
+    };
+
     on_close = [this] {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();

@@ -304,9 +304,10 @@ ErrorOr<void, String> open_options_page(Extension const& extension, Optional<Vie
     if (!url.has_value())
         return "The extension has no options page"_string;
     // NB: The call answers once the UI was asked to show the tab, as another tab may be shown before this one is.
+    // NB: The tab may be the current tab of a window behind the one that the user asked from, which comes forward too.
     auto show = [&](ViewImplementation& view) {
-        if (!view.is_current_tab_of_window() && view.on_activate_tab)
-            view.on_activate_tab();
+        if (view.on_activate_tab_and_window)
+            view.on_activate_tab_and_window();
         if (on_open)
             on_open();
     };
