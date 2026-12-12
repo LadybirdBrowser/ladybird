@@ -111,13 +111,3 @@
     E(onwebkitanimationstart, HTML::EventNames::webkitAnimationStart)         \
     E(onwebkittransitionend, HTML::EventNames::webkitTransitionEnd)           \
     E(onwheel, UIEvents::EventNames::wheel)
-
-namespace Web::HTML {
-
-// OPTIMIZATION: The event handler IDL attributes of the mixin get and set the event handlers of the object they are on,
-//               but for those of an HTML element, which HTMLElement::global_event_handlers_to_event_target() finds. So
-//               this has no virtual functions, and adds no vtable pointer to every element.
-class WEB_API GlobalEventHandlers {
-};
-
-}

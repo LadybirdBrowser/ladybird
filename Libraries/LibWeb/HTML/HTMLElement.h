@@ -37,7 +37,6 @@ enum class ContentEditableState : u8 {
 //     Rust/src/dom/element_objects.rs. Its subclasses with members of their own C++ allocates.
 class WEB_API AK_COMPACT_EMPTY_BASES HTMLElement
     : public DOM::Element
-    , public HTML::GlobalEventHandlers
     , public HTML::HTMLOrSVGOrMathMLElement<HTMLElement>
     , public FormAssociatedElement {
     WEB_WRAPPABLE(HTMLElement, DOM::Element);
