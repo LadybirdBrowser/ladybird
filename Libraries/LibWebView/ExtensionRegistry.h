@@ -60,6 +60,10 @@ enum class InstalledExtensionChange : u8 {
     AtNextStart,
     // The extension may load now, which load_installed() does.
     LoadNow,
+    // The extension is loaded, and stops now, which unloading it does.
+    UnloadNow,
+    // The extension is loaded, and a new version of it runs now, which unloading it and then load_installed() do.
+    ReloadNow,
     Done,
 };
 

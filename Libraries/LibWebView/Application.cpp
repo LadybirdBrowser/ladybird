@@ -1004,17 +1004,26 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     switch (answer.value().change) {
     case InstalledExtensionChange::Nothing:
     case InstalledExtensionChange::Done:
+    case InstalledExtensionChange::UnloadNow:
         return;
     case InstalledExtensionChange::AtNextStart:
         show_extension_notice("The extension was updated"_string, "The new version runs once Ladybird starts again."_string);
         return;
+    case InstalledExtensionChange::ReloadNow:
+        (void)unload_extension(answer.value().id);
+        [[fallthrough]];
     case InstalledExtensionChange::LoadNow:
-        if (auto extension = m_extension_registry->load_installed(answer.value().id); extension.is_error())
-            show_extension_notice("The extension was installed, but could not load"_string, extension.release_error());
-        else
-            did_load_extension(extension.value());
+        load_installed_extension(answer.value().id, "The extension was installed, but could not load"_string);
         return;
     }
+}
+
+void Application::load_installed_extension(StringView id, String const& error_title)
+{
+    if (auto extension = m_extension_registry->load_installed(id); extension.is_error())
+        show_extension_notice(error_title, extension.release_error());
+    else
+        did_load_extension(extension.value());
 }
 
 void Application::set_installed_extension_enabled(StringView id, bool enabled)
@@ -1025,19 +1034,23 @@ void Application::set_installed_extension_enabled(StringView id, bool enabled)
         show_extension_notice("The extension could not be changed"_string, change.release_error());
         return;
     }
-    if (change.value() == InstalledExtensionChange::LoadNow) {
-        if (auto extension = m_extension_registry->load_installed(id); extension.is_error())
-            show_extension_notice("The extension could not load"_string, extension.release_error());
-        else
-            did_load_extension(extension.value());
-    }
+    if (change.value() == InstalledExtensionChange::LoadNow)
+        load_installed_extension(id, "The extension could not load"_string);
+    else if (change.value() == InstalledExtensionChange::UnloadNow)
+        (void)unload_extension(id);
 }
 
 void Application::remove_installed_extension(StringView id)
 {
-    if (auto change = m_extension_registry->remove_installed(id); change.is_error())
+    ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
+    auto change = m_extension_registry->remove_installed(id);
+    // NB: A loaded extension stops first, so that what it keeps can be deleted with it.
+    if (!change.is_error() && change.value() == InstalledExtensionChange::UnloadNow) {
+        (void)unload_extension(id);
+        change = m_extension_registry->remove_installed(id);
+    }
+    if (change.is_error())
         show_extension_notice("The extension could not be removed"_string, change.release_error());
-    ExtensionsUI::installed_extensions_changed();
 }
 
 ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> profile_name, [[maybe_unused]] Optional<StringView> profile_path, [[maybe_unused]] bool temporary_profile)

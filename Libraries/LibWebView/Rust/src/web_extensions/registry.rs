@@ -679,6 +679,11 @@ pub enum InstalledChange {
     AtNextStart,
     /// The extension may load now, which load_installed() does.
     LoadNow,
+    /// The extension is loaded, and stops now, which the browser does by unloading it.
+    UnloadNow,
+    /// The extension is loaded, and a new version of it runs now, which the browser does by unloading it and then
+    /// loading it with load_installed().
+    ReloadNow,
     /// The change is done.
     Done,
 }
@@ -1024,7 +1029,10 @@ impl ExtensionRegistry {
         if let (Ok(uuids), Ok(path)) = (self.uuids.as_mut(), canonical_path_of_file(&path)) {
             uuids.bind(&id, &path, &pending.uuid).ok();
         }
-        let change = if self.loaded_ids.contains(&id) {
+        // NB: An extension that is developed with the same ID keeps the installed one from loading until the next start.
+        let change = if self.loaded_installed.contains_key(&id) {
+            InstalledChange::ReloadNow
+        } else if self.loaded_ids.contains(&id) {
             InstalledChange::AtNextStart
         } else {
             InstalledChange::LoadNow
@@ -1038,19 +1046,23 @@ impl ExtensionRegistry {
         Ok(match (enabled, self.loaded_installed.contains_key(id)) {
             (true, false) if self.loaded_ids.contains(id) => InstalledChange::AtNextStart,
             (true, false) => InstalledChange::LoadNow,
-            (false, true) => InstalledChange::AtNextStart,
+            (false, true) => InstalledChange::UnloadNow,
             _ => InstalledChange::Done,
         })
     }
 
     /// Removes the installed extension with the ID, with its package, its storage and its UUID. One that is loaded is
-    /// removed at the next start, before any extension loads. So is any that a browser which does not own the profile
-    /// removes, as the browser that owns it may run the extension.
+    /// not changed, but is to be unloaded first, and then removed again. Any that a browser which does not own the
+    /// profile removes is removed at the next start, before any extension loads, as the browser that owns it may run
+    /// the extension.
     pub fn remove_installed(&mut self, id: &str) -> Result<InstalledChange, String> {
         if self.installed.find(id).is_none() {
             return Err(format!("No extension with the ID {id} is installed"));
         }
-        if self.loaded_installed.contains_key(id) || self.ownership != ProfileOwnership::Owner {
+        if self.loaded_installed.contains_key(id) {
+            return Ok(InstalledChange::UnloadNow);
+        }
+        if self.ownership != ProfileOwnership::Owner {
             self.installed.mark_removed(id)?;
             return Ok(InstalledChange::AtNextStart);
         }
@@ -1781,7 +1793,7 @@ mod tests {
         std::fs::create_dir_all(&storage).unwrap();
         std::fs::write(storage.join("local.json"), "{}").unwrap();
 
-        // An update of a loaded extension takes effect at the next start.
+        // An update of a loaded extension runs once the browser loads it again, which it does at once.
         let (request, prompt) = registry
             .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
             .unwrap();
@@ -1789,8 +1801,13 @@ mod tests {
         assert!(!prompt.all_websites);
         assert_eq!(
             registry.answer_install(request, true, 20).unwrap().unwrap().1,
-            InstalledChange::AtNextStart
+            InstalledChange::ReloadNow
         );
+        registry.did_unload(&id);
+        let reloaded = registry.load_installed(&id).unwrap();
+        assert_eq!(reloaded.manifest.version, "2");
+        assert_eq!(reloaded.uuid, extension.uuid);
+        assert!(!registry.installed()[0].is_update_pending);
 
         let mut restarted = profile_registry(&profile);
         assert!(restarted.take_installed_warnings().is_empty());
@@ -1818,7 +1835,7 @@ mod tests {
 
         assert_eq!(
             registry.set_installed_enabled("installed@example.com", false).unwrap(),
-            InstalledChange::AtNextStart
+            InstalledChange::UnloadNow
         );
         let mut restarted = profile_registry(&profile);
         assert!(
@@ -1834,15 +1851,18 @@ mod tests {
         );
         restarted.load_installed("installed@example.com").unwrap();
 
-        // A loaded extension is removed at the next start, before anything loads.
+        // A loaded extension is unloaded first, and is then removed at once.
         assert_eq!(
             restarted.remove_installed("installed@example.com").unwrap(),
-            InstalledChange::AtNextStart
+            InstalledChange::UnloadNow
         );
         assert!(storage.exists());
-        let mut restarted = profile_registry(&profile);
-        let (ids, warnings) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
-        assert!(ids.is_empty() && warnings.is_empty());
+        assert!(!restarted.installed()[0].extension.removed);
+        restarted.did_unload("installed@example.com");
+        assert_eq!(
+            restarted.remove_installed("installed@example.com").unwrap(),
+            InstalledChange::Done
+        );
         assert!(restarted.installed().is_empty());
         assert!(!storage.exists());
 
@@ -1937,7 +1957,8 @@ mod tests {
             .unwrap();
         let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
         registry.load_installed(&id).unwrap();
-        assert_eq!(registry.remove_installed(&id).unwrap(), InstalledChange::AtNextStart);
+        // NB: A browser that does not own the profile may mark an extension removed that this one runs.
+        registry.installed.mark_removed(&id).unwrap();
 
         let (request, prompt) = registry
             .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
@@ -1945,7 +1966,7 @@ mod tests {
         assert_eq!(prompt.installed_version, None);
         assert_eq!(
             registry.answer_install(request, true, 2).unwrap().unwrap().1,
-            InstalledChange::AtNextStart
+            InstalledChange::ReloadNow
         );
         assert!(!registry.installed()[0].extension.removed);
         let mut restarted = profile_registry(&profile);
@@ -1991,7 +2012,7 @@ mod tests {
         let extension = registry.load_installed(&id).unwrap();
         let storage = registry.storage_directory(&extension.uuid).unwrap();
         std::fs::create_dir_all(&storage).unwrap();
-        registry.remove_installed(&id).unwrap();
+        registry.installed.mark_removed(&id).unwrap();
 
         let mut restarted = profile_registry(&profile);
         restarted.loaded_ids.insert(id.clone());
@@ -2037,7 +2058,8 @@ mod tests {
         let extension = owner.load_installed(&id).unwrap();
         let storage = owner.storage_directory(&extension.uuid).unwrap();
         std::fs::create_dir_all(&storage).unwrap();
-        assert_eq!(owner.remove_installed(&id).unwrap(), InstalledChange::AtNextStart);
+        // NB: A removal that another browser of the profile marked, while this one runs the extension.
+        owner.installed.mark_removed(&id).unwrap();
         let (_, prompt) = owner
             .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
             .unwrap();
@@ -2137,11 +2159,14 @@ mod tests {
         registry.load_installed(&id).unwrap();
         assert!(registry.installed()[0].is_loaded && !registry.installed()[0].is_update_pending);
 
-        // An update of a loaded extension runs at the next start, which the list tells.
+        // An update of a loaded extension runs once the browser loads it again, which the list tells until then.
         let (request, _) = registry
             .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
             .unwrap();
-        registry.answer_install(request, true, 2).unwrap();
+        assert_eq!(
+            registry.answer_install(request, true, 2).unwrap().unwrap().1,
+            InstalledChange::ReloadNow
+        );
         let state = &registry.installed()[0];
         assert_eq!(state.extension.version, "2");
         assert!(state.is_loaded && state.is_update_pending);

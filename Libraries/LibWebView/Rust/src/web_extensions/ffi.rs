@@ -198,6 +198,8 @@ pub enum FfiInstalledChange {
     Nothing,
     AtNextStart,
     LoadNow,
+    UnloadNow,
+    ReloadNow,
     Done,
 }
 
@@ -206,6 +208,8 @@ impl From<InstalledChange> for FfiInstalledChange {
         match change {
             InstalledChange::AtNextStart => Self::AtNextStart,
             InstalledChange::LoadNow => Self::LoadNow,
+            InstalledChange::UnloadNow => Self::UnloadNow,
+            InstalledChange::ReloadNow => Self::ReloadNow,
             InstalledChange::Done => Self::Done,
         }
     }
