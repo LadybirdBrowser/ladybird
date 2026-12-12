@@ -250,6 +250,7 @@ use crate::html::template;
 use crate::html::text_area;
 use crate::html::text_control;
 pub use crate::html::text_control::SelectionMode;
+use crate::html::the_end;
 use crate::html::title;
 use crate::stage::MainThread;
 pub use crate::stage::OnMainThread;
@@ -2091,6 +2092,13 @@ pub fn string_replace_all(cx: impl OnMainThread, this: &NodeCell, value: &ak::Ut
 #[inline(always)]
 pub fn document_has_pending_parsing_blocking_script(cx: impl OnMainThread, this: &NodeCell) -> bool {
     script::pending_parsing_blocking_script(node(cx, this)).is_some()
+}
+
+/// Cancels "the end" of the parser of `this`, a document, as document.open() replaces the parser.
+#[inline(always)]
+pub fn document_cancel_parser_completion_for_open(_cx: impl OnMainThread, this: &NodeCell) {
+    the_end::cancel(this);
+    the_end::discard_speculative_preloads(this);
 }
 
 /// Discards the scripts that the parser of `this`, a document, left to execute, as document.open() replaces the parser.

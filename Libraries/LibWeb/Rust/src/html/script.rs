@@ -202,10 +202,10 @@ enum StepsToRunWhenTheResultIsReady {
 
 /// What delays the load event of a document for as long as it lives.
 /// https://html.spec.whatwg.org/multipage/parsing.html#delay-the-load-event
-struct DocumentLoadEventDelayer(NonNull<c_void>);
+pub(crate) struct DocumentLoadEventDelayer(NonNull<c_void>);
 
 impl DocumentLoadEventDelayer {
-    fn new(document: NodeRef) -> Self {
+    pub(crate) fn new(document: NodeRef) -> Self {
         // SAFETY: The document is live.
         Self(unsafe { web_dom_document_delay_the_load_event(document.cell().into()) })
     }

@@ -1052,8 +1052,6 @@ void Document::finalize()
         m_layout_node_arena->set_document({}, nullptr);
     }
     CSS::ComputedValuesFFI::rust_custom_property_registry_destroy(m_rust_custom_property_registry);
-    if (auto* state = exchange(m_html_parser_end_state, nullptr))
-        HTML::Parser::rust_html_the_end_release(state);
     if (auto* images = exchange(m_list_of_available_images, nullptr))
         DOM::RustFFI::rust_html_available_images_destroy(images);
     Base::finalize();
@@ -1126,8 +1124,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_appropriate_template_contents_owner_document);
     visitor.visit(m_history);
-    if (m_html_parser_end_state)
-        HTML::Parser::rust_html_the_end_visit_edges(*m_html_parser_end_state, &visitor);
     visitor.visit(m_navigation_timing_entry);
     visitor.visit(m_style_computer);
     visitor.visit(m_font_computer);
@@ -1605,13 +1601,6 @@ void Document::reset_load_completion_for_open()
     if (auto container_document = this->container_document(); !container_document || container_document->load_event_still_needed())
         set_ready_for_post_load_tasks(false);
     m_opened_contents_still_loading = true;
-}
-
-void Document::cancel_parser_completion_for_open()
-{
-    if (auto* state = exchange(m_html_parser_end_state, nullptr))
-        HTML::Parser::rust_html_the_end_cancel(state);
-    HTML::discard_speculative_preloads(*this);
 }
 
 void Document::create_script_created_parser()
@@ -5487,16 +5476,10 @@ void Document::decrement_number_of_pending_style_sheet_requests(Badge<DocumentLo
     page().client().request_frame_for(*this);
 }
 
-void Document::set_html_parser_end_state(HTML::Parser::EndState const* state)
-{
-    if (auto* old_state = exchange(m_html_parser_end_state, state))
-        HTML::Parser::rust_html_the_end_release(old_state);
-}
-
 void Document::schedule_html_parser_end_check()
 {
-    if (m_html_parser_end_state)
-        HTML::Parser::rust_html_the_end_schedule_progress_check(*this, *m_html_parser_end_state);
+    if (has_html_parser_end_state())
+        HTML::Parser::rust_html_the_end_schedule_progress_check(*this);
     if (m_parser)
         m_parser->schedule_resume_check();
 
@@ -5505,7 +5488,7 @@ void Document::schedule_html_parser_end_check()
     //     delays the load event of a container's active document. Wake ancestor parser end states so they notice.
     //     This implements the re-evaluation implied by "the end" step 8, which spins the event loop until there is
     //     nothing that delays the load event in the ancestor's document. Repeated wake-ups within one event loop
-    //     turn coalesce into a single deferred progress check via HTMLParserEndState::m_check_pending.
+    //     turn coalesce into a single deferred progress check in Rust/src/html/the_end.rs.
     if (auto navigable = this->navigable()) {
         if (auto container = navigable->container())
             container->document().schedule_html_parser_end_check();
@@ -6036,8 +6019,7 @@ void Document::destroy()
 
     // AD-HOC: Destroying the document abandons "the end", whose remaining steps run in tasks that step 5 just
     //         removed. Cancel its state, so that its timeout doesn't report it as stuck.
-    if (auto* state = exchange(m_html_parser_end_state, nullptr))
-        HTML::Parser::rust_html_the_end_cancel(state);
+    HTML::Parser::rust_html_the_end_cancel(*this);
 
     // AD-HOC: Mark this document as destroyed so we can remove tasks from the queue that will never be able to run.
     m_has_been_destroyed = true;
@@ -10797,7 +10779,6 @@ void web_dom_document_set_mute_iframe_load(Document*, bool);
 void web_dom_document_set_no_quirks_mode(Document*);
 void web_dom_document_reset_load_completion_for_open(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
-void web_dom_document_cancel_parser_completion_for_open(Document*);
 void web_dom_document_create_script_created_parser(Document*);
 void web_dom_document_update_readiness_to_loading(Document*);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
@@ -10921,11 +10902,6 @@ void web_dom_document_reset_load_completion_for_open(Document* document)
 void web_dom_document_set_page_showing(Document* document, bool value)
 {
     document->set_page_showing(value);
-}
-
-void web_dom_document_cancel_parser_completion_for_open(Document* document)
-{
-    document->cancel_parser_completion_for_open();
 }
 
 void web_dom_document_create_script_created_parser(Document* document)

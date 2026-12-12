@@ -27,6 +27,7 @@ use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
+use crate::html::the_end::EndStateField;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
@@ -600,6 +601,8 @@ pub struct DocumentCore {
     heap: usize,
     /// The document's editing history, spellchecker and writing suggestions, see editing/document_editing.rs.
     editing: DocumentEditingField,
+    /// The state of the steps of "the end" that run for the document, see html/the_end.rs.
+    parser_end_state: EndStateField,
     /// The selection associated with the document, which C++ makes as it initializes the document, and which never
     /// changes after, see selection/core.rs.
     /// https://w3c.github.io/selection-api/#dfn-selection
@@ -661,6 +664,7 @@ impl DocumentCore {
             style_engine_host: StyleEngineHostField::null(),
             heap: heap.expose_provenance(),
             editing: DocumentEditingField::null(),
+            parser_end_state: EndStateField::null(),
             selection: SelectionMember(WrappableMember::null()),
             custom_element_registry: CustomElementRegistryMember::null(),
             focused_area: NodeMember::null(),
@@ -684,7 +688,7 @@ impl DocumentCore {
         core::ptr::with_exposed_provenance_mut(self.heap)
     }
 
-    /// Releases the document's map of elements by ID and its NodeIterators, as LibGC destroys the document.
+    /// Releases what the core owns outside of the heap, as LibGC destroys the document.
     ///
     /// # Safety
     ///
@@ -696,6 +700,7 @@ impl DocumentCore {
         self.element_tree_positions.release();
         // SAFETY: Nothing reads the editing state of a document that is being destroyed.
         unsafe { self.editing.release() };
+        self.parser_end_state.set(None);
     }
 
     /// The cell of the selection associated with the document, whatever its browsing context.
@@ -708,6 +713,12 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn editing(&self) -> &DocumentEditingField {
         &self.editing
+    }
+
+    /// The state of the steps of "the end" that run for the document.
+    #[inline(always)]
+    pub(crate) fn parser_end_state(&self) -> &EndStateField {
+        &self.parser_end_state
     }
 
     /// Sets the DOCUMENT_STYLE_* flag `flag`, which Rust keeps, where `value` holds, and clears it otherwise.

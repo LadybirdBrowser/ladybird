@@ -21,8 +21,8 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+use libgc_api::Trace;
 use libgc_api::Visitor;
-use libgc_api::capi::GCVisitor;
 
 use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
@@ -34,6 +34,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::parser::HtmlParser;
 use crate::html::script;
+use crate::html::script::DocumentLoadEventDelayer;
 use crate::stage::MainThread;
 
 /// A C++ HTML::HTMLParser, or null for none.
@@ -120,11 +121,6 @@ pub enum Task {
 }
 
 unsafe extern "C" {
-    /// The Document's parser end state, or null.
-    fn web_html_the_end_document_state(document: &NodeCell) -> *const c_void;
-    /// Sets the Document's parser end state to `state`, which takes over a reference, or to none if it is null, and
-    /// releases the reference to the one it had.
-    fn web_html_the_end_set_document_state(document: &NodeCell, state: *const c_void);
     /// The Document's parser, and in `*parser_generation`, the generation that changes whenever a parser is associated
     /// with it.
     fn web_html_the_end_document_parser(document: &NodeCell, parser_generation: &mut u64) -> ParserHost;
@@ -135,8 +131,6 @@ unsafe extern "C" {
     fn web_html_the_end_indicated_element(document: &NodeCell) -> Option<NonNull<NodeCell>>;
     /// Fires an event named load at the svg element `svg`. NB: Runs script.
     fn web_html_the_end_fire_load_event_at_svg_element(svg: &NodeCell);
-    /// Runs rust_html_the_end_finish_loading() with `state` while something delays the load event of the Document.
-    fn web_html_the_end_finish_loading_while_delaying_the_load_event(document: &NodeCell, state: *const c_void);
     /// Queues a global task on the DOM manipulation task source given the Document's relevant global object, which runs
     /// rust_html_the_end_run_task() with `timer` and `task`, and keeps `timer` alive until then.
     fn web_html_the_end_queue_task(document: &NodeCell, timer: NonNull<c_void>, task: Task);
@@ -166,6 +160,63 @@ pub struct EndState {
     timeout: NonNull<c_void>,
 }
 
+/// The field of a document's core that holds its parser end state, laid out as the pointer C++ sees it as.
+#[repr(transparent)]
+pub struct EndStateField(Cell<*const c_void>);
+
+impl EndStateField {
+    pub(crate) const fn null() -> Self {
+        Self(Cell::new(core::ptr::null()))
+    }
+
+    /// A reference to the state, if the document has one.
+    fn get(&self) -> Option<Rc<EndState>> {
+        let state = self.0.get().cast::<EndState>();
+        if state.is_null() {
+            return None;
+        }
+        // SAFETY: The field holds a reference to its state, which this adds another to.
+        Some(unsafe {
+            Rc::increment_strong_count(state);
+            Rc::from_raw(state)
+        })
+    }
+
+    /// Makes the field hold `state`, and gives the state it held.
+    fn replace(&self, state: Option<Rc<EndState>>) -> Option<Rc<EndState>> {
+        let old_state = self
+            .0
+            .replace(state.map_or(core::ptr::null(), Rc::into_raw).cast())
+            .cast::<EndState>();
+        // SAFETY: The field held a reference to the state, which passes to the caller.
+        (!old_state.is_null()).then(|| unsafe { Rc::from_raw(old_state) })
+    }
+
+    pub(crate) fn set(&self, state: Option<Rc<EndState>>) {
+        drop(self.replace(state));
+    }
+}
+
+// SAFETY: Visits the parser, the timer and the fragment target of the state, which are live cells that it keeps alive.
+unsafe impl Trace for EndStateField {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: The document keeps its state alive while its edges are visited.
+        let Some(state) = (unsafe { self.0.get().cast::<EndState>().as_ref() }) else {
+            return;
+        };
+        // SAFETY: See above.
+        unsafe {
+            if let Some(parser) = NonNull::new(state.parser) {
+                visitor.visit_foreign_cell(parser);
+            }
+            visitor.visit_foreign_cell(state.timeout);
+            if let Some(target) = state.fragment_target_awaiting_style_sheets.get() {
+                visitor.visit_foreign_cell(target.cast());
+            }
+        }
+    }
+}
+
 fn query(document: &NodeCell, query: Query) -> bool {
     // SAFETY: The document is live.
     unsafe { web_html_the_end_query(document, query) }
@@ -176,17 +227,18 @@ fn run(document: &NodeCell, operation: Operation) {
     unsafe { web_html_the_end_run(document, operation) }
 }
 
+fn node_of(document: &NodeCell) -> NodeRef {
+    // SAFETY: The document is live, and its caller keeps it alive.
+    unsafe { NodeRef::from_cell_unchecked(NonNull::from(document)) }
+}
+
 /// Whether `flag` of `document` is set.
 fn has_loading_flag(document: &NodeCell, flag: DocumentLoadingFlag) -> bool {
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(document)) };
-    document.document_core().has_loading_flag(flag)
+    node_of(document).document_core().has_loading_flag(flag)
 }
 
 fn has_browsing_context(document: &NodeCell) -> bool {
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(document)) };
-    document.document_core().has_browsing_context()
+    node_of(document).document_core().has_browsing_context()
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
@@ -227,8 +279,7 @@ fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
     };
     let parent = |node: NodeRef| shadow_root_host(node).or_else(|| node.parent());
 
-    // SAFETY: The document is live, and its caller keeps it alive.
-    let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(document)) };
+    let document = node_of(document);
     // SAFETY: "The end" runs on the main thread.
     unsafe {
         with_rooted_node_list(|svg_elements| {
@@ -292,17 +343,11 @@ fn scroll_to_the_pending_text_directive(document: &NodeCell) {
 /// The Document's parser end state if it is the one with the timer `timeout`, which the caller then keeps a reference
 /// to.
 fn state_with_timeout(document: &NodeCell, timeout: NonNull<c_void>) -> Option<Rc<EndState>> {
-    // SAFETY: The document is live.
-    let state = unsafe { web_html_the_end_document_state(document) }.cast::<EndState>();
-    if state.is_null() {
-        return None;
-    }
-    // SAFETY: The Document keeps a reference to its state, which this adds another to.
-    let state = unsafe {
-        Rc::increment_strong_count(state);
-        Rc::from_raw(state)
-    };
-    (state.timeout == timeout).then_some(state)
+    node_of(document)
+        .document_core()
+        .parser_end_state()
+        .get()
+        .filter(|state| state.timeout == timeout)
 }
 
 impl EndState {
@@ -556,15 +601,13 @@ impl EndState {
 
         // SAFETY: The state keeps the timer alive.
         unsafe { web_html_the_end_stop_timeout(self.timeout) };
-        // SAFETY: The document is live.
-        unsafe { web_html_the_end_set_document_state(document, core::ptr::null()) };
+        // NB: The caller keeps the state alive.
+        node_of(document).document_core().parser_end_state().set(None);
 
         // Becoming ready reports this document's state to a container in another process, so delay the load event
         // first, until the load event handlers below have started any resources of their own.
-        // SAFETY: The document is live, and the caller keeps the state alive.
-        unsafe {
-            web_html_the_end_finish_loading_while_delaying_the_load_event(document, core::ptr::from_ref(self).cast());
-        }
+        let _load_event_delayer = DocumentLoadEventDelayer::new(node_of(document));
+        self.finish_loading(document);
     }
 
     // NB: The steps of the task of step 9 that run while the load event is delayed.
@@ -798,8 +841,10 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
         // SAFETY: The document is live.
         timeout: unsafe { web_html_the_end_start_timeout(document) },
     });
-    // SAFETY: The document is live, and takes over a reference to the state.
-    unsafe { web_html_the_end_set_document_state(document, Rc::into_raw(Rc::clone(&state)).cast()) };
+    node_of(document)
+        .document_core()
+        .parser_end_state()
+        .set(Some(Rc::clone(&state)));
     state.schedule_progress_check(document);
 }
 
@@ -857,75 +902,32 @@ pub unsafe extern "C" fn rust_html_the_end_run_task(document: &NodeCell, timer: 
     }
 }
 
-/// The steps of the task of step 9 that web_html_the_end_finish_loading_while_delaying_the_load_event() runs.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_the_end_finish_loading(document: &NodeCell, state: &EndState) {
-    state.finish_loading(document);
-}
-
 /// Reports the steps of the Document's parser end state as stuck, if they are.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_the_end_timed_out(document: &NodeCell) {
-    // SAFETY: The document is live.
-    let state = unsafe { web_html_the_end_document_state(document) }.cast::<EndState>();
-    // SAFETY: The Document keeps its state alive, and nothing here calls into C++.
-    if let Some(state) = unsafe { state.as_ref() }
+    if let Some(state) = node_of(document).document_core().parser_end_state().get()
         && !matches!(state.phase.get(), Phase::Completed | Phase::Cancelled)
     {
         ak::dbgln!("HTMLParserEndState: timed out in phase {}", state.phase.get() as u8);
     }
 }
 
-/// Checks the progress of the parser end state `state` of `document` once the current task is done.
-///
-/// # Safety
-///
-/// `state` must be the parser end state of `document`. Called on the main thread.
+/// Checks the progress of the parser end state of `document`, if it has one, once the current task is done.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_the_end_schedule_progress_check(document: &NodeCell, state: &EndState) {
-    state.schedule_progress_check(document);
-}
-
-/// Cancels the parser end state `state`, and releases the Document's reference to it.
-///
-/// # Safety
-///
-/// `state` must be a reference that a Document took over from rust_html_the_end(), which is not used again.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_the_end_cancel(state: *const EndState) {
-    // SAFETY: Guaranteed by the caller.
-    let state = unsafe { Rc::from_raw(state) };
-    state.cancel();
-}
-
-/// Releases the Document's reference to its parser end state `state`.
-///
-/// # Safety
-///
-/// As for rust_html_the_end_cancel().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_the_end_release(state: *const EndState) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Rc::from_raw(state) });
-}
-
-/// Visits the cells the parser end state `state` keeps alive with the GC::Cell::Visitor `visitor`.
-///
-/// # Safety
-///
-/// `visitor` must be a live visitor.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_the_end_visit_edges(state: &EndState, visitor: *mut c_void) {
-    // SAFETY: Guaranteed by the caller. The state keeps its parser, its timer and its fragment target alive, which are
-    //         live cells.
-    unsafe {
-        let mut visitor = Visitor::from_raw(visitor.cast::<GCVisitor>());
-        if let Some(parser) = NonNull::new(state.parser) {
-            visitor.visit_foreign_cell(parser);
-        }
-        visitor.visit_foreign_cell(state.timeout);
-        if let Some(target) = state.fragment_target_awaiting_style_sheets.get() {
-            visitor.visit_foreign_cell(target.cast());
-        }
+pub extern "C" fn rust_html_the_end_schedule_progress_check(document: &NodeCell) {
+    if let Some(state) = node_of(document).document_core().parser_end_state().get() {
+        state.schedule_progress_check(document);
     }
+}
+
+/// Cancels the parser end state of `document`, if it has one, which the Document then no longer has.
+pub(crate) fn cancel(document: &NodeCell) {
+    if let Some(state) = node_of(document).document_core().parser_end_state().replace(None) {
+        state.cancel();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_the_end_cancel(document: &NodeCell) {
+    cancel(document);
 }
