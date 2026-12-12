@@ -33,8 +33,6 @@ enum class SelectionDirection : u8 {
     None,
 };
 
-using SelectionMode = Bindings::SelectionMode;
-
 // OPTIMIZATION: HTMLElement is the only subclass, which declares the virtual functions of form-associated elements that
 //               its subclasses override, and which this reaches with a static cast. So this has no virtual functions,
 //               and adds no vtable pointer to every HTML element.
@@ -152,10 +150,6 @@ public:
     WebIDL::UnsignedLong selection_focus_offset() const { return m_text_control_core.selection_end; }
     SelectionDirection selection_direction_state() const { return static_cast<SelectionDirection>(m_text_control_core.selection_direction); }
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
-    // NB: From step 2 on.
-    WebIDL::ExceptionOr<void> set_range_text(Utf16View replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, Bindings::SelectionMode = Bindings::SelectionMode::Preserve, SelectionSource = SelectionSource::DOM);
-
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
     void set_the_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction = SelectionDirection::None, SelectionSource source = SelectionSource::DOM);
 
@@ -221,11 +215,6 @@ public:
 protected:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
     void relevant_value_was_changed();
-
-    // NB: The minlength and maxlength constraints apply only to a value that a user edit changed last, as opposed to a
-    //     change made by a script.
-    bool value_was_last_changed_by_user_edit() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT); }
-    void set_value_was_last_changed_by_user_edit(bool);
 
     // NB: libweb_rust keeps the value, the selection and the flags of a text control in its core, see
     //     Rust/src/html/text_control.rs.

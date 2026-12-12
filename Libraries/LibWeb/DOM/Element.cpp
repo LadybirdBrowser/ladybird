@@ -2211,13 +2211,6 @@ bool Element::is_void_element() const
     return local_name().is_one_of(HTML::TagNames::area, HTML::TagNames::base, HTML::TagNames::br, HTML::TagNames::col, HTML::TagNames::embed, HTML::TagNames::hr, HTML::TagNames::img, HTML::TagNames::input, HTML::TagNames::link, HTML::TagNames::meta, HTML::TagNames::param, HTML::TagNames::source, HTML::TagNames::track, HTML::TagNames::wbr);
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#serializes-as-void
-bool Element::serializes_as_void() const
-{
-    return is_html_element()
-        && (is_void_element() || local_name().is_one_of(HTML::TagNames::basefont, HTML::TagNames::bgsound, HTML::TagNames::frame, HTML::TagNames::keygen));
-}
-
 CSSPixelRect Element::bounding_client_rect_assuming_layout_clean() const
 {
     Layout::ForcedReadScope read { document() };

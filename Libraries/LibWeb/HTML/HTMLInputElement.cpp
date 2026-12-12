@@ -253,12 +253,6 @@ CSS::ElementBoxKind HTMLInputElement::box_kind() const
     }
 }
 
-void HTMLInputElement::set_checked(bool checked)
-{
-    // NB: libweb_rust sets the checkedness and keeps the radio button groups, see Rust/src/html/radio_button_group.rs.
-    DOM::RustFFI::rust_html_input_set_checkedness(this, checked);
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
 bool HTMLInputElement::indeterminate() const
 {
@@ -1997,12 +1991,6 @@ static Optional<double> optional_number(DOM::RustFFI::InputNumber number)
 Optional<double> HTMLInputElement::convert_string_to_number(Utf16View input) const
 {
     return optional_number(DOM::RustFFI::rust_html_input_convert_string_to_number(this, Utf16String::from_utf16(input).into_raw()));
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-number-string
-Utf16String HTMLInputElement::convert_number_to_string(double input) const
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_convert_number_to_string(this, input));
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-min

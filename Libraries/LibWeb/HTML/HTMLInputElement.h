@@ -103,7 +103,6 @@ public:
     bool shows_placeholder() const;
 
     bool checked() const { return has_text_control_flag(DOM::RustFFI::INPUT_CHECKED); }
-    void set_checked(bool);
 
     bool indeterminate() const;
 
@@ -254,7 +253,6 @@ private:
     virtual void adopted_from(DOM::Document&) override;
 
     Optional<double> convert_string_to_number(Utf16View input) const;
-    Utf16String convert_number_to_string(double input) const;
 
     Utf16String button_label() const;
 

@@ -30,8 +30,6 @@ public:
     // NB: A form control's maximum length is a non-negative WebIDL long.
     void set_max_length(Optional<size_t> max_length);
 
-    WebIDL::ExceptionOr<GC::Ref<Text>> split_text(size_t offset);
-
     bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
     void set_is_password_input(Badge<HTML::HTMLInputElement>, bool b) { set_core_flag(RustFFI::NODE_IS_PASSWORD_INPUT_TEXT, b); }
 

@@ -1147,24 +1147,6 @@ pub unsafe extern "C" fn rust_dom_range_is_point_in_range(
     is_point_in_range(&main_thread, range.core(), node, offset)
 }
 
-/// Compares (`node`, `offset`) with `range` as comparePoint() does, for DOM::Range.
-///
-/// # Safety
-///
-/// The range and node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_compare_point(
-    range: &RangeCell,
-    node: &NodeCell,
-    offset: u32,
-) -> RangeComparison {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
-    let node = unsafe { Node::from_cell(node, &main_thread) };
-    compare_point(&main_thread, range.core(), node, offset)
-}
-
 /// Whether `range` intersects `node`, as intersectsNode() answers, for DOM::Range.
 ///
 /// # Safety

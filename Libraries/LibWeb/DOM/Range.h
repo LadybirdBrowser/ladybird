@@ -66,9 +66,6 @@ public:
 
     bool intersects_node(GC::Ref<Node>) const;
     WebIDL::ExceptionOr<bool> is_point_in_range(GC::Ref<Node>, WebIDL::UnsignedLong offset) const;
-    WebIDL::ExceptionOr<WebIDL::Short> compare_point(GC::Ref<Node>, WebIDL::UnsignedLong offset) const;
-
-    WebIDL::ExceptionOr<void> delete_contents();
 
     Utf16String to_string() const;
 

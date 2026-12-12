@@ -1012,37 +1012,6 @@ pub unsafe extern "C" fn rust_html_text_control_set_the_selection_range(
     );
 }
 
-/// Runs setRangeText() for `text_control`, an input or textarea element, from its step 2, with the string whose raw
-/// reference `replacement` passes in, for C++. Answers false where that throws an "IndexSizeError" DOMException.
-///
-/// # Safety
-///
-/// The element must be live, `replacement` a raw reference to a string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_set_range_text(
-    text_control: &NodeCell,
-    replacement: usize,
-    start: u32,
-    end: u32,
-    selection_mode: SelectionMode,
-    selection_source: SelectionSource,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { text_control_entry(text_control) };
-    // SAFETY: The caller passes one reference to the string.
-    let replacement = unsafe { ak::Utf16String::from_raw_owned(replacement) };
-    set_range_text(
-        &mut main_thread,
-        text_control,
-        &replacement,
-        start,
-        end,
-        selection_mode,
-        selection_source,
-    )
-    .is_ok()
-}
-
 /// The selected text of `text_control`, an input or textarea element, for the stringifier of the selection, which
 /// passes to the caller as a raw reference, or 0 where it has none, for C++.
 ///

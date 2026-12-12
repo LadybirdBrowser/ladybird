@@ -616,18 +616,6 @@ unsafe fn input_entry(input: &NodeCell) -> (MainThread<'static>, NodeRef) {
     (main_thread, input)
 }
 
-/// Sets the checkedness of `input`, an input element, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_set_checkedness(input: &NodeCell, checked: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { input_entry(input) };
-    set_checkedness(&mut main_thread, input, checked);
-}
-
 /// Registers `input`, an input element, with the radio button group it is in now, for C++.
 ///
 /// # Safety
