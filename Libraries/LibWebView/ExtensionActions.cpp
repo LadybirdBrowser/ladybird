@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashTable.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <LibCore/EventLoop.h>
@@ -161,18 +162,38 @@ String state_for_testing(ViewImplementation const& tab, StringView extension_id)
     return json.serialized();
 }
 
-void tab_did_change_document(u64 tab_id)
+// NB: The UI may still have the values that extensions set for these tabs, which they cleared while no window showed them.
+static HashTable<u64>& tabs_cleared_while_hidden()
+{
+    static NeverDestroyed<HashTable<u64>> tabs;
+    return *tabs;
+}
+
+static bool clear_tab(u64 tab_id)
 {
     bool changed = false;
     for (auto const& extension : Application::extension_registry().extensions())
         changed |= extension->clear_action_tab(tab_id);
-    if (changed && is_shown(tab_id))
+    return changed;
+}
+
+void tab_did_change_document(u64 tab_id)
+{
+    if (!clear_tab(tab_id))
+        return;
+    if (is_shown(tab_id))
         Application::the().extensions_did_change();
+    else
+        tabs_cleared_while_hidden().set(tab_id);
 }
 
 void tab_did_become_shown(u64 tab_id)
 {
     // NB: The UI has the values of only the tabs that windows show, so it needs those of a tab that one shows now.
+    if (tabs_cleared_while_hidden().remove(tab_id)) {
+        Application::the().extensions_did_change();
+        return;
+    }
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (extension->is_loaded() && extension->action_tabs().contains_slow(tab_id)) {
             Application::the().extensions_did_change();
@@ -187,7 +208,8 @@ void view_will_close(ViewImplementation const& view)
         return;
     // NB: The view is on its way out, and the browser may be too, so the values go once the event loop runs.
     Core::deferred_invoke([tab_id = view.view_id()] {
-        tab_did_change_document(tab_id);
+        clear_tab(tab_id);
+        tabs_cleared_while_hidden().remove(tab_id);
     });
 }
 
