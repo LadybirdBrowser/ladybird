@@ -1,0 +1,3 @@
+The worker's stream of the body of the discarded document: cancelled
+The frame is in the document: false
+unregister(): true

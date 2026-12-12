@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/navigation-body-end/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("fetch", event => {
+                if (event.request.mode !== "navigate")
+                    return;
+                const document = "<!DOCTYPE html><script>addEventListener('load', () => { "
+                    + "const entry = performance.getEntriesByType('navigation')[0]; "
+                    + "parent.postMessage(entry.responseEnd, '*'); "
+                    + "});</scr" + "ipt>";
+                const chunks = [document.slice(0, 20), document.slice(20)];
+                event.respondWith(new Response(new ReadableStream({
+                    pull(controller) {
+                        if (chunks.length)
+                            controller.enqueue(new TextEncoder().encode(chunks.shift()));
+                        else
+                            controller.close();
+                    },
+                }), { headers: { "Content-Type": "text/html" } }));
+            });`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const timing = new Promise(resolve => {
+            addEventListener("message", function receive(event) {
+                if (event.source !== frame.contentWindow)
+                    return;
+                removeEventListener("message", receive);
+                resolve(event.data);
+            });
+        });
+        frame.src = new URL("page.html", script).href;
+        document.body.appendChild(frame);
+        const responseEnd = await timing;
+        println(`The document's response has an end: ${responseEnd > 0}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

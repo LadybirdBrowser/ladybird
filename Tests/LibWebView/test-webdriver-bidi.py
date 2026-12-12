@@ -145,6 +145,15 @@ class ReloadServer(webdriver_helpers.LocalHTTPServer):
         self.document_body: bytes = (
             b"<!doctype html><title>Adopted document</title><p>" + b"BiDi adopted document\n" * 128
         )
+        # The bodies that a service worker gives navigations, by how each one ends.
+        self.service_worker_document_bodies: dict[str, bytes] = {
+            "completed": self.document_body,
+            "stopped": self.document_body,
+            "sniffed": b"<!doctype html><title>Sniffed document</title>",
+            "empty": b"",
+            "sniffed-held": self.document_body,
+        }
+        self.held_service_worker_documents: set[str] = {"completed", "stopped", "sniffed-held"}
         self.held_body: bytes = b"BiDi held body\n" * 64
         self.release_held_body: threading.Event = threading.Event()
         self.held_navigation_received: threading.Event = threading.Event()
@@ -362,6 +371,51 @@ class ReloadHandler(http.server.BaseHTTPRequestHandler):
                     raise TimeoutError("The test did not release the download response")
                 if not truncated:
                     self.wfile.write(server.download_body[1024:])
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if self.path in ["/network-service-worker-document/register", "/network-service-worker-document/worker.js"]:
+            if self.path.endswith(".js"):
+                # The worker responds to the navigation with the response of its own fetch of the document.
+                content_type = "text/javascript"
+                body = (
+                    b"self.addEventListener('fetch', event => {"
+                    b"    if (new URL(event.request.url).pathname.includes('/document/'))"
+                    b"        event.respondWith(fetch(event.request.url));"
+                    b"});"
+                )
+            else:
+                content_type = "text/html"
+                body = b"<!doctype html><title>Service worker registration</title>"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.startswith("/network-service-worker-document/document/"):
+            kind = self.path.rsplit("/", 1)[-1]
+            body = server.service_worker_document_bodies[kind]
+            self.send_response(200)
+            # The Hub reads the start of a body without a type, to sniff its type.
+            if kind in ["completed", "stopped"]:
+                self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            held_from = 2048 if kind in server.held_service_worker_documents else len(body)
+            try:
+                self.wfile.write(body[:held_from])
+                self.wfile.flush()
+                server.document_headers_sent.set()
+                if held_from < len(body):
+                    if not server.release_document.wait(30):
+                        raise TimeoutError("The test did not release the document response")
+                    self.wfile.write(body[held_from:])
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
                 pass
@@ -676,6 +730,114 @@ def check_network_service_worker_script(bidi, context, server):
         assert result["type"] == "success" and result["result"]["type"] == "success", result
     finally:
         bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
+
+
+def check_network_service_worker_navigation(bidi, context, server):
+    # A navigation's response that a service worker gives ends once, when its body ends: in the Hub for a body that ends
+    # before the Hub hands the response on, and otherwise in the process that creates the document, which counts the
+    # whole body, the bytes the Hub sniffed included.
+    terminal_methods = ["network.fetchError", "network.responseCompleted"]
+    origin = f"http://localhost:{server.server_port}"
+    bidi.command(
+        "browsingContext.navigate",
+        {"context": context, "url": f"{origin}/network-service-worker-document/register", "wait": "complete"},
+    )
+    registered = bidi.command(
+        "script.evaluate",
+        {
+            "target": {"context": context},
+            "expression": """navigator.serviceWorker.register("worker.js").then(registration => new Promise(resolve => {
+                const worker = registration.installing || registration.waiting || registration.active;
+                const resolveOnceActivated = () => {
+                    if (worker.state === "activated")
+                        resolve("activated");
+                };
+                worker.addEventListener("statechange", resolveOnceActivated);
+                resolveOnceActivated();
+            }))""",
+            "awaitPromise": True,
+        },
+    )
+    assert registered["result"].get("value") == "activated", registered
+    subscription = bidi.command(
+        "session.subscribe", {"events": ["network.responseStarted", *terminal_methods], "contexts": [context]}
+    )["subscription"]
+    request_ids = []
+    try:
+        for kind, body in server.service_worker_document_bodies.items():
+            # Each kind has a URL of its own, so its document is told apart from the one before it.
+            url = f"{origin}/network-service-worker-document/document/{kind}"
+            server.document_headers_sent.clear()
+            server.release_document.clear()
+            bidi.send("browsingContext.navigate", {"context": context, "url": url, "wait": "none"})
+            started = next_network_event(bidi, url, ["network.responseStarted", *terminal_methods])
+            assert started["method"] == "network.responseStarted", started
+            request_ids.append(started["params"]["request"]["request"])
+
+            if kind in server.held_service_worker_documents:
+                assert server.document_headers_sent.wait(10)
+
+                # The document commits while the rest of its body is held.
+                deadline = time.monotonic() + 10
+                while True:
+                    result = bidi.response(
+                        bidi.send(
+                            "script.evaluate",
+                            {"target": {"context": context}, "expression": "document.URL", "awaitPromise": False},
+                        )
+                    )
+                    if result["type"] == "success" and result["result"]["result"].get("value") == url:
+                        break
+                    assert time.monotonic() < deadline, "The navigation did not commit its document"
+                assert not any(is_network_event_for(event, url, terminal_methods) for event in bidi.events), bidi.events
+
+                if kind == "stopped":
+                    bidi.evaluate(context, "window.stop()")
+                else:
+                    server.release_document.set()
+
+            terminal = next_network_event(bidi, url, terminal_methods)
+            assert terminal["params"]["request"]["request"] == request_ids[-1], terminal
+            if kind == "stopped":
+                # The body ends because the document stopped it, not because the server gave up holding it.
+                assert terminal["method"] == "network.fetchError", terminal
+                assert terminal["params"]["errorText"] == "The service worker's response body was stopped", terminal
+            else:
+                assert terminal["method"] == "network.responseCompleted", terminal
+                response = terminal["params"]["response"]
+                assert response["bodySize"] == len(body) and response["content"]["size"] == len(body), response
+            server.release_document.set()
+
+        # No request ends a second time, as the navigations that replaced its document end.
+        bidi.command(
+            "browsingContext.navigate",
+            {"context": context, "url": f"http://127.0.0.1:{server.server_port}/interception-page", "wait": "complete"},
+        )
+        bidi.evaluate(context, "0")
+        repeated = [
+            event
+            for event in bidi.events
+            if event["method"] in terminal_methods and event["params"]["request"]["request"] in request_ids
+        ]
+        assert not repeated, repeated
+    finally:
+        server.release_document.set()
+        bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
+        bidi.command(
+            "browsingContext.navigate",
+            {"context": context, "url": f"{origin}/network-service-worker-document/register", "wait": "complete"},
+        )
+        bidi.evaluate(
+            context,
+            "navigator.serviceWorker.getRegistrations().then(registrations => "
+            "Promise.all(registrations.map(registration => registration.unregister())))",
+            awaitPromise=True,
+        )
+        # The next check runs from the fixture's origin.
+        bidi.command(
+            "browsingContext.navigate",
+            {"context": context, "url": f"http://127.0.0.1:{server.server_port}/interception-page", "wait": "complete"},
+        )
 
 
 def check_network_isolated_contexts(bidi, context, server):
@@ -2052,6 +2214,8 @@ def check_network_interception(bidi, context, server, case="all"):
         check_network_subscription_changes(bidi, context, server)
     if case in ["all", "service-worker-script"]:
         check_network_service_worker_script(bidi, context, server)
+    if case in ["all", "service-worker-navigation"]:
+        check_network_service_worker_navigation(bidi, context, server)
     if case in ["all", "isolated-contexts"]:
         check_network_isolated_contexts(bidi, context, server)
     if case in ["all", "removed-intercept"]:
@@ -3584,6 +3748,7 @@ if __name__ == "__main__":
             "auth-continue-response-credentials",
             "subscription-changes",
             "service-worker-script",
+            "service-worker-navigation",
             "isolated-contexts",
             "removed-intercept",
             "terminated-while-blocked",

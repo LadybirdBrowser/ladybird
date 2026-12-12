@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/head-body/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `let reportCancellation;
+            const cancellation = new Promise(resolve => reportCancellation = resolve);
+            self.addEventListener("fetch", event => {
+                if (!new URL(event.request.url).pathname.endsWith("/endless"))
+                    return;
+                // Only a cancellation ends this body, which is larger than what its reader takes before it is read.
+                event.respondWith(new Response(new ReadableStream({
+                    pull(controller) {
+                        controller.enqueue(new Uint8Array(64 * 1024));
+                    },
+                    cancel() {
+                        reportCancellation("cancelled");
+                    },
+                })));
+            });
+            self.addEventListener("message", event => event.waitUntil(cancellation.then(result => event.source.postMessage(result))));`,
+        });
+        const frameURL = await server.createEcho("GET", "/head-body/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>frame",
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+
+        const response = await frame.contentWindow.fetch("/head-body/endless", { method: "HEAD" });
+        println(`HEAD fetch() of a body that never ends: ${response.status}, with a null body: ${response.body === null}`);
+        const cancellation = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`The worker's stream of the body: ${cancellation}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

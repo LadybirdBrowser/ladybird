@@ -1,0 +1,5 @@
+A chunk of the body arrived: true
+The read after the abort rejected with: AbortError
+The worker's stream of the body: cancelled
+The reader of the body: released
+unregister(): true

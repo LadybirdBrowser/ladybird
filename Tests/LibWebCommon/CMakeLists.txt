@@ -18,6 +18,7 @@ set(TEST_SOURCES
     TestStorageKey.cpp
     TestStrings.cpp
     TestWebDriverInputResponse.cpp
+    TestWorkerTypes.cpp
 )
 
 target_sources(TestLibWebCommon PRIVATE ${TEST_SOURCES})

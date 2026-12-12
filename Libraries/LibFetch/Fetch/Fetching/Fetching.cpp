@@ -283,6 +283,13 @@ static bool is_request_from_an_svg_image(Infrastructure::Request const& request)
 }
 
 // https://fetch.spec.whatwg.org/#concept-main-fetch
+// The condition of main fetch's step 22.
+bool main_fetch_sets_the_body_to_null(Infrastructure::Request const& request, u16 status)
+{
+    return request.method().is_one_of("HEAD"sv, "CONNECT"sv) || Infrastructure::is_null_body_status(status);
+}
+
+// https://fetch.spec.whatwg.org/#concept-main-fetch
 Optional<String> host_to_match_against_known_hsts_hosts(Infrastructure::Request const& request)
 {
     // 10. Set request’s current URL’s scheme to "https" if all of the following conditions are true:
@@ -727,7 +734,7 @@ void run_main_fetch_parallel_steps(Engine::MainFetchInput input, NonnullRefPtr<E
         //     internalResponse’s status is a null body status, set internalResponse’s body to null and disregard
         //     any enqueuing toward it (if any).
         // NOTE: This standardizes the error handling for servers that violate HTTP.
-        if (!response->is_network_error() && (request->method().is_one_of("HEAD"sv, "CONNECT"sv) || Infrastructure::is_null_body_status(internal_response->status())))
+        if (!response->is_network_error() && main_fetch_sets_the_body_to_null(*request, internal_response->status()))
             internal_response->set_body({});
 
         // 23. If request’s integrity metadata is not the empty string, then:
@@ -825,13 +832,14 @@ void fetch_response_handover(Infrastructure::FetchParams const& fetch_params, In
     auto timing_info = fetch_params.timing_info();
 
     // AD-HOC: The WebDriver BiDi fetch error steps run here for a network error, and the response started steps for any
-    //         other response.
+    //         other response, and the response completed steps for a navigation's response whose body is complete.
     if (response.is_network_error()) {
         report_fetch_error(fetch_params, response.network_error_message().value_or("Network error"_string));
     } else {
         auto internal_response = response.unsafe_response();
         report_response_started(fetch_params, internal_response);
-        if (fetch_params.request()->is_navigation_request() && !internal_response->network_transport().has_value())
+        auto body_arrives_later = !internal_response->body_delivery().has<Empty>();
+        if (fetch_params.request()->is_navigation_request() && !body_arrives_later)
             report_response_completed(fetch_params, internal_response);
     }
 

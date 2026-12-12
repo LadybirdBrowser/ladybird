@@ -701,8 +701,10 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
     // 17.4.8. If client is not null, initialize e's clientId attribute to client's id.
     // 17.4.9. If request is a non-subresource request, request's destination is not "report", and reservedClient is not
     //         null, initialize e's resultingClientId attribute to reservedClient's id.
-    // NB: The Hub names the clients of the requests that it fetches itself. Any other channel carries the fetch
-    //     events of the client that the Hub set it up for.
+    // 17.4.10. If request is a navigation request, initialize e's replacesClientId attribute to request's replaces
+    //          client id.
+    // NB: The Hub names the clients of the requests that it fetches itself, navigations among them. The fetch events
+    //     on any other channel are those of the client that the Hub set it up for, and replace no client.
     auto client_id = move(descriptor.client_id);
     auto resulting_client_id = move(descriptor.resulting_client_id);
     auto replaces_client_id = move(descriptor.replaces_client_id);
@@ -715,6 +717,7 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
     if (auto const& client = connection->client(); client.has_value()) {
         client_id = {};
         resulting_client_id = {};
+        replaces_client_id = {};
         if (request->is_non_subresource_request() && request->destination() != Web::Fetch::Infrastructure::Request::Destination::Report) {
             resulting_client_id = client->to_string();
             if (auto const& script_request_client = connection->script_request_client(); script_request_client.has_value())

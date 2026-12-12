@@ -52,7 +52,8 @@ public:
     [[nodiscard]] bool is_cors_cross_origin() const { return m_record->is_cors_cross_origin(); }
     [[nodiscard]] Optional<String> const& network_error_message() const { return m_record->network_error_message(); }
     [[nodiscard]] MonotonicTime monotonic_response_time() const { return m_record->monotonic_response_time(); }
-    [[nodiscard]] Optional<Response::NetworkTransport> const& network_transport() const { return m_record->network_transport(); }
+    [[nodiscard]] Response::BodyDelivery const& body_delivery() const { return m_record->body_delivery(); }
+    [[nodiscard]] Optional<Response::NetworkTransport const&> network_transport() const { return m_record->network_transport(); }
 
     [[nodiscard]] GC::Ref<ResponseView> unsafe_response();
     [[nodiscard]] GC::Ref<ResponseView> clone(HTML::EnvironmentSettingsObject&) const;

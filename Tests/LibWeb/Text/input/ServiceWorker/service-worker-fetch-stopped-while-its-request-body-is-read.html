@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/stopped-upload/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const fetchEvents = [];
+            self.addEventListener("fetch", event => {
+                if (event.request.mode === "navigate")
+                    return;
+                const name = new URL(event.request.url).pathname.split("/").pop();
+                if (name === "report") {
+                    event.respondWith(new Response(fetchEvents.length ? fetchEvents.join(", ") : "none"));
+                    return;
+                }
+                fetchEvents.push(name);
+                event.respondWith(new Response("handled"));
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/stopped-upload/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>frame",
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+        const frameWindow = frame.contentWindow;
+        println(`Fetch events before the upload: ${await (await frameWindow.fetch("/stopped-upload/report")).text()}`);
+
+        // Nothing reads the stream before the fetch's service worker does, and the read aborts the fetch.
+        const controller = new frameWindow.AbortController();
+        const body = new frameWindow.ReadableStream({
+            pull() {
+                controller.abort();
+            },
+        }, { highWaterMark: 0 });
+        try {
+            await frameWindow.fetch("/stopped-upload/upload", { method: "POST", body, duplex: "half", signal: controller.signal });
+            println("fetch() of the upload fulfilled");
+        } catch (error) {
+            println(`fetch() of the upload rejected with: ${error.name}`);
+        }
+
+        // The fetch event of the upload would be sent by a task that was queued before this one.
+        await new Promise(resolve => frameWindow.setTimeout(resolve, 0));
+        println(`Fetch events after the upload: ${await (await frameWindow.fetch("/stopped-upload/report")).text()}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

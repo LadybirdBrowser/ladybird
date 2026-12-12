@@ -1,0 +1,3 @@
+fetch() of a redirect with a body that never ends: the response after the redirect
+The worker's stream of the redirect's body: cancelled
+unregister(): true
