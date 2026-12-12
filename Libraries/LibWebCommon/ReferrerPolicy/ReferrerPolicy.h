@@ -37,3 +37,5 @@ WEBCOMMON_API Optional<ReferrerPolicy> from_string(Utf16View);
 WEBCOMMON_API Optional<ReferrerPolicy> from_string(Utf16String const&);
 
 }
+
+#include <LibWebCommon/ReferrerPolicy/ReferrerPolicyCodecs.h>

@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestReferrer.h>
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::RequestReferrer : i32 {
+    NoReferrer,
+    Client,
+}
