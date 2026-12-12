@@ -37,7 +37,24 @@
             })
         );
         second.hostname = host;
-        url.hash = second.href;
+        // NB: The document of this page replaces its contents once it loaded, which fires DOMContentLoaded again.
+        const rewritten = new URL(
+            await server.createEcho("GET", "/rewritten", {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    addEventListener("load", () => setTimeout(() => {
+                        document.open();
+                        document.write(\`<script>
+                            document.addEventListener("DOMContentLoaded", () => setTimeout(() => location.hash = "done"));
+                        <\\/script>\`);
+                        document.close();
+                    }));
+                <\/script>`,
+            })
+        );
+        rewritten.hostname = host;
+        url.hash = `${second.href}|${rewritten.href}`;
 
         const report = new Promise(resolve =>
             addEventListener("message", event => {
