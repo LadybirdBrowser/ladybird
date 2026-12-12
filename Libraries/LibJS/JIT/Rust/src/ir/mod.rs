@@ -1688,6 +1688,9 @@ pub struct Graph<'z> {
     pub zone: &'z Zone,
     /// Every node the graph ever had: passes remove nodes from blocks, never from here.
     pub nodes: ZoneVec<'z, Node<'z>>,
+    /// Only escape analysis adds virtual objects. Until then frame state walks need no second
+    /// pass to find their properties.
+    pub has_virtual_objects: bool,
     /// Blocks in linear order. Block 0 is the entry, and every block comes
     /// after all its predecessors except those reaching it over a loop back
     /// edge, and cold ones once the passes moved cold blocks last.
@@ -1759,6 +1762,7 @@ impl<'z> Graph<'z> {
         Self {
             zone,
             nodes: ZoneVec::new_in(zone),
+            has_virtual_objects: false,
             blocks: ZoneVec::new_in(zone),
             frame_states: ZoneVec::new_in(zone),
             embedded_cells: ZoneVec::new_in(zone),
@@ -1788,6 +1792,7 @@ impl<'z> Graph<'z> {
         let Graph {
             zone: _,
             nodes,
+            has_virtual_objects,
             blocks,
             frame_states,
             embedded_cells,
@@ -1812,6 +1817,7 @@ impl<'z> Graph<'z> {
         unwritten.union_with(unwritten_slots);
         Graph {
             zone,
+            has_virtual_objects: *has_virtual_objects,
             nodes: ZoneVec::from_iter_in(
                 nodes.iter().map(|node| Node {
                     op: node.op.clone(),
@@ -2017,7 +2023,7 @@ impl<'z> Graph<'z> {
         let is_virtual_object = |value: NodeId| matches!(self.node(value).op, Op::VirtualObject { .. });
         let mut objects = ZoneVec::new_in(work);
         // NB: Most frame states refer to no virtual object.
-        if !self.chain_values(id).any(|(_, value)| is_virtual_object(value)) {
+        if !self.has_virtual_objects || !self.chain_values(id).any(|(_, value)| is_virtual_object(value)) {
             return objects;
         }
         let mut pending = ZoneVec::new_in(work);
@@ -2060,6 +2066,9 @@ impl<'z> Graph<'z> {
 
     pub fn add_node(&mut self, node: Node<'z>) -> NodeId {
         let id = NodeId::from_index(self.nodes.len());
+        if matches!(node.op, Op::VirtualObject { .. }) {
+            self.has_virtual_objects = true;
+        }
         self.nodes.push(node);
         id
     }

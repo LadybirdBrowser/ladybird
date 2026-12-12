@@ -197,40 +197,21 @@ fn frame_state_sides(
             if clean_frame_states.contains(frame_state.index()) {
                 continue;
             }
-            let holds_phi = |id| {
-                graph
-                    .frame_state_values(id, work)
-                    .any(|(_, value)| phis.contains(value.index()))
-            };
-            if !holds_phi(frame_state) {
+            // The innermost frame comes first. A use after it, in a caller or a virtual
+            // object, cannot be renamed by changing this frame's values.
+            let own_count = graph.frame_state(frame_state).values.len();
+            let mut holds_phi = false;
+            for (index, (_, value)) in graph.frame_state_values(frame_state, work).enumerate() {
+                if phis.contains(value.index()) {
+                    if index >= own_count {
+                        return None;
+                    }
+                    holds_phi = true;
+                }
+            }
+            if !holds_phi {
                 clean_frame_states.insert(frame_state.index());
                 continue;
-            }
-            let own_holds = graph
-                .frame_state(frame_state)
-                .values
-                .iter()
-                .any(|(_, value)| phis.contains(value.index()));
-            let chain_holds = graph.frame_state_chain(frame_state).skip(1).any(|id| {
-                graph
-                    .frame_state(id)
-                    .values
-                    .iter()
-                    .any(|(_, value)| phis.contains(value.index()))
-            });
-            let all_count = graph.frame_state_values(frame_state, work).count();
-            let chain_count: usize = graph
-                .frame_state_chain(frame_state)
-                .map(|id| graph.frame_state(id).values.len())
-                .sum();
-            // NB: Virtual objects add values past those of the chain's frames.
-            let virtual_holds = all_count != chain_count
-                && graph
-                    .frame_state_values(frame_state, work)
-                    .skip(chain_count)
-                    .any(|(_, value)| phis.contains(value.index()));
-            if !own_holds || chain_holds || virtual_holds {
-                return None;
             }
             let side = side_of(dominators, split, block_id)?;
             match sides.iter().find(|(id, _)| *id == frame_state) {
