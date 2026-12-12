@@ -1,0 +1,5 @@
+copy: selection=6-11
+cut: selection=6-11
+after Shift+Delete with a selection: "hello "
+after Shift+Delete at a caret: "ello "
+paste: selection=0-0
