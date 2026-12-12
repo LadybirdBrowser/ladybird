@@ -14,6 +14,7 @@ use libweb_rust::dom::bindings::OnMainThreadByContract;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::cssom_view::LayoutMetric;
 use libweb_rust::dom::hooks::{IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::image::{ImageCore, continue_image};
@@ -32,6 +33,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::element::long_layout_metric;
 use crate::dom::node::node_of;
 use crate::html::custom_element_algorithms::document_relevant_realm;
 use crate::html::shared_resource_request::{RequestRef, add_callbacks, request_from_cell};
@@ -684,4 +686,14 @@ fn await_the_fetch(vm: &Vm, captures: &ImageContinuationCaptures) -> u64 {
         Some(captures.at(ImageContinuation::FetchStopped).once(vm)),
         captures.flags & IMAGE_CONTINUATION_DELAYS_LOAD_EVENT != 0,
     )
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-x
+pub(crate) fn x(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    long_layout_metric(this, cx, LayoutMetric::HTMLImageElementX)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-y
+pub(crate) fn y(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    long_layout_metric(this, cx, LayoutMetric::HTMLImageElementY)
 }

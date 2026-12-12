@@ -58,6 +58,8 @@ pub enum LayoutMetric {
     OffsetLeft,
     OffsetWidth,
     OffsetHeight,
+    HTMLImageElementX,
+    HTMLImageElementY,
 }
 
 /// https://drafts.csswg.org/css-viewport/#unscaled
@@ -950,7 +952,50 @@ pub fn element_layout_metric(cx: impl OnMainThread, element: &NodeCell, metric: 
         LayoutMetric::OffsetWidth | LayoutMetric::OffsetHeight => {
             f64::from(offset_size(&mut main_thread, element, metric))
         }
+        LayoutMetric::HTMLImageElementX | LayoutMetric::HTMLImageElementY => {
+            f64::from(image_position(&mut main_thread, element, metric))
+        }
     }
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-x
+/// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-y
+fn image_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+    let is_x = metric == LayoutMetric::HTMLImageElementX;
+    // The x attribute, on getting, must return the scaled x-coordinate of the left border edge of the first box
+    // associated with the element, relative to the initial containing block origin, ignoring any transforms that apply
+    // to the element and its ancestors, or zero if there is no box.
+    // The y attribute, on getting, must return the scaled y-coordinate of the top border edge of the first box
+    // associated with the element, relative to the initial containing block origin, ignoring any transforms that apply
+    // to the element and its ancestors, or zero if there is no box.
+    let read = if is_x {
+        GeometryRead::HTMLImageElementX
+    } else {
+        GeometryRead::HTMLImageElementY
+    };
+    let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let Some(host) = host_of(main_thread, element) else {
+        return 0;
+    };
+    let Some(slot) = layout_node(main_thread, host, element)
+        .filter(|&slot| host.read_rows(forced_read(), false, |rows| rows.paintable_row_is_populated(slot)))
+    else {
+        return 0;
+    };
+    // INTEROP: Scrolling the document moves the result like scrolling any other scroll container does, rather than
+    //          leaving it relative to the initial containing block origin.
+    let mapping = facts.has_navigable.then(|| {
+        let read = host.begun_read_of_script_call(forced_read());
+        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
+    });
+    host.read_rows(forced_read(), false, |rows| {
+        let offset = mapping.as_ref().map_or_else(CssPixelPoint::default, |mapping| {
+            mapping.mapping().offset_to_viewport_ignoring_transforms(rows, slot)
+        });
+        let origin = paintable_geometry::first_fragment_border_box_rect(rows, slot).location();
+        let coordinate = if is_x { origin.x + offset.x } else { origin.y + offset.y };
+        coordinate.to_int()
+    })
 }
 
 /// The offsetParent of `element`, an HTML element, or null.

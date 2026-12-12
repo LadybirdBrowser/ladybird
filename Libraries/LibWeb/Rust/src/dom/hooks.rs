@@ -4826,6 +4826,10 @@ pub enum GeometryRead {
     SVGGraphicsElementGetScreenCTM,
     /// Brings the layout of the element up to date, as getCTM() of an SVG graphics element reads it.
     SVGGraphicsElementGetCTM,
+    /// Brings layout up to date for the element, as x of an image element reads it.
+    HTMLImageElementX,
+    /// Brings layout up to date for the element, as y of an image element reads it.
+    HTMLImageElementY,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
