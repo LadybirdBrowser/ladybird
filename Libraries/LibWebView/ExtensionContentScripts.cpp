@@ -58,11 +58,14 @@ void add_to_population(WebContentPage& page, CanonicalDocument* populated_docume
 
     auto& initialization = document.initialization;
     auto principal_url = principal_url_of(*navigable, initialization.origin);
-    populated_document->did_get_content_scripts();
+    HashTable<u64> extensions_with_content_scripts;
     for (auto const& extension : extensions) {
-        if (auto scripts = extension->content_scripts_of_document(initialization.creation_url, principal_url, !navigable->parent()); scripts.has_value())
+        if (auto scripts = extension->content_scripts_of_document(initialization.creation_url, principal_url, !navigable->parent()); scripts.has_value()) {
             initialization.content_scripts.append(scripts.release_value());
+            extensions_with_content_scripts.set(extension->load_serial());
+        }
     }
+    populated_document->did_get_content_scripts(move(extensions_with_content_scripts));
 }
 
 // The documents that extensions put scripts into, with the load serials of those extensions. A document that went away
@@ -84,7 +87,8 @@ void extension_did_unload(Extension const& extension)
     });
 }
 
-// NB: The document has the content scripts that matched the URL it was created with, so that URL decides.
+// NB: The document has the content scripts that matched as it was created, so those decide, and not the URLs that the
+//     document or its parent have now.
 bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNavigable const& navigable)
 {
     return run_in(extension, page, navigable, navigable.active_document());
@@ -100,6 +104,8 @@ bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNav
     //     since, with the same UUID, gave it none of its own.
     if (document.extension_load_serial() < extension.load_serial())
         return false;
+    if (auto const& extensions_with_content_scripts = document.extensions_with_content_scripts(); extensions_with_content_scripts.has_value())
+        return extensions_with_content_scripts->contains(extension.load_serial());
     return extension.content_scripts_run_in_document(document.creation_url(), principal_url_of(navigable, document.origin()), !navigable.parent());
 }
 
