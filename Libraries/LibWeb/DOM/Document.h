@@ -846,7 +846,7 @@ public:
 
     GC::Ref<Document> appropriate_template_contents_owner_document();
 
-    HTML::DocumentReadyState readiness() const { return m_readiness; }
+    HTML::DocumentReadyState readiness() const { return static_cast<HTML::DocumentReadyState>(m_document_core.readiness); }
 
     bool has_service_worker_jobs_waiting_for_dom_content_loaded() const { return m_has_service_worker_jobs_waiting_for_dom_content_loaded; }
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
@@ -860,7 +860,6 @@ public:
     void set_window(HTML::Window&);
 
     WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> open(Utf16View url, Utf16View name, Utf16View features);
-    u32 throw_on_dynamic_markup_insertion_counter() const { return m_throw_on_dynamic_markup_insertion_counter; }
     size_t document_write_depth() const { return m_document_write_depth; }
     bool document_write_limit_reached() const { return m_document_write_limit_reached; }
     void set_document_write_depth(size_t depth, bool limit_reached)
@@ -898,15 +897,14 @@ public:
     Utf16String character_set() const { return encoding_or_default(); }
 
     bool ready_for_post_load_tasks() const { return m_ready_for_post_load_tasks; }
-    bool active_parser_was_aborted() const { return m_active_parser_was_aborted; }
+    bool active_parser_was_aborted() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted); }
     void set_ready_for_post_load_tasks(bool ready);
 
     // NB: Whether this document has yet to fire its load event, including for contents written after document.open().
     bool load_event_still_needed() const { return !m_ready_for_post_load_tasks || m_opened_contents_still_loading; }
 
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
-    bool print_when_loaded() const { return m_print_when_loaded; }
-    void set_print_when_loaded() { m_print_when_loaded = true; }
+    void set_print_when_loaded() { set_loading_flag(RustFFI::DocumentLoadingFlag::PrintWhenLoaded, true); }
 
     void run_the_printing_steps();
 
@@ -997,7 +995,7 @@ public:
     void increment_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>);
     void decrement_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>);
 
-    bool page_showing() const { return m_page_showing; }
+    bool page_showing() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing); }
     void set_page_showing(bool);
 
     bool hidden() const;
@@ -1145,16 +1143,13 @@ public:
     void clear_fallback_svg_favicon() { m_fallback_svg_favicon.clear(); }
     void update_svg_favicon_for_color_scheme();
 
-    void increment_throw_on_dynamic_markup_insertion_counter(Badge<HTML::HTMLParser>);
-    void decrement_throw_on_dynamic_markup_insertion_counter(Badge<HTML::HTMLParser>);
-
     // https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
-    bool is_initial_about_blank() const { return m_is_initial_about_blank; }
+    bool is_initial_about_blank() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank); }
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
     Optional<Utf16String> const& during_loading_navigation_id_for_webdriver_bidi() const { return m_navigation_id; }
     void set_during_loading_navigation_id_for_webdriver_bidi(Optional<Utf16String> navigation_id) { m_navigation_id = move(navigation_id); }
-    void set_is_initial_about_blank(bool b) { m_is_initial_about_blank = b; }
+    void set_is_initial_about_blank(bool b) { set_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank, b); }
 
     bool iframe_load_in_progress() const { return m_iframe_load_in_progress; }
     void set_iframe_load_in_progress(bool value) { m_iframe_load_in_progress = value; }
@@ -1436,7 +1431,7 @@ public:
     // https://www.w3.org/TR/web-animations-1/#timeline-associated-with-a-document
     Vector<Animations::TimelineView> associated_animation_timelines() const;
 
-    bool ready_to_run_scripts() const { return m_ready_to_run_scripts; }
+    bool ready_to_run_scripts() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts); }
     void set_ready_to_run_scripts();
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
     bool has_deferred_parser_start() const { return !!m_deferred_parser_start; }
@@ -1939,6 +1934,12 @@ private:
 
     void create_style_computer();
 
+    bool has_loading_flag(RustFFI::DocumentLoadingFlag flag) const { return m_document_core.loading_flags & to_underlying(flag); }
+    void set_loading_flag(RustFFI::DocumentLoadingFlag flag, bool value)
+    {
+        m_document_core.loading_flags = static_cast<u8>(value ? (m_document_core.loading_flags | to_underlying(flag)) : (m_document_core.loading_flags & ~to_underlying(flag)));
+    }
+
     // The counters behind Node::dom_tree_version() and Node::character_data_version(), for the document's tree, whose
     // layout libweb_rust defines (see Rust/src/dom/tree_version.rs), which reads and moves them in place.
     // NB: In a union, so that Document(RustMadePrefix, ...) can leave it as libweb_rust made it.
@@ -2014,7 +2015,6 @@ private:
         u64 generation { 0 };
     };
     Vector<PendingMarqueeFrame> m_pending_marquee_frames;
-    bool m_active_parser_was_aborted { false };
 
     bool m_has_been_destroyed { false };
     bool m_observers_consider_document_fully_active { false };
@@ -2071,14 +2071,6 @@ private:
     GC::Ptr<Document> m_associated_inert_template_document;
     GC::Ptr<Document> m_appropriate_template_contents_owner_document;
 
-    // https://html.spec.whatwg.org/multipage/dom.html#current-document-readiness
-    // Each Document has a current document readiness, a string, initially "complete".
-    // Spec Note: For Document objects created via the create and initialize a Document object algorithm, this will be
-    //            immediately reset to "loading" before any script can observe the value of document.readyState.
-    //            This default applies to other cases such as initial about:blank Documents or Documents without a
-    //            browsing context.
-    HTML::DocumentReadyState m_readiness { HTML::DocumentReadyState::Complete };
-
     bool m_has_service_worker_jobs_waiting_for_dom_content_loaded { false };
     Utf16FlyString m_content_type { "application/xml"_utf16_fly_string };
     Optional<Utf16String> m_pragma_set_default_language;
@@ -2087,7 +2079,6 @@ private:
 
     bool m_ready_for_post_load_tasks { false };
     bool m_opened_contents_still_loading { false };
-    bool m_print_when_loaded { false };
 
     GC::Ptr<DOMImplementation> m_implementation;
     GC::Ptr<FragmentDirective> m_fragment_directive;
@@ -2114,9 +2105,6 @@ private:
     mutable u64 m_full_activity_epoch { 0 };
     static u64 s_full_activity_epoch;
 
-    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
-    u32 m_throw_on_dynamic_markup_insertion_counter { 0 };
-
     // https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
     HashTable<GC::Ref<DOM::Element>> m_script_blocking_style_sheet_set;
 
@@ -2132,9 +2120,6 @@ private:
     bool m_salvageable { true };
 
     bool m_window_is_taken_over_after_unload { false };
-
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#page-showing
-    bool m_page_showing { false };
 
     // Used by run_the_resize_steps().
     Optional<Gfx::IntSize> m_last_viewport_size;
@@ -2201,9 +2186,6 @@ private:
     // removal. This lets SVG elements notify interested use elements about mutations without traversing the entire
     // document. Not visited: registered elements are connected and thus kept alive by the tree.
     SVG::SVGUseElement::DocumentUseElementList m_svg_use_elements;
-
-    // https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
-    bool m_is_initial_about_blank { false };
 
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-in-progress
     bool m_iframe_load_in_progress { false };
@@ -2380,8 +2362,6 @@ private:
 
     bool m_needs_to_call_page_did_load { false };
 
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#scripts-may-run-for-the-newly-created-document
-    bool m_ready_to_run_scripts { false };
     bool m_navigation_parser_was_aborted { false };
     // Set while a navigation that loads this document will create its parser, but hasn't yet.
     bool m_navigation_parser_is_pending { false };

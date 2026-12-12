@@ -24,7 +24,6 @@ use crate::dom::hooks;
 use crate::dom::hooks::ImageStep;
 use crate::dom::hooks::LinkStep;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -325,8 +324,7 @@ fn is_browsing_context_connected(node: NodeRef) -> bool {
 }
 
 fn node_document_has_a_browsing_context(node: NodeRef) -> bool {
-    node.document_core()
-        .has_editing_flag(DOCUMENT_EDITING_HAS_BROWSING_CONTEXT)
+    node.document_core().has_browsing_context()
 }
 
 /// Whether the link types in `relationship` fetch and process a linked resource.

@@ -83,7 +83,6 @@ FlatPtr web_dom_document_string(Document*, DocumentString);
 bool web_dom_document_cookie(RustFFI::HookException*, Document*, FlatPtr* result);
 bool web_dom_document_set_string(RustFFI::HookException*, Document*, DocumentSetString, FlatPtr value);
 bool web_dom_document_boolean(Document*, DocumentBoolean);
-u8 web_dom_document_ready_state(Document*);
 Element* web_dom_document_element(Document*, DocumentElement);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
@@ -158,11 +157,6 @@ bool web_dom_document_boolean(Document* document, DocumentBoolean which)
         return document->picture_in_picture_enabled();
     }
     VERIFY_NOT_REACHED();
-}
-
-u8 web_dom_document_ready_state(Document* document)
-{
-    return to_underlying(document->readiness());
 }
 
 Element* web_dom_document_element(Document* document, DocumentElement which)

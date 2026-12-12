@@ -883,12 +883,9 @@ unsafe extern "C" {
         value: usize,
     ) -> bool;
     fn web_dom_document_boolean(document: *mut c_void, which: DocumentBoolean) -> bool;
-    fn web_dom_document_ready_state(document: *mut c_void) -> u8;
     pub(crate) fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_throw_on_dynamic_markup_insertion_counter(document: *mut c_void) -> u32;
-    fn web_dom_document_active_parser_was_aborted(document: *mut c_void) -> bool;
     fn web_dom_document_unload_counter(document: *mut c_void) -> u32;
     fn web_dom_document_document_write_depth(document: *mut c_void, depth: *mut usize, limit_reached: *mut bool);
     fn web_dom_document_set_document_write_depth(document: *mut c_void, depth: usize, limit_reached: bool);
@@ -910,8 +907,6 @@ unsafe extern "C" {
         document: *mut c_void,
         entry_document: *mut c_void,
     );
-    fn web_dom_document_is_initial_about_blank(document: *mut c_void) -> bool;
-    fn web_dom_document_set_is_initial_about_blank(document: *mut c_void, value: bool);
     fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
     fn web_dom_document_iframe_load_in_progress(document: *mut c_void) -> bool;
     fn web_dom_document_set_mute_iframe_load(document: *mut c_void, value: bool);
@@ -1034,12 +1029,7 @@ pub(crate) fn scrolling_element(this: &DomNode, _: &BrandedCallContext<'_>) -> W
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
-#[derive(Clone, Copy)]
-pub(crate) enum DocumentReadyState {
-    Loading,
-    Interactive,
-    Complete,
-}
+pub(crate) use libweb_rust::dom::node_core::DocumentReadyState;
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#documentvisibilitystate
 pub(crate) use crate::html::visibility_state::VisibilityState as DocumentVisibilityState;
@@ -1194,14 +1184,8 @@ pub(crate) fn set_cookie(this: &DomNode, _: &BrandedCallContext<'_>, value: UsvS
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-readystate
-pub(crate) fn ready_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DocumentReadyState> {
-    // SAFETY: The node is a live document.
-    Ok(match unsafe { web_dom_document_ready_state(document_ptr(this)) } {
-        0 => DocumentReadyState::Loading,
-        1 => DocumentReadyState::Interactive,
-        2 => DocumentReadyState::Complete,
-        _ => unreachable!("LibWeb returns a DocumentReadyState"),
-    })
+pub(crate) fn ready_state(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<DocumentReadyState> {
+    Ok(dom_bindings::document_ready_state(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
@@ -1514,8 +1498,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 
     // 2. If document's throw-on-dynamic-markup-insertion counter is greater than 0, then throw an
     //    "InvalidStateError" DOMException.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_throw_on_dynamic_markup_insertion_counter(document_pointer) } > 0 {
+    if dom_bindings::document_throw_on_dynamic_markup_insertion_counter(cx, document.cell()) > 0 {
         return Err(dom_exception(
             "InvalidStateError",
             "throw-on-dynamic-markup-insertion-counter greater than zero.",
@@ -1559,8 +1542,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // 7. If document's active parser was aborted is true, then return document.
     // NOTE: This notably causes document.open() to be ignored if it is called after a navigation has started, but
     //       only during the initial parse. See issue #4723 for more background.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_active_parser_was_aborted(document_pointer) } {
+    if dom_bindings::document_active_parser_was_aborted(cx, document.cell()) {
         return Ok(*document);
     }
 
@@ -1636,15 +1618,13 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 
     // AD-HOC: Record that this document was an initial about:blank before document.open() cleared the flag, so the
     //         Navigation API can keep entries and events disabled.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_is_initial_about_blank(document_pointer) } {
+    if dom_bindings::document_is_initial_about_blank(cx, document.cell()) {
         // SAFETY: The node is a live document, and the bindings run on the main thread.
         unsafe { web_dom_document_set_was_initial_about_blank_opened(document_pointer) };
     }
 
     // 14. Set document's is initial about:blank to false.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_set_is_initial_about_blank(document_pointer, false) };
+    dom_bindings::document_set_is_initial_about_blank(cx, document.cell(), false);
 
     // 15. If document's iframe load in progress flag is set, then set document's mute iframe load flag.
     // AD-HOC: Other engines only skip the load of a document opened during its iframe load, so opening it again
@@ -1750,8 +1730,7 @@ pub(crate) fn close(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
 
     // 2. If this's throw-on-dynamic-markup-insertion counter is greater than zero, then throw an "InvalidStateError"
     //    DOMException.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_throw_on_dynamic_markup_insertion_counter(document_pointer) } > 0 {
+    if dom_bindings::document_throw_on_dynamic_markup_insertion_counter(cx, this.cell()) > 0 {
         return Err(dom_exception(
             "InvalidStateError",
             "throw-on-dynamic-markup-insertion-counter greater than zero.",
@@ -1868,8 +1847,7 @@ fn run_the_document_write_steps(
 
     // 7. If document's throw-on-dynamic-markup-insertion counter is greater than 0, then throw an "InvalidStateError"
     //    DOMException.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_throw_on_dynamic_markup_insertion_counter(document_pointer) } > 0 {
+    if dom_bindings::document_throw_on_dynamic_markup_insertion_counter(cx, document.cell()) > 0 {
         return Err(dom_exception(
             "InvalidStateError",
             "throw-on-dynamic-markup-insertion-counter greater than zero.",
@@ -1877,8 +1855,7 @@ fn run_the_document_write_steps(
     }
 
     // 8. If document's active parser was aborted is true, then return.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_active_parser_was_aborted(document_pointer) } {
+    if dom_bindings::document_active_parser_was_aborted(cx, document.cell()) {
         return Ok(());
     }
 

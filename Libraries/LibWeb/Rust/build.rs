@@ -3069,6 +3069,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "DocumentTypeCore".to_string(),
         "DocumentFragmentCore".to_string(),
         "DocumentCore".to_string(),
+        "DocumentLoadingFlag".to_string(),
         "ElementCore".to_string(),
         "AttrCore".to_string(),
         "NamedNodeMapCore".to_string(),

@@ -615,7 +615,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     // AD-HOC: Record when the readiness becomes "loading" for PerformanceTiming's domLoading. The window is not yet
     //         associated with document, so relate the time to loadTimingInfo directly.
     document->load_timing_info().dom_loading_time = HighResolutionTime::coarsen_time(HighResolutionTime::unsafe_shared_current_time() - load_timing_info.navigation_start_time, HTML::relevant_settings_object(*window).cross_origin_isolated_capability());
-    document->m_readiness = HTML::DocumentReadyState::Loading;
+    document->m_document_core.readiness = RustFFI::DocumentReadyState::Loading;
     document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
     document->set_custom_element_registry(HTML::CustomElementRegistry::create_global(*document));
 
@@ -863,6 +863,9 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(Document, m_tree_versions) >= sizeof(ParentNode));
     static_assert(alignof(Document) == alignof(RustFFI::DocumentObject));
+    static_assert(to_underlying(HTML::DocumentReadyState::Loading) == to_underlying(RustFFI::DocumentReadyState::Loading)
+        && to_underlying(HTML::DocumentReadyState::Interactive) == to_underlying(RustFFI::DocumentReadyState::Interactive)
+        && to_underlying(HTML::DocumentReadyState::Complete) == to_underlying(RustFFI::DocumentReadyState::Complete));
     RustFFI::rust_dom_start_tree_versions_of_document(this);
     update_has_mutation_listener();
 }
@@ -4721,11 +4724,11 @@ void Document::release_service_worker_jobs_waiting_for_dom_content_loaded()
 void Document::update_readiness(HTML::DocumentReadyState readiness_value)
 {
     // 1. If document's current document readiness equals readinessValue, then return.
-    if (m_readiness == readiness_value)
+    if (readiness() == readiness_value)
         return;
 
     // 2. Set document's current document readiness to readinessValue.
-    m_readiness = readiness_value;
+    m_document_core.readiness = static_cast<RustFFI::DocumentReadyState>(readiness_value);
     set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness_value != HTML::DocumentReadyState::Complete);
 
     if (readiness_value != HTML::DocumentReadyState::Loading) {
@@ -4772,7 +4775,7 @@ void Document::update_readiness(HTML::DocumentReadyState readiness_value)
     notify_each_document_observer([&](auto const& document_observer) {
         return document_observer.document_readiness_observer();
     },
-        m_readiness);
+        readiness());
 
     // AD-HOC: The content scripts of extensions that run once the document is interactive, or complete, run now.
     WebExtensions::run_content_scripts_whose_time_came(*this);
@@ -5620,15 +5623,15 @@ bool Document::anything_is_delaying_the_load_event() const
 
 void Document::set_page_showing(bool page_showing)
 {
-    if (m_page_showing == page_showing)
+    if (this->page_showing() == page_showing)
         return;
 
-    m_page_showing = page_showing;
+    set_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing, page_showing);
 
     notify_each_document_observer([&](auto const& document_observer) {
         return document_observer.document_page_showing_observer();
     },
-        m_page_showing);
+        page_showing);
 }
 
 void Document::check_favicon_after_loading_link_resource()
@@ -6309,7 +6312,7 @@ void Document::abort()
     // 4. If document has an active parser, then:
     if (auto parser = active_parser()) {
         // 1. Set document's active parser was aborted to true.
-        m_active_parser_was_aborted = true;
+        set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
 
         // 2. Abort that parser with updateReadiness set to true.
         parser->abort(HTML::HTMLParser::UpdateReadiness::Yes);
@@ -6321,7 +6324,7 @@ void Document::abort()
     //         update the document's readiness as aborting it with updateReadiness set to true would.
     else if (m_navigation_parser_is_pending) {
         m_navigation_parser_is_pending = false;
-        m_active_parser_was_aborted = true;
+        set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
         m_navigation_parser_was_aborted = true;
         m_deferred_parser_start = nullptr;
         update_readiness(HTML::DocumentReadyState::Interactive);
@@ -6329,7 +6332,7 @@ void Document::abort()
         release_service_worker_jobs_waiting_for_dom_content_loaded();
     }
 
-    if (m_active_parser_was_aborted)
+    if (active_parser_was_aborted())
         did_change_whether_it_delays_its_container();
 
     // NB: Stopped fetches discard their completion tasks, so their elements cannot release rendering themselves.
@@ -6463,9 +6466,9 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
         m_salvageable = false;
 
     // 10. If oldDocument's page showing is true:
-    if (m_page_showing) {
+    if (page_showing()) {
         // 1. Set oldDocument's page showing to false.
-        m_page_showing = false;
+        set_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing, false);
 
         // 2. Fire a page transition event named pagehide at oldDocument's relevant global object with oldDocument's
         //    salvageable state.
@@ -6628,17 +6631,6 @@ void Document::did_stop_being_active_document_in_navigable()
             return document_observer.document_became_inactive();
         });
     }
-}
-
-void Document::increment_throw_on_dynamic_markup_insertion_counter(Badge<HTML::HTMLParser>)
-{
-    ++m_throw_on_dynamic_markup_insertion_counter;
-}
-
-void Document::decrement_throw_on_dynamic_markup_insertion_counter(Badge<HTML::HTMLParser>)
-{
-    VERIFY(m_throw_on_dynamic_markup_insertion_counter);
-    --m_throw_on_dynamic_markup_insertion_counter;
 }
 
 // https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
@@ -7660,7 +7652,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
 
 void Document::set_ready_to_run_scripts()
 {
-    m_ready_to_run_scripts = true;
+    set_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts, true);
     // The parser starts in a task of its own: This runs while a history step is being applied, and the parser can
     // run script.
     if (m_deferred_parser_start) {
@@ -10817,8 +10809,6 @@ namespace Web::DOM {
 // Called by the document write steps, the document open steps and the close() method steps, which the Rust bindings
 // of Document run, see Bindings/Rust/src/dom/document.rs.
 extern "C" {
-u32 web_dom_document_throw_on_dynamic_markup_insertion_counter(Document const*);
-bool web_dom_document_active_parser_was_aborted(Document const*);
 u32 web_dom_document_unload_counter(Document const*);
 void web_dom_document_document_write_depth(Document const*, size_t* depth, bool* limit_reached);
 void web_dom_document_set_document_write_depth(Document*, size_t depth, bool limit_reached);
@@ -10833,8 +10823,6 @@ void web_dom_document_abort_pending_navigation_parser_for_open(Document*);
 void web_dom_document_reset_editing_state_for_open(Document*);
 bool web_dom_document_is_fully_active(Document const*);
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
-bool web_dom_document_is_initial_about_blank(Document const*);
-void web_dom_document_set_is_initial_about_blank(Document*, bool);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
 bool web_dom_document_iframe_load_in_progress(Document const*);
 void web_dom_document_set_mute_iframe_load(Document*, bool);
@@ -10860,16 +10848,6 @@ void web_html_parser_insert_eof(HTML::HTMLParser*);
 void web_html_parser_abort(HTML::HTMLParser*);
 void web_html_parser_run_the_end_when_parsing_stops(HTML::HTMLParser*);
 void web_html_parser_the_end(HTML::HTMLParser*);
-}
-
-u32 web_dom_document_throw_on_dynamic_markup_insertion_counter(Document const* document)
-{
-    return document->throw_on_dynamic_markup_insertion_counter();
-}
-
-bool web_dom_document_active_parser_was_aborted(Document const* document)
-{
-    return document->active_parser_was_aborted();
 }
 
 u32 web_dom_document_unload_counter(Document const* document)
@@ -10945,16 +10923,6 @@ bool web_dom_document_is_fully_active(Document const* document)
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document* document, Document const* entry_document)
 {
     document->run_the_url_and_history_update_steps_for_open(*entry_document);
-}
-
-bool web_dom_document_is_initial_about_blank(Document const* document)
-{
-    return document->is_initial_about_blank();
-}
-
-void web_dom_document_set_is_initial_about_blank(Document* document, bool value)
-{
-    document->set_is_initial_about_blank(value);
 }
 
 void web_dom_document_set_was_initial_about_blank_opened(Document* document)

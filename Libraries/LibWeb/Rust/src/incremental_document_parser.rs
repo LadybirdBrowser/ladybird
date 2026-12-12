@@ -27,6 +27,8 @@ use libtextcodec_rust::StreamingDecoder;
 use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 
+use crate::dom::node_core::DocumentLoadingFlag;
+use crate::dom::node_ref::NodeRef;
 use crate::encoding_declaration_prescan::EncodingDeclarationPrescan;
 use crate::encoding_declaration_prescan::EncodingDeclarationScanResult;
 use crate::encoding_sniffing::DocumentFacts;
@@ -56,7 +58,6 @@ unsafe extern "C" {
         encoding_name_len: usize,
     );
     fn web_html_incremental_document_parser_start_incremental_read(host: Host);
-    fn web_html_incremental_document_parser_ready_to_run_scripts(host: Host) -> bool;
     fn web_html_incremental_document_parser_set_document_source(host: Host, source: RustFfiHtmlUtf16View);
     fn web_html_incremental_document_parser_queue_task_to_feed_parser(host: Host);
     fn web_html_incremental_document_parser_register_deferred_start(host: Host);
@@ -152,7 +153,11 @@ impl IncrementalDocumentParser {
     }
 
     fn ready_to_run_scripts(&self) -> bool {
-        unsafe { web_html_incremental_document_parser_ready_to_run_scripts(self.host) }
+        // SAFETY: The parser keeps its document alive.
+        let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(self.html_parser().document())) };
+        document
+            .document_core()
+            .has_loading_flag(DocumentLoadingFlag::ReadyToRunScripts)
     }
 
     fn register_deferred_start(&self) {

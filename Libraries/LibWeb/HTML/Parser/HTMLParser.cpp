@@ -285,15 +285,11 @@ void HTMLParser::did_run()
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
 enum class TheEndQuery : u8 {
     IsFullyActive,
-    HasABrowsingContext,
     AnythingIsDelayingTheLoadEvent,
     ForceLoadAtTop,
     HasPendingTextDirectives,
     PendingTextDirectiveScrollAllowed,
     HasTextFragmentRanges,
-    IsInitialAboutBlank,
-    PageShowing,
-    PrintWhenLoaded,
 };
 
 enum class TheEndOperation : u8 {
@@ -391,8 +387,6 @@ bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
     switch (query) {
     case TheEndQuery::IsFullyActive:
         return document.is_fully_active();
-    case TheEndQuery::HasABrowsingContext:
-        return document.browsing_context() != nullptr;
     case TheEndQuery::AnythingIsDelayingTheLoadEvent:
         return document.anything_is_delaying_the_load_event();
     case TheEndQuery::ForceLoadAtTop:
@@ -403,12 +397,6 @@ bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
         return document.pending_text_directive_scroll_allowed();
     case TheEndQuery::HasTextFragmentRanges:
         return !document.text_fragment_ranges().is_empty();
-    case TheEndQuery::IsInitialAboutBlank:
-        return document.is_initial_about_blank();
-    case TheEndQuery::PageShowing:
-        return document.page_showing();
-    case TheEndQuery::PrintWhenLoaded:
-        return document.print_when_loaded();
     }
     VERIFY_NOT_REACHED();
 }
@@ -618,14 +606,6 @@ bool web_html_parser_sanitizer_config_allows_attribute(HTMLParser& parser, size_
     auto value_string = Utf16String::from_raw(value);
     return sanitizer_config_allows_attribute(Utf16FlyString::from_raw(local_name), optional_fly_string_from_raw(namespace_), value_string.utf16_view(),
         Utf16FlyString::from_raw(element_local_name), optional_fly_string_from_raw(element_namespace), *parser.sanitizer_configuration());
-}
-
-void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document& document, bool increment)
-{
-    if (increment)
-        document.increment_throw_on_dynamic_markup_insertion_counter(HTMLParser::badge());
-    else
-        document.decrement_throw_on_dynamic_markup_insertion_counter(HTMLParser::badge());
 }
 
 void web_html_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool parsing_fragment, bool has_disabled_attribute)

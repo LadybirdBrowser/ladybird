@@ -28,6 +28,8 @@ use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DocumentLoadingFlag;
+use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::parser::HtmlParser;
@@ -59,15 +61,11 @@ enum Phase {
 #[derive(Clone, Copy)]
 enum Query {
     IsFullyActive,
-    HasABrowsingContext,
     AnythingIsDelayingTheLoadEvent,
     ForceLoadAtTop,
     HasPendingTextDirectives,
     PendingTextDirectiveScrollAllowed,
     HasTextFragmentRanges,
-    IsInitialAboutBlank,
-    PageShowing,
-    PrintWhenLoaded,
 }
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -178,11 +176,17 @@ fn run(document: &NodeCell, operation: Operation) {
     unsafe { web_html_the_end_run(document, operation) }
 }
 
-/// The readiness the steps update the current document readiness to.
-#[derive(Clone, Copy)]
-pub(crate) enum DocumentReadyState {
-    Interactive,
-    Complete,
+/// Whether `flag` of `document` is set.
+fn has_loading_flag(document: &NodeCell, flag: DocumentLoadingFlag) -> bool {
+    // SAFETY: The document is live.
+    let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(document)) };
+    document.document_core().has_loading_flag(flag)
+}
+
+fn has_browsing_context(document: &NodeCell) -> bool {
+    // SAFETY: The document is live.
+    let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(document)) };
+    document.document_core().has_browsing_context()
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
@@ -191,6 +195,7 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     run(
         document,
         match readiness {
+            DocumentReadyState::Loading => unreachable!("only document.open() makes a document load again"),
             DocumentReadyState::Interactive => Operation::UpdateReadinessToInteractive,
             DocumentReadyState::Complete => Operation::UpdateReadinessToComplete,
         },
@@ -252,9 +257,7 @@ fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
                 // NB: A load listener can take an svg element out of the document, or the document out of its browsing
                 //     context.
                 let svg = svg_elements.get(index);
-                if svg.document() != document
-                    || !svg.is_connected()
-                    || !query(document.cell(), Query::HasABrowsingContext)
+                if svg.document() != document || !svg.is_connected() || !document.document_core().has_browsing_context()
                 {
                     continue;
                 }
@@ -490,7 +493,7 @@ impl EndState {
         // AD-HOC: Not for an initial about:blank document, whose window and client a navigation can reuse. The
         //         document that replaces it enables the queue.
         //         https://github.com/w3c/ServiceWorker/issues/1091
-        if !query(document, Query::IsInitialAboutBlank) {
+        if !has_loading_flag(document, DocumentLoadingFlag::IsInitialAboutBlank) {
             run(document, Operation::EnableClientMessageQueue);
         }
 
@@ -498,7 +501,7 @@ impl EndState {
         //    navigation status whose id is the Document object's during-loading navigation ID for WebDriver BiDi,
         //    status is "pending", and url is the Document object's URL.
         // NB: The initial about:blank document of a navigable is not loaded by a navigation.
-        if !query(document, Query::IsInitialAboutBlank) {
+        if !has_loading_flag(document, DocumentLoadingFlag::IsInitialAboutBlank) {
             run(document, Operation::InvokeWebDriverBiDiDOMContentLoaded);
         }
 
@@ -593,7 +596,7 @@ impl EndState {
         }
 
         // 2. If the Document object's browsing context is null, then abort these steps.
-        if !query(document, Query::HasABrowsingContext) {
+        if !has_browsing_context(document) {
             return;
         }
 
@@ -670,7 +673,7 @@ impl EndState {
         //    navigation status whose id is the Document object's during-loading navigation ID for WebDriver BiDi,
         //    status is "complete", and url is the Document object's URL.
         // NB: The initial about:blank document of a navigable is not loaded by a navigation.
-        if !query(document, Query::IsInitialAboutBlank) {
+        if !has_loading_flag(document, DocumentLoadingFlag::IsInitialAboutBlank) {
             run(document, Operation::InvokeWebDriverBiDiLoadComplete);
         }
 
@@ -682,7 +685,7 @@ impl EndState {
         run(document, Operation::SetLoadEventEndTime);
 
         // 9. Assert: Document's page showing is false.
-        assert!(!query(document, Query::PageShowing));
+        assert!(!has_loading_flag(document, DocumentLoadingFlag::PageShowing));
 
         // 10. Set the Document's page showing to true.
         run(document, Operation::SetPageShowing);
@@ -704,7 +707,7 @@ impl EndState {
 
         // 10. If the Document's print when loaded flag is set, then run the printing steps.
         // NB: This runs inside the task queued above, like step 11; see there.
-        if query(document, Query::PrintWhenLoaded) {
+        if has_loading_flag(document, DocumentLoadingFlag::PrintWhenLoaded) {
             run(document, Operation::RunThePrintingSteps);
         }
     }
@@ -779,7 +782,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     // AD-HOC: Skip remaining steps when there's no browsing context.
     // This happens when parsing HTML via DOMParser or similar mechanisms.
     // Note: This diverges from the spec, which expects more steps to follow.
-    if !query(document, Query::HasABrowsingContext) {
+    if !has_browsing_context(document) {
         // Parsed via DOMParser, no need to wait for load events.
         update_the_current_document_readiness(document, DocumentReadyState::Complete);
         return;
