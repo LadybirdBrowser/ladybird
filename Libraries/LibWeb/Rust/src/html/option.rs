@@ -783,8 +783,6 @@ pub unsafe extern "C" fn rust_html_option_set_selected(option: &NodeCell, select
 pub enum OptionString {
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
     Text,
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-label
-    Label,
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
     IdlLabel,
     /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-value
@@ -802,7 +800,6 @@ pub unsafe extern "C" fn rust_html_option_string(option: &NodeCell, string: Opti
     let (main_thread, option) = unsafe { main_thread_and_node(option) };
     let string = match string {
         OptionString::Text => text(&main_thread, option),
-        OptionString::Label => display_label(&main_thread, option),
         OptionString::IdlLabel => label(&main_thread, option),
         OptionString::Value => value(&main_thread, option),
     };

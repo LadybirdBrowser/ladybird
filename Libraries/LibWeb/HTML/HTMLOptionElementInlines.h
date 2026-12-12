@@ -29,12 +29,6 @@ inline bool option_selectedness(HTMLOptionElement const& option)
     return option.class_state() & DOM::RustFFI::OPTION_SELECTEDNESS;
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#cached-nearest-ancestor-select-element
-inline DOM::Node* option_cached_nearest_ancestor_select(HTMLOptionElement const& option)
-{
-    return option_core(option).cached_nearest_ancestor_select.ptr();
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
 inline Utf16String option_text(HTMLOptionElement const& option)
 {
@@ -45,12 +39,6 @@ inline Utf16String option_text(HTMLOptionElement const& option)
 inline void option_set_text(HTMLOptionElement& option, Utf16String const& text)
 {
     DOM::RustFFI::rust_html_option_set_text(&option, text.raw_identity());
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-label
-inline Utf16String option_label(HTMLOptionElement const& option)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_option_string(&option, DOM::RustFFI::OptionString::Label));
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
