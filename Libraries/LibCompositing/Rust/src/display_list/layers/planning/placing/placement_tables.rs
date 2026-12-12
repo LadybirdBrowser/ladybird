@@ -8,7 +8,7 @@
 //! leave to apply when they are composited, and the effects that keep content out of a space.
 
 use crate::display_list::animated_transform_spaces::spatial_nodes_under_transform_animations;
-use crate::display_list::commands::{ClipMode, ContextRef, EffectNodeIndex, SpatialNodeIndex};
+use crate::display_list::commands::{ClipMode, ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::effect_geometry::backdrop_filter_read_reach;
 use crate::display_list::layers::planning::raster_spaces_for_placing::{
     RasterSpaceGeometryForPlacing, RasterSpacesForPlacing, rect_swept_over_translations,
@@ -19,10 +19,10 @@ use crate::display_list::placement::{
     enclosing_int_rect_within_extent_limit, space_is_ancestor_or_self, translation_if_only_translates,
 };
 use crate::display_list::reach::Reach;
+use crate::fast_hash::FastMap;
 use crate::visual_context::{ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::{AffineTransform, IntRect};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 const COMPOSITE_CLIP_EDGE_TOLERANCE_IN_DEVICE_PIXELS: f32 = 1.0 / 64.0;
@@ -123,7 +123,7 @@ pub(super) fn lowest_common_ancestor_space(
     candidate
 }
 
-type ContextInSpace = Option<Arc<[CompositeClip]>>;
+type CompositeClipsInSpace = Option<Arc<[CompositeClip]>>;
 
 struct ClipsAsANodeKeepsThem {
     clips: Vec<CompositeClip>,
@@ -142,7 +142,7 @@ pub(super) struct PlacementTables {
     composite_form_of_clips: Vec<Option<CompositeClip>>,
     nearest_backdrop_to_keep_uncut: Vec<EffectNodeIndex>,
     deepest_space_and_backdrop_filter_read_rect_by_effect: Vec<Option<(RasterSpaceIndex, IntRect)>>,
-    cached_contexts_in_spaces: RefCell<HashMap<(ContextRef, RasterSpaceIndex), ContextInSpace>>,
+    cached_composite_clips: RefCell<FastMap<(ClipNodeIndex, EffectNodeIndex, RasterSpaceIndex), CompositeClipsInSpace>>,
     /// The clips a node keeps of each list of clips asked about so far. The contexts of a list are under few lists of
     /// clips, and testing a path against the bounds of a list walks the path.
     cached_clips_as_a_node_keeps_them: RefCell<Vec<ClipsAsANodeKeepsThem>>,
@@ -240,7 +240,7 @@ impl PlacementTables {
             composite_form_of_clips,
             nearest_backdrop_to_keep_uncut,
             deepest_space_and_backdrop_filter_read_rect_by_effect,
-            cached_contexts_in_spaces: RefCell::new(HashMap::new()),
+            cached_composite_clips: RefCell::default(),
             cached_clips_as_a_node_keeps_them: RefCell::new(Vec::new()),
         }
     }
@@ -264,28 +264,38 @@ impl PlacementTables {
         tree: &VisualContextTree,
         context: ContextRef,
         space: RasterSpaceIndex,
-    ) -> ContextInSpace {
-        self.cached_contexts_in_spaces
-            .borrow_mut()
-            .entry((context, space))
-            .or_insert_with(|| self.context_in_space(tree, context, space))
-            .clone()
-    }
-
-    fn context_in_space(
-        &self,
-        tree: &VisualContextTree,
-        context: ContextRef,
-        space: RasterSpaceIndex,
-    ) -> ContextInSpace {
+    ) -> CompositeClipsInSpace {
         if !self.moves_with(context.spatial, space) {
             return None;
         }
-        if space == RasterSpaceIndex::VIEWPORT {
+        if space == RasterSpaceIndex::VIEWPORT || context.clip.is_none() {
             return Some(Arc::default());
         }
+        // Once the item moves with the space, only its clips and the backdrop they must leave uncut matter.
+        let backdrop = self.nearest_backdrop_to_keep_uncut(context.effect);
+        self.cached_composite_clips
+            .borrow_mut()
+            .entry((context.clip, backdrop, space))
+            .or_insert_with(|| self.clips_in_space(tree, context.clip, backdrop, space))
+            .clone()
+    }
+
+    fn nearest_backdrop_to_keep_uncut(&self, effect: EffectNodeIndex) -> EffectNodeIndex {
+        self.nearest_backdrop_to_keep_uncut
+            .get(effect.0 as usize)
+            .copied()
+            .unwrap_or(EffectNodeIndex::NONE)
+    }
+
+    fn clips_in_space(
+        &self,
+        tree: &VisualContextTree,
+        clip: ClipNodeIndex,
+        mut backdrop: EffectNodeIndex,
+        space: RasterSpaceIndex,
+    ) -> CompositeClipsInSpace {
         let mut composite_clips = Vec::new();
-        for clip in tree.clip_chain_from(context.clip) {
+        for clip in tree.clip_chain_from(clip) {
             if self.moves_with(tree.clip_nodes[clip.0 as usize].spatial, space) {
                 continue;
             }
@@ -310,18 +320,11 @@ impl PlacementTables {
         if rounded_or_path_clip_count > MAXIMUM_ROUNDED_OR_PATH_COMPOSITE_CLIP_COUNT_OF_NODE {
             return None;
         }
-        let nearest = |from: EffectNodeIndex| {
-            self.nearest_backdrop_to_keep_uncut
-                .get(from.0 as usize)
-                .copied()
-                .unwrap_or(EffectNodeIndex::NONE)
-        };
-        let mut effect = nearest(context.effect);
-        while !effect.is_none() {
-            if !self.composite_clips_cut_nothing_backdrop_filter_reads(effect, space, &composite_clips) {
+        while !backdrop.is_none() {
+            if !self.composite_clips_cut_nothing_backdrop_filter_reads(backdrop, space, &composite_clips) {
                 return None;
             }
-            effect = nearest(tree.effect_nodes[effect.0 as usize].parent);
+            backdrop = self.nearest_backdrop_to_keep_uncut(tree.effect_nodes[backdrop.0 as usize].parent);
         }
         let mut cached_clips_as_a_node_keeps_them = self.cached_clips_as_a_node_keeps_them.borrow_mut();
         if let Some(cached) = cached_clips_as_a_node_keeps_them

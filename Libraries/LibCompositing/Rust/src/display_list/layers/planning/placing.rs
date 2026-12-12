@@ -31,7 +31,8 @@ use crate::display_list::layers::{
 };
 use crate::display_list::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, CompositeClip, DepthSorting, FiltersAndClipsOfList, RasterSpace,
-    RasterSpaceAnchorKind, RasterSpaceIndex, ValuesFoldedDownSpatialChains, compositor_scroll_record_of,
+    RasterSpaceAnchorKind, RasterSpaceIndex, ValuesFoldedDownSpatialChains, antialiased_reach_in_device_pixels,
+    compositor_scroll_record_of,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, RunIndexInList};
@@ -284,6 +285,24 @@ impl<'a> ListBeingPlaced<'a> {
             .context_moves_within_space(self.tree, context, space, EffectNodeIndex::NONE)
     }
 
+    /// Content that moves within a space can reach only as far as the clips fixed in that space.
+    fn reach_within_fixed_clips(&self, space: RasterSpaceIndex, context: ContextRef) -> Reach<IntRect> {
+        let geometry = &self.geometries[space.0];
+        let clip = self.filters_and_clips.clip_bounding_filter_spread(context);
+        let bounds = geometry
+            .fixed_clip_bounds
+            .borrow_mut()
+            .for_clip(self.tree, clip, |clip| {
+                let spatial = self.tree.clip_nodes[clip.0 as usize].spatial;
+                if self.tables.spatial_moves_within_space(spatial, space) {
+                    return None;
+                }
+                // The raster leaves clips from outside this space to the compositor.
+                geometry.raster.rastered_affine_own_clip_bounds(self.tree, clip)
+            });
+        antialiased_reach_in_device_pixels(bounds)
+    }
+
     /// Where content of `context` drawn within `drawn_within` can show in the raster coordinates of `space`. Content
     /// that moves within the space can show wherever the transform animations that move it take it, or where
     /// something else moves it or a filter spreads it, wherever the clips fixed in the space let it show.
@@ -300,8 +319,7 @@ impl<'a> ListBeingPlaced<'a> {
                 .raster
                 .reach_of_content(&self.filters_and_clips, drawn_within, context);
         }
-        let reach_within_clips_fixed_in_space =
-            geometry.reach_of_content_within_clips_fixed_in_space(&self.filters_and_clips, context);
+        let reach_within_clips_fixed_in_space = self.reach_within_fixed_clips(space, context);
         let a_filter_spreads_content = !self
             .filters_and_clips
             .filters
@@ -348,7 +366,12 @@ impl<'a> ListBeingPlaced<'a> {
 
     // The composite clips left when rastering the run in `space`, or `None` if `space` cannot raster the run
     // because of its spatial node, its clip chain, or the scroll node whose bar it draws.
-    fn composite_clips_of_run_in(&self, run_index: usize, space: RasterSpaceIndex) -> Option<Arc<[CompositeClip]>> {
+    fn composite_clips_of_run_in(
+        &self,
+        run_index: usize,
+        context: ContextRef,
+        space: RasterSpaceIndex,
+    ) -> Option<Arc<[CompositeClip]>> {
         if self.scrollbar_nodes_by_run.get(&run_index).is_some_and(|scroll_node| {
             let spaces = self.tables.spaces();
             crate::display_list::placement::space_and_ancestors_below_viewport(spaces, space)
@@ -356,7 +379,6 @@ impl<'a> ListBeingPlaced<'a> {
         }) {
             return None;
         }
-        let context = self.list.run(run_index).context;
         self.tables.composite_clips_in(self.tree, context, space)
     }
 

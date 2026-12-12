@@ -95,7 +95,6 @@ pub fn geometry_inside_context<'a>(
         EntriesWorkedOutAsRead::default(),
     );
     RasterSpaceGeometry::with_world_leaving_clips_to_composite(
-        tree,
         scroll_offsets,
         Rc::new(world),
         &what_every_space_of_tree_shares,

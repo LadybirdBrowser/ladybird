@@ -23,14 +23,15 @@ use crate::visual_context::world_transforms::{
     bounds_of_projected_rect_if_corners_in_front_of_eye, translation_on_whole_device_pixels,
 };
 use crate::visual_context::{
-    ClipNodeData, CompositorScrollNodeRecord, EntriesWorkedOutAsRead, RasterRoot, SpatialData, SpatialNodeTransforms,
-    StickyData, VisualContextTree, WorldTransformsWorkedOutAsRead,
+    ClipNodeData, CompositorScrollNodeRecord, EntriesWorkedOutAsRead, RasterRoot, RectMapping, SpatialData,
+    SpatialNodeTransforms, StickyData, VisualContextTree, WorldTransformsWorkedOutAsRead,
 };
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect, WindingRule,
     enclosing_int_rect,
 };
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
@@ -906,12 +907,42 @@ fn clip_bounding_spread_of_filters(
         .map_or(context.clip, |effect| tree.effect_output_clip(effect))
 }
 
-/// What `bounds_by_clip` holds for `clip`, or none for no clip.
-pub(crate) fn chain_bounds_of_clip(clip: ClipNodeIndex, bounds_by_clip: &[Option<FloatRect>]) -> Option<FloatRect> {
-    if clip.is_none() {
-        None
-    } else {
-        bounds_by_clip[clip.0 as usize]
+/// Bounds of the clip chains that one raster space actually uses. A missing entry has not been
+/// visited yet. A populated entry with no rect means that the chain imposes no finite bound.
+#[derive(Default)]
+pub(crate) struct ClipChainBounds {
+    by_clip: Vec<Option<Option<FloatRect>>>,
+    pending: Vec<ClipNodeIndex>,
+}
+
+impl ClipChainBounds {
+    /// Walk up to a known ancestor, then apply the missing clips in parent order. A clip chain
+    /// can be deeper than the call stack.
+    pub(crate) fn for_clip(
+        &mut self,
+        tree: &VisualContextTree,
+        clip: ClipNodeIndex,
+        own_bounds: impl Fn(ClipNodeIndex) -> Option<FloatRect>,
+    ) -> Option<FloatRect> {
+        if clip.is_none() {
+            return None;
+        }
+        if self.by_clip.is_empty() {
+            self.by_clip.resize(tree.clip_nodes.len(), None);
+        }
+        let mut bounds = None;
+        for ancestor in tree.clip_chain_from(clip) {
+            if let Some(known) = self.by_clip[ancestor.0 as usize] {
+                bounds = known;
+                break;
+            }
+            self.pending.push(ancestor);
+        }
+        while let Some(ancestor) = self.pending.pop() {
+            bounds = intersect_bounds(own_bounds(ancestor), bounds);
+            self.by_clip[ancestor.0 as usize] = Some(bounds);
+        }
+        bounds
     }
 }
 
@@ -974,16 +1005,15 @@ impl WhatEverySpaceOfTreeShares {
 pub struct RasterSpaceGeometry<'a> {
     /// Works out the transforms of the nodes it is asked for, with a cache local to this reader.
     pub world: Rc<WorldTransformsWorkedOutAsRead<'a>>,
+    rastered_clip_bounds: RefCell<ClipChainBounds>,
     snapshot: Arc<RasterSpaceGeometrySnapshot>,
 }
 
-/// The placement inputs shared by a frame and a job keying its tiles. Each reader has its own transform cache.
+/// The placement inputs shared by a frame and a job keying its tiles. Each reader caches the transforms and clip bounds it uses.
 pub struct RasterSpaceGeometrySnapshot {
     raster_scroll_offsets: Arc<[FloatPoint]>,
     what_every_space_of_tree_shares: Arc<WhatEverySpaceOfTreeShares>,
     clips_left_to_composite: Arc<[bool]>,
-    rastered_affine_clip_chain_bounds_by_clip: Vec<Option<FloatRect>>,
-    rastered_affine_own_clip_bounds_by_clip: Vec<Option<FloatRect>>,
     root_parent_matrix: Option<FloatMatrix4x4>,
     raster_root: Option<RasterRoot>,
 }
@@ -999,6 +1029,7 @@ impl RasterSpaceGeometrySnapshot {
                 self.raster_root,
                 EntriesWorkedOutAsRead::default(),
             )),
+            rastered_clip_bounds: RefCell::default(),
             snapshot: self.clone(),
         }
     }
@@ -1046,7 +1077,6 @@ impl<'a> RasterSpaceGeometry<'a> {
             spaces.clips_left_to_composite(space, tree)
         };
         Self::with_world_leaving_clips_to_composite(
-            tree,
             raster_scroll_offsets,
             world,
             what_every_space_of_tree_shares,
@@ -1057,41 +1087,19 @@ impl<'a> RasterSpaceGeometry<'a> {
     /// As `with_world`, for a raster that leaves the clips `clips_left_to_composite` marks to be applied as it is
     /// composited.
     pub(crate) fn with_world_leaving_clips_to_composite(
-        tree: &VisualContextTree,
         raster_scroll_offsets: Arc<[FloatPoint]>,
         world: Rc<WorldTransformsWorkedOutAsRead<'a>>,
         what_every_space_of_tree_shares: &Arc<WhatEverySpaceOfTreeShares>,
         clips_left_to_composite: Arc<[bool]>,
     ) -> Self {
-        let mut rastered_affine_clip_chain_bounds_by_clip: Vec<Option<FloatRect>> = vec![None; tree.clip_nodes.len()];
-        let mut rastered_affine_own_clip_bounds_by_clip: Vec<Option<FloatRect>> = vec![None; tree.clip_nodes.len()];
-        tree.visit_clip_nodes_parents_first(|index| {
-            let node = &tree.clip_nodes[index];
-            let own_clip_rect = match &node.data {
-                ClipNodeData::Rect(data) if data.mode == ClipMode::Intersect => Some(data.rect),
-                ClipNodeData::Path(path) => Some(path.bounding_rect.to_float()),
-                _ => None,
-            };
-            let left_to_composite = clips_left_to_composite.get(index).copied().unwrap_or(false);
-            let own_bounds_if_rastered_affinely = own_clip_rect
-                .filter(|_| !left_to_composite && world.draw_matrix(node.spatial).is_2d_affine())
-                .map(|rect| world.map_rect_to_root(node.spatial, rect))
-                .filter(|rect| is_finite_rect(*rect));
-            rastered_affine_own_clip_bounds_by_clip[index] = own_bounds_if_rastered_affinely;
-            rastered_affine_clip_chain_bounds_by_clip[index] = intersect_bounds(
-                own_bounds_if_rastered_affinely,
-                chain_bounds_of_clip(node.parent, &rastered_affine_clip_chain_bounds_by_clip),
-            );
-        });
         let (root_parent_matrix, raster_root) = world.raster_inputs();
         Self {
             world,
+            rastered_clip_bounds: RefCell::default(),
             snapshot: Arc::new(RasterSpaceGeometrySnapshot {
                 raster_scroll_offsets,
                 what_every_space_of_tree_shares: what_every_space_of_tree_shares.clone(),
                 clips_left_to_composite,
-                rastered_affine_clip_chain_bounds_by_clip,
-                rastered_affine_own_clip_bounds_by_clip,
                 root_parent_matrix,
                 raster_root,
             }),
@@ -1110,8 +1118,32 @@ impl<'a> RasterSpaceGeometry<'a> {
         &self.snapshot.clips_left_to_composite
     }
 
-    pub(crate) fn rastered_affine_own_clip_bounds(&self, index: usize) -> Option<FloatRect> {
-        self.snapshot.rastered_affine_own_clip_bounds_by_clip[index]
+    pub(crate) fn rastered_affine_own_clip_bounds(
+        &self,
+        tree: &VisualContextTree,
+        clip: ClipNodeIndex,
+    ) -> Option<FloatRect> {
+        if self.clip_is_left_to_composite(clip) {
+            return None;
+        }
+        let node = &tree.clip_nodes[clip.0 as usize];
+        let rect = match &node.data {
+            ClipNodeData::Rect(data) if data.mode == ClipMode::Intersect => data.rect,
+            ClipNodeData::Path(path) => path.bounding_rect.to_float(),
+            _ => return None,
+        };
+        let matrix = self.world.draw_matrix(node.spatial);
+        if !matrix.is_2d_affine() {
+            return None;
+        }
+        let bounds = matrix.extract_2d_affine().map_rect(rect);
+        is_finite_rect(bounds).then_some(bounds)
+    }
+
+    fn rastered_clip_chain_bounds(&self, tree: &VisualContextTree, clip: ClipNodeIndex) -> Option<FloatRect> {
+        self.rastered_clip_bounds
+            .borrow_mut()
+            .for_clip(tree, clip, |clip| self.rastered_affine_own_clip_bounds(tree, clip))
     }
 
     pub fn clip_is_left_to_composite(&self, clip: ClipNodeIndex) -> bool {
@@ -1158,10 +1190,7 @@ impl<'a> RasterSpaceGeometry<'a> {
         };
         antialiased_reach_in_device_pixels(intersect_bounds(
             bounds,
-            chain_bounds_of_clip(
-                list.clip_bounding_filter_spread(context),
-                &self.snapshot.rastered_affine_clip_chain_bounds_by_clip,
-            ),
+            self.rastered_clip_chain_bounds(list.tree, list.clip_bounding_filter_spread(context)),
         ))
     }
 
@@ -1226,12 +1255,7 @@ impl<'a> RasterSpaceGeometry<'a> {
             bounds_of_rastered_clips(clip_bounding_filter_spread, clip_composited_effect_is_entered_within);
         let clips_entered_within_widened_by_what_filters_left_out_read =
             read_reach_of_filters_left_out.and_then(|read_reach| {
-                let bounds = if clip_composited_effect_is_entered_within.is_none() {
-                    None
-                } else {
-                    self.snapshot.rastered_affine_clip_chain_bounds_by_clip
-                        [clip_composited_effect_is_entered_within.0 as usize]
-                }?;
+                let bounds = self.rastered_clip_chain_bounds(list.tree, clip_composited_effect_is_entered_within)?;
                 let twice_read_reach = 2.0 * read_reach as f32;
                 Some(bounds.inflated(twice_read_reach, twice_read_reach))
             });
@@ -1265,7 +1289,7 @@ impl<'a> RasterSpaceGeometry<'a> {
             clip = tree.clip_nodes[clip.0 as usize].parent;
         };
         while let Some(clip) = clips_without_bounds.pop() {
-            bounds = intersect_bounds(self.rastered_affine_own_clip_bounds(clip.0 as usize), bounds);
+            bounds = intersect_bounds(self.rastered_affine_own_clip_bounds(tree, clip), bounds);
             bounds_by_first_and_end_clip.insert((clip, end_clip), bounds);
         }
         bounds
@@ -1278,19 +1302,22 @@ impl<'a> RasterSpaceGeometry<'a> {
         extent: Extent,
         context_spatial: SpatialNodeIndex,
     ) -> Option<Option<FloatRect>> {
-        let maps_affinely = self.world.draw_matrix(space_of_extent).is_2d_affine()
-            && self.world.draw_matrix(context_spatial).is_2d_affine();
-        Some(match extent {
+        let rect = match extent {
             Extent::Nothing => return None,
-            Extent::Within(rect) if maps_affinely => {
-                Some(self.world.map_rect_to_root(space_of_extent, rect)).filter(|rect| is_finite_rect(*rect))
+            Extent::Anywhere => return Some(None),
+            Extent::Within(rect) => rect,
+        };
+        let same_space = space_of_extent == context_spatial;
+        let bounds = match RectMapping::new(self.world.draw_matrix(space_of_extent)) {
+            RectMapping::Affine(mapping) if same_space || self.world.draw_matrix(context_spatial).is_2d_affine() => {
+                Some(mapping.map_rect(rect))
             }
-            Extent::Within(rect) if space_of_extent == context_spatial => {
-                bounds_of_projected_rect_if_corners_in_front_of_eye(self.world.draw_matrix(space_of_extent), rect)
-                    .filter(|rect| is_finite_rect(*rect))
+            RectMapping::Projective(matrix) if same_space => {
+                bounds_of_projected_rect_if_corners_in_front_of_eye(matrix, rect)
             }
             _ => None,
-        })
+        };
+        Some(bounds.filter(|rect| is_finite_rect(*rect)))
     }
 }
 

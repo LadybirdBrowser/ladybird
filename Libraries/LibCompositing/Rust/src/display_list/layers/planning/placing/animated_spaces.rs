@@ -40,12 +40,8 @@ impl ListBeingPlaced<'_> {
         space: RasterSpaceIndex,
         run_indices: impl Iterator<Item = usize>,
     ) -> Reach<IntRect> {
-        let geometry = &self.geometries[space.0];
         run_indices.fold(Reach::Nothing, |reach, run_index| {
-            reach.united(geometry.reach_of_content_within_clips_fixed_in_space(
-                &self.filters_and_clips,
-                self.list.run(run_index).context,
-            ))
+            reach.united(self.reach_within_fixed_clips(space, self.list.run(run_index).context))
         })
     }
 

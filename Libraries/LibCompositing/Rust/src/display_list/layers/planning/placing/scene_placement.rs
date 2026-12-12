@@ -6,6 +6,7 @@
 
 use super::super::packing::{SiblingBounds, SpaceGraph, merge_target};
 use super::*;
+use crate::display_list::commands::DisplayListCommandRun;
 use crate::display_list::layers::GroupChildren;
 use crate::display_list::window_server_placement::backdrop_holds_what_is_drawn_outside_every_layer;
 use std::ops::Range;
@@ -70,9 +71,19 @@ struct ScenePlacement<'a, 'tree> {
 }
 
 impl ListBeingPlaced<'_> {
-    fn common_location(&self, runs: Range<usize>, mut space: RasterSpaceIndex) -> LayerPlacement {
+    fn common_location(&self, runs: Range<usize>, space: RasterSpaceIndex) -> LayerPlacement {
+        self.location_for_contexts(runs.map(|i| (i, self.list.run(i).context)), space)
+    }
+
+    fn location_for_contexts(
+        &self,
+        runs: impl Iterator<Item = (usize, ContextRef)> + Clone,
+        mut space: RasterSpaceIndex,
+    ) -> LayerPlacement {
         loop {
-            let mut clips = runs.clone().map(|i| self.composite_clips_of_run_in(i, space));
+            let mut clips = runs
+                .clone()
+                .map(|(i, context)| self.composite_clips_of_run_in(i, context, space));
             if let Some(Some(first)) = clips.next()
                 && clips.all(|other| other.as_deref() == Some(&*first))
             {
@@ -91,8 +102,12 @@ impl ListBeingPlaced<'_> {
         }
     }
 
-    fn placed_run(&self, index: usize, location: &LayerPlacement) -> PlacedRun {
-        let run = self.list.run(index);
+    fn place_run_at_or_above(&self, index: usize, run: &DisplayListCommandRun, space: RasterSpaceIndex) -> PlacedRun {
+        let location = self.location_for_contexts(std::iter::once((index, run.context)), space);
+        self.placed_run(run, location)
+    }
+
+    fn placed_run(&self, run: &DisplayListCommandRun, location: LayerPlacement) -> PlacedRun {
         let space = location.raster_space_index;
         let moves_within_space = self.context_moves_within_space(run.context, space);
         let mut reach = self.geometries[space.0].part_of_extent_reached_by(self.reach_of_content_in_space(
@@ -134,7 +149,7 @@ impl ListBeingPlaced<'_> {
             reach = reach.united(geometry.part_of_extent_reached_by(source));
         }
         PlacedRun {
-            location: location.clone(),
+            location,
             moves_within_space,
             reach,
             paints_within_root_group: self
@@ -146,16 +161,17 @@ impl ListBeingPlaced<'_> {
 
     pub(super) fn place_scene(&self, scene: &Scene) -> (PlacedScene, Result<Vec<GroupChildren>, WhyListIsOneLayer>) {
         let spaces = self.tables.spaces();
-        let mut placement = ListPlacement::default();
+        let mut placement = ListPlacement {
+            runs: Vec::with_capacity(self.list.run_count()),
+            ..Default::default()
+        };
         let (swept, runs_of_space) = self.animated_spaces(&mut placement.animations_without_layers);
         for (i, run) in self.list.runs().enumerate() {
             let mut space = self.tables.deepest_space_of(run.context.spatial);
             if is_animated_space(&spaces[space.0]) && swept[space.0].is_none() {
                 space = spaces[space.0].parent_index;
             }
-            placement
-                .runs
-                .push(self.placed_run(i, &self.common_location(i..i + 1, space)));
+            placement.runs.push(self.place_run_at_or_above(i, run, space));
         }
         (placement.placed_media, placement.media_without_layers) = self.place_media(&placement.runs);
         let animated_effect = self.animated_effects_with_layers(scene, &mut placement.animations_without_layers);
@@ -253,7 +269,7 @@ impl ScenePlacement<'_, '_> {
         for i in runs {
             let run = &mut self.result.placement.runs[i];
             if &run.location != location {
-                *run = self.placing.placed_run(i, location);
+                *run = self.placing.placed_run(self.placing.list.run(i), location.clone());
             }
             reach = reach.united(run.reach);
         }
@@ -605,8 +621,7 @@ impl ScenePlacement<'_, '_> {
         ));
         for i in std::mem::take(&mut self.runs_in_space[native.0]) {
             if self.result.placement.runs[i].location.raster_space_index == native {
-                let location = p.common_location(i..i + 1, space.parent_index);
-                self.result.placement.runs[i] = p.placed_run(i, &location);
+                self.result.placement.runs[i] = p.place_run_at_or_above(i, p.list.run(i), space.parent_index);
             }
         }
         // Keep each already packed layer's records and paint order while lifting its coordinates.
