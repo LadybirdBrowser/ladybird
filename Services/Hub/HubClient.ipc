@@ -136,15 +136,24 @@ struct Hub::ExtensionAction {
     bool pinned;
 }
 
-// What the user is asked before an extension is installed from a file. See LibWebView/ExtensionRegistry.h.
+// A group of what an extension may do, with its heading. See LibWebView/ExtensionRegistry.h.
+struct Hub::ExtensionPermissionGroup {
+    String heading;
+    Vector<String> lines;
+}
+
+// What the user is asked before an extension is installed from a file, all of it plain text that the Hub words and
+// the UI lays out. See LibWebView/ExtensionRegistry.h.
 struct Hub::ExtensionInstallPrompt {
     u64 request_id;
-    String name;
-    String version;
-    Vector<String> api_permissions;
-    Vector<String> hosts;
-    bool all_websites;
-    Optional<String> installed_version;
+    bool is_update;
+    String title;
+    String version_line;
+    String intro;
+    Vector<Hub::ExtensionPermissionGroup> groups;
+    Optional<String> kept_intro;
+    Vector<Hub::ExtensionPermissionGroup> kept_groups;
+    String notice;
     bool replaces_folder_copy;
 }
 

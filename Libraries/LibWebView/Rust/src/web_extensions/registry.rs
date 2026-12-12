@@ -6,6 +6,7 @@
 
 //! The extensions that are loaded, each from an unpacked directory or from a packed one.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,7 @@ use super::extension_uuids::{ExtensionUuids, UuidError, generate_uuid};
 use super::installed::{self, InstallPrompt, InstalledExtension, InstalledExtensions};
 use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
+use super::permission_text::{PermissionGroup, describe_permissions};
 use super::resource_path::{self, ResourcePathError};
 use super::storage;
 use super::toolbar_pins::ToolbarPins;
@@ -800,6 +802,17 @@ pub struct ExtensionRegistry {
     ownership: ProfileOwnership,
     /// Which extensions the user took off the toolbar, which are listed next to the file of UUIDs.
     toolbar_pins: ToolbarPins,
+    /// What each installed extension may do, by ID, with the package that it was read from, so that its package is not
+    /// read again each time that it is shown.
+    installed_permissions: RefCell<HashMap<String, InstalledPermissions>>,
+}
+
+#[derive(Debug)]
+struct InstalledPermissions {
+    uuid: String,
+    version: String,
+    update_time: u64,
+    groups: Vec<PermissionGroup>,
 }
 
 #[derive(Debug)]
@@ -920,6 +933,7 @@ impl ExtensionRegistry {
                     .map(|parent| parent.join("toolbar.json"))
                     .as_deref(),
             ),
+            installed_permissions: RefCell::new(HashMap::new()),
         }
     }
 
@@ -1223,11 +1237,15 @@ impl ExtensionRegistry {
         };
         // NB: What the prompt shows is localized as the extension will be, as a message may name its UUID.
         let extension = load_staged(Some((&id, &uuid)))?;
+        let installed = installed.filter(|installed| !installed.removed);
+        // NB: An installed package that cannot be read any more tells nothing, so all of the update is told as new.
+        let installed_groups = installed.and_then(|installed| self.permissions_of_installed(installed).ok());
         let mut prompt = installed::install_prompt(
             &id,
             extension.display_name(),
             &extension.manifest,
-            installed.filter(|installed| !installed.removed),
+            installed,
+            installed_groups.as_deref(),
         )
         .map_err(InstallError::TooMuchToShow)?;
         prompt.replaces_folder_copy = replaces_folder_copy;
@@ -1244,6 +1262,43 @@ impl ExtensionRegistry {
             binding: self.uuids.as_ref().ok().and_then(|uuids| uuids.binding(id)),
             runs_folder_copy: self.loaded_ids.contains(id) && !self.loaded_installed.contains_key(id),
         }
+    }
+
+    // What the installed extension may do, as its package in the profile tells, read as it loads but with its UUID kept
+    // in memory only.
+    fn permissions_of_installed(&self, installed: &InstalledExtension) -> Result<Vec<PermissionGroup>, String> {
+        // NB: A package in the profile changes only as it is installed again, which gives it another update time.
+        if let Some(known) = self.installed_permissions.borrow().get(&installed.id)
+            && known.uuid == installed.uuid
+            && known.version == installed.version
+            && known.update_time == installed.update_time
+        {
+            return Ok(known.groups.clone());
+        }
+        let path = self
+            .installed
+            .package_path(installed)
+            .ok_or_else(|| "This browser keeps no installed extensions".to_owned())?;
+        let mut uuids_in_memory = ExtensionUuids::load(None)?;
+        uuids_in_memory.pin(&installed.id, &installed.uuid)?;
+        let extension = Extension::load(
+            &path,
+            &mut uuids_in_memory,
+            &self.ui_locale,
+            UndeclaredId::Installed(&installed.id),
+        )
+        .map_err(|error| error.to_string())?;
+        let groups = describe_permissions(&extension.manifest);
+        self.installed_permissions.borrow_mut().insert(
+            installed.id.clone(),
+            InstalledPermissions {
+                uuid: installed.uuid.clone(),
+                version: installed.version.clone(),
+                update_time: installed.update_time,
+                groups: groups.clone(),
+            },
+        );
+        Ok(groups)
     }
 
     /// Installs the extension of the request if the user accepted it, or drops it. Now is the time in milliseconds
@@ -2044,7 +2099,7 @@ mod tests {
         let (request, prompt) = registry.begin_install(&package).unwrap();
         assert_eq!(prompt.id, "installed@example.com");
         assert_eq!(prompt.name, "Installed");
-        assert_eq!(prompt.api_permissions, ["storage"]);
+        assert_eq!(prompt.groups.last().unwrap().lines, ["Save its own data"]);
         assert!(prompt.all_websites);
         assert!(registry.installed().is_empty());
         assert!(!profile.path.join("Extensions/ExtensionUUIDs.json").exists());
@@ -2079,6 +2134,10 @@ mod tests {
             .unwrap();
         assert_eq!(prompt.installed_version.as_deref(), Some("1"));
         assert!(!prompt.all_websites);
+        // NB: The update asks for nothing that the installed version did not have.
+        assert!(prompt.groups.is_empty());
+        assert_eq!(prompt.kept_groups.len(), 1);
+        assert_eq!(prompt.kept_groups[0].lines, ["Save its own data"]);
         assert_eq!(
             registry.answer_install(request, true, 20).unwrap().unwrap().1,
             InstalledChange::ReloadNow

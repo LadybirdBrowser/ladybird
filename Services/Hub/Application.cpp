@@ -161,14 +161,22 @@ void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt 
         WebView::Application::show_extension_install_prompt(prompt);
         return;
     }
+    auto groups_of = [](Vector<WebView::ExtensionPermissionGroup> const& groups) {
+        Vector<Hub::ExtensionPermissionGroup> result;
+        for (auto const& group : groups)
+            result.append({ .heading = group.heading, .lines = group.lines });
+        return result;
+    };
     ui->async_extension_install_prompt({
         .request_id = prompt.request_id,
-        .name = prompt.name,
-        .version = prompt.version,
-        .api_permissions = prompt.api_permissions,
-        .hosts = prompt.hosts,
-        .all_websites = prompt.all_websites,
-        .installed_version = prompt.installed_version,
+        .is_update = prompt.is_update,
+        .title = prompt.title,
+        .version_line = prompt.version_line,
+        .intro = prompt.intro,
+        .groups = groups_of(prompt.groups),
+        .kept_intro = prompt.kept_intro,
+        .kept_groups = groups_of(prompt.kept_groups),
+        .notice = prompt.notice,
         .replaces_folder_copy = prompt.replaces_folder_copy,
     });
 }

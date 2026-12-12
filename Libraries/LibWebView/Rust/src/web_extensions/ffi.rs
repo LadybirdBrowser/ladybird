@@ -18,6 +18,7 @@ use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
 use super::manifest::RunAt;
+use super::permission_text;
 use super::popup;
 use super::registry::{
     self, Extension, ExtensionRegistry, InstallError, InstalledChange, ProfileOwnership, ResourceAccess,
@@ -342,15 +343,17 @@ fn report_install_error(ctx: *mut c_void, on_error: OnString, on_detail: OnStrin
 }
 
 fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
+    let text = prompt.text();
     serde_json::json!({
         "requestId": request,
-        "id": prompt.id,
-        "name": prompt.name,
-        "version": sanitize_ui_text(&prompt.version, MAX_NAME_LENGTH),
-        "apiPermissions": prompt.api_permissions,
-        "hosts": prompt.hosts,
-        "allWebsites": prompt.all_websites,
-        "installedVersion": prompt.installed_version.as_deref().map(|version| sanitize_ui_text(version, MAX_NAME_LENGTH)),
+        "isUpdate": prompt.installed_version.is_some(),
+        "title": text.title,
+        "versionLine": text.version_line,
+        "intro": text.intro,
+        "groups": permission_text::groups_json(&prompt.groups),
+        "keptIntro": text.kept_intro,
+        "keptGroups": permission_text::groups_json(&prompt.kept_groups),
+        "notice": text.notice,
         "replacesFolderCopy": prompt.replaces_folder_copy,
     })
     .to_string()
