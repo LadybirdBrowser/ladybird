@@ -143,6 +143,37 @@ channel.onmessage = async event => {
             document.body.replaceChildren(content, fixed);
             return;
         }
+        case "fixed top": {
+            // NB: A fixed box placed below the content.
+            const content = document.createElement("div");
+            content.style.cssText = "width: 120px; height: 40px";
+            const fixed = document.createElement("div");
+            fixed.style.cssText = "position: fixed; top: 100px; left: 0; width: 60px; height: 20px";
+            document.body.replaceChildren(content, fixed);
+            return;
+        }
+        case "fixed centred": {
+            // NB: A modal in the middle of the viewport, over a backdrop that covers it.
+            const content = document.createElement("div");
+            content.style.cssText = "width: 120px; height: 40px";
+            const backdrop = document.createElement("div");
+            backdrop.style.cssText = "position: fixed; inset: 0";
+            const modal = document.createElement("div");
+            modal.style.cssText =
+                "position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100px; height: 100px";
+            document.body.replaceChildren(content, backdrop, modal);
+            return;
+        }
+        case "fixed in transform": {
+            // NB: A fixed box whose containing block is a transformed box that clips its overflow, not the viewport.
+            const container = document.createElement("div");
+            container.style.cssText = "transform: translateX(0); overflow: hidden; width: 100px; height: 100px";
+            const fixed = document.createElement("div");
+            fixed.style.cssText = "position: fixed; top: 0; left: 0; width: 300px; height: 300px";
+            container.append(fixed);
+            document.body.replaceChildren(container);
+            return;
+        }
         case "svg":
             location.href = `size.svg#${token}`;
             return;
