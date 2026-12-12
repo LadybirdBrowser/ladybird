@@ -29,6 +29,7 @@ use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
 use crate::dom::strings::units_equal_ascii;
+use crate::editing::algorithms::is_text;
 use crate::html::aria_role::AriaRole;
 use crate::html::aria_role::role_from_raw;
 use crate::html::input_state::type_state;
@@ -112,10 +113,6 @@ fn allows_name_from_content(role: AriaRole) -> bool {
 fn first_child_of_class(parent: NodeRef, class_id: NodeClassId) -> Option<NodeRef> {
     core::iter::successors(parent.first_child(), |child| child.next_sibling())
         .find(|child| child.class_id().is_a(class_id))
-}
-
-fn is_text(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::Text)
 }
 
 struct Computation<'a, 'b> {

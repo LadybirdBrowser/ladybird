@@ -20,6 +20,7 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::units_equal;
 use super::strings::units_equal_ascii;
+use crate::editing::algorithms::is_text;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
@@ -498,45 +499,10 @@ pub(super) fn concatenated_data(main_thread: &MainThread<'_>, nodes: impl Iterat
     units.into_string()
 }
 
-/// Whether the node is a Text node, which a CDATASection node is too.
-#[inline(always)]
-pub(super) fn is_text(node: NodeRef) -> bool {
-    matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
-}
-
 /// The Text node descendants of `node`, in tree order.
 pub(super) fn text_descendants(node: NodeRef) -> impl Iterator<Item = NodeRef> {
-    let mut current = node.first_child();
-    core::iter::from_fn(move || {
-        loop {
-            let candidate = current?;
-            let candidate_is_text = is_text(candidate);
-            // NB: The walk goes down first, then to the next sibling of the nearest inclusive ancestor that has one,
-            //     and stops back at the node. A Text node has no children.
-            let first_child = match candidate_is_text {
-                true => None,
-                false => candidate.first_child(),
-            };
-            current = first_child.or_else(|| {
-                let mut up = candidate;
-                loop {
-                    if up == node {
-                        return None;
-                    }
-                    if let Some(next) = up.next_sibling() {
-                        return Some(next);
-                    }
-                    up = up.parent()?;
-                    if up == node {
-                        return None;
-                    }
-                }
-            });
-            if candidate_is_text {
-                return Some(candidate);
-            }
-        }
-    })
+    core::iter::successors(node.next_in_subtree(node), move |current| current.next_in_subtree(node))
+        .filter(|candidate| is_text(*candidate))
 }
 
 /// https://dom.spec.whatwg.org/#concept-descendant-text-content

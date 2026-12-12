@@ -23,22 +23,10 @@ use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::tree_version::bump_dom_tree_version;
+use crate::editing::algorithms::is_character_data;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Whether the node is a CharacterData node.
-/// https://dom.spec.whatwg.org/#characterdata
-#[inline(always)]
-fn is_character_data(node: NodeRef) -> bool {
-    matches!(
-        node.node_type(),
-        NodeType::TEXT_NODE
-            | NodeType::CDATA_SECTION_NODE
-            | NodeType::PROCESSING_INSTRUCTION_NODE
-            | NodeType::COMMENT_NODE
-    )
-}
 
 /// The data of the CharacterData node `node`, as a reference of its own to it.
 #[inline(always)]

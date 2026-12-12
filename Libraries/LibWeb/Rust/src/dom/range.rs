@@ -26,6 +26,7 @@ use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::pre_insert::{is_character_data, is_text};
 use super::queries::ConcatenatedUnits;
 use super::queries::flat_tree_parent;
 use super::slots::assigned_node;
@@ -1267,25 +1268,6 @@ fn select_node_contents(range: &RangeCore, node: Node<'_>) -> RangeException {
     // 4. Set end to the boundary point (node, length).
     range.set_end(node.pointer(), length);
     RangeException::None
-}
-
-/// Whether the node is a CharacterData node.
-/// https://dom.spec.whatwg.org/#characterdata
-#[inline(always)]
-fn is_character_data(node: Node<'_>) -> bool {
-    matches!(
-        node.node_type(),
-        NodeType::TEXT_NODE
-            | NodeType::CDATA_SECTION_NODE
-            | NodeType::PROCESSING_INSTRUCTION_NODE
-            | NodeType::COMMENT_NODE
-    )
-}
-
-/// Whether the node is a Text node, which a CDATASection node is too.
-#[inline(always)]
-fn is_text(node: Node<'_>) -> bool {
-    matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
 }
 
 /// The node after `node` and its descendants in tree order.
