@@ -1,0 +1,3 @@
+stalled while paused: buffering=false stalled=false
+stalled while playing: buffering=true stalled=true
+after clearing src: buffering=false stalled=false

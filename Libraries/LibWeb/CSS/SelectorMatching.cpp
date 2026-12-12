@@ -219,13 +219,13 @@ GC::RootVector<GC::Ref<DOM::Element>> elements_that_have_the_focus(GC::Ptr<DOM::
 
 // :playing tracks the paused attribute alone: it flips synchronously on play() and load(), and
 // does not require a playable media resource.
-#define ENUMERATE_MEDIA_ELEMENT_STATES(X) \
-    X(Buffering, media->blocked())        \
-    X(Muted, media->muted())              \
-    X(Paused, media->paused())            \
-    X(Playing, !media->paused())          \
-    X(Seeking, media->seeking())          \
-    X(Stalled, media->stalled())
+#define ENUMERATE_MEDIA_ELEMENT_STATES(X)                 \
+    X(Buffering, media->matches_buffering_pseudo_class()) \
+    X(Muted, media->muted())                              \
+    X(Paused, media->paused())                            \
+    X(Playing, !media->paused())                          \
+    X(Seeking, media->seeking())                          \
+    X(Stalled, media->matches_stalled_pseudo_class())
 
 #define ENUMERATE_METER_STATES(X)                                                          \
     X(EvenLessGoodValue, meter.value_state == DOM::RustFFI::MeterValueState::EvenLessGood) \

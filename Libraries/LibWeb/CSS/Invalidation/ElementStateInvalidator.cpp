@@ -88,11 +88,14 @@ void invalidate_style_after_media_seeking_state_change(HTML::HTMLMediaElement& e
     record_element_state_changed(element, PseudoClass::Seeking, is_seeking);
 }
 
-void invalidate_style_after_media_ready_state_change(HTML::HTMLMediaElement& element, bool was_buffering)
+void invalidate_style_after_media_loading_state_change(HTML::HTMLMediaElement& element, bool was_buffering, bool was_stalled)
 {
-    auto is_buffering = element.blocked();
+    auto is_buffering = element.matches_buffering_pseudo_class();
     if (was_buffering != is_buffering)
         record_element_state_changed(element, PseudoClass::Buffering, is_buffering);
+    auto is_stalled = element.matches_stalled_pseudo_class();
+    if (was_stalled != is_stalled)
+        record_element_state_changed(element, PseudoClass::Stalled, is_stalled);
 }
 
 void invalidate_style_after_meter_value_state_change(DOM::Element& element)

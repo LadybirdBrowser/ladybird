@@ -322,7 +322,8 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
             if step(main_thread, element, MediaStep::ProgressEventIsDue) {
                 if !step(main_thread, element, MediaStep::DownloadIsSuspended) {
                     step(main_thread, element, MediaStep::RecordProgressEventTime);
-                    // FIXME: 1. Set the element's is currently stalled to false.
+                    // 1. Set the element's is currently stalled to false.
+                    // NB: The task that fires progress does this.
                     // 2. Fire an event named progress at the element.
                     queue_task(main_thread, element, MediaTask::FireProgress);
                 }

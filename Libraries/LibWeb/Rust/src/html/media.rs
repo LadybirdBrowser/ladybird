@@ -132,6 +132,12 @@ pub const MEDIA_SOURCE_SELECTION_IS_WAITING: u32 = 1 << 22;
 /// Whether the muted state of the element is true or false, which MEDIA_MUTED then holds, rather than "default".
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-muted-state
 pub const MEDIA_MUTED_STATE_IS_SET: u32 = 1 << 23;
+/// https://html.spec.whatwg.org/multipage/media.html#is-currently-stalled
+pub const MEDIA_IS_CURRENTLY_STALLED: u32 = 1 << 24;
+/// Whether the element matched :buffering when the inputs of the pseudo-class last changed.
+pub const MEDIA_MATCHED_BUFFERING_PSEUDO_CLASS: u32 = 1 << 25;
+/// Whether the element matched :stalled when the inputs of the pseudo-class last changed.
+pub const MEDIA_MATCHED_STALLED_PSEUDO_CLASS: u32 = 1 << 26;
 
 /// The flags of a media element as it is created.
 pub const MEDIA_INITIAL_FLAGS: u32 = MEDIA_SHOW_POSTER | MEDIA_PAUSED | MEDIA_CAN_AUTOPLAY;
@@ -162,6 +168,9 @@ const _: () = {
         MEDIA_HAS_SOURCE_SELECTION,
         MEDIA_SOURCE_SELECTION_IS_WAITING,
         MEDIA_MUTED_STATE_IS_SET,
+        MEDIA_IS_CURRENTLY_STALLED,
+        MEDIA_MATCHED_BUFFERING_PSEUDO_CLASS,
+        MEDIA_MATCHED_STALLED_PSEUDO_CLASS,
     ];
     let mut seen = 0;
     let mut index = 0;
@@ -1220,7 +1229,8 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
     // https://w3c.github.io/media-playback-quality/#concepts
     // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
 
-    // FIXME: 1. Set this element's is currently stalled to false.
+    // 1. Set this element's is currently stalled to false.
+    // NB: HTMLMediaElement::load_element() does this before it runs these steps.
 
     // 2. Abort any already-running instance of the resource selection algorithm for this element.
     //    NOTE: All deferred subroutines of the resource selection algorithm will be queued under the media element

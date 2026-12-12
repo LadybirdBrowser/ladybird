@@ -3154,6 +3154,13 @@ void Internals::set_media_element_seeking(HTML::HTMLMediaElement& element, bool 
     element.set_seeking(seeking);
 }
 
+void Internals::set_media_element_network_state(HTML::HTMLMediaElement& element, u16 network_state)
+{
+    if (network_state > to_underlying(HTML::HTMLMediaElement::NetworkState::NoSource))
+        return;
+    element.set_network_state(static_cast<HTML::HTMLMediaElement::NetworkState>(network_state));
+}
+
 void Internals::disconnect_media_server()
 {
     if (auto client = MediaClient::Client::acquire(); !client.is_error())
