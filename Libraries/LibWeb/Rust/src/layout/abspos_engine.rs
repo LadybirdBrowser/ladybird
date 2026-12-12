@@ -3219,12 +3219,12 @@ impl<'pass> AbsposEngine<'pass> {
         &self,
         run: &FormattingContextRun<'pass>,
         node: Node,
-        cells: used_values::RootInputCells,
         inputs: abspos_inputs::AbsposLayoutInputs,
         default_scroll_shift: Option<abspos_inputs::DefaultScrollShift>,
     ) -> CssPixels {
         assert!(!self.facts(node).is_svg_box());
         let (available_space, constraints) = out_of_flow_root_space(&inputs);
+        let cells = used_values::cells_before_sizing(&self.pass, node, constraints);
         let inputs = std::sync::Arc::new(inputs);
 
         let laid_out = formatting_context::layout_inside_child_with_input_cells(
@@ -3339,11 +3339,9 @@ impl<'pass> AbsposEngine<'pass> {
         let position_option = self.determine_position_fallback_styles(&child);
         self.with_position_option_style(child_box, position_option.style, |engine| {
             let run = run.with_pass(engine.pass);
-            let cells =
-                used_values::cells_before_sizing(&engine.pass, child_box, ContainingBlockConstraints::default());
             let (mut inputs, default_scroll_shift) = engine.pending_child_layout_inputs(&mut child);
             inputs.position_option = position_option.choice;
-            engine.layout_element(&run, child_box, cells, inputs, Some(default_scroll_shift))
+            engine.layout_element(&run, child_box, inputs, Some(default_scroll_shift))
         })
     }
 
@@ -3609,7 +3607,7 @@ impl<'pass> AbsposEngine<'pass> {
         let laid_out = formatting_context::run_root_without_parent_fragments(
             self.pass,
             node,
-            used_values::cells_before_sizing(&self.pass, node, ContainingBlockConstraints::default()),
+            used_values::cells_before_sizing(&self.pass, node, constraints),
             LayoutInput::new(
                 available_space,
                 constraints,
@@ -3865,12 +3863,11 @@ impl<'pass> AbsposEngine<'pass> {
         }
         // Partial relayout uses a fresh state and keeps the replay root
         // exactly once.
-        let cells = used_values::cells_before_sizing(&self.pass, node, ContainingBlockConstraints::default());
         let default_scroll_shift = self
             .pass
             .committed_fragment_link(node)
             .and_then(|link| link.placement.default_scroll_shift());
-        self.layout_element(run, node, cells, inputs, default_scroll_shift);
+        self.layout_element(run, node, inputs, default_scroll_shift);
     }
 
     fn compute_inset(
