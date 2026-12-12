@@ -881,6 +881,11 @@ pub(crate) fn pseudo_element_decision(
     // Makes the element or pseudo-element a replaced element, filled with the specified <image>.
     let mut is_content_replacement = facts.has_content_replacement;
 
+    // AD-HOC: A single image replaces the pseudo-element, but outside positioning needs a marker box around the image.
+    if has_originating_list_box && !facts.marker_position_is_inside {
+        is_content_replacement = false;
+    }
+
     // INTEROP: Blink, WebKit, and Gecko keep generated images as children of pseudo-element boxes. Preserve that
     //          behavior for list items because our marker layout currently requires a ListItemBox.
     if facts.display_is_list_item {

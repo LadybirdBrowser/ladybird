@@ -1,6 +1,6 @@
 Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
-  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 96 0+0+0] [BFC] children: not-inline
-    BlockContainer <body> at [0,0] [0+0+0 800 0+0+0] [0+0+0 96 0+0+0] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 112 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [0,0] [0+0+0 800 0+0+0] [0+0+0 112 0+0+0] children: not-inline
       BlockContainer <ul> at [40,0] [0+0+40 760 0+0+0] [0+0+0 48 0+0+0] children: not-inline
         ListItemBox <li> at [40,0] [0+0+0 760 0+0+0] [0+0+0 16 0+0+0] children: inline
           frag 0 from TextNode start: 0, length: 7, rect: [40,0 57.46875x16] baseline: 13
@@ -33,6 +33,14 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
             frag 0 from ImageBox start: 0, length: 0, rect: [736,74 24x16] baseline: 16
             ImageBox <(anonymous)> at [736,74] [0+0+0 24 0+0+0] [0+0+0 16 0+0+0] children: not-inline
           TextNode <#text> (not painted)
+      BlockContainer <ul> at [40,96] [0+0+40 760 0+0+0] [0+0+0 16 0+0+0] children: not-inline
+        ListItemBox <li.custom> at [40,96] [0+0+0 760 0+0+0] [0+0+0 16 0+0+0] children: inline
+          frag 0 from TextNode start: 0, length: 7, rect: [40,96 57.46875x16] baseline: 13
+              "outside"
+          ListItemMarkerBox <(anonymous)> at [28,96] [0+0+0 12 0+0+0] [0+0+0 16 0+0+0] [BFC] children: inline
+            frag 0 from ImageBox start: 0, length: 0, rect: [28,101 12x8] baseline: 8
+            ImageBox <(anonymous)> at [28,101] [0+0+0 12 0+0+0] [0+0+0 8 0+0+0] children: not-inline
+          TextNode <#text> (not painted)
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
- SC for BlockContainer<HTML> [0,0 800x96] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x112] (z-index: auto)
