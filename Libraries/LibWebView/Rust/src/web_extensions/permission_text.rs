@@ -241,7 +241,7 @@ fn site_line(pattern: &str, is_host_permission: bool, all_websites: bool) -> Opt
         PatternSchemes::One("file") => return Some("Read and change your local files".to_owned()),
         PatternSchemes::AllUrls => return Some("Read and change your local files and other pages".to_owned()),
         PatternSchemes::One(scheme) if !is_website_scheme(scheme) => {
-            return Some("Read and change your local files and other pages".to_owned());
+            return Some(format!("Read and change pages matching {raw}"));
         }
         _ => {}
     }
@@ -705,5 +705,14 @@ mod tests {
         let both = with_permissions(r#""webRequest", "webRequestBlocking""#);
         let (new_groups, _) = update(&both, &both);
         assert!(new_groups.is_empty());
+    }
+
+    #[test]
+    fn a_grant_of_other_schemes_is_told_by_its_pattern() {
+        let groups = describe_permissions(&manifest(&with_hosts(r#""ftp://files.example/*""#)));
+        assert_eq!(
+            lines_of(&groups, PermissionGroupKind::Sites),
+            ["Read and change pages matching ftp://files.example/*"]
+        );
     }
 }
