@@ -77,6 +77,7 @@
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
+#include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -1867,11 +1868,11 @@ public:
 
     void upgrade_particular_elements(GC::Ref<HTML::CustomElementRegistry>, GC::Ref<HTML::CustomElementDefinition>, Utf16FlyString local_name, Optional<Utf16FlyString> name = {});
 
-    Vector<URL::Origin> internal_ancestor_origin_objects_list_creation_steps(ReferrerPolicy::ReferrerPolicy, GC::Ptr<Element> embedder = {}) const;
+    Vector<URL::Origin> internal_ancestor_origin_objects_list_creation_steps(ReferrerPolicy::ReferrerPolicy, GC::Ptr<Element> embedder) const;
+    Optional<ContainerDocumentOrigins> const& container_document_origins() const { return m_container_document_origins; }
+    void set_container_document_origins(Optional<ContainerDocumentOrigins> origins) { m_container_document_origins = move(origins); }
     Optional<Vector<URL::Origin>>& internal_ancestor_origin_objects_list() { return m_internal_ancestor_origin_objects_list; }
     void set_internal_ancestor_origin_objects_list(Optional<Vector<URL::Origin>>&& list) { m_internal_ancestor_origin_objects_list = move(list); }
-    ReferrerPolicy::ReferrerPolicy internal_ancestor_origin_objects_list_iframe_referrer_policy() const { return m_internal_ancestor_origin_objects_list_iframe_referrer_policy; }
-    void set_internal_ancestor_origin_objects_list_iframe_referrer_policy(ReferrerPolicy::ReferrerPolicy policy) { m_internal_ancestor_origin_objects_list_iframe_referrer_policy = policy; }
 
     GC::Ref<HTML::DOMStringList> ancestor_origins_list_creation_steps() const;
     GC::Ptr<HTML::DOMStringList> ancestor_origins_list() { return m_ancestor_origins_list; }
@@ -2675,10 +2676,7 @@ private:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     Optional<Vector<URL::Origin>> m_internal_ancestor_origin_objects_list;
-
-    // NB: The iframe referrer policy that the internal ancestor origin objects list was created with. Processes that
-    //     host a descendant of this document but not this document rebuild the list from it.
-    ReferrerPolicy::ReferrerPolicy m_internal_ancestor_origin_objects_list_iframe_referrer_policy { ReferrerPolicy::ReferrerPolicy::EmptyString };
+    Optional<ContainerDocumentOrigins> m_container_document_origins;
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
     GC::Ptr<HTML::DOMStringList> m_ancestor_origins_list;

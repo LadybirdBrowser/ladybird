@@ -988,7 +988,6 @@ ReplicatedNavigableState LocalNavigable::replicated_state() const
         .active_document_url = m_active_document->url(),
         .active_document_origin = m_active_document->origin(),
         .active_document_sandboxing_flag_set = m_active_document->active_sandboxing_flag_set(),
-        .active_document_iframe_referrer_policy = m_active_document->internal_ancestor_origin_objects_list_iframe_referrer_policy(),
         .active_document_is_fully_active = m_active_document->is_fully_active(),
         .active_window_has_sticky_activation = active_window_has_sticky_activation(),
         .top_level_creation_url = settings.top_level_creation_url.value(),
@@ -1583,11 +1582,6 @@ CrossProcessId PendingDocument::id() const
 EnvironmentId const& PendingDocument::environment_id() const
 {
     return m_navigation_params->initialization.environment_id;
-}
-
-ReferrerPolicy::ReferrerPolicy PendingDocument::iframe_element_referrer_policy() const
-{
-    return m_navigation_params->iframe_element_referrer_policy;
 }
 
 bool PendingDocument::takes_over_window_of(DOM::Document const& document) const
@@ -2507,6 +2501,11 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
             .cross_origin_isolation_mode = window_settings.agent_cluster_cross_origin_isolation_mode(),
         };
     }
+    // NB: The new document has the same container document as the one it replaces.
+    auto const& container_document_origins = displayed_document->container_document_origins();
+    Vector<URL::Origin> internal_ancestor_origin_objects_list;
+    if (container_document_origins.has_value())
+        internal_ancestor_origin_objects_list = DOM::internal_ancestor_origin_objects_list_given_parent(new_document_origin, container_document_origins->origin, container_document_origins->internal_ancestor_origin_objects_list, target_snapshot_params.iframe_element_referrer_policy);
     DocumentInitialization initialization {
         .document_id = page().client().allocate_cross_process_id(),
         .creation_url = displayed_document->url(),
@@ -2514,6 +2513,8 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .sandboxing_flags = final_sandbox_flags,
         .opener_policy = coop,
         .permissions_policy = create_a_permissions_policy_from_a_response(new_document_origin, *response->header_list()),
+        .internal_ancestor_origin_objects_list = move(internal_ancestor_origin_objects_list),
+        .container_document_origins = container_document_origins,
         .window = window_initialization.release_value(),
         .environment_id = reuse_window ? window_settings.id : EnvironmentId::generate(),
         // NB: The navigation params have no reserved environment, so only a reused window has an active service worker.
@@ -2810,7 +2811,6 @@ void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, Use
             .user_involvement = is_javascript_url ? Optional<UserNavigationInvolvement> { user_involvement } : OptionalNone {},
             .environment_id = is_javascript_url && pending_document ? Optional<EnvironmentId> { pending_document->environment_id() } : OptionalNone {},
             .document_id = is_javascript_url && pending_document ? Optional<CrossProcessId> { pending_document->id() } : OptionalNone {},
-            .iframe_element_referrer_policy = is_javascript_url && pending_document ? pending_document->iframe_element_referrer_policy() : ReferrerPolicy::ReferrerPolicy::EmptyString,
         },
         {
             .pending_document = pending_document,

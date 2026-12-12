@@ -20,7 +20,6 @@
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
 #include <LibWebCommon/HTML/SessionHistoryEntryIdentity.h>
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
-#include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 
 namespace Web {
 
@@ -32,8 +31,6 @@ struct FinalizeCrossDocumentNavigationHistoryOperationParameters {
     Optional<HTML::UserNavigationInvolvement> user_involvement;
     Optional<Web::HTML::EnvironmentId> environment_id;
     Optional<HTML::CrossProcessId> document_id;
-    // The iframe element referrer policy of the navigation params that the document is created from.
-    ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy { ReferrerPolicy::ReferrerPolicy::EmptyString };
 };
 
 struct ReloadHistoryOperationParameters {
