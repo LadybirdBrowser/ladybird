@@ -883,6 +883,20 @@ unsafe fn node(node: &NodeCell) -> NodeRef {
     unsafe { NodeRef::from_cell(node, &main_thread) }
 }
 
+/// The main thread and the node, as the steps of a member of an interface it implements hold it.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn main_thread_and_node(node: &NodeCell) -> (MainThread<'static>, NodeRef) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    (main_thread, node)
+}
+
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
 ///
 /// # Safety
@@ -1194,9 +1208,7 @@ pub unsafe fn next_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
 #[inline(always)]
 pub unsafe fn character_data_length(this: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(this) };
     // The length getter steps are to return this’s length.
     // NB: The bindings return the length as an unsigned long, as the C++ ones did.
     node.read(&main_thread).length() as u32
@@ -1210,9 +1222,7 @@ pub unsafe fn character_data_length(this: &NodeCell) -> u32 {
 #[inline(always)]
 pub unsafe fn whole_text(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(this) };
     text_whole_text(&main_thread, node)
 }
 
@@ -1223,9 +1233,7 @@ pub unsafe fn whole_text(this: &NodeCell) -> ak::Utf16String {
 /// The node must be a live base element, and the call must be made on the main thread.
 pub unsafe fn base_element_href(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
 
     // 1. Let document be this's node document.
     let document = element.document();
@@ -1250,25 +1258,9 @@ pub unsafe fn base_element_href(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn legend_element_form(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let legend = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let legend = unsafe { node(this) };
     let form = legend::form(legend)?;
     Some(cell_of(this, form))
-}
-
-/// The element of the constraint validation API whose cell is `this`.
-///
-/// # Safety
-///
-/// The node must be a live submittable element, and the call must be made on the main thread.
-#[inline(always)]
-unsafe fn constraint_validation_element(this: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
-    (main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-willvalidate
@@ -1278,7 +1270,7 @@ unsafe fn constraint_validation_element(this: &NodeCell) -> (MainThread<'static>
 /// The node must be a live submittable element, and the call must be made on the main thread.
 pub unsafe fn constraint_validation_will_validate(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { constraint_validation_element(this) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     // The willValidate attribute's getter must return true, if this element is a candidate for constraint validation,
     // and false otherwise (i.e., false if any conditions are barring it from constraint validation).
     constraint_validation::is_candidate_for_constraint_validation(&main_thread, element)
@@ -1293,7 +1285,7 @@ pub unsafe fn constraint_validation_will_validate(this: &NodeCell) -> bool {
 /// The node must be a live form-associated element, and the call must be made on the main thread.
 pub unsafe fn constraint_validation_validity_flags(this: &NodeCell, wanted: u16) -> u16 {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     constraint_validation::validity_flags(&mut main_thread, element, wanted)
 }
 
@@ -1304,7 +1296,7 @@ pub unsafe fn constraint_validation_validity_flags(this: &NodeCell, wanted: u16)
 /// The node must be a live submittable element, and the call must be made on the main thread.
 pub unsafe fn constraint_validation_validation_message(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     constraint_validation::validation_message(&mut main_thread, element)
 }
 
@@ -1315,7 +1307,7 @@ pub unsafe fn constraint_validation_validation_message(this: &NodeCell) -> ak::U
 /// The node must be a live submittable element, and the call must be made on the main thread.
 pub unsafe fn constraint_validation_check_validity(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // The checkValidity() method, when invoked, must run the check validity steps on this element.
     constraint_validation::check_validity_steps(&mut main_thread, element)
 }
@@ -1327,7 +1319,7 @@ pub unsafe fn constraint_validation_check_validity(this: &NodeCell) -> bool {
 /// The node must be a live submittable element, and the call must be made on the main thread.
 pub unsafe fn constraint_validation_report_validity(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // The reportValidity() method, when invoked, must run the report validity steps on this element.
     constraint_validation::report_validity_steps(&mut main_thread, element)
 }
@@ -1453,9 +1445,7 @@ pub unsafe fn create_document_type<'a>(
     // NB: A doctype keeps its name as an interned string.
     let name = fly_string_of(borrowed(name));
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document_ref = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
     let doctype = node_objects_create_document_type(&mut main_thread, document_ref, name, public_id, system_id);
     Some(cell_of(document, doctype))
 }
@@ -1488,7 +1478,7 @@ pub unsafe fn element_internals_target_element<'a>(internals: NonNull<c_void>) -
 #[inline(always)]
 pub unsafe fn is_form_associated_custom_element(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { constraint_validation_element(this) };
+    let (_, element) = unsafe { main_thread_and_node(this) };
     form_owner::is_form_associated_custom_element(element)
 }
 
@@ -1500,7 +1490,7 @@ pub unsafe fn is_form_associated_custom_element(this: &NodeCell) -> bool {
 /// The node must be a live form-associated custom element, and the call must be made on the main thread.
 pub unsafe fn face_validation_message(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { constraint_validation_element(this) };
+    let (_, element) = unsafe { main_thread_and_node(this) };
     constraint_validation::face_validation_message(element)
 }
 
@@ -1513,7 +1503,7 @@ pub unsafe fn face_validation_message(this: &NodeCell) -> ak::Utf16String {
 /// The node must be a live form-associated custom element, and the call must be made on the main thread.
 pub unsafe fn set_face_validity(this: &NodeCell, flags: u16, message: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     constraint_validation::set_face_validity(&mut main_thread, element, flags, message);
 }
 
@@ -1524,7 +1514,7 @@ pub unsafe fn set_face_validity(this: &NodeCell, flags: u16, message: ak::Utf16S
 /// The node must be a live submittable element, and the call must be made on the main thread.
 pub unsafe fn constraint_validation_set_custom_validity(this: &NodeCell, error: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     constraint_validation::set_custom_validity(&mut main_thread, element, &error.to_utf16());
 }
 
@@ -1535,7 +1525,7 @@ pub unsafe fn constraint_validation_set_custom_validity(this: &NodeCell, error: 
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_value_as_number(this: &NodeCell) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let (_main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (_main_thread, input) = unsafe { main_thread_and_node(this) };
     input::value_as_number(input)
 }
 
@@ -1546,7 +1536,7 @@ pub unsafe fn input_value_as_number(this: &NodeCell) -> f64 {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_set_value_as_number(this: &NodeCell, value: f64) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     input::set_value_as_number(&mut main_thread, input, value)
 }
 
@@ -1559,7 +1549,7 @@ pub unsafe fn input_set_value_as_number(this: &NodeCell, value: f64) -> Result<(
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_value_as_date(this: &NodeCell) -> Option<f64> {
     // SAFETY: Guaranteed by the caller.
-    let (_main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (_main_thread, input) = unsafe { main_thread_and_node(this) };
     input::value_as_date(input)
 }
 
@@ -1572,7 +1562,7 @@ pub unsafe fn input_value_as_date(this: &NodeCell) -> Option<f64> {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_set_value_as_date(this: &NodeCell, value: Option<f64>) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     input::set_value_as_date(&mut main_thread, input, value)
 }
 
@@ -1584,7 +1574,7 @@ pub unsafe fn input_set_value_as_date(this: &NodeCell, value: Option<f64>) -> Re
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_step_up_or_down(this: &NodeCell, is_down: bool, n: i32) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     input::step_up_or_down(&mut main_thread, input, is_down, n, false).map(|_| ())
 }
 
@@ -1595,7 +1585,7 @@ pub unsafe fn input_step_up_or_down(this: &NodeCell, is_down: bool, n: i32) -> R
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_checked(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { constraint_validation_element(this) };
+    let (_, input) = unsafe { main_thread_and_node(this) };
     // The checked IDL attribute allows scripts to manipulate the checkedness of an input element. On getting, it must
     // return the current checkedness of the element; and on setting, it must set the element's checkedness to the new
     // value and set the element's dirty checkedness flag to true.
@@ -1609,7 +1599,7 @@ pub unsafe fn input_checked(this: &NodeCell) -> bool {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_set_checked(this: &NodeCell, checked: bool) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     radio_button_group::set_checkedness(&mut main_thread, input, checked);
 }
 
@@ -1620,7 +1610,7 @@ pub unsafe fn input_set_checked(this: &NodeCell, checked: bool) {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_indeterminate(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { constraint_validation_element(this) };
+    let (_, input) = unsafe { main_thread_and_node(this) };
     // The indeterminate getter steps are to return this's indeterminateness.
     radio_button_group::is_indeterminate(input)
 }
@@ -1632,7 +1622,7 @@ pub unsafe fn input_indeterminate(this: &NodeCell) -> bool {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_set_indeterminate(this: &NodeCell, indeterminate: bool) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     // The indeterminate setter steps are to set this's indeterminateness to the given value.
     radio_button_group::set_indeterminateness(&mut main_thread, input, indeterminate);
 }
@@ -1644,7 +1634,7 @@ pub unsafe fn input_set_indeterminate(this: &NodeCell, indeterminate: bool) {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_set_type(this: &NodeCell, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     // The type IDL attribute must reflect the respective content attribute of the same name, limited to only known
     // values.
     let local_name = ak::Utf16FlyString::from_utf8("type");
@@ -1659,7 +1649,7 @@ pub unsafe fn input_set_type(this: &NodeCell, value: ak::Utf16String) {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_set_dimension(this: &NodeCell, is_height: bool, value: u32) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     // On setting, they must act as if they reflected the respective content attributes of the same name.
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
     let value = if value > 2147483647 { 0 } else { value };
@@ -1675,7 +1665,7 @@ pub unsafe fn input_set_dimension(this: &NodeCell, is_height: bool, value: u32) 
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     input_state::value(&mut main_thread, input)
 }
 
@@ -1686,7 +1676,7 @@ pub unsafe fn input_value(this: &NodeCell) -> ak::Utf16String {
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_set_value(this: &NodeCell, value: ak::Utf16String) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
     input_state::set_value_binding(&mut main_thread, input, value)
 }
 
@@ -1697,7 +1687,7 @@ pub unsafe fn input_set_value(this: &NodeCell, value: ak::Utf16String) -> Result
 /// The node must be a live input or textarea element, and the call must be made on the main thread.
 pub unsafe fn text_control_select(this: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::select(&mut main_thread, text_control);
 }
 
@@ -1708,7 +1698,7 @@ pub unsafe fn text_control_select(this: &NodeCell) {
 /// The node must be a live input or textarea element, and the call must be made on the main thread.
 pub unsafe fn text_control_selection_start(this: &NodeCell) -> Option<u32> {
     // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (_main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::selection_start_binding(text_control)
 }
 
@@ -1719,7 +1709,7 @@ pub unsafe fn text_control_selection_start(this: &NodeCell) -> Option<u32> {
 /// The node must be a live input or textarea element, and the call must be made on the main thread.
 pub unsafe fn text_control_set_selection_start(this: &NodeCell, value: Option<u32>) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::set_selection_start_binding(&mut main_thread, text_control, value)
 }
 
@@ -1730,7 +1720,7 @@ pub unsafe fn text_control_set_selection_start(this: &NodeCell, value: Option<u3
 /// The node must be a live input or textarea element, and the call must be made on the main thread.
 pub unsafe fn text_control_selection_end(this: &NodeCell) -> Option<u32> {
     // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (_main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::selection_end_binding(text_control)
 }
 
@@ -1741,7 +1731,7 @@ pub unsafe fn text_control_selection_end(this: &NodeCell) -> Option<u32> {
 /// The node must be a live input or textarea element, and the call must be made on the main thread.
 pub unsafe fn text_control_set_selection_end(this: &NodeCell, value: Option<u32>) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::set_selection_end_binding(&mut main_thread, text_control, value)
 }
 
@@ -1752,7 +1742,7 @@ pub unsafe fn text_control_set_selection_end(this: &NodeCell, value: Option<u32>
 /// The node must be a live input or textarea element, and the call must be made on the main thread.
 pub unsafe fn text_control_selection_direction(this: &NodeCell) -> Option<&'static str> {
     // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (_main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::selection_direction_binding(text_control)
 }
 
@@ -1766,7 +1756,7 @@ pub unsafe fn text_control_set_selection_direction(
     direction: Option<&ak::Utf16String>,
 ) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::set_selection_direction_binding(&mut main_thread, text_control, direction)
 }
 
@@ -1782,7 +1772,7 @@ pub unsafe fn text_control_set_range_text(
     range: Option<(u32, u32, SelectionMode)>,
 ) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::set_range_text_binding(&mut main_thread, text_control, replacement, range)
 }
 
@@ -1798,7 +1788,7 @@ pub unsafe fn text_control_set_selection_range(
     direction: Option<&ak::Utf16String>,
 ) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
     text_control::set_selection_range(&mut main_thread, text_control, Some(start), Some(end), direction)
 }
 
@@ -1809,7 +1799,7 @@ pub unsafe fn text_control_set_selection_range(
 /// The node must be a live textarea element, and the call must be made on the main thread.
 pub unsafe fn text_area_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    let (_main_thread, text_area) = unsafe { main_thread_and_node(this) };
     text_area::api_value(text_area)
 }
 
@@ -1820,7 +1810,7 @@ pub unsafe fn text_area_value(this: &NodeCell) -> ak::Utf16String {
 /// The node must be a live textarea element, and the call must be made on the main thread.
 pub unsafe fn text_area_set_value(this: &NodeCell, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_area) = unsafe { main_thread_and_node(this) };
     text_area::set_value(&mut main_thread, text_area, value);
 }
 
@@ -1831,7 +1821,7 @@ pub unsafe fn text_area_set_value(this: &NodeCell, value: ak::Utf16String) {
 /// The node must be a live textarea element, and the call must be made on the main thread.
 pub unsafe fn text_area_default_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let (main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    let (main_thread, text_area) = unsafe { main_thread_and_node(this) };
     text_area::default_value(&main_thread, text_area)
 }
 
@@ -1842,7 +1832,7 @@ pub unsafe fn text_area_default_value(this: &NodeCell) -> ak::Utf16String {
 /// The node must be a live textarea element, and the call must be made on the main thread.
 pub unsafe fn text_area_set_default_value(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    let (mut main_thread, text_area) = unsafe { main_thread_and_node(this) };
     // SAFETY: The value lives for the call.
     let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
     // SAFETY: The list lives on the stack of rooted node lists for the call.
@@ -1858,7 +1848,7 @@ pub unsafe fn text_area_set_default_value(this: &NodeCell, value: &ak::Utf16Stri
 /// The node must be a live textarea element, and the call must be made on the main thread.
 pub unsafe fn text_area_text_length(this: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    let (_main_thread, text_area) = unsafe { main_thread_and_node(this) };
     text_area::text_length(text_area)
 }
 
@@ -1870,9 +1860,7 @@ pub unsafe fn text_area_text_length(this: &NodeCell) -> u32 {
 #[inline(always)]
 pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let element = unsafe { node(this) };
     // Listed form-associated elements except for form-associated custom elements have a form IDL attribute, which, on
     // getting, must return the element's form owner, or null if there isn't one.
     let form = form_owner::form_owner(element)?;
@@ -1886,9 +1874,7 @@ pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell>
 /// The node must be a live button or input element, and the call must be made on the main thread.
 pub unsafe fn form_associated_element_form_action(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     form::form_action(&mut main_thread, element)
 }
 
@@ -1899,9 +1885,7 @@ pub unsafe fn form_associated_element_form_action(this: &NodeCell) -> ak::Utf16S
 /// The node must be a live button or input element, and the call must be made on the main thread.
 pub unsafe fn set_form_associated_element_form_action(this: &NodeCell, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     form::set_form_action(&mut main_thread, element, value);
 }
 
@@ -1915,9 +1899,7 @@ pub unsafe fn set_form_associated_element_form_action(this: &NodeCell, value: ak
 #[inline(always)]
 pub unsafe fn attr_associated_element(this: &NodeCell, attribute: ReflectedElementAttribute) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, attribute)?;
     Some(cell_of(this, associated))
 }
@@ -1957,9 +1939,7 @@ pub use crate::html::button::ButtonMember;
 #[inline(always)]
 pub unsafe fn button_member(this: &NodeCell, member: ButtonMember) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     button::member(&main_thread, element, member)
 }
 
@@ -1971,9 +1951,7 @@ pub unsafe fn button_member(this: &NodeCell, member: ButtonMember) -> ak::Utf16S
 #[inline(always)]
 pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     button::set_member(&mut main_thread, element, member, value);
 }
 
@@ -1985,9 +1963,7 @@ pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak
 #[inline(always)]
 pub unsafe fn dialog_element_closed_by(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     dialog::closed_by(&main_thread, element)
 }
 
@@ -1999,9 +1975,7 @@ pub unsafe fn dialog_element_closed_by(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_dialog_element_closed_by(this: &NodeCell, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     dialog::set_closed_by(&mut main_thread, element, value);
 }
 
@@ -2013,9 +1987,7 @@ pub unsafe fn set_dialog_element_closed_by(this: &NodeCell, value: ak::Utf16Stri
 #[inline(always)]
 pub unsafe fn dialog_element_return_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let element = unsafe { node(this) };
     dialog::return_value(element)
 }
 
@@ -2027,9 +1999,7 @@ pub unsafe fn dialog_element_return_value(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_dialog_element_return_value(this: &NodeCell, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let element = unsafe { node(this) };
     dialog::set_return_value(element, value);
 }
 
@@ -2041,9 +2011,7 @@ pub unsafe fn set_dialog_element_return_value(this: &NodeCell, value: ak::Utf16S
 #[inline(always)]
 pub unsafe fn dialog_element_show(this: &NodeCell) -> Result<(), DialogException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     dialog::show(&mut main_thread, element)
 }
 
@@ -2055,9 +2023,7 @@ pub unsafe fn dialog_element_show(this: &NodeCell) -> Result<(), DialogException
 #[inline(always)]
 pub unsafe fn dialog_element_show_modal(this: &NodeCell) -> Result<(), DialogException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     dialog::show_modal(&mut main_thread, element)
 }
 
@@ -2069,9 +2035,7 @@ pub unsafe fn dialog_element_show_modal(this: &NodeCell) -> Result<(), DialogExc
 #[inline(always)]
 pub unsafe fn dialog_element_close(this: &NodeCell, return_value: Option<ak::Utf16String>) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     dialog::close(&mut main_thread, element, return_value);
 }
 
@@ -2083,9 +2047,7 @@ pub unsafe fn dialog_element_close(this: &NodeCell, return_value: Option<ak::Utf
 #[inline(always)]
 pub unsafe fn dialog_element_request_close(this: &NodeCell, return_value: Option<ak::Utf16String>) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     dialog::request_close(&mut main_thread, element, return_value);
 }
 
@@ -2097,9 +2059,7 @@ pub unsafe fn dialog_element_request_close(this: &NodeCell, return_value: Option
 #[inline(always)]
 pub unsafe fn html_element_boolean_member(this: &NodeCell, member: HTMLElementBooleanMember) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::boolean_member(&mut main_thread, element, member)
 }
 
@@ -2111,9 +2071,7 @@ pub unsafe fn html_element_boolean_member(this: &NodeCell, member: HTMLElementBo
 #[inline(always)]
 pub unsafe fn set_html_element_boolean_member(this: &NodeCell, member: HTMLElementBooleanMember, value: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::set_boolean_member(&mut main_thread, element, member, value);
 }
 
@@ -2125,9 +2083,7 @@ pub unsafe fn set_html_element_boolean_member(this: &NodeCell, member: HTMLEleme
 #[inline(always)]
 pub unsafe fn html_element_string_member(this: &NodeCell, member: HTMLElementStringMember) -> &'static str {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::string_member(&main_thread, element, member)
 }
 
@@ -2139,9 +2095,7 @@ pub unsafe fn html_element_string_member(this: &NodeCell, member: HTMLElementStr
 #[inline(always)]
 pub unsafe fn set_html_element_string_member(this: &NodeCell, member: HTMLElementStringMember, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::set_string_member(&mut main_thread, element, member, value);
 }
 
@@ -2153,9 +2107,7 @@ pub unsafe fn set_html_element_string_member(this: &NodeCell, member: HTMLElemen
 #[inline(always)]
 pub unsafe fn html_element_content_editable(this: &NodeCell) -> &'static str {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let element = unsafe { node(this) };
     html_element::content_editable(element)
 }
 
@@ -2170,9 +2122,7 @@ pub unsafe fn set_html_element_content_editable(
     value: ak::Utf16String,
 ) -> Result<(), InvalidContentEditableValue> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::set_content_editable(&mut main_thread, element, value)
 }
 
@@ -2184,9 +2134,7 @@ pub unsafe fn set_html_element_content_editable(
 #[inline(always)]
 pub unsafe fn html_element_is_content_editable(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::is_content_editable(&mut main_thread, element)
 }
 
@@ -2198,9 +2146,7 @@ pub unsafe fn html_element_is_content_editable(this: &NodeCell) -> bool {
 #[inline(always)]
 pub unsafe fn html_element_access_key_label(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::access_key_label(&main_thread, element)
 }
 
@@ -2212,9 +2158,7 @@ pub unsafe fn html_element_access_key_label(this: &NodeCell) -> ak::Utf16String 
 #[inline(always)]
 pub unsafe fn html_element_click(this: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::click(&mut main_thread, element);
 }
 
@@ -2226,9 +2170,7 @@ pub unsafe fn html_element_click(this: &NodeCell) {
 #[inline(always)]
 pub unsafe fn document_dir(this: &NodeCell) -> &'static str {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, document) = unsafe { main_thread_and_node(this) };
     html_element::document_dir(&main_thread, document)
 }
 
@@ -2240,9 +2182,7 @@ pub unsafe fn document_dir(this: &NodeCell) -> &'static str {
 #[inline(always)]
 pub unsafe fn set_document_dir(this: &NodeCell, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
     html_element::set_document_dir(&mut main_thread, document, value);
 }
 
@@ -2254,9 +2194,7 @@ pub unsafe fn set_document_dir(this: &NodeCell, value: ak::Utf16String) {
 #[inline(always)]
 pub unsafe fn html_element_hidden(this: &NodeCell) -> Hidden {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::hidden(&main_thread, element)
 }
 
@@ -2268,9 +2206,7 @@ pub unsafe fn html_element_hidden(this: &NodeCell) -> Hidden {
 #[inline(always)]
 pub unsafe fn set_html_element_hidden(this: &NodeCell, value: HiddenValue) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     html_element::set_hidden(&mut main_thread, element, value);
 }
 
@@ -2282,9 +2218,7 @@ pub unsafe fn set_html_element_hidden(this: &NodeCell, value: HiddenValue) {
 #[inline(always)]
 pub unsafe fn html_element_popover(this: &NodeCell) -> Option<&'static str> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     popover::popover(&main_thread, element)
 }
 
@@ -2296,9 +2230,7 @@ pub unsafe fn html_element_popover(this: &NodeCell) -> Option<&'static str> {
 #[inline(always)]
 pub unsafe fn set_html_element_popover(this: &NodeCell, value: Option<ak::Utf16String>) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     popover::set_popover(&mut main_thread, element, value);
 }
 
@@ -2310,9 +2242,7 @@ pub unsafe fn set_html_element_popover(this: &NodeCell, value: Option<ak::Utf16S
 #[inline(always)]
 pub unsafe fn html_element_set_inner_text(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     inner_text::set_the_inner_text_steps(&mut main_thread, element, value.as_units());
 }
 
@@ -2324,9 +2254,7 @@ pub unsafe fn html_element_set_inner_text(this: &NodeCell, value: &ak::Utf16Stri
 #[inline(always)]
 pub unsafe fn html_element_set_outer_text(this: &NodeCell, value: &ak::Utf16String) -> Result<(), OuterTextException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     inner_text::set_outer_text(&mut main_thread, element, value.as_units())
 }
 
@@ -2357,9 +2285,7 @@ pub unsafe fn html_element_show_popover(this: &NodeCell, source: Option<&NodeCel
 #[inline(always)]
 pub unsafe fn html_element_hide_popover(this: &NodeCell) -> Result<(), PopoverException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     popover::hide_popover_method(&mut main_thread, element)
 }
 
@@ -2395,9 +2321,7 @@ pub unsafe fn html_element_toggle_popover(
 #[inline(always)]
 pub unsafe fn option_member(this: &NodeCell, member: OptionMember) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, option) = unsafe { main_thread_and_node(this) };
     option::member(&main_thread, option, member)
 }
 
@@ -2409,9 +2333,7 @@ pub unsafe fn option_member(this: &NodeCell, member: OptionMember) -> ak::Utf16S
 #[inline(always)]
 pub unsafe fn set_option_member(this: &NodeCell, member: OptionMember, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, option) = unsafe { main_thread_and_node(this) };
     option::set_member(&mut main_thread, option, member, value);
 }
 
@@ -2423,9 +2345,7 @@ pub unsafe fn set_option_member(this: &NodeCell, member: OptionMember, value: ak
 #[inline(always)]
 pub unsafe fn option_selected(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let option = unsafe { node(this) };
     // The selected getter steps are to return this's selectedness.
     option::selectedness(option)
 }
@@ -2438,9 +2358,7 @@ pub unsafe fn option_selected(this: &NodeCell) -> bool {
 #[inline(always)]
 pub unsafe fn set_option_selected(this: &NodeCell, selected: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, option) = unsafe { main_thread_and_node(this) };
     option::set_selected(&mut main_thread, option, selected);
 }
 
@@ -2452,9 +2370,7 @@ pub unsafe fn set_option_selected(this: &NodeCell, selected: bool) {
 #[inline(always)]
 pub unsafe fn option_index(this: &NodeCell) -> i32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let option = unsafe { node(this) };
     // The index IDL attribute must return the element's index.
     option::index(option)
 }
@@ -2467,9 +2383,7 @@ pub unsafe fn option_index(this: &NodeCell) -> i32 {
 #[inline(always)]
 pub unsafe fn option_form(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let option = unsafe { node(this) };
     let form = option::form(option)?;
     Some(cell_of(this, form))
 }
@@ -2482,9 +2396,7 @@ pub unsafe fn option_form(this: &NodeCell) -> Option<&NodeCell> {
 /// The node must be a live option element, and the call must be made on the main thread.
 pub unsafe fn option_set_selectedness(this: &NodeCell, selected: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, option) = unsafe { main_thread_and_node(this) };
     option::set_selectedness(&mut main_thread, option, selected);
 }
 
@@ -2496,9 +2408,7 @@ pub unsafe fn option_set_selectedness(this: &NodeCell, selected: bool) {
 #[inline(always)]
 pub unsafe fn select_selected_index(this: &NodeCell) -> i32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let select = unsafe { node(this) };
     select::selected_index(select)
 }
 
@@ -2510,9 +2420,7 @@ pub unsafe fn select_selected_index(this: &NodeCell) -> i32 {
 #[inline(always)]
 pub unsafe fn set_select_selected_index(this: &NodeCell, index: i32) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     select::set_selected_index(&mut main_thread, select, index);
 }
 
@@ -2524,9 +2432,7 @@ pub unsafe fn set_select_selected_index(this: &NodeCell, index: i32) {
 #[inline(always)]
 pub unsafe fn select_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, select) = unsafe { main_thread_and_node(this) };
     select::value(&main_thread, select)
 }
 
@@ -2538,9 +2444,7 @@ pub unsafe fn select_value(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_select_value(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     select::set_value(&mut main_thread, select, value);
 }
 
@@ -2552,9 +2456,7 @@ pub unsafe fn set_select_value(this: &NodeCell, value: &ak::Utf16String) {
 #[inline(always)]
 pub unsafe fn autocomplete(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     html_autocomplete::autocomplete(&main_thread, element)
 }
 
@@ -2566,9 +2468,7 @@ pub unsafe fn autocomplete(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn select_type(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, select) = unsafe { main_thread_and_node(this) };
     select::type_(&main_thread, select)
 }
 
@@ -2580,9 +2480,7 @@ pub unsafe fn select_type(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn select_size(this: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, select) = unsafe { main_thread_and_node(this) };
     select::size(&main_thread, select)
 }
 
@@ -2594,9 +2492,7 @@ pub unsafe fn select_size(this: &NodeCell) -> u32 {
 #[inline(always)]
 pub unsafe fn set_select_size(this: &NodeCell, size: u32) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     select::set_size(&mut main_thread, select, size);
 }
 
@@ -2705,9 +2601,7 @@ pub unsafe fn set_script_element_force_async(this: &NodeCell, value: bool) {
 #[inline(always)]
 pub unsafe fn child_text_content(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(this) };
     queries::child_text_content(&main_thread, node)
 }
 
@@ -2733,9 +2627,7 @@ pub unsafe fn options_collection_select<'a>(collection: NonNull<c_void>) -> &'a 
 #[inline(always)]
 pub unsafe fn select_length(this: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     options_collection::length(&mut main_thread, select)
 }
 
@@ -2748,9 +2640,7 @@ pub unsafe fn select_length(this: &NodeCell) -> u32 {
 #[inline(always)]
 pub unsafe fn set_select_length(this: &NodeCell, value: u32) -> Result<(), OptionsException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     options_collection::set_length(&mut main_thread, select, value)
 }
 
@@ -2762,9 +2652,7 @@ pub unsafe fn set_select_length(this: &NodeCell, value: u32) -> Result<(), Optio
 #[inline(always)]
 pub unsafe fn select_show_picker(this: &NodeCell) -> Result<(), ShowPickerException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     select_rendering::show_picker(&mut main_thread, select)
 }
 
@@ -2776,9 +2664,7 @@ pub unsafe fn select_show_picker(this: &NodeCell) -> Result<(), ShowPickerExcept
 #[inline(always)]
 pub unsafe fn select_item(this: &NodeCell, index: u32) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     let option = options_collection::item(&mut main_thread, select, index)?;
     Some(cell_of(this, option))
 }
@@ -2791,9 +2677,7 @@ pub unsafe fn select_item(this: &NodeCell, index: u32) -> Option<&NodeCell> {
 #[inline(always)]
 pub unsafe fn select_named_item<'a>(this: &'a NodeCell, name: &ak::Utf16String) -> Option<&'a NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     let option = options_collection::named_item(&mut main_thread, select, name)?;
     Some(cell_of(this, option))
 }
@@ -2846,9 +2730,7 @@ pub unsafe fn select_options_add(
 #[inline(always)]
 pub unsafe fn select_options_remove(this: &NodeCell, index: i32) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
     options_collection::remove_an_option(&mut main_thread, select, index);
 }
 
@@ -2860,9 +2742,7 @@ pub unsafe fn select_options_remove(this: &NodeCell, index: i32) {
 #[inline(always)]
 pub unsafe fn label_element_control(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let label = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, label) = unsafe { main_thread_and_node(this) };
     // The control IDL attribute must return the label element's labeled control, if any, or null if there isn't one.
     let control = label::control(&main_thread, label)?;
     Some(cell_of(this, control))
@@ -2876,9 +2756,7 @@ pub unsafe fn label_element_control(this: &NodeCell) -> Option<&NodeCell> {
 #[inline(always)]
 pub unsafe fn label_element_form(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let label = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, label) = unsafe { main_thread_and_node(this) };
     let form = label::form(&main_thread, label)?;
     Some(cell_of(this, form))
 }
@@ -2893,9 +2771,7 @@ pub unsafe fn label_element_form(this: &NodeCell) -> Option<&NodeCell> {
 #[inline(always)]
 pub unsafe fn kept_collection(this: &NodeCell, filter: CollectionFilter) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let root = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, root) = unsafe { main_thread_and_node(this) };
     cached_collection(&mut main_thread, root, filter).cast()
 }
 
@@ -2917,9 +2793,7 @@ pub enum TableChild {
 #[inline(always)]
 pub unsafe fn table_child(this: &NodeCell, child: TableChild) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, table_element) = unsafe { main_thread_and_node(this) };
     let child = match child {
         TableChild::Caption => table::caption(table_element),
         TableChild::THead => table::t_head(&main_thread, table_element),
@@ -2969,9 +2843,7 @@ pub unsafe fn set_table_child(
 #[inline(always)]
 pub unsafe fn create_table_child(this: &NodeCell, child: TableChild) -> Result<&NodeCell, TableException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, table_element) = unsafe { main_thread_and_node(this) };
     let child = match child {
         TableChild::Caption => table::create_caption(&mut main_thread, table_element),
         TableChild::THead => table::create_t_head(&mut main_thread, table_element),
@@ -2990,9 +2862,7 @@ pub unsafe fn create_table_child(this: &NodeCell, child: TableChild) -> Result<&
 #[inline(always)]
 pub unsafe fn delete_table_child(this: &NodeCell, child: TableChild) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, table_element) = unsafe { main_thread_and_node(this) };
     match child {
         TableChild::Caption => table::delete_caption(&mut main_thread, table_element),
         TableChild::THead => table::delete_t_head(&mut main_thread, table_element),
@@ -3008,9 +2878,7 @@ pub unsafe fn delete_table_child(this: &NodeCell, child: TableChild) {
 #[inline(always)]
 pub unsafe fn create_t_body(this: &NodeCell) -> Result<&NodeCell, TableException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, table_element) = unsafe { main_thread_and_node(this) };
     let tbody = table::create_t_body(&mut main_thread, table_element)?;
     Ok(cell_of(this, tbody))
 }
@@ -3031,9 +2899,7 @@ pub enum RowsOf {
 #[inline(always)]
 pub unsafe fn insert_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<&NodeCell, TableException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     let row = match rows_of {
         RowsOf::Table => table::insert_row_into_table(&mut main_thread, node, index),
         RowsOf::Section => table::insert_row_into_section(&mut main_thread, node, index),
@@ -3050,9 +2916,7 @@ pub unsafe fn insert_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result
 #[inline(always)]
 pub unsafe fn delete_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<(), TableException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     match rows_of {
         RowsOf::Table => table::delete_row_from_table(&mut main_thread, node, index),
         RowsOf::Section => table::delete_row_from_section(&mut main_thread, node, index),
@@ -3067,9 +2931,7 @@ pub unsafe fn delete_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result
 #[inline(always)]
 pub unsafe fn insert_cell(this: &NodeCell, index: i32) -> Result<&NodeCell, TableException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let row = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, row) = unsafe { main_thread_and_node(this) };
     let cell = table::insert_cell(&mut main_thread, row, index)?;
     Ok(cell_of(this, cell))
 }
@@ -3082,9 +2944,7 @@ pub unsafe fn insert_cell(this: &NodeCell, index: i32) -> Result<&NodeCell, Tabl
 #[inline(always)]
 pub unsafe fn delete_cell(this: &NodeCell, index: i32) -> Result<(), TableException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let row = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, row) = unsafe { main_thread_and_node(this) };
     table::delete_cell(&mut main_thread, row, index)
 }
 
@@ -3107,9 +2967,7 @@ pub enum TableIndex {
 #[inline(always)]
 pub unsafe fn table_index(this: &NodeCell, index: TableIndex) -> i32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(this) };
     match index {
         TableIndex::RowIndex => table::row_index(&main_thread, node),
         TableIndex::SectionRowIndex => table::section_row_index(&main_thread, node),
@@ -3133,9 +2991,7 @@ pub unsafe fn slot_element_assigned_nodes<'a>(
     mut callback: impl FnMut(&'a NodeCell),
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let slot = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, slot) = unsafe { main_thread_and_node(this) };
     slots::for_each_assigned_node(&mut main_thread, slot, flatten, |node| {
         // NB: assignedElements() filters the nodes to contain only Element nodes.
         if !elements_only || node.is_element() {
@@ -3175,9 +3031,7 @@ pub unsafe fn slot_element_assign(this: &NodeCell, nodes: &[&NodeCell]) {
 #[inline(always)]
 pub unsafe fn template_element_content(this: &NodeCell) -> &NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let template = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let template = unsafe { node(this) };
     // 1. Assert: this's template contents is not a ShadowRoot node.
     let contents = template::template_contents(template);
     assert!(
@@ -3196,9 +3050,7 @@ pub unsafe fn template_element_content(this: &NodeCell) -> &NodeCell {
 #[inline(always)]
 pub unsafe fn title_element_text(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     title::text(&main_thread, element)
 }
 
@@ -3210,9 +3062,7 @@ pub unsafe fn title_element_text(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_title_element_text(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // SAFETY: The value lives for the call.
     let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
     title::set_text(&mut main_thread, element, value);
@@ -3227,9 +3077,7 @@ pub unsafe fn set_title_element_text(this: &NodeCell, value: &ak::Utf16String) {
 #[inline(always)]
 pub unsafe fn output_element_html_for(this: &NodeCell) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     output::html_for(&mut main_thread, element)
 }
 
@@ -3241,9 +3089,7 @@ pub unsafe fn output_element_html_for(this: &NodeCell) -> NonNull<c_void> {
 #[inline(always)]
 pub unsafe fn output_element_default_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     output::default_value(&main_thread, element)
 }
 
@@ -3255,9 +3101,7 @@ pub unsafe fn output_element_default_value(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_output_element_default_value(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     output::set_default_value(&mut main_thread, element, value);
 }
 
@@ -3269,9 +3113,7 @@ pub unsafe fn set_output_element_default_value(this: &NodeCell, value: &ak::Utf1
 #[inline(always)]
 pub unsafe fn output_element_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     output::value(&main_thread, element)
 }
 
@@ -3283,9 +3125,7 @@ pub unsafe fn output_element_value(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_output_element_value(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     output::set_value(&mut main_thread, element, value);
 }
 
@@ -3302,9 +3142,7 @@ pub use crate::html::gauges::ProgressMember;
 #[inline(always)]
 pub unsafe fn meter_member(this: &NodeCell, member: MeterMember) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let meter = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, meter) = unsafe { main_thread_and_node(this) };
     gauges::meter_member(&main_thread, meter, member)
 }
 
@@ -3321,9 +3159,7 @@ pub unsafe fn set_meter_member(
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let meter = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, meter) = unsafe { main_thread_and_node(this) };
     gauges::set_meter_member(&mut main_thread, meter, member, value, serialize);
 }
 
@@ -3335,9 +3171,7 @@ pub unsafe fn set_meter_member(
 #[inline(always)]
 pub unsafe fn progress_member(this: &NodeCell, member: ProgressMember) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let progress = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, progress) = unsafe { main_thread_and_node(this) };
     gauges::progress_member(&main_thread, progress, member)
 }
 
@@ -3354,9 +3188,7 @@ pub unsafe fn set_progress_member(
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let progress = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, progress) = unsafe { main_thread_and_node(this) };
     gauges::set_progress_member(&mut main_thread, progress, member, value, serialize);
 }
 
@@ -3368,9 +3200,7 @@ pub unsafe fn set_progress_member(
 /// The node must be a live marquee element, and the call must be made on the main thread.
 pub unsafe fn marquee_loop(this: &NodeCell) -> i32 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let marquee = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, marquee) = unsafe { main_thread_and_node(this) };
     marquee::loop_count(&main_thread, marquee)
 }
 
@@ -3381,9 +3211,7 @@ pub unsafe fn marquee_loop(this: &NodeCell) -> i32 {
 /// The node must be a live marquee element, and the call must be made on the main thread.
 pub unsafe fn set_marquee_loop(this: &NodeCell, value: i32) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let marquee = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, marquee) = unsafe { main_thread_and_node(this) };
     marquee::set_loop(&mut main_thread, marquee, value);
 }
 
@@ -3394,9 +3222,7 @@ pub unsafe fn set_marquee_loop(this: &NodeCell, value: i32) {
 /// The node must be a live marquee element, and the call must be made on the main thread.
 pub unsafe fn turn_marquee_on_or_off(this: &NodeCell, start: bool) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let marquee = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, marquee) = unsafe { main_thread_and_node(this) };
     if start {
         marquee::start(&mut main_thread, marquee);
     } else {
@@ -3428,9 +3254,7 @@ pub enum HyperlinkMember {
 #[inline(always)]
 pub unsafe fn hyperlink_member(this: &NodeCell, member: HyperlinkMember) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     let getter = match member {
         HyperlinkMember::Href => hyperlink::href,
         HyperlinkMember::Origin => hyperlink::origin,
@@ -3455,9 +3279,7 @@ pub unsafe fn hyperlink_member(this: &NodeCell, member: HyperlinkMember) -> ak::
 #[inline(always)]
 pub unsafe fn set_hyperlink_member(this: &NodeCell, member: HyperlinkMember, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     let setter = match member {
         HyperlinkMember::Href => return hyperlink::set_href(&mut main_thread, element, value),
         HyperlinkMember::Origin => unreachable!("origin is read only"),
@@ -3482,9 +3304,7 @@ pub unsafe fn set_hyperlink_member(this: &NodeCell, member: HyperlinkMember, val
 #[inline(always)]
 pub unsafe fn hyperlink_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     hyperlink::rel_list(&mut main_thread, element)
 }
 
@@ -3498,9 +3318,7 @@ pub unsafe fn hyperlink_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
 #[inline(always)]
 pub unsafe fn reflected_token_list(this: &NodeCell, attribute: TokenListAttribute) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     reflected_token_lists::reflected_token_list(&mut main_thread, element, attribute)
 }
 
@@ -3521,9 +3339,7 @@ pub unsafe fn svg_reflected_object(
     create: impl FnOnce() -> NonNull<c_void>,
 ) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     reflected_objects::reflected_object(&mut main_thread, element, attribute, slot, synchronize, create)
 }
 
@@ -3535,9 +3351,7 @@ pub unsafe fn svg_reflected_object(
 #[inline(always)]
 pub unsafe fn anchor_element_text(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, element) = unsafe { main_thread_and_node(this) };
     hyperlink::text(&main_thread, element)
 }
 
@@ -3549,9 +3363,7 @@ pub unsafe fn anchor_element_text(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_anchor_element_text(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     hyperlink::set_text(&mut main_thread, element, value);
 }
 
@@ -3760,9 +3572,7 @@ pub unsafe fn generate_a_css_selector(target: &EventTargetCell) -> ak::Utf16Stri
 #[inline(always)]
 pub unsafe fn node_name(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(this) };
     // The nodeName getter steps are to return the first matching statement, switching on the interface this
     // implements:
     match node.node_type() {
@@ -3824,9 +3634,7 @@ pub unsafe fn xml_serializer_serialize_to_string(
     root: &NodeCell,
 ) -> Result<ak::Utf16String, XmlSerializationException> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
     xml_serialization_serialize_to_string(&mut main_thread, root)
 }
 
@@ -3844,9 +3652,7 @@ pub fn parse_floating_point_number(string: &str) -> Option<f64> {
 #[inline(always)]
 pub unsafe fn text_content(this: &NodeCell) -> Option<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     node_interface_text_content(&mut main_thread, node)
 }
 
@@ -3864,9 +3670,7 @@ pub unsafe fn set_text_content(
     exception: &mut HookException,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     let empty = ak::Utf16String::default();
     // SAFETY: The value lives for the call.
     let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
@@ -3884,9 +3688,7 @@ pub unsafe fn set_text_content(
 #[inline(always)]
 pub unsafe fn node_value(this: &NodeCell) -> Option<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     node_interface_node_value(&mut main_thread, node)
 }
 
@@ -3900,9 +3702,7 @@ pub unsafe fn node_value(this: &NodeCell) -> Option<ak::Utf16String> {
 #[inline(always)]
 pub unsafe fn set_node_value(this: &NodeCell, value: Option<&ak::Utf16String>, exception: &mut HookException) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     let empty = ak::Utf16String::default();
     // SAFETY: The value lives for the call.
     let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
@@ -3917,9 +3717,7 @@ pub unsafe fn set_node_value(this: &NodeCell, value: Option<&ak::Utf16String>, e
 #[inline(always)]
 pub unsafe fn normalize(this: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     // NB: The list holds the descendant exclusive Text nodes as the steps remove them.
     // SAFETY: Guaranteed by the caller.
     unsafe { with_rooted_node_list(|nodes| normalize_node(&mut main_thread, node, nodes)) }
@@ -4012,9 +3810,7 @@ pub unsafe fn is_default_namespace(this: &NodeCell, namespace: Option<&ak::Utf16
 #[inline(always)]
 pub unsafe fn character_data_data(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(this) };
     // The data getter steps are to return this’s data.
     node.read(&main_thread).data().to_utf16_string()
 }
@@ -4051,9 +3847,7 @@ pub unsafe fn replace_data(
     shares_data: bool,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     // SAFETY: The data lives for the call.
     let data_string = shares_data.then(|| unsafe { BorrowedString::from_raw(data.raw_identity()) });
     character_data_replace_data(&mut main_thread, node, offset, count, data.as_units(), data_string)
@@ -4069,9 +3863,7 @@ pub unsafe fn replace_data(
 #[inline(always)]
 pub unsafe fn substring_data(this: &NodeCell, offset: usize, count: usize) -> Option<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, node) = unsafe { main_thread_and_node(this) };
     character_data_substring_data(&main_thread, node, offset, count)
 }
 
@@ -4101,9 +3893,7 @@ pub unsafe fn split_text(this: &NodeCell, offset: usize) -> Result<&NodeCell, Sp
     }
 
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     // NB: split_text_after_checking_offset() runs steps 3 to 9.
     let new_node = split_text_after_checking_offset(&mut main_thread, node, offset)
         .ok_or(SplitTextError::ReplacementOffsetOutOfRange)?;
@@ -4118,9 +3908,7 @@ pub unsafe fn split_text(this: &NodeCell, offset: usize) -> Result<&NodeCell, Sp
 #[inline(always)]
 pub unsafe fn attr_value(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let attr = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, attr) = unsafe { main_thread_and_node(this) };
     attr_core_value(
         &mut main_thread,
         attr.attr_core().expect("an Attr node has an Attr core"),
@@ -4138,9 +3926,7 @@ pub unsafe fn attr_value(this: &NodeCell) -> ak::Utf16String {
 pub unsafe fn set_attr_value(this: &NodeCell, value: ak::Utf16String, exception: &mut HookException) -> bool {
     // The value setter steps are to set an existing attribute value with this and the given value.
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let attr = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, attr) = unsafe { main_thread_and_node(this) };
     set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
 }
 
@@ -4220,9 +4006,7 @@ pub unsafe fn pre_remove(parent: &NodeCell, child: &NodeCell) -> bool {
 #[inline(always)]
 pub unsafe fn remove_from_parent(this: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     // 1. If this’s parent is null, then return.
     if node.parent().is_none() {
         return;
@@ -4253,9 +4037,7 @@ pub unsafe fn clone_node<'a>(
     exception: &mut HookException,
 ) -> Result<&'a NodeCell, CloneNodeError> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
 
     // 1. If this is a shadow root, then throw a "NotSupportedError" DOMException.
     if node.class_id().is_a(NodeClassId::ShadowRoot) {
@@ -4295,9 +4077,7 @@ pub unsafe fn insert_nodes_or_strings(
     nodes: &[NodeOrString],
 ) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
     // SAFETY: Guaranteed by the caller.
     unsafe {
         with_rooted_node_list(|list| node_mixins_insert_nodes_or_strings(&mut main_thread, node, method, nodes, list))
@@ -4375,9 +4155,7 @@ fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn get_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) -> Option<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // 1. Let attr be the result of getting an attribute given qualifiedName and this.
     // 2. If attr is null, return null.
     let index = get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name))?;
@@ -4421,9 +4199,7 @@ pub unsafe fn get_attribute_ns(
     local_name: &ak::Utf16String,
 ) -> Option<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // 1. Let attr be the result of getting an attribute given namespace, localName, and this.
     // 2. If attr is null, return null.
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name)?;
@@ -4439,9 +4215,7 @@ pub unsafe fn get_attribute_ns(
 #[inline(always)]
 pub unsafe fn has_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // 1. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
     //    qualifiedName in ASCII lowercase.
     // 2. Return true if this has an attribute whose qualified name is qualifiedName; otherwise false.
@@ -4461,9 +4235,7 @@ pub unsafe fn has_attribute_ns(
     local_name: &ak::Utf16String,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // 1. If namespace is the empty string, then set it to null.
     // 2. Return true if this has an attribute whose namespace is namespace and local name is localName; otherwise
     //    false.
@@ -4479,9 +4251,7 @@ pub unsafe fn has_attribute_ns(
 #[inline(always)]
 pub unsafe fn has_attributes(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // NB: Script may have changed the declarations of the element's inline style since they were last written to its
     //     style attribute, which may then have to be appended first.
     synchronize_attribute(&mut main_thread, element, || true);
@@ -4501,9 +4271,7 @@ pub unsafe fn has_attributes(this: &NodeCell) -> bool {
 #[inline(always)]
 pub unsafe fn get_attribute_names(this: &NodeCell) -> Vec<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // NB: See has_attributes().
     synchronize_attribute(&mut main_thread, element, || true);
     // The getAttributeNames() method steps are to return the qualified names of the attributes in this’s attribute
@@ -4525,9 +4293,7 @@ pub unsafe fn get_attribute_names(this: &NodeCell) -> Vec<ak::Utf16String> {
 #[inline(always)]
 pub unsafe fn remove_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // The removeAttribute(qualifiedName) method steps are to remove an attribute given qualifiedName and this, and then
     // return undefined.
     remove_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
@@ -4541,9 +4307,7 @@ pub unsafe fn remove_attribute(this: &NodeCell, qualified_name: &ak::Utf16String
 #[inline(always)]
 pub unsafe fn remove_attribute_ns(this: &NodeCell, namespace: Option<&ak::Utf16String>, local_name: &ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // The removeAttributeNS(namespace, localName) method steps are to remove an attribute given namespace, localName,
     // and this, and then return undefined.
     let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
@@ -4575,9 +4339,7 @@ pub fn is_valid_attribute_local_name(name: &ak::Utf16String) -> bool {
 #[inline(always)]
 pub unsafe fn toggle_attribute(this: &NodeCell, qualified_name: &ak::Utf16String, force: Option<bool>) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     attributes_toggle_attribute(&mut main_thread, element, borrowed(qualified_name), force)
 }
 
@@ -4604,9 +4366,7 @@ pub unsafe fn qualified_name_to_set(this: &NodeCell, qualified_name: &ak::Utf16S
 #[inline(always)]
 pub unsafe fn set_attribute(this: &NodeCell, qualified_name: &ak::Utf16String, verified_value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     attributes_set_attribute(&mut main_thread, element, borrowed(qualified_name), verified_value);
 }
 
@@ -4747,9 +4507,7 @@ fn get_the_content_attribute(
 #[inline(always)]
 pub unsafe fn reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // 1. Let element be the result of running this's get the element.
     // 2. Let contentAttributeValue be the result of running this's get the content attribute.
     let index = get_the_content_attribute(&mut main_thread, element, attribute);
@@ -4767,9 +4525,7 @@ pub unsafe fn reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute
 #[inline(always)]
 pub unsafe fn has_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     get_the_content_attribute(&mut main_thread, element, attribute).is_some()
 }
 
@@ -4786,9 +4542,7 @@ pub unsafe fn with_reflected_attribute_value<R>(
     callback: impl FnOnce(Option<&StringField>) -> R,
 ) -> R {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     let Some(index) = get_the_content_attribute(&mut main_thread, element, attribute) else {
         return callback(None);
     };
@@ -4806,9 +4560,7 @@ pub unsafe fn with_reflected_attribute_value<R>(
 #[inline(always)]
 pub unsafe fn set_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the content
     // attribute with the given value.
     set_an_attribute_value(&mut main_thread, element, attribute.raw(), value, 0, 0);
@@ -4824,9 +4576,7 @@ pub unsafe fn set_reflected_attribute(this: &NodeCell, attribute: ReflectedAttri
 #[inline(always)]
 pub unsafe fn remove_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, None, attribute.local_name());
 }
 
@@ -4850,9 +4600,7 @@ pub unsafe fn attribute_map(this: &NodeCell) -> Option<NonNull<c_void>> {
 #[inline(always)]
 pub unsafe fn get_attribute_node<'a>(this: &'a NodeCell, qualified_name: &ak::Utf16String) -> Option<&'a NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given
     // qualifiedName and this.
     let index = get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
@@ -4872,9 +4620,7 @@ pub unsafe fn get_attribute_node_ns<'a>(
     local_name: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
     // The getAttributeNodeNS(namespace, localName) method steps are to return the result of getting an attribute given
     // namespace, localName, and this.
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name);
@@ -4939,9 +4685,7 @@ pub unsafe fn named_node_map_element<'a>(map: NonNull<c_void>) -> &'a NodeCell {
 #[inline(always)]
 pub unsafe fn attribute_list_size(element: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // NB: Script may have changed the declarations of the element's inline style since they were last written to its
     //     style attribute, which may then have to be appended first.
     synchronize_attribute(&mut main_thread, element, || true);
@@ -4960,9 +4704,7 @@ pub unsafe fn attribute_list_size(element: &NodeCell) -> usize {
 #[inline(always)]
 pub unsafe fn named_node_map_item(element: &NodeCell, index: u32) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
     let attr = attr_named_node_map_item(&mut main_thread, element_ref, index as usize)?;
     Some(cell_of(element, attr))
 }
@@ -4979,9 +4721,7 @@ pub unsafe fn remove_attribute_node_by_name<'a>(
     qualified_name: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
     let index = get_an_attribute_by_name(&mut main_thread, element_ref, borrowed(qualified_name));
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
     Some(cell_of(element, attr))
@@ -5001,9 +4741,7 @@ pub unsafe fn remove_attribute_node_by_namespace_and_local_name<'a>(
     local_name: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element_ref, namespace, local_name);
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
     Some(cell_of(element, attr))
@@ -5127,9 +4865,7 @@ pub unsafe fn document_current_script(this: &NodeCell) -> Option<(&NodeCell, boo
 #[inline(always)]
 pub unsafe fn create_document_fragment(this: &NodeCell) -> &NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
     // The createDocumentFragment() method steps are to return a new DocumentFragment node whose node document is
     // this.
     let fragment = node_objects_create_document_fragment(&mut main_thread, document);
@@ -5144,9 +4880,7 @@ pub unsafe fn create_document_fragment(this: &NodeCell) -> &NodeCell {
 #[inline(always)]
 pub unsafe fn create_text_node(this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
     // The createTextNode(data) method steps are to return a new Text node whose data is data and node document is
     // this.
     let text = create_text(&mut main_thread, document, data);
@@ -5161,9 +4895,7 @@ pub unsafe fn create_text_node(this: &NodeCell, data: ak::Utf16String) -> &NodeC
 #[inline(always)]
 pub unsafe fn create_comment(this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
     // The createComment(data) method steps are to return a new Comment node whose data is data and node document is
     // this.
     let comment = node_objects_create_comment(&mut main_thread, document, data);
@@ -5189,9 +4921,7 @@ pub unsafe fn create_cdata_section(
     data: ak::Utf16String,
 ) -> Result<&NodeCell, CreateCDATASectionError> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
 
     // 1. If this is an HTML document, then throw a "NotSupportedError" DOMException.
     if document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
@@ -5242,9 +4972,7 @@ pub unsafe fn create_processing_instruction<'a>(
     // NB: A processing instruction keeps its target as an interned string.
     let target = fly_string_of(borrowed(target));
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
     let processing_instruction = node_objects_create_processing_instruction(&mut main_thread, document, data, target);
     Ok(cell_of(this, processing_instruction))
 }
@@ -5264,9 +4992,7 @@ pub unsafe fn create_attribute<'a>(this: &'a NodeCell, local_name: &ak::Utf16Str
     }
 
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
 
     // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
     // NB: The parts of a qualified name are interned strings.
@@ -5539,20 +5265,6 @@ pub unsafe fn replace_all(parent: &NodeCell, node: Option<&NodeCell>) {
     unsafe { with_rooted_node_list(|list| replace_all_collecting(&mut main_thread, node, parent, list)) };
 }
 
-/// The form element `this` and the main thread, for the members of HTMLFormElement below.
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-#[inline(always)]
-unsafe fn form_element(this: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let form = unsafe { NodeRef::from_cell(this, &main_thread) };
-    (main_thread, form)
-}
-
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
 ///
 /// # Safety
@@ -5560,7 +5272,7 @@ unsafe fn form_element(this: &NodeCell) -> (MainThread<'static>, NodeRef) {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_action(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::action(&mut main_thread, form)
 }
 
@@ -5571,7 +5283,7 @@ pub unsafe fn form_element_action(this: &NodeCell) -> ak::Utf16String {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn set_form_element_action(this: &NodeCell, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::set_action(&mut main_thread, form, value);
 }
 
@@ -5582,7 +5294,7 @@ pub unsafe fn set_form_element_action(this: &NodeCell, value: ak::Utf16String) {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::rel_list(&mut main_thread, form)
 }
 
@@ -5593,7 +5305,7 @@ pub unsafe fn form_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_elements(this: &NodeCell) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::elements(&mut main_thread, form)
 }
 
@@ -5604,7 +5316,7 @@ pub unsafe fn form_element_elements(this: &NodeCell) -> NonNull<c_void> {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_length(this: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::length(&mut main_thread, form)
 }
 
@@ -5615,7 +5327,7 @@ pub unsafe fn form_element_length(this: &NodeCell) -> u32 {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_submit(this: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::submit(&mut main_thread, form);
 }
 
@@ -5629,7 +5341,7 @@ pub unsafe fn form_element_request_submit(
     submitter: Option<&NodeCell>,
 ) -> Result<(), RequestSubmitError> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     // SAFETY: The submitter is live.
     let submitter = submitter.map(|submitter| unsafe { NodeRef::from_cell(submitter, &main_thread) });
     form::request_submit(&mut main_thread, form, submitter)
@@ -5642,7 +5354,7 @@ pub unsafe fn form_element_request_submit(
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_reset(this: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::reset(&mut main_thread, form);
 }
 
@@ -5653,7 +5365,7 @@ pub unsafe fn form_element_reset(this: &NodeCell) {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_check_validity(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::check_validity(&mut main_thread, form)
 }
 
@@ -5664,7 +5376,7 @@ pub unsafe fn form_element_check_validity(this: &NodeCell) -> bool {
 /// The node must be a live form element, and the call must be made on the main thread.
 pub unsafe fn form_element_report_validity(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(this) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
     form::report_validity(&mut main_thread, form)
 }
 
@@ -5680,7 +5392,7 @@ pub unsafe fn form_data_entry_list(
     submitter: Option<&NodeCell>,
 ) -> Result<NonNull<c_void>, FormDataError> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { form_element(form) };
+    let (mut main_thread, form) = unsafe { main_thread_and_node(form) };
     // SAFETY: The submitter is live.
     let submitter = submitter.map(|submitter| unsafe { NodeRef::from_cell(submitter, &main_thread) });
     form_submission::form_data_entry_list(&mut main_thread, form, submitter).map(form_submission::EntryList::into_raw)
@@ -5696,9 +5408,7 @@ pub use crate::html::title::SetBodyError;
 #[inline(always)]
 pub unsafe fn document_title(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, document) = unsafe { main_thread_and_node(this) };
     crate::html::title::document_title(&main_thread, document)
 }
 
@@ -5711,9 +5421,7 @@ pub unsafe fn document_title(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn set_document_title(this: &NodeCell, value: &ak::Utf16String) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
     // SAFETY: The caller's string lives for the call.
     let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
     match crate::html::title::set_document_title(&mut main_thread, document, value) {
@@ -5759,9 +5467,7 @@ pub use crate::html::body::DocumentBodyColor;
 #[inline(always)]
 pub unsafe fn document_body_color(this: &NodeCell, color: DocumentBodyColor) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (main_thread, document) = unsafe { main_thread_and_node(this) };
     crate::html::body::document_body_color(&main_thread, document, color)
 }
 
@@ -5773,9 +5479,7 @@ pub unsafe fn document_body_color(this: &NodeCell, color: DocumentBodyColor) -> 
 #[inline(always)]
 pub unsafe fn set_document_body_color(this: &NodeCell, color: DocumentBodyColor, value: ak::Utf16String) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
     crate::html::body::set_document_body_color(&mut main_thread, document, color, value);
 }
 
