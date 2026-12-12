@@ -1,0 +1,4 @@
+in-button: checked=true
+unselectable: checked=true
+canceled: checked=true
+drag: selected=true, checked=false

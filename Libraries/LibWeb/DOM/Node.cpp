@@ -4321,9 +4321,10 @@ public:
 
         // NB: If a click was fired after a drag selection was made on the label element, do not propagate the click
         //     event to the input element. This allows the user to e.g. copy the label's text.
-        if (event->type() == HTML::EventNames::click) {
+        if (event->type() == HTML::EventNames::click && mouse_event.detail() == 1) {
+            auto navigable = document.navigable();
             auto selection = document.get_selection();
-            if (mouse_event.detail() == 1 && selection && !selection->is_collapsed())
+            if (navigable && navigable->event_handler().is_handling_mouse_selection() && selection && !selection->is_collapsed())
                 return false;
         }
 
