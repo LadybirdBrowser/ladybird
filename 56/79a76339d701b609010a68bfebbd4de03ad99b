@@ -1,0 +1,11 @@
+When a canvas needs the Compositor before WebContent’s first connection
+to it, Ladybird now blocks until the Browser connects one, for up to
+five seconds. Blink does much the same: Its RenderThreadImpl::
+EstablishGpuChannelSync() blocks the renderer until the browser process
+hands it a GPU channel. WebKit’s WebProcess makes its own end of the
+connection in ensureGPUProcessConnection() at once and asks the UI
+process to connect the GPU process to it, so messages queue until then.
+And Gecko’s CanvasManagerChild::Get() returns null without a compositor,
+but each content process gets its compositor endpoints in ContentChild::
+RecvInitRendering(), before it runs any page script. All three come from
+reading the sources, since no page can observe the case.
