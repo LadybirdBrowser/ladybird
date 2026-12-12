@@ -1437,7 +1437,6 @@ impl ContextPresenting {
             frame_inputs,
             frame_damage.layers,
         );
-        env.raster.flush(&surface);
         self.surface_drawn_by_parent = Some(surface);
         self.presented_frame = Some(pending_frame.viewport_rect);
         self.pending_present_frame = None;
