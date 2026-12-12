@@ -29,9 +29,9 @@ use crate::dom::strings::units_equal_ascii;
 use crate::dom::strings::units_slice;
 use crate::editing::command_table::EditingCommand;
 use crate::editing::deletion::backspace_start;
+use crate::editing::exec_command::is_mutable;
 use crate::editing::history;
 use crate::editing::history::UndoStepCategory;
-use crate::html::input_state;
 use crate::html::text_area;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
 use crate::html::text_control::SELECTION_DIRECTION_BACKWARD;
@@ -53,19 +53,6 @@ use crate::selection::caret_navigation::should_continue_beyond_word;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Whether `control`, an input or textarea element, is mutable.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
-fn is_mutable(main_thread: &MainThread<'_>, control: NodeRef) -> bool {
-    if control.class_id() == NodeClassId::HTMLTextAreaElement {
-        return text_area::is_mutable(main_thread, control);
-    }
-    input_state::is_mutable(
-        main_thread,
-        control,
-        input_state::facts(input_state::type_state(control)),
-    )
-}
 
 /// The text node that shows the value of `control`, which an input element that makes it only when it is needed makes
 /// here.
