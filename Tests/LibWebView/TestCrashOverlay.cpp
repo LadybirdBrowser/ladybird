@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/LexicalPath.h>
 #include <AK/Random.h>
 #include <AK/String.h>
@@ -43,6 +44,35 @@ public:
         browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
         web_content_options.is_test_mode = WebView::IsTestMode::Yes;
     }
+
+    mutable Optional<Web::HTML::PreparedNavigationDescriptor> background_tab_navigation;
+
+private:
+    // Holds the source of a navigation opened in a new tab, as the Hub does, and leaves the navigation for the test to load.
+    virtual void open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab, WebView::ViewImplementation const*) const override
+    {
+        WebView::WebContentPage::hold_source_of_navigation(navigation);
+        background_tab_navigation = move(navigation);
+    }
+};
+
+// A view that leaves its new tabs to the application, as a view in the Hub does.
+class ViewOpeningTabsInTheApplication final : public WebView::HeadlessWebView {
+public:
+    static NonnullOwnPtr<ViewOpeningTabsInTheApplication> create(Core::AnonymousBuffer theme)
+    {
+        auto view = adopt_own(*new ViewOpeningTabsInTheApplication(move(theme)));
+        MUST(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+        return view;
+    }
+
+private:
+    explicit ViewOpeningTabsInTheApplication(Core::AnonymousBuffer theme)
+        : WebView::HeadlessWebView(move(theme), { 800, 600 })
+    {
+    }
+
+    virtual WebView::ViewImplementation* create_view_for_new_tab_or_window(WebView::IsPrivate) override { return nullptr; }
 };
 
 }
@@ -259,4 +289,48 @@ TEST_CASE(use_of_a_tab_whose_process_is_gone)
     loop.spin_until([&] { return loads > loads_before_reload && !view->crash_overlay_active(); });
     EXPECT_EQ(view->url(), url);
     EXPECT(view->page().is_open());
+}
+
+TEST_CASE(link_in_background_tab_loads_after_its_source_process_is_gone)
+{
+    Test::HeadlessTestEnvironment environment { "LinkFromTabWithoutProcess"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    Test::PageServer server { [](StringView path) {
+        if (path == "/source"sv)
+            return Test::PageResponse { .body = "<a href=/linked style='position: fixed; inset: 0'>link</a>"sv };
+        return Test::PageResponse { .body = "linked"sv };
+    } };
+    auto view = ViewOpeningTabsInTheApplication::create(theme);
+    auto& loop = Core::EventLoop::current();
+    auto source_url = server.url("127.0.0.1"sv, "/source"sv);
+    bool source_loaded = false;
+    view->on_load_finish = [&](auto const& url) { source_loaded |= url == source_url; };
+    view->load_from_browser_ui(source_url);
+    loop.spin_until([&] { return source_loaded; });
+
+    bool hovers_link = false;
+    view->on_link_hover = [&](auto const&) { hovers_link = true; };
+    Web::MouseEvent mouse_event { .type = Web::MouseEvent::Type::MouseMove, .position = { 50, 50 }, .screen_position = { 50, 50 } };
+    view->enqueue_input_event(mouse_event.clone_without_browser_data());
+    loop.spin_until([&] { return hovers_link; });
+
+    mouse_event.type = Web::MouseEvent::Type::MouseDown;
+    mouse_event.button = Web::UIEvents::MouseButton::Middle;
+    mouse_event.buttons = Web::UIEvents::MouseButton::Middle;
+    mouse_event.click_count = 1;
+    view->enqueue_input_event(mouse_event.clone_without_browser_data());
+    mouse_event.type = Web::MouseEvent::Type::MouseUp;
+    mouse_event.buttons = Web::UIEvents::MouseButton::None;
+    view->enqueue_input_event(move(mouse_event));
+    loop.spin_until([&] { return app->background_tab_navigation.has_value(); });
+    lose_page_process(*view);
+
+    auto linked_url = server.url("127.0.0.1"sv, "/linked"sv);
+    auto background_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    bool linked_loaded = false;
+    background_view->on_load_finish = [&](auto const& url) { linked_loaded |= url == linked_url; };
+    background_view->load(app->background_tab_navigation.release_value());
+    loop.spin_until([&] { return linked_loaded; });
 }

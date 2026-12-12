@@ -29,6 +29,7 @@
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
 #include <LibWebView/AuthenticatorManager.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Extension.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/OngoingNavigation.h>
 #include <WebContent/WebContentClientEndpoint.h>
@@ -111,6 +112,8 @@ public:
         String content_script_precursor;
         bool allows_downloading;
         Web::HTML::EmbedderPolicy embedder_policy;
+        // The extension of the process hosting the source.
+        RefPtr<Extension> hosted_extension;
     };
     // The source whose active document is the navigable's, if the page hosts it and the fetch client is its environment.
     static Optional<SourceOfNavigation> source_of_navigation(CanonicalNavigable const&, WebContentPage&, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
