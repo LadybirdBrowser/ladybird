@@ -1939,6 +1939,25 @@ handler Check(value: i32) {
     }
 
     #[test]
+    fn nested_guards_have_distinct_failure_continuations() {
+        let function = lower_source(
+            r#"
+handler Check(value: i32) {
+    let slow = |kept: i32| { assert(kept != 0); dispatch_next; };
+    let check = || {
+        assert(value != 2);
+        guard value != 1 else slow(value);
+        dispatch_next;
+    };
+    guard value != 2 else slow(value);
+    goto check;
+}
+"#,
+        );
+        function.validate().unwrap();
+    }
+
+    #[test]
     fn keeps_a_branch_for_a_guard_that_hands_over_values() {
         let function = lower_source(
             r#"
