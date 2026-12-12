@@ -508,7 +508,10 @@ impl Utf16StringBuilder {
 
     /// Mirrors AK::Utf16StringBuilder::append_quoted_escaped_for_json(): the string as a JSON string literal, which
     /// QuoteJSONString specifies.
-    pub fn append_quoted_escaped_for_json(&mut self, string: Utf16View<'_>) {
+    /// Returns None if the result would exceed limit. The caller must discard any partial output in that case.
+    pub fn try_append_quoted_escaped_for_json(&mut self, string: Utf16View<'_>, limit: usize) -> Option<()> {
+        // Account for the quotes and the unescaped content up front. Only escapes can need more room.
+        let mut remaining = limit.checked_sub(self.len() + string.length_in_code_units() + 2)?;
         if let (BuilderStorage::Latin1(bytes), Utf16View::Ascii(units)) = (&mut self.storage, string)
             && ascii_json_special_code_unit_position(units).is_none()
         {
@@ -516,7 +519,7 @@ impl Utf16StringBuilder {
             bytes.push(b'"');
             bytes.extend_from_slice(units);
             bytes.push(b'"');
-            return;
+            return Some(());
         }
 
         // OPTIMIZATION: ASCII text has no surrogates, so the runs between the code units that need escaping are
@@ -525,12 +528,12 @@ impl Utf16StringBuilder {
             self.append_code_unit(u16::from(b'"'));
             while let Some(position) = ascii_json_special_code_unit_position(units) {
                 self.append_ascii_bytes(&units[..position]);
-                self.append_json_escape(u16::from(units[position]));
+                self.append_json_escape(u16::from(units[position]), &mut remaining)?;
                 units = &units[position + 1..];
             }
             self.append_ascii_bytes(units);
             self.append_code_unit(u16::from(b'"'));
-            return;
+            return Some(());
         }
 
         self.append_code_unit(u16::from(b'"'));
@@ -549,38 +552,40 @@ impl Utf16StringBuilder {
                 continue;
             }
             if is_json_special_code_unit(u32::from(code_unit)) || is_unicode_surrogate(u32::from(code_unit)) {
-                self.append_json_escape(code_unit);
+                self.append_json_escape(code_unit, &mut remaining)?;
             } else {
                 self.append_code_unit(code_unit);
             }
             index += 1;
         }
         self.append_code_unit(u16::from(b'"'));
+        Some(())
     }
 
     /// Appends the escape sequence of a code unit that a JSON string cannot hold as it is: a JSON special code unit or
     /// a lone surrogate.
-    fn append_json_escape(&mut self, code_unit: u16) {
-        match code_unit {
-            0x08 => self.append_ascii("\\b"),
-            0x09 => self.append_ascii("\\t"),
-            0x0A => self.append_ascii("\\n"),
-            0x0C => self.append_ascii("\\f"),
-            0x0D => self.append_ascii("\\r"),
-            0x22 => self.append_ascii("\\\""),
-            0x5C => self.append_ascii("\\\\"),
-            _ => {
-                const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
-                self.append_ascii_bytes(&[
-                    b'\\',
-                    b'u',
-                    HEX_DIGITS[usize::from(code_unit >> 12)],
-                    HEX_DIGITS[usize::from((code_unit >> 8) & 0xf)],
-                    HEX_DIGITS[usize::from((code_unit >> 4) & 0xf)],
-                    HEX_DIGITS[usize::from(code_unit & 0xf)],
-                ]);
-            }
-        }
+    fn append_json_escape(&mut self, code_unit: u16, remaining: &mut usize) -> Option<()> {
+        const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let escape: &[u8] = match code_unit {
+            0x08 => b"\\b",
+            0x09 => b"\\t",
+            0x0A => b"\\n",
+            0x0C => b"\\f",
+            0x0D => b"\\r",
+            0x22 => b"\\\"",
+            0x5C => b"\\\\",
+            _ => &[
+                b'\\',
+                b'u',
+                HEX_DIGITS[usize::from(code_unit >> 12)],
+                HEX_DIGITS[usize::from((code_unit >> 8) & 0xf)],
+                HEX_DIGITS[usize::from((code_unit >> 4) & 0xf)],
+                HEX_DIGITS[usize::from(code_unit & 0xf)],
+            ],
+        };
+        *remaining = remaining.checked_sub(escape.len() - 1)?;
+        self.append_ascii_bytes(escape);
+        Some(())
     }
 
     pub fn append_utf8(&mut self, utf8: &str) {
@@ -939,4 +944,27 @@ pub fn utf16_from_wtf8(bytes: &[u8]) -> Option<Vec<u16>> {
 pub fn string_from_utf8_with_replacement_character(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quoted_json_length_includes_prefix_quotes_and_escapes() {
+        for (string, length) in [
+            (Utf16View::Ascii(b"abc"), 6),
+            (Utf16View::Ascii(b"\"\n\\"), 9),
+            (Utf16View::Latin1(b"\xff\0"), 10),
+            (Utf16View::Utf16(&[0xd800, 0xdc00]), 5),
+            (Utf16View::Utf16(&[0xd800, 0x100]), 10),
+        ] {
+            let mut builder = Utf16StringBuilder::new();
+            builder.append_ascii("[");
+            assert!(builder.try_append_quoted_escaped_for_json(string, length - 1).is_none());
+            builder.truncate(1);
+            assert!(builder.try_append_quoted_escaped_for_json(string, length).is_some());
+            assert_eq!(builder.len(), length);
+        }
+    }
 }
