@@ -23,7 +23,7 @@ use super::qualified_name::XMLNS_NAMESPACE;
 use super::slots::SHADOW_ROOT_CLONABLE;
 use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
-use super::strings::units_equal_ascii;
+use super::strings::{push_units, units_equal_ascii};
 use crate::html::template::template_contents;
 use crate::stage::MainThread;
 
@@ -32,17 +32,6 @@ crate::stage::main_thread_ffi_entries!(without_host);
 const MATHML_NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
-
-/// Appends the code units `units` to `markup`.
-#[inline(always)]
-fn append(markup: &mut Vec<u16>, units: Utf16StringUnits<'_>) {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            markup.extend(units.iter().map(|&unit| u16::from(unit)));
-        }
-        Utf16StringUnits::Utf16(units) => markup.extend_from_slice(units),
-    }
-}
 
 /// Appends the ASCII string `ascii` to `markup`.
 #[inline(always)]
@@ -132,7 +121,7 @@ impl Serializer<'_, '_> {
 
         // Append a U+003C LESS-THAN SIGN character (<), followed by tagname.
         append_ascii(self.markup, "<");
-        append(self.markup, tag_name.as_units());
+        push_units(self.markup, tag_name.as_units());
 
         // If current node's is value is not null, and the element does not have an is attribute in its attribute list,
         // then append the string " is="", followed by current node's is value escaped as described below in attribute
@@ -165,13 +154,13 @@ impl Serializer<'_, '_> {
             // -> If the attribute has no namespace:
             if attribute_namespace.is_none() {
                 // The attribute's serialized name is the attribute's local name.
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
             }
             // -> If the attribute is in the XML namespace:
             else if namespace_is(attribute_namespace, XML_NAMESPACE) {
                 // The attribute's serialized name is the string "xml:" followed by the attribute's local name.
                 append_ascii(self.markup, "xml:");
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
             }
             // -> If the attribute is in the XMLNS namespace and the attribute's local name is xmlns:
             else if namespace_is(attribute_namespace, XMLNS_NAMESPACE)
@@ -184,18 +173,18 @@ impl Serializer<'_, '_> {
             else if namespace_is(attribute_namespace, XMLNS_NAMESPACE) {
                 // The attribute's serialized name is the string "xmlns:" followed by the attribute's local name.
                 append_ascii(self.markup, "xmlns:");
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
             }
             // -> If the attribute is in the XLink namespace:
             else if namespace_is(attribute_namespace, XLINK_NAMESPACE) {
                 // The attribute's serialized name is the string "xlink:" followed by the attribute's local name.
                 append_ascii(self.markup, "xlink:");
-                append(self.markup, local_name.as_units());
+                push_units(self.markup, local_name.as_units());
             }
             // -> If the attribute is in some other namespace:
             else {
                 // The attribute's serialized name is the attribute's qualified name.
-                append(self.markup, name.as_string().units());
+                push_units(self.markup, name.as_string().units());
             }
 
             append_ascii(self.markup, "=\"");
@@ -217,7 +206,7 @@ impl Serializer<'_, '_> {
         // GREATER-THAN SIGN character (>).
         self.serialize_fragment(element);
         append_ascii(self.markup, "</");
-        append(self.markup, tag_name.as_units());
+        push_units(self.markup, tag_name.as_units());
         append_ascii(self.markup, ">");
     }
 
@@ -355,7 +344,7 @@ impl Serializer<'_, '_> {
                     .is_some_and(|parent| self.text_in_parent_is_literal(parent));
                 let data = current_node.read(self.main_thread).data().units();
                 if literally {
-                    append(self.markup, data);
+                    push_units(self.markup, data);
                 } else {
                     append_escaped(self.markup, data, AttributeMode::No);
                 }
@@ -367,7 +356,7 @@ impl Serializer<'_, '_> {
                 // followed by the literal string "-->" (U+002D HYPHEN-MINUS, U+002D HYPHEN-MINUS, U+003E GREATER-THAN
                 // SIGN).
                 append_ascii(self.markup, "<!--");
-                append(self.markup, current_node.read(self.main_thread).data().units());
+                push_units(self.markup, current_node.read(self.main_thread).data().units());
                 append_ascii(self.markup, "-->");
             }
             // -> If current node is a ProcessingInstruction
@@ -381,9 +370,9 @@ impl Serializer<'_, '_> {
                     .expect("the node is a processing instruction")
                     .target()
                     .units();
-                append(self.markup, target);
+                push_units(self.markup, target);
                 append_ascii(self.markup, " ");
-                append(self.markup, current_node.read(self.main_thread).data().units());
+                push_units(self.markup, current_node.read(self.main_thread).data().units());
                 append_ascii(self.markup, ">");
             }
             // -> If current node is a DocumentType
@@ -394,7 +383,7 @@ impl Serializer<'_, '_> {
                 // E), followed by a space (U+0020 SPACE), followed by the value of current node's name IDL attribute,
                 // followed by the literal string ">" (U+003E GREATER-THAN SIGN).
                 append_ascii(self.markup, "<!DOCTYPE ");
-                append(
+                push_units(
                     self.markup,
                     current_node
                         .document_type_core()

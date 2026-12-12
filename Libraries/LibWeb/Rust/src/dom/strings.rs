@@ -404,6 +404,17 @@ pub fn units_hash(units: &Utf16StringUnits<'_>) -> u32 {
     hash.wrapping_add(hash << 15)
 }
 
+/// Appends `units` to `output`.
+#[inline(always)]
+pub(crate) fn push_units(output: &mut Vec<u16>, units: Utf16StringUnits<'_>) {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            output.extend(units.iter().map(|&unit| u16::from(unit)));
+        }
+        Utf16StringUnits::Utf16(units) => output.extend_from_slice(units),
+    }
+}
+
 /// The number of code units of a string, and the code units.
 #[inline(always)]
 pub(super) fn code_units(units: Utf16StringUnits<'_>) -> (usize, impl Iterator<Item = u16> + '_) {
