@@ -193,6 +193,23 @@ pub unsafe extern "C" fn web_extensions_registry_did_unload(registry: &mut Exten
     });
 }
 
+/// The extension with the ID was told that it was installed or updated. Returns false if that could not be kept, so that
+/// it is told again as it next loads.
+///
+/// # Safety
+/// `registry` must be live, and `id` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_did_deliver_install_event(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        registry.did_deliver_install_event(&id).is_ok()
+    })
+}
+
 fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut FfiExtension {
     let background_page_url_path = extension.background_page_url_path();
     let base_url = extension.base_url();

@@ -127,6 +127,8 @@ public:
     ErrorOr<NonnullRefPtr<Extension>, String> load_with_new_id_for_testing(StringView directory);
     // Forgets the extension, which stops it, so that another with its ID may load. See Application::unload_extension().
     void unload(Extension&);
+    // Notes that the extension was told that it was installed or updated, so that it is not told again as it next loads.
+    void did_deliver_install_event(Extension const&);
     // Loads the extension with the ID, which was unloaded, again from where it last loaded, so that what changed in its
     // files applies.
     ErrorOr<NonnullRefPtr<Extension>, String> load_again(StringView id);

@@ -577,7 +577,7 @@ impl InstalledExtensions {
         })
     }
 
-    /// Notes that the installed extension loaded for the first time since it was installed or updated.
+    /// Notes that the installed extension was told that it was installed or updated.
     pub fn did_first_load(&mut self, id: &str) -> Result<(), String> {
         self.update(|entries| {
             if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {

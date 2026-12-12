@@ -10,10 +10,12 @@
 #include <LibCore/EventLoop.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/WebContentPage.h>
 
@@ -149,6 +151,8 @@ void ExtensionBackgroundPage::fire_installed_once()
     JsonArray arguments;
     arguments.must_append(move(details));
     host->async_deliver_extension_event(document.id(), {}, 0, "runtime.onInstalled"_string, arguments.serialized());
+    // NB: Until now, the extension is told again as it next loads, as after the browser closed before this.
+    Application::extension_registry().did_deliver_install_event(m_extension);
 }
 
 void ExtensionBackgroundPage::did_crash()
