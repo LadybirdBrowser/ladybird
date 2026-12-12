@@ -588,7 +588,7 @@ Optional<String> Extension::tab_updated_event_arguments(ExtensionTab const& tab,
         return {};
     Optional<String> arguments;
     auto ffi_tab = ffi_tab_of(tab);
-    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, &arguments, [](void* context, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, &arguments, [](void* context, FFI::FfiBytes string) {
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return arguments;

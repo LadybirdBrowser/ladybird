@@ -161,8 +161,10 @@ struct ExtensionTabChanges {
     bool url { false };
     bool title { false };
     bool favicon_url { false };
+    bool pinned { false };
+    bool audible { false };
 
-    bool is_empty() const { return !status && !url && !title && !favicon_url; }
+    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible; }
 };
 
 // What the Hub does for a request of the tabs API.

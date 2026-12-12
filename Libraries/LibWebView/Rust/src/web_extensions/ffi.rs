@@ -1696,6 +1696,8 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     url: bool,
     title: bool,
     fav_icon_url: bool,
+    pinned: bool,
+    audible: bool,
     ctx: *mut c_void,
     on_arguments: OnString,
 ) {
@@ -1707,6 +1709,8 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
             url,
             title,
             fav_icon_url,
+            pinned,
+            audible,
         };
         if let Some(arguments) = extension.tabs.updated_event_arguments(&tab.tab(&strings), changes) {
             report(ctx, on_arguments, &arguments);
