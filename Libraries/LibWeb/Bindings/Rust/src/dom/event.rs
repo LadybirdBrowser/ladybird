@@ -7,6 +7,7 @@
 //! The members of Event, https://dom.spec.whatwg.org/#interface-event
 
 /// https://dom.spec.whatwg.org/#dictdef-eventinit
+#[derive(Default)]
 pub(crate) struct EventInit {
     pub(crate) bubbles: bool,
     pub(crate) cancelable: bool,

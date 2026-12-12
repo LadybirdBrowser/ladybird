@@ -142,11 +142,7 @@ pub(crate) fn create_trusted_custom_event(
     detail: Value,
 ) -> *mut c_void {
     let event_init = CustomEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         detail: detail.into(),
     };
     let event = CustomEvent::create(vm, time_stamp, r#type, event_init);
@@ -156,11 +152,7 @@ pub(crate) fn create_trusted_custom_event(
 /// The Event of a new CustomEvent whose type is the empty string, for createEvent().
 pub(crate) fn create_custom_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
     let event_init = CustomEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         detail: StoredValue::NULL,
     };
     CustomEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)

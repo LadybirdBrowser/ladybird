@@ -100,11 +100,7 @@ pub extern "C" fn web_rust_before_unload_event_create(
 
 /// The Event of a new BeforeUnloadEvent whose type is the empty string, for createEvent().
 pub(crate) fn create_before_unload_event_for_create_event(vm: &Vm, time_stamp: f64) -> *mut c_void {
-    let event_init = EventInit {
-        bubbles: false,
-        cancelable: false,
-        composed: false,
-    };
+    let event_init = EventInit::default();
     BeforeUnloadEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), &event_init)
         .event()
         .as_ptr()
