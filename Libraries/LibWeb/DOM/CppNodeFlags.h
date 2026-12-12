@@ -22,6 +22,9 @@ struct CppNodeFlags {
     bool style_arrival_pending : 1 { false };
     bool descendant_style_arrival_pending : 1 { false };
     bool child_style_arrivals_wait : 1 { false };
+    // https://w3c.github.io/paint-timing/#set-of-elements-with-rendered-text
+    // NB: Whether the element is in its document's set of elements with rendered text, which Rust appends it to.
+    bool is_in_set_of_elements_with_rendered_text : 1 { false };
 };
 
 static_assert(sizeof(CppNodeFlags) == 1 && alignof(CppNodeFlags) == 1);

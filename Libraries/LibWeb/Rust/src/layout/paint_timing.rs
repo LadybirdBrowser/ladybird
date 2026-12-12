@@ -12,12 +12,15 @@
 
 use super::node_data::{NodeKind, NodeSlotId};
 use super::node_facts::kind_is_text;
-use super::used_values::{FfiCssPixelPoint, FfiCssPixelRect};
+use super::shell_reads::read_arena;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{line_style, visibility};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use crate::css::style::fast_hash::FastMap as HashMap;
 use crate::css::style_value::{BackgroundSizePayload, StyleValueData};
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::box_description::dom_node_of_row;
+use crate::dom::cssom_view::{forced_read, host_of, layout_node};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -29,38 +32,44 @@ use crate::painting::replaced_paint_facts::{ReplacedPaintFacts, VideoPaintFacts}
 use crate::painting::style_queries::{comma_items, handle_value, is_abstract_image};
 use crate::painting::viewport_mapping::resolved_viewport_mapping;
 use crate::render_state::{BegunRead, DocumentHost};
-use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!();
+use crate::stage::{MainThread, OnMainThread};
 
 /// What a document paints, as the reports of first paint and first contentful paint need to know it.
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct FfiPaintedContent {
+pub struct PaintedContent {
     pub has_non_default_content: bool,
     pub has_contentful_content: bool,
 }
 
 /// Whether a box is paintable, and of a text box that is not, whether its text is all white space, which it stays
 /// until its data changes.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FfiPaintTimingRowState {
+enum PaintTimingRowState {
     NotPaintable,
     Paintable,
     NotPaintableEmptyText,
 }
 
-/// A box paint timing asks about, and what it answers. For a text box, C++ names the style node of the element that
+/// A box paint timing asks about, and what it answers. For a text box, it names the style node of the element that
 /// owns its text node, which is cleared where that element's text paints nothing that largest contentful paint counts,
 /// and a paintable text box whose style node is kept gets its client rect.
-#[repr(C)]
 #[derive(Clone, Copy)]
-pub struct FfiPaintTimingRow {
-    pub row: NodeSlotId,
-    pub state: FfiPaintTimingRowState,
-    pub element_style_node: u32,
-    pub client_rect: FfiCssPixelRect,
+struct PaintTimingRow {
+    row: NodeSlotId,
+    state: PaintTimingRowState,
+    element_style_node: u32,
+    client_rect: CssPixelRect,
+}
+
+impl PaintTimingRow {
+    fn new(row: NodeSlotId, element_style_node: u32) -> Self {
+        Self {
+            row,
+            state: PaintTimingRowState::NotPaintable,
+            element_style_node,
+            client_rect: CssPixelRect::default(),
+        }
+    }
 }
 
 /// https://w3c.github.io/largest-contentful-paint/#sec-report-largest-contentful-paint
@@ -434,31 +443,22 @@ impl PaintableCheck<'_> {
     }
 }
 
-/// Answers for each of `rows` whether its box is paintable, and where `painted_content` does not have both already,
-/// whether the document has a box that is paintable and contentful, or one that paints anything other than the default
-/// background. Boxes are looked at in tree order, so elements that are not being rendered are skipped, and a box with
-/// an opacity of zero hides its whole subtree. The viewport is scrolled to `scroll_offset`.
-///
-/// # Safety
-///
-/// `host` must be the live host of the document `document`, on its thread, and none of `rows` may be paintable yet.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_paint_timing_rows(
+/// Answers for each of `rows_asked` whether its box is paintable, and where `painted_content` does not have both
+/// already, whether the document has a box that is paintable and contentful, or one that paints anything other than the
+/// default background. Boxes are looked at in tree order, so elements that are not being rendered are skipped, and a box
+/// with an opacity of zero hides its whole subtree. The viewport is scrolled to `scroll_offset`. None of the rows asked
+/// about may be paintable yet.
+#[expect(clippy::too_many_arguments)]
+fn answer_paint_timing_rows(
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     read: &BegunRead,
-    document: &NodeCell,
-    scroll_offset: FfiCssPixelPoint,
+    document: NodeRef,
+    scroll_offset: CssPixelPoint,
     device_pixels_per_css_pixel: f32,
-    rows: ak::SpanMut<'_, FfiPaintTimingRow>,
-    painted_content: &mut FfiPaintedContent,
+    rows_asked: &mut [PaintTimingRow],
+    painted_content: &mut PaintedContent,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe {
-        let main_thread = main_thread(host);
-        let document = NodeRef::from_cell(document, &main_thread);
-        (main_thread, document)
-    };
-    let rows_asked = rows.into_slice();
     let snapshot = host.fresh_rows(read);
     let viewport = snapshot
         .bound_viewport_row()
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
                     .node_kind_if_live(asked.row)
                     .is_some_and(|kind| is_visible(asked.row, kind) && ancestors_have_opacity(rows, asked.row))
                 {
-                    asked.state = FfiPaintTimingRowState::Paintable;
+                    asked.state = PaintTimingRowState::Paintable;
                     if text_is_invisible(rows, &snapshot, asked.element_style_node) {
                         asked.element_style_node = 0;
                     }
@@ -521,29 +521,29 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
             host,
             read,
             scrolling_area,
-            scroll_offset: scroll_offset.into(),
+            scroll_offset,
             device_pixels_per_css_pixel,
             mapping: None,
         };
         // - el's paintable bounding rect intersects with the scrolling area of the document.
         for asked in rows_asked
             .iter_mut()
-            .filter(|asked| asked.state == FfiPaintTimingRowState::Paintable)
+            .filter(|asked| asked.state == PaintTimingRowState::Paintable)
         {
-            match check.client_rect_if_in_scrolling_area(&main_thread, asked.row) {
-                Some(client_rect) if asked.element_style_node != 0 => asked.client_rect = client_rect.into(),
+            match check.client_rect_if_in_scrolling_area(main_thread, asked.row) {
+                Some(client_rect) if asked.element_style_node != 0 => asked.client_rect = client_rect,
                 Some(_) => {}
-                None => asked.state = FfiPaintTimingRowState::NotPaintable,
+                None => asked.state = PaintTimingRowState::NotPaintable,
             }
         }
         for candidate in candidates {
             if painted_content.has_non_default_content && candidate.contentful == Contentful::No {
                 continue;
             }
-            let is_contentful = resolve_contentful(&mut main_thread, host, read, document, &candidate);
+            let is_contentful = resolve_contentful(main_thread, host, read, document, &candidate);
             if (!is_contentful && (painted_content.has_non_default_content || !candidate.paints_non_default_content))
                 || check
-                    .client_rect_if_in_scrolling_area(&main_thread, candidate.row)
+                    .client_rect_if_in_scrolling_area(main_thread, candidate.row)
                     .is_none()
             {
                 continue;
@@ -558,11 +558,322 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
     // OPTIMIZATION: Text that is all white space and paints nothing, often in a box without fragments, is not looked at
     //               again until its data changes to something else.
     for asked in rows_asked.iter_mut() {
-        if asked.state == FfiPaintTimingRowState::NotPaintable
+        if asked.state == PaintTimingRowState::NotPaintable
             && snapshot.node(asked.row).is_some_and(|node| kind_is_text(node.kind))
-            && !text_is_non_empty(&mut main_thread, host, read, document, asked.row)
+            && !text_is_non_empty(main_thread, host, read, document, asked.row)
         {
-            asked.state = FfiPaintTimingRowState::NotPaintableEmptyText;
+            asked.state = PaintTimingRowState::NotPaintableEmptyText;
         }
     }
+}
+
+/// What paint timing finds painted as a rendering update of a document ends.
+pub struct PaintedFrame {
+    /// Whether the box of each image asked about is paintable.
+    pub paintable_images: Vec<bool>,
+    /// The elements that got their first owned text nodes, with the union of the client rects of those text nodes, in
+    /// the order they got them.
+    pub painted_text_nodes: Vec<(NodeRef, CssPixelRect)>,
+    /// What the document paints, as far as the reports of first paint and first contentful paint still ask.
+    pub painted_content: PaintedContent,
+}
+
+/// Forgets the text rows of `document` that were not paintable yet, and has its layout stop noting the text rows that
+/// get new rendered text, as nothing reports a text node that is painted from now on.
+pub fn stop_noting_text_for_first_paint(cx: impl OnMainThread, document: &NodeCell) {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    let Some(host) = host_of(&main_thread, document) else {
+        return;
+    };
+    let tables = host.host_tables();
+    tables.text_rows_pending_first_paint.borrow_mut().clear();
+    if !tables.stopped_noting_text_rows_for_first_paint.replace(true) {
+        read_arena(host, host.begun_read_of_script_call(forced_read()), (), |arena, ()| {
+            arena.stop_noting_text_rows_for_first_paint();
+        });
+    }
+}
+
+/// Whether `document` has text rows that were not paintable yet, and whether its layout may have noted a text row that
+/// was given new rendered text since the last frame, which it knows without asking the render state.
+pub fn text_may_await_first_paint(cx: impl OnMainThread, document: &NodeCell) -> (bool, bool) {
+    let (main_thread, document) = main_thread_and_node(cx, document);
+    host_of(&main_thread, document).map_or((false, false), |host| {
+        (
+            !host.host_tables().text_rows_pending_first_paint.borrow().is_empty(),
+            host.text_rows_may_await_first_paint(),
+        )
+    })
+}
+
+/// The element whose box is the containing block of the text box `text_row`. The viewport's row names no element.
+fn element_which_determines_the_containing_block_of(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
+    text_row: NodeSlotId,
+) -> Option<NodeRef> {
+    let rows = host.fresh_rows(read);
+    let mut box_ = host.read_rows(read, false, |rows| rows.node_containing_block_if_live(text_row));
+    while let Some(row) = box_.filter(|row| !row.is_invalid()) {
+        if let Some(element) = dom_node_of_row(main_thread, document, &rows, row).filter(|node| node.is_element()) {
+            return Some(element);
+        }
+        if rows.generated_for(row) != 0
+            && let Some(style_node) = rows.style_node(row)
+            && let Some(generator) = crate::dom::hooks::node_for_style_node(main_thread, document, style_node.raw())
+            && generator.is_element()
+        {
+            return Some(generator);
+        }
+        box_ = Some(rows.link(row, super::node_data::FfiNodeLink::Parent));
+    }
+    None
+}
+
+/// Answers which of `images` and of the text nodes of `document` that were not painted yet have paintable boxes, and,
+/// where `painted_content` does not have both already, what the document paints. `takes_noted_text` says whether its
+/// layout may have noted text rows since the last frame.
+pub fn paint_timing_frame(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    images: &[&NodeCell],
+    takes_noted_text: bool,
+    painted_content: PaintedContent,
+) -> PaintedFrame {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let mut frame = PaintedFrame {
+        paintable_images: vec![false; images.len()],
+        painted_text_nodes: Vec::new(),
+        painted_content,
+    };
+    // NB: The host outlives the call, which reads it with a token of its own while the main thread token is lent out.
+    let host_reader = MainThread::of(cx);
+    let Some(host) = host_of(&host_reader, document) else {
+        return frame;
+    };
+    let read = host.begun_read_of_script_call(forced_read());
+    let mut rows = Vec::new();
+
+    // NB: The request is available, as the record was made once it was. The image is ready to be painted once its
+    //     element is paintable.
+    let image_rows: Vec<Option<usize>> = images
+        .iter()
+        .map(|&element| {
+            let row = layout_node(&main_thread, host, crate::dom::bindings::node(cx, element))?;
+            rows.push(PaintTimingRow::new(row, 0));
+            Some(rows.len() - 1)
+        })
+        .collect();
+
+    // NB: The text rows the layout noted since the last frame join the ones that were not paintable yet. The layout hands
+    //     each one out once, so a row is in the list twice only if it was pending already.
+    let mut text_rows = core::mem::take(&mut *host.host_tables().text_rows_pending_first_paint.borrow_mut());
+    if takes_noted_text {
+        let pending_count = text_rows.len();
+        text_rows.extend(read_arena(host, read, (), |arena, ()| {
+            arena.take_text_rows_for_first_paint()
+        }));
+        if pending_count != 0 && text_rows.len() != pending_count {
+            text_rows.sort_unstable_by_key(|row| row.index);
+            text_rows.dedup_by_key(|row| row.index);
+        }
+    }
+
+    let snapshot = host.fresh_rows(read);
+    let mut text_row_elements = Vec::new();
+    text_rows.retain(|&row| {
+        // NB: A text node whose layout node is gone has its new layout node noted once it gets one.
+        if !super::layout_node_arena::main_thread_entries::render_state_node_is_live(host, read, row) {
+            return false;
+        }
+        // NB: Generated text has no DOM node. It belongs to the element whose box contains it, like any other text.
+        let text = dom_node_of_row(&mut main_thread, document, &snapshot, row)
+            .filter(|node| matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE));
+        if text.is_some_and(|text| !text.is_connected() || text.document() != document) {
+            return false;
+        }
+
+        // OPTIMIZATION: Once an element is in the set of elements with rendered text, the text nodes it owns are never
+        //               read, so a text node whose element is in it already is not looked at again. Its layout node is
+        //               noted again if its text changes, or if it is rebuilt, as it is when the node moves.
+        let Some(element) =
+            element_which_determines_the_containing_block_of(&mut main_thread, document, host, read, row)
+        else {
+            return false;
+        };
+        if element.is_in_set_of_elements_with_rendered_text() {
+            return false;
+        }
+        let style_node = element
+            .read(&main_thread)
+            .core()
+            .style_node_id()
+            .map_or(0, |id| id.raw());
+        text_row_elements.push(element);
+        rows.push(PaintTimingRow::new(row, style_node));
+        true
+    });
+
+    let facts = crate::dom::hooks::prepare_geometry_read(
+        &mut main_thread,
+        document,
+        crate::dom::hooks::GeometryRead::DocumentState,
+    );
+    let scroll_offset = CssPixelPoint {
+        x: CssPixels::from_raw(facts.viewport_x),
+        y: CssPixels::from_raw(facts.viewport_y),
+    };
+    answer_paint_timing_rows(
+        &mut main_thread,
+        host,
+        read,
+        document,
+        scroll_offset,
+        facts.device_pixels_per_css_pixel as f32,
+        &mut rows,
+        &mut frame.painted_content,
+    );
+
+    for (paintable, row) in frame.paintable_images.iter_mut().zip(image_rows) {
+        *paintable = row.is_some_and(|row| rows[row].state == PaintTimingRowState::Paintable);
+    }
+
+    // NB: This is when the user agent paints a Text node for the first time.
+    let first_text_row = rows.len() - text_row_elements.len();
+    let mut painted_text_node_indices = HashMap::default();
+    let mut text_index = 0;
+    text_rows.retain(|_| {
+        let asked = rows[first_text_row + text_index];
+        let element = text_row_elements[text_index];
+        text_index += 1;
+        match asked.state {
+            PaintTimingRowState::NotPaintable => return true,
+            // OPTIMIZATION: Text that is all white space and paints nothing is not looked at again until its data
+            //               changes to something else.
+            PaintTimingRowState::NotPaintableEmptyText => return false,
+            PaintTimingRowState::Paintable => {}
+        }
+
+        // https://w3c.github.io/paint-timing/#sec-modifications-dom
+        // When the user agent paints a Text node text for the first time, it should execute the following steps:
+        // FIXME: - If text will not be painted due to the font face being in its font block period, then return.
+
+        // - Let element be the Element which determines the containing block of text.
+        // NB: The element was found above.
+
+        // - Append text to element's set of owned text nodes.
+        // NB: The set of owned text nodes is only read for the elements that are appended to paintedTextNodes, in this
+        //     frame, by largest contentful paint, which only reads the union of their client rects.
+        let index = *painted_text_node_indices
+            .entry(core::ptr::from_ref(element.cell()))
+            .or_insert_with(|| {
+                frame.painted_text_nodes.push((element, CssPixelRect::default()));
+                frame.painted_text_nodes.len() - 1
+            });
+        frame.painted_text_nodes[index].1.unite(asked.client_rect);
+        false
+    });
+    *host.host_tables().text_rows_pending_first_paint.borrow_mut() = text_rows;
+
+    // 6. For each Element element in doc's descendants:
+    // OPTIMIZATION: Only the elements that got their first owned text nodes in this frame can be appended below.
+    for &(element, _) in &frame.painted_text_nodes {
+        // 1. If element is contained in doc's set of elements with rendered text, continue.
+        // 2. If element's set of owned text nodes is empty, continue.
+        // NB: Both were checked as the text nodes were appended.
+
+        // 3. Append element to doc's set of elements with rendered text.
+        element.append_to_set_of_elements_with_rendered_text();
+
+        // 4. Append element to paintedTextNodes.
+        // NB: The element is in paintedTextNodes already.
+    }
+    frame
+}
+
+/// The bounding client rect of the element `element`, as of layout that is up to date, and the content box of its box
+/// within it, or the bounding client rect where its box was not laid out.
+pub fn bounding_client_rect_and_content_box(cx: impl OnMainThread, element: &NodeCell) -> (CssPixelRect, CssPixelRect) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let facts = crate::dom::hooks::prepare_geometry_read(
+        &mut main_thread,
+        element.document(),
+        crate::dom::hooks::GeometryRead::DocumentState,
+    );
+    let Some(host) = host_of(&main_thread, element).filter(|_| facts.has_navigable) else {
+        return Default::default();
+    };
+    let Some(slot) = layout_node(&main_thread, host, element) else {
+        return Default::default();
+    };
+    let read = host.begun_read_of_script_call(forced_read());
+    let mapping = resolved_viewport_mapping(&main_thread, host, read, facts.device_pixels_per_css_pixel as f32);
+    host.read_rows(read, false, |rows| {
+        let principal_box = crate::dom::cssom_view::principal_box(rows, slot);
+        let border_box = crate::painting::client_rects::bounding_client_rect(rows, principal_box, &mapping.mapping());
+        if !rows.paintable_row_is_populated(slot) {
+            return (border_box, border_box);
+        }
+        let (_, padding, border) = crate::painting::paintable_geometry::unbroken_box_model(rows, slot);
+        let (left, top) = (border.left + padding.left, border.top + padding.top);
+        let (right, bottom) = (border.right + padding.right, border.bottom + padding.bottom);
+        let content_box = CssPixelRect::new(
+            border_box.x + left,
+            border_box.y + top,
+            (border_box.width - left - right).max(CssPixels::default()),
+            (border_box.height - top - bottom).max(CssPixels::default()),
+        );
+        (border_box, content_box)
+    })
+}
+
+/// The size of the viewport of the navigable of `document`, or none where it has no navigable.
+pub fn viewport_size(cx: impl OnMainThread, document: &NodeCell) -> Option<(CssPixels, CssPixels)> {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let facts = crate::dom::hooks::prepare_geometry_read(
+        &mut main_thread,
+        document,
+        crate::dom::hooks::GeometryRead::DocumentState,
+    );
+    facts.has_navigable.then(|| {
+        (
+            CssPixels::from_raw(facts.viewport_width),
+            CssPixels::from_raw(facts.viewport_height),
+        )
+    })
+}
+
+/// The natural width and height of the decoded image data `image_data`, where it has both.
+///
+/// # Safety
+///
+/// `image_data` must be live decoded image data, and the call must be made on the main thread.
+pub unsafe fn natural_dimensions_of_image_data(
+    image_data: core::ptr::NonNull<core::ffi::c_void>,
+) -> Option<(f64, f64)> {
+    // SAFETY: Guaranteed by the caller.
+    let natural_size = unsafe { crate::html::image_provider::natural_size_of_image_data_at(image_data, 0.0) };
+    (natural_size.width.has_value && natural_size.height.has_value).then(|| {
+        (
+            natural_size.width.value.to_double(),
+            natural_size.height.value.to_double(),
+        )
+    })
+}
+
+/// The ID of the element `element`, or the empty string where it has none.
+/// https://dom.spec.whatwg.org/#concept-id
+pub fn element_id(cx: impl OnMainThread, element: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, element);
+    crate::dom::element::as_element(&main_thread, element)
+        .id()
+        .map_or_else(ak::Utf16String::default, |id| id.to_fly_string().into())
+}
+
+/// Whether the root of `node` is `root`.
+/// https://dom.spec.whatwg.org/#concept-tree-root
+pub fn root_is(cx: impl OnMainThread, node: &NodeCell, root: &NodeCell) -> bool {
+    crate::dom::bindings::node(cx, node).root() == crate::dom::bindings::node(cx, root)
 }

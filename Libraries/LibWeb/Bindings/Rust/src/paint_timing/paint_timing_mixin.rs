@@ -15,20 +15,6 @@ pub(crate) struct PaintTimingInfo {
     pub(crate) implementation_defined_presentation_time: Option<f64>,
 }
 
-impl PaintTimingInfo {
-    pub(crate) fn from_abi(
-        rendering_update_end_time: f64,
-        has_presentation_time: bool,
-        implementation_defined_presentation_time: f64,
-    ) -> Self {
-        Self {
-            rendering_update_end_time,
-            implementation_defined_presentation_time: has_presentation_time
-                .then_some(implementation_defined_presentation_time),
-        }
-    }
-}
-
 // https://w3c.github.io/paint-timing/#default-paint-timestamp
 pub(crate) fn default_paint_timestamp(paint_timing_info: &PaintTimingInfo) -> f64 {
     // To get the default paint timestamp for a paint timing info paintTimingInfo, return paintTimingInfo's

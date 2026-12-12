@@ -44,6 +44,12 @@ unsafe extern "C" {
     fn web_intersection_observer_did_observe(document: *mut c_void, target: *mut c_void);
 }
 
+/// The active document of the local root of the navigable of `document`, or `document` where it has no navigable.
+pub(crate) fn implicit_root_document(document: &CppDocument) -> CppDocument {
+    // SAFETY: The Document is live, and the hook returns a live Document.
+    unsafe { CppDocument::from_raw(web_intersection_observer_implicit_root_document(document.as_ptr())) }
+}
+
 /// A pixel length or a percentage of a margin, as a CSS::LengthPercentage that IntersectionObserver.cpp makes of it.
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -265,13 +271,7 @@ impl IntersectionObserver {
         //        in, so intersections are not clipped by the viewports of the ancestors hosted there.
         // A window whose browsing context is gone (a removed iframe's) has no top-level browsing context either, so its own
         // document stands in. Nothing updates its observations.
-        let associated_document = window.associated_document();
-        // SAFETY: The Document is live, and the hook returns a live Document.
-        let implicit_root_document = unsafe {
-            CppDocument::from_raw(web_intersection_observer_implicit_root_document(
-                associated_document.as_ptr(),
-            ))
-        };
+        let implicit_root_document = implicit_root_document(&window.associated_document());
         Self::create_with_implicit_root_document(cx.vm(), callback, options, implicit_root_document)
     }
 

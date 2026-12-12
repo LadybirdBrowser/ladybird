@@ -105,8 +105,7 @@ pub extern "C" fn render_state_node_shell_if_live(
 }
 
 /// Whether the row is live, as [`render_state_node_shell_if_live`] finds it. It makes no layout node.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_node_is_live(
+pub(crate) fn render_state_node_is_live(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
     id: NodeSlotId,

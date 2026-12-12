@@ -74,6 +74,12 @@ pub(crate) struct HostTables {
     pub(crate) boxes_with_auto_content_visibility: RefCell<Vec<NodeSlotId>>,
     /// The traces of the recordings that landed since tracing began.
     pub(crate) recording_traces: RefCell<String>,
+    /// The text rows that paint timing took that were not paintable yet but may be once their style or layout changes.
+    /// A row that is gone is dropped the next time paint timing looks at the list.
+    pub(crate) text_rows_pending_first_paint: RefCell<Vec<NodeSlotId>>,
+    /// Whether paint timing had the layout stop noting the text rows that get new rendered text, once nothing reports
+    /// them.
+    pub(crate) stopped_noting_text_rows_for_first_paint: Cell<bool>,
     /// The resize the resizer of a box captured the pointer for.
     pub(crate) resize_action: RefCell<Option<crate::dom::cssom_view::ResizeAction>>,
 }

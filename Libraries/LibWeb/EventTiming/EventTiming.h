@@ -21,7 +21,4 @@ void dispatch_pending_event_timing_entries(DOM::Document&);
 // queue, or the duration and event count of a pending pointerdown or keydown it would set.
 bool has_pending_event_timing_entries(DOM::Document const&);
 
-// https://w3c.github.io/event-timing/#sec-modifications-HTML
-bool has_dispatched_input_event(HTML::Window&);
-
 }

@@ -30,6 +30,7 @@ use crate::file_system::file_system_handle::HeldPaths;
 use crate::gamepad::navigator_gamepad::NavigatorGamepadRef;
 use crate::html::mime_type::MimeType;
 use crate::html::plugin::Plugin;
+use crate::paint_timing::paint_timing::DocumentPaintTimingStateRef;
 use crate::performance_timeline::performance_timeline::PerformanceTimelineRef;
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::service_worker::service_worker_container::{ClientMessageQueue, PendingRequestRef, ServiceWorkerContainer};
@@ -112,6 +113,8 @@ pub(crate) struct RealmData {
     pub(crate) performance_observer_supported_entry_types: Cell<Option<Gc<Object>>>,
     /// https://w3c.github.io/event-timing/#sec-modifications-HTML
     pub(crate) event_timing_state: Cell<Option<WindowEventTimingStateRef>>,
+    /// https://w3c.github.io/paint-timing/#sec-reporting-paint-timing
+    pub(crate) paint_timing_state: Cell<Option<DocumentPaintTimingStateRef>>,
     /// https://w3c.github.io/gamepad/#internal-slots
     pub(crate) navigator_gamepad: Cell<Option<NavigatorGamepadRef>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-plugin-objects

@@ -16,6 +16,7 @@
 #include <LibWeb/Animations/NamedTimelines.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -47,7 +48,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/PaintTiming/PaintTiming.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
@@ -62,6 +62,8 @@ extern "C" {
 void web_html_set_aside_the_javascript_execution_context_stack();
 void web_html_restore_the_javascript_execution_context_stack();
 bool web_html_javascript_execution_context_stack_is_empty();
+// Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
+void web_rust_paint_timing_mark_paint_timing(DOM::Document&);
 }
 
 GC_DEFINE_ALLOCATOR(EventLoop);
@@ -1500,7 +1502,10 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
         //         in step 16. Nothing is rendered for it anymore.
         if (!document->navigable() || document->navigable()->active_document().ptr() != document.ptr())
             continue;
-        PaintTiming::mark_paint_timing(*document);
+        // AD-HOC: Nothing is painted for a document whose initial paint is deferred until its fonts load.
+        if (document->font_computer().should_defer_initial_paint())
+            continue;
+        web_rust_paint_timing_mark_paint_timing(*document);
     }
 
     // https://w3c.github.io/event-timing/#sec-modifications-HTML

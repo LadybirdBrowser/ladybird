@@ -60,6 +60,7 @@ pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult};
 pub use css::rule::cssom;
 pub use css::rule::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RuleRemovalResult};
 pub use css::style_sheet::NativeStyleSheetFlag;
+pub use layout::paint_timing;
 
 /// The names of the CSS properties and of their legacy aliases, which have an accessor on CSSStyleProperties, each with
 /// the ID of its property, as a Web::CSS::PropertyID.

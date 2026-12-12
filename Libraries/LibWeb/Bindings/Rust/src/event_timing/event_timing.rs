@@ -795,11 +795,3 @@ pub extern "C" fn web_rust_event_timing_dispatch_pending_event_timing_entries(wi
     let window = CppWindow::from_lent(window);
     dispatch_pending_event_timing_entries(vm, &window);
 }
-
-/// https://w3c.github.io/event-timing/#sec-modifications-HTML
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_has_dispatched_input_event(window: &LentCppCell<cpp_class::Window>) -> bool {
-    let vm = window.vm();
-    let window = CppWindow::from_lent(window);
-    window.event_timing_state(vm).has_dispatched_input_event()
-}

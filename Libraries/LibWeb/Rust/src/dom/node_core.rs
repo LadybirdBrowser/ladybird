@@ -894,6 +894,18 @@ impl CppNodeFlags {
     pub(crate) fn has_layout_box(&self) -> bool {
         self.0.get() & 1 != 0
     }
+
+    /// Whether the element is in its document's set of elements with rendered text, the last bit of the flags.
+    /// https://w3c.github.io/paint-timing/#set-of-elements-with-rendered-text
+    #[inline(always)]
+    pub(crate) fn is_in_set_of_elements_with_rendered_text(&self) -> bool {
+        self.0.get() & 0x80 != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn append_to_set_of_elements_with_rendered_text(&self) {
+        self.0.set(self.0.get() | 0x80);
+    }
 }
 
 // The flags of a node's core, a bit each in its flags byte, which C++ reads and writes as well.
@@ -1121,6 +1133,11 @@ impl NodeCore {
     #[inline(always)]
     pub(crate) fn has_layout_box(&self) -> bool {
         self.cpp_flags.has_layout_box()
+    }
+
+    #[inline(always)]
+    pub(crate) fn cpp_flags(&self) -> &CppNodeFlags {
+        &self.cpp_flags
     }
 
     #[inline(always)]

@@ -46,7 +46,6 @@
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/PaintTiming/PaintTiming.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -268,7 +267,7 @@ void HTMLImageElement::inserted()
     //         while it was not is recorded once it is inserted into one. Other engines note an image's load once it
     //         is first painted, so its load time is no earlier than its insertion.
     if (is<DOM::Document>(root()) && current_request_state() == DOM::RustFFI::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE)
-        PaintTiming::process_an_image_that_finished_loading(*this, PaintTiming::image_request_info(current_src(), decoded_image_data()));
+        web_rust_paint_timing_process_an_image_that_finished_loading(*this, current_src().into_raw(), decoded_image_data().ptr(), false, 0, 0);
 }
 
 CSS::ElementBoxKind HTMLImageElement::box_kind() const
@@ -669,7 +668,7 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         // https://w3c.github.io/paint-timing/#sec-modifications-dom
         // When an Element element's associated image request has become completely available, run the algorithm to
         // process an image that finished loading passing in element and its associated image request as inputs.
-        PaintTiming::process_an_image_that_finished_loading(as<DOM::Element>(*node), PaintTiming::image_request_info(url(), static_cast<DecodedImageData*>(cell)));
+        web_rust_paint_timing_process_an_image_that_finished_loading(as<DOM::Element>(*node), url().into_raw(), static_cast<DecodedImageData*>(cell), false, 0, 0);
         return 0;
     }
     auto& image = as<HTMLImageElement>(*node);

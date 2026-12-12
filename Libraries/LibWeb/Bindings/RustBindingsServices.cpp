@@ -136,6 +136,7 @@ DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Docum
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
 URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
 void web_bindings_document_base_url(DOM::Document*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+bool web_paint_timing_has_dispatched_scroll_event(HTML::Window*);
 void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
 void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
 NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const*);
@@ -398,6 +399,11 @@ void web_bindings_document_base_url(DOM::Document* document, void* url, void (*o
     auto base_url = document->base_url();
     auto rust_url = base_url.to_rust();
     on_url(url, &rust_url);
+}
+
+bool web_paint_timing_has_dispatched_scroll_event(HTML::Window* window)
+{
+    return window->has_dispatched_scroll_event();
 }
 
 void web_bindings_document_load_timing_info(DOM::Document const* document, DOM::DocumentLoadTimingInfo* load_timing_info)

@@ -121,7 +121,7 @@ impl PerformanceEventTiming {
         // 1. If this's eventTarget is not exposed for paint timing given null, return null.
         let Some(event_target) = event_target
             .as_ref()
-            .filter(|target| is_exposed_for_paint_timing(target))
+            .filter(|target| is_exposed_for_paint_timing(target, None))
         else {
             return Ok(None);
         };
