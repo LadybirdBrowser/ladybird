@@ -2895,6 +2895,11 @@ impl<'pass> FlexFormattingContext<'pass> {
                 };
                 self.set_cross_size(index, percentage_basis);
                 self.set_has_definite_cross_size(index);
+            } else if self.facts(self.flex_items[index].box_).is_slider() {
+                // A slider's cross size follows from its natural size, with no layout of its content, so its internal
+                // track resolves a percentage block size against it, and centers in it.
+                self.set_cross_size(index, size);
+                self.set_has_definite_cross_size(index);
             }
         }
     }
