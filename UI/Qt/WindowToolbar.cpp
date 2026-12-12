@@ -2241,7 +2241,8 @@ void WindowToolbar::update_extensions_button()
     }
     for (auto const& action : actions) {
         // NB: The menu takes '&' as the start of a shortcut, so the name escapes it to show as written.
-        auto* item = m_extensions_menu->addAction(escape_ampersands(qstring_from_ak_string(action.display_name)));
+        auto* item = m_extensions_menu->addAction(icon_of_extension_action(action), escape_ampersands(qstring_from_ak_string(action.display_name)));
+        item->setToolTip(qstring_from_ak_string(action.title));
         // FIXME: Send action.onClicked to an extension whose toolbar button has no popup.
         // FIXME: Give the toolbar button of an extension a keyboard shortcut.
         item->setEnabled(action.has_popup && !in_private_window);

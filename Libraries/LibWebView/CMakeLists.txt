@@ -41,6 +41,7 @@ set(SOURCES
     ExtensionPorts.cpp
     ExtensionRegistry.cpp
     ExtensionTabs.cpp
+    ExtensionToolbarIcons.cpp
     ExtensionWebNavigation.cpp
     ExtensionWebRequests.cpp
     ExternalURLHandler.cpp

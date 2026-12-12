@@ -127,6 +127,10 @@ struct Hub::DownloadState {
 struct Hub::ExtensionAction {
     String extension_id;
     String display_name;
+    // The tooltip of the button.
+    String title;
+    // The icon of the button, once it is decoded, if the extension has one.
+    Optional<Gfx::ShareableBitmap> icon;
     bool has_popup;
 }
 

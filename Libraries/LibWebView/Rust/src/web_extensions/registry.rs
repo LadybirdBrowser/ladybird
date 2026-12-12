@@ -245,7 +245,7 @@ pub fn new_undeclared_id() -> String {
 // resolves it, but with empty segments dropped too. Nothing for a path that leaves the root.
 // NB: A file name may have "#" and "?", which in a URL would end its path, so they are percent-encoded. Escapes that the
 //     manifest has stay as they are, as they name the same file.
-fn url_path_of(manifest_path: &str) -> Option<String> {
+pub(crate) fn url_path_of(manifest_path: &str) -> Option<String> {
     let mut segments = Vec::new();
     for segment in manifest_path.split('/') {
         if segment.is_empty() || is_single_dot_path_segment(segment.as_bytes()) {

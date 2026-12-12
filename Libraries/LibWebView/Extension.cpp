@@ -65,6 +65,9 @@ Extension::Extension(FFI::FfiExtension* extension)
         m_background_page_url_path = string_of(info.background_page_url_path);
     m_background_is_persistent = info.background_is_persistent;
     m_has_browser_action = info.has_browser_action;
+    m_action_title = string_of(info.action_title);
+    if (info.action_icon_url_path.length != 0)
+        m_action_icon_url_path = string_of(info.action_icon_url_path);
     m_uses_web_requests = info.uses_web_requests;
     m_uses_web_navigation = info.uses_web_navigation;
     m_is_new_to_profile = info.is_new_to_profile;

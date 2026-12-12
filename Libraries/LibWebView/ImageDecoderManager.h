@@ -43,6 +43,12 @@ public:
     // session, in which case it has none and shares with nobody.
     ErrorOr<IPC::TransportHandle> connect_new_client(u64 client_child_id, RefPtr<BrowsingSession> const&, Optional<Utf16String> site);
 
+    // The browser decodes the images that it shows of its own, as the icons of extensions, in a decoder too, never in its
+    // own process. That decoder serves nothing else. The browser is no child process, so it counts as the child with
+    // the ID 0, which none has, and lets go of its client with process_did_release_decoder(browser_client_id).
+    static constexpr u64 browser_client_id = 0;
+    ErrorOr<IPC::TransportHandle> connect_browser_client() { return connect_new_client(browser_client_id, nullptr, {}); }
+
     // Answers a renderer or worker that asked for a decoder, which may have exited by the time its request is handled.
     // Each of them has one client at a time, and keeps its generation in `client_generation`; see below.
     Optional<IPC::TransportHandle> connect_requesting_process(u64 client_child_id, RefPtr<BrowsingSession> const&, Optional<Utf16String> site, Optional<u64>& client_generation);

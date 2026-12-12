@@ -14,6 +14,7 @@
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Popover.h>
 
+class QIcon;
 class QLabel;
 class QMoveEvent;
 
@@ -35,6 +36,8 @@ struct PressedInputs {
 // The toolbar buttons of the extensions that are loaded, as the Hub last told them.
 Vector<Hub::ExtensionAction> const& extension_actions();
 void set_extension_actions(Vector<Hub::ExtensionAction>);
+// The icon of the toolbar button of an extension, or a null icon if it has none.
+QIcon icon_of_extension_action(Hub::ExtensionAction const&);
 
 // The popup of an extension: a card that hangs from the extensions button, and shows the extension's page. Its header
 // names the extension, as the Hub knows it, so that the page cannot pass as part of the browser.
