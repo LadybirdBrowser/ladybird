@@ -6143,12 +6143,17 @@ void Document::set_ready_for_post_load_tasks(bool ready)
     m_ready_for_post_load_tasks = ready;
     if (ready) {
         m_opened_contents_still_loading = false;
-        if (auto navigable = this->navigable()) {
-            if (auto container = navigable->container())
-                container->document().schedule_html_parser_end_check();
-            else
-                navigable->report_state_to_remote_container();
-        }
+        did_change_whether_it_delays_its_container();
+    }
+}
+
+void Document::did_change_whether_it_delays_its_container()
+{
+    if (auto navigable = this->navigable()) {
+        if (auto container = navigable->container())
+            container->document().schedule_html_parser_end_check();
+        else
+            navigable->report_state_to_remote_container();
     }
 }
 
@@ -6880,6 +6885,9 @@ void Document::abort()
         update_readiness(HTML::DocumentReadyState::Complete);
         release_service_worker_jobs_waiting_for_dom_content_loaded();
     }
+
+    if (m_active_parser_was_aborted)
+        did_change_whether_it_delays_its_container();
 
     // NB: Stopped fetches discard their completion tasks, so their elements cannot release rendering themselves.
     while (!m_render_blocking_elements.is_empty()) {

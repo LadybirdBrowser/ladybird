@@ -926,6 +926,7 @@ public:
     Utf16String character_set() const { return encoding_or_default(); }
 
     bool ready_for_post_load_tasks() const { return m_ready_for_post_load_tasks; }
+    bool active_parser_was_aborted() const { return m_active_parser_was_aborted; }
     void set_ready_for_post_load_tasks(bool ready);
 
     // NB: Whether this document has yet to fire its load event, including for contents written after document.open().
@@ -1021,6 +1022,7 @@ public:
     HTML::Parser::EndState const* html_parser_end_state() const { return m_html_parser_end_state; }
     void set_html_parser_end_state(HTML::Parser::EndState const*);
     void schedule_html_parser_end_check();
+    void did_change_whether_it_delays_its_container();
     bool has_html_parser_end_state() const { return m_html_parser_end_state != nullptr; }
 
     void add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
