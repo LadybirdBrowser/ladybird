@@ -1396,6 +1396,14 @@ impl ExtensionRegistry {
             }
             self.load_sources.remove(&id);
         }
+        // NB: An extension that is new to the profile starts in the toolbar, as its removal may not have been able to
+        //     reset that.
+        if pending.state.installed_version.is_none()
+            && let Err(error) = self.toolbar_pins.set_pinned(&pending.prompt.id, true)
+        {
+            std::fs::remove_file(&pending.staged_package).ok();
+            return Err(InstallError::Profile(error));
+        }
         self.installed_grants.borrow_mut().remove(&pending.prompt.id);
         let path = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
             Ok((_, path)) => path,
@@ -1466,13 +1474,13 @@ impl ExtensionRegistry {
         let is_loaded = self.loaded_ids.contains(id);
         self.installed_grants.borrow_mut().remove(id);
         // NB: A path that cannot be told fails the removal, which is tried again at the next start, rather than keep
-        //     the UUID and the storage for the next install of the ID. So does a toolbar file that cannot be written,
-        //     as the next install of the ID is to start in the toolbar.
+        //     the UUID and the storage for the next install of the ID. A toolbar file that cannot be written does not,
+        //     as the next install of the ID resets its entry again.
         self.installed.remove(id, marked_uuid, || {
             if is_loaded {
                 return Ok(());
             }
-            toolbar_pins.set_pinned(id, true)?;
+            toolbar_pins.set_pinned(id, true).ok();
             match package {
                 Some(package) => forget_with(uuids, storage_root, id, ForgetBinding::BoundTo(&package?)).map(|_| ()),
                 None => Ok(()),
@@ -3121,6 +3129,36 @@ mod tests {
             Err(InstallError::Changed(_))
         ));
         assert!(registry.installed().is_empty());
+    }
+
+    #[test]
+    fn an_extension_is_removed_though_its_toolbar_entry_cannot_be_reset() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let package = write_package(&downloads, "v1.xpi", INSTALLED_V1);
+        let (request, _) = registry.begin_install(&package).unwrap();
+        let (id, _) = registry.answer_install(request, true, 10).unwrap().unwrap();
+        registry.set_pinned_to_toolbar(&id, false).unwrap();
+
+        // NB: A directory where the lock of the toolbar file goes keeps the file from being changed.
+        let lock = profile.path.join("Extensions/toolbar.json.lock");
+        std::fs::remove_file(&lock).ok();
+        std::fs::create_dir_all(&lock).unwrap();
+        assert_eq!(registry.remove_installed(&id).unwrap(), InstalledChange::Done);
+        assert!(registry.installed().is_empty());
+
+        // The next install of the ID starts in the toolbar, or is not installed.
+        let (request, _) = registry.begin_install(&package).unwrap();
+        assert!(matches!(
+            registry.answer_install(request, true, 20),
+            Err(InstallError::Profile(_))
+        ));
+        assert!(registry.installed().is_empty());
+        std::fs::remove_dir(&lock).unwrap();
+        let (request, _) = registry.begin_install(&package).unwrap();
+        registry.answer_install(request, true, 30).unwrap().unwrap();
+        assert!(registry.is_pinned_to_toolbar(&id));
     }
 
     #[test]
