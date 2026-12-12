@@ -22,7 +22,7 @@
             id,
             first: await page("first", "a.webrequest.localhost"),
             second: await page("second", "a.webrequest.localhost"),
-            hidden: await page("hidden", "localhost"),
+            hidden: await page("hidden", "other.localhost"),
         };
 
         const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
