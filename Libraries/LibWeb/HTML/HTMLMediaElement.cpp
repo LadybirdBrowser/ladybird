@@ -12,6 +12,7 @@
 #include <AK/QuickSort.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
 #include <LibMedia/MediaSupport.h>
@@ -49,7 +50,6 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/MediaStreamPlayback.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/TextTrack.h>

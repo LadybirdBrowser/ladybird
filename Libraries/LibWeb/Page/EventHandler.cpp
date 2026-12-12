@@ -3700,8 +3700,13 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
 
     auto const* link = target->enclosing_link_element();
     Optional<URL::URL> link_url;
-    if (link)
+    Optional<ByteString> link_download_filename;
+    if (link) {
         link_url = document->encoding_parse_url(link->hyperlink_href());
+        link_download_filename = link->attribute(HTML::AttributeNames::download).map([](auto const& filename) {
+            return filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
+        });
+    }
 
     // NB: An image without a source has nothing for the image menu to act on.
     auto* image_element = as_if<HTML::HTMLImageElement>(*context_menu_node);
@@ -3730,7 +3735,7 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
         auto navigation = HTML::prepare_navigation_from_document(image_element->document(), image_url.release_value(), ReferrerPolicy::ReferrerPolicy::EmptyString);
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Image, .target = *image_element, .position = page_viewport_position, .link_url = move(link_url), .image_mime_type = image_mime_type });
         m_navigable->page().did_request_image_context_menu(image_element->unique_id());
-        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, page_viewport_position, move(navigation), "", modifiers, image_can_be_copied, move(link_navigation), move(image_mime_type));
+        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, page_viewport_position, move(navigation), "", modifiers, image_can_be_copied, move(link_navigation), move(link_download_filename), move(image_mime_type), image_element->request_settings());
     } else if (link) {
         // A selected range is only offered when the click lands within it.
         if (mouse_coordinates.has_value())
@@ -3739,7 +3744,7 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
             auto const& element = *link;
             auto navigation = HTML::prepare_navigation_from_document(*document, link_url.release_value(), element.hyperlink_referrer_policy());
             m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Link, .target = const_cast<DOM::Element&>(element), .position = page_viewport_position });
-            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, page_viewport_position, move(navigation), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers, selected_text_range_at_context_menu_position());
+            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, page_viewport_position, move(navigation), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers, selected_text_range_at_context_menu_position(), move(link_download_filename));
         }
     } else if (is<HTML::HTMLMediaElement>(*context_menu_node)) {
         auto& media_element = as<HTML::HTMLMediaElement>(*context_menu_node);
@@ -3772,7 +3777,7 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
             return HTML::prepare_navigation_from_document(media_element.document(), url, ReferrerPolicy::ReferrerPolicy::EmptyString);
         });
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Media, .target = media_element, .position = page_viewport_position, .media = menu });
-        m_navigable->page().did_request_media_context_menu(media_element.unique_id(), local_root_id, page_viewport_position, "", modifiers, menu, move(navigation));
+        m_navigable->page().did_request_media_context_menu(media_element.unique_id(), local_root_id, page_viewport_position, "", modifiers, menu, move(navigation), { .cors_setting = media_element.crossorigin() });
     } else {
         Optional<ContextMenuMisspelling> misspelling;
         if (mouse_coordinates.has_value()) {

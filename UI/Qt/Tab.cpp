@@ -1089,7 +1089,7 @@ Tab::~Tab()
         WebContentView::forget_state_of_discarded_tab(*m_deferred_tab->discarded_tab_state_id);
     if (m_deferred_tab.has_value()) {
         if (auto const* navigation = m_deferred_tab->first_load.get_pointer<Web::HTML::PreparedNavigationDescriptor>())
-            WebContentView::release_held_source_of_navigation(navigation->navigation_id);
+            WebContentView::release_held_navigation(navigation->navigation_id);
     }
     delete m_location_edit;
 }

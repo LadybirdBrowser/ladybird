@@ -219,6 +219,12 @@ void NavigationLoader::report_webdriver_bidi_response_end(Optional<StringView> e
         bidi->navigation_response_finished(end->context, end->network_response, 0, timing_info, error);
 }
 
+static bool page_has_transient_activation(Web::PageId page_id)
+{
+    auto page = WebContentPage::page_with_id(page_id);
+    return page && page->is_open() && page->has_traversable() && page->has_transient_user_activation();
+}
+
 bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, StartedInBrowserUI started_in_browser_ui, PopulationCompletionSteps completion_steps)
 {
     m_entry = entry;
@@ -230,8 +236,10 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
     else if (m_request.navigation_id.has_value())
         m_expected_ongoing_navigation = *m_request.navigation_id;
     m_population_page = population_page;
-    if (source.has_value() && m_request.source_snapshot_params.has_transient_activation && source->page->is_open() && source->page->has_traversable() && source->page->has_transient_user_activation())
-        m_source_page = source->page;
+    if (source.has_value()) {
+        m_source_page_id = source->page_id;
+        m_source_snapshot_has_transient_activation = m_request.source_snapshot_params.has_transient_activation && page_has_transient_activation(source->page_id);
+    }
     // NB: The source document can be gone by now, which leaves the navigation's initiator origin.
     if (source.has_value())
         m_source_origin = source->client_context->origin;
@@ -370,8 +378,7 @@ void NavigationLoader::attempt_to_create_a_non_fetch_scheme_document(URL::URL co
 void NavigationLoader::hand_off_to_external_software(URL::URL const& url, URL::Origin const& initiator_origin)
 {
     auto const sandboxing_flags = m_request.target_snapshot_params.sandboxing_flags;
-    // NB: The source page was kept only if the Hub verified the activation captured in the source snapshot.
-    auto source_snapshot_has_transient_activation = static_cast<bool>(m_source_page);
+    auto source_snapshot_has_transient_activation = m_source_snapshot_has_transient_activation;
 
     // 1. If all of the following are true:
     //    - navigable is not a top-level traversable;
@@ -389,7 +396,7 @@ void NavigationLoader::hand_off_to_external_software(URL::URL const& url, URL::O
     //    is to be allowed to invoke the external software in question. In particular, if hasTransientActivation is
     //    false, then the user agent should not invoke the external software package without prior user confirmation.
     // AD-HOC: The launch policy also checks whether the activation is still live.
-    auto has_transient_activation = m_source_page && m_source_page->is_open() && m_source_page->has_traversable() && m_source_page->has_transient_user_activation();
+    auto has_transient_activation = source_snapshot_has_transient_activation && page_has_transient_activation(*m_source_page_id);
     if (m_population_page->is_open())
         m_population_page->handle_external_url_from_navigation(url, initiator_origin, has_transient_activation);
 }

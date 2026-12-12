@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/HashTable.h>
+#include <AK/LexicalPath.h>
 #include <AK/Noncopyable.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
@@ -18,16 +19,21 @@
 #include <LibCompositing/Types.h>
 #include <LibCore/Forward.h>
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/SharedImage.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/SandboxingFlagSet.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
 #include <LibWebView/AuthenticatorManager.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/FileDownloader.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/OngoingNavigation.h>
 #include <WebContent/WebContentClientEndpoint.h>
@@ -105,21 +111,49 @@ public:
     // A navigation's source document as the UI process found it when it admitted the navigation: the page hosting it,
     // and what the UI process records of it.
     struct SourceOfNavigation {
-        NonnullRefPtr<WebContentPage> page;
+        Web::PageId page_id;
         NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context;
-        bool allows_downloading;
+        // https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
+        Web::HTML::SandboxingFlagSet active_sandboxing_flag_set;
         Web::HTML::EmbedderPolicy embedder_policy;
+        // The browsing session, local file access and extension of the process hosting the source.
+        WeakPtr<BrowsingSession> session;
+        MayReadLocalFile may_read_local_file;
+        RefPtr<Extension> hosted_extension;
+
+        // https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
+        // allows downloading: false if sourceDocument's active sandboxing flag set has the sandboxed downloads browsing
+        //                     context flag set; otherwise true
+        bool allows_downloading() const { return !has_flag(active_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedDownloads); }
+
+        // Reports a violation of the source's policies to its page, if the page still hosts it.
+        void report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective, u64 policy_index, URL::URL const&) const;
+    };
+    // A navigation a page asked the browser's UI to start, with the source the UI process verified it against.
+    struct NavigationFromPage {
+        Web::HTML::PreparedNavigationDescriptor descriptor;
+        SourceOfNavigation source;
+        // Keeps the blob URL entry that the navigation's URL names, which the page may revoke before the URL is fetched.
+        BlobURLHandle blob_url;
     };
     // The source whose active document is the navigable's, if the page hosts it and the fetch client is its environment.
     static Optional<SourceOfNavigation> source_of_navigation(CanonicalNavigable const&, WebContentPage&, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
     // The source in the process whose active document's environment the fetch client is.
     static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
-    // A navigation that the browser's UI may hold on to before it loads it, such as one for a link opened in a tab that
-    // waits to load in the background, keeps the source found for it now, as its source document may be gone by then.
-    static void hold_source_of_navigation(Web::HTML::PreparedNavigationDescriptor const&);
-    static Optional<SourceOfNavigation> take_held_source_of_navigation(Utf16String const& navigation_id, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
-    static void release_held_source_of_navigation(Utf16String const& navigation_id);
+    // Holds a navigation while the browser's UI opens a view to load it in, which names it by its navigation ID.
+    static void hold_navigation(NavigationFromPage);
+    static Optional<NavigationFromPage> take_held_navigation(Utf16String const& navigation_id);
     static RefPtr<WebContentPage> page_with_id(Web::PageId);
+
+    // Where the user chose to save a download the browser's UI started, before its response was fetched.
+    struct ChosenDownloadDestination {
+        LexicalPath path;
+        FileDownloader::MayReplaceDestination may_replace_destination { FileDownloader::MayReplaceDestination::No };
+    };
+    // Fetches a hyperlink's download in the context of its source document.
+    static void fetch_hyperlink_download(SourceOfNavigation, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client, URL::URL, Optional<ByteString> proposed_filename, Web::ReferrerPolicy::ReferrerPolicy, Optional<ChosenDownloadDestination>);
+    // Fetches the request in the context of the source document, and handles its response as a download.
+    static void fetch_download(SourceOfNavigation, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, Optional<ByteString> proposed_filename, Optional<ChosenDownloadDestination>);
 
     // Takes the text directive user activation of the active document of the navigable, which this page hosts. The
     // steps get false if the page closes first.
@@ -128,7 +162,6 @@ public:
     void handle_external_url_from_navigation(URL::URL const&, URL::Origin const& initiator_origin, bool has_transient_activation);
     // Starts creating the navigation params of a navigation of the navigable, from the source document that the request's
     // fetch client names. Returns null if the request names one and the source is not given.
-    NonnullRefPtr<NetworkLoader> create_network_loader(MayReadLocalFile);
     // A traversal to an entry whose document state held a WebExtension's page names the extension, whose files it may
     // load all of again.
     RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, StartedInBrowserUI, Optional<String> const& held_extension_uuid, Function<void(NavigationPopulationResult)> completion_steps);
@@ -465,10 +498,10 @@ private:
     virtual void did_change_title(Utf16String title) override;
     virtual void did_change_preferred_size(Gfx::IntSize size) override;
     virtual void did_request_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id) override;
-    virtual void did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, Optional<u64> text_fragment_generation_id) override;
+    virtual void did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, Optional<u64> text_fragment_generation_id, Optional<ByteString> download_filename) override;
     virtual void did_generate_text_fragment_url(u64 request_id, Optional<URL::URL> url) override;
-    virtual void did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type) override;
-    virtual void did_request_media_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, ByteString, unsigned, Web::MediaContextMenu menu, Optional<Web::HTML::PreparedNavigationDescriptor> navigation) override;
+    virtual void did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings request_settings) override;
+    virtual void did_request_media_context_menu(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, ByteString, unsigned, Web::MediaContextMenu menu, Optional<Web::HTML::PreparedNavigationDescriptor> navigation, Web::HTML::ResourceRequestSettings request_settings) override;
     virtual void did_get_highlighted_source(String html) override;
     virtual void did_get_debugger_environments(u64 request_id, Optional<String> error, Vector<DebuggerEnvironment> environments) override;
     virtual void did_evaluate_javascript_in_debugger_frame(u64 request_id, Optional<String> error, DebuggerEvaluationResult result) override;

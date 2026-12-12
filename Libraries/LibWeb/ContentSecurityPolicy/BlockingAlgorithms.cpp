@@ -33,23 +33,6 @@
 
 namespace Web::ContentSecurityPolicy {
 
-static Utf16FlyString const& directive_name(RemoteViolationDirective directive)
-{
-    switch (directive) {
-    case RemoteViolationDirective::FrameSrc:
-        return Directives::Names::FrameSrc;
-    case RemoteViolationDirective::ObjectSrc:
-        return Directives::Names::ObjectSrc;
-    case RemoteViolationDirective::FormAction:
-        return Directives::Names::FormAction;
-    case RemoteViolationDirective::ConnectSrc:
-        return Directives::Names::ConnectSrc;
-    case RemoteViolationDirective::WorkerSrc:
-        return Directives::Names::WorkerSrc;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 // AD-HOC: A client another process hosts has its global object there, so its page reports the violation to that
 //         process, by the violated policy's index in the client's CSP list.
 static void report_a_violation_of_a_remote_client(Page& page, u64 policy_index, Utf16FlyString const& directive, URL::URL const& url)
@@ -126,7 +109,7 @@ void report_a_violation_found_in_another_process(HTML::EnvironmentSettingsObject
 
 void report_a_violation_found_in_another_process(HTML::EnvironmentSettingsObject& settings, u64 policy_index, RemoteViolationDirective directive, URL::URL resource)
 {
-    report_a_violation_found_in_another_process(settings, policy_index, directive_name(directive), move(resource));
+    report_a_violation_found_in_another_process(settings, policy_index, remote_violation_directive_name(directive), move(resource));
 }
 
 // https://w3c.github.io/webappsec-csp/#should-block-navigation-response

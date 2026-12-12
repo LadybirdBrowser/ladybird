@@ -1418,7 +1418,7 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     }
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     if (operation->algorithm->source_snapshot_params().has_value())
-        potentially_target_specific_source_snapshot_params->allows_downloading = source.has_value() && source->allows_downloading;
+        potentially_target_specific_source_snapshot_params->allows_downloading = source.has_value() && source->allows_downloading();
     else
         potentially_target_specific_source_snapshot_params->allows_downloading = navigable.active_document().allows_downloading();
 
@@ -2186,7 +2186,7 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
         [](auto const&) -> Web::HTML::NavigationSourceSnapshot const* { return nullptr; });
     if (source_snapshot_params && source_snapshot_params->fetch_client.has_value() && requesting_page) {
         source = WebContentPage::find_source_of_navigation(requesting_page->client(), *source_snapshot_params->fetch_client);
-        if (source.has_value() && &source->page->traversable() != this)
+        if (source.has_value() && source->client_context->top_level_traversable_id != id())
             source.clear();
     }
 

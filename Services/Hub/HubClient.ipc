@@ -214,6 +214,7 @@ struct Hub::InitialState {
 
 [ExistingCpp]
 struct WebView::ContextMenuRequest {
+    u64 id;
     WebView::ContextMenuKind kind;
     Gfx::IntPoint widget_position;
     bool is_editable;
@@ -224,10 +225,9 @@ struct WebView::ContextMenuRequest {
     Vector<Utf16String> spelling_guesses;
     bool makes_link_to_highlight;
     bool can_inspect_element;
-    Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation;
-    Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
+    Optional<URL::URL> link_url;
+    Optional<URL::URL> resource_url;
     bool image_can_be_copied;
-    Optional<String> image_mime_type;
     Optional<Web::MediaContextMenu> media;
 }
 

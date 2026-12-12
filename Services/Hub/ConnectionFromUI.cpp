@@ -498,24 +498,11 @@ void ConnectionFromUI::view_did_choose_permission_prompt_device(u64 view_id, Web
         view->did_choose_permission_prompt_device(request, device_id);
 }
 
-void ConnectionFromUI::view_load_navigation(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation)
+void ConnectionFromUI::view_load_held_navigation(u64 view_id, Utf16String navigation_id)
 {
-    if (auto* view = find_view(view_id))
-        view->load(move(navigation));
-    else
-        WebView::WebContentPage::release_held_source_of_navigation(navigation.navigation_id);
-}
-
-void ConnectionFromUI::view_open_navigation_in_new_tab(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab)
-{
-    if (auto* view = find_view(view_id))
-        view->open_navigation_in_new_tab(move(navigation), activate_tab);
-}
-
-void ConnectionFromUI::view_open_navigation_in_new_window(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private)
-{
-    if (auto* view = find_view(view_id))
-        view->open_navigation_in_new_window(move(navigation), is_private);
+    auto navigation = WebView::WebContentPage::take_held_navigation(navigation_id);
+    if (auto* view = find_view(view_id); view && navigation.has_value())
+        view->load(navigation.release_value());
 }
 
 void ConnectionFromUI::view_traverse_the_history_to_step(u64 view_id, i32 step)
@@ -1002,9 +989,9 @@ void ConnectionFromUI::forget_state_of_discarded_tab(u64 discarded_tab_state_id)
     WebView::ViewImplementation::forget_state_of_discarded_tab(discarded_tab_state_id);
 }
 
-void ConnectionFromUI::release_held_source_of_navigation(Utf16String navigation_id)
+void ConnectionFromUI::release_held_navigation(Utf16String navigation_id)
 {
-    WebView::WebContentPage::release_held_source_of_navigation(navigation_id);
+    (void)WebView::WebContentPage::take_held_navigation(navigation_id);
 }
 
 Messages::HubServer::ViewHistoryStepAtDeltaResponse ConnectionFromUI::view_history_step_at_delta(u64 view_id, i32 delta)
@@ -1329,12 +1316,6 @@ void ConnectionFromUI::view_prefer_higher_quality_translation(u64 view_id, bool 
         view->page_translation().prefer_higher_quality_models(prefers_higher_quality);
 }
 
-void ConnectionFromUI::view_download_url(u64 view_id, URL::URL url, bool prompt_for_path, Optional<String> image_mime_type)
-{
-    if (auto* view = find_view(view_id))
-        view->download_url(url, prompt_for_path ? WebView::ViewImplementation::PromptForPath::Yes : WebView::ViewImplementation::PromptForPath::No, image_mime_type);
-}
-
 void ConnectionFromUI::view_inspect_context_menu_element(u64 view_id)
 {
     if (auto* view = find_view(view_id))
@@ -1357,6 +1338,12 @@ void ConnectionFromUI::view_learn_misspelling(u64 view_id, Utf16String word)
 {
     if (auto* view = find_view(view_id))
         view->learn_misspelling(word);
+}
+
+void ConnectionFromUI::view_do_context_menu_navigation_action(u64 view_id, u64 context_menu_id, WebView::ContextMenuNavigationTarget target, WebView::ContextMenuNavigationAction action)
+{
+    if (auto* view = find_view(view_id))
+        view->do_context_menu_navigation_action(context_menu_id, target, action);
 }
 
 void ConnectionFromUI::view_do_context_menu_media_action(u64 view_id, WebView::ContextMenuMediaAction action)

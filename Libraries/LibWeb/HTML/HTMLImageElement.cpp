@@ -7,6 +7,7 @@
 
 #include <AK/Hex.h>
 #include <AK/TemporaryChange.h>
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Bitmap.h>
@@ -35,7 +36,6 @@
 #include <LibWeb/HTML/HTMLPictureElement.h>
 #include <LibWeb/HTML/HTMLSourceElement.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
@@ -833,6 +833,15 @@ Optional<CSSPixels> HTMLImageElement::concrete_object_size_width_if_rendered() c
 
     // FIXME: Account for object-fit, which can make the concrete object size differ from the content box.
     return Painting::content_width(*layout_node);
+}
+
+ResourceRequestSettings HTMLImageElement::request_settings() const
+{
+    return {
+        .cors_setting = cors_setting(),
+        .referrer_policy = ReferrerPolicy::from_string(attribute(HTML::AttributeNames::referrerpolicy).value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString),
+        .uses_srcset_or_picture = DOM::RustFFI::rust_html_image_uses_srcset_or_picture(this),
+    };
 }
 
 bool HTMLImageElement::allows_auto_sizes() const

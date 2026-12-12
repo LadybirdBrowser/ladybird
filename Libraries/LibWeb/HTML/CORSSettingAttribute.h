@@ -6,20 +6,11 @@
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/Utf16View.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibWebCommon/HTML/CORSSettingAttribute.h>
 
 namespace Web::HTML {
 
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-settings-attribute
-enum class CORSSettingAttribute {
-    NoCORS,
-    Anonymous,
-    UseCredentials
-};
-
-[[nodiscard]] CORSSettingAttribute cors_setting_attribute_from_keyword(Optional<Utf16View> keyword);
 [[nodiscard]] Fetch::Infrastructure::Request::CredentialsMode cors_settings_attribute_credentials_mode(CORSSettingAttribute);
 
 }
