@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    canvas, div { display: block; width: 150px; height: 80px; border: 4px solid; padding: 8px 12px; }
+    div {
+        box-sizing: border-box;
+        writing-mode: vertical-rl;
+        transform: translate(20px, 5px) scale(2);
+        transform-origin: top left;
+    }
+    span { position: relative; top: 130px; border: 4px solid; padding: 8px 12px; }
+</style>
+<canvas></canvas>
+<div></div>
+<span>inline</span>
+<script>
+    test(() => {
+        for (const target of document.querySelectorAll("canvas, div")) {
+            const { x, y } = target.getBoundingClientRect();
+            const scale = target.localName === "div" ? 2 : 1;
+            for (const type of ["pointermove", "mousemove", "click"]) {
+                target.addEventListener(type, event => {
+                    println(`${target.localName} ${type}: ${event.offsetX},${event.offsetY}`);
+                });
+            }
+            internals.mouseMove(x + 6 * scale, y + 7 * scale);
+            internals.click(x + 30 * scale, y + 36 * scale);
+        }
+
+        const span = document.querySelector("span");
+        const rect = span.getBoundingClientRect();
+        span.onclick = event => println(`inline: ${event.offsetX}`);
+        internals.click(rect.x + 22, rect.y + 20);
+    });
+</script>
