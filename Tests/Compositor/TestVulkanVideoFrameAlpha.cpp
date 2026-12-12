@@ -10,16 +10,18 @@
 #include <LibCore/File.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/VulkanContext.h>
+#include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #include <LibMediaCodecs/Vulkan/VulkanVideoDevice.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
 #include <LibTest/TestCase.h>
-#include <Tests/LibMedia/RustDemuxer.h>
 
 // Tests/LibMedia/RustDemuxer/src/vulkan_decoded_frame.rs defines these functions.
 extern "C" {
 struct LadybirdMediaTestVideoFrame;
+
+using LadybirdMediaTestWriteError = void (*)(void* context, u8 category, u8 const* description, size_t size);
 
 LadybirdMediaTestVideoFrame const* ladybird_media_test_decode_first_video_frame_with_vulkan(u8 const* data, size_t size, LadybirdMediaVideoFrameView* view, void* error_context, LadybirdMediaTestWriteError);
 void ladybird_media_test_video_frame_release(LadybirdMediaTestVideoFrame const*);

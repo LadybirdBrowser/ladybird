@@ -2185,7 +2185,6 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "ladybird_allocator",
- "libaudio_rust",
  "libmedia_rust",
  "libmediadecoders_rust",
  "rustc-demangle",
