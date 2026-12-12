@@ -259,30 +259,6 @@ pub(super) fn is_character_data(node: Node<'_>) -> bool {
     )
 }
 
-/// Ensures the pre-insert validity of `node` into `parent` before `child`, for DOM::Node.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_ensure_pre_insert_validity(
-    node: &NodeCell,
-    parent: &NodeCell,
-    child: Option<&NodeCell>,
-    children_to_exclude: ChildrenToExclude,
-) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live, and nothing changes the DOM while the checks read it.
-    let from_cell = |cell| unsafe { Node::from_cell(cell, &main_thread) };
-    ensure_pre_insert_validity(
-        from_cell(node),
-        from_cell(parent),
-        child.map(from_cell),
-        children_to_exclude,
-    )
-}
-
 /// Pre-inserts `node` into `parent` before `child`, for DOM::Node, and answers which DOMException to throw if it throws
 /// one. `list` holds the nodes of step 1 of inserting.
 ///

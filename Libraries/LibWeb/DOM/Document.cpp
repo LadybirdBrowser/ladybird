@@ -4268,14 +4268,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Document::import_node(GC::Ref<Node> node, Imp
 }
 
 // https://dom.spec.whatwg.org/#concept-node-adopt
-void Document::adopt_node_steps(Node& node)
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/adopt.rs, and calls adopt_node_from_other_document() for
-    //     step 3.
-    RustFFI::rust_dom_adopt(&node, this);
-}
-
-// https://dom.spec.whatwg.org/#concept-node-adopt
 void Document::adopt_node_from_other_document(Node& node, Document& old_document)
 {
     // 3. If document is not oldDocument, then:
