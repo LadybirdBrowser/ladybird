@@ -123,7 +123,8 @@ fn link_reached_by_click(main_thread: &MainThread<'_>, click_target: NodeRef) ->
     None
 }
 
-/// A question that the default actions of a press or a click ask of the node they land on, see press_target_query().
+/// A question that the default actions of a press or a click ask of the node they land on, see
+/// rust_html_press_target_query().
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(dead_code, reason = "C++ constructs the variants")]
