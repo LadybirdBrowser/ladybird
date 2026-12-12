@@ -2286,8 +2286,8 @@ void WindowToolbar::update_extensions_button()
             open_extension_popup(extension_id);
         });
         button->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(button, &QToolButton::customContextMenuRequested, this, [this, button, extension_id = action.extension_id](QPoint const&) {
-            show_extension_button_menu(*button, extension_id);
+        QObject::connect(button, &QToolButton::customContextMenuRequested, this, [this, extension_id = action.extension_id](QPoint const&) {
+            show_extension_button_menu(extension_id);
         });
         bar_layout->addWidget(button, 0, Qt::AlignVCenter);
         m_extension_buttons.append(button);
@@ -2306,9 +2306,11 @@ void WindowToolbar::open_extensions_page()
     browser_window().new_tab_from_url(URL::URL::about("extensions"sv), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
 }
 
-void WindowToolbar::show_extension_button_menu(QToolButton& button, String const& extension_id)
+// NB: The menu belongs to the toolbar, as the buttons are made again whenever an extension changes, as when its icon is
+//     decoded, and its actions name the extension by its ID.
+void WindowToolbar::show_extension_button_menu(String const& extension_id)
 {
-    auto* menu = new QMenu(&button);
+    auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     QObject::connect(menu->addAction("Remove from Toolbar"), &QAction::triggered, this, [extension_id] {
         HubConnection::the().async_set_extension_pinned(extension_id, false);
