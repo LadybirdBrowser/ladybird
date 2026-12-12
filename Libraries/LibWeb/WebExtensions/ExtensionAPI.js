@@ -533,6 +533,8 @@
     }
 
     function didClosePort(state, error) {
+        // NB: A port that never opened keeps nothing that it was to post.
+        state.queuedMessages = new MapConstructor();
         if (!state.isOpen) return;
         state.isOpen = false;
         if (error !== null) state.port.error = ObjectFreeze({ message: error });
