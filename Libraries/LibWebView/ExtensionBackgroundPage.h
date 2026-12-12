@@ -31,6 +31,7 @@ public:
 
     void start();
     bool is_running() const { return m_view; }
+    void browser_system_theme_did_change();
     // Whether the page loaded and ran its scripts since it last started.
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }
     // Calls the callback once the page has finished loading, at once if it has, or with why it never will.

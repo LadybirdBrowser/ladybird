@@ -3825,6 +3825,17 @@ Web::CSS::PreferredColorScheme Application::interface_color_scheme() const
     return preferred_color_scheme_for(m_settings->appearance().interface_theme);
 }
 
+void Application::set_browser_system_theme(Core::AnonymousBuffer const& theme)
+{
+    if (!theme.is_valid() || (m_browser_system_theme.is_valid() && m_browser_system_theme.bytes() == theme.bytes()))
+        return;
+    m_browser_system_theme = theme;
+    for (auto const& extension : extension_registry().extensions()) {
+        if (auto* background_page = extension->background_page())
+            background_page->browser_system_theme_did_change();
+    }
+}
+
 void Application::update_website_color_scheme()
 {
     auto const& appearance = m_settings->appearance();
