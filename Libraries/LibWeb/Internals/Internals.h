@@ -119,6 +119,8 @@ public:
     void mouse_event_through_ui_process(Bindings::MouseEventThroughUIProcessType, double x, double y, Bindings::MouseEventThroughUIProcessOptions const&, GC::Ref<WebIDL::Promise>);
     void wheel_through_ui_process(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Bindings::WheelTicks const&, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise>);
     void send_key(HTML::HTMLElement&, Utf16String const&, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedLong repeat_count);
+    String data_list_suggestions();
+    void choose_data_list_suggestion(WebIDL::UnsignedLong index);
     String select_picker_items();
     GC::Ref<Geometry::DOMRect> last_select_picker_anchor();
     void choose_select_picker_item(Utf16String const& label);

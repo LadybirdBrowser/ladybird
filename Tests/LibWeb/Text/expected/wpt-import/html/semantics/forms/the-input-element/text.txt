@@ -1,0 +1,23 @@
+Harness status: OK
+
+Found 18 tests
+
+18 Pass
+Pass	Value returns the current value for text
+Pass	Setting value changes the current value for text
+Pass	Value sanitization algorithm should strip line breaks for text
+Pass	files attribute must return null for text
+Pass	valueAsDate attribute must return null for text
+Pass	valueAsNumber attribute must return NaN for text
+Pass	list attribute must return null for text
+Pass	stepDown does not apply for text
+Pass	stepUp does not apply for text
+Pass	Value returns the current value for search
+Pass	Setting value changes the current value for search
+Pass	Value sanitization algorithm should strip line breaks for search
+Pass	files attribute must return null for search
+Pass	valueAsDate attribute must return null for search
+Pass	valueAsNumber attribute must return NaN for search
+Pass	list attribute must return null for search
+Pass	stepDown does not apply for search
+Pass	stepUp does not apply for search

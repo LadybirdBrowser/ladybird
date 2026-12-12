@@ -13,6 +13,7 @@
 //! the tree of a text input, and in an InputShadowParts at the start of its type specific state, right after its
 //! ImageProviderCore. C++ traces both.
 
+use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use crate::css::property_metadata::property_id;
@@ -64,6 +65,7 @@ use crate::html::image_provider::shown_image_data;
 use crate::html::input;
 use crate::html::input_extras::ensure_input_extras;
 use crate::html::input_extras::input_extras;
+use crate::html::input_state::INPUT_FACT_DATA_LIST_SUGGESTIONS;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::INPUT_FACT_MAXLENGTH_APPLIES;
@@ -76,6 +78,7 @@ use crate::html::input_state::value;
 use crate::html::option;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::text_control::INPUT_PICKER_IS_OPEN;
 use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
 use crate::html::text_control::relevant_value_length;
@@ -383,6 +386,7 @@ pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: 
     }
 
     update_shadow_tree(main_thread, input);
+    refresh_data_list_suggestions(main_thread, input);
 }
 
 /// Has `input`, whose value the reset or clear algorithm just set, show it. `value_changed` says whether the value
@@ -1047,6 +1051,21 @@ fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeRef) {
 pub(crate) fn suggestions_source_element_did_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
     if type_state(input) == INPUT_TYPE_STATE_RANGE {
         update_slider_ticks(main_thread, input);
+    } else {
+        refresh_data_list_suggestions(main_thread, input);
+    }
+}
+
+fn refresh_data_list_suggestions(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if text_control_core(&input).has(INPUT_PICKER_IS_OPEN)
+        && facts(type_state(input)) & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0
+    {
+        let step = if has_attribute(as_element(main_thread, input), "list") {
+            InputStep::ShowDataListSuggestions
+        } else {
+            InputStep::CloseDataListSuggestions
+        };
+        hooks::input_step(main_thread, input, step, false);
     }
 }
 
@@ -1264,6 +1283,41 @@ pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
             update_image_button_alt_text_shadow_tree(&mut main_thread, input);
         }
         InputShadowTreeStep::UpdateFileInputShadowTree => update_file_input_shadow_tree(&mut main_thread, input),
+    }
+    false
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_sanitized_prefix_length(input: &NodeCell, prefix: usize) -> usize {
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+    let prefix = unsafe { ak::Utf16String::from_raw_owned(prefix) };
+    sanitize_value(&mut main_thread, input, prefix).length_in_code_units()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_data_list_suggestions(
+    input: &NodeCell,
+    context: *mut c_void,
+    visit: unsafe extern "C" fn(*mut c_void, usize, usize) -> bool,
+) -> bool {
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+    let Some(list) = suggestions_source_element(&main_thread, input) else {
+        return false;
+    };
+    let mut current = list.next_in_subtree(list);
+    while let Some(node) = current {
+        current = node.next_in_subtree(list);
+        if !option::is_option(node) || option::is_disabled(&main_thread, node) {
+            continue;
+        }
+        let value = option::value(&main_thread, node);
+        if value.is_empty() {
+            continue;
+        }
+        let label = option::display_label(&main_thread, node);
+        if unsafe { visit(context, value.into_raw(), label.into_raw()) } {
+            return true;
+        }
     }
     false
 }

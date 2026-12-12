@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<input type="email" multiple list="addresses" id="field">
+<datalist id="addresses">
+    <option value="bob@example.test" label="alice@example.test's colleague"></option>
+    <option value="carol@example.test"></option>
+    <option value="a@bc"></option>
+</datalist>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const key = (name, count = 1) => internals.sendKey(field, name, 0, count);
+        const choose = name => {
+            key("Down");
+            internals.chooseDataListSuggestion(0);
+            println(name + ": " + field.value);
+        };
+
+        field.value = "alice@example.test";
+        choose("label match");
+        field.value = "x@y,alice@example.test,carol@example.test";
+        key("Home");
+        key("Right", "x@y,alice@example.test".length);
+        choose("middle label match");
+        field.value = "a@b,c@d";
+        key("Home");
+        key("Right", 3);
+        choose("before comma");
+        field.value = "alice";
+        choose("partial label");
+        field.value = "alice@example.test,bob@ex";
+        choose("partial domain");
+        field.value = "alice@example.test, bo";
+        choose("after a comma");
+        field.value = "alice@example.test,";
+        choose("empty address");
+        field.value = "bo,carol@example.test";
+        key("Home");
+        choose("first address");
+        field.value = "alice@example.test,bo,carol@example.test";
+        key("Home");
+        key("Right", "alice@example.test,b".length);
+        choose("middle address");
+        internals.sendText(field, "x");
+        println("caret: " + field.value);
+
+        field.value = "";
+        internals.sendText(field, "alice@example.test, ca");
+        key("Down");
+        key("Return");
+        println("typed: " + field.value);
+
+        addresses.append(new Option("c@dd"), new Option("e@ff"));
+        field.value = "";
+        internals.sendText(field, "a@b, c@d,e@f");
+        key("Left", 4);
+        choose("typed space before middle address");
+        internals.sendText(field, "x");
+        println("middle caret: " + field.value);
+
+        field.value = "";
+        internals.sendText(field, " a@b ,  c@d ,e@f");
+        key("Left", 4);
+        choose("spaces around both addresses");
+        internals.sendText(field, "x");
+        println("caret after trimmed prefix: " + field.value);
+
+        field.multiple = false;
+        field.value = "alice@example.test";
+        choose("single address");
+
+        field.multiple = true;
+        for (const choice of ["b@x", " b@x "]) {
+            addresses.replaceChildren(new Option("", choice));
+            field.value = "b,c@d";
+            key("Home");
+            key("Right");
+            choose(JSON.stringify(choice));
+            internals.sendText(field, "z");
+            println("after typing: " + field.value);
+        }
+    });
+</script>

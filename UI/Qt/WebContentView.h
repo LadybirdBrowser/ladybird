@@ -74,6 +74,7 @@ Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::Keyboard
 
 class CrashOverlayUrlLabel;
 class CrashReportReviewWidget;
+class DataListPopup;
 class PageOverlay;
 class ScreenshotViewer;
 class SelectDropdown;
@@ -330,6 +331,7 @@ private:
 
     bool m_focused_field_wants_input_panel { false };
 
+    QPointer<DataListPopup> m_data_list_popup;
     QPointer<SelectDropdown> m_select_dropdown;
     u64 m_select_dropdown_crash_count { 0 };
     u64 m_select_dropdown_closes_queued { 0 };

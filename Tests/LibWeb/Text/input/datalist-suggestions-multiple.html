@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<form novalidate>
+    <input type="email" multiple list="addresses" id="field">
+    <button>Submit</button>
+</form>
+<datalist id="addresses"><option value="bob@example.test"></option></datalist>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        field.form.onsubmit = event => {
+            event.preventDefault();
+            println("submitted: " + field.value);
+        };
+        const report = () => println(field.value + ": " + (internals.dataListSuggestions() || "closed"));
+        internals.sendText(field, "a@b,bo");
+        internals.sendKey(field, "Down");
+        report();
+        field.multiple = false;
+        report();
+        internals.sendKey(field, "Return");
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        field.value = "";
+        internals.sendText(field, "bo");
+        internals.sendKey(field, "Down");
+        report();
+        field.multiple = true;
+        report();
+    });
+</script>

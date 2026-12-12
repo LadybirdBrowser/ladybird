@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	Value returns the current value for hidden
+Pass	Setting value changes the current value for hidden
+Pass	files attribute must return null for hidden
+Pass	valueAsDate attribute must return null for hidden
+Pass	valueAsNumber attribute must return NaN for hidden
+Pass	list attribute must return null for hidden
+Pass	stepDown does not apply for hidden
+Pass	stepUp does not apply for hidden
+Pass	input type=hidden is barred from constraint validation

@@ -1,0 +1,8 @@
+cancel: beforeinput insertReplacementText true bob@example.test bo => bo
+read-only: beforeinput insertReplacementText true bob@example.test bo => bo
+remove option: beforeinput insertReplacementText true bob@example.test bo => bo
+accept: beforeinput insertReplacementText true bob@example.test bo, input insertReplacementText false bob@example.test bob@example.test, change => bob@example.test
+cancel email: beforeinput insertReplacementText true bob@example.test a@b,bo => a@b,bo
+script edit: beforeinput insertReplacementText true bob@example.test a@b,bo => c@d,bo
+single address: beforeinput insertReplacementText true bob@example.test c@d,bo => c@d,bo
+accept email: beforeinput insertReplacementText true bob@example.test c@d,bo, input insertReplacementText false bob@example.test c@d,bob@example.test, change => c@d,bob@example.test

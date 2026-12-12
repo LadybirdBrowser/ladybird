@@ -171,6 +171,8 @@ public:
     static void did_fire_user_edit_input_event(DOM::Node* control);
 
 protected:
+    void reveal_cursor_after_edit();
+
     // NB: libweb_rust keeps the value, the selection and the flags of a text control in its core, see
     //     Rust/src/html/text_control.rs.
     bool has_text_control_flag(u16 flag) const { return m_text_control_core.flags & flag; }
@@ -203,7 +205,6 @@ private:
     TextAffinity selection_end_affinity() const { return static_cast<TextAffinity>(m_text_control_core.selection_end_affinity); }
     void move_cursor_by_page(bool forward, bool collapse);
     void scroll_cursor_into_view();
-    void reveal_cursor_after_edit();
     void selection_was_changed(SelectionSource);
 };
 

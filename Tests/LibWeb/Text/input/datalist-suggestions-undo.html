@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<input id="field" list="names">
+<datalist id="names"><option>alice</option></datalist>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const modifier = internals.MOD_CTRL | internals.MOD_SUPER;
+        const report = name => println(name + ": " + JSON.stringify(field.value));
+        internals.sendText(field, "a");
+        internals.sendKey(field, "Down");
+        internals.sendKey(field, "Return");
+        report("accept");
+        internals.sendKey(field, "Z", modifier);
+        report("undo");
+        internals.sendKey(field, "Z", modifier | internals.MOD_SHIFT);
+        report("redo");
+
+        field.value = "";
+        internals.sendText(field, "a");
+        field.addEventListener("beforeinput", event => event.preventDefault(), { once: true });
+        internals.chooseDataListSuggestion(0);
+        report("cancel");
+        internals.sendKey(field, "Z", modifier);
+        report("undo typing after cancel");
+    });
+</script>

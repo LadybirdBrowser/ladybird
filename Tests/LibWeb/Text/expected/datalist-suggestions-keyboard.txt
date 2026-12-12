@@ -1,0 +1,12 @@
+prefix: Alina, submits=0
+last match by label: Z, submits=0
+edit clears highlight: alic, submits=1
+Escape: ali, submits=2
+canceled Down: ali, submits=3
+removed highlighted option: ali, submits=3
+case folding: strasse, submits=3
+script edit: strasse (Street)
+accept after script edit: strasse, submits=3
+composing: *Alice, Z (Alicia)
+Return during composition: ali, submits=3
+Return after composition: Alice, submits=3

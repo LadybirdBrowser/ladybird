@@ -14,6 +14,7 @@
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QScreen>
 #include <QScrollBar>
 #include <QTimer>
 #include <QWidget>
@@ -26,7 +27,7 @@ struct Report {
     Optional<u32> selected_item_id;
 };
 
-void record_reports(Ladybird::SelectDropdown& dropdown, Report& report)
+void record_reports(auto& dropdown, Report& report)
 {
     dropdown.on_closed = [&report](u64 request_id, Optional<u32> const& selected_item_id) {
         ++report.calls;
@@ -776,4 +777,95 @@ TEST_CASE(option_rows_fit_a_large_font_in_the_application_style)
     EXPECT(text_height > 22);
 
     QApplication::setStyle(previous_style);
+}
+
+TEST_CASE(datalist_request_arriving_after_focus_moves_to_browser_chrome)
+{
+    QWidget window;
+    QWidget web_view(&window);
+    QWidget location_bar(&window);
+    window.show();
+    window.activateWindow();
+    QApplication::processEvents();
+    web_view.setFocus();
+    EXPECT(web_view.hasFocus());
+    location_bar.setFocus();
+    EXPECT(location_bar.hasFocus());
+    EXPECT(web_view.isVisible());
+    EXPECT(window.isActiveWindow());
+
+    Ladybird::DataListPopup popup(&web_view);
+    Report report;
+    record_reports(popup, report);
+    Vector<Web::HTML::SelectItem> items;
+    items.append(Web::HTML::DataListSuggestion { 1, "Alice"_utf16, {} });
+    popup.open(42, { 10, 10, 100, 20 }, items);
+    EXPECT(!popup.isVisible());
+    EXPECT_EQ(report.calls, 1);
+    EXPECT_EQ(report.request_id, 42u);
+    EXPECT(!report.selected_item_id.has_value());
+
+    web_view.setFocus();
+    popup.open(43, { 10, 10, 100, 20 }, items);
+    EXPECT(popup.isVisible());
+    EXPECT(web_view.hasFocus());
+    popup.dismiss();
+}
+
+TEST_CASE(datalist_suggestions_do_not_cover_the_input)
+{
+    QWidget window;
+    QWidget web_view(&window);
+    window.show();
+    window.activateWindow();
+    QApplication::processEvents();
+    web_view.setFocus();
+
+    Ladybird::DataListPopup popup(&web_view);
+    Vector<Web::HTML::SelectItem> items;
+    for (u32 id = 1; id <= 8; ++id)
+        items.append(Web::HTML::DataListSuggestion { id, "Alice"_utf16, {} });
+
+    auto available = web_view.screen()->availableGeometry();
+    auto open = [&](QRect input) {
+        popup.open(1, input, items);
+        QApplication::processEvents();
+        EXPECT(popup.isVisible());
+        EXPECT(web_view.hasFocus());
+        EXPECT(available.contains(popup.geometry()));
+        EXPECT(!input.intersects(popup.geometry()));
+    };
+
+    QRect input { available.left(), available.top(), 160, 30 };
+    open(input);
+    EXPECT_EQ(popup.geometry().top(), input.bottom() + 1);
+    auto full_height = popup.height();
+
+    input.moveBottom(available.bottom() - full_height);
+    open(input);
+    EXPECT_EQ(popup.geometry().top(), input.bottom() + 1);
+    EXPECT_EQ(popup.height(), full_height);
+
+    input.moveBottom(available.bottom() - 10);
+    open(input);
+    EXPECT_EQ(popup.geometry().bottom(), input.top() - 1);
+    EXPECT_EQ(popup.height(), full_height);
+
+    for (auto more_space_above : { true, false }) {
+        auto above = more_space_above ? 80 : 40;
+        auto below = more_space_above ? 40 : 80;
+        input.setTop(available.top() + above);
+        input.setBottom(available.bottom() - below);
+        open(input);
+        EXPECT_EQ(popup.height(), 80);
+        EXPECT_EQ(popup.geometry().top(), more_space_above ? available.top() : input.bottom() + 1);
+        EXPECT(popup.verticalScrollBar()->maximum() > 0);
+    }
+
+    Report report;
+    record_reports(popup, report);
+    popup.open(1, available, items);
+    EXPECT(!popup.isVisible());
+    EXPECT_EQ(report.calls, 1);
+    EXPECT(!report.selected_item_id.has_value());
 }

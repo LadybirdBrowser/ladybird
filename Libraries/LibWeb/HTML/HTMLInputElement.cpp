@@ -377,6 +377,9 @@ void HTMLInputElement::show_picker_of_supported_type()
             set_is_open(true);
             document().page().did_request_date_picker(weak_element, type().to_utf16_string(), value(),
                 get_attribute(AttributeNames::min).value_or({}), get_attribute(AttributeNames::max).value_or({}));
+        } else if (supports_data_list_suggestions()) {
+            focus();
+            show_data_list_suggestions();
         }
     }
 }
@@ -574,6 +577,14 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         //     only through the replaced-content facts; nothing else schedules a relayout.
         set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
         return false;
+    case DOM::RustFFI::InputStep::ShowDataListSuggestions:
+        return show_data_list_suggestions();
+    case DOM::RustFFI::InputStep::MoveDataListHighlight:
+        return move_data_list_highlight(flag);
+    case DOM::RustFFI::InputStep::AcceptDataListSuggestion:
+        return accept_highlighted_suggestion();
+    case DOM::RustFFI::InputStep::CloseDataListSuggestions:
+        return close_data_list_suggestions();
     case DOM::RustFFI::InputStep::ClosePicker:
         set_is_open(false);
         return false;
@@ -660,6 +671,189 @@ void HTMLInputElement::set_slider_value_from_user(double number, CommitChange co
     DOM::RustFFI::rust_html_input_set_slider_value_from_user(this, number, commit == CommitChange::Yes);
 }
 
+bool HTMLInputElement::supports_data_list_suggestions() const
+{
+    return has_type_fact(DOM::RustFFI::INPUT_FACT_DATA_LIST_SUGGESTIONS) && has_attribute(AttributeNames::list);
+}
+
+struct EmailAddressAtCaret {
+    Utf16View before;
+    Utf16View address;
+    Utf16View after;
+};
+
+static Optional<EmailAddressAtCaret> email_address_at_caret(HTMLInputElement const& input, Utf16View value)
+{
+    if (!input.accepts_multiple_email_addresses())
+        return {};
+
+    auto editor_text = input.relevant_value();
+    auto comma = editor_text.utf16_view().find_last_code_point_offset(',', input.selection_focus_offset());
+    auto start = comma.has_value() ? *comma + 1 : 0;
+    if (start && editor_text.length_in_code_units() != value.length_in_code_units()) {
+        auto prefix = Utf16String::from_utf16(editor_text.utf16_view().substring_view(0, start));
+        start = DOM::RustFFI::rust_html_input_sanitized_prefix_length(&input, move(prefix).into_raw());
+    }
+    auto end = value.find_code_unit_offset(',', start).value_or(value.length_in_code_units());
+    return EmailAddressAtCaret { value.substring_view(0, start), value.substring_view(start, end - start), value.substring_view(end) };
+}
+
+static TraversalDecision for_each_matching_suggestion(HTMLInputElement& input, auto callback)
+{
+    if (!input.is_connected() || !input.document().is_fully_active() || input.document().focused_area().ptr() != &input || !input.is_mutable() || !input.is_focusable())
+        return TraversalDecision::Continue;
+
+    auto query = input.value();
+    if (auto entry = email_address_at_caret(input, query); entry.has_value())
+        query = Utf16String::from_utf16(entry->address);
+    query = query.to_casefold();
+    auto visit = [&](Utf16String value, Utf16String label) {
+        if (label == value)
+            label = {};
+        bool is_prefix = true;
+        if (!query.is_empty()) {
+            auto folded_value = value.to_casefold();
+            auto offset = folded_value.find_code_unit_offset(query.utf16_view());
+            if (!offset.has_value() && !label.to_casefold().contains(query.utf16_view()))
+                return TraversalDecision::Continue;
+            is_prefix = offset == 0uz;
+        }
+        return callback(move(value), move(label), is_prefix);
+    };
+    auto stopped = DOM::RustFFI::rust_html_input_data_list_suggestions(&input, &visit, [](void* context, size_t value, size_t label) {
+        return (*static_cast<decltype(visit)*>(context))(Utf16String::adopt_raw(value), Utf16String::adopt_raw(label)) == TraversalDecision::Break;
+    });
+    return stopped ? TraversalDecision::Break : TraversalDecision::Continue;
+}
+
+bool HTMLInputElement::show_data_list_suggestions()
+{
+    if (!supports_data_list_suggestions())
+        return false;
+
+    Vector<SelectItem> items;
+    Vector<SelectItem> other_matches;
+    for_each_matching_suggestion(*this, [&](Utf16String value, Utf16String label, bool is_prefix) {
+        auto id = ++ensure_type_specific_state().next_suggestion_id;
+        (is_prefix ? items : other_matches).append(DataListSuggestion { id, move(value), move(label) });
+        return TraversalDecision::Continue;
+    });
+    items.extend(move(other_matches));
+    if (items.is_empty()) {
+        close_data_list_suggestions();
+        return false;
+    }
+    if (!document().page().did_request_select_dropdown(*this, move(items)))
+        return false;
+    set_is_open(true);
+    return true;
+}
+
+bool HTMLInputElement::close_data_list_suggestions()
+{
+    if (!is_open() || has_type_fact(DOM::RustFFI::INPUT_FACT_SUPPORTS_A_PICKER))
+        return false;
+    document().page().close_select_dropdown_of(*this);
+    set_is_open(false);
+    return true;
+}
+
+bool HTMLInputElement::move_data_list_highlight(bool down)
+{
+    if (!is_open())
+        return down && show_data_list_suggestions();
+    if (!supports_data_list_suggestions())
+        return false;
+
+    auto items = document().page().select_dropdown_items();
+    if (items.is_empty() || !items.first().has<DataListSuggestion>())
+        return false;
+    size_t next = down ? 0 : items.size() - 1;
+    for (size_t i = 0; i < items.size(); ++i) {
+        auto& suggestion = items[i].get<DataListSuggestion>();
+        if (suggestion.highlighted) {
+            suggestion.highlighted = false;
+            if (down)
+                next = AK::min(i + 1, items.size() - 1);
+            else
+                next = i > 0 ? i - 1 : 0;
+            break;
+        }
+    }
+    items[next].get<DataListSuggestion>().highlighted = true;
+    return document().page().did_request_select_dropdown(*this, move(items));
+}
+
+bool HTMLInputElement::accept_highlighted_suggestion()
+{
+    if (!is_open() || !supports_data_list_suggestions())
+        return false;
+    if (document().is_input_method_composing())
+        return true;
+
+    Optional<Utf16String> value;
+    for (auto const& item : document().page().select_dropdown_items()) {
+        if (item.has<DataListSuggestion>() && item.get<DataListSuggestion>().highlighted) {
+            value = item.get<DataListSuggestion>().value;
+            break;
+        }
+    }
+    close_data_list_suggestions();
+    if (!value.has_value())
+        return false;
+    did_choose_data_list_suggestion(*value);
+    return true;
+}
+
+void HTMLInputElement::did_choose_data_list_suggestion(Utf16String const& choice)
+{
+    auto choice_is_available = [&] {
+        if (!supports_data_list_suggestions() || document().is_input_method_composing())
+            return false;
+        return for_each_matching_suggestion(*this, [&](Utf16String const& value, auto const&, bool) {
+            return value == choice ? TraversalDecision::Break : TraversalDecision::Continue;
+        }) == TraversalDecision::Break;
+    };
+    if (!choice_is_available())
+        return;
+
+    auto previous_value = value();
+    auto previous_type = type_state();
+    auto previous_caret = selection_focus_offset();
+    auto replacement = choice;
+    auto caret = choice.length_in_code_units();
+    auto entry = email_address_at_caret(*this, previous_value);
+    if (entry.has_value()) {
+        Utf16StringBuilder builder;
+        builder.append(entry->before);
+        builder.append(choice);
+        caret = DOM::RustFFI::rust_html_input_sanitized_prefix_length(this, Utf16String::from_utf16(builder.view()).into_raw());
+        builder.append(entry->after);
+        replacement = builder.to_string();
+    }
+
+    UIEvents::InputEventOptions options;
+    options.input_type = UIEvents::InputTypes::insertReplacementText;
+    options.data = choice;
+    auto before_input = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, options, {}, HighResolutionTime::current_high_resolution_time(relevant_settings_object(*this)));
+    if (!dispatch_event(before_input))
+        return;
+    if (type_state() != previous_type || value() != previous_value || !choice_is_available())
+        return;
+    if (accepts_multiple_email_addresses() != entry.has_value())
+        return;
+    if (entry.has_value() && selection_focus_offset() != previous_caret)
+        return;
+
+    MUST(set_value(replacement.utf16_view()));
+    bool value_changed = value() != previous_value;
+    DOM::RustFFI::rust_html_input_did_choose_data_list_suggestion(this, caret, value_changed);
+    will_fire_user_edit_input_event(this, value_changed);
+    dispatch_event(UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::input, options, {}, HighResolutionTime::current_high_resolution_time(relevant_settings_object(*this))));
+    reveal_cursor_after_edit();
+    DOM::RustFFI::rust_html_input_commit_pending_changes(this);
+}
+
 void HTMLInputElement::did_receive_focus()
 {
     auto focus_trigger = document().last_focus_trigger();
@@ -686,6 +880,7 @@ void HTMLInputElement::did_receive_focus()
 
 void HTMLInputElement::did_lose_focus()
 {
+    close_data_list_suggestions();
     reveal_cursor_in_control_if_pending();
 
     if (has_date_picker())
@@ -709,6 +904,7 @@ bool HTMLInputElement::has_selectable_text() const
 // NB: libweb_rust runs the other type change steps, see Rust/src/html/input_attributes.rs.
 bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
 {
+    close_data_list_suggestions();
     auto old_state = type_state();
 
     // NB: A focused input changing type can change whether it is sensitive, such as a password field.
@@ -941,6 +1137,7 @@ void HTMLInputElement::inserted()
 
 void HTMLInputElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
 {
+    close_data_list_suggestions();
     Base::removed_from(is_subtree_root, old_ancestor, old_root);
     update_radio_button_group_registration();
 }

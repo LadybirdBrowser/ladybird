@@ -133,6 +133,7 @@ pub const INPUT_FACT_SUPPORTS_A_PICKER: u32 = 1 << 20;
 pub const INPUT_FACT_IS_SUBMIT_BUTTON: u32 = 1 << 21;
 /// The control can have a text editing cursor.
 pub const INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR: u32 = 1 << 22;
+pub const INPUT_FACT_DATA_LIST_SUGGESTIONS: u32 = 1 << 23;
 
 /// What applies to the states that edit text on one line: the Text, Search, Telephone and Password states.
 /// NB: For web compatibility, the Email and Number states are one line plain text edit controls as well, which the URL
@@ -177,16 +178,17 @@ pub static ladybird_input_type_facts: [u32; INPUT_TYPE_STATE_COUNT] = [
     // Hidden
     INPUT_FACT_VALUE_MODE_DEFAULT | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR,
     // Text
-    TEXT_EDIT,
+    TEXT_EDIT | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // Search
-    TEXT_EDIT,
+    TEXT_EDIT | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // Telephone
-    TEXT_EDIT,
+    TEXT_EDIT | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // URL
-    TEXT_EDIT & !INPUT_FACT_IS_SINGLE_LINE,
+    (TEXT_EDIT & !INPUT_FACT_IS_SINGLE_LINE) | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // Email
     (TEXT_EDIT & !(INPUT_FACT_SELECTION_APPLIES | INPUT_FACT_SELECTION_DIRECTION_APPLIES))
-        | INPUT_FACT_MULTIPLE_APPLIES,
+        | INPUT_FACT_MULTIPLE_APPLIES
+        | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // Password
     TEXT_EDIT,
     // Date
@@ -263,6 +265,12 @@ pub(crate) fn type_state(input: NodeRef) -> u8 {
 #[inline(always)]
 pub(crate) fn facts(type_state: u8) -> u32 {
     ladybird_input_type_facts[usize::from(type_state)]
+}
+
+pub(crate) fn supports_a_picker(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    let facts = facts(type_state(input));
+    facts & INPUT_FACT_SUPPORTS_A_PICKER != 0
+        || (facts & INPUT_FACT_DATA_LIST_SUGGESTIONS != 0 && has_attribute(as_element(main_thread, input), "list"))
 }
 
 /// The value of the value content attribute of `input` in no namespace, or the empty string where it has none.

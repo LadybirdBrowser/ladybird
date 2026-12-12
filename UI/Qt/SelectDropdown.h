@@ -16,6 +16,7 @@
 
 #include <QMenu>
 #include <QRect>
+#include <QTreeWidget>
 
 namespace Ladybird {
 
@@ -53,6 +54,23 @@ private:
     bool m_suppress_close_report { false };
     Optional<u32> m_chosen_item_id;
     QList<QAction*> m_retired_actions;
+};
+
+class DataListPopup final : public QTreeWidget {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit DataListPopup(QWidget* parent);
+    void open(u64 request_id, QRect const& input, Vector<Web::HTML::SelectItem> const&);
+    void dismiss(Optional<u32> choice = {});
+    void close_without_reporting();
+
+    Function<void(u64, Optional<u32> const&)> on_closed;
+
+private:
+    bool eventFilter(QObject*, QEvent*) override;
+
+    Optional<u64> m_request_id;
 };
 
 }

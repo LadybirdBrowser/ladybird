@@ -1,0 +1,5 @@
+accept: "alice"
+undo: "alice"
+redo: "alice"
+cancel: "a"
+undo typing after cancel: ""
