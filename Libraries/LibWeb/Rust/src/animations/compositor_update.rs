@@ -17,10 +17,11 @@ use super::host_timing::{FfiAnimationKind, FfiAnimationTimingState, FfiComposito
 use super::keyframes::{KeyframeSet, KeyframeValue};
 use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
 use super::timing::{AnimationEffectPhase, AnimationPlayState, TimeValueType};
-use crate::css::css_enums::{overflow, positioning};
+use crate::css::css_enums::{keyword, overflow, positioning, transform_box, vector_effect};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelSize};
 use crate::css::property_metadata::property_id;
 use crate::css::selector::{PseudoElementType, pseudo_element_from_ffi};
+use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::{HTML_NAMESPACE, SVG_NAMESPACE};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::document_element;
@@ -30,9 +31,11 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_equal_ascii;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::html::title::body_element;
-use crate::layout::node_data::{NodeFlag, NodeSlotId};
+use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
+use crate::layout::row_reads::RowSnapshot;
 use crate::painting::client_rects::bounding_client_rect;
+use crate::painting::css_filter;
 use crate::painting::ffi::background_color_can_be_compositor_animated;
 use crate::painting::host::{
     FfiCompositorAnimationBuildOutcome, FfiCompositorAnimationHost, FfiCompositorAnimationRequest,
@@ -72,15 +75,13 @@ pub enum FfiCompositorFrameKind {
     BackgroundColor,
 }
 
-/// What the host prepares a compositor animation of an effect for: the target kind, the target and its box, the
-/// properties the effect targets, and the instant it is anchored at. `checked` asks the host to check that the
-/// compositor can run the animation for the box too.
+/// What the host prepares a compositor animation of an effect for: the target kind, and the target and its box.
+/// `checked` asks the host to check that the compositor can run the animation for the box too.
 #[repr(C)]
 pub struct FfiCompositorAnimationPreparation {
     pub target_kind: u8,
     pub target: FfiCompositorTarget,
     pub layout_node: NodeSlotId,
-    pub targeted_transform_properties: u8,
     pub checked: bool,
 }
 
@@ -534,12 +535,17 @@ impl Pass<'_> {
             targeted_transform_properties: facts.targeted_transform_properties(),
             targets_only_transform: facts.properties() == [property_id::TRANSFORM] && !facts.has_custom_properties(),
         };
+        if checked
+            && kind == FfiVisualAnimationTargetKind::Transform
+            && !self.compositor_can_run_transform_of(target, layout_node, request.targeted_transform_properties)
+        {
+            return None;
+        }
         let mut keyframe_host = std::mem::MaybeUninit::<FfiCompositorAnimationHost>::uninit();
         let preparation = FfiCompositorAnimationPreparation {
             target_kind: kind as u8,
             target,
             layout_node,
-            targeted_transform_properties: request.targeted_transform_properties,
             checked,
         };
         // SAFETY: The host answers synchronously, and fills in the keyframe host where it answers true.
@@ -740,6 +746,78 @@ impl Pass<'_> {
         self.paint_is_offscreen(target, &query)
     }
 
+    /// Whether the compositor can run an animation of the transform of `target`, whose box is `layout_node`, that
+    /// targets the transform properties `targeted`.
+    fn compositor_can_run_transform_of(
+        &self,
+        target: FfiCompositorTarget,
+        layout_node: NodeSlotId,
+        targeted: u8,
+    ) -> bool {
+        let mut main_thread = self.main_thread.borrow_mut();
+        // SAFETY: The target of an effect is a live element.
+        let element = unsafe { NodeRef::from_cell(target.element.cast().as_ref(), &main_thread) };
+        let document = element.document();
+        let is_svg_target = as_element(&main_thread, element)
+            .namespace()
+            .is_some_and(|value| units_equal_ascii(value.units(), SVG_NAMESPACE));
+        let snapshot = self.document_host.fresh_rows(self.read);
+        self.document_host.read_rows(self.read, false, |rows| {
+            let Some(style) = rows.node_style_if_live(layout_node) else {
+                return false;
+            };
+            if is_svg_target {
+                // FIXME: Let the root of an SVG document run on the compositor too.
+                if rows.node_kind_if_live(layout_node) == Some(NodeKind::SVGSVGBox)
+                    && element.parent().is_none_or(|parent| !parent.is_element())
+                {
+                    return false;
+                }
+
+                // NB: A box's own bounding box leaves out its own transform, but those of the boxes around it
+                //     include it.
+                let mut ancestor = rows.node_parent_if_live(layout_node);
+                while let Some(slot) =
+                    ancestor.filter(|&slot| rows.node_kind_if_live(slot).is_some_and(node_facts::kind_is_svg_box))
+                {
+                    if svg_box_uses_its_bounding_box(&mut main_thread, document, &snapshot, rows, slot) {
+                        return false;
+                    }
+                    ancestor = rows.node_parent_if_live(slot);
+                }
+
+                // NB: The width of a non-scaling stroke undoes the scale of all transforms around it, and only
+                //     recording does that.
+                let mut node = Some(layout_node);
+                while let Some(slot) = node {
+                    node = next_in_subtree(rows, slot, layout_node);
+                    if rows
+                        .node_kind_if_live(slot)
+                        .is_some_and(|kind| !node_facts::kind_is_text(kind))
+                        && rows
+                            .node_style_if_live(slot)
+                            .is_some_and(|style| style.svg_reset().vector_effect == vector_effect::NON_SCALING_STROKE)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            let transform = style.transform();
+            let targets = |property: u8| targeted & property != 0;
+            let origin_z = transform
+                .transform_origin_z
+                .length_percentage()
+                .expect("computed transform-origin lost its style value")
+                .to_px(CssPixels::from_raw(0));
+            !((!targets(TARGETED_TRANSFORM_PROPERTY_TRANSLATE) && !transform.translate.pointer.is_null())
+                || (!targets(TARGETED_TRANSFORM_PROPERTY_ROTATE) && !transform.rotate.pointer.is_null())
+                || (!targets(TARGETED_TRANSFORM_PROPERTY_SCALE) && !transform.scale.pointer.is_null())
+                || (!targets(TARGETED_TRANSFORM_PROPERTY_TRANSFORM) && !transform.transformations.pointer.is_null())
+                || origin_z != CssPixels::from_raw(0))
+        })
+    }
+
     /// Whether the box `layout_node` of an ancestor of a target, whose element is `element`, has an animation that can
     /// move or expand its paint.
     fn ancestor_animation_moves_paint(&self, layout_node: NodeSlotId, element: Option<NodeRef>) -> bool {
@@ -927,6 +1005,68 @@ impl Pass<'_> {
 }
 
 /// The row after `slot` in a preorder walk of the subtree of `root`, if any.
+/// Whether the box in `slot` inside an SVG paints or places itself by its bounding box, which includes the transforms
+/// of the boxes inside it. The compositor knows no bounding boxes, so such a box needs those transforms kept current by
+/// the main thread.
+fn svg_box_uses_its_bounding_box(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    snapshot: &RowSnapshot,
+    rows: &impl PaintRead,
+    slot: NodeSlotId,
+) -> bool {
+    if !dom_node_of_row(main_thread, document, snapshot, slot).is_some_and(|node| node.is_element()) {
+        return false;
+    }
+    let Some(style) = rows.node_style_if_live(slot) else {
+        return true;
+    };
+    let mut resource_in_user_space = |kind| {
+        let mut child = rows.node_first_child_if_live(slot);
+        while let Some(resource) = child {
+            if rows.node_kind_if_live(resource) == Some(kind) {
+                return dom_node_of_row(main_thread, document, snapshot, resource)
+                    .is_some_and(|node| crate::svg::resources::resource_is_in_user_space(node.read(main_thread)));
+            }
+            child = rows.node_next_sibling_if_live(resource);
+        }
+        false
+    };
+
+    // NB: A filter function works on what is painted. A filter element's region comes from the bounding box.
+    if css_filter::contains_url(&style.effects().filter) {
+        return true;
+    }
+
+    // NB: A clip path element in user space leaves the bounding box alone, unlike its other units and a basic shape.
+    let mask = style.mask();
+    let clip_path_is_none = style_queries::handle_value(&mask.clip_path)
+        .is_some_and(|value| matches!(value, StyleValueData::Keyword { keyword } if *keyword == keyword::NONE));
+    if !clip_path_is_none && !resource_in_user_space(NodeKind::SVGClipBox) {
+        return true;
+    }
+
+    // NB: A mask image or mask border image is sized from the bounding box.
+    if style_queries::has_css_mask_image(mask) {
+        return true;
+    }
+
+    // NB: So is a mask element, unless its area and content are both in user space.
+    let first_mask_layer = style_queries::handle_value(&mask.mask_image).and_then(|value| match value {
+        StyleValueData::ValueList { values, separator, .. } if *separator == style_queries::SEPARATOR_COMMA => {
+            values.as_slice().first().map(|item| item.data())
+        }
+        _ => Some(value),
+    });
+    let first_mask_layer_is_url = matches!(first_mask_layer, Some(StyleValueData::Url { .. }));
+    if first_mask_layer_is_url && !resource_in_user_space(NodeKind::SVGMaskBox) {
+        return true;
+    }
+
+    // NB: Any transform property or animation of it may start from none, so a box's transform-box alone decides this.
+    style.transform().transform_box != transform_box::VIEW_BOX
+}
+
 fn next_in_subtree(rows: &impl PaintRead, slot: NodeSlotId, root: NodeSlotId) -> Option<NodeSlotId> {
     if let Some(child) = rows.node_first_child_if_live(slot) {
         return Some(child);

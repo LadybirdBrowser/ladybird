@@ -9,14 +9,12 @@
 //! https://drafts.csswg.org/css-masking/
 
 use crate::dom::element::Element;
-use crate::dom::node::{Node, NodeCell};
+use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::svg_formatting_context::FfiSvgAttributeFacts;
 use crate::svg::attribute_parser::parse_svg_units;
 use crate::svg::paint_servers::{number_percentage_attribute, percentage};
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The value of objectBoundingBox in a units attribute, as the attribute facts number it.
 const UNITS_OBJECT_BOUNDING_BOX: u8 = 0;
@@ -83,19 +81,12 @@ pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut FfiSvgAttri
     }
 }
 
-/// Whether the `<mask>` or `<clipPath>` `element` lays its area and its content out in the user space of the element
-/// that references it, rather than relative to that element's bounding box.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_resource_is_in_user_space(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let node = unsafe { Node::from_cell(element, &main_thread) };
-    let element = node.as_element().expect("a resource is an element");
+/// Whether the `<mask>` or `<clipPath>` `node` lays its area and its content out in the user space of the element that
+/// references it, rather than relative to that element's bounding box.
+pub(crate) fn resource_is_in_user_space(node: Node<'_>) -> bool {
+    let Some(element) = node.as_element() else {
+        return false;
+    };
     match node.class_id() {
         NodeClassId::SVGMaskElement => {
             mask_units(element) == UNITS_USER_SPACE_ON_USE && mask_content_units(element) == UNITS_USER_SPACE_ON_USE

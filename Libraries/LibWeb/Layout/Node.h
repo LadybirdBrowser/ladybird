@@ -387,10 +387,6 @@ public:
     {
         style_group<CSS::ComputedValues::TransformValues>().for_each_resolved_transform(callback);
     }
-    CSS::TransformOrigin transform_origin() const { return style_group<CSS::ComputedValues::TransformValues>().transform_origin_value(); }
-    bool has_rotate() const { return style_group<CSS::ComputedValues::TransformValues>().rotate_value() != nullptr; }
-    bool has_translate() const { return style_group<CSS::ComputedValues::TransformValues>().translate_value() != nullptr; }
-    bool has_scale() const { return style_group<CSS::ComputedValues::TransformValues>().scale_value() != nullptr; }
     Optional<CSSPixels> perspective() const { return style_group<CSS::ComputedValues::TransformValues>().perspective_value(); }
     Optional<CSS::URL> fill_url() const { return style_group<CSS::ComputedValues::InheritedSVGValues>().fill_url_value(); }
     Optional<CSS::URL> stroke_url() const { return style_group<CSS::ComputedValues::InheritedSVGValues>().stroke_url_value(); }
