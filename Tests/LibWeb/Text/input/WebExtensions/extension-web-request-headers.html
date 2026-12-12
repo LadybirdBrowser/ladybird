@@ -42,6 +42,16 @@
         const added = Object.entries(recorded).find(([name]) => name.toLowerCase() === "x-extension")?.[1];
         println(`request header added: ${JSON.stringify(added)}`);
 
+        const sentToTwoGroups = await echo("/send-headers-two-groups", "sent");
+        await fetch(sentToTwoGroups);
+        const recordedForTwoGroups = await (
+            await fetch(server.recordedRequestHeadersURL(sentToTwoGroups), { cache: "no-store" })
+        ).json();
+        const addedLast = Object.entries(recordedForTwoGroups).find(
+            ([name]) => name.toLowerCase() === "x-extension"
+        )?.[1];
+        println(`request header added by the listener that answered last: ${JSON.stringify(addedLast)}`);
+
         // NB: The page sends no cookies of its own, as the server set none.
         const withCookies = await echo("/send-cookies", "sent");
         await fetch(withCookies, { credentials: "omit" });
@@ -56,7 +66,9 @@
         println(`response header removed: ${changed.headers.get("X-Remove")}`);
 
         println(`blocked: ${await describe(await echo("/headers-blocked", "not blocked"))}`);
-        println(`blocked by another listener: ${await describe(await echo("/headers-blocked-by-another-listener", "not blocked"))}`);
+        println(
+            `blocked by another listener: ${await describe(await echo("/headers-blocked-by-another-listener", "not blocked"))}`
+        );
 
         // The listener changes a response from the cache as it changes one from the network.
         const cacheHeader = "X-Ladybird-Enable-Disk-Cache";
@@ -64,7 +76,10 @@
             status: 204,
             headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": cacheHeader },
         });
-        const cached = await echo("/headers-changed-cached", "cached", { "Cache-Control": "max-age=60", "X-Remove": "1" });
+        const cached = await echo("/headers-changed-cached", "cached", {
+            "Cache-Control": "max-age=60",
+            "X-Remove": "1",
+        });
         // NB: The second load is to come from the disk cache of RequestServer.
         const httpMemoryCacheWasEnabled = internals.setHttpMemoryCacheEnabled(false);
         for (let i = 0; i < 2; ++i) {
@@ -93,7 +108,12 @@
                 return error.name;
             }
         };
-        const sentChanged = await cacheEcho("/send-headers-cached", "sent", { "Cache-Control": "max-age=60" }, cacheHeader);
+        const sentChanged = await cacheEcho(
+            "/send-headers-cached",
+            "sent",
+            { "Cache-Control": "max-age=60" },
+            cacheHeader
+        );
         println(`request headers changed: ${await cacheStatus(sentChanged)}, ${await cacheStatus(sentChanged)}`);
 
         const notModified = await cacheEcho(
@@ -109,14 +129,14 @@
         const validators = await cacheEcho(
             "/send-headers-validators",
             "stored",
-            { "Cache-Control": "no-cache", "ETag": '"tag"' },
+            { "Cache-Control": "no-cache", ETag: '"tag"' },
             cacheHeader
         );
         const validatorStatuses = [await cacheStatus(validators), await cacheStatus(validators)];
         const recordedValidators = Object.fromEntries(
-            Object.entries(await (await fetch(server.recordedRequestHeadersURL(validators), { cache: "no-store" })).json()).map(
-                ([name, value]) => [name.toLowerCase(), value]
-            )
+            Object.entries(
+                await (await fetch(server.recordedRequestHeadersURL(validators), { cache: "no-store" })).json()
+            ).map(([name, value]) => [name.toLowerCase(), value])
         );
         println(
             `validators: ${validatorStatuses.join(", ")}, seen ${recordedValidators["x-seen-validators"] ?? "none"}, sent ${recordedValidators["if-none-match"] ?? "none"}`
@@ -127,18 +147,25 @@
         const unknownCoding = await cacheEcho(
             "/unknown-coding-revalidated",
             "stored",
-            { "Cache-Control": "no-cache", "Content-Encoding": "x-unknown", "ETag": '"coded"' },
+            { "Cache-Control": "no-cache", "Content-Encoding": "x-unknown", ETag: '"coded"' },
             cacheHeader
         );
         const codingStatuses = [await cacheStatus(unknownCoding), await cacheStatus(unknownCoding)];
         const recordedCoding = Object.fromEntries(
-            Object.entries(await (await fetch(server.recordedRequestHeadersURL(unknownCoding), { cache: "no-store" })).json()).map(
-                ([name, value]) => [name.toLowerCase(), value]
-            )
+            Object.entries(
+                await (await fetch(server.recordedRequestHeadersURL(unknownCoding), { cache: "no-store" })).json()
+            ).map(([name, value]) => [name.toLowerCase(), value])
         );
-        println(`unknown coding revalidated: ${codingStatuses.join(", ")}, sent ${recordedCoding["if-none-match"] ?? "none"}`);
+        println(
+            `unknown coding revalidated: ${codingStatuses.join(", ")}, sent ${recordedCoding["if-none-match"] ?? "none"}`
+        );
 
-        const canceledPut = await cacheEcho("/headers-canceled-put", "stored", { "Cache-Control": "max-age=60" }, cacheHeader);
+        const canceledPut = await cacheEcho(
+            "/headers-canceled-put",
+            "stored",
+            { "Cache-Control": "max-age=60" },
+            cacheHeader
+        );
         await server.createEcho("PUT", "/headers-canceled-put", {
             status: 204,
             headers: { "Access-Control-Allow-Origin": "*" },
@@ -148,7 +175,12 @@
         println(`canceled PUT: ${beforePut.join(", ")}, ${put}, ${await cacheStatus(canceledPut)}`);
 
         // NB: A PUT that a listener redirects before it goes out changes nothing on the server.
-        const redirectedPut = await cacheEcho("/redirected-put", "stored", { "Cache-Control": "max-age=60" }, cacheHeader);
+        const redirectedPut = await cacheEcho(
+            "/redirected-put",
+            "stored",
+            { "Cache-Control": "max-age=60" },
+            cacheHeader
+        );
         await cacheEcho("/put-target", "target", {}, cacheHeader);
         await server.createEcho("PUT", "/put-target", {
             status: 204,
@@ -162,7 +194,9 @@
         internals.setHttpMemoryCacheEnabled(httpMemoryCacheWasEnabled);
         println(`redirected: ${await describe(await echo("/headers-redirected", "not redirected"))}`);
         println(`redirected to a private file: ${await describe(await echo("/headers-to-private", "not redirected"))}`);
-        println(`redirected with too much: ${await describe(await echo("/headers-redirected-with-too-much", "not redirected"))}`);
+        println(
+            `redirected with too much: ${await describe(await echo("/headers-redirected-with-too-much", "not redirected"))}`
+        );
         const firstValid = await fetch(await echo("/headers-first-valid", "first valid"));
         println(`first valid response headers: ${firstValid.headers.get("X-Extension")}`);
 
