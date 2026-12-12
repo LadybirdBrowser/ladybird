@@ -102,7 +102,7 @@ impl Drop for ElementAnimations {
             animation.note_smil_holder(SmilHolder::TargetList, false);
             let effect = animation.borrow().effect().cloned();
             if let Some(effect) = effect {
-                effect.borrow_mut().set_target_element(None);
+                effect.borrow_mut().forget_finalized_target();
             }
         }
         for owner in &self.owners {
@@ -177,7 +177,7 @@ impl ElementAnimations {
             if let Some(effect) = effect
                 && effect.borrow().target_element() == Some(element)
             {
-                effect.borrow_mut().set_target_element(None);
+                effect.borrow_mut().forget_finalized_target();
             }
         }
     }
@@ -417,7 +417,8 @@ fn publish_css_defined_animations(
 mod tests {
     use super::*;
     use crate::animations::animation::AnimationKind;
-    use crate::animations::effect::EffectHandle;
+    use crate::animations::effect::{EffectFlag, EffectHandle};
+    use crate::animations::throttling::can_skip_per_frame_animation_tick;
 
     fn element_at(address: &mut u8) -> NonNull<c_void> {
         NonNull::from(address).cast()
@@ -448,6 +449,40 @@ mod tests {
         animations.disassociate(&animation);
         animations.forget_element_as_target_of_disassociated(element);
         assert_eq!(target_of(&animation), None);
+    }
+
+    fn css_animation_throttled_offscreen_targeting(element: NonNull<c_void>) -> (AnimationHandle, EffectHandle) {
+        let effect = EffectHandle::new();
+        effect.borrow_mut().set_target_element(Some(element));
+        effect.borrow_mut().set_flag(EffectFlag::OffscreenThrottled, true);
+        let animation = crate::animations::ffi::new_css_animation(RetainedUtf16FlyString::none());
+        animation.borrow_mut().set_effect(Some(effect.clone()));
+        (animation, effect)
+    }
+
+    #[test]
+    fn an_effect_whose_target_is_finalized_is_not_throttled() {
+        let mut element = 0;
+        let element = element_at(&mut element);
+        let (animation, effect) = css_animation_throttled_offscreen_targeting(element);
+        let mut animations = ElementAnimations::default();
+        animations.associate(animation.clone());
+        drop(animations);
+        assert_eq!(target_of(&animation), None);
+        assert!(!can_skip_per_frame_animation_tick(&effect));
+    }
+
+    #[test]
+    fn an_effect_whose_target_let_go_of_it_and_is_finalized_is_not_throttled() {
+        let mut element = 0;
+        let element = element_at(&mut element);
+        let (animation, effect) = css_animation_throttled_offscreen_targeting(element);
+        let mut animations = ElementAnimations::default();
+        animations.associate(animation.clone());
+        animations.disassociate(&animation);
+        animations.forget_element_as_target_of_disassociated(element);
+        assert_eq!(target_of(&animation), None);
+        assert!(!can_skip_per_frame_animation_tick(&effect));
     }
 
     #[test]
