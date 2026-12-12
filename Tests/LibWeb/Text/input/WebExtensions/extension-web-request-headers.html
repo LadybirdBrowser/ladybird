@@ -122,6 +122,22 @@
             `validators: ${validatorStatuses.join(", ")}, seen ${recordedValidators["x-seen-validators"] ?? "none"}, sent ${recordedValidators["if-none-match"] ?? "none"}`
         );
 
+        // NB: A response that replaces the stored one goes to the listeners even if its content coding fails before its
+        //     body arrives, and the request that is retried without decoding no longer revalidates.
+        const unknownCoding = await cacheEcho(
+            "/unknown-coding-revalidated",
+            "stored",
+            { "Cache-Control": "no-cache", "Content-Encoding": "x-unknown", "ETag": '"coded"' },
+            cacheHeader
+        );
+        const codingStatuses = [await cacheStatus(unknownCoding), await cacheStatus(unknownCoding)];
+        const recordedCoding = Object.fromEntries(
+            Object.entries(await (await fetch(server.recordedRequestHeadersURL(unknownCoding), { cache: "no-store" })).json()).map(
+                ([name, value]) => [name.toLowerCase(), value]
+            )
+        );
+        println(`unknown coding revalidated: ${codingStatuses.join(", ")}, sent ${recordedCoding["if-none-match"] ?? "none"}`);
+
         const canceledPut = await cacheEcho("/headers-canceled-put", "stored", { "Cache-Control": "max-age=60" }, cacheHeader);
         await server.createEcho("PUT", "/headers-canceled-put", {
             status: 204,
