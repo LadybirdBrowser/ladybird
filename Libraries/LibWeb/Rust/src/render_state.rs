@@ -655,6 +655,10 @@ impl ChangeQueue {
             _ => {}
         }
         let (moves, change) = (self.moves.get(), change.moves());
+        // A write that may rebind a box ends the run of replaced paint facts we can coalesce for it.
+        if change.rows == RowWrite::Identities {
+            self.replaced_paint_facts_positions.borrow_mut().clear();
+        }
         self.moves.set(Moves {
             rows: moves.rows.max(change.rows),
             engine_facts: moves.engine_facts || change.engine_facts,
@@ -720,10 +724,8 @@ impl ChangeQueue {
         // Replaced content facts replace those of the same kind queued for the same box since the last write that may
         // rebind it. The earlier entry becomes a no-op rather than taking the new facts, as facts queued between them
         // may name the same box another way.
-        let mut positions = self.replaced_paint_facts_positions.borrow_mut();
-        if change.row_write() == RowWrite::Identities {
-            positions.clear();
-        } else if let ArenaChange::Paint(PaintChange::SetReplacedPaintFacts { target, facts }) = &change {
+        if let ArenaChange::Paint(PaintChange::SetReplacedPaintFacts { target, facts }) = &change {
+            let mut positions = self.replaced_paint_facts_positions.borrow_mut();
             let key = (*target, std::mem::discriminant(facts));
             if let Some(earlier) = positions.remove(&key) {
                 debug_assert!(
@@ -1197,6 +1199,18 @@ mod tests {
             queued_facts(),
             [canvas(4), canvas(5)],
             "a write that may rebind the box keeps the facts before it"
+        );
+
+        queue.drain(|_| {});
+        queue.push(ArenaChange::DetachForRemoval(Box::new([1])), |_| {});
+        queue.set_aside();
+        push(element, canvas(6));
+        queue.queue_set_aside();
+        push(element, canvas(7));
+        assert_eq!(
+            queued_facts(),
+            [canvas(6), canvas(7)],
+            "a write put back after the first facts can also rebind the box"
         );
     }
 
