@@ -1177,8 +1177,12 @@ fn used_overflow(
         // NOTE: The behavior described in this paragraph is equivalent to changing 'overflow-x: visible' into
         // 'overflow-x: clip' and 'overflow-y: visible' into 'overflow-y: clip' at used value time, while leaving
         // other values of 'overflow-x' and 'overflow-y' unchanged.
-        overflow_x = overflow::CLIP;
-        overflow_y = overflow::CLIP;
+        if overflow_x == overflow::VISIBLE {
+            overflow_x = overflow::CLIP;
+        }
+        if overflow_y == overflow::VISIBLE {
+            overflow_y = overflow::CLIP;
+        }
     }
     (overflow_x, overflow_y)
 }
