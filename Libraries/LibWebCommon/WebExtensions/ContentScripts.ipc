@@ -13,6 +13,7 @@ struct Web::WebExtensions::ContentScriptFile {
 [ExistingCpp]
 struct Web::WebExtensions::ContentScriptsOfExtension {
     String extension_uuid;
+    u64 extension_load_serial;
     String api_bootstrap_json;
     Vector<Web::WebExtensions::ContentScriptFile> style_sheets;
     Vector<Web::WebExtensions::ContentScriptFile> document_start_scripts;
@@ -38,6 +39,7 @@ enum Web::WebExtensions::ContentInjectionTime : u8 {
 struct Web::WebExtensions::ContentInjection {
     Web::WebExtensions::ContentInjectionKind kind;
     String extension_uuid;
+    u64 extension_load_serial;
     String api_bootstrap_json;
     String url;
     String source;

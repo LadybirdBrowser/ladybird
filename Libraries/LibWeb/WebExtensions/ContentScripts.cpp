@@ -79,15 +79,20 @@ void document_has_content_scripts(DOM::Document& document, Vector<ContentScripts
 
 // Makes the script of the extension with the file, to run in the extension's wrapper world of the document, or nothing
 // if the document is no longer fully active.
-static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, String const& extension_uuid, String const& api_bootstrap_json, ContentScriptFile const& file)
+static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& api_bootstrap_json, ContentScriptFile const& file)
 {
     auto window = document.window();
     if (!window || !document.is_fully_active())
         return {};
-    auto& world = HTML::relevant_agent(document).extension_world(Utf16String::from_utf8(extension_uuid));
+    // NB: Each load of the extension has a world of its own, so that the scripts of a load that was replaced share no
+    //     object with those of the load that replaced it.
+    auto world_name = Utf16String::formatted("{}/{}", extension_uuid, extension_load_serial);
+    auto& world = HTML::relevant_agent(document).extension_world(world_name);
     auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), &world);
-    // NB: The scripts of the extension get their API before the first of them runs.
-    create_content_script_context(document, extension_uuid, api_bootstrap_json, *world_realm);
+    // NB: The scripts of the extension get their API before the first of them runs. Those of a load that was replaced
+    //     in the document do not run.
+    if (!create_content_script_context(document, extension_uuid, extension_load_serial, api_bootstrap_json, *world_realm))
+        return {};
     auto& settings = document.relevant_settings_object();
     // INTEROP: The base URL of a content script is the URL of its own file, or the extension's for code, so that what
     //          it imports resolves against the extension's URL. The URLs that it parses, as for fetch(), still resolve
@@ -100,7 +105,7 @@ static void run_scripts(DOM::Document& document, ContentScriptsOfExtension const
 {
     for (auto const& file : files) {
         // NB: A script before this one may have made the document inactive.
-        auto script = create_script(document, scripts.extension_uuid, scripts.api_bootstrap_json, file);
+        auto script = create_script(document, scripts.extension_uuid, scripts.extension_load_serial, scripts.api_bootstrap_json, file);
         if (!script)
             return;
         (void)script->run();
@@ -116,7 +121,7 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
 {
     switch (injection.kind) {
     case ContentInjectionKind::Script: {
-        auto script = create_script(document, injection.extension_uuid, injection.api_bootstrap_json, { injection.url, injection.source });
+        auto script = create_script(document, injection.extension_uuid, injection.extension_load_serial, injection.api_bootstrap_json, { injection.url, injection.source });
         if (!script) {
             callback(false, {});
             return;
@@ -248,18 +253,18 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
 
         Vector<ContentScriptsOfExtension> to_run;
         for (auto& scripts : state.scripts) {
-            ContentScriptsOfExtension files;
-            files.extension_uuid = scripts.extension_uuid;
-            files.api_bootstrap_json = scripts.api_bootstrap_json;
-            if (ran == Ran::Nothing) {
-                files.style_sheets = move(scripts.style_sheets);
-                files.document_start_scripts = move(scripts.document_start_scripts);
-            } else if (ran == Ran::DocumentStart) {
-                files.document_end_scripts = move(scripts.document_end_scripts);
-            } else {
-                files.document_idle_scripts = move(scripts.document_idle_scripts);
-            }
-            to_run.append(move(files));
+            auto take_if = [](bool condition, Vector<ContentScriptFile>& files) {
+                return condition ? move(files) : Vector<ContentScriptFile> {};
+            };
+            to_run.append({
+                .extension_uuid = scripts.extension_uuid,
+                .extension_load_serial = scripts.extension_load_serial,
+                .api_bootstrap_json = scripts.api_bootstrap_json,
+                .style_sheets = take_if(ran == Ran::Nothing, scripts.style_sheets),
+                .document_start_scripts = take_if(ran == Ran::Nothing, scripts.document_start_scripts),
+                .document_end_scripts = take_if(ran == Ran::DocumentStart, scripts.document_end_scripts),
+                .document_idle_scripts = take_if(ran == Ran::DocumentEnd, scripts.document_idle_scripts),
+            });
         }
         if (ran == Ran::DocumentEnd)
             documents().remove(entry);

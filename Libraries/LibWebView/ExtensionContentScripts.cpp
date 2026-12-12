@@ -37,7 +37,7 @@ static bool may_put_content_into(WebContentPage const& page, CanonicalDocument c
     return page.client().is_private() == IsPrivate::No && !document.is_the_browsers_own();
 }
 
-void add_to_population(WebContentPage& page, CanonicalDocument const* populated_document, Web::HTML::NavigationPopulation& population)
+void add_to_population(WebContentPage& page, CanonicalDocument* populated_document, Web::HTML::NavigationPopulation& population)
 {
     if (!population.document.has_value() || !populated_document || populated_document->id() != population.document->initialization.document_id)
         return;
@@ -53,25 +53,26 @@ void add_to_population(WebContentPage& page, CanonicalDocument const* populated_
 
     auto& initialization = document.initialization;
     auto principal_url = principal_url_of(*navigable, initialization.origin);
+    populated_document->did_get_content_scripts();
     for (auto const& extension : extensions) {
         if (auto scripts = extension->content_scripts_of_document(initialization.creation_url, principal_url, !navigable->parent()); scripts.has_value())
             initialization.content_scripts.append(scripts.release_value());
     }
 }
 
-// The documents that extensions put scripts into, with the UUIDs of those extensions. A document that went away stays
-// until the next injection.
-static HashMap<Web::HTML::CrossProcessId, HashTable<String>>& injected_documents()
+// The documents that extensions put scripts into, with the load serials of those extensions. A document that went away
+// stays until the next injection.
+static HashMap<Web::HTML::CrossProcessId, HashTable<u64>>& injected_documents()
 {
-    static NeverDestroyed<HashMap<Web::HTML::CrossProcessId, HashTable<String>>> documents;
+    static NeverDestroyed<HashMap<Web::HTML::CrossProcessId, HashTable<u64>>> documents;
     return *documents;
 }
 
-void extension_did_unload(String const& extension_uuid)
+void extension_did_unload(Extension const& extension)
 {
-    injected_documents().remove_all_matching([&](auto const&, auto& extension_uuids) {
-        extension_uuids.remove(extension_uuid);
-        return extension_uuids.is_empty();
+    injected_documents().remove_all_matching([&](auto const&, auto& load_serials) {
+        load_serials.remove(extension.load_serial());
+        return load_serials.is_empty();
     });
 }
 
@@ -85,8 +86,12 @@ bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNav
 {
     if (!may_put_content_into(page, document))
         return false;
-    if (auto injected = injected_documents().get(document.id()); injected.has_value() && injected->contains(extension.uuid()))
+    if (auto injected = injected_documents().get(document.id()); injected.has_value() && injected->contains(extension.load_serial()))
         return true;
+    // NB: The document got the content scripts of the extensions that had loaded then. An extension that loaded again
+    //     since, with the same UUID, gave it none of its own.
+    if (document.extension_load_serial() < extension.load_serial())
+        return false;
     return extension.content_scripts_run_in_document(document.creation_url(), principal_url_of(navigable, document.origin()), !navigable.parent());
 }
 
@@ -218,16 +223,18 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
     quick_sort(targets, [](auto const& a, auto const& b) { return !a.navigable->parent() && b.navigable->parent(); });
 
     auto is_script = action.kind == ExtensionTabsAction::Kind::ExecuteScript;
-    Web::WebExtensions::ContentInjection injection;
-    injection.kind = is_script                                ? Web::WebExtensions::ContentInjectionKind::Script
-        : action.kind == ExtensionTabsAction::Kind::InsertCSS ? Web::WebExtensions::ContentInjectionKind::InsertStyleSheet
-                                                              : Web::WebExtensions::ContentInjectionKind::RemoveStyleSheet;
-    injection.extension_uuid = extension.uuid();
-    injection.api_bootstrap_json = extension.api_bootstrap_json();
-    injection.url = action.url.has_value() ? action.url->serialize() : extension.base_url().serialize();
-    injection.source = action.string;
-    injection.run_at = action.run_at;
-    injection.is_user_style_sheet = action.is_user_style_sheet;
+    Web::WebExtensions::ContentInjection injection {
+        .kind = is_script                                         ? Web::WebExtensions::ContentInjectionKind::Script
+            : action.kind == ExtensionTabsAction::Kind::InsertCSS ? Web::WebExtensions::ContentInjectionKind::InsertStyleSheet
+                                                                  : Web::WebExtensions::ContentInjectionKind::RemoveStyleSheet,
+        .extension_uuid = extension.uuid(),
+        .extension_load_serial = extension.load_serial(),
+        .api_bootstrap_json = extension.api_bootstrap_json(),
+        .url = action.url.has_value() ? action.url->serialize() : extension.base_url().serialize(),
+        .source = action.string,
+        .run_at = action.run_at,
+        .is_user_style_sheet = action.is_user_style_sheet,
+    };
 
     if (is_script) {
         // NB: The documents that went away put nothing in the way of the scripts of the documents that took their IDs.
@@ -237,7 +244,7 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
         });
         injected_documents().remove_all_matching([&](auto const& id, auto const&) { return !live_documents.contains(id); });
         for (auto const& target : targets)
-            injected_documents().ensure(target.navigable->active_document().id()).set(extension.uuid());
+            injected_documents().ensure(target.navigable->active_document().id()).set(extension.load_serial());
     }
 
     auto token = Extension::allocate_event_token();

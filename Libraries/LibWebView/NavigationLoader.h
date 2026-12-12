@@ -80,6 +80,7 @@ public:
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
     RefPtr<CanonicalDocument> take_populated_document();
     CanonicalDocument const* populated_document() const { return m_populated_document; }
+    CanonicalDocument* populated_document() { return m_populated_document; }
     // Whether the completed population left historyEntry's document null.
     bool creates_no_document() const { return !m_document_content.has_value(); }
     void cancel();

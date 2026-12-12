@@ -30,20 +30,27 @@ class ExtensionContext final : public GC::Cell {
     GC_DECLARE_ALLOCATOR(ExtensionContext);
 
 public:
-    ExtensionContext(DOM::Document& document, Optional<String> content_script_extension_uuid)
+    ExtensionContext(DOM::Document& document, Optional<String> content_script_extension_uuid, u64 extension_load_serial = 0)
         : m_document(document)
         , m_content_script_extension_uuid(move(content_script_extension_uuid))
+        , m_extension_load_serial(extension_load_serial)
     {
     }
 
     DOM::Document& document() const { return m_document; }
     // The UUID of the extension whose content scripts the context is for, or none for an extension page.
     Optional<String> const& content_script_extension_uuid() const { return m_content_script_extension_uuid; }
+    // The load of the extension that the content scripts are of.
+    u64 extension_load_serial() const { return m_extension_load_serial; }
     GC::Ptr<WebIDL::CallbackType> handler() const { return m_handler; }
     void set_handler(GC::Ref<WebIDL::CallbackType> handler) { m_handler = handler; }
 
+    // Returns the ID of the request, or 0 if the context was torn down, as its scripts keep the API, which sends nothing
+    // any more.
     u64 send_request(String namespace_name, String function_name, String arguments_json)
     {
+        if (m_is_torn_down)
+            return 0;
         auto request_id = m_next_request_id++;
         m_document->page().client().page_did_send_extension_api_request(m_document->id(), m_content_script_extension_uuid, request_id, move(namespace_name), move(function_name), move(arguments_json));
         return request_id;
@@ -66,6 +73,7 @@ public:
             m_document->page().client().page_did_reply_to_extension_event(m_document->id(), m_content_script_extension_uuid, token, false, false, {}, {});
         m_unanswered_events.clear();
         m_handler = nullptr;
+        m_is_torn_down = true;
     }
 
 private:
@@ -78,7 +86,9 @@ private:
 
     GC::Ref<DOM::Document> m_document;
     Optional<String> m_content_script_extension_uuid;
+    u64 m_extension_load_serial { 0 };
     GC::Ptr<WebIDL::CallbackType> m_handler;
+    bool m_is_torn_down { false };
     u64 m_next_request_id { 1 };
     HashTable<u64> m_unanswered_events;
 };
@@ -196,11 +206,19 @@ void document_was_created(DOM::Document& document)
     web_extensions_run_surface_script(script, context, Utf16String::from_utf8(extension->bootstrap_json).into_raw(), false);
 }
 
-void create_content_script_context(DOM::Document& document, String const& extension_uuid, String const& bootstrap_json, GC::Cell& world_realm)
+bool create_content_script_context(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& bootstrap_json, GC::Cell& world_realm)
 {
-    if (find_context(document.id(), extension_uuid))
-        return;
-    auto context = document.heap().allocate<ExtensionContext>(document, extension_uuid);
+    if (auto existing = find_context(document.id(), extension_uuid)) {
+        if (existing->extension_load_serial() == extension_load_serial)
+            return true;
+        if (existing->extension_load_serial() > extension_load_serial)
+            return false;
+        // NB: The extension loaded again, so the API of its scripts of the load before stops working, and the Hub
+        //     answers the requests of the document's content scripts of the extension only to the new load's scripts.
+        existing->tear_down();
+        contexts().get(document.id())->remove_all_matching([&](auto const& context) { return context.ptr() == existing; });
+    }
+    auto context = document.heap().allocate<ExtensionContext>(document, extension_uuid, extension_load_serial);
     document.web_extension_contexts().append(context);
     contexts().ensure(document.id()).append(context);
 
@@ -208,6 +226,7 @@ void create_content_script_context(DOM::Document& document, String const& extens
     HTML::TemporaryExecutionContext execution_context { settings };
     auto script = HTML::ClassicScript::create("ladybird-extension-api.js", Utf16String::from_utf8(extension_api_surface_script_source), settings, settings.api_base_url(), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
     web_extensions_run_surface_script(script, context, Utf16String::from_utf8(bootstrap_json).into_raw(), true);
+    return true;
 }
 
 void document_is_going_away(DOM::Document& document)

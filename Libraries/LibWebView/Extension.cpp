@@ -40,8 +40,16 @@ NonnullRefPtr<Extension> Extension::create(Badge<ExtensionRegistry>, FFI::FfiExt
     return adopt_ref(*new Extension(ffi_extension));
 }
 
+static u64 s_last_load_serial { 0 };
+
+u64 Extension::last_load_serial()
+{
+    return s_last_load_serial;
+}
+
 Extension::Extension(FFI::FfiExtension* extension)
     : m_extension(extension)
+    , m_load_serial(++s_last_load_serial)
 {
     auto info = FFI::web_extensions_extension_info(m_extension);
     m_id = string_of(info.id);
@@ -611,9 +619,18 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
     struct Context {
         Extension const& extension;
         Web::WebExtensions::ContentScriptsOfExtension scripts;
-    } context { *this, {} };
-    context.scripts.extension_uuid = m_uuid;
-    context.scripts.api_bootstrap_json = m_api_bootstrap_json;
+    } context {
+        *this,
+        {
+            .extension_uuid = m_uuid,
+            .extension_load_serial = m_load_serial,
+            .api_bootstrap_json = m_api_bootstrap_json,
+            .style_sheets = {},
+            .document_start_scripts = {},
+            .document_end_scripts = {},
+            .document_idle_scripts = {},
+        },
+    };
     auto serialized_url = url.serialize();
     auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
     FFI::web_extensions_extension_content_scripts_of_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level, &context, [](void* context_pointer, FFI::ContentScriptInjection injection, FFI::FfiBytes path, FFI::FfiBytes contents) {

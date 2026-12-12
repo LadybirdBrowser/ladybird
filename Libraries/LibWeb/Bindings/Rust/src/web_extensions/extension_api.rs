@@ -25,7 +25,8 @@ use crate::html::scripts::javascript_state_of;
 const MAX_JSON_LENGTH: usize = 64 * 1024 * 1024;
 
 unsafe extern "C" {
-    /// Sends a request of the context to the Hub, given the strings, which the caller gives up, and returns its ID.
+    /// Sends a request of the context to the Hub, given the strings, which the caller gives up, and returns its ID, or 0
+    /// if the context's API stopped working.
     fn web_extensions_send_request(
         context: *mut c_void,
         namespace_name: usize,
@@ -66,6 +67,12 @@ fn send(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
             arguments_json.into_raw(),
         )
     };
+    if request_id == 0.0 {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::Error,
+            Utf16String::from_utf8("The API of these scripts stopped working"),
+        );
+    }
     Ok(Value::from_f64(request_id))
 }
 
