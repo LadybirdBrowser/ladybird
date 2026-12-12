@@ -8,7 +8,6 @@ use crate::codecs::video_bitstream_metadata_tracker::VideoBitstreamMetadataTrack
 use crate::color::color_metadata::{ColorMetadata, ContentLightLevelInformation, MasteringDisplayColorVolume};
 use crate::gfx::AlphaType;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
-use std::mem::offset_of;
 
 // What a video frame's bitstream says alongside its picture, as the frames before it in decoding order leave it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,71 +82,6 @@ impl Decode for VideoBitstreamMetadata {
             declared_alpha_type: decoder.decode::<Option<AlphaType>>()?,
             alpha_type_of_configuration: decoder.decode::<AlphaType>()?,
         })
-    }
-}
-
-// Bitstream metadata as it crosses to C++, where LibMediaCodecs/DecoderFFI.h declares it as
-// LadybirdMediaBitstreamMetadata.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct FfiBitstreamMetadata {
-    pub has_mastering_display_color_volume: bool,
-    pub has_content_light_level_information: bool,
-    pub has_maximum_scene_luminance: bool,
-    pub has_declared_alpha_type: bool,
-    pub declared_alpha_type: u8,
-    pub alpha_type_of_configuration: u8,
-    // The chromaticities of red, green, blue and the white point, then the maximum and the minimum luminance.
-    pub mastering_display_color_volume: [f32; 10],
-    pub maximum_content_light_level: u16,
-    pub maximum_frame_average_light_level: u16,
-    pub maximum_scene_luminance: f32,
-}
-
-const _: () = assert!(size_of::<FfiBitstreamMetadata>() == 56);
-const _: () = assert!(offset_of!(FfiBitstreamMetadata, declared_alpha_type) == 4);
-const _: () = assert!(offset_of!(FfiBitstreamMetadata, alpha_type_of_configuration) == 5);
-const _: () = assert!(offset_of!(FfiBitstreamMetadata, mastering_display_color_volume) == 8);
-const _: () = assert!(offset_of!(FfiBitstreamMetadata, maximum_content_light_level) == 48);
-const _: () = assert!(offset_of!(FfiBitstreamMetadata, maximum_scene_luminance) == 52);
-
-impl FfiBitstreamMetadata {
-    pub fn from_bitstream_metadata(metadata: &VideoBitstreamMetadata) -> Self {
-        let high_dynamic_range_metadata = &metadata.high_dynamic_range_metadata;
-        let mut ffi_metadata = FfiBitstreamMetadata {
-            alpha_type_of_configuration: metadata.alpha_type_of_configuration as u8,
-            declared_alpha_type: AlphaType::Premultiplied as u8,
-            ..FfiBitstreamMetadata::default()
-        };
-        if let Some(volume) = &high_dynamic_range_metadata.mastering_display_color_volume {
-            ffi_metadata.has_mastering_display_color_volume = true;
-            ffi_metadata.mastering_display_color_volume = [
-                volume.red.x,
-                volume.red.y,
-                volume.green.x,
-                volume.green.y,
-                volume.blue.x,
-                volume.blue.y,
-                volume.white_point.x,
-                volume.white_point.y,
-                volume.maximum_luminance,
-                volume.minimum_luminance,
-            ];
-        }
-        if let Some(information) = &high_dynamic_range_metadata.content_light_level_information {
-            ffi_metadata.has_content_light_level_information = true;
-            ffi_metadata.maximum_content_light_level = information.maximum_content_light_level;
-            ffi_metadata.maximum_frame_average_light_level = information.maximum_frame_average_light_level;
-        }
-        if let Some(luminance) = high_dynamic_range_metadata.maximum_scene_luminance {
-            ffi_metadata.has_maximum_scene_luminance = true;
-            ffi_metadata.maximum_scene_luminance = luminance;
-        }
-        if let Some(alpha_type) = metadata.declared_alpha_type {
-            ffi_metadata.has_declared_alpha_type = true;
-            ffi_metadata.declared_alpha_type = alpha_type as u8;
-        }
-        ffi_metadata
     }
 }
 
