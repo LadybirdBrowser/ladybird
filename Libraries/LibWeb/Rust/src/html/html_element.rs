@@ -18,7 +18,7 @@ use ak::Utf16StringUnits;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::editability;
-use crate::dom::element::Element;
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
@@ -113,11 +113,6 @@ enum AutocapitalizationHint {
 pub enum AutocorrectionState {
     On,
     Off,
-}
-
-#[inline(always)]
-fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
-    element.read(main_thread).as_element().expect("the node is an element")
 }
 
 /// The value of the attribute of `element` whose qualified name is `name`, as its code units.

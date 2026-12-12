@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 use libgc_api::Trace;
 
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::element::Element;
+use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
@@ -107,15 +107,6 @@ fn meter_core(meter: &NodeRef) -> &MeterCore {
     assert!(meter.class_id() == NodeClassId::HTMLMeterElement);
     // SAFETY: The payload of a meter element is a MeterCore.
     unsafe { meter.payload::<MeterCore>() }
-}
-
-/// `element`, a progress or meter element, as an element, to read its attributes, for as long as `main_thread` is
-/// borrowed.
-fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
-    element
-        .read(main_thread)
-        .as_element()
-        .expect("a progress or meter element is an element")
 }
 
 /// AK::clamp(), which the values of the progress and meter elements keep the behavior of.

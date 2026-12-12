@@ -12,6 +12,7 @@
 use hashbrown::HashSet;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
+use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
@@ -335,11 +336,7 @@ fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value
             let anchor = anchors.get(index);
             if anchor.class_id().is_a(NodeClassId::HTMLAnchorElement)
                 && crate::dom::editability::is_editable(main_thread, anchor)
-                && crate::html::presentational_hints::attribute(
-                    anchor.read(main_thread).as_element().expect("an anchor is an element"),
-                    "href",
-                )
-                .is_some()
+                && crate::html::presentational_hints::attribute(as_element(main_thread, anchor), "href").is_some()
             {
                 history::set_attribute_value(main_thread, anchor, &href, value.clone());
             }
@@ -474,11 +471,7 @@ fn font_size_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: 
 fn unlink_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     let is_hyperlink = |main_thread: &MainThread<'_>, node: NodeRef| {
         node.class_id().is_a(NodeClassId::HTMLAnchorElement)
-            && crate::html::presentational_hints::attribute(
-                node.read(main_thread).as_element().expect("an anchor is an element"),
-                "href",
-            )
-            .is_some()
+            && crate::html::presentational_hints::attribute(as_element(main_thread, node), "href").is_some()
     };
     crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |main_thread, hyperlinks| {
         // 1. Let hyperlinks be a list of every a element that has an href attribute and is contained in the active

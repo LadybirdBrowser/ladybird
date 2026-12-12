@@ -14,7 +14,7 @@
 
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
-use crate::dom::element::Element;
+use crate::dom::element::{Element, as_element};
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
@@ -259,14 +259,6 @@ pub(crate) fn type_state(input: NodeRef) -> u8 {
 #[inline(always)]
 pub(crate) fn facts(type_state: u8) -> u32 {
     ladybird_input_type_facts[usize::from(type_state)]
-}
-
-/// `input` as an element, to read its attributes, for as long as `main_thread` is borrowed.
-fn as_element<'a>(main_thread: &'a MainThread<'_>, input: NodeRef) -> Element<'a> {
-    input
-        .read(main_thread)
-        .as_element()
-        .expect("an input element is an element")
 }
 
 fn empty_string() -> ak::Utf16String {

@@ -16,7 +16,7 @@ use libgc_api::Trace;
 
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::{LayoutMetric, offset_size};
-use crate::dom::element::Element;
+use crate::dom::element::as_element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
@@ -99,13 +99,6 @@ fn marquee_core(marquee: &NodeRef) -> &MarqueeCore {
     assert!(marquee.class_id() == NodeClassId::HTMLMarqueeElement);
     // SAFETY: The payload of a marquee element is a MarqueeCore.
     unsafe { marquee.payload::<MarqueeCore>() }
-}
-
-fn as_element<'a>(main_thread: &'a MainThread<'_>, marquee: NodeRef) -> Element<'a> {
-    marquee
-        .read(main_thread)
-        .as_element()
-        .expect("a marquee element is an element")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

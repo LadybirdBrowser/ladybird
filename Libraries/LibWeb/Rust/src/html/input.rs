@@ -16,6 +16,7 @@
 
 use std::fmt::Write;
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
@@ -67,18 +68,12 @@ fn type_state(input: NodeRef) -> u8 {
 
 /// The value of the attribute of `input` whose name is `name`, as code units, if it has one.
 fn attribute_units(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> Option<CodeUnits> {
-    let element = input
-        .read(main_thread)
-        .as_element()
-        .expect("an input element is an element");
+    let element = as_element(main_thread, input);
     attribute(element, name).map(|value| code_units(value.units()))
 }
 
 fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> bool {
-    let element = input
-        .read(main_thread)
-        .as_element()
-        .expect("an input element is an element");
+    let element = as_element(main_thread, input);
     has_attribute(element, name)
 }
 

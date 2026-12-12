@@ -18,6 +18,7 @@ use libgc_api::WeakImpl;
 
 use crate::dom::attributes::remove_an_attribute_by_namespace_and_local_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element::as_element;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
@@ -104,13 +105,7 @@ pub(crate) fn get_the_attr_associated_element(
 ) -> Option<NodeRef> {
     // 1. Let element be the result of running reflectedTarget's get the element.
     // 2. Let contentAttributeValue be the result of running reflectedTarget's get the content attribute.
-    let content_attribute_value = attribute_in_no_namespace(
-        element
-            .read(main_thread)
-            .as_element()
-            .expect("an element reflects the attribute"),
-        attribute.local_name(),
-    );
+    let content_attribute_value = attribute_in_no_namespace(as_element(main_thread, element), attribute.local_name());
 
     // 3. If reflectedTarget's explicitly set attr-element is not null:
     if let Some(attr_element) = explicitly_set_attr_element(element, attribute) {

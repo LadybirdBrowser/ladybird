@@ -78,6 +78,7 @@ use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
+use crate::dom::element::as_element;
 use crate::editing::history;
 use crate::html::reflected_token_lists;
 use crate::stage::MainThread;
@@ -593,10 +594,7 @@ fn handle_attribute_changes_of(
         if style_engine_hears {
             let new_id = element.element_core().expect("only an element has an ID").id();
             if old_id.as_ref().map(ak::Utf16FlyString::raw_identity) != new_id.map(FlyStringField::raw_identity) {
-                let element_read = element
-                    .read(main_thread)
-                    .as_element()
-                    .expect("only an element has an ID");
+                let element_read = as_element(main_thread, element);
                 if dom_inputs::record_element_id_change(element_read) {
                     hooks::style_engine_staged_first_input(main_thread, element.document());
                 }
@@ -611,10 +609,7 @@ fn handle_attribute_changes_of(
             // SAFETY: Nothing borrows the element's classes across the change.
             let old_classes = unsafe { core.class_names().take() };
             set_classes(main_thread, element, new_value);
-            let element_read = element
-                .read(main_thread)
-                .as_element()
-                .expect("only an element has classes");
+            let element_read = as_element(main_thread, element);
             let staged_first_input = dom_inputs::record_element_class_change(element_read, old_classes.as_slice());
             old_classes.release(main_thread);
             if staged_first_input {

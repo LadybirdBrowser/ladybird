@@ -19,6 +19,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
@@ -54,7 +55,6 @@ use crate::html::form::FORM_ENCTYPE_FORM_DATA;
 use crate::html::form::FORM_ENCTYPE_TEXT_PLAIN;
 use crate::html::form::FORM_ENCTYPE_URLENCODED;
 use crate::html::form::FORM_METHOD_GET;
-use crate::html::form::as_element;
 use crate::html::form::collect_submittable_elements;
 use crate::html::form::has_flag;
 use crate::html::form::name_attribute;

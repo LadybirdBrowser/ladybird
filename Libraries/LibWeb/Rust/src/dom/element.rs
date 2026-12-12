@@ -9,10 +9,12 @@
 use super::element_core::Attribute;
 use super::element_core::ElementCore;
 use super::node::Node;
+use super::node_ref::NodeRef;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
 use super::strings::FlyStringField;
 use crate::css::style::pipeline::Record;
+use crate::stage::MainThread;
 
 /// An element of the DOM, borrowed on the main thread for `'a`, during which the DOM does not change. Made from a node
 /// handle that is an element.
@@ -102,6 +104,11 @@ impl<'a> Element<'a> {
     pub fn subtree_name_filter(self) -> u64 {
         self.core().subtree_name_filter()
     }
+}
+
+/// `element` as an element, to read its attributes, for as long as `main_thread` is borrowed.
+pub(crate) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
+    element.read(main_thread).as_element().expect("the node is an element")
 }
 
 #[cfg(test)]

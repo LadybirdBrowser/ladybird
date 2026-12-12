@@ -13,7 +13,7 @@ use crate::css::css_enums::keyword;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::property_metadata::property_id;
 use crate::css::serialize::{serialize_resolved_style_value_to_utf16, serialize_style_value_to_utf16};
-use crate::dom::element::Element;
+use crate::dom::element::{Element, as_element};
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -70,7 +70,7 @@ fn string(ascii: &str) -> ak::Utf16String {
 }
 
 fn element_of<'a>(main_thread: &'a MainThread<'_>, node: NodeRef) -> Element<'a> {
-    node.read(main_thread).as_element().expect("the node is an element")
+    as_element(main_thread, node)
 }
 
 fn local_name_is_one_of(main_thread: &MainThread<'_>, node: NodeRef, names: &[&str]) -> bool {

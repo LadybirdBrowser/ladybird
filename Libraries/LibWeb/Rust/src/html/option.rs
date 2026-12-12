@@ -25,7 +25,7 @@ use ak::Utf16StringUnits;
 use libgc_api::Trace;
 
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::element::Element;
+use crate::dom::element::as_element;
 use crate::dom::element_core::OPTION_DIRTINESS;
 use crate::dom::element_core::OPTION_SELECTEDNESS;
 use crate::dom::element_objects::PayloadClass;
@@ -104,14 +104,6 @@ pub(crate) fn option_core(option: &NodeRef) -> &OptionCore {
 #[inline(always)]
 pub(crate) fn is_option(node: NodeRef) -> bool {
     node.class_id() == NodeClassId::HTMLOptionElement
-}
-
-/// `option`, an option element, as an element, to read its attributes, for as long as `main_thread` is borrowed.
-pub(crate) fn as_element<'a>(main_thread: &'a MainThread<'_>, option: NodeRef) -> Element<'a> {
-    option
-        .read(main_thread)
-        .as_element()
-        .expect("an option element is an element")
 }
 
 #[inline(always)]

@@ -20,6 +20,7 @@ use core::cell::OnceCell;
 use core::cell::RefCell;
 
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
 use crate::dom::element_core::INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_MONTH;
@@ -349,10 +350,7 @@ fn want_seconds(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
     }
 
     // NB: A step that is not a whole number of minutes lets the user pick seconds.
-    let element = input
-        .read(main_thread)
-        .as_element()
-        .expect("an input element is an element");
+    let element = as_element(main_thread, input);
     if let Some(step) = attribute_in_no_namespace(element, "step") {
         let parsed = match step.units() {
             ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => parse_double(units),
@@ -633,14 +631,8 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
         let is_active = is_focused && index == state.active_field.get();
         let style = if is_active { ACTIVE_FIELD_STYLE } else { FIELD_STYLE };
-        let has_style = attribute_in_no_namespace(
-            element
-                .read(main_thread)
-                .as_element()
-                .expect("a date and time field is an element"),
-            "style",
-        )
-        .is_some_and(|value: &StringField| units_equal_ascii(value.units(), style));
+        let has_style = attribute_in_no_namespace(as_element(main_thread, element), "style")
+            .is_some_and(|value: &StringField| units_equal_ascii(value.units(), style));
         if !has_style {
             let local_name = ak::Utf16FlyString::from_utf8("style");
             set_an_attribute_value(

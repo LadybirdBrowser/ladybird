@@ -18,7 +18,7 @@ use core::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-use crate::dom::element::Element;
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::hooks;
@@ -132,10 +132,6 @@ fn groups_of<'a>(scope: NodeRef) -> &'a RadioButtonGroups {
         .and_then(|extras| extras.rarer())
         .and_then(|rarer| rarer.radio_button_groups.0.get())
         .expect("a scope that radio buttons are registered with has radio button groups")
-}
-
-fn as_element<'a>(main_thread: &'a MainThread<'_>, input: NodeRef) -> Element<'a> {
-    input.read(main_thread).as_element().expect("the node is an element")
 }
 
 pub(crate) fn is_checked(input: NodeRef) -> bool {

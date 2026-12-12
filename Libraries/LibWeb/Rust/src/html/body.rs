@@ -13,6 +13,7 @@ use super::microsyntaxes::parse_legacy_color_value;
 use super::presentational_hints::attribute;
 use super::title::body_element;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element::as_element;
 use crate::dom::event_handlers;
 use crate::dom::hooks;
 use crate::dom::hooks::LinkColor;
@@ -101,10 +102,7 @@ pub(super) fn changed_attribute_value<R>(
     name: &QualifiedNameImpl,
     read: impl FnOnce(&StringField) -> R,
 ) -> Option<R> {
-    let element = element
-        .read(main_thread)
-        .as_element()
-        .expect("only an element has attributes");
+    let element = as_element(main_thread, element);
     element
         .attributes()
         .iter()

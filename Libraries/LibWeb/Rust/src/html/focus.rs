@@ -13,6 +13,7 @@
 //! and reached through hooks.
 
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
+use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use crate::dom::element_core::ELEMENT_IS_INERT;
 use crate::dom::element_core::{
@@ -96,7 +97,7 @@ pub enum SelectionMechanism {
 
 /// Whether `element`, an element, has an attribute whose qualified name is `name`.
 fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &str) -> bool {
-    let element = element.read(main_thread).as_element().expect("the node is an element");
+    let element = as_element(main_thread, element);
     attribute(element, name).is_some()
 }
 
@@ -649,7 +650,7 @@ fn is_sequential_focus_navigation_focusable_area(main_thread: &mut MainThread<'_
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#tabindex-value
 fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> Option<i32> {
-    let element = element.read(main_thread).as_element().expect("the node is an element");
+    let element = as_element(main_thread, element);
     parse_integer_units(attribute(element, "tabindex")?.units())
 }
 

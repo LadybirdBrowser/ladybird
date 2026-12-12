@@ -12,6 +12,7 @@
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
@@ -342,10 +343,7 @@ fn input_default_role(main_thread: &MainThread<'_>, input: NodeRef) -> Option<Ar
         return None;
     }
     let has_attribute = |name: &str| {
-        let element = input
-            .read(main_thread)
-            .as_element()
-            .expect("an input element is an element");
+        let element = as_element(main_thread, input);
         attribute(element, name).is_some()
     };
     match type_state(input) {
@@ -419,10 +417,7 @@ fn is_all_ascii_space(units: Utf16StringUnits<'_>) -> bool {
 fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole {
     use AriaRole as Role;
 
-    let element = image
-        .read(main_thread)
-        .as_element()
-        .expect("an img element is an element");
+    let element = as_element(main_thread, image);
     // https://www.w3.org/TR/html-aria/#el-img
     // https://www.w3.org/TR/html-aria/#el-img-no-alt
     // https://w3c.github.io/aria/#image
@@ -459,10 +454,7 @@ fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole 
 
 /// The default role of `select`, a select element.
 fn select_default_role(main_thread: &MainThread<'_>, select: NodeRef) -> AriaRole {
-    let element = select
-        .read(main_thread)
-        .as_element()
-        .expect("a select element is an element");
+    let element = as_element(main_thread, select);
     // https://www.w3.org/TR/html-aria/#el-select-multiple-or-size-greater-1
     if attribute(element, "multiple").is_some() {
         return AriaRole::listbox;
@@ -568,10 +560,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
             // the four keywords this way before any heuristic.
             // https://html.spec.whatwg.org/multipage/tables.html#column-header
             let scope_is_one_of = |keywords: [&str; 2]| {
-                let cell = element
-                    .read(main_thread)
-                    .as_element()
-                    .expect("a th element is an element");
+                let cell = as_element(main_thread, element);
                 attribute_in_no_namespace(cell, "scope").is_some_and(|scope| {
                     keywords
                         .iter()
