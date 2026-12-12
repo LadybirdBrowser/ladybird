@@ -751,7 +751,7 @@ fn space_at_anchor(
 pub struct RasterSpaces {
     spaces: Vec<RasterSpace>,
     deepest_space_of_spatial_node: Vec<RasterSpaceIndex>,
-    clips_left_to_composite_by_space: Vec<std::cell::OnceCell<Arc<[bool]>>>,
+    clips_left_to_composite_by_space: Vec<Arc<[bool]>>,
 }
 
 impl RasterSpaces {
@@ -818,8 +818,24 @@ impl RasterSpaces {
                     deepest_space_of_spatial_node[node.parent.0 as usize]
                 };
         });
+        // A clip moves with its deepest space and all the spaces above it. Other spaces leave the
+        // clip to the compositor. The viewport applies every clip, so it needs no flags.
+        let mut clips_left_to_composite_by_space = vec![Vec::new(); spaces.len()];
+        if spaces.len() > 1 {
+            for clips in &mut clips_left_to_composite_by_space[1..] {
+                clips.resize(tree.clip_nodes.len(), true);
+            }
+            for (index, clip) in tree.clip_nodes.iter().enumerate() {
+                let Some(&deepest) = deepest_space_of_spatial_node.get(clip.spatial.0 as usize) else {
+                    continue;
+                };
+                for space in space_and_ancestors_below_viewport(&spaces, deepest) {
+                    clips_left_to_composite_by_space[space.0][index] = false;
+                }
+            }
+        }
         Self {
-            clips_left_to_composite_by_space: vec![std::cell::OnceCell::new(); spaces.len()],
+            clips_left_to_composite_by_space: clips_left_to_composite_by_space.into_iter().map(Arc::from).collect(),
             spaces,
             deepest_space_of_spatial_node,
         }
@@ -842,23 +858,6 @@ impl RasterSpaces {
             .get(spatial.0 as usize)
             .copied()
             .unwrap_or(RasterSpaceIndex::VIEWPORT)
-    }
-
-    /// Per clip node, whether rasters of `space` leave it to be applied as they are composited, since the clip does
-    /// not move with the space. Worked out once per space, as every tree the spaces serve has the same nodes.
-    pub fn clips_left_to_composite(&self, space: RasterSpaceIndex, tree: &VisualContextTree) -> Arc<[bool]> {
-        self.clips_left_to_composite_by_space[space.0]
-            .get_or_init(|| {
-                tree.clip_nodes
-                    .iter()
-                    .map(|node| {
-                        self.deepest_space_of_spatial_node
-                            .get(node.spatial.0 as usize)
-                            .is_none_or(|&deepest| !space_is_ancestor_or_self(&self.spaces, space, deepest))
-                    })
-                    .collect()
-            })
-            .clone()
     }
 }
 
@@ -1038,7 +1037,6 @@ impl<'a> RasterSpaceGeometry<'a> {
             EntriesWorkedOutAsRead::default(),
         );
         Self::with_world(
-            tree,
             spaces,
             space,
             raster_scroll_offsets,
@@ -1049,23 +1047,17 @@ impl<'a> RasterSpaceGeometry<'a> {
 
     /// As `new`, with world transforms that hold what `new` fills for the space under `raster_scroll_offsets`.
     pub fn with_world(
-        tree: &VisualContextTree,
         spaces: &RasterSpaces,
         space: RasterSpaceIndex,
         raster_scroll_offsets: Arc<[FloatPoint]>,
         world: Rc<WorldTransformsWorkedOutAsRead<'a>>,
         what_every_space_of_tree_shares: &Arc<WhatEverySpaceOfTreeShares>,
     ) -> Self {
-        let clips_left_to_composite = if space == RasterSpaceIndex::VIEWPORT {
-            Arc::default()
-        } else {
-            spaces.clips_left_to_composite(space, tree)
-        };
         Self::with_world_leaving_clips_to_composite(
             raster_scroll_offsets,
             world,
             what_every_space_of_tree_shares,
-            clips_left_to_composite,
+            spaces.clips_left_to_composite_by_space[space.0].clone(),
         )
     }
 

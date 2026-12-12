@@ -240,7 +240,6 @@ impl<'a> RasterSpaceGeometryForPlacing<'a> {
     ) -> Self {
         let raster = match world_of_viewport_space {
             Some(world) if spaces.spaces()[space.0].raster_root().is_none() => RasterSpaceGeometry::with_world(
-                tree,
                 &spaces.raster_spaces,
                 space,
                 scroll_offsets,

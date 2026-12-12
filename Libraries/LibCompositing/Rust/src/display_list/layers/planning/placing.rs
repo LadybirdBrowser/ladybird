@@ -380,7 +380,8 @@ impl<'a> ListBeingPlaced<'a> {
         }) {
             return None;
         }
-        self.tables.composite_clips_in(self.tree, context, space)
+        self.tables
+            .composite_clips_in(self.tree, self.geometries, context, space)
     }
 
     fn facts_of(&self, effect: EffectNodeIndex) -> &EffectFacts {

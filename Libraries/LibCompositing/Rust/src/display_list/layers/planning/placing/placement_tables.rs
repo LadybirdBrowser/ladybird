@@ -20,7 +20,7 @@ use crate::display_list::placement::{
 };
 use crate::display_list::reach::Reach;
 use crate::fast_hash::FastMap;
-use crate::visual_context::{ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree};
+use crate::visual_context::{ClipNode, ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::{AffineTransform, IntRect};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -139,7 +139,6 @@ pub(super) struct PlacementTables {
     /// in, as it is under a node whose transform the compositor animates that anchors no space. Empty where the tree
     /// has no transform animations.
     spatial_node_moves_with_animation_samples: Vec<bool>,
-    composite_form_of_clips: Vec<Option<CompositeClip>>,
     nearest_backdrop_to_keep_uncut: Vec<EffectNodeIndex>,
     deepest_space_and_backdrop_filter_read_rect_by_effect: Vec<Option<(RasterSpaceIndex, IntRect)>>,
     cached_composite_clips: RefCell<FastMap<(ClipNodeIndex, EffectNodeIndex, RasterSpaceIndex), CompositeClipsInSpace>>,
@@ -157,59 +156,6 @@ impl PlacementTables {
         let spatial_node_moves_with_animation_samples = spatial_nodes_under_transform_animations(tree, |node| {
             spaces.spaces().iter().skip(1).all(|space| space.anchor != node)
         });
-        let composite_form_of_clips = tree
-            .clip_nodes
-            .iter()
-            .map(|node| {
-                if spaces.spatial_moves_on_its_own(node.spatial) {
-                    return None;
-                }
-                let clip_space = spaces.deepest_space_of(node.spatial);
-                let world = &geometries[clip_space.0].raster.world;
-                let translation = translation_if_only_translates(&world.draw_matrix(node.spatial))?;
-                let data = match &node.data {
-                    ClipNodeData::Rect(data) if data.mode == ClipMode::Intersect => data,
-                    // A path is antialiased wherever it is, so it need not lie on whole device pixels.
-                    ClipNodeData::Path(data) => {
-                        let bounds = world.map_rect_to_root(node.spatial, data.bounding_rect.to_float());
-                        return Some(CompositeClip {
-                            raster_space_index: clip_space,
-                            rect: enclosing_int_rect_within_extent_limit(bounds),
-                            corner_radii: Default::default(),
-                            path: Some(CompositeClipPath {
-                                path: data.path.clone(),
-                                fill_rule: data.fill_rule,
-                                path_to_clipped_pixels: AffineTransform {
-                                    values: [1.0, 0.0, 0.0, 1.0, translation.x, translation.y],
-                                },
-                            }),
-                        });
-                    }
-                    ClipNodeData::Rect(_) | ClipNodeData::Dead => return None,
-                };
-                let rect = world.map_rect_to_root(node.spatial, data.rect);
-                // A clip of one axis alone clips as much at the extent limit as at its far edges on the other axis.
-                let [left, top, right, bottom] = [rect.x, rect.y, rect.right(), rect.bottom()]
-                    .map(|edge| edge.clamp(-EXTENT_LIMIT_IN_DEVICE_PIXELS, EXTENT_LIMIT_IN_DEVICE_PIXELS));
-                let edges_are_on_whole_device_pixels = [left, top, right, bottom]
-                    .iter()
-                    .all(|edge| (edge - edge.round()).abs() <= COMPOSITE_CLIP_EDGE_TOLERANCE_IN_DEVICE_PIXELS);
-                if !edges_are_on_whole_device_pixels {
-                    return None;
-                }
-                Some(CompositeClip {
-                    raster_space_index: clip_space,
-                    rect: IntRect::new(
-                        left.round() as i32,
-                        top.round() as i32,
-                        right.round() as i32 - left.round() as i32,
-                        bottom.round() as i32 - top.round() as i32,
-                    ),
-                    corner_radii: data.corner_radii,
-                    path: None,
-                })
-            })
-            .collect();
         let nearest_backdrop_to_keep_uncut =
             crate::display_list::effect_geometry::nearest_effects_at_or_above_where(tree, |effect, node| {
                 Some(effect) != tree.root_isolation_effect
@@ -237,7 +183,6 @@ impl PlacementTables {
         Self {
             spaces,
             spatial_node_moves_with_animation_samples,
-            composite_form_of_clips,
             nearest_backdrop_to_keep_uncut,
             deepest_space_and_backdrop_filter_read_rect_by_effect,
             cached_composite_clips: RefCell::default(),
@@ -262,6 +207,7 @@ impl PlacementTables {
     pub fn composite_clips_in(
         &self,
         tree: &VisualContextTree,
+        geometries: &[RasterSpaceGeometryForPlacing],
         context: ContextRef,
         space: RasterSpaceIndex,
     ) -> CompositeClipsInSpace {
@@ -276,7 +222,7 @@ impl PlacementTables {
         self.cached_composite_clips
             .borrow_mut()
             .entry((context.clip, backdrop, space))
-            .or_insert_with(|| self.clips_in_space(tree, context.clip, backdrop, space))
+            .or_insert_with(|| self.clips_in_space(tree, geometries, context.clip, backdrop, space))
             .clone()
     }
 
@@ -287,28 +233,83 @@ impl PlacementTables {
             .unwrap_or(EffectNodeIndex::NONE)
     }
 
+    fn composite_form_of_clip(
+        &self,
+        node: &ClipNode,
+        geometries: &[RasterSpaceGeometryForPlacing],
+    ) -> Option<CompositeClip> {
+        if self.spaces.spatial_moves_on_its_own(node.spatial) {
+            return None;
+        }
+        let clip_space = self.deepest_space_of(node.spatial);
+        let world = &geometries[clip_space.0].raster.world;
+        let translation = translation_if_only_translates(&world.draw_matrix(node.spatial))?;
+        let data = match &node.data {
+            ClipNodeData::Rect(data) if data.mode == ClipMode::Intersect => data,
+            // A path is antialiased wherever it is, so it need not lie on whole device pixels.
+            ClipNodeData::Path(data) => {
+                let bounds = world.map_rect_to_root(node.spatial, data.bounding_rect.to_float());
+                return Some(CompositeClip {
+                    raster_space_index: clip_space,
+                    rect: enclosing_int_rect_within_extent_limit(bounds),
+                    corner_radii: Default::default(),
+                    path: Some(CompositeClipPath {
+                        path: data.path.clone(),
+                        fill_rule: data.fill_rule,
+                        path_to_clipped_pixels: AffineTransform {
+                            values: [1.0, 0.0, 0.0, 1.0, translation.x, translation.y],
+                        },
+                    }),
+                });
+            }
+            ClipNodeData::Rect(_) | ClipNodeData::Dead => return None,
+        };
+        let rect = world.map_rect_to_root(node.spatial, data.rect);
+        // A clip of one axis alone clips as much at the extent limit as at its far edges on the other axis.
+        let [left, top, right, bottom] = [rect.x, rect.y, rect.right(), rect.bottom()]
+            .map(|edge| edge.clamp(-EXTENT_LIMIT_IN_DEVICE_PIXELS, EXTENT_LIMIT_IN_DEVICE_PIXELS));
+        let edges_are_on_whole_device_pixels = [left, top, right, bottom]
+            .iter()
+            .all(|edge| (edge - edge.round()).abs() <= COMPOSITE_CLIP_EDGE_TOLERANCE_IN_DEVICE_PIXELS);
+        if !edges_are_on_whole_device_pixels {
+            return None;
+        }
+        Some(CompositeClip {
+            raster_space_index: clip_space,
+            rect: IntRect::new(
+                left.round() as i32,
+                top.round() as i32,
+                right.round() as i32 - left.round() as i32,
+                bottom.round() as i32 - top.round() as i32,
+            ),
+            corner_radii: data.corner_radii,
+            path: None,
+        })
+    }
+
     fn clips_in_space(
         &self,
         tree: &VisualContextTree,
+        geometries: &[RasterSpaceGeometryForPlacing],
         clip: ClipNodeIndex,
         mut backdrop: EffectNodeIndex,
         space: RasterSpaceIndex,
     ) -> CompositeClipsInSpace {
         let mut composite_clips = Vec::new();
         for clip in tree.clip_chain_from(clip) {
-            if self.moves_with(tree.clip_nodes[clip.0 as usize].spatial, space) {
+            if !geometries[space.0].raster.clip_is_left_to_composite(clip) {
                 continue;
             }
-            let composite_clip = self.composite_form_of_clips[clip.0 as usize].as_ref()?;
+            let composite_clip = self.composite_form_of_clip(&tree.clip_nodes[clip.0 as usize], geometries)?;
             if composite_clip.raster_space_index == space
                 || !space_is_ancestor_or_self(self.spaces(), composite_clip.raster_space_index, space)
             {
                 return None;
             }
-            if composite_clips.contains(composite_clip) {
+            if composite_clips.contains(&composite_clip) {
                 continue;
             }
-            composite_clips.push(composite_clip.clone());
+            composite_clips.push(composite_clip);
         }
         if composite_clips.is_empty() {
             return Some(Arc::default());

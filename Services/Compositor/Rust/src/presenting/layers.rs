@@ -455,7 +455,6 @@ impl StackOfFrames {
                 EntriesWorkedOutAsRead::default(),
             ));
             let geometry = Rc::new(RasterSpaceGeometry::with_world(
-                tree,
                 raster_spaces,
                 raster_space_index,
                 raster_scroll_offsets,

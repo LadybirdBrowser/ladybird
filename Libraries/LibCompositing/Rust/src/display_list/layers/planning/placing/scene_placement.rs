@@ -242,10 +242,10 @@ impl ScenePlacement<'_, '_> {
     fn effect_location(&self, context: ContextRef, mut space: RasterSpaceIndex) -> LayerPlacement {
         loop {
             if (!is_animated_space(&self.graph.spaces[space.0]) || self.result.swept[space.0].is_some())
-                && let Some(clips) = self
-                    .placing
-                    .tables
-                    .composite_clips_in(self.placing.tree, context, space)
+                && let Some(clips) =
+                    self.placing
+                        .tables
+                        .composite_clips_in(self.placing.tree, self.placing.geometries, context, space)
             {
                 return LayerPlacement {
                     raster_space_index: space,
