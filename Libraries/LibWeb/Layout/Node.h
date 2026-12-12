@@ -176,8 +176,6 @@ public:
     virtual bool is_node_with_style() const { return false; }
 
     bool is_inline_node() const { return kind() == RustFFI::NodeKind::InlineNode; }
-    bool is_svg_box() const { return RustFFI::layout_node_kind_is_svg_box(kind()); }
-    bool is_svg_pattern_box() const { return kind() == RustFFI::NodeKind::SVGPatternBox; }
     bool is_table_wrapper() const { return kind() == RustFFI::NodeKind::TableWrapper; }
 
     template<typename T>
@@ -381,8 +379,6 @@ public:
     }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
     Gfx::FontCascadeList const& font_list() const { return style_group<CSS::ComputedValues::FontValues>().font_list_value(); }
-    Optional<CSS::URL> fill_url() const { return style_group<CSS::ComputedValues::InheritedSVGValues>().fill_url_value(); }
-    Optional<CSS::URL> stroke_url() const { return style_group<CSS::ComputedValues::InheritedSVGValues>().stroke_url_value(); }
 
     bool is_positioned() const;
     bool is_absolutely_positioned() const;

@@ -106,7 +106,6 @@ public:
     static CSSPixels font_size() { return 16; }
     static double font_weight() { return 400; }
     static CSSPixels line_height() { return 0; }
-    static Color stop_color() { return Color::Black; }
 
     // https://www.w3.org/TR/SVG/geometry.html
     static int math_depth() { return 0; }
@@ -158,18 +157,6 @@ inline Gfx::ScalingMode to_gfx_scaling_mode(ImageRendering css_value, Gfx::IntSi
     VERIFY_NOT_REACHED();
 }
 
-// FIXME: Find a better place for this helper.
-inline Gfx::InterpolationColorSpace to_interpolation_color_space(ColorInterpolation css_value)
-{
-    switch (css_value) {
-    case ColorInterpolation::Linearrgb:
-        return Gfx::InterpolationColorSpace::LinearRGB;
-    case ColorInterpolation::Auto:
-    case ColorInterpolation::Srgb:
-        return Gfx::InterpolationColorSpace::SRGB;
-    }
-    VERIFY_NOT_REACHED();
-}
 
 // Every ComputedValues style value group, in vtable registration order:
 // G(enumerator, member path, sharing-info name).
@@ -288,7 +275,6 @@ inline Float float_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return s
 inline Positioning position_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<Positioning>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_POSITION_SHIFT, ComputedValuesFFI::RESET_BITS_POSITION_WIDTH)); }
 inline Overflow overflow_x_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<Overflow>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_OVERFLOW_X_SHIFT, ComputedValuesFFI::RESET_BITS_OVERFLOW_X_WIDTH)); }
 inline Overflow overflow_y_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<Overflow>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_OVERFLOW_Y_SHIFT, ComputedValuesFFI::RESET_BITS_OVERFLOW_Y_WIDTH)); }
-inline BoxSizing box_sizing_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<BoxSizing>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_BOX_SIZING_SHIFT, ComputedValuesFFI::RESET_BITS_BOX_SIZING_WIDTH)); }
 
 // One counted reference to a style record, or none.
 class StyleRecordRef {
@@ -389,7 +375,6 @@ public:
     // The animation-name entries other than none.
 
     Float float_() const { return float_from_reset_bits(m_noninherited.reset_bits); }
-    ColorInterpolation color_interpolation() const { return m_inherited.svg->color_interpolation_value(); }
     ContentVisibility content_visibility() const { return static_cast<ContentVisibility>(m_noninherited.misc_layout->content_visibility); }
     ReadonlySpan<ComputedValuesFFI::ComputedCursor> cursor() const { return m_inherited.ui->cursor_span(); }
     NonnullRefPtr<StyleValue const> computed_content() const { return m_noninherited.content_data->computed_content_value(); }
@@ -436,8 +421,6 @@ public:
     // counter style.
     bool reads_counter_style_environment(bool is_pseudo) const { return ComputedValuesFFI::rust_style_reads_counter_style_environment(static_cast<StyleValueFFI::StyleValueData const*>(m_noninherited.content_data->content.pointer), list_style_type_data(), is_pseudo); }
 
-    Color flood_color() const { return resolve_style_color(m_noninherited.svg_reset->flood_color, color()); }
-    float flood_opacity() const { return m_noninherited.svg_reset->flood_opacity; }
 
     Gfx::FontCascadeList const& font_list() const { return m_inherited.font->font_list_value(); }
     CSSPixels font_size() const { return m_inherited.font->font_size; }
@@ -534,19 +517,6 @@ public:
     struct InheritedSVGValues : ComputedValuesFFI::InheritedSVGValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::InheritedSVGValues);
 
-        // The paint server a fill or stroke names by URL, if it does.
-        static Optional<URL> paint_url_value(ComputedValuesFFI::ComputedSvgPaint const& paint)
-        {
-            if (paint.kind != 2)
-                return {};
-            auto const* url = static_cast<StyleValueFFI::StyleValueData const*>(paint.url.pointer);
-            VERIFY(url && url->tag == StyleValueFFI::StyleValueData::Tag::Url);
-            return url_from_rust_data(url->url._0->url, url->url._0->url_type, url->url._0->modifiers);
-        }
-
-        Optional<URL> fill_url_value() const { return paint_url_value(fill); }
-        Optional<URL> stroke_url_value() const { return paint_url_value(stroke); }
-        ColorInterpolation color_interpolation_value() const { return static_cast<ColorInterpolation>(color_interpolation); }
     };
 
     struct InheritedTextValues : ComputedValuesFFI::InheritedTextValues {

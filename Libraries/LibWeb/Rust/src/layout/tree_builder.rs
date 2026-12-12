@@ -1184,11 +1184,6 @@ pub extern "C" fn layout_box_can_show_style(
     node_kind_for_display(built_for) != Some(kind) || node_kind_for_display(style) == Some(kind)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_node_kind_is_svg_box(kind: NodeKind) -> bool {
-    node_facts::kind_is_svg_box(kind)
-}
-
 fn node_is_inline_outside(host: &TreeBuilderHost<'_>, node: LayoutNode) -> bool {
     node_facts::kind_is_text(host.data(node).kind.get())
         || host
