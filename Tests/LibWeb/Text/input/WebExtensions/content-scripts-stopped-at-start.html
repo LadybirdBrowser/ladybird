@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A content script that stops the load of the document at document_start makes it interactive at once. The other
+    // scripts of document_start still run before those of document_end.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its page with an ID of its own.
+        const id = crypto.randomUUID();
+        const url = new URL(
+            await server.createEcho("GET", `/stops-at-start-${id}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: "<!DOCTYPE html><html><body>page</body></html>",
+            })
+        );
+        url.hostname = "top.contentscript.localhost";
+
+        const scripts = [];
+        const done = new Promise(resolve => {
+            addEventListener("message", event => {
+                if (event.data?.url !== url.href) return;
+                scripts.push(event.data.script);
+                if (scripts.includes("after stop") && scripts.includes("end")) resolve();
+            });
+        });
+        const popup = window.open(url.href);
+        await done;
+        popup.close();
+        println(scripts.filter(script => ["stop", "after stop", "end"].includes(script)).join(", "));
+    });
+</script>
