@@ -93,6 +93,7 @@
         ["local", "TRUSTED_AND_UNTRUSTED_CONTEXTS"],
         ["session", "TRUSTED_CONTEXTS"],
         ["session", "TRUSTED_AND_UNTRUSTED_CONTEXTS"],
+        ["session", "EVERYONE"],
     ]) {
         const result = await settle(browser.storage[area].setAccessLevel({ accessLevel: level }));
         report(`storage.${area}.setAccessLevel(${level}): ${result}`);
