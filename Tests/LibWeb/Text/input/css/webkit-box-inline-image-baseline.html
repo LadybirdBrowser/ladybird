@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { font: 32px/48px sans-serif; }
+    .legacy { display: -webkit-box; }
+    .modern { display: flex; }
+    img { width: 116px; height: 41px; }
+</style>
+<a class="legacy"><img></a>
+<div id="reference"><img></div>
+<a class="modern"><img></a>
+<a class="legacy" id="block"><img style="display: block"></a>
+<script>
+    promiseTest(async () => {
+        const images = [...document.images];
+        for (const image of images)
+            image.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='116' height='41'/%3E";
+        await Promise.all(images.map(image => image.decode()));
+
+        const height = selector => document.querySelector(selector).getBoundingClientRect().height;
+        println(height(".legacy") === height("#reference"));
+        println(height(".legacy") > 41);
+        println(height(".modern"));
+        images[0].style.verticalAlign = "bottom";
+        images[1].style.verticalAlign = "bottom";
+        println(height(".legacy") === height("#reference"));
+        println(height("#block"));
+    });
+</script>
