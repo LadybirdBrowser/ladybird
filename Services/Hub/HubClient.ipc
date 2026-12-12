@@ -145,6 +145,7 @@ struct Hub::ExtensionInstallPrompt {
     Vector<String> hosts;
     bool all_websites;
     Optional<String> installed_version;
+    bool replaces_folder_copy;
 }
 
 // What only the UI can tell, which the Hub needs from the start.

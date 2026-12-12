@@ -36,6 +36,8 @@ struct ExtensionInstallPrompt {
     Vector<String> hosts;
     bool all_websites { false };
     Optional<String> installed_version;
+    // Whether the extension replaces one with the same ID that is loaded from a folder, whose data is deleted.
+    bool replaces_folder_copy { false };
 };
 
 // An extension that the user installed.

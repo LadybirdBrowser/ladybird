@@ -157,6 +157,7 @@ ErrorOr<ExtensionInstallPrompt, String> ExtensionRegistry::begin_install(StringV
     prompt.all_websites = object.get_bool("allWebsites"sv).value_or(false);
     if (auto installed_version = object.get_string("installedVersion"sv); installed_version.has_value())
         prompt.installed_version = *installed_version;
+    prompt.replaces_folder_copy = object.get_bool("replacesFolderCopy"sv).value_or(false);
     return prompt;
 }
 

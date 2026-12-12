@@ -58,6 +58,8 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
         lines.append(QString("It can use %1 browser features, all listed in the details.").arg(prompt.api_permissions.size()));
     if (prompt.hosts.is_empty() && prompt.api_permissions.is_empty())
         lines.append("It asks for no permissions.");
+    if (prompt.replaces_folder_copy)
+        lines.append("Replaces the copy loaded from a folder. Its data is deleted.");
     lines.append("Ladybird does not check who made this extension. Only add extensions from files that you trust.");
 
     QStringList details;

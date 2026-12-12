@@ -720,6 +720,19 @@ struct PendingInstall {
     prompt: InstallPrompt,
     /// The UUID that the extension has once installed, which is bound only once the user accepts.
     uuid: String,
+    /// What the prompt was made for, which must still hold when the user accepts.
+    state: InstallState,
+    /// Whether the copy loaded from a folder that the install replaces was unloaded for it already.
+    unloaded_folder_copy: bool,
+}
+
+/// What an install changes: the installed version of the extension, the binding of its ID, and whether a copy of it
+/// loaded from a folder runs.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct InstallState {
+    installed_version: Option<String>,
+    binding: Option<(String, Option<Vec<u8>>)>,
+    runs_folder_copy: bool,
 }
 
 /// Whether a browser owns its profile, as the one browser of the profile that runs with a UI does, rather than running
@@ -1064,12 +1077,15 @@ impl ExtensionRegistry {
             Ok((prompt, uuid)) => {
                 let request = self.next_install_request;
                 self.next_install_request += 1;
+                let state = self.install_state(&prompt.id);
                 self.pending_installs.insert(
                     request,
                     PendingInstall {
                         staged_package,
                         prompt: prompt.clone(),
                         uuid,
+                        state,
+                        unloaded_folder_copy: false,
                     },
                 );
                 Ok((request, prompt))
@@ -1104,14 +1120,11 @@ impl ExtensionRegistry {
         // NB: Only a package that declares its ID updates an installed extension. One that the user removed while it
         //     was loaded is still the extension that is loaded, so installing it again keeps it.
         let installed = if id == given_id { None } else { self.installed.find(&id) };
-        if installed.is_none() && self.loaded_ids.contains(&id) {
-            return Err(format!(
-                "An extension with the ID {id} is loaded from elsewhere, as for development"
-            ));
-        }
-        // NB: An ID that is bound to another path, as by an extension that was loaded for development, gives the
-        //     installed one no UUID, so it would not load. The package of an installed extension is checked where it
-        //     goes, even if it is missing, as installing it again puts it back.
+        // NB: An extension that is loaded with the ID from elsewhere, as for development, is replaced once the user
+        //     accepts. So is one that an ID that is bound to another path belongs to, which would keep the installed
+        //     one from loading. The package of an installed extension is checked where it goes, even if it is
+        //     missing, as installing it again puts it back.
+        let mut replaces_folder_copy = installed.is_none() && self.loaded_ids.contains(&id);
         let uuids = self.uuids.as_ref().map_err(|error| error.clone())?;
         let installed_path = match installed.and_then(|installed| self.installed.package_path(installed)) {
             Some(path) => canonical_path_of_file(&path)?,
@@ -1119,25 +1132,35 @@ impl ExtensionRegistry {
         };
         let uuid = match uuids.lookup(&id, &installed_path) {
             Ok(uuid) => uuid,
-            Err(UuidError::BoundToAnotherDirectory(bound_directory)) => {
-                return Err(LoadError::IdOfAnotherDirectory {
-                    id,
-                    bound_directory,
-                    directory: installed_path.display().to_string(),
-                }
-                .to_string());
+            // NB: What was kept for the ID is deleted once the user accepts, so the extension gets a UUID of its own.
+            Err(UuidError::BoundToAnotherDirectory(_)) => {
+                replaces_folder_copy = true;
+                generate_uuid()
             }
             Err(UuidError::BoundMeanwhile(message) | UuidError::Write(message)) => return Err(message),
         };
         // NB: What the prompt shows is localized as the extension will be, as a message may name its UUID.
         let extension = load_staged(Some((&id, &uuid)))?;
-        let prompt = installed::install_prompt(
+        let mut prompt = installed::install_prompt(
             &id,
             extension.display_name(),
             &extension.manifest,
             installed.filter(|installed| !installed.removed),
         )?;
+        prompt.replaces_folder_copy = replaces_folder_copy;
         Ok((prompt, uuid))
+    }
+
+    fn install_state(&self, id: &str) -> InstallState {
+        InstallState {
+            installed_version: self
+                .installed
+                .find(id)
+                .filter(|installed| !installed.removed)
+                .map(|installed| installed.version.clone()),
+            binding: self.uuids.as_ref().ok().and_then(|uuids| uuids.binding(id)),
+            runs_folder_copy: self.loaded_ids.contains(id) && !self.loaded_installed.contains_key(id),
+        }
     }
 
     /// Installs the extension of the request if the user accepted it, or drops it. Now is the time in milliseconds
@@ -1154,6 +1177,37 @@ impl ExtensionRegistry {
         if !accepted {
             std::fs::remove_file(&pending.staged_package).ok();
             return Ok(None);
+        }
+        // NB: Another prompt, or another browser of the profile, may have changed what this prompt was made for since,
+        //     so nothing is unloaded, deleted or installed unless that still holds. The copy loaded from a folder that
+        //     the install replaces is the one thing that the install itself stops.
+        let mut expected = pending.state.clone();
+        if pending.unloaded_folder_copy {
+            expected.runs_folder_copy = false;
+        }
+        if self.install_state(&pending.prompt.id) != expected {
+            std::fs::remove_file(&pending.staged_package).ok();
+            return Err(format!(
+                "{} was installed, updated or loaded meanwhile, so it was not changed. Install it again to see what it \
+                 asks for now",
+                pending.prompt.name
+            ));
+        }
+        if pending.prompt.replaces_folder_copy {
+            let id = pending.prompt.id.clone();
+            // NB: The extension that is replaced stops first, so that what it keeps can be deleted, and the request is
+            //     answered again then.
+            if self.loaded_ids.contains(&id) {
+                let mut pending = pending;
+                pending.unloaded_folder_copy = true;
+                self.pending_installs.insert(request, pending);
+                return Ok(Some((id, InstalledChange::UnloadNow)));
+            }
+            if let Err(error) = forget_with(&mut self.uuids, self.storage_root.as_ref(), &id, None) {
+                std::fs::remove_file(&pending.staged_package).ok();
+                return Err(error);
+            }
+            self.load_sources.remove(&id);
         }
         let path = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
             Ok((_, path)) => path,
@@ -2602,22 +2656,137 @@ mod tests {
         assert!(registry.begin_install(&downloads.path.join("junk.xpi")).is_err());
         let packages = profile.path.join("Extensions").join(installed::PACKAGES_DIRECTORY_NAME);
         assert_eq!(std::fs::read_dir(packages).unwrap().count(), 0);
+    }
 
-        // An ID that an extension loaded for development uses is refused.
+    #[test]
+    fn an_install_replaces_an_extension_loaded_from_a_directory_once_accepted() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
+        let development = extension_directory(INSTALLED_V1);
+        let developed = registry.load(&development.path).unwrap();
+        let storage = registry.storage_directory(&developed.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+
+        // Declining changes nothing.
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert!(prompt.replaces_folder_copy);
+        assert_eq!(prompt.installed_version, None);
+        assert_eq!(registry.answer_install(request, false, 1).unwrap(), None);
+        assert!(storage.is_dir());
+        assert!(registry.installed().is_empty());
+
+        // Accepting asks for the extension that is loaded to stop first, and then deletes what was kept for it.
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert_eq!(
+            registry.answer_install(request, true, 1).unwrap(),
+            Some((id.to_owned(), InstalledChange::UnloadNow))
+        );
+        registry.did_unload(id);
+        assert_eq!(
+            registry.answer_install(request, true, 1).unwrap(),
+            Some((id.to_owned(), InstalledChange::LoadNow))
+        );
+        assert!(!storage.exists());
+        let installed = registry.load_installed(id).unwrap();
+        assert_ne!(installed.uuid, developed.uuid);
+        registry.did_unload(id);
+
+        // The directory gave up the ID, so it is refused now.
+        assert!(matches!(
+            registry.load(&development.path),
+            Err(LoadError::IdOfAnotherDirectory { .. })
+        ));
+    }
+
+    #[test]
+    fn an_install_over_a_disabled_extension_whose_id_a_folder_took_updates_it() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        registry.load_installed(&id).unwrap();
+        registry.set_installed_enabled(&id, false).unwrap();
+
+        // The ID is forgotten and taken by an extension that is developed, which then stops.
+        let mut restarted = profile_registry(&profile);
+        restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        restarted.forget(&id).unwrap();
+        let development = extension_directory(INSTALLED_V1);
+        let developed = restarted.load(&development.path).unwrap();
+        let storage = restarted.storage_directory(&developed.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+        restarted.did_unload(&id);
+
+        let (request, prompt) = restarted
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        assert!(prompt.replaces_folder_copy);
+        assert_eq!(prompt.installed_version.as_deref(), Some("1"));
+        assert!(restarted.answer_install(request, true, 2).unwrap().is_some());
+        assert!(!storage.exists());
+        assert_eq!(restarted.installed()[0].extension.version, "2");
+    }
+
+    #[test]
+    fn a_stale_prompt_to_replace_a_folder_copy_changes_nothing() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
         let development = extension_directory(INSTALLED_V1);
         registry.load(&development.path).unwrap();
-        assert!(
-            registry
-                .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
-                .unwrap_err()
-                .contains("loaded from elsewhere")
+
+        // Two prompts for the same file are open, as in two windows. The first one is accepted.
+        let package = write_package(&downloads, "v1.xpi", INSTALLED_V1);
+        let (first, _) = registry.begin_install(&package).unwrap();
+        let (second, prompt) = registry.begin_install(&package).unwrap();
+        assert!(prompt.replaces_folder_copy);
+        assert_eq!(
+            registry.answer_install(first, true, 1).unwrap(),
+            Some((id.to_owned(), InstalledChange::UnloadNow))
         );
+        registry.did_unload(id);
+        assert_eq!(
+            registry.answer_install(first, true, 1).unwrap(),
+            Some((id.to_owned(), InstalledChange::LoadNow))
+        );
+        let installed = registry.load_installed(id).unwrap();
+        let storage = registry.storage_directory(&installed.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+
+        // The second one is stale, so accepting it unloads and deletes nothing.
+        assert!(registry.answer_install(second, true, 2).is_err());
+        assert!(storage.is_dir());
+        assert_eq!(registry.installed().len(), 1);
+        let uuids = registry.uuids.as_ref().unwrap();
+        assert_eq!(uuids.binding(id).unwrap().0, installed.uuid);
+    }
+
+    #[test]
+    fn an_install_replaces_the_directory_that_an_id_is_bound_to() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let development = extension_directory(INSTALLED_V1);
+        registry.load(&development.path).unwrap();
         registry.did_unload("installed@example.com");
-        assert!(
-            registry
-                .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
-                .unwrap_err()
-                .contains("--forget-extension")
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert!(prompt.replaces_folder_copy);
+        assert_eq!(
+            registry.answer_install(request, true, 1).unwrap(),
+            Some(("installed@example.com".to_owned(), InstalledChange::LoadNow))
         );
+        registry.load_installed("installed@example.com").unwrap();
     }
 }

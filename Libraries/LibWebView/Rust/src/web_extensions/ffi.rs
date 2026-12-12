@@ -344,6 +344,7 @@ fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
         "hosts": prompt.hosts,
         "allWebsites": prompt.all_websites,
         "installedVersion": prompt.installed_version.as_deref().map(|version| sanitize_ui_text(version, MAX_NAME_LENGTH)),
+        "replacesFolderCopy": prompt.replaces_folder_copy,
     })
     .to_string()
 }
