@@ -706,6 +706,16 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         if imm == u64::from(u32::MAX) {
             // Zero-extending move.
             self.assembler.mov_rr(W32, dst, lhs);
+        } else if dst != lhs
+            && imm > u64::from(u32::MAX)
+            && imm.wrapping_add(1).is_power_of_two()
+            && self.assembler.cpu_features().bmi2
+        {
+            // A wide low-bit mask (e.g. the heap offset mask) would take a copy and a load
+            // from the constant pool. Use the destination for the bit count instead.
+            self.check_plain_bits(imm);
+            self.assembler.mov_ri32(dst, imm.trailing_ones());
+            self.assembler.bzhi(W64, dst, lhs, dst);
         } else {
             self.with_imm64(AluOp::And, dst, lhs, imm as i64);
         }
