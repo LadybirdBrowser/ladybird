@@ -193,8 +193,7 @@ fn screen_ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Affi
     //     their transform property is included exactly once.
     let device_scale = facts.device_pixels_per_css_pixel as f32;
     let read = host.begun_read_of_script_call(forced_read());
-    // SAFETY: The host is the live host of the element's document, and the call is made on its thread.
-    let viewport_mapping = unsafe { resolved_viewport_mapping(host, read, device_scale) };
+    let viewport_mapping = resolved_viewport_mapping(main_thread, host, read, device_scale);
     let spatial = host.read_rows(forced_read(), false, |rows| {
         if !rows.paintable_row_is_populated(slot) {
             return None;

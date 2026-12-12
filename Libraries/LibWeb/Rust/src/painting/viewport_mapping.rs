@@ -511,16 +511,13 @@ fn viewport_mapping_through(
 
 /// The mapping between the viewport of `host`'s document and the spaces of its visual context tree, prepared up to date,
 /// as [`render_state_viewport_mapping`] makes it without sampling the compositor's animations, resolved for a read.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-pub(crate) unsafe fn resolved_viewport_mapping(
+pub(crate) fn resolved_viewport_mapping(
+    _: &crate::stage::MainThread<'_>,
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
     device_pixels_per_css_pixel: f32,
 ) -> ResolvedViewportMapping {
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: The main thread token proves that the call is made on the thread of `host`'s document.
     let Some(tree) = (unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }) else {
         return ResolvedViewportMapping { transforms: None };
     };

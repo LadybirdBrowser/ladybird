@@ -411,13 +411,16 @@ impl PaintableCheck<'_> {
     /// The client rect of the box `row` where its paintable bounding rect intersects with the scrolling area of the
     /// document, which with the box's visibility and opacity makes it paintable.
     /// https://w3c.github.io/paint-timing/#paintable-bounding-rect
-    fn client_rect_if_in_scrolling_area(&mut self, row: NodeSlotId) -> Option<CssPixelRect> {
+    fn client_rect_if_in_scrolling_area(
+        &mut self,
+        main_thread: &MainThread<'_>,
+        row: NodeSlotId,
+    ) -> Option<CssPixelRect> {
         // OPTIMIZATION: Preparing the mapping brings the paint properties up to date, which a frame whose boxes all drop
         //               out before their rects are read does not need, so it is prepared at first use. A frame that
         //               paints prepares them anyway, and the preparation done here stays current for it.
         let mapping = self.mapping.get_or_insert_with(|| {
-            // SAFETY: The host is live, on its document's thread.
-            unsafe { resolved_viewport_mapping(self.host, self.read, self.device_pixels_per_css_pixel) }
+            resolved_viewport_mapping(main_thread, self.host, self.read, self.device_pixels_per_css_pixel)
         });
         self.host.read_rows(self.read, false, |rows| {
             // 1. Let boundingRect be the result of running the getBoundingClientRect() on target.
@@ -527,7 +530,7 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
             .iter_mut()
             .filter(|asked| asked.state == FfiPaintTimingRowState::Paintable)
         {
-            match check.client_rect_if_in_scrolling_area(asked.row) {
+            match check.client_rect_if_in_scrolling_area(&main_thread, asked.row) {
                 Some(client_rect) if asked.element_style_node != 0 => asked.client_rect = client_rect.into(),
                 Some(_) => {}
                 None => asked.state = FfiPaintTimingRowState::NotPaintable,
@@ -539,7 +542,9 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
             }
             let is_contentful = resolve_contentful(&mut main_thread, host, read, document, &candidate);
             if (!is_contentful && (painted_content.has_non_default_content || !candidate.paints_non_default_content))
-                || check.client_rect_if_in_scrolling_area(candidate.row).is_none()
+                || check
+                    .client_rect_if_in_scrolling_area(&main_thread, candidate.row)
+                    .is_none()
             {
                 continue;
             }

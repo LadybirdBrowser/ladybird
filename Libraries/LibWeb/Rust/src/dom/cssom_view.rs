@@ -469,8 +469,7 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
             return ResolvedViewportMapping::unmapped();
         }
         let read = host.begun_read_of_script_call(forced_read());
-        // SAFETY: The host is the live host of the element's document, and the call is made on its thread.
-        unsafe { resolved_viewport_mapping(host, read, facts.device_pixels_per_css_pixel as f32) }
+        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
     });
 
     host.read_rows(forced_read(), false, |rows| {
@@ -1028,8 +1027,7 @@ fn query_client_rects<R: Default>(
         ResolvedViewportMapping::unmapped()
     } else {
         let read = host.begun_read_of_script_call(forced_read());
-        // SAFETY: The host is the live host of the element's document, and the call is made on its thread.
-        unsafe { resolved_viewport_mapping(host, read, facts.device_pixels_per_css_pixel as f32) }
+        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
     };
     host.read_rows(forced_read(), false, |rows| {
         query(rows, principal, &viewport_mapping.mapping(), CssPixelPoint::default())
@@ -1277,9 +1275,7 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
                 if !needs_no_visual_context_update {
                     viewport_mapping = Some(if facts.is_rendered {
                         let read = host.begun_read_of_script_call(forced_read());
-                        // SAFETY: The host is the live host of the range's document, and the call is made on its
-                        //         thread.
-                        unsafe { resolved_viewport_mapping(host, read, facts.device_pixels_per_css_pixel as f32) }
+                        resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32)
                     } else {
                         ResolvedViewportMapping::unmapped()
                     });
