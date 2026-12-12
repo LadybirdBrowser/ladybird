@@ -1,0 +1,36 @@
+contain: size
+    input[type=text]: width kept, height kept
+    input[type=text].none: width kept, height kept
+    input[type=text].vertical: width kept, height kept
+    input[type=number]: width kept, height kept
+    textarea: width kept, height kept
+    input[type=checkbox]: width kept, height kept
+    input[type=radio]: width kept, height kept
+    input[type=range]: width kept, height 22
+contain: inline-size
+    input[type=text]: width kept, height kept
+    input[type=text].none: width kept, height kept
+    input[type=text].vertical: width kept, height kept
+    input[type=number]: width kept, height kept
+    textarea: width kept, height kept
+    input[type=checkbox]: width kept, height kept
+    input[type=radio]: width kept, height kept
+    input[type=range]: width kept, height kept
+container-type: inline-size
+    input[type=text]: width kept, height kept
+    input[type=text].none: width kept, height kept
+    input[type=text].vertical: width kept, height kept
+    input[type=number]: width kept, height kept
+    textarea: width kept, height kept
+    input[type=checkbox]: width kept, height kept
+    input[type=radio]: width kept, height kept
+    input[type=range]: width kept, height kept
+contain: size; contain-intrinsic-size: 40px 30px
+    input[type=text]: width 62, height 52
+    input[type=text].none: width 62, height 52
+    input[type=text].vertical: width 62, height 52
+    input[type=number]: width 62, height 52
+    textarea: width 62, height 52
+    input[type=checkbox]: width 40, height 30
+    input[type=radio]: width 40, height 30
+    input[type=range]: width 62, height 52

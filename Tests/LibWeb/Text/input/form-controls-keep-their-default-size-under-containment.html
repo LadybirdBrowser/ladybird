@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<style>
+body { font: 16px/28px sans-serif; width: 400px; }
+input, textarea { display: block; padding: 10px; border: 1px solid gray; font: inherit; }
+.none { appearance: none; }
+.vertical { writing-mode: vertical-lr; }
+</style>
+<div id="controls">
+    <input>
+    <input class="none">
+    <input class="vertical">
+    <input type="number">
+    <textarea></textarea>
+    <input type="checkbox">
+    <input type="radio">
+    <input type="range">
+</div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const controls = document.getElementById("controls");
+        const describe = control => `${control.localName}${control.type && control.localName === "input" ? `[type=${control.type}]` : ""}${control.className ? `.${control.className}` : ""}`;
+        const size = control => {
+            const rect = control.getBoundingClientRect();
+            return [Math.round(rect.width), Math.round(rect.height)];
+        };
+        for (const containment of ["contain: size", "contain: inline-size", "container-type: inline-size", "contain: size; contain-intrinsic-size: 40px 30px"]) {
+            println(containment);
+            for (const control of [...controls.children]) {
+                const [width, height] = size(control);
+                control.style.cssText = containment;
+                const [contained_width, contained_height] = size(control);
+                control.style.cssText = "";
+                const compare = (contained, uncontained) => contained === uncontained ? "kept" : `${contained}`;
+                println(`    ${describe(control)}: width ${compare(contained_width, width)}, height ${compare(contained_height, height)}`);
+            }
+        }
+    });
+</script>

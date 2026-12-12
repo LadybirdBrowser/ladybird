@@ -56,7 +56,7 @@ fn style_has_inline_size_containment(style: ComputedValuesView<'_>) -> bool {
 }
 
 // NB: Like size containment in that axis, a replaced element takes its explicit intrinsic inner inline size, or zero,
-//     as its natural inline size, and has no natural aspect ratio.
+//     as its natural inline size, and has no natural aspect ratio. A form control keeps its default size without one.
 fn apply_inline_size_containment(facts: &mut ReplacedContentFacts, style: ComputedValuesView<'_>) {
     let is_horizontal = style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB;
     let (has_length, length) = if is_horizontal {
@@ -70,6 +70,9 @@ fn apply_inline_size_containment(facts: &mut ReplacedContentFacts, style: Comput
             style.contain_intrinsic_height_px(),
         )
     };
+    if facts.has_default_size_under_containment && !has_length {
+        return;
+    }
     let inline_size = if has_length {
         CssPixels::nearest_value_for(length)
     } else {
@@ -98,9 +101,8 @@ pub(crate) fn derived_replaced_content_facts(data: &NodeData, input: ReplacedCon
 /// What a replaced box's facts read of its computed style.
 #[derive(Clone, Copy)]
 struct ReplacedContentStyle {
-    /// The explicit intrinsic inner size that stands for the natural size of a size-contained box,
-    /// zero in an axis that has none.
-    size_contained: Option<(CssPixels, CssPixels)>,
+    /// The explicit intrinsic inner size of a size-contained box, in each axis that has one.
+    size_contained: Option<(Option<CssPixels>, Option<CssPixels>)>,
     /// The `ch` unit.
     zero_advance: CssPixels,
     average_advance: CssPixels,
@@ -119,13 +121,8 @@ impl ReplacedContentStyle {
         // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
         // If an element has an explicit intrinsic inner size in an axis, [...] the size of the contents in that axis
         // are instead treated as being the explicit intrinsic inner size.
-        let explicit_size = |has_length: bool, length_px: f64| {
-            if has_length {
-                CssPixels::nearest_value_for(length_px)
-            } else {
-                CssPixels::default()
-            }
-        };
+        let explicit_size =
+            |has_length: bool, length_px: f64| has_length.then(|| CssPixels::nearest_value_for(length_px));
         let (average_advance, maximum_advance) = match input {
             ReplacedContentInput::Input {
                 is_text_entry: true, ..
@@ -230,6 +227,7 @@ fn replaced_content_facts(
 ) -> ReplacedContentFacts {
     let mut facts = ReplacedContentFacts {
         auto_content_size: auto_content_size(kind, style, input),
+        has_default_size_under_containment: has_default_size_under_containment(kind, style, input),
         ..ReplacedContentFacts::default()
     };
     if let ReplacedContentInput::Input {
@@ -283,6 +281,8 @@ pub(crate) struct ReplacedContentFacts {
     pub(crate) applies_middle_ellipsis: bool,
     /// Whether the box is a date and time input's, which lays out as the block container it is to fit its fields.
     pub(crate) is_sized_by_its_fields: bool,
+    /// Whether the box is a form control that keeps its default size under containment.
+    pub(crate) has_default_size_under_containment: bool,
     /// The default object size of an SVG `<image>`, which applies once something has decoded. The SVG formatting
     /// context reads it as it is: it is no preferred size the sizing of an ordinary replaced box would take.
     pub(crate) svg_image_default_object_size: CssPixelSize,
@@ -337,8 +337,41 @@ fn auto_content_size(
     style: ReplacedContentStyle,
     input: ReplacedContentInput,
 ) -> ReplacedIntrinsicSize {
-    if let Some(explicit_size) = style.size_contained {
-        return ReplacedIntrinsicSize::of_size(explicit_size);
+    if let Some((explicit_width, explicit_height)) = style.size_contained {
+        if !has_default_size_under_containment(kind, style, input) {
+            return ReplacedIntrinsicSize::of_size((
+                explicit_width.unwrap_or_default(),
+                explicit_height.unwrap_or_default(),
+            ));
+        }
+        // A form control's default size isn't the size of its contents, so containment leaves it in each axis that
+        // has no explicit intrinsic inner size.
+        let mut size = auto_content_size(
+            kind,
+            ReplacedContentStyle {
+                size_contained: None,
+                ..style
+            },
+            input,
+        );
+        if matches!(kind, NodeKind::CheckBox | NodeKind::RadioButton) {
+            // Zoom scales a natural size later, but not that of a size-contained box.
+            let zoomed = |length: Option<CssPixels>| length.map(|length| length.scaled(f64::from(style.zoom)));
+            size.width = zoomed(size.width);
+            size.height = zoomed(size.height);
+        }
+        // A slider's block size is that of its thumb, which is contents.
+        if matches!(input, ReplacedContentInput::RangeInput) {
+            if style.is_horizontal {
+                size.height = Some(CssPixels::default());
+            } else {
+                size.width = Some(CssPixels::default());
+            }
+        }
+        size.width = explicit_width.or(size.width);
+        size.height = explicit_height.or(size.height);
+        size.aspect_ratio = None;
+        return size;
     }
     // https://drafts.csswg.org/css-forms-1/#valdef-field-sizing-content
     // The UA must determine the element's intrinsic size based on its content, and must ignore any default preferred
@@ -406,6 +439,25 @@ fn auto_content_size(
             _ => ReplacedIntrinsicSize::default(),
         },
         _ => ReplacedIntrinsicSize::default(),
+    }
+}
+
+/// Whether the box is a form control whose size containment leaves its default size, rather than one sized as if it had
+/// no contents.
+fn has_default_size_under_containment(
+    kind: NodeKind,
+    style: ReplacedContentStyle,
+    input: ReplacedContentInput,
+) -> bool {
+    match input {
+        ReplacedContentInput::Input {
+            is_text_entry: true,
+            is_sized_by_its_fields,
+            ..
+        } => !style.field_sizing_is_content && !is_sized_by_its_fields,
+        ReplacedContentInput::TextArea { .. } => !style.field_sizing_is_content,
+        ReplacedContentInput::RangeInput => true,
+        _ => matches!(kind, NodeKind::CheckBox | NodeKind::RadioButton),
     }
 }
 
@@ -1105,7 +1157,7 @@ impl<'pass> NodeFacts<'pass> {
             .pass
             .replaced_content_facts(self.node)
             .expect("replaced content facts were not synced to the arena before layout");
-        if facts.include_number_stepper && !self.node_has_size_containment() {
+        if facts.include_number_stepper && !self.has_explicit_contained_inline_size() {
             let decoration = self.number_stepper_inline_size();
             if self
                 .computed_values_view_if_styled()
@@ -1605,9 +1657,26 @@ impl<'pass> NodeFacts<'pass> {
         node_may_have_replaced_content_facts(self.data()) && self.replaced_content().is_sized_by_its_fields
     }
 
+    pub(crate) fn has_default_size_under_containment(&self) -> bool {
+        node_may_have_replaced_content_facts(self.data()) && self.replaced_content().has_default_size_under_containment
+    }
+
     pub(crate) fn has_auto_content_box_size(&self) -> bool {
         node_has_auto_content_box_size(self.data())
             && !(self.data().kind.get() == NodeKind::TextInputBox && self.replaced_content().is_sized_by_its_fields)
+    }
+
+    /// Whether containment sizes the box's inline axis from an explicit intrinsic inner size.
+    fn has_explicit_contained_inline_size(&self) -> bool {
+        node_style_view(self.data()).is_some_and(|style| {
+            let is_horizontal = style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB;
+            (style_has_size_containment(style) || style_has_inline_size_containment(style))
+                && if is_horizontal {
+                    style.contain_intrinsic_width_has_length()
+                } else {
+                    style.contain_intrinsic_height_has_length()
+                }
+        })
     }
 
     pub(crate) fn node_has_size_containment(&self) -> bool {
@@ -1969,7 +2038,7 @@ mod node_facts_tests {
         );
         assert!(without_size.auto_content_size.width.is_none() && without_size.auto_content_size.height.is_none());
         let contained_style = super::ReplacedContentStyle {
-            size_contained: Some((CssPixels::from_integer(5), CssPixels::default())),
+            size_contained: Some((Some(CssPixels::from_integer(5)), None)),
             ..horizontal_style()
         };
         let contained = super::replaced_content_facts(
