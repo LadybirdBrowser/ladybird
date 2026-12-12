@@ -60,6 +60,10 @@ struct Entry {
     // FIXME: Once extensions can be installed from signed packages, the key that signed a package should be what
     //        proves that it is the extension with its ID, in place of the directory it is in.
     directory: Option<Vec<u8>>,
+    /// Whether the extension is yet to be told that it was installed, which it is once its background page loaded. This
+    /// is kept apart from the binding, so that an extension whose binding was written before the browser closed is
+    /// told at its next load.
+    install_event_pending: bool,
 }
 
 /// Why an extension gets no UUID.
@@ -132,7 +136,11 @@ impl ExtensionUuids {
             };
             for (id, value) in stored {
                 let entry = match value {
-                    Value::String(uuid) => Entry { uuid, directory: None },
+                    Value::String(uuid) => Entry {
+                        uuid,
+                        directory: None,
+                        install_event_pending: false,
+                    },
                     Value::Object(object) => {
                         let Some(Value::String(uuid)) = object.get("uuid") else {
                             continue;
@@ -147,6 +155,7 @@ impl ExtensionUuids {
                         Entry {
                             uuid: uuid.clone(),
                             directory: Some(directory),
+                            install_event_pending: object.get("installEventPending") == Some(&Value::Bool(true)),
                         }
                     }
                     _ => continue,
@@ -232,6 +241,26 @@ impl ExtensionUuids {
             .map(|entry| (entry.uuid.clone(), entry.directory.clone()))
     }
 
+    /// Whether the extension with the ID is yet to be told that it was installed, as the file held it when it was last
+    /// read. One with a pinned UUID always is, as nothing of it is kept.
+    pub fn is_install_event_pending(&self, id: &str) -> bool {
+        self.pinned_uuids.contains_key(id) || self.entries.get(id).is_some_and(|entry| entry.install_event_pending)
+    }
+
+    /// Notes that the extension with the ID was told that it was installed, so that it is not told again.
+    pub fn did_deliver_install_event(&mut self, id: &str) -> Result<(), String> {
+        if self.pinned_uuids.contains_key(id) {
+            return Ok(());
+        }
+        self.update(|entries| {
+            let Some(entry) = entries.get_mut(id).filter(|entry| entry.install_event_pending) else {
+                return Ok(false);
+            };
+            entry.install_event_pending = false;
+            Ok(true)
+        })
+    }
+
     /// Whether the file binds the ID to a UUID, as it held it when it was last read. A pinned UUID is never bound.
     pub fn is_bound(&self, id: &str) -> bool {
         !self.pinned_uuids.contains_key(id) && self.entries.contains_key(id)
@@ -246,12 +275,15 @@ impl ExtensionUuids {
         let entry = Entry {
             uuid: uuid.to_owned(),
             directory: Some(directory.as_os_str().as_encoded_bytes().to_vec()),
+            install_event_pending: true,
         };
         let mut bound_to_this_directory = false;
         let result = self.update(|entries| {
             // NB: Another process of the profile may have bound the ID, or given out the UUID, since lookup().
             match entries.get(id) {
-                Some(existing) if existing == &entry => return Ok(false),
+                Some(existing) if existing.uuid == entry.uuid && existing.directory == entry.directory => {
+                    return Ok(false);
+                }
                 Some(existing) if existing.uuid != entry.uuid || existing.directory.is_some() => {
                     bound_to_this_directory = existing.directory == entry.directory;
                     return Err(format!("Another process bound the extension ID {id} meanwhile"));
@@ -266,7 +298,15 @@ impl ExtensionUuids {
                     "Another process gave the UUID {uuid} to another extension meanwhile"
                 ));
             }
-            entries.insert(id.to_owned(), entry.clone());
+            // NB: An extension that loaded before IDs were bound to directories was told that it was installed then.
+            let install_event_pending = entries.get(id).is_none();
+            entries.insert(
+                id.to_owned(),
+                Entry {
+                    install_event_pending,
+                    ..entry.clone()
+                },
+            );
             Ok(true)
         });
         result.map_err(|message| {
@@ -402,11 +442,17 @@ impl ExtensionUuids {
                 let value = match &entry.directory {
                     // NB: The path is written as the bytes the platform encodes it in, which it may be in no text
                     //     encoding, and as text for people to read.
-                    Some(directory) => json!({
-                        "uuid": entry.uuid,
-                        "directory": display_of(directory),
-                        "directoryBytes": hex_of(directory),
-                    }),
+                    Some(directory) => {
+                        let mut value = json!({
+                            "uuid": entry.uuid,
+                            "directory": display_of(directory),
+                            "directoryBytes": hex_of(directory),
+                        });
+                        if entry.install_event_pending {
+                            value["installEventPending"] = Value::Bool(true);
+                        }
+                        value
+                    }
                     None => Value::String(entry.uuid.clone()),
                 };
                 (id.clone(), value)
@@ -463,6 +509,32 @@ mod tests {
         // Another profile has a file of its own, and so other UUIDs.
         let mut other_profile = ExtensionUuids::load(Some(&directory.path.join("other.json"))).unwrap();
         assert_ne!(other_profile.uuid_for("a@example.com", a).unwrap(), first);
+    }
+
+    #[test]
+    fn an_install_event_stays_pending_until_it_is_delivered() {
+        let directory = TemporaryDirectory::new("extension-uuids");
+        let path = directory.path.join("uuids.json");
+        let a = Path::new("/extensions/a");
+
+        let mut uuids = ExtensionUuids::load(Some(&path)).unwrap();
+        uuids.uuid_for("a@example.com", a).unwrap();
+        assert!(uuids.is_install_event_pending("a@example.com"));
+        // NB: The browser may close before the event is delivered.
+        let mut reloaded = ExtensionUuids::load(Some(&path)).unwrap();
+        assert!(reloaded.is_install_event_pending("a@example.com"));
+        reloaded.did_deliver_install_event("a@example.com").unwrap();
+        assert!(!reloaded.is_install_event_pending("a@example.com"));
+        let mut reloaded = ExtensionUuids::load(Some(&path)).unwrap();
+        assert!(!reloaded.is_install_event_pending("a@example.com"));
+        reloaded.uuid_for("a@example.com", a).unwrap();
+        assert!(!reloaded.is_install_event_pending("a@example.com"));
+
+        // An extension that loaded before IDs were bound to directories was told then.
+        std::fs::write(&path, r#"{ "b@example.com": "0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51" }"#).unwrap();
+        let mut legacy = ExtensionUuids::load(Some(&path)).unwrap();
+        legacy.uuid_for("b@example.com", a).unwrap();
+        assert!(!legacy.is_install_event_pending("b@example.com"));
     }
 
     #[test]

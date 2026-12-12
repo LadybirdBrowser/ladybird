@@ -320,6 +320,12 @@ void ExtensionRegistry::unload(Extension& extension)
     extension.did_unload({});
 }
 
+void ExtensionRegistry::did_deliver_install_event(Extension const& extension)
+{
+    if (!FFI::web_extensions_registry_did_deliver_install_event(m_registry, bytes_of(extension.id().bytes_as_string_view())))
+        warnln("Could not note that the extension {} was told that it was installed", extension.id());
+}
+
 RefPtr<Extension> ExtensionRegistry::find_by_id(StringView id) const
 {
     for (auto const& extension : m_extensions) {
