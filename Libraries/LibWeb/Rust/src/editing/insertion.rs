@@ -24,13 +24,14 @@ use crate::dom::range::{RangeCell, StartOrEnd};
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
-    BoundaryPoint, CanonicalizeWhitespaceMode, NodeOrName, active_range, block_extend_a_range, block_node_of_node,
-    canonicalize_whitespace, child_at_index, editing_ignores_content, first_equivalent_point, has_anchor_ancestor,
-    has_local_name, has_visible_children, index_of, is_allowed_child_of_node, is_anchor, is_block_node, is_br,
-    is_collapsed_line_break, is_heading, is_html_element, is_in_same_editing_host, is_inline_node, is_li_dt_or_dd,
-    is_prohibited_paragraph_child, is_prohibited_paragraph_child_name, is_single_line_container, is_text,
-    is_whitespace_node, last_equivalent_point, length_of, local_name, rebalance_whitespace_in_text_node,
-    remove_collapsed_spaces_in_text_node_at, resolved_display, resolved_keyword, split_the_parent_of_nodes,
+    BoundaryPoint, CanonicalizeWhitespaceMode, NodeOrName, active_range, ascii, block_extend_a_range,
+    block_node_of_node, canonicalize_whitespace, child_at_index, editing_ignores_content, first_equivalent_point,
+    has_anchor_ancestor, has_local_name, has_visible_children, index_of, is_allowed_child_of_node, is_anchor,
+    is_block_node, is_br, is_collapsed_line_break, is_heading, is_html_element, is_in_same_editing_host,
+    is_inline_node, is_li_dt_or_dd, is_prohibited_paragraph_child, is_prohibited_paragraph_child_name,
+    is_single_line_container, is_text, is_whitespace_node, last_equivalent_point, length_of, local_name,
+    rebalance_whitespace_in_text_node, remove_collapsed_spaces_in_text_node_at, resolved_display, resolved_keyword,
+    split_the_parent_of_nodes,
 };
 use crate::editing::commands::{
     canonicalize_collapsed_selection_for_editing, default_single_line_container_name, record_current_overrides,
@@ -47,10 +48,6 @@ use crate::editing::history;
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
-
-fn ascii(name: &str) -> Utf16StringUnits<'_> {
-    Utf16StringUnits::Ascii(name.as_bytes())
-}
 
 fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, name: &ak::Utf16FlyString) -> NodeRef {
     hooks::create_element_named(main_thread, document, name, ElementCreation::HtmlNamespace)
