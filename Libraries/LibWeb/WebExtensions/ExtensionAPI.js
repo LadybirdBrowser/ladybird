@@ -36,7 +36,6 @@
     const ReflectApply = Reflect.apply;
     const StringConstructor = String;
     const StringPrototypeCharCodeAt = String.prototype.charCodeAt;
-    const StringPrototypeEndsWith = String.prototype.endsWith;
     const StringPrototypeSlice = String.prototype.slice;
     const StringPrototypeStartsWith = String.prototype.startsWith;
     const StringPrototypeToLowerCase = String.prototype.toLowerCase;
@@ -966,12 +965,10 @@
         return false;
     }
 
-    // A string of the manifest, with the message that "__MSG_name__" names in the user's locale.
+    // A string of the manifest, which the Hub localized already, or an empty string for any other value.
+    // NB: A translation may itself read "__MSG_name__", which is no message to look up again.
     function localizedManifestString(value) {
-        if (typeof value !== "string") return "";
-        if (!call(StringPrototypeStartsWith, value, "__MSG_") || !call(StringPrototypeEndsWith, value, "__"))
-            return value;
-        return getMessage(call(StringPrototypeSlice, value, 6, value.length - 2));
+        return typeof value === "string" ? value : "";
     }
 
     // NB: The Hub has one window, whose ID is that of the windows of the tabs API.
