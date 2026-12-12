@@ -1,0 +1,24 @@
+Ladybird’s Tab moves into a frame’s first control, stops at a frame
+with nothing to focus by focusing its viewport, and moves on past the
+frame’s container once the frame has nothing left; Shift+Tab is the
+mirror image. Chrome 158 and WebKit 26.5 do the same, in both
+directions, on a page with an empty frame, a frame with two controls,
+and a frame nested in a frame; Firefox 151 does the same going forward.
+That’s from running them, not just from reading Blink’s
+FindFocusableElementDescendingDownIntoFrameDocument() and
+FocusController::AdvanceFocusAcrossFrames(), WebKit’s
+FocusController::findFocusableElementDescendingIntoSubframes(), and
+Gecko’s nsFocusManager::DetermineElementToMoveFocus(). Going backward,
+Firefox also stops at the viewport of every frame with controls, and
+at the end of the page, Chrome and Firefox move the focus to their own
+browser UI, where Ladybird wraps around to the page’s first control.
+
+Ladybird now sets a flex line’s auto margins to zero where the line has
+no free space for them, and then aligns its items by justify-content
+and the flex direction, as css-flexbox step 12 says. Chrome 158,
+Firefox 151, and WebKit 26.5 place the items the same way, on 13
+variants of overflowing and non-overflowing lines (reverse directions,
+center, flex-end, space-between, and auto margins on either side); only
+WebKit’s scroll extents differ, in a few of the overflowing cases. In
+Gecko’s source, MainAxisPositionTracker drops the auto margins when
+there’s no packing space left, and keeps justify-content as it is.
