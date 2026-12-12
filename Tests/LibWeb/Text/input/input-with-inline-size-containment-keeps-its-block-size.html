@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<style>
+body { font: 16px/28px sans-serif; width: 400px; }
+input { display: block; width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid gray; font: inherit; appearance: none; }
+.c { container-type: inline-size; }
+.vertical { writing-mode: vertical-lr; width: auto; height: 100px; }
+</style>
+<input id="none">
+<input id="container" class="c" placeholder="Write your name here">
+<input id="contained" style="contain: inline-size" value="Write your name here">
+<input id="native" class="c" style="appearance: auto">
+<input id="vertical" class="c vertical">
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const input of document.querySelectorAll("input")) {
+            const rect = input.getBoundingClientRect();
+            println(`${input.id}: block size ${input.id === "vertical" ? rect.width : rect.height}`);
+        }
+    });
+</script>
