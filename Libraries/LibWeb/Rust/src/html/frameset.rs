@@ -411,17 +411,9 @@ pub(crate) fn children_changed_steps(
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
 ) {
-    own_layout_data_changed(main_thread, element);
-
     // NB: A frameset that just arrived can have inherited something else. The steps do not say which child arrived, so
     //     this publishes the layout data of every nested frameset again, which gives the same result.
-    let mut next = element.first_child();
-    while let Some(child) = next {
-        next = child.next_sibling();
-        if child.class_id().is_a(NodeClassId::HTMLFrameSetElement) {
-            layout_data_changed(main_thread, child);
-        }
-    }
+    layout_data_changed(main_thread, element);
 }
 
 /// Publishes the layout data of `element`, a frameset element, as the style engine identifies it.
