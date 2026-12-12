@@ -682,8 +682,10 @@ the partition of the HTTP cache, a fingerprint of the script's content, the func
 script and its bytecode length, so the same content compiled again in the same partition finds it.
 It says whether the function got code, after how many invocations its feedback last changed before
 that, whether it was refused, a compile floor, and up to two exit sites. A function with a hint
-compiles a few invocations after its feedback settled in the last run, but not before the floor, and
-never later than it would without the hint; its first code leaves out the speculations that exited
+compiles a few invocations after its feedback settled in the last run, subject to the floor.
+Since function entry charges the budget before the body runs, the hint leaves more than one
+boosted call's worth of budget for collecting feedback. The regular budget still caps this.
+The first code leaves out the speculations that exited
 before, and a refused function stays refused. Only a refusal for what the code is, like bytecode the
 JIT does not handle, goes into the hint, never one for what happened in a run, like too many
 discards. The first code of a function leaves out a bad shape speculation at an exit site from a
