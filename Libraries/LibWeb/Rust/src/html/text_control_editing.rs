@@ -357,7 +357,7 @@ pub(crate) fn edit_text_control(
     command: EditingCommand,
     value: &ak::Utf16String,
 ) {
-    // NB: See the note at CursorRevealAfterEdit in HTML/FormAssociatedElement.h.
+    // NB: See the note at reveal_cursor_if_pending() in HTML/FormAssociatedElement.h.
     text_control_core(&control).set(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE, true);
 
     let input_type = |name: &str| ak::Utf16FlyString::from_utf8(name);
