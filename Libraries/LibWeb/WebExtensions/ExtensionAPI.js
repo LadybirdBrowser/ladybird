@@ -469,6 +469,8 @@
             postMessage(message) {
                 if (!state.isOpen) throw new ErrorConstructor("Attempt to postMessage on disconnected port");
                 const messageJSON = serialize(message);
+                // NB: Serializing the message runs code of the extension, which may have disconnected the port.
+                if (!state.isOpen) throw new ErrorConstructor("Attempt to postMessage on disconnected port");
                 if (state.id === null) {
                     const count = call(MapPrototypeGetSize, state.queuedMessages);
                     if (count >= maxMessagesBeforePortOpens)
