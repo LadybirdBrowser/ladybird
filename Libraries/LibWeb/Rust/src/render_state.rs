@@ -17,7 +17,7 @@ use crate::layout::ArenaHandle;
 use std::cell::{Cell, RefCell};
 
 mod clock;
-mod devtools;
+pub(crate) mod devtools;
 mod document_host;
 mod owner;
 pub(crate) use owner::{

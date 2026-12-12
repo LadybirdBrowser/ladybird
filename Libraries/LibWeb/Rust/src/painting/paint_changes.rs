@@ -710,13 +710,11 @@ pub extern "C" fn render_state_visual_context_request_full_rebuild(
     queue(host, PaintChange::RequestFullVisualContextRebuild(scope));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_recording_trace_enabled(host: &DocumentHost, enabled: bool) {
+pub(crate) fn set_recording_trace_enabled(host: &DocumentHost, enabled: bool) {
     queue(host, PaintChange::SetRecordingTraceEnabled(enabled));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_begin_visual_context_trace(host: &DocumentHost) {
+pub(crate) fn begin_visual_context_trace(host: &DocumentHost) {
     queue(host, PaintChange::BeginVisualContextTrace);
 }
 

@@ -58,6 +58,7 @@ pub mod range_contents;
 pub mod rare_extras;
 pub mod raw_buffer;
 pub mod remove;
+pub mod render_state_testing;
 pub mod replace;
 pub mod rooted_nodes;
 pub mod shadow_root;

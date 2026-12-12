@@ -17,11 +17,13 @@ use libjs_rust::api::{
 };
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::render_state_testing;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
@@ -859,4 +861,54 @@ pub(crate) fn evaluate_in_world(
         Ok(value) => Ok(ValueOfOtherWorlds::new(for_world_of_call(value))),
         Err(throw) => Err(Throw::new(for_world_of_call(throw.value())).into()),
     }
+}
+
+/// The associated Document of the window of the Internals object.
+fn associated_document<'c>(cx: &'c BrandedCallContext<'_>) -> &'c NodeCell {
+    // SAFETY: The window keeps its associated Document alive across the call.
+    unsafe {
+        &*realm_window_associated_document(cx.realm())
+            .cast_const()
+            .cast::<NodeCell>()
+    }
+}
+
+pub(crate) fn take_layout_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(Utf16String::from_utf8(&render_state_testing::take_layout_trace(
+        cx,
+        associated_document(cx),
+    )))
+}
+
+pub(crate) fn begin_display_list_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    render_state_testing::set_recording_trace_enabled(cx, associated_document(cx), true);
+    Ok(())
+}
+
+pub(crate) fn take_display_list_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    let document = associated_document(cx);
+    render_state_testing::set_recording_trace_enabled(cx, document, false);
+    Ok(Utf16String::from_utf8(&render_state_testing::take_recording_traces(
+        cx, document,
+    )))
+}
+
+pub(crate) fn begin_visual_context_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    render_state_testing::begin_visual_context_trace(cx, associated_document(cx));
+    Ok(())
+}
+
+pub(crate) fn force_parallel_layout(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    render_state_testing::force_parallel_layout(cx, associated_document(cx));
+    Ok(())
+}
+
+pub(crate) fn verify_reused_layouts(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    render_state_testing::verify_reused_layouts(cx, associated_document(cx));
+    Ok(())
+}
+
+pub(crate) fn panic_render_state_for_testing(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    render_state_testing::panic_render_state(cx, associated_document(cx));
+    Ok(())
 }

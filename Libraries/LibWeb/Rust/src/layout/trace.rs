@@ -418,19 +418,9 @@ pub extern "C" fn render_state_begin_layout_trace(host: &DocumentHost, describe_
     );
 }
 
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `append_text` must synchronously copy the
-/// supplied bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_take_layout_trace(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    context: *mut c_void,
-    append_text: AppendText,
-) {
-    let text = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.layout_trace.take());
-    unsafe { append_text(context, text.as_ptr(), text.len()) };
+/// What the layout passes of `host`'s document traced since the trace began, which the trace forgets.
+pub(crate) fn take_layout_trace(host: &DocumentHost, wait: impl crate::render_state::RenderWait) -> String {
+    super::shell_reads::read_arena(host, wait, (), |arena, ()| arena.layout_trace.take())
 }
 
 #[cfg(test)]

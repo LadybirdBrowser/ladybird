@@ -264,13 +264,13 @@ interface Internals {
     // Traces the layout passes of the document until takeLayoutTrace(), and its layout tree builds where asked.
     undefined beginLayoutTrace(optional LayoutTraceOptions options = {});
     undefined updateLayoutForTesting();
-    DOMString takeLayoutTrace();
-    undefined beginDisplayListTrace();
-    DOMString takeDisplayListTrace();
+    [ImplementedIn=Rust] DOMString takeLayoutTrace();
+    [ImplementedIn=Rust] undefined beginDisplayListTrace();
+    [ImplementedIn=Rust] DOMString takeDisplayListTrace();
     // Traces what the updates of the visual context tree do until takeVisualContextTrace(), which answers one block per
     // update: its scope, then a line per node of a box it allocated, repurposed, updated or released, and whether it
     // gave the tree a new structural epoch or needs a new recording. Updates run by the render clock are not traced.
-    undefined beginVisualContextTrace();
+    [ImplementedIn=Rust] undefined beginVisualContextTrace();
     DOMString takeVisualContextTrace();
     // Lays out and brings the visual context tree up to date, as a read of paint properties does.
     undefined updateVisualContextsForTesting();
@@ -558,11 +558,11 @@ interface Internals {
     // Makes the layout tree builds and layouts of the document split their work for the style and layout threads
     // however little of it there is, so that tests of a few dozen elements reach every parallel path. It lasts for the
     // life of the document.
-    undefined forceParallelLayout();
+    [ImplementedIn=Rust] undefined forceParallelLayout();
     // Makes the layouts of the document lay out and place again each clean box they would reuse the stored layout of,
     // and check that the reuse would have given the same, as debug builds always do. It lasts for the life of the
     // document.
-    undefined verifyReusedLayouts();
+    [ImplementedIn=Rust] undefined verifyReusedLayouts();
     // What the style engine and the style updates of the document counted and measured, for the style update capture
     // tools. Tests do not read it: traces and dumps say what the engine did.
     [ImplementedIn=Rust] object styleEngineCounters();
@@ -578,7 +578,7 @@ interface Internals {
     // once however many of them share it.
     unsigned long long styleMemoryOfFrames();
     // Makes the document's render state panic answering this call, which waits for it: the WebContent process crashes.
-    undefined panicRenderStateForTesting();
+    [ImplementedIn=Rust] undefined panicRenderStateForTesting();
     // Each way what live style holds for the document disagrees with a cold pass over the same inputs, or with the
     // records the host installed, one per element or pseudo-element. Empty where they agree.
     sequence<DOMString> styleSelfCheck();
