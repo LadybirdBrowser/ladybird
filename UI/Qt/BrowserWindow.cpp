@@ -9,12 +9,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NeverDestroyed.h>
 #include <AK/Platform.h>
 #include <AK/StdLibExtras.h>
 #include <AK/TypeCasts.h>
 #include <AK/Vector.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/URL.h>
@@ -530,6 +532,10 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
     main_layout->addWidget(m_tabs_container, 1);
 
     m_devtools_banner = new DevToolsBanner(main_widget);
+    connect(m_devtools_banner, &DevToolsBanner::help_requested, this, [this] {
+        static AK::NeverDestroyed<URL::URL> url = URL::Parser::basic_parse("https://github.com/LadybirdBrowser/ladybird/blob/master/Documentation/DevTools.md"sv).release_value();
+        new_tab_from_url(*url, Web::HTML::ActivateTab::Yes, TabLocation::after_current_tab());
+    });
     connect(m_devtools_banner, &DevToolsBanner::launch_client_requested, this, [] {
         HubConnection::the().async_launch_devtools_client();
     });

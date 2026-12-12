@@ -45,6 +45,12 @@ DevToolsBanner::DevToolsBanner(QWidget* parent)
 
     m_label = new QLabel(this);
     layout->addWidget(m_label);
+
+    auto* help_link = new QPushButton("Learn more", this);
+    help_link->setObjectName("LadybirdDevToolsBannerLink");
+    help_link->setCursor(Qt::PointingHandCursor);
+    connect(help_link, &QPushButton::clicked, this, &DevToolsBanner::help_requested);
+    layout->addWidget(help_link);
     layout->addStretch();
 
     if (can_launch_client()) {
