@@ -21,6 +21,7 @@ pub mod dispatch;
 pub mod editability;
 pub mod element;
 pub mod element_core;
+pub mod element_factory;
 pub mod element_interface;
 pub mod element_kind_facts;
 pub mod element_objects;

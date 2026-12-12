@@ -19,8 +19,10 @@ use libweb_html_tokenizer::fragment::ScannedFragment;
 
 use crate::dom::attributes::append_attributes_to_new_element;
 use crate::dom::attributes::release_qualified_name;
-use crate::dom::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
-use crate::dom::element_objects::create_uncustomized_element_without_cxx_payload;
+use crate::dom::element_factory::ElementRegistry;
+use crate::dom::element_factory::create_an_element;
+use crate::dom::element_factory::create_an_uncustomized_html_element;
+use crate::dom::element_interface::html_element_interface;
 use crate::dom::links::append_new_child_for_parser;
 use crate::dom::links::append_new_text_for_parser;
 use crate::dom::node::NodeCell;
@@ -29,37 +31,24 @@ use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::strings::units_contain_ascii;
+use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::form_controls::is_resettable;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
 use crate::html::form_owner::is_form_associated_element;
+use crate::namespace;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The C++ FragmentFastPathBuilder of HTMLParser.cpp, which makes the elements and the attribute names, and keeps the
+/// The C++ FragmentFastPathBuilder of HTMLParser.cpp, which keeps the custom element registry of the elements, and the
 /// top-level nodes.
 type Builder = *mut c_void;
 
-/// The registry that the elements of the fragment fast path get.
-/// NB: Laid out as C++'s FragmentFastPathRegistry.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code, reason = "C++ passes them")]
-enum Registry {
-    None,
-    GlobalRegistryOfDocument,
-    Other,
-}
-
 unsafe extern "C" {
-    fn web_html_fragment_fast_path_did_accept(builder: Builder, registry: &mut Registry) -> *mut c_void;
-    fn web_html_fragment_fast_path_tag_interface(
-        builder: Builder,
-        tag_slot: u8,
-        local_name: usize,
-        class_id: &mut NodeClassId,
-    ) -> Option<NonNull<QualifiedNameImpl>>;
-    fn web_html_fragment_fast_path_create_element(builder: Builder, tag_slot: u8, local_name: usize) -> *mut NodeCell;
+    /// Gives the document's shared element data cache, and sets `registry` to the registry the elements get.
+    fn web_html_fragment_fast_path_did_accept(builder: Builder, registry: &mut RawCustomElementRegistry)
+    -> *mut c_void;
     fn web_html_fragment_fast_path_append_top_level_node(builder: Builder, node: &NodeCell);
     fn web_html_fragment_fast_path_set_parser_is_appending_attributes(input: &NodeCell, is_appending: bool);
 }
@@ -200,14 +189,12 @@ fn make_string(input: Input<'_>, start: u32, length: u32, is_ascii: bool) -> Utf
     }
 }
 
-/// Who makes the elements of a tag name of the fragment.
+/// What making the elements of a tag name of the fragment takes.
 #[derive(Clone, Copy)]
-enum TagElements {
-    NotLookedUp,
-    /// Rust makes them, of the class with this id and the qualified name the builder keeps.
-    Rust(NodeClassId, NonNull<QualifiedNameImpl>),
-    /// The builder makes them.
-    Builder,
+struct TagInterface {
+    qualified_name: NonNull<QualifiedNameImpl>,
+    /// The element interface for the name, or none for a name that can have a custom element definition.
+    interface: Option<NodeClassId>,
 }
 
 /// An attribute name that is found once for the markup.
@@ -225,15 +212,14 @@ const MAX_KNOWN_ATTRIBUTE_NAMES: usize = 16;
 ///
 /// # Safety
 ///
-/// `builder` must be a live FragmentFastPathBuilder that makes elements for `document` with `registry`, and
-/// `shared_lists` null or the document's shared element data cache, which no one else borrows.
+/// `builder` must be a live FragmentFastPathBuilder for `document` that keeps `registry` alive, and `shared_lists` null or the document's shared element data cache, which no one else borrows.
 unsafe fn build(
     main_thread: &mut MainThread<'_>,
     fragment: &ScannedFragment,
     input: Input<'_>,
     document: NodeRef,
     builder: Builder,
-    registry: Registry,
+    registry: ElementRegistry,
     shared_lists: *mut c_void,
 ) {
     // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
@@ -266,61 +252,42 @@ unsafe fn build(
     let mut attribute_values: Vec<usize> = Vec::new();
 
     let tag_names = fragment.tag_names();
-    // OPTIMIZATION: Rust makes the elements of a class that has no C++ payload itself, as the builder would, with the
-    //               state "uncustomized" and the flag for the document's global registry where that is their registry.
-    //               The builder finds the element interface of each tag name once.
-    let element_flags = match registry {
-        Registry::None => Some(0),
-        Registry::GlobalRegistryOfDocument => Some(ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY),
-        Registry::Other => None,
-    };
-    let mut tag_elements = vec![TagElements::NotLookedUp; tag_names.len()];
+    // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
+    //               numbers the tag names of the fragment, and an element is made from the interface with the number of
+    //               its tag name.
+    let mut tag_interfaces: Vec<Option<TagInterface>> = vec![None; tag_names.len()];
     let attributes = fragment.attributes();
     for operation in fragment.operations() {
         match operation.kind {
             RustFfiHtmlFragmentOperationKind::OpenElement | RustFfiHtmlFragmentOperationKind::AppendVoidElement => {
                 let tag_slot = usize::from(operation.tag_slot);
-                let local_name = tag_names[tag_slot];
-                if let (TagElements::NotLookedUp, Some(_)) = (tag_elements[tag_slot], element_flags) {
-                    let mut class_id = NodeClassId::NotANode;
-                    // SAFETY: The builder is live.
-                    let name = unsafe {
-                        web_html_fragment_fast_path_tag_interface(
-                            builder,
-                            operation.tag_slot,
-                            local_name,
-                            &mut class_id,
-                        )
-                    };
-                    tag_elements[tag_slot] = match name {
-                        Some(name) => TagElements::Rust(class_id, name),
-                        None => TagElements::Builder,
-                    };
-                }
-                let rust_element = match (tag_elements[tag_slot], element_flags) {
-                    // SAFETY: The builder keeps the name alive until the nodes are built.
-                    (TagElements::Rust(class_id, name), Some(flags)) => {
-                        create_uncustomized_element_without_cxx_payload(
-                            main_thread,
-                            document,
-                            class_id,
-                            unsafe { name.as_ref() },
-                            flags,
-                        )
-                    }
-                    _ => None,
-                };
-                let element = match rust_element {
-                    Some(element) => element,
+                let tag_interface = match tag_interfaces[tag_slot] {
+                    Some(tag_interface) => tag_interface,
                     None => {
-                        tag_elements[tag_slot] = TagElements::Builder;
-                        // SAFETY: The builder is live, and makes a live element.
-                        unsafe {
-                            let element =
-                                web_html_fragment_fast_path_create_element(builder, operation.tag_slot, local_name);
-                            NodeRef::from_cell(&*element, main_thread)
-                        }
+                        // NB: The name is held until the nodes are built.
+                        // SAFETY: The scanner gives the raw word of a live interned string.
+                        let qualified_name = unsafe {
+                            qualified_name::ensure(main_thread, tag_names[tag_slot], 0, namespace::HTML.raw_identity())
+                        };
+                        // SAFETY: The name is held.
+                        let local_name = unsafe { qualified_name.as_ref() }.local_name();
+                        // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took
+                        //     regardless would get its definition looked up.
+                        let interface = (!units_contain_ascii(local_name.units(), b'-'))
+                            .then(|| html_element_interface(local_name));
+                        *tag_interfaces[tag_slot].insert(TagInterface {
+                            qualified_name,
+                            interface,
+                        })
                     }
+                };
+                // SAFETY: The name is held.
+                let name = unsafe { tag_interface.qualified_name.as_ref() };
+                let element = match tag_interface.interface {
+                    Some(interface) => {
+                        create_an_uncustomized_html_element(main_thread, document, interface, name, registry)
+                    }
+                    None => create_an_element(main_thread, document, name, None, false, registry),
                 };
                 if operation.length > 0 {
                     // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
@@ -435,6 +402,9 @@ unsafe fn build(
             }
         }
     }
+    for tag_interface in tag_interfaces.into_iter().flatten() {
+        release_qualified_name(main_thread, tag_interface.qualified_name);
+    }
     for known in known_attribute_names {
         release_qualified_name(main_thread, known.qualified_name);
     }
@@ -446,7 +416,7 @@ unsafe fn build(
 /// # Safety
 ///
 /// `input` must point at its live code units, `document` must be a live document, `builder` a live
-/// FragmentFastPathBuilder that makes elements for it, and the call must be made on the main thread.
+/// FragmentFastPathBuilder for it, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_parse_fragment_fast(
     input: RustFfiHtmlUtf16View,
@@ -470,11 +440,14 @@ pub unsafe extern "C" fn rust_html_parse_fragment_fast(
     };
     // NB: The builder gives the document's shared element data cache once it has done what it does for the input, which
     //     can change the document in ways that drop the cache.
-    let mut registry = Registry::Other;
+    let mut registry = RawCustomElementRegistry::null();
     // SAFETY: The builder is live.
     let shared_lists = unsafe { web_html_fragment_fast_path_did_accept(builder, &mut registry) };
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    // OPTIMIZATION: What the registry gives each element is found once.
+    // SAFETY: The builder keeps the registry alive.
+    let registry = ElementRegistry::new(document, unsafe { registry.get() });
     // SAFETY: Guaranteed by the caller.
     unsafe {
         build(

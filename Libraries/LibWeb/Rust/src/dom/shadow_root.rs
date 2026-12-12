@@ -41,7 +41,7 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-pub(super) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
+pub(crate) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
     is_valid_custom_element_name_units(name.units())
 }
 

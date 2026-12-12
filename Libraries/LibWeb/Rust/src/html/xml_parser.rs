@@ -20,6 +20,8 @@ use libxml_rust::tape::kind;
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::character_data::replace_data;
+use crate::dom::element_factory::ElementRegistry;
+use crate::dom::element_factory::create_an_element;
 use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -38,6 +40,8 @@ use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::custom_element_registry::look_up_a_custom_element_definition;
+use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::parser::with_parser_changing_children;
 use crate::html::template::template_contents;
@@ -58,34 +62,17 @@ pub enum XmlScriptingSupport {
 }
 
 unsafe extern "C" {
-    /// Creates an element given `document`, the local name, namespace, prefix and is value whose raw words are given,
-    /// 0 for null, `will_execute_script`, and the custom element registry looked up given `intended_parent` if it is
-    /// not null, and `registry` (an HTML::CustomElementRegistry or null) if it is, and sets it up as an XML parser
-    /// with XML scripting support enabled if `scripting_enabled` does. Null if that throws. Where `keep_registry_null`,
-    /// the registry is null, and the element's keep custom element registry null is set.
-    fn web_xml_parser_create_element(
+    /// Sets up the C++ state of `element`, a media, script or link element that the parser just created in `document`,
+    /// as an XML parser with XML scripting support enabled does if `scripting_enabled`.
+    fn web_xml_parser_did_create_element(
+        element: &NodeCell,
         document: &NodeCell,
-        intended_parent: Option<&NodeCell>,
-        registry: *mut c_void,
-        local_name: usize,
-        namespace_: usize,
-        prefix: usize,
-        is: usize,
-        will_execute_script: bool,
         scripting_enabled: bool,
         has_disabled_attribute: bool,
-        keep_registry_null: bool,
-    ) -> Option<NonNull<NodeCell>>;
+    );
     /// Runs the steps for a media element or a script element that the parser pops off its stack of open elements,
     /// those of a script element only if `scripting_enabled`. NB: Can run script.
     fn web_xml_parser_element_popped(element: &NodeCell, document: &NodeCell, scripting_enabled: bool);
-    /// Sets `registry` to the HTML::CustomElementRegistry that it looked up, or null.
-    fn web_html_parser_has_custom_element_definition(
-        intended_parent: &NodeCell,
-        local_name: usize,
-        is: usize,
-        registry: &mut *mut c_void,
-    ) -> bool;
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
     fn web_bindings_push_element_queue() -> *mut c_void;
     fn web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack: *mut c_void);
@@ -143,41 +130,14 @@ struct NamespaceStackEntry<'a> {
     depth: usize,
 }
 
-/// The parts of a qualified name that validating and extracting gave, which the builder holds a reference to.
-struct ExtractedParts<'m, 't> {
-    main_thread: &'m mut MainThread<'t>,
-    parts: NonNull<QualifiedNameImpl>,
-}
-
-impl ExtractedParts<'_, '_> {
-    fn parts(&self) -> &QualifiedNameImpl {
-        // SAFETY: The reference held keeps the parts alive.
-        unsafe { self.parts.as_ref() }
-    }
-
-    fn raw_parts(&self) -> (usize, usize, usize) {
-        let parts = self.parts();
-        (
-            parts.local_name().raw_identity(),
-            parts.prefix().map_or(0, |prefix| prefix.raw_identity()),
-            parts.namespace().map_or(0, |namespace| namespace.raw_identity()),
-        )
-    }
-}
-
-impl Drop for ExtractedParts<'_, '_> {
-    fn drop(&mut self) {
-        release_qualified_name(self.main_thread, self.parts);
-    }
-}
-
-/// Validates and extracts `namespace` and `qualified_name` for an element, or none if that throws.
+/// Validates and extracts `namespace` and `qualified_name` for an element, or none if that throws. Gives the parts of the
+/// name, with a reference to them that passes to the caller.
 /// https://dom.spec.whatwg.org/#validate-and-extract
-fn validate_and_extract_element_name<'m, 't>(
-    main_thread: &'m mut MainThread<'t>,
+fn validate_and_extract_element_name(
+    main_thread: &mut MainThread<'_>,
     namespace: Option<&ak::Utf16FlyString>,
     qualified_name: &ak::Utf16FlyString,
-) -> Option<ExtractedParts<'m, 't>> {
+) -> Option<NonNull<QualifiedNameImpl>> {
     // SAFETY: The strings are live for the call.
     let extracted = unsafe {
         validate_and_extract(
@@ -190,10 +150,7 @@ fn validate_and_extract_element_name<'m, 't>(
     if extracted.error != 0 {
         return None;
     }
-    Some(ExtractedParts {
-        main_thread,
-        parts: extracted.name.expect("a name that validates has parts"),
-    })
+    Some(extracted.name.expect("a name that validates has parts"))
 }
 
 struct XmlDocumentBuilder<'a> {
@@ -325,16 +282,16 @@ impl<'a> XmlDocumentBuilder<'a> {
 
         let name = self.name(rows, row);
         let namespace = self.namespace_for_name(rows.name(row));
-        let Some(qualified_name) = validate_and_extract_element_name(main_thread, namespace.as_ref(), &name) else {
+        let Some(held_name) = validate_and_extract_element_name(main_thread, namespace.as_ref(), &name) else {
             self.has_error = true;
             return;
         };
-        let (local_name, prefix, namespace) = qualified_name.raw_parts();
+        // SAFETY: The reference held keeps the parts alive until it is released below.
+        let qualified_name = unsafe { held_name.as_ref() };
         let is_html = qualified_name
-            .parts()
             .namespace()
             .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
-        let local_name_has_hyphen = units_contain_ascii(qualified_name.parts().local_name().units(), b'-');
+        let local_name_has_hyphen = units_contain_ascii(qualified_name.local_name().units(), b'-');
 
         // INTEROP: The spec doesn't say how an XML parser creates a custom element. Other engines follow the steps of
         //          creating an element for a token in the HTML parser, which construct it synchronously after a microtask
@@ -345,7 +302,6 @@ impl<'a> XmlDocumentBuilder<'a> {
             .iter()
             .find(|&&(attribute_row, _)| rows.name(attribute_row) == "is")
             .map(|&(_, value)| ak::Utf16FlyString::from_utf8(value));
-        let is = is_value.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
         // NB: An element in the HTML namespace with a customelementregistry attribute gets a null custom element
         //     registry, and keeps it null, as in creating an element for a token.
         //     https://html.spec.whatwg.org/multipage/custom-elements.html#attr-customelementregistry
@@ -353,22 +309,23 @@ impl<'a> XmlDocumentBuilder<'a> {
             && attributes
                 .iter()
                 .any(|&(attribute_row, _)| rows.name(attribute_row) == "customelementregistry");
-        let intended_parent = self.current_node(open_elements);
+        let registry = match keep_registry_null {
+            true => ElementRegistry::Other(None),
+            false => ElementRegistry::look_up(self.document, self.current_node(open_elements)),
+        };
         // NB: XML scripting support is disabled for the XML fragment parsing algorithm, among others.
         // OPTIMIZATION: Only an element in the HTML namespace with an is value or a local name that is a valid custom
         //               element name, which contains a hyphen, can have a definition.
-        let may_have_definition =
-            self.scripting_enabled && is_html && !keep_registry_null && (is != 0 || local_name_has_hyphen);
-        let mut registry: *mut c_void = core::ptr::null_mut();
-        let will_execute_script = may_have_definition
-            // SAFETY: The node and the strings are live.
-            && unsafe {
-                web_html_parser_has_custom_element_definition(intended_parent.cell(), local_name, is, &mut registry)
-            };
-        // NB: Script that runs at the microtask checkpoint below may change which registry intended_parent looks up,
+        let may_have_definition = self.scripting_enabled && is_html && (is_value.is_some() || local_name_has_hyphen);
+        let definition_registry = may_have_definition.then(|| registry.registry(self.document)).flatten();
+        let will_execute_script =
+            look_up_a_custom_element_definition(definition_registry, qualified_name, is_value.as_ref()).is_some();
+        // NB: Script that runs at the microtask checkpoint below may change which registry the current node looks up,
         //     for example by adopting it into another document, and then nothing else may keep this registry alive.
-        // SAFETY: C++ gives a live cell of the heap of the main thread, and the root is dropped before this returns.
-        let registry_root = NonNull::new(registry).map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry) });
+        // SAFETY: The registry is a live cell of the heap of the main thread, and the root is dropped before this
+        //         returns.
+        let _registry_root =
+            definition_registry.map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry.cell()) });
         let reactions_stack = will_execute_script.then(|| {
             // SAFETY: This is called on the main thread.
             unsafe {
@@ -380,33 +337,37 @@ impl<'a> XmlDocumentBuilder<'a> {
         let has_disabled_attribute = attributes
             .iter()
             .any(|&(attribute_row, _)| rows.name(attribute_row) == "disabled");
-        // SAFETY: The nodes and the strings are live.
-        let element = unsafe {
-            web_xml_parser_create_element(
-                self.document.cell(),
-                (!may_have_definition).then(|| intended_parent.cell()),
-                registry_root
-                    .as_ref()
-                    .map_or(core::ptr::null_mut(), |root| root.cell().as_ptr()),
-                local_name,
-                namespace,
-                prefix,
-                is,
-                will_execute_script,
-                self.scripting_enabled,
-                has_disabled_attribute,
-                keep_registry_null,
-            )
-        };
-        drop(qualified_name);
-
-        if let Some(element) = element {
-            // SAFETY: C++ gives a live element.
-            let element = unsafe { NodeRef::from_cell(element.as_ref(), main_thread) };
-            self.insert_element(main_thread, open_elements, rows, element, attributes);
-        } else {
-            self.has_error = true;
+        let element = create_an_element(
+            main_thread,
+            self.document,
+            qualified_name,
+            is_value.as_ref(),
+            will_execute_script,
+            registry,
+        );
+        release_qualified_name(main_thread, held_name);
+        if keep_registry_null {
+            set_keep_custom_element_registry_null(element, true);
         }
+
+        // NB: C++ sets up a media element, a script element and a link element.
+        let class_id = element.class_id();
+        if class_id.is_a(NodeClassId::HTMLMediaElement)
+            || class_id == NodeClassId::HTMLScriptElement
+            || class_id == NodeClassId::SVGScriptElement
+            || class_id == NodeClassId::HTMLLinkElement
+        {
+            // SAFETY: The nodes are live.
+            unsafe {
+                web_xml_parser_did_create_element(
+                    element.cell(),
+                    self.document.cell(),
+                    self.scripting_enabled,
+                    has_disabled_attribute,
+                );
+            }
+        }
+        self.insert_element(main_thread, open_elements, rows, element, attributes);
 
         // NB: The reactions of the element run once it is inserted and has its attributes.
         if let Some(reactions_stack) = reactions_stack {
@@ -458,8 +419,13 @@ impl<'a> XmlDocumentBuilder<'a> {
                 self.has_error = true;
                 continue;
             };
-            let (local_name, prefix, namespace) = extracted.raw_parts();
-            set_an_attribute_value(extracted.main_thread, element, local_name, value, prefix, namespace);
+            // SAFETY: The reference held keeps the parts alive until it is released below.
+            let parts = unsafe { extracted.as_ref() };
+            let local_name = parts.local_name().raw_identity();
+            let prefix = parts.prefix().map_or(0, |prefix| prefix.raw_identity());
+            let namespace = parts.namespace().map_or(0, |namespace| namespace.raw_identity());
+            set_an_attribute_value(main_thread, element, local_name, value, prefix, namespace);
+            release_qualified_name(main_thread, extracted);
         }
 
         open_elements.push(element);

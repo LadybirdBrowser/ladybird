@@ -23,7 +23,6 @@ use super::attributes::copy_attributes;
 use super::element_objects;
 use super::element_steps;
 use super::hooks;
-use super::hooks::FallbackRegistry;
 use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node_core::NodeType;
@@ -35,6 +34,7 @@ use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert;
 use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
+use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -61,7 +61,7 @@ fn children_use_fallback_registry(node: NodeRef, uses_fallback_registry: bool) -
 /// registry, and the document it clones into.
 pub(crate) struct Cloning<'a> {
     pub(super) exception: &'a mut HookException,
-    pub(super) fallback_registry: FallbackRegistry,
+    pub(super) fallback_registry: RawCustomElementRegistry,
     pub(super) document: NodeRef,
 }
 
@@ -70,7 +70,7 @@ impl<'a> Cloning<'a> {
     pub(crate) fn new(exception: &'a mut HookException, document: NodeRef) -> Self {
         Self {
             exception,
-            fallback_registry: FallbackRegistry::null(),
+            fallback_registry: RawCustomElementRegistry::null(),
             document,
         }
     }
@@ -88,10 +88,10 @@ impl Cloning<'_> {
     }
 
     /// The fallback registry a copy is made with, which is null where `uses_fallback_registry` says so.
-    fn fallback_registry(&self, uses_fallback_registry: bool) -> FallbackRegistry {
+    fn fallback_registry(&self, uses_fallback_registry: bool) -> RawCustomElementRegistry {
         match uses_fallback_registry {
             true => self.fallback_registry,
-            false => FallbackRegistry::null(),
+            false => RawCustomElementRegistry::null(),
         }
     }
 }
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn rust_dom_clone_a_node(
     subtree: bool,
     parent: RawNullableNodeRef,
     exception: &mut HookException,
-    fallback_registry: FallbackRegistry,
+    fallback_registry: RawCustomElementRegistry,
     copies: &RootedNodeListCore,
     copy: &mut NullableNodeRef,
 ) -> PreInsertValidity {

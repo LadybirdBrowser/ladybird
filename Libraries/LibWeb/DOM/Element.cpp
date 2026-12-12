@@ -3904,7 +3904,7 @@ void Element::try_to_upgrade()
 
     // 1. Let definition be the result of looking up a custom element definition given element's custom element
     //    registry, element's namespace, element's local name, and element's is value.
-    auto definition = HTML::look_up_a_custom_element_definition(custom_element_registry(), namespace_uri(), local_name(), is_value());
+    auto definition = HTML::look_up_a_custom_element_definition(*this, is_value());
 
     // 2. If definition is not null, then enqueue a custom element upgrade reaction given element and definition.
     if (definition)
@@ -5634,6 +5634,36 @@ bool web_element_keeps_custom_element_registry_null(DOM::Node* element)
 {
     auto const& as_element = as<DOM::Element>(*element);
     return !as_element.custom_element_registry() && as_element.keep_custom_element_registry_null();
+}
+
+void web_dom_element_set_is_value(DOM::Node* element, size_t is)
+{
+    as<DOM::Element>(*element).set_is_value(Utf16FlyString::from_raw(is));
+}
+
+void web_dom_element_set_custom_element_state_to_failed(DOM::Node* element)
+{
+    as<DOM::Element>(*element).set_custom_element_state(CustomElementState::Failed);
+}
+
+void web_dom_element_enqueue_a_custom_element_upgrade_reaction(DOM::Node* element, HTML::CustomElementDefinition* definition)
+{
+    as<DOM::Element>(*element).enqueue_a_custom_element_upgrade_reaction(*definition);
+}
+
+HTML::CustomElementRegistry* web_dom_element_custom_element_registry(DOM::Node* element)
+{
+    return as<DOM::Element>(*element).custom_element_registry().ptr();
+}
+
+void web_dom_element_set_custom_element_registry(DOM::Node* element, HTML::CustomElementRegistry* registry)
+{
+    as<DOM::Element>(*element).set_custom_element_registry(registry);
+}
+
+void web_dom_element_set_keep_custom_element_registry_null(DOM::Node* element, bool keep)
+{
+    as<DOM::Element>(*element).set_keep_custom_element_registry_null(keep);
 }
 
 }

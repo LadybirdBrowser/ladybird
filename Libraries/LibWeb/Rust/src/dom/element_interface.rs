@@ -13,7 +13,6 @@ use core::ffi::c_void;
 use ak::Utf16StringUnits;
 
 use super::node_class::NodeClassId;
-use super::qualified_name::QualifiedNameImpl;
 use super::shadow_root::is_valid_custom_element_name;
 use super::strings::FlyStringField;
 
@@ -401,21 +400,6 @@ pub(crate) fn valid_local_names_for_given_html_element_interface(interface_name:
         ],
         _ => &[],
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_html_element_interface(name: &QualifiedNameImpl) -> NodeClassId {
-    html_element_interface(name.local_name())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_svg_element_interface(name: &QualifiedNameImpl) -> NodeClassId {
-    svg_element_interface(name.local_name())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_mathml_element_interface(name: &QualifiedNameImpl) -> NodeClassId {
-    mathml_element_interface(name.local_name())
 }
 
 /// Calls `on_name` with each name in the list of valid local names for the interface named `interface_name`.

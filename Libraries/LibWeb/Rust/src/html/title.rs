@@ -11,9 +11,10 @@ use core::cell::UnsafeCell;
 use ak::Utf16StringUnits;
 
 use crate::dom::cssom_view::document_element;
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
-use crate::dom::hooks::CreatedElementName;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
@@ -192,7 +193,7 @@ pub(crate) fn set_document_title(
             None => {
                 // 1. Let element be the result of creating an element given the document element's node document,
                 //    "title", and the SVG namespace.
-                let element = hooks::create_html_element(main_thread, document, CreatedElementName::SvgTitle);
+                let element = element_factory::create_html_element(main_thread, document, CreatedElementName::SvgTitle);
 
                 // 2. Insert element as the first child of the document element.
                 insert(
@@ -231,7 +232,7 @@ pub(crate) fn set_document_title(
         (None, Some(head_element)) => {
             // 1. Let element be the result of creating an element given the document element's node document, "title",
             //    and the HTML namespace.
-            let element = hooks::create_html_element(main_thread, document, CreatedElementName::Title);
+            let element = element_factory::create_html_element(main_thread, document, CreatedElementName::Title);
 
             // 2. Append element to the head element.
             match pre_insert(main_thread, element, head_element, None, &[element]) {

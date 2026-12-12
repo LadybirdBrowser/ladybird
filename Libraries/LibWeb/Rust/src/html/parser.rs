@@ -44,9 +44,13 @@ use libweb_html_tokenizer::tokenizer::State;
 
 use crate::dom::adopt::adopt;
 use crate::dom::attributes::append_an_attribute_with_interned_name;
+use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::reserve_attributes;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::character_data::replace_data;
+use crate::dom::element_factory::ElementRegistry;
+use crate::dom::element_factory::create_an_element;
+use crate::dom::element_factory::with_qualified_name;
 use crate::dom::insert::insert;
 use crate::dom::insert::parser_insert;
 use crate::dom::node::Node;
@@ -61,12 +65,16 @@ use crate::dom::pre_insert::ChildrenToExclude;
 use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::ensure_pre_insert_validity_of;
 use crate::dom::pre_insert::pre_insert;
+use crate::dom::qualified_name;
 use crate::dom::remove::remove;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
+use crate::html::custom_element_registry::look_up_a_custom_element_definition;
+use crate::html::custom_element_registry::set_custom_element_registry;
+use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::form_controls::is_resettable;
 use crate::html::form_controls::reset_algorithm;
 use crate::html::form_owner::associate_with_parser_form;
@@ -88,6 +96,7 @@ use crate::html::the_end;
 use crate::html::the_end::DocumentReadyState;
 #[cfg(not(test))]
 use crate::incremental_document_parser::IncrementalDocumentParser;
+use crate::namespace;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -187,36 +196,15 @@ unsafe extern "C" {
         element_local_name: usize,
         element_namespace: usize,
     ) -> bool;
-    /// Whether looking up a custom element definition given the result of looking up a custom element registry given
-    /// `intended_parent`, the HTML namespace, `local_name` and `is` (0 for null) gives a definition. Sets `registry` to
-    /// the HTML::CustomElementRegistry that it looked up, or null.
-    fn web_html_parser_has_custom_element_definition(
-        intended_parent: &NodeCell,
-        local_name: usize,
-        is: usize,
-        registry: &mut *mut c_void,
-    ) -> bool;
     /// Increments the throw-on-dynamic-markup-insertion counter of `document` if `increment`, and decrements it if not.
     fn web_html_parser_change_throw_on_dynamic_markup_insertion_counter(document: &NodeCell, increment: bool);
-    /// Runs steps 16 and 17 of "create an element for the token", with the registries of steps 10 and 11, where the
-    /// registry of step 10 is looked up given `intended_parent` if it is not null, and is `registry` (an
-    /// HTML::CustomElementRegistry or null) if it is, unless `keep_registry_null`, which makes it null and sets the
-    /// element's keep custom element registry null.
-    fn web_html_parser_create_element(
+    /// Sets up the C++ state of `element`, a link, style or media element that the parser just created in `document`.
+    fn web_html_parser_did_create_element(
+        element: &NodeCell,
         document: &NodeCell,
-        intended_parent: Option<&NodeCell>,
-        registry: *mut c_void,
-        local_name: usize,
-        namespace_: RustFfiHtmlNamespace,
-        namespace_uri_ptr: *const u16,
-        namespace_uri_len: usize,
-        is: usize,
-        will_execute_script: bool,
-        sanitizer_action: SanitizerAction,
         parsing_fragment: bool,
         has_disabled_attribute: bool,
-        keep_registry_null: bool,
-    ) -> NonNull<NodeCell>;
+    );
     /// Sets up the C++ state of `element`, a media or script element or one whose token had a duplicate attribute, that
     /// the parser that made it sets up, where `parser_document` is the parser's Document.
     fn web_html_parser_finish_creating_element(
@@ -272,17 +260,15 @@ enum SanitizerAction {
     ReplaceWithChildren,
 }
 
-const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
-
 /// The namespace that tree construction gives as `namespace_`, with the code units `namespace_uri` for any other.
 fn namespace_from_tree_construction(
     namespace_: RustFfiHtmlNamespace,
     namespace_uri: &[u16],
 ) -> Option<ak::Utf16FlyString> {
     match namespace_ {
-        RustFfiHtmlNamespace::Html => Some(ak::Utf16FlyString::from_utf8(HTML_NAMESPACE)),
-        RustFfiHtmlNamespace::MathMl => Some(ak::Utf16FlyString::from_utf8("http://www.w3.org/1998/Math/MathML")),
-        RustFfiHtmlNamespace::Svg => Some(ak::Utf16FlyString::from_utf8("http://www.w3.org/2000/svg")),
+        RustFfiHtmlNamespace::Html => Some(namespace::HTML.clone()),
+        RustFfiHtmlNamespace::MathMl => Some(namespace::MATHML.clone()),
+        RustFfiHtmlNamespace::Svg => Some(namespace::SVG.clone()),
         RustFfiHtmlNamespace::Other => {
             (!namespace_uri.is_empty()).then(|| ak::Utf16FlyString::from_utf16(namespace_uri))
         }
@@ -370,10 +356,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // 5. Let sanitizerConfig be the parser's parser sanitizer configuration.
     // NB: C++ keeps the configuration, which the functions below take from the parser's host.
     let has_sanitizer_config = parser.has_sanitizer_config.get();
-    // NB: Only the sanitizer needs the namespace as a string.
-    let namespace = has_sanitizer_config
-        .then(|| namespace_from_tree_construction(namespace_, namespace_uri))
-        .flatten();
+    let namespace = namespace_from_tree_construction(namespace_, namespace_uri);
 
     // 6. Let sanitizerAction be "Keep".
     // 7. If sanitizerConfig is not null, then set sanitizerAction to the result of getting the sanitizer action for an
@@ -422,6 +405,11 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
     // 10. Let registry be the result of looking up a custom element registry given intendedParent.
     // 16. If keepRegistryNull is true, then set registry to null.
+    let registry = match keep_registry_null {
+        true => ElementRegistry::Other(None),
+        false => ElementRegistry::look_up(document, intended_parent),
+    };
+
     // 11. Let creationRegistry be registry if sanitizerAction is "Keep"; otherwise null.
     // NOTE: Elements that the sanitizer will remove or replace with their children are created with a null custom
     //       element registry, so creating an element finds no custom element definition and no custom element
@@ -429,33 +417,30 @@ unsafe extern "C" fn create_an_element_for_the_token(
     //       their registry from them, don't run constructors either. Replaced elements have their registry set to
     //       registry after creation so that their children inherit it. Likewise, an is attribute that the sanitizer
     //       will remove does not create a customized built-in element.
-    // NB: C++ keeps the registries. The registry is looked up here, together with the definition of step 12, only when
-    //     the element may have a definition, as only then can script run before step 16 creates the element. Otherwise,
-    //     step 16 looks it up given intendedParent, which gives the same registry.
-    // OPTIMIZATION: Only an element in the HTML namespace with an is value or a local name that is a valid custom
-    //               element name, which contains a hyphen, can have a definition.
-    let may_have_definition = sanitizer_action == SanitizerAction::Keep
-        && !keep_registry_null
-        && namespace_ == RustFfiHtmlNamespace::Html
-        && (is.is_some() || units_contain_ascii(local_name.as_units(), b'-'));
-    let mut registry: *mut c_void = core::ptr::null_mut();
+    let creation_registry = match sanitizer_action {
+        SanitizerAction::Keep => registry,
+        SanitizerAction::Remove | SanitizerAction::ReplaceWithChildren => ElementRegistry::Other(None),
+    };
 
     // 12. Let definition be null if sanitizerAction is not "Keep"; otherwise the result of looking up a custom element
     //     definition given registry, namespace, localName, and is.
-    let has_definition = may_have_definition
-        // SAFETY: The node and the strings are live.
-        && unsafe {
-            web_html_parser_has_custom_element_definition(
-                intended_parent.cell(),
-                local_name_raw,
-                raw_of(is.as_ref()),
-                &mut registry,
-            )
-        };
+    // SAFETY: The strings are live for the call.
+    let name = unsafe { qualified_name::ensure(&mut main_thread, local_name_raw, 0, raw_of(namespace.as_ref())) };
+    // OPTIMIZATION: Only an element in the HTML namespace with an is value or a local name that is a valid custom
+    //               element name, which contains a hyphen, can have a definition.
+    let may_have_definition =
+        namespace_ == RustFfiHtmlNamespace::Html && (is.is_some() || units_contain_ascii(local_name.as_units(), b'-'));
+    let definition_registry = may_have_definition
+        .then(|| creation_registry.registry(document))
+        .flatten();
+    // SAFETY: The name is held.
+    let has_definition =
+        look_up_a_custom_element_definition(definition_registry, unsafe { name.as_ref() }, is.as_ref()).is_some();
     // NB: Script that runs at the microtask checkpoint of step 15 may change which registry intendedParent looks up, for
     //     example by adopting it into another document, and then nothing else may keep this registry alive.
-    // SAFETY: C++ gives a live cell of the heap of the main thread, and the root is dropped before this returns.
-    let registry_root = NonNull::new(registry).map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry) });
+    // SAFETY: The registry is a live cell of the heap of the main thread, and the root is dropped before this returns.
+    let _registry_root =
+        definition_registry.map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry.cell()) });
 
     // 13. Let willExecuteScript be true if definition is non-null and the parser's fragment context element is null;
     //     otherwise false.
@@ -490,31 +475,44 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
     // 16. Let element be the result of creating an element given document, localName, namespace, prefix, is,
     //     willExecuteScript, and creationRegistry.
+    // SAFETY: The name is held.
+    let element = create_an_element(
+        &mut main_thread,
+        document,
+        unsafe { name.as_ref() },
+        is.as_ref(),
+        will_execute_script,
+        creation_registry,
+    );
+    release_qualified_name(&mut main_thread, name);
+
+    // NB: C++ sets up a link element, a style element and a media element.
+    let class_id = element.class_id();
+    if class_id == NodeClassId::HTMLLinkElement
+        || class_id == NodeClassId::HTMLStyleElement
+        || class_id == NodeClassId::SVGStyleElement
+        || class_id.is_a(NodeClassId::HTMLMediaElement)
+    {
+        // SAFETY: The nodes are live.
+        unsafe {
+            web_html_parser_did_create_element(
+                element.cell(),
+                document.cell(),
+                parser.parsing_fragment,
+                token_attribute_value(token_attributes, "disabled").is_some(),
+            );
+        }
+    }
+
     // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
+    if sanitizer_action == SanitizerAction::ReplaceWithChildren {
+        set_custom_element_registry(element, registry.registry(document));
+    }
+
     // 24. If keepRegistryNull is true, then set element's keep custom element registry null to true.
-    // NB: C++ runs these steps, as it makes elements with custom element definitions.
-    // SAFETY: The nodes and the strings are live.
-    let element = unsafe {
-        web_html_parser_create_element(
-            document.cell(),
-            (!may_have_definition).then(|| intended_parent.cell()),
-            registry_root
-                .as_ref()
-                .map_or(core::ptr::null_mut(), |root| root.cell().as_ptr()),
-            local_name_raw,
-            namespace_,
-            namespace_uri_ptr,
-            namespace_uri_len,
-            raw_of(is.as_ref()),
-            will_execute_script,
-            sanitizer_action,
-            parser.parsing_fragment,
-            token_attribute_value(token_attributes, "disabled").is_some(),
-            keep_registry_null,
-        )
-    };
-    // SAFETY: C++ gives a live element.
-    let element = unsafe { NodeRef::from_cell(element.as_ref(), &main_thread) };
+    if keep_registry_null {
+        set_keep_custom_element_registry_null(element, true);
+    }
 
     // 18. For each attribute of token's attributes:
     reserve_attributes(element, token_attributes.len());
@@ -2335,25 +2333,14 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
 
     // 11. Let root be the result of creating an element given document, "html", the HTML namespace, null, null, false,
     //     and the result of looking up a custom element registry given target.
-    let html = ak::Utf16FlyString::from_utf8("html");
-    // SAFETY: The nodes and the string are live.
-    let root = unsafe {
-        web_html_parser_create_element(
-            document.cell(),
-            Some(target.cell()),
-            core::ptr::null_mut(),
-            html.raw_identity(),
-            RustFfiHtmlNamespace::Html,
-            core::ptr::null(),
-            0,
-            0,
-            false,
-            SanitizerAction::Keep,
-            true,
-            false,
-            false,
-        )
-    };
+    let registry = ElementRegistry::look_up(document, target);
+    let root = with_qualified_name(
+        &mut main_thread,
+        &ak::Utf16FlyString::from_utf8("html"),
+        None,
+        Some(&namespace::HTML),
+        |main_thread, name| create_an_element(main_thread, document, name, None, false, registry),
+    );
 
     // 12. Append root to document.
     // OPTIMIZATION: Keep the root detached. It is only a sentinel for the tree builder, whose root insertions are
@@ -2384,7 +2371,7 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     unsafe {
         begin_fragment(
             parser,
-            root.as_ref(),
+            root.cell(),
             fragment.cell(),
             context.cell(),
             context_document_mode,

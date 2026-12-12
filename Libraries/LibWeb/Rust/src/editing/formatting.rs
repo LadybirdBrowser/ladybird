@@ -20,7 +20,8 @@ use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::editability::{self, is_editable};
-use crate::dom::hooks::{self, CreatedElementName, ElementCreation};
+use crate::dom::element_factory::{self, CreatedElementName};
+use crate::dom::hooks::{self, ElementCreation};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
@@ -685,7 +686,7 @@ fn wrap_steps(
                 && is_inline_node(main_thread, first_visible_member)
                 && !new_parent.last_child().is_some_and(is_br)
             {
-                let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+                let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
                 history::insert_node_before(main_thread, br, new_parent, None);
             }
         }
@@ -723,7 +724,7 @@ fn wrap_steps(
                 && is_inline_node(main_thread, last_visible_member)
                 && !is_br(list.last())
             {
-                let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+                let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
                 history::insert_node_before(main_thread, br, new_parent, new_parent.first_child());
             }
         }
@@ -759,7 +760,7 @@ fn wrap_steps(
                 .is_some_and(|first_child| is_inline_node(main_thread, first_child))
             && !new_parent.last_child().is_some_and(is_br)
         {
-            let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+            let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
             history::insert_node_before(main_thread, br, new_parent, None);
         }
 

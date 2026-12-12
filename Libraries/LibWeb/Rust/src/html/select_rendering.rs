@@ -17,10 +17,11 @@ use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPU
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
-use crate::dom::hooks::CreatedElementName;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::SelectPickerItem;
 use crate::dom::hooks::SelectPickerItemKind;
@@ -91,7 +92,7 @@ pub(crate) fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: N
 
 /// A new element of the node document of `select`, which creating names `name`.
 fn create_element(main_thread: &mut MainThread<'_>, select: NodeRef, name: CreatedElementName) -> NodeRef {
-    hooks::create_html_element(main_thread, select.document(), name)
+    element_factory::create_html_element(main_thread, select.document(), name)
 }
 
 /// A new div element whose style attribute is `style`, appended to `parent`.
@@ -465,7 +466,7 @@ fn update_option_label_sizer_text(main_thread: &mut MainThread<'_>, option: Node
         }
         return;
     }
-    let row = hooks::create_html_element(main_thread, option.document(), CreatedElementName::Div);
+    let row = element_factory::create_html_element(main_thread, option.document(), CreatedElementName::Div);
     let new_text = create_text(main_thread, option.document(), text);
     label_sizer_text_member.set(Some(new_text.pointer()));
     append(main_thread, row, new_text);

@@ -60,47 +60,29 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> XMLParser::parse_fragment(Va
     return GC::Ref { *fragment };
 }
 
-DOM::Element* web_xml_parser_create_element(DOM::Document& document, DOM::Node* intended_parent, HTML::CustomElementRegistry* looked_up_registry, size_t local_name, size_t namespace_, size_t prefix, size_t is, bool will_execute_script, bool scripting_enabled, bool has_disabled_attribute, bool keep_registry_null)
+void web_xml_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool scripting_enabled, bool has_disabled_attribute)
 {
-    auto optional_fly_string = [](size_t raw) -> Optional<Utf16FlyString> {
-        if (!raw)
-            return {};
-        return Utf16FlyString::from_raw(raw);
-    };
-    // NB: Rust gives the registry it looked up before any script could run, or intended_parent if it looked up none,
-    //     in which case no script ran since and the lookup here gives the same registry.
-    auto registry = intended_parent ? HTML::look_up_a_custom_element_registry(*intended_parent) : GC::Ptr<HTML::CustomElementRegistry> { looked_up_registry };
-    if (keep_registry_null)
-        registry = nullptr;
-    auto element_or_error = DOM::create_element(document, Utf16FlyString::from_raw(local_name), optional_fly_string(namespace_), optional_fly_string(prefix), optional_fly_string(is), will_execute_script, registry);
-    if (element_or_error.is_error())
-        return nullptr;
-    auto element = element_or_error.release_value();
-    if (keep_registry_null)
-        element->set_keep_custom_element_registry_null(true);
-
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(*element))
+    if (auto* media_element = as_if<HTML::HTMLMediaElement>(element))
         media_element->set_blocked_on_parser();
 
     // When an XML parser with XML scripting support enabled creates a script element,
     // it must have its parser document set and its "force async" flag must be unset.
     // FIXME: If the parser was created as part of the XML fragment parsing algorithm, then the element must be marked as "already started" also.
     // AD-HOC: SVG script elements are processed like HTML script elements, since SVG defines them as equivalent.
-    if (auto* script_element = as_if<HTML::HTMLOrSVGScriptElement>(*element); script_element && scripting_enabled) {
+    if (auto* script_element = as_if<HTML::HTMLOrSVGScriptElement>(element); script_element && scripting_enabled) {
         script_element->set_parser_document(XMLParser::badge(), document);
         script_element->set_force_async(XMLParser::badge(), false);
     }
 
     // AD-HOC: Let <link> elements know which document they were originally parsed for.
     //         This is used for the script-blocking and render-blocking logic.
-    if (auto* link_element = as_if<HTML::HTMLLinkElement>(*element)) {
+    if (auto* link_element = as_if<HTML::HTMLLinkElement>(element)) {
         link_element->set_parser_document(XMLParser::badge(), document);
         link_element->set_was_enabled_when_created_by_parser(XMLParser::badge(), !has_disabled_attribute);
     }
-    return element.ptr();
 }
 
 void web_xml_parser_element_popped(DOM::Element& element, DOM::Document& document, bool scripting_enabled)

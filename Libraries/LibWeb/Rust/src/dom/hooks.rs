@@ -47,6 +47,7 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManagerField;
+use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
@@ -193,25 +194,6 @@ fn drop_hook_exception(exception: &mut HookException) {
     unsafe { (hooks.drop_hook_exception)(exception) }
 }
 
-/// The fallback registry of a clone, an HTML::CustomElementRegistry that Rust hands back to C++ and never reads, or
-/// null.
-/// https://dom.spec.whatwg.org/#concept-node-clone
-#[repr(transparent)]
-#[derive(Clone, Copy)]
-pub struct FallbackRegistry(pub *mut c_void);
-
-impl FallbackRegistry {
-    #[inline(always)]
-    pub const fn null() -> Self {
-        Self(core::ptr::null_mut())
-    }
-
-    #[inline(always)]
-    pub fn is_null(self) -> bool {
-        self.0.is_null()
-    }
-}
-
 /// The callbacks of cloning a node.
 #[repr(C)]
 pub struct CloneHooks {
@@ -220,7 +202,7 @@ pub struct CloneHooks {
         exception: &mut HookException,
         document: RawNodeRef,
         node: RawNodeRef,
-        fallback_registry: FallbackRegistry,
+        fallback_registry: RawCustomElementRegistry,
         subtree: bool,
         copy: &mut NullableNodeRef,
     ) -> bool,
@@ -632,8 +614,6 @@ pub struct ElementStepHooks {
     pub enqueue_form_reset_callback_reaction: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`run_reset_algorithm`].
     pub run_reset_algorithm: unsafe extern "C" fn(element: RawNodeRef),
-    /// See [`create_html_element`].
-    pub create_html_element: unsafe extern "C" fn(document: RawNodeRef, name: CreatedElementName) -> RawNodeRef,
     /// See [`create_user_agent_shadow_root`].
     pub create_user_agent_shadow_root:
         unsafe extern "C" fn(host: RawNodeRef, manual_slot_assignment: bool) -> RawNodeRef,
@@ -3729,50 +3709,6 @@ pub(crate) fn set_link_color(
     unsafe { (hooks(main_thread).element_steps.set_link_color)(document, kind, color.is_some(), value) }
 }
 
-/// The names of the elements that Rust creates through [`create_html_element`]: those that the methods of tables, table
-/// sections and rows create, the option elements that an HTMLOptionsCollection appends, the br elements of a rendered
-/// text fragment, the title elements, in the HTML namespace or the SVG one, that the title setter of a document creates,
-/// and the br and li elements that editing algorithms create.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CreatedElementName {
-    Caption,
-    THead,
-    TBody,
-    TFoot,
-    Tr,
-    Td,
-    Option,
-    Br,
-    Title,
-    /// A title element in the SVG namespace.
-    SvgTitle,
-    Div,
-    Slot,
-    /// An svg element in the SVG namespace.
-    Svg,
-    /// A path element in the SVG namespace.
-    SvgPath,
-    Li,
-    Span,
-}
-
-/// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,
-/// which C++ does.
-/// https://dom.spec.whatwg.org/#concept-create-element
-///
-/// Allocates from the heap. Runs no script, as no custom element definition has such a name, and leaves the tree as it
-/// is.
-#[inline]
-pub(crate) fn create_html_element(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    name: CreatedElementName,
-) -> NodeRef {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).element_steps.create_html_element)(document, name) }
-}
-
 /// String replaces all with the string `value` within `element`, an SVG title element, which C++ does, telling the page
 /// of the title once rather than as each step changes the element's children.
 ///
@@ -4487,7 +4423,7 @@ pub(crate) fn clone_single_node(
     exception: &mut HookException,
     document: NodeRef,
     node: NodeRef,
-    fallback_registry: FallbackRegistry,
+    fallback_registry: RawCustomElementRegistry,
     subtree: bool,
 ) -> Option<NodeRef> {
     let mut copy = NullableNodeRef::from(None);

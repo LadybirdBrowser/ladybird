@@ -22,7 +22,8 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::editability;
 use crate::dom::element::as_element;
-use crate::dom::hooks::{self, CreatedElementName, DIRECTIONALITY_LTR, ResolvedDisplay};
+use crate::dom::element_factory::{self, CreatedElementName};
+use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -2787,7 +2788,7 @@ pub(crate) fn split_the_parent_of_nodes(
         //    createElement("br") on the context object and insert the result immediately after the last member of node
         //    list.
         if precedes_line_break && !precedes_a_line_break(main_thread, last_node) {
-            let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+            let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
             let parent = last_node
                 .parent()
                 .expect("the last member of the node list has a parent");
@@ -2843,7 +2844,7 @@ pub(crate) fn split_the_parent_of_nodes(
     //    createElement("br") on the context object and insert the result immediately before the first member of node
     //    list.
     if follows_line_break && !follows_a_line_break(main_thread, first_node) {
-        let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+        let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
         let parent = first_node
             .parent()
             .expect("the first member of the node list has a parent");
@@ -2871,7 +2872,7 @@ pub(crate) fn split_the_parent_of_nodes(
         //    createElement("br") on the context object and insert the result immediately after the last member of node
         //    list.
         if precedes_line_break && !precedes_a_line_break(main_thread, last_node) {
-            let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+            let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
             let parent = last_node
                 .parent()
                 .expect("the last member of the node list has a parent");
@@ -2942,7 +2943,7 @@ pub(crate) fn normalize_sublists_in_node(
                 //    the ownerDocument of item, then insert new item into the parent of item
                 //    immediately after item.
                 let new_item = *new_item.get_or_insert_with(|| {
-                    let li = hooks::create_html_element(main_thread, item.document(), CreatedElementName::Li);
+                    let li = element_factory::create_html_element(main_thread, item.document(), CreatedElementName::Li);
                     rooted.push(li);
                     let parent = item.parent().expect("item has a parent");
                     history::insert_node_before(main_thread, li, parent, item.next_sibling());

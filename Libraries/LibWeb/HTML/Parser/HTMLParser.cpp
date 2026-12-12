@@ -84,15 +84,6 @@ GC_DEFINE_ALLOCATOR(HTMLParser);
 static DOM::Node& node_from_html_parser_ffi(size_t);
 static HTMLParser& parser_from_html_parser_ffi(void*);
 
-static Utf16FlyString utf16_fly_string_from_ffi(u16 const* ptr, size_t len)
-{
-    if (!ptr || len == 0)
-        return {};
-    return Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(ptr), len });
-}
-
-static Optional<Utf16FlyString> namespace_from_html_parser_ffi(RustFfiHtmlNamespace, u16 const* namespace_uri_ptr, size_t namespace_uri_len);
-
 template<typename Label>
 static void set_document_encoding(DOM::Document& document, Label label)
 {
@@ -640,12 +631,10 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
 }
 
 // The steps of "create an element for the token" and of the "in body" insertion mode in Rust/src/html/parser.rs reach
-// the parser sanitizer configuration, custom element registries and definitions, and the C++ state of elements through
-// these, and those that HTMLParser.h declares.
+// the parser sanitizer configuration and the C++ state of elements through these, and those that HTMLParser.h declares.
 extern "C" {
 SanitizerAction web_html_parser_sanitizer_action_for_element_name(HTMLParser&, size_t local_name, size_t namespace_);
 bool web_html_parser_sanitizer_config_allows_attribute(HTMLParser&, size_t local_name, size_t namespace_, size_t value, size_t element_local_name, size_t element_namespace);
-bool web_html_parser_has_custom_element_definition(DOM::Node& intended_parent, size_t local_name, size_t is, CustomElementRegistry*& registry);
 }
 
 static Optional<Utf16FlyString> optional_fly_string_from_raw(size_t raw)
@@ -667,13 +656,6 @@ bool web_html_parser_sanitizer_config_allows_attribute(HTMLParser& parser, size_
         Utf16FlyString::from_raw(element_local_name), optional_fly_string_from_raw(element_namespace), *parser.sanitizer_configuration());
 }
 
-bool web_html_parser_has_custom_element_definition(DOM::Node& intended_parent, size_t local_name, size_t is, CustomElementRegistry*& registry)
-{
-    auto custom_element_registry = look_up_a_custom_element_registry(intended_parent);
-    registry = custom_element_registry.ptr();
-    return look_up_a_custom_element_definition(custom_element_registry, Namespace::HTML, Utf16FlyString::from_raw(local_name), optional_fly_string_from_raw(is)) != nullptr;
-}
-
 void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document& document, bool increment)
 {
     if (increment)
@@ -682,57 +664,25 @@ void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Docum
         document.decrement_throw_on_dynamic_markup_insertion_counter(HTMLParser::badge());
 }
 
-DOM::Element* web_html_parser_create_element(DOM::Document& document, DOM::Node* intended_parent, CustomElementRegistry* looked_up_registry, size_t local_name_raw, RustFfiHtmlNamespace namespace_ffi, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction sanitizer_action, bool parsing_fragment, bool has_disabled_attribute, bool keep_registry_null)
+void web_html_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool parsing_fragment, bool has_disabled_attribute)
 {
-    auto local_name = Utf16FlyString::from_raw(local_name_raw);
-    auto namespace_ = namespace_from_html_parser_ffi(namespace_ffi, namespace_uri_ptr, namespace_uri_len);
-
-    // 10. Let registry be the result of looking up a custom element registry given intendedParent.
-    // NB: Rust gives the registry it looked up before any script could run, or intendedParent if it looked up none, in
-    //     which case no script ran since step 10 and the lookup here gives the same registry.
-    auto registry = intended_parent ? look_up_a_custom_element_registry(*intended_parent) : GC::Ptr<CustomElementRegistry> { looked_up_registry };
-
-    // 16. If keepRegistryNull is true, then set registry to null.
-    // NB: This step is numbered as in the current spec, see Rust/src/html/parser.rs.
-    if (keep_registry_null)
-        registry = nullptr;
-
-    // 11. Let creationRegistry be registry if sanitizerAction is "Keep"; otherwise null.
-    GC::Ptr<CustomElementRegistry> creation_registry = sanitizer_action == SanitizerAction::Keep ? registry : nullptr;
-
-    // 16. Let element be the result of creating an element given document, localName, namespace, prefix, is,
-    //     willExecuteScript, and creationRegistry.
-    // NB: This helper currently implements only the default null prefix.
-    auto element = DOM::create_element(document, local_name, namespace_, {}, optional_fly_string_from_raw(is), will_execute_script, creation_registry).release_value_but_fixme_should_propagate_errors();
-
     // AD-HOC: Let <link> elements know which document they were originally parsed for.
     //         This is used for the render-blocking logic.
-    if (!parsing_fragment && local_name == HTML::TagNames::link && namespace_ == Namespace::HTML) {
-        auto& link_element = as<HTMLLinkElement>(*element);
-        link_element.set_parser_document(HTMLParser::badge(), document);
-        link_element.set_was_enabled_when_created_by_parser(HTMLParser::badge(), !has_disabled_attribute);
+    if (auto* link_element = as_if<HTMLLinkElement>(element); link_element && !parsing_fragment) {
+        link_element->set_parser_document(HTMLParser::badge(), document);
+        link_element->set_was_enabled_when_created_by_parser(HTMLParser::badge(), !has_disabled_attribute);
     }
 
     // AD-HOC: Let style elements know which document they were originally parsed for.
     //         This is used for the render-blocking logic.
-    if (auto* style_element = as_if<DOM::StyleElementBase>(*element))
+    if (auto* style_element = as_if<DOM::StyleElementBase>(element))
         style_element->set_parser_document(HTMLParser::badge(), document);
-
-    // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
-    if (sanitizer_action == SanitizerAction::ReplaceWithChildren)
-        element->set_custom_element_registry(registry);
-
-    // 24. If keepRegistryNull is true, then set element's keep custom element registry null to true.
-    if (keep_registry_null)
-        element->set_keep_custom_element_registry_null(true);
 
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
     // blocked-on-parser flag to true.
-    if (auto* media_element = as_if<HTMLMediaElement>(*element))
+    if (auto* media_element = as_if<HTMLMediaElement>(element))
         media_element->set_blocked_on_parser();
-
-    return element.ptr();
 }
 
 void web_html_parser_finish_creating_element(DOM::Element& element, DOM::Document& parser_document, ParserScriptingMode scripting_mode, bool parsing_fragment, bool had_duplicate_attribute)
@@ -765,84 +715,28 @@ static constexpr bool is_fragment_whitespace(u32 code_unit)
 
 static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node* child);
 
-// What Rust/src/html/fragment_fast_path.rs builds the nodes of the fragment fast path with: the elements it makes, and
-// the nodes without a parent, which it keeps.
+// What Rust/src/html/fragment_fast_path.rs builds the nodes of the fragment fast path with: the custom element registry
+// the elements get, and the nodes without a parent, which it keeps.
 struct FragmentFastPathBuilder {
-    // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
-    //               numbers the tag names of the fragment, and an element is made from the interface with the number of
-    //               its tag name.
-    struct TagInterface {
-        bool looked_up { false };
-        Optional<DOM::HTMLElementInterface> interface;
-    };
-
     GC::Ref<DOM::Document> document;
     GC::Ptr<CustomElementRegistry> registry;
-    // OPTIMIZATION: What the registry gives each element is found once.
-    DOM::NewElementRegistry new_element_registry;
     GC::RootVector<GC::Ref<DOM::Node>>& top_level_nodes;
     Function<void()> did_accept;
-    Vector<TagInterface, 8> tag_interfaces {};
-};
-
-// The registry that the elements of the fragment fast path get, as Rust/src/html/fragment_fast_path.rs takes it.
-enum class FragmentFastPathRegistry : u8 {
-    None,
-    GlobalRegistryOfDocument,
-    Other,
 };
 
 extern "C" {
-void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder&, FragmentFastPathRegistry&);
-DOM::QualifiedName::Impl const* web_html_fragment_fast_path_tag_interface(FragmentFastPathBuilder&, u8 tag_slot, size_t local_name, DOM::NodeClassId&);
-DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder&, u8 tag_slot, size_t local_name);
+void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder&, CustomElementRegistry*&);
 void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder&, DOM::Node&);
 void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending);
 }
 
-void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder& builder, FragmentFastPathRegistry& registry)
+void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder& builder, CustomElementRegistry*& registry)
 {
     if (builder.did_accept)
         builder.did_accept();
-    if (builder.new_element_registry.is_global_registry_of_document)
-        registry = FragmentFastPathRegistry::GlobalRegistryOfDocument;
-    else
-        registry = builder.new_element_registry.registry ? FragmentFastPathRegistry::Other : FragmentFastPathRegistry::None;
+    registry = builder.registry.ptr();
     // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
     return builder.document->shared_element_data_cache_for_parser();
-}
-
-static Optional<DOM::HTMLElementInterface> const& fragment_fast_path_tag_interface(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw)
-{
-    if (tag_slot >= builder.tag_interfaces.size())
-        builder.tag_interfaces.resize(tag_slot + 1);
-    auto& tag_interface = builder.tag_interfaces[tag_slot];
-    if (!tag_interface.looked_up) {
-        tag_interface.looked_up = true;
-        // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took regardless would get
-        //     its definition looked up.
-        auto local_name = Utf16FlyString::from_raw(local_name_raw);
-        if (!local_name.view().contains('-'))
-            tag_interface.interface = DOM::html_element_interface_for(local_name);
-    }
-    return tag_interface.interface;
-}
-
-DOM::QualifiedName::Impl const* web_html_fragment_fast_path_tag_interface(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw, DOM::NodeClassId& class_id)
-{
-    auto const& interface = fragment_fast_path_tag_interface(builder, tag_slot, local_name_raw);
-    if (!interface.has_value())
-        return nullptr;
-    class_id = interface->class_id;
-    return interface->qualified_name.identity();
-}
-
-DOM::Element* web_html_fragment_fast_path_create_element(FragmentFastPathBuilder& builder, u8 tag_slot, size_t local_name_raw)
-{
-    auto const& tag_interface = fragment_fast_path_tag_interface(builder, tag_slot, local_name_raw);
-    if (!tag_interface.has_value()) [[unlikely]]
-        return MUST(DOM::create_element(*builder.document, Utf16FlyString::from_raw(local_name_raw), Namespace::HTML, {}, {}, false, builder.registry)).ptr();
-    return DOM::create_uncustomized_html_element(*builder.document, *tag_interface, builder.new_element_registry).ptr();
 }
 
 void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder& builder, DOM::Node& node)
@@ -880,7 +774,7 @@ bool HTMLParser::try_parse_html_fragment_fast_into_detached_nodes(DOM::Element& 
         return false;
     auto& document = context.document();
     auto registry = look_up_a_custom_element_registry(context);
-    FragmentFastPathBuilder builder { document, registry, DOM::new_element_registry(document, registry), top_level_nodes, {} };
+    FragmentFastPathBuilder builder { document, registry, top_level_nodes, {} };
     return Parser::rust_html_parse_fragment_fast(utf16_view_to_ffi(input), &document, &builder);
 }
 
@@ -906,7 +800,7 @@ bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View inpu
 
     GC::Ptr<DOM::Element> body;
     GC::RootVector<GC::Ref<DOM::Node>> body_children;
-    FragmentFastPathBuilder builder { document, {}, {}, body_children, {} };
+    FragmentFastPathBuilder builder { document, {}, body_children, {} };
     builder.did_accept = [&] {
         // NB: These are what creating the parser for a decoded string and running it would have set.
         document.set_encoding("UTF-8"_utf16);
@@ -926,7 +820,6 @@ bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View inpu
 
         // NB: The content is parsed in the context of the body.
         builder.registry = look_up_a_custom_element_registry(*body);
-        builder.new_element_registry = DOM::new_element_registry(document, builder.registry);
     };
     if (!Parser::rust_html_parse_fragment_fast(utf16_view_to_ffi(content), &document, &builder))
         return false;
@@ -1162,23 +1055,6 @@ extern "C" void ladybird_html_parser_log_parse_error(void*, u8 const* message_pt
 extern "C" bool ladybird_html_parser_parse_errors_enabled()
 {
     return HTML_PARSER_DEBUG;
-}
-
-static Optional<Utf16FlyString> namespace_from_html_parser_ffi(RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len)
-{
-    switch (namespace_) {
-    case RustFfiHtmlNamespace::Html:
-        return Namespace::HTML;
-    case RustFfiHtmlNamespace::MathMl:
-        return Namespace::MathML;
-    case RustFfiHtmlNamespace::Svg:
-        return Namespace::SVG;
-    case RustFfiHtmlNamespace::Other:
-        if (namespace_uri_len == 0)
-            return {};
-        return utf16_fly_string_from_ffi(namespace_uri_ptr, namespace_uri_len);
-    }
-    VERIFY_NOT_REACHED();
 }
 
 static HTMLParser& parser_from_html_parser_ffi(void* parser)

@@ -487,6 +487,8 @@ impl ParentNodePrefix {
 
 /// The custom element state that C++ gives a new element, CustomElementState::Undefined.
 pub(super) const CUSTOM_ELEMENT_STATE_UNDEFINED: u8 = 0;
+/// CustomElementState::Failed.
+pub(super) const CUSTOM_ELEMENT_STATE_FAILED: u8 = 1;
 /// CustomElementState::Uncustomized.
 pub(super) const CUSTOM_ELEMENT_STATE_UNCUSTOMIZED: u8 = 2;
 /// CustomElementState::Precustomized.

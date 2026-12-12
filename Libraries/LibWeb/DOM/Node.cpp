@@ -3033,7 +3033,7 @@ public:
 
         // 1. Let definition be the result of looking up a custom element definition given element’s custom element
         //    registry, its namespace, its local name, and its is value.
-        auto definition = HTML::look_up_a_custom_element_definition(element.custom_element_registry(), element.namespace_uri(), element.local_name(), element.is_value());
+        auto definition = HTML::look_up_a_custom_element_definition(element, element.is_value());
 
         // 2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
         //    DOMException.
@@ -3462,51 +3462,6 @@ public:
     static void disabled_state_may_have_changed(Node* element)
     {
         as<HTML::HTMLElement>(*element).disabled_state_may_have_changed();
-    }
-
-    static Node* create_html_element(Node* document, RustFFI::CreatedElementName name)
-    {
-        auto local_name = [&] {
-            switch (name) {
-            case RustFFI::CreatedElementName::Caption:
-                return HTML::TagNames::caption;
-            case RustFFI::CreatedElementName::THead:
-                return HTML::TagNames::thead;
-            case RustFFI::CreatedElementName::TBody:
-                return HTML::TagNames::tbody;
-            case RustFFI::CreatedElementName::TFoot:
-                return HTML::TagNames::tfoot;
-            case RustFFI::CreatedElementName::Tr:
-                return HTML::TagNames::tr;
-            case RustFFI::CreatedElementName::Td:
-                return HTML::TagNames::td;
-            case RustFFI::CreatedElementName::Option:
-                return HTML::TagNames::option;
-            case RustFFI::CreatedElementName::Br:
-                return HTML::TagNames::br;
-            case RustFFI::CreatedElementName::Title:
-            case RustFFI::CreatedElementName::SvgTitle:
-                return HTML::TagNames::title;
-            case RustFFI::CreatedElementName::Div:
-                return HTML::TagNames::div;
-            case RustFFI::CreatedElementName::Slot:
-                return HTML::TagNames::slot;
-            case RustFFI::CreatedElementName::Svg:
-                return SVG::TagNames::svg;
-            case RustFFI::CreatedElementName::SvgPath:
-                return SVG::TagNames::path;
-            case RustFFI::CreatedElementName::Li:
-                return HTML::TagNames::li;
-            case RustFFI::CreatedElementName::Span:
-                return HTML::TagNames::span;
-            }
-            VERIFY_NOT_REACHED();
-        }();
-        auto is_svg = name == RustFFI::CreatedElementName::SvgTitle || name == RustFFI::CreatedElementName::Svg || name == RustFFI::CreatedElementName::SvgPath;
-        auto namespace_ = is_svg ? Namespace::SVG : Namespace::HTML;
-        // NB: No custom element definition has the name of an HTML or SVG element, so creating one runs no script, and
-        //     throws nothing.
-        return MUST(DOM::create_element(as<Document>(*document), local_name, namespace_)).ptr();
     }
 
     static void svg_title_element_set_text(Node* element, size_t value)
@@ -4850,7 +4805,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .enqueue_form_disabled_callback_reaction = RustDOMHooks::enqueue_form_disabled_callback_reaction,
         .enqueue_form_reset_callback_reaction = RustDOMHooks::enqueue_form_reset_callback_reaction,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
-        .create_html_element = RustDOMHooks::create_html_element,
         .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
         .svg_title_element_set_text = RustDOMHooks::svg_title_element_set_text,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,

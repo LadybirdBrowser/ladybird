@@ -932,7 +932,7 @@ WebIDL::ExceptionOr<GC::Ref<ElementInternals>> HTMLElement::attach_internals()
 
     // 2. Let definition be the result of looking up a custom element definition given this's custom element registry,
     //    this's namespace, this's local name, and null.
-    auto definition = look_up_a_custom_element_definition(custom_element_registry(), namespace_uri(), local_name(), {});
+    auto definition = look_up_a_custom_element_definition(*this, {});
 
     // 3. If definition is null, then throw an "NotSupportedError" DOMException.
     if (!definition)

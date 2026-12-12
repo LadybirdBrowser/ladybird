@@ -743,30 +743,38 @@ pub(super) fn clone_element(
     ))
 }
 
+unsafe extern "C" {
+    /// Constructs the payload of `element`, a new element of the class `class_id` whose prefix Rust made with the custom
+    /// element state `custom_element_state`, over that prefix, and initializes the element. Runs no script.
+    fn web_dom_construct_element_payload(element: NonNull<NodeCell>, class_id: NodeClassId, custom_element_state: u8);
+}
+
 /// A new element of the class `class_id` with the node document `document`, named `name`, with the ELEMENT_* flags
-/// `flags` and the custom element state "uncustomized", as creating an element without a custom element definition makes
-/// it, where Rust makes the elements of the class whole. Otherwise none, and C++ makes the element.
-pub(crate) fn create_uncustomized_element_without_cxx_payload(
+/// `flags` and the custom element state `custom_element_state`, and otherwise as the constructors of the class make it.
+pub(super) fn create_element_of_class(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     class_id: NodeClassId,
     name: &QualifiedNameImpl,
     flags: u8,
-) -> Option<NodeRef> {
+    custom_element_state: u8,
+) -> NodeRef {
     let index = RUST_OWNED_ELEMENT_CLASS_INDICES[class_id.index()];
-    // NB: C++ constructs the payload of an element of a class with one.
-    if index == u8::MAX || class_id.facts().flags & NODE_OBJECT_HAS_PAYLOAD != 0 {
-        return None;
-    }
+    assert!(index != u8::MAX, "Rust defines the objects of every class of elements");
     let name = attributes::hold_qualified_name(name);
-    Some(create_element(
+    let element = create_element(
         main_thread,
         document,
         usize::from(index),
         name,
         flags,
-        CUSTOM_ELEMENT_STATE_UNCUSTOMIZED,
-    ))
+        custom_element_state,
+    );
+    if class_id.facts().flags & NODE_OBJECT_HAS_PAYLOAD != 0 {
+        // SAFETY: The element is new, and only its prefix is made.
+        unsafe { web_dom_construct_element_payload(NonNull::from(element.cell()), class_id, custom_element_state) };
+    }
+    element
 }
 
 /// A new element of the class `class_id`, whose objects Rust defines, with the node document `document`, named `name`,

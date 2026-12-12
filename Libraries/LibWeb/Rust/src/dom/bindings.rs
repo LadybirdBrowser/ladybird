@@ -66,7 +66,6 @@ use super::event_target::EVENT_TARGET_IS_WINDOW;
 pub use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
 use super::hooks;
-pub use super::hooks::FallbackRegistry;
 pub use super::hooks::HookException;
 pub use super::hooks::TokenListAttribute;
 use super::id_map::get_an_element_by_id;
@@ -185,6 +184,7 @@ pub use crate::html::constraint_validation::{
     VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_STOP_AT_FIRST, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT,
     VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
+use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
 use crate::html::form;
@@ -4053,7 +4053,7 @@ pub unsafe fn clone_node<'a>(
     //     fallbackRegistry. The list holds the nodes whose children it clones, and their copies.
     let mut cloning = Cloning {
         exception,
-        fallback_registry: FallbackRegistry::null(),
+        fallback_registry: RawCustomElementRegistry::null(),
         document: node.document(),
     };
     // SAFETY: Guaranteed by the caller.

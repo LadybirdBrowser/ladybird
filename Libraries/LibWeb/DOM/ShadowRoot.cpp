@@ -286,6 +286,11 @@ GC::Ptr<HTML::CustomElementRegistry> ShadowRoot::custom_element_registry() const
     return m_custom_element_registry;
 }
 
+HTML::CustomElementRegistry* RustFFI::web_dom_shadow_root_custom_element_registry(Node* shadow_root)
+{
+    return as<ShadowRoot>(*shadow_root).custom_element_registry().ptr();
+}
+
 }
 
 namespace Web::Bindings {

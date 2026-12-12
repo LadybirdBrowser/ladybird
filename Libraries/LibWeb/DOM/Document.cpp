@@ -10917,6 +10917,11 @@ GC::Ptr<HTML::CustomElementRegistry> Document::custom_element_registry() const
     // 3. Return this’s custom element registry.
 }
 
+HTML::CustomElementRegistry* RustFFI::web_dom_document_custom_element_registry(Node* document)
+{
+    return as<Document>(*document).custom_element_registry().ptr();
+}
+
 // https://dom.spec.whatwg.org/#effective-global-custom-element-registry
 void Document::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> custom_element_registry)
 {

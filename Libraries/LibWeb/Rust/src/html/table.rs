@@ -11,8 +11,8 @@ use core::ops::ControlFlow;
 
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::tree::TableSpans;
-use crate::dom::hooks;
-use crate::dom::hooks::CreatedElementName;
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -215,7 +215,7 @@ fn pre_insert_element(
 fn create_a_table_element(main_thread: &mut MainThread<'_>, table: NodeRef, local_name: CreatedElementName) -> NodeRef {
     // To create a table element given a table element tableElement and a string localName, return the result of
     // creating an element given tableElement's node document, localName, and the HTML namespace.
-    hooks::create_html_element(main_thread, table.document(), local_name)
+    element_factory::create_html_element(main_thread, table.document(), local_name)
 }
 
 /// The first child of `table` that is a caption element, if any.
@@ -528,7 +528,7 @@ fn insert_child_into(
 
     // 2. Let table row be the result of creating an element given this element's node document, "tr", and the HTML
     //    namespace.
-    let child = hooks::create_html_element(main_thread, parent.document(), local_name);
+    let child = element_factory::create_html_element(main_thread, parent.document(), local_name);
 
     // 3. If index is −1 or equal to the number of items in the rows collection, then append table row to this element.
     if index == -1 || Some(index) == length {
