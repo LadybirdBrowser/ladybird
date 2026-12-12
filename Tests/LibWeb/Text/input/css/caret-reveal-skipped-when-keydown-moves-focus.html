@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    .spacer {
+        height: 300vh;
+    }
+</style>
+<input id="other" type="text">
+<div class="spacer"></div>
+<input id="target" type="text">
+<div class="spacer"></div>
+<script>
+    asyncTest(done => {
+        const target = document.getElementById("target");
+        const other = document.getElementById("other");
+        target.focus();
+        target.addEventListener("keydown", event => {
+            event.preventDefault();
+            document.execCommand("insertText", false, "a");
+            other.focus({ preventScroll: true });
+        });
+
+        // The edit's pending caret reveal runs when the input loses focus, but only inside the input, so the page
+        // stays with the control that took focus.
+        window.scrollTo(0, 0);
+        internals.sendKey(target, "B");
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                println(`value: ${target.value}`);
+                println(`focused other: ${document.activeElement === other}`);
+                println(`scrollY: ${window.scrollY}`);
+                done();
+            });
+        });
+    });
+</script>

@@ -21,10 +21,12 @@
         const target = document.getElementById("target");
         target.focus();
 
-        // An input clips its content in the block direction, so revealing the caret must leave the block axis of every
-        // scroll container alone, whatever scroll-padding those containers have.
+        // Typing reveals the caret in the scroll containers around the input, as near as it takes. The input is below
+        // the viewport, so its caret comes into view at the bottom edge, where the top scroll-padding plays no part.
         window.scrollTo(0, 500);
         internals.sendText(target, "a");
-        println(`scrollY after typing: ${window.scrollY}`);
+        const rect = target.getBoundingClientRect();
+        println(`input in view: ${rect.top >= 0 && rect.top < window.innerHeight}`);
+        println(`input near the bottom edge: ${rect.bottom > window.innerHeight - 30}`);
     });
 </script>

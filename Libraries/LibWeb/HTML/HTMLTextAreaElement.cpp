@@ -87,7 +87,7 @@ void HTMLTextAreaElement::did_receive_focus()
 
 void HTMLTextAreaElement::did_lose_focus()
 {
-    reveal_cursor_if_pending();
+    reveal_cursor_in_control_if_pending();
 
     if (m_text_node)
         m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);

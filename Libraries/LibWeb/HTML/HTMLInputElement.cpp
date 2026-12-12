@@ -1606,7 +1606,7 @@ void HTMLInputElement::did_receive_focus()
 
 void HTMLInputElement::did_lose_focus()
 {
-    reveal_cursor_if_pending();
+    reveal_cursor_in_control_if_pending();
 
     if (has_date_picker())
         DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, false, false);

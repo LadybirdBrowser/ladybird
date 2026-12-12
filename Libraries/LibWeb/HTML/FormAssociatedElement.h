@@ -199,6 +199,7 @@ public:
     //     away, so that a run of them lays out the text control once instead of after each edit. A pending reveal is
     //     made right away if the control loses focus or script moves its selection before that rendering update.
     void reveal_cursor_if_pending();
+    void reveal_cursor_in_control_if_pending();
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     void run_text_control_step(DOM::RustFFI::TextControlStep, bool flag, SelectionSource);
