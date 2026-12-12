@@ -810,6 +810,8 @@ pub struct ExtensionRegistry {
     /// What each installed extension was granted, by ID, with the package that it was read from, so that its package
     /// is not read again each time that it is shown. An entry goes as this registry installs or removes its ID.
     installed_grants: RefCell<HashMap<String, InstalledGrants>>,
+    /// How many times this registry installed or removed each ID, so that a prompt made before goes stale.
+    install_generations: HashMap<String, u64>,
 }
 
 #[derive(Debug)]
@@ -839,6 +841,9 @@ struct InstallState {
     installed_version: Option<String>,
     /// When the installed package was installed, as another package of the same version can replace it.
     installed_update_time: Option<u64>,
+    /// How many times this registry installed or removed the ID, as the update time of a package that another one
+    /// replaces can repeat.
+    install_generation: u64,
     binding: Option<(String, Option<Vec<u8>>)>,
     runs_folder_copy: bool,
 }
@@ -949,6 +954,7 @@ impl ExtensionRegistry {
                     .as_deref(),
             ),
             installed_grants: RefCell::new(HashMap::new()),
+            install_generations: HashMap::new(),
         }
     }
 
@@ -1272,9 +1278,16 @@ impl ExtensionRegistry {
         InstallState {
             installed_version: installed.map(|installed| installed.version.clone()),
             installed_update_time: installed.map(|installed| installed.update_time),
+            install_generation: self.install_generations.get(id).copied().unwrap_or(0),
             binding: self.uuids.as_ref().ok().and_then(|uuids| uuids.binding(id)),
             runs_folder_copy: self.loaded_ids.contains(id) && !self.loaded_installed.contains_key(id),
         }
+    }
+
+    // The installed package of the ID changes, as this registry installs or removes it.
+    fn installed_package_will_change(&mut self, id: &str) {
+        self.installed_grants.borrow_mut().remove(id);
+        *self.install_generations.entry(id.to_owned()).or_default() += 1;
     }
 
     // What the installed extension was granted, as its package in the profile tells, read as it loads but with its
@@ -1404,7 +1417,7 @@ impl ExtensionRegistry {
             std::fs::remove_file(&pending.staged_package).ok();
             return Err(InstallError::Profile(error));
         }
-        self.installed_grants.borrow_mut().remove(&pending.prompt.id);
+        self.installed_package_will_change(&pending.prompt.id);
         let path = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
             Ok((_, path)) => path,
             Err(error) => {
@@ -1452,6 +1465,7 @@ impl ExtensionRegistry {
             return Ok(InstalledChange::UnloadNow);
         }
         if self.ownership != ProfileOwnership::Owner {
+            self.installed_package_will_change(id);
             self.installed.mark_removed(id)?;
             return Ok(InstalledChange::AtNextStart);
         }
@@ -1463,6 +1477,7 @@ impl ExtensionRegistry {
     //     same ID, belong to that extension, so they are kept. So are those of an ID that is bound to another path than
     //     the installed package, as when an extension that is developed took the ID after --forget-extension.
     fn remove_installed_now(&mut self, id: &str, marked_uuid: Option<&str>) -> Result<(), String> {
+        self.installed_package_will_change(id);
         let package = self
             .installed
             .find(id)
@@ -1472,7 +1487,6 @@ impl ExtensionRegistry {
         let storage_root = self.storage_root.as_ref();
         let toolbar_pins = &mut self.toolbar_pins;
         let is_loaded = self.loaded_ids.contains(id);
-        self.installed_grants.borrow_mut().remove(id);
         // NB: A path that cannot be told fails the removal, which is tried again at the next start, rather than keep
         //     the UUID and the storage for the next install of the ID. A toolbar file that cannot be written does not,
         //     as the next install of the ID resets its entry again.
@@ -3104,6 +3118,31 @@ mod tests {
             registry.installed_permissions(&id).unwrap()[0].lines,
             ["See your open tabs"]
         );
+    }
+
+    #[test]
+    fn a_prompt_goes_stale_once_another_package_is_installed_at_the_same_time() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let with_tabs = INSTALLED_V2.replace(r#"["storage"]"#, r#"["storage", "tabs"]"#);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "tabs.xpi", &with_tabs))
+            .unwrap();
+        registry.answer_install(request, true, 20).unwrap().unwrap();
+
+        // NB: The replacement gets the update time that the installed package has.
+        let (first, _) = registry
+            .begin_install(&write_package(&downloads, "storage.xpi", INSTALLED_V2))
+            .unwrap();
+        let (second, _) = registry
+            .begin_install(&write_package(&downloads, "tabs.xpi", &with_tabs))
+            .unwrap();
+        registry.answer_install(first, true, 20).unwrap().unwrap();
+        assert!(matches!(
+            registry.answer_install(second, true, 20),
+            Err(InstallError::Changed(_))
+        ));
     }
 
     #[test]
