@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 // Room for the spaces a chunk shows in and those of a moment before, which a scroll that comes back needs again.
 const PLACEMENTS_CACHED_PER_CHUNK: usize = 4;
+type CachedPlacements = [Option<Arc<ChunkPlacedInRasterSpace>>; PLACEMENTS_CACHED_PER_CHUNK];
 
 // Backed by u64 words, as a Vec<u8> does not promise the alignment command structs need.
 struct AlignedBytes {
@@ -115,7 +116,7 @@ pub struct ListChunk {
     runs: Vec<DisplayListCommandRun>,
     summary: OnceLock<DisplayListSummary>,
     record_table: OnceLock<RecordTable>,
-    cached_placements_least_recently_used_first: Mutex<Vec<Arc<ChunkPlacedInRasterSpace>>>,
+    cached_placements_most_recently_used_first: Mutex<CachedPlacements>,
 }
 
 impl ListChunk {
@@ -126,7 +127,7 @@ impl ListChunk {
             runs,
             summary: OnceLock::new(),
             record_table: OnceLock::new(),
-            cached_placements_least_recently_used_first: Mutex::new(Vec::new()),
+            cached_placements_most_recently_used_first: Mutex::default(),
         }
     }
 
@@ -179,29 +180,31 @@ impl ListChunk {
         place: impl FnOnce() -> ChunkPlacedInRasterSpace,
     ) -> (Arc<ChunkPlacedInRasterSpace>, bool) {
         let lock_placements = || {
-            self.cached_placements_least_recently_used_first
+            self.cached_placements_most_recently_used_first
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
         };
-        let take_cached = |placements: &mut Vec<Arc<ChunkPlacedInRasterSpace>>| {
-            let index = placements
-                .iter()
-                .position(|placement| placement.placement_inputs_hash() == placement_inputs_hash)?;
-            let placement = placements.remove(index);
-            placements.push(placement.clone());
-            Some(placement)
+        let find_cached = |placements: &mut CachedPlacements| {
+            let index = placements.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|placement| placement.placement_inputs_hash() == placement_inputs_hash)
+            })?;
+            if index != 0 {
+                placements[..=index].rotate_right(1);
+            }
+            placements[0].clone()
         };
-        if let Some(placement) = take_cached(&mut lock_placements()) {
+        if let Some(placement) = find_cached(&mut lock_placements()) {
             return (placement, false);
         }
         // A synchronous frame can place the same chunk independently of a keying job.
         let placement = Arc::new(place());
         let mut placements = lock_placements();
-        if let Some(placement) = take_cached(&mut placements) {
+        if let Some(placement) = find_cached(&mut placements) {
             return (placement, false);
         }
-        let evicted = (placements.len() == PLACEMENTS_CACHED_PER_CHUNK).then(|| placements.remove(0));
-        placements.push(placement.clone());
+        placements.rotate_right(1);
+        let evicted = placements[0].replace(placement.clone());
         drop(placements);
         drop(evicted);
         (placement, true)

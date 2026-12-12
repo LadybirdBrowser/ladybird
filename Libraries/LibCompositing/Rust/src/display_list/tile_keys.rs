@@ -36,8 +36,8 @@ use super::tiles::{CellRange, TileCoord, entries_within, for_each_entry_within, 
 use super::window_server_placement::RoundedRect;
 use crate::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle};
 use crate::visual_context::{
-    ClipData, ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
-    device_offset_for_index,
+    ClipData, ClipNodeData, EffectNode, EffectNodeData, SpatialNodeTransforms, VisualContextTree,
+    WorldTransformsWorkedOutAsRead, device_offset_for_index,
 };
 use foldhash::fast::{FixedState, FoldHasher};
 use libgfx_rust::{Color, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, IntRect};
@@ -215,6 +215,7 @@ pub struct TileKeyingOfList<'a> {
     frame_state: FrameStateReadByReplay<'a>,
     // Worked out on first use, as most frames bind no layer and key no tile.
     depth_sorting: OnceCell<Arc<DepthSorting>>,
+    has_backdrop_filter: OnceCell<bool>,
     filters_of_effects: OnceCell<FiltersOfEffects>,
     filters_inside_composited_effects: OnceCell<FiltersOfEffects>,
     tree_sorts_planes_by_depth: bool,
@@ -250,6 +251,7 @@ impl<'a> TileKeyingOfList<'a> {
             tree,
             frame_state,
             depth_sorting: OnceCell::new(),
+            has_backdrop_filter: OnceCell::new(),
             filters_of_effects: OnceCell::new(),
             filters_inside_composited_effects: OnceCell::new(),
             tree_sorts_planes_by_depth: stack.layering_obstacles.sorts_planes_by_depth,
@@ -275,12 +277,11 @@ impl<'a> TileKeyingOfList<'a> {
         Some((chunk, table.record(record_index)))
     }
 
-    /// Whether replaying the run reads frame state hashed for the list: in its own records, or in the content of a mask
-    /// it is inside, which is composited with it.
-    fn run_reads_frame_state_hashed_for_the_list(&self, chunk: &ListChunk, run_index: RunIndexInChunk) -> bool {
-        if chunk
-            .record_table()
-            .run_reads_frame_state_hashed_for_the_list(run_index)
+    /// Replaying a layer can read frame state in its own records or in the content of an enclosing mask.
+    fn held_runs_read_frame_state_hashed_for_the_list(&self, held_chunks: &[ChunkHeldByLayer]) -> bool {
+        if held_chunks
+            .iter()
+            .any(|held| held.placement.reads_frame_state_hashed_for_the_list)
         {
             return true;
         }
@@ -297,10 +298,15 @@ impl<'a> TileKeyingOfList<'a> {
                             .is_some_and(|(_, record)| record.reads_frame_state_hashed_for_the_list())
                 })
             });
-        let effect = chunk.runs()[run_index.0 as usize].context.effect;
-        nearest_mask_by_effect_index
-            .get(effect.0 as usize)
-            .is_some_and(|mask| !mask.is_none())
+        held_chunks.iter().any(|held| {
+            let runs = self.display_list.chunk(held.chunk_index).runs();
+            held.placement.runs.iter().any(|placed| {
+                let effect = runs[placed.run_index.0 as usize].context.effect;
+                nearest_mask_by_effect_index
+                    .get(effect.0 as usize)
+                    .is_some_and(|mask| !mask.is_none())
+            })
+        })
     }
 
     fn depth_sorting(&self) -> &DepthSorting {
@@ -681,7 +687,6 @@ impl KeyedTile {
 struct ChunkHeldByLayer {
     chunk_index: ChunkIndexInList,
     placement: Arc<ChunkPlacedInRasterSpace>,
-    held_run_indices: Vec<RunIndexInChunk>,
     reach_of_held_records: Reach<IntRect>,
 }
 
@@ -749,8 +754,8 @@ impl LayerBoundToListAndGeometry {
 
     fn for_each_held_item(&self, slot: HeldChunkIndex, mut visit: impl FnMut(TileReplayItem, Reach<IntRect>)) {
         let held_chunk = self.held_chunk(slot);
-        for &run_index in &held_chunk.held_run_indices {
-            let ranges_of_run = &held_chunk.placement.ranges_of_each_run[run_index.0 as usize];
+        for ranges_of_run in &held_chunk.placement.runs {
+            let run_index = ranges_of_run.run_index;
             if let Some(run_replayed_whole) = self.runs_replayed_whole.get(&(held_chunk.chunk_index, run_index)) {
                 // A depth-sorted run uses only the whole-run range that follows its binned ranges.
                 visit(
@@ -781,22 +786,21 @@ impl LayerBoundToListAndGeometry {
             let held_chunk = &self.held_chunks[held_chunk_index];
             let mut reach_of_runs_replayed_whole = Reach::Nothing;
             let mut reach_of_runs_binned_range_by_range = Reach::Nothing;
-            for &run_index in &held_chunk.held_run_indices {
-                match self.runs_replayed_whole.get(&(held_chunk.chunk_index, run_index)) {
+            for run in &held_chunk.placement.runs {
+                match self.runs_replayed_whole.get(&(held_chunk.chunk_index, run.run_index)) {
                     Some(run_replayed_whole) => {
                         reach_of_runs_replayed_whole = reach_of_runs_replayed_whole.united(run_replayed_whole.reach);
                     }
                     None => {
-                        reach_of_runs_binned_range_by_range = reach_of_runs_binned_range_by_range.united(
-                            held_chunk.placement.ranges_of_each_run[run_index.0 as usize].reach_of_binned_ranges,
-                        );
+                        reach_of_runs_binned_range_by_range =
+                            reach_of_runs_binned_range_by_range.united(run.reach_of_binned_ranges);
                     }
                 }
             }
             // A backdrop filter can extend content painted before it past the cells that content reaches.
             if !self.backdrop_reads.is_empty() {
-                let first_held_offset = held_chunk.held_run_indices.first().map_or(0, |run_index| {
-                    display_list.chunk(held_chunk.chunk_index).runs()[run_index.0 as usize].offset
+                let first_held_offset = held_chunk.placement.runs.first().map_or(0, |run| {
+                    display_list.chunk(held_chunk.chunk_index).runs()[run.run_index.0 as usize].offset
                 });
                 reach_of_runs_binned_range_by_range = self.backdrop_reads.reach_extended_through_reads(
                     reach_of_runs_binned_range_by_range,
@@ -876,8 +880,8 @@ impl LayerTileKeys {
     ) -> bool {
         self.bound_layer.held_chunks.iter().all(|held| {
             let runs = storage.chunk(held.chunk_index).runs();
-            held.held_run_indices.iter().all(|index| {
-                let spatial = runs[index.0 as usize].context.spatial;
+            held.placement.runs.iter().all(|run| {
+                let spatial = runs[run.run_index.0 as usize].context.spatial;
                 before.root_of_context_sorting_planes_by_depth(spatial)
                     == now.root_of_context_sorting_planes_by_depth(spatial)
             })
@@ -1682,6 +1686,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         &self,
         stack: &LayerStack,
         layer_index: LayerIndex,
+        previous_chunks: Option<Vec<ChunkHeldByLayer>>,
     ) -> LayerBoundToListAndGeometry {
         let display_list = self.list.display_list;
         if stack.one_layer_list_cannot_tell_which_records_show_in_tile() {
@@ -1700,16 +1705,23 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         let LayerContent::Painted(runs) = stack.layer(layer_index).content else {
             unreachable!("only painted layers are bound to tiles");
         };
-        let held_chunks = self.held_chunks_with_their_placements(runs);
+        let held_chunks = if let Some(mut chunks) = previous_chunks {
+            for held in &mut chunks {
+                let chunk = display_list.chunk(held.chunk_index);
+                let indices = held.placement.runs.iter().map(|run| run.run_index);
+                let hash = self.placement_inputs_hash(chunk, indices.clone());
+                if hash != held.placement.placement_inputs_hash() {
+                    held.placement = self.placement_of_runs_of_chunk(chunk, indices, hash);
+                }
+            }
+            chunks
+        } else {
+            self.held_chunks_with_their_placements(runs)
+        };
         let backdrop_reads = self.backdrop_reads_of_held_runs(stack, layer_index, &held_chunks);
         let runs_replayed_whole = self.runs_replayed_whole(&held_chunks, &backdrop_reads);
-        let held_runs_read_frame_state_hashed_for_the_list = held_chunks.iter().any(|held_chunk| {
-            let chunk = display_list.chunk(held_chunk.chunk_index);
-            held_chunk
-                .held_run_indices
-                .iter()
-                .any(|&run_index| self.list.run_reads_frame_state_hashed_for_the_list(chunk, run_index))
-        });
+        let held_runs_read_frame_state_hashed_for_the_list =
+            self.list.held_runs_read_frame_state_hashed_for_the_list(&held_chunks);
         let mut bound_layer = LayerBoundToListAndGeometry {
             held_chunks,
             runs_replayed_whole,
@@ -1727,17 +1739,21 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             .flat_map(|runs| self.list.display_list.parts_of_run_range(runs.clone()))
             .peekable();
         let mut held_chunks = Vec::new();
+        let mut held_run_indices = Vec::new();
         while let Some((chunk_index, runs)) = parts.next() {
-            let mut held_run_indices: Vec<_> = runs.map(RunIndexInChunk).collect();
+            held_run_indices.clear();
+            held_run_indices.extend(runs.map(RunIndexInChunk));
             // The layer can skip runs inside this chunk, for example around a canvas.
             while let Some((_, runs)) = parts.next_if(|(chunk, _)| *chunk == chunk_index) {
                 held_run_indices.extend(runs.map(RunIndexInChunk));
             }
-            let placement = self.placement_of_runs_of_chunk(chunk_index, &held_run_indices);
+            let chunk = self.list.display_list.chunk(chunk_index);
+            let indices = held_run_indices.iter().copied();
+            let hash = self.placement_inputs_hash(chunk, indices.clone());
+            let placement = self.placement_of_runs_of_chunk(chunk, indices, hash);
             held_chunks.push(ChunkHeldByLayer {
                 chunk_index,
                 placement,
-                held_run_indices,
                 reach_of_held_records: Reach::Nothing,
             });
         }
@@ -1752,13 +1768,21 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
     ) -> BackdropReadsOfLayer {
         let display_list = self.list.display_list;
         let tree = self.list.tree;
+        let reads_backdrop = |node: &EffectNode| matches!(&node.data, EffectNodeData::Effects(effects) if effects.backdrop_filter.is_some());
+        if !self
+            .list
+            .has_backdrop_filter
+            .get_or_init(|| tree.effect_nodes.iter().any(reads_backdrop))
+        {
+            return BackdropReadsOfLayer::new(Vec::new());
+        }
         let effect_composited_around_layer = stack.effect_of_layer(layer_index).unwrap_or(EffectNodeIndex::NONE);
         let mut effect_was_visited = vec![false; tree.effect_nodes.len()];
         let mut backdrop_reads_in_paint_order = Vec::new();
         for held_chunk in held_chunks {
             let runs = display_list.chunk(held_chunk.chunk_index).runs();
-            for &run_index in &held_chunk.held_run_indices {
-                let run = &runs[run_index.0 as usize];
+            for placed in &held_chunk.placement.runs {
+                let run = &runs[placed.run_index.0 as usize];
                 let first_read_entered_at_run = backdrop_reads_in_paint_order.len();
                 let mut effect = run.context.effect;
                 while !effect.is_none()
@@ -1767,7 +1791,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 {
                     effect_was_visited[effect.0 as usize] = true;
                     let node = &tree.effect_nodes[effect.0 as usize];
-                    if matches!(&node.data, EffectNodeData::Effects(effects) if effects.backdrop_filter.is_some()) {
+                    if reads_backdrop(node) {
                         backdrop_reads_in_paint_order.push(
                             self.backdrop_read_in_layer(effect, ListPosition::new(held_chunk.chunk_index, run.offset)),
                         );
@@ -1800,7 +1824,8 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         let mut held_runs_replayed_whole: Vec<(ChunkIndexInList, RunIndexInChunk, SpatialNodeIndex)> = Vec::new();
         for held_chunk in held_chunks {
             let runs = display_list.chunk(held_chunk.chunk_index).runs();
-            for &run_index in &held_chunk.held_run_indices {
+            for placed in &held_chunk.placement.runs {
+                let run_index = placed.run_index;
                 let run = &runs[run_index.0 as usize];
                 let Some(root_of_sorting_context) =
                     depth_sorting.root_of_context_sorting_planes_by_depth(run.context.spatial)
@@ -1808,9 +1833,8 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                     continue;
                 };
                 let position = ListPosition::new(held_chunk.chunk_index, run.offset);
-                let ranges_of_run = &held_chunk.placement.ranges_of_each_run[run_index.0 as usize];
                 let whole_run_reach =
-                    held_chunk.placement.record_ranges[ranges_of_run.end_binned_range_index.0 as usize].reach;
+                    held_chunk.placement.record_ranges[placed.end_binned_range_index.0 as usize].reach;
                 reach_and_first_position_by_root_of_sorting_context
                     .entry(root_of_sorting_context.0)
                     .and_modify(|(united_reach, first_position)| {
@@ -1837,11 +1861,27 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
     /// The tiles of `layer_index` bound to the list and the geometry of the frame and to the layer in `stack`, with no
     /// tile keyed yet.
     pub fn bind_layer(&self, stack: &LayerStack, layer_index: LayerIndex) -> LayerTileKeys {
+        self.bind_layer_with_previous_chunks(stack, layer_index, None)
+    }
+
+    /// The geometry changed within the same stack and display list. The layer still holds the same runs
+    /// in the same chunks, but they can reach different cells and read different pixels.
+    pub fn rebind_layer(&self, stack: &LayerStack, keys: &mut LayerTileKeys) {
+        let chunks = std::mem::take(&mut keys.bound_layer.held_chunks);
+        *keys = self.bind_layer_with_previous_chunks(stack, keys.layer, Some(chunks));
+    }
+
+    fn bind_layer_with_previous_chunks(
+        &self,
+        stack: &LayerStack,
+        layer_index: LayerIndex,
+        previous_chunks: Option<Vec<ChunkHeldByLayer>>,
+    ) -> LayerTileKeys {
         LayerTileKeys {
             layer: layer_index,
             cells: BTreeMap::new(),
             cells_looked_at: CellRange::NONE,
-            bound_layer: self.bind_layer_to_list_and_geometry(stack, layer_index),
+            bound_layer: self.bind_layer_to_list_and_geometry(stack, layer_index, previous_chunks),
             values_of_frame_tiles_were_keyed_with: None,
         }
     }

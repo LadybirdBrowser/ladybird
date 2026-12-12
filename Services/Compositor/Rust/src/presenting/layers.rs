@@ -1475,13 +1475,14 @@ impl ContextPresenting {
                     warmed_coverage = warmed.coverage_by_cell;
                 }
             }
-            let tile_keys = match tile_keys_slot {
-                Some(tile_keys) if Arc::ptr_eq(&tile_keys.geometry, geometry.snapshot()) => tile_keys,
-                _ => tile_keys_slot.insert(LayerTileKeysOfFrame {
-                    geometry: geometry.snapshot().clone(),
-                    tile_keys: tile_keying.bind_layer(stack, layer_index),
-                }),
-            };
+            let tile_keys = tile_keys_slot.get_or_insert_with(|| LayerTileKeysOfFrame {
+                geometry: geometry.snapshot().clone(),
+                tile_keys: tile_keying.bind_layer(stack, layer_index),
+            });
+            if !Arc::ptr_eq(&tile_keys.geometry, geometry.snapshot()) {
+                tile_keying.rebind_layer(stack, &mut tile_keys.tile_keys);
+                tile_keys.geometry = geometry.snapshot().clone();
+            }
             work_counts.cells_binned += inputs.key_tiles(tile_keying, &mut tile_keys.tile_keys, stack);
             // Coverage is keyed by the tile content, including effect samples that leave the binding intact.
             let warmed_coverage_of_tile = |tile: &KeyedTile| {
