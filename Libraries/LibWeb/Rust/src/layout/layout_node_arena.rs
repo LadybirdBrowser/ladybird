@@ -6116,10 +6116,13 @@ impl LayoutNodeArena {
         }
     }
 
-    /// The text rows that wait for their text to be rendered again, by slot index.
-    pub(super) fn text_rows_awaiting_sync(&self) -> Box<[NodeSlotId]> {
-        let mut rows: Box<[NodeSlotId]> = self.pending_text_nodes_for_content_sync().into_boxed_slice();
-        rows.sort_unstable_by_key(|row| row.index);
+    /// Share the pending set with the snapshot. A style update can publish the rows many times
+    /// before the next text sync, and readers only need to test membership.
+    pub(super) fn text_rows_awaiting_sync(&self) -> CowSet<NodeSlotId> {
+        let mut rows = self.text_nodes_enrolled_for_content_sync.clone();
+        for row in self.built_text_rows_still_awaiting_sync() {
+            rows.insert(row);
+        }
         rows
     }
 
