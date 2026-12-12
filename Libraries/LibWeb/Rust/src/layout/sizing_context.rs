@@ -753,14 +753,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             return CssPixels::default();
         }
         let style = self.style(node);
-        let preferred_block_size = self.preferred_block_size(node, constraints);
-        let computed_block_size = if preferred_block_size.is_auto() {
-            preferred_block_size
-        } else if self.should_treat_block_size_as_auto(sized, available_space, constraints) {
-            auto_computed_size()
-        } else {
-            preferred_block_size
-        };
+        let (_, computed_block_size) = self.computed_sizes_for_replaced_element(sized, available_space, constraints);
         // NB: A height given as calc-size() resolves to a used height that the width follows through the ratio.
         let block_size_is_auto = is_plain_auto(computed_block_size);
         let used_inline_size = if computed_inline_size.is_auto() {
@@ -1827,7 +1820,12 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // AD-HOC: If the box has a preferred aspect ratio and an intrinsic keyword for height...
         if facts.has_preferred_aspect_ratio() && size.is_intrinsic_sizing_constraint() {
             // If a replaced box has no natural width to resolve the aspect ratio, we treat the height as auto.
-            if facts.is_replaced_box() && !facts.auto_content_size().width.is_some() {
+            if facts.is_replaced_box()
+                && (facts.auto_content_size().width.is_none()
+                    || (style.width().contains_percentage()
+                        && style.width().calc_size().is_none()
+                        && available_space.inline_size == AvailableSize::MaxContent))
+            {
                 return true;
             }
             // If the box has definite width, we can resolve the height through the aspect ratio.
@@ -4981,8 +4979,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             // NB: The intrinsic block sizes of a replaced element are its natural height, or the height that follows
             //     its used width through its aspect ratio.
             let intrinsic = self.intrinsic_size_for_replaced_sizing(node);
+            let (computed_inline, _) = self.computed_sizes_for_replaced_element(sized, available_space, constraints);
             match intrinsic.height {
-                Some(height) if is_plain_auto(self.style(node).width()) => Some(height),
+                Some(height) if is_plain_auto(computed_inline) => Some(height),
                 _ if facts.has_preferred_aspect_ratio() => {
                     Some(self.content_block_size_from_aspect_ratio(sized, sized.metrics().content_inline_size()))
                 }

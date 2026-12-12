@@ -1,0 +1,15 @@
+auto 180 180x180
+fit-content 180 180x180
+max-content 180 180x180
+min-content 180 180x180
+fit-content 180 108x54
+fit-content 180 170x85
+fit-content 180 0x0
+fit-content 180 270x135
+fit-content 180 180x180
+fit-content 120 120x60
+fit-content 200 200x100
+fit-content 190 190x100
+fit-content 100 100x50
+calc-size(max-content, 100px) 200 200x100
+calc-size(max-content, 10px + size) 200 200x110

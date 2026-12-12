@@ -1,0 +1,60 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    section {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: 300px;
+    }
+    img { display: block; width: 100%; }
+    span { display: block; width: 40px; }
+</style>
+<section id="column"></section>
+<script>
+    for (const height of ["auto", "fit-content", "max-content", "min-content"]) {
+        const link = document.createElement("a");
+        const img = new Image();
+        img.style.height = height;
+        img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'/%3E";
+        link.append(img, document.createElement("span"));
+        column.append(link);
+    }
+
+    for (const style of [
+        "width:60%",
+        "width:calc(100% - 10px)",
+        "width:0%",
+        "width:150%",
+        "aspect-ratio:1",
+        "max-height:60px",
+        "min-height:100px",
+        "padding:5px;box-sizing:border-box",
+        "width:100px",
+    ]) {
+        const link = document.createElement("a");
+        const img = new Image();
+        img.style.cssText = style;
+        img.style.height = "fit-content";
+        img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='90'/%3E";
+        link.append(img);
+        column.append(link);
+    }
+
+    for (const height of ["calc-size(max-content, 100px)", "calc-size(max-content, size + 10px)"]) {
+        const box = document.createElement("div");
+        box.style.display = "inline-block";
+        const img = new Image();
+        img.style.height = height;
+        img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='90'/%3E";
+        box.append(img);
+        document.body.append(box);
+    }
+
+    asyncTest(done => addEventListener("load", () => {
+        for (const img of document.images) {
+            println(`${img.style.height} ${img.parentElement.offsetWidth} ${img.offsetWidth}x${img.offsetHeight}`);
+        }
+        done();
+    }));
+</script>
