@@ -19,7 +19,7 @@ use super::extension_uuids::{ExtensionUuids, UuidError, generate_uuid};
 use super::installed::{self, InstallPrompt, InstalledExtension, InstalledExtensions};
 use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
-use super::permission_text::{PermissionGroup, describe_permissions};
+use super::permission_text::{Grants, PermissionGroup, describe_grants};
 use super::resource_path::{self, ResourcePathError};
 use super::storage;
 use super::toolbar_pins::ToolbarPins;
@@ -807,17 +807,17 @@ pub struct ExtensionRegistry {
     ownership: ProfileOwnership,
     /// Which extensions the user took off the toolbar, which are listed next to the file of UUIDs.
     toolbar_pins: ToolbarPins,
-    /// What each installed extension may do, by ID, with the package that it was read from, so that its package is not
-    /// read again each time that it is shown.
-    installed_permissions: RefCell<HashMap<String, InstalledPermissions>>,
+    /// What each installed extension was granted, by ID, with the package that it was read from, so that its package
+    /// is not read again each time that it is shown.
+    installed_grants: RefCell<HashMap<String, InstalledGrants>>,
 }
 
 #[derive(Debug)]
-struct InstalledPermissions {
+struct InstalledGrants {
     uuid: String,
     version: String,
     update_time: u64,
-    groups: Vec<PermissionGroup>,
+    grants: Grants,
 }
 
 #[derive(Debug)]
@@ -946,7 +946,7 @@ impl ExtensionRegistry {
                     .map(|parent| parent.join("toolbar.json"))
                     .as_deref(),
             ),
-            installed_permissions: RefCell::new(HashMap::new()),
+            installed_grants: RefCell::new(HashMap::new()),
         }
     }
 
@@ -1252,13 +1252,13 @@ impl ExtensionRegistry {
         let extension = load_staged(Some((&id, &uuid)))?;
         let installed = installed.filter(|installed| !installed.removed);
         // NB: An installed package that cannot be read any more tells nothing, so all of the update is told as new.
-        let installed_groups = installed.and_then(|installed| self.permissions_of_installed(installed).ok());
+        let installed_grants = installed.and_then(|installed| self.grants_of_installed(installed).ok());
         let mut prompt = installed::install_prompt(
             &id,
             extension.display_name(),
             &extension.manifest,
             installed,
-            installed_groups.as_deref(),
+            installed_grants.as_ref(),
         )
         .map_err(InstallError::TooMuchToShow)?;
         prompt.replaces_folder_copy = replaces_folder_copy;
@@ -1277,16 +1277,16 @@ impl ExtensionRegistry {
         }
     }
 
-    // What the installed extension may do, as its package in the profile tells, read as it loads but with its UUID kept
-    // in memory only.
-    fn permissions_of_installed(&self, installed: &InstalledExtension) -> Result<Vec<PermissionGroup>, String> {
+    // What the installed extension was granted, as its package in the profile tells, read as it loads but with its
+    // UUID kept in memory only.
+    fn grants_of_installed(&self, installed: &InstalledExtension) -> Result<Grants, String> {
         // NB: A package in the profile changes only as it is installed again, which gives it another update time.
-        if let Some(known) = self.installed_permissions.borrow().get(&installed.id)
+        if let Some(known) = self.installed_grants.borrow().get(&installed.id)
             && known.uuid == installed.uuid
             && known.version == installed.version
             && known.update_time == installed.update_time
         {
-            return Ok(known.groups.clone());
+            return Ok(known.grants.clone());
         }
         let path = self
             .installed
@@ -1301,17 +1301,17 @@ impl ExtensionRegistry {
             UndeclaredId::Installed(&installed.id),
         )
         .map_err(|error| error.to_string())?;
-        let groups = describe_permissions(&extension.manifest);
-        self.installed_permissions.borrow_mut().insert(
+        let grants = Grants::of_manifest(&extension.manifest);
+        self.installed_grants.borrow_mut().insert(
             installed.id.clone(),
-            InstalledPermissions {
+            InstalledGrants {
                 uuid: installed.uuid.clone(),
                 version: installed.version.clone(),
                 update_time: installed.update_time,
-                groups: groups.clone(),
+                grants: grants.clone(),
             },
         );
-        Ok(groups)
+        Ok(grants)
     }
 
     /// What the installed extension with the ID may do, in plain words, as its package in the profile tells.
@@ -1320,7 +1320,7 @@ impl ExtensionRegistry {
             .installed
             .find(id)
             .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
-        self.permissions_of_installed(installed)
+        Ok(describe_grants(&self.grants_of_installed(installed)?))
     }
 
     /// Installs the extension of the request if the user accepted it, or drops it. Now is the time in milliseconds

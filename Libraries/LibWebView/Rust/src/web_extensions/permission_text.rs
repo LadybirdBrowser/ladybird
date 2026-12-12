@@ -48,22 +48,85 @@ impl PermissionGroupKind {
 pub struct PermissionGroup {
     pub kind: PermissionGroupKind,
     pub lines: Vec<String>,
-    /// What the manifest asks for that each line tells of, as the patterns of sites and the names of permissions, so
-    /// that what an update asks for is compared, not how it is worded.
-    sources: Vec<Vec<Source>>,
 }
 
-/// What the manifest asks for that a line tells of.
+/// What a manifest asks for, each grant once, in the order of the manifest. An update is compared by its grants, not by
+/// how they are worded, and each grant is kept as the manifest has it, even where a broader one covers it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Grants {
+    permissions: Vec<String>,
+    host_patterns: Vec<String>,
+    content_scripts: Vec<ContentScriptScope>,
+}
+
+/// Where a content script runs, as all of what decides it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-enum Source {
-    /// Access to all websites, however the manifest asks for it.
-    AllWebsites,
-    /// A match pattern of a host permission.
-    HostPermission(String),
-    /// A match pattern of a content script.
-    ContentScript(String),
-    /// A permission, by its name.
-    Permission(String),
+struct ContentScriptScope {
+    matches: Vec<String>,
+    exclude_matches: Vec<String>,
+    include_globs: Option<Vec<String>>,
+    exclude_globs: Option<Vec<String>>,
+    all_frames: bool,
+    match_about_blank: bool,
+}
+
+/// A grant, by which the grants of two versions are compared.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum GrantKey<'a> {
+    Permission(&'a str),
+    /// webRequest and webRequestBlocking together, which only together let listeners block and change requests.
+    BlockingWebRequest,
+    HostPermission(&'a str),
+    ContentScript(&'a ContentScriptScope),
+}
+
+impl Grants {
+    pub fn of_manifest(manifest: &Manifest) -> Self {
+        let mut seen_permissions = HashSet::new();
+        let mut seen_host_patterns = HashSet::new();
+        let mut seen_content_scripts = HashSet::new();
+        let scopes = manifest.content_scripts.iter().map(|entry| ContentScriptScope {
+            matches: entry.matches.clone(),
+            exclude_matches: entry.exclude_matches.clone(),
+            include_globs: entry.include_globs.clone(),
+            exclude_globs: entry.exclude_globs.clone(),
+            all_frames: entry.all_frames,
+            match_about_blank: entry.match_about_blank,
+        });
+        Self {
+            permissions: (manifest.permissions.api.iter())
+                .filter(|name| seen_permissions.insert(name.as_str()))
+                .cloned()
+                .collect(),
+            host_patterns: (manifest.permissions.hosts.iter())
+                .filter(|pattern| seen_host_patterns.insert(pattern.as_str()))
+                .cloned()
+                .collect(),
+            content_scripts: scopes
+                .filter(|scope| seen_content_scripts.insert(scope.clone()))
+                .collect(),
+        }
+    }
+
+    fn has_blocking_web_request(&self) -> bool {
+        ["webRequest", "webRequestBlocking"]
+            .iter()
+            .all(|name| self.permissions.iter().any(|permission| permission == name))
+    }
+
+    fn keys(&self) -> HashSet<GrantKey<'_>> {
+        let mut keys: HashSet<GrantKey> = self.permissions.iter().map(|name| GrantKey::Permission(name)).collect();
+        if self.has_blocking_web_request() {
+            keys.insert(GrantKey::BlockingWebRequest);
+        }
+        keys.extend(
+            self.host_patterns
+                .iter()
+                .map(|pattern| GrantKey::HostPermission(pattern)),
+        );
+        keys.extend(self.content_scripts.iter().map(GrantKey::ContentScript));
+        keys
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -203,16 +266,21 @@ fn site_line(pattern: &str, is_host_permission: bool, all_websites: bool) -> Opt
 /// a content script can read and change the pages it runs in, the broadest first. For Manifest V3, the host permissions
 /// are told as granted, as they are as the extension loads.
 pub fn describe_permissions(manifest: &Manifest) -> Vec<PermissionGroup> {
+    describe_grants(&Grants::of_manifest(manifest))
+}
+
+/// What the grants allow, in groups, as describe_permissions() tells them.
+pub fn describe_grants(grants: &Grants) -> Vec<PermissionGroup> {
     // NB: A manifest can ask for a great many permissions and patterns, so each is looked up in a set, and each pattern
     //     is parsed once to sort them.
     let mut is_host_permission_by_pattern: HashMap<&str, bool> = HashMap::new();
     let mut patterns: Vec<&str> = Vec::new();
-    for pattern in &manifest.permissions.hosts {
+    for pattern in &grants.host_patterns {
         if is_host_permission_by_pattern.insert(pattern, true).is_none() {
             patterns.push(pattern);
         }
     }
-    for pattern in manifest.content_scripts.iter().flat_map(|entry| entry.matches.iter()) {
+    for pattern in grants.content_scripts.iter().flat_map(|scope| scope.matches.iter()) {
         if let Entry::Vacant(entry) = is_host_permission_by_pattern.entry(pattern) {
             entry.insert(false);
             patterns.push(pattern);
@@ -225,21 +293,15 @@ pub fn describe_permissions(manifest: &Manifest) -> Vec<PermissionGroup> {
 
     let mut sites = Lines::default();
     if all_websites {
-        sites.add(ALL_WEBSITES_LINE.to_owned(), Source::AllWebsites);
+        sites.add(ALL_WEBSITES_LINE.to_owned());
     }
     for pattern in &patterns {
-        let is_host_permission = is_host_permission_by_pattern[pattern];
-        if let Some(line) = site_line(pattern, is_host_permission, all_websites) {
-            let source = if is_host_permission {
-                Source::HostPermission((*pattern).to_owned())
-            } else {
-                Source::ContentScript((*pattern).to_owned())
-            };
-            sites.add(line, source);
+        if let Some(line) = site_line(pattern, is_host_permission_by_pattern[pattern], all_websites) {
+            sites.add(line);
         }
     }
 
-    let permissions: HashSet<&str> = manifest.permissions.api.iter().map(String::as_str).collect();
+    let permissions: HashSet<&str> = grants.permissions.iter().map(String::as_str).collect();
     let mut sensitive = Lines::default();
     let mut other = Lines::default();
     for (name, rank, text) in FEATURES {
@@ -250,14 +312,13 @@ pub fn describe_permissions(manifest: &Manifest) -> Vec<PermissionGroup> {
             Rank::Sensitive => &mut sensitive,
             Rank::Other => &mut other,
         };
-        lines.add((*text).to_owned(), Source::Permission((*name).to_owned()));
+        lines.add((*text).to_owned());
     }
     // NB: Each permission that the browser has no words for is shown in full, so that none is hidden.
     let mut unknown = Lines::default();
-    let mut seen_unknown: HashSet<&str> = HashSet::new();
-    for permission in &manifest.permissions.api {
-        if !FEATURES.iter().any(|(name, _, _)| name == permission) && seen_unknown.insert(permission) {
-            unknown.add(escape_ui_text(permission), Source::Permission(permission.clone()));
+    for permission in &grants.permissions {
+        if !FEATURES.iter().any(|(name, _, _)| name == permission) {
+            unknown.add(escape_ui_text(permission));
         }
     }
 
@@ -272,28 +333,21 @@ pub fn describe_permissions(manifest: &Manifest) -> Vec<PermissionGroup> {
     .map(|(kind, lines)| PermissionGroup {
         kind,
         lines: lines.lines,
-        sources: lines.sources,
     })
     .collect()
 }
 
-// Lines in the order they are added, each once, with what each tells of.
+// Lines in the order they are added, each once.
 #[derive(Default)]
 struct Lines {
     lines: Vec<String>,
-    sources: Vec<Vec<Source>>,
-    index_of_line: HashMap<String, usize>,
+    seen: HashSet<String>,
 }
 
 impl Lines {
-    fn add(&mut self, line: String, source: Source) {
-        match self.index_of_line.entry(line) {
-            Entry::Occupied(entry) => self.sources[*entry.get()].push(source),
-            Entry::Vacant(entry) => {
-                self.lines.push(entry.key().clone());
-                self.sources.push(vec![source]);
-                entry.insert(self.lines.len() - 1);
-            }
+    fn add(&mut self, line: String) {
+        if self.seen.insert(line.clone()) {
+            self.lines.push(line);
         }
     }
 }
@@ -315,49 +369,50 @@ pub fn has_all_websites(groups: &[PermissionGroup]) -> bool {
     })
 }
 
-/// Splits what a new version may do into what the installed version could not, and what it could. A line is new if it
-/// tells of anything that the installed version did not ask for, even if a line of the installed version reads the
-/// same, as the words of a line can stand for more than one pattern of sites.
-pub fn split_by_installed(
-    groups: Vec<PermissionGroup>,
-    installed: &[PermissionGroup],
-) -> (Vec<PermissionGroup>, Vec<PermissionGroup>) {
-    let installed_sources: HashSet<&Source> = installed
-        .iter()
-        .flat_map(|group| group.sources.iter().flatten())
-        .collect();
-    // NB: A host permission grants every page of the hosts that its pattern matches, which includes each page that a
-    //     content script with the same pattern runs in.
-    let was_allowed = |source: &Source| {
-        installed_sources.contains(source)
-            || matches!(source, Source::ContentScript(pattern)
-                if installed_sources.contains(&Source::HostPermission(pattern.clone())))
-    };
-    let mut new_groups = Vec::new();
-    let mut kept_groups = Vec::new();
-    for group in groups {
-        let mut new = Lines::default();
-        let mut kept = Lines::default();
-        for (line, sources) in group.lines.into_iter().zip(group.sources) {
-            let lines = if sources.iter().all(&was_allowed) {
-                &mut kept
-            } else {
-                &mut new
-            };
-            lines.lines.push(line);
-            lines.sources.push(sources);
-        }
-        for (lines, groups) in [(new, &mut new_groups), (kept, &mut kept_groups)] {
-            if !lines.lines.is_empty() {
-                groups.push(PermissionGroup {
-                    kind: group.kind,
-                    lines: lines.lines,
-                    sources: lines.sources,
-                });
-            }
-        }
+/// Splits the grants of a new version into those that the installed version did not have, and those that it had. A
+/// grant is new unless the installed version had it exactly, so that each change of what a version may do is told, even
+/// where a broader grant covers it or the words of a line stay the same.
+fn split_by_installed(grants: &Grants, installed: &Grants) -> (Grants, Grants) {
+    let installed_keys = installed.keys();
+    let installed_host_patterns: HashSet<&str> = installed.host_patterns.iter().map(String::as_str).collect();
+    // NB: webRequest and webRequestBlocking are new together when what they allow together is.
+    let blocking_web_request_is_new =
+        grants.has_blocking_web_request() && !installed_keys.contains(&GrantKey::BlockingWebRequest);
+    let mut new = Grants::default();
+    let mut kept = Grants::default();
+    for name in &grants.permissions {
+        let is_new = !installed_keys.contains(&GrantKey::Permission(name))
+            || (blocking_web_request_is_new && matches!(name.as_str(), "webRequest" | "webRequestBlocking"));
+        if is_new { &mut new } else { &mut kept }.permissions.push(name.clone());
     }
-    (new_groups, kept_groups)
+    for pattern in &grants.host_patterns {
+        let is_new = !installed_keys.contains(&GrantKey::HostPermission(pattern));
+        if is_new { &mut new } else { &mut kept }
+            .host_patterns
+            .push(pattern.clone());
+    }
+    // NB: A host permission grants every page of the hosts that its pattern matches, in any frame, which includes each
+    //     page that a content script with the same patterns runs in.
+    for scope in &grants.content_scripts {
+        let is_new = !installed_keys.contains(&GrantKey::ContentScript(scope))
+            && (scope.matches.is_empty()
+                || !scope
+                    .matches
+                    .iter()
+                    .all(|pattern| installed_host_patterns.contains(pattern.as_str())));
+        if is_new { &mut new } else { &mut kept }
+            .content_scripts
+            .push(scope.clone());
+    }
+    (new, kept)
+}
+
+/// What a new version may do that the installed version could not, and what it could, each in groups as
+/// describe_permissions() tells them. Each side is worded on its own, so that a line of one never hides a grant of the
+/// other.
+pub fn describe_update(grants: &Grants, installed: &Grants) -> (Vec<PermissionGroup>, Vec<PermissionGroup>) {
+    let (new, kept) = split_by_installed(grants, installed);
+    (describe_grants(&new), describe_grants(&kept))
 }
 
 #[cfg(test)]
@@ -497,18 +552,35 @@ mod tests {
         assert_eq!(lines_of(&groups, PermissionGroupKind::Unknown), ["a\\u{202e}b"]);
     }
 
+    fn update(old: &str, new: &str) -> (Vec<PermissionGroup>, Vec<PermissionGroup>) {
+        describe_update(
+            &Grants::of_manifest(&manifest(new)),
+            &Grants::of_manifest(&manifest(old)),
+        )
+    }
+
+    fn with_hosts(hosts: &str) -> String {
+        format!(r#"{{ "manifest_version": 3, "name": "T", "version": "1", "host_permissions": [{hosts}] }}"#)
+    }
+
+    fn with_content_script(entry: &str) -> String {
+        format!(
+            r#"{{ "manifest_version": 2, "name": "T", "version": "1",
+                "content_scripts": [{{ "js": ["a.js"], {entry} }}] }}"#
+        )
+    }
+
+    fn with_permissions(permissions: &str) -> String {
+        format!(r#"{{ "manifest_version": 2, "name": "T", "version": "1", "permissions": [{permissions}] }}"#)
+    }
+
     #[test]
     fn an_update_is_split_into_what_is_new_and_what_is_kept() {
-        let old = describe_permissions(&manifest(
-            r#"{ "manifest_version": 2, "name": "T", "version": "1",
-                "permissions": ["storage", "webRequest", "*://*.example.com/*"] }"#,
-        ));
-        let new = describe_permissions(&manifest(
-            r#"{ "manifest_version": 2, "name": "T", "version": "2",
-                "permissions": ["storage", "webRequest", "webRequestBlocking", "tabs", "*://*.example.com/*",
-                    "https://other.example/*"] }"#,
-        ));
-        let (new_groups, kept_groups) = split_by_installed(new, &old);
+        let old = with_permissions(r#""storage", "webRequest", "*://*.example.com/*""#);
+        let new = with_permissions(
+            r#""storage", "webRequest", "webRequestBlocking", "tabs", "*://*.example.com/*", "https://other.example/*""#,
+        );
+        let (new_groups, kept_groups) = update(&old, &new);
         assert_eq!(
             lines_of(&new_groups, PermissionGroupKind::Sites),
             ["Read and change other.example"]
@@ -526,35 +598,112 @@ mod tests {
             lines_of(&kept_groups, PermissionGroupKind::Sites),
             ["Read and change all example.com sites"]
         );
+        assert!(lines_of(&kept_groups, PermissionGroupKind::Sensitive).is_empty());
 
-        let (nothing_new, kept) = split_by_installed(old.clone(), &old);
+        let (nothing_new, kept) = update(&old, &old);
         assert!(nothing_new.is_empty());
-        assert_eq!(kept, old);
+        assert_eq!(kept, describe_permissions(&manifest(&old)));
     }
 
     #[test]
     fn an_update_to_other_pages_of_a_site_is_new_though_worded_the_same() {
-        let with_matches = |matches: &str| {
-            describe_permissions(&manifest(&format!(
-                r#"{{ "manifest_version": 2, "name": "T", "version": "1",
-                    "content_scripts": [{{ "matches": [{matches}], "js": ["a.js"] }}] }}"#
-            )))
-        };
         for (old, new) in [
             (r#""*://bank.example/help/*""#, r#""*://bank.example/account/*""#),
             (r#""https://*/docs/*""#, r#""https://*/login/*""#),
             (r#""https://bank.example:8080/*""#, r#""https://bank.example:8443/*""#),
         ] {
-            let (new_groups, kept_groups) = split_by_installed(with_matches(new), &with_matches(old));
+            let (new_groups, kept_groups) = update(
+                &with_content_script(&format!(r#""matches": [{old}]"#)),
+                &with_content_script(&format!(r#""matches": [{new}]"#)),
+            );
             assert_eq!(lines_of(&new_groups, PermissionGroupKind::Sites).len(), 1, "{new}");
             assert!(kept_groups.is_empty(), "{new}");
         }
 
         // A content script that runs on the pages of a host permission of the installed version reaches nothing new.
-        let installed = describe_permissions(&manifest(
-            r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["*://bank.example/*"] }"#,
-        ));
-        let (new_groups, _) = split_by_installed(with_matches(r#""*://bank.example/*""#), &installed);
+        let (new_groups, _) = update(
+            &with_permissions(r#""*://bank.example/*""#),
+            &with_content_script(r#""matches": ["*://bank.example/*"], "all_frames": true"#),
+        );
+        assert!(new_groups.is_empty());
+    }
+
+    #[test]
+    fn an_update_from_one_scheme_of_all_hosts_to_all_websites_is_new() {
+        let (new_groups, kept_groups) = update(&with_hosts(r#""http://*/*""#), &with_hosts(r#""*://*/*""#));
+        assert_eq!(lines_of(&new_groups, PermissionGroupKind::Sites), [ALL_WEBSITES_LINE]);
+        assert!(kept_groups.is_empty());
+    }
+
+    #[test]
+    fn a_site_that_an_update_keeps_is_kept_when_a_broader_grant_goes() {
+        let (new_groups, kept_groups) = update(
+            &with_hosts(r#""*://*/*", "https://bank.example/*""#),
+            &with_hosts(r#""https://bank.example/*""#),
+        );
+        assert!(new_groups.is_empty());
+        assert_eq!(
+            lines_of(&kept_groups, PermissionGroupKind::Sites),
+            ["Read and change bank.example"]
+        );
+
+        // NB: A grant that the line for all websites tells of in the new version is new, and is told on that side.
+        let (new_groups, kept_groups) = update(
+            &with_hosts(r#""*://*/*""#),
+            &with_hosts(r#""*://*/*", "https://bank.example/*""#),
+        );
+        assert_eq!(
+            lines_of(&new_groups, PermissionGroupKind::Sites),
+            ["Read and change bank.example"]
+        );
+        assert_eq!(lines_of(&kept_groups, PermissionGroupKind::Sites), [ALL_WEBSITES_LINE]);
+    }
+
+    #[test]
+    fn an_update_that_lets_a_content_script_run_in_more_pages_is_new() {
+        let matches = r#""matches": ["https://bank.example/*"]"#;
+        for (old, new) in [
+            (
+                format!(r#"{matches}, "exclude_matches": ["https://bank.example/account/*"]"#),
+                matches.to_owned(),
+            ),
+            (
+                format!(r#"{matches}, "exclude_globs": ["*account*"]"#),
+                matches.to_owned(),
+            ),
+            (format!(r#"{matches}, "include_globs": ["*help*"]"#), matches.to_owned()),
+            (matches.to_owned(), format!(r#"{matches}, "all_frames": true"#)),
+            (matches.to_owned(), format!(r#"{matches}, "match_about_blank": true"#)),
+        ] {
+            let (new_groups, kept_groups) = update(&with_content_script(&old), &with_content_script(&new));
+            assert_eq!(
+                lines_of(&new_groups, PermissionGroupKind::Sites),
+                ["Read and change bank.example"],
+                "{new}"
+            );
+            assert!(kept_groups.is_empty(), "{new}");
+        }
+        let entry = with_content_script(&format!(r#"{matches}, "exclude_globs": ["*account*"]"#));
+        let (new_groups, _) = update(&entry, &entry);
+        assert!(new_groups.is_empty());
+    }
+
+    #[test]
+    fn web_request_that_makes_blocking_listeners_work_is_new() {
+        for (old, new) in [
+            (r#""webRequestBlocking""#, r#""webRequestBlocking", "webRequest""#),
+            (r#""webRequest""#, r#""webRequest", "webRequestBlocking""#),
+        ] {
+            let (new_groups, kept_groups) = update(&with_permissions(old), &with_permissions(new));
+            assert_eq!(
+                lines_of(&new_groups, PermissionGroupKind::Sensitive),
+                ["See, block, and change what websites load"],
+                "{new}"
+            );
+            assert!(kept_groups.is_empty(), "{new}");
+        }
+        let both = with_permissions(r#""webRequest", "webRequestBlocking""#);
+        let (new_groups, _) = update(&both, &both);
         assert!(new_groups.is_empty());
     }
 }
