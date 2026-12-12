@@ -169,6 +169,7 @@ void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt 
         .hosts = prompt.hosts,
         .all_websites = prompt.all_websites,
         .installed_version = prompt.installed_version,
+        .replaces_folder_copy = prompt.replaces_folder_copy,
     });
 }
 

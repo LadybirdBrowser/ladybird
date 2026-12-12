@@ -213,6 +213,17 @@ impl ExtensionUuids {
         })
     }
 
+    /// The UUID that the ID is bound to, with the directory it is bound to, if any, as the file held them when it was last
+    /// read. A pinned UUID is never bound.
+    pub fn binding(&self, id: &str) -> Option<(String, Option<Vec<u8>>)> {
+        if self.pinned_uuids.contains_key(id) {
+            return None;
+        }
+        self.entries
+            .get(id)
+            .map(|entry| (entry.uuid.clone(), entry.directory.clone()))
+    }
+
     /// Whether the file binds the ID to a UUID, as it held it when it was last read. A pinned UUID is never bound.
     pub fn is_bound(&self, id: &str) -> bool {
         !self.pinned_uuids.contains_key(id) && self.entries.contains_key(id)

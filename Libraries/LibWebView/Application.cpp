@@ -1025,7 +1025,14 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     switch (answer.value().change) {
     case InstalledExtensionChange::Nothing:
     case InstalledExtensionChange::Done:
+        return;
     case InstalledExtensionChange::UnloadNow:
+        // NB: The extension that the install replaces stops first, and then the install goes on.
+        if (auto result = unload_extension(answer.value().id); result.is_error()) {
+            show_extension_notice("The extension could not be installed"_string, result.release_error());
+            return;
+        }
+        answer_extension_install(request_id, accepted);
         return;
     case InstalledExtensionChange::AtNextStart:
         show_extension_notice("The extension was updated"_string, "The new version runs once Ladybird starts again."_string);

@@ -143,6 +143,9 @@ pub struct InstallPrompt {
     pub all_websites: bool,
     /// The version that is installed now, if this updates an installed extension.
     pub installed_version: Option<String>,
+    /// Whether the extension replaces one with the same ID that is loaded from a directory, as for development, whose
+    /// data is deleted.
+    pub replaces_folder_copy: bool,
 }
 
 /// How an extension uses a match pattern, which decides what the pattern grants.
@@ -252,6 +255,7 @@ pub fn install_prompt(
         hosts,
         all_websites,
         installed_version: installed.map(|installed| installed.version.clone()),
+        replaces_folder_copy: false,
     })
 }
 
@@ -674,6 +678,7 @@ pub(crate) mod tests {
             hosts: Vec::new(),
             all_websites: false,
             installed_version: None,
+            replaces_folder_copy: false,
         }
     }
 
