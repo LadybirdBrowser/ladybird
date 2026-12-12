@@ -1,0 +1,4 @@
+long: overflows its client width by the text that doesn't fit: true
+long: scrollHeight equals clientHeight: true
+empty: scrollWidth equals clientWidth: true
+empty: scrollHeight equals clientHeight: true
